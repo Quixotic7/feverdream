@@ -2753,8 +2753,8 @@ function pasteSteps(to) {
 }
 function copyChosen() {
   if (!S || !model) return;
+  if (arrange && (lastPick === "item" || focusKind === "track") && arrChosen()) { const it = arrChosen(); return arrCopyItem(it.t, it); }      // an item chosen on the timeline, by a press or a list's row, and nothing pressed since: it is what is copied (361)
   if (stepsOn()) return copySteps(false);
-  if (arrange && focusKind === "track" && arrChosen()) { const it = arrChosen(); return arrCopyItem(it.t, it); }      // an item chosen on the timeline: it is what is copied
   const ot = shownT(), oc = shownC();                  // a return shown: its own, as its menus' COPY rows (BETA-18-REVIEW A5, 287)
   if (focusKind === "track") return copyTrack(ot);
   if (focusKind === "device" && seldev) return copyDevice();
@@ -2764,7 +2764,7 @@ function copyChosen() {
 }
 function pasteChosen() {
   if (!S || !model) return;
-  if (arrange && focusKind === "track" && arrCopy) return arrPaste(sel.t, asnap(Math.round((S.state[9] + S.state[12]) * 16)));      // an item: at the playhead, on the chosen track
+  if (arrange && (lastPick === "item" || focusKind === "track") && arrCopy) return arrPaste(sel.t, asnap(Math.round((S.state[9] + S.state[12]) * 16)));      // an item: at the playhead, on the chosen track
   const cb = clipboard;
   if (!cb) return say("NOTHING IS COPIED YET. " + CMDKEY.toUpperCase() + "+C COPIES THE CHOSEN CLIP, TRACK OR DEVICE.");
   if (cb.kind === "steps") return pasteSteps();
@@ -4188,7 +4188,7 @@ function itemMenu(t, it, at) {
   const name = names[t] || "", label = clipName(t, it.clip), w = itemWords(t, it);
   openMenu(mouse.x, mouse.y, label + ", BARS " + (Math.floor(it.at / 16) + 1) + " TO " + Math.ceil((it.at + it.len) / 16), [
     { label: "ITS NOTES", tip: "Open " + label + "'s notes below", pick: () => { select(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); ui.tab = 1; } },
-    { label: "COPY", tip: "Remember this item, to paste it with PASTE HERE or the paste key at the playhead. " + CMDKEY + "+C does the same with it chosen", pick: () => arrCopyItem(t, it) },
+    { label: "COPY", tip: "Remember this item, to paste it with PASTE HERE or the paste key at the playhead. " + CMDKEY + "+C does the same with it chosen", pick: () => { (lastPick = "item", selArr = { t, at: it.at }); arrCopyItem(t, it); } },     // (it is chosen too: the paste key then goes onto its track, 361)
     { label: "DUPLICATE", tip: "Lay a copy straight after it", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", t, it.at, 4, 0); (lastPick = "item", selArr = { t, at: it.at + it.len }); say(w + " IS DUPLICATED AFTER ITSELF."); } },
     { label: "SPLIT HERE", tip: "Cut it in two at the grid line nearest the pointer. Nothing heard changes", pick: () => {
       if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
@@ -6989,6 +6989,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.p2ItemGone = items() === ib + 1; out.p2DeviceKept = JSON.stringify((model.tracks[t].devices || []).map((d) => d.id)) === devs && tr(t).type === 0; out.p2Words = heard().slice(0, 60);
     // put back by undo, step by step, until the track's timeline, lane, own clips and clip 0 are as they were
     for (let k = 0; k < 16 && (items() !== ib || pts() !== pb || owns() !== ob || tr(t).type !== 0); k++) { send("w_undo", 0); await wait(300); }
+    ownTo = null;      // (the item made its own is undone: its redirect is the page's own memory, let go as the test found it)
     ui.lanes = was.lanes; ui.tab = was.tab; seldev = was.dev; scrollX = was.sx; setArrange(was.arr); await wait(200);
     select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.leftAsFound = items() === ib && pts() === pb && owns() === ob && clipOf(model, t, 0).notes.length === cn0 && tr(t).type === 0;
@@ -7060,6 +7061,113 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     bsel = was.bsel; ui.bopen = was.bopen; ui.bcat = was.bcat; select(was.t, was.c); frame1();
     out.ok = kt !== undefined && out.trial1 && out.outCleared && out.outSaid && out.back1 && out.trial2 && out.otherSaid && out.back2;
     window.fdSelfTest.z3Result = out; console.log("KIT TAKE-OFF WAIT page check", JSON.stringify(out));
+    return out;
+  },
+  // Cmd+C and Cmd+V go by what was chosen last (the design session's (a) after 358: docs/M0-AUDIT.md 361). Ordinary first, as today: a clip's
+  // slot pressed, Cmd+C, an empty slot pressed, Cmd+V; a step chosen by its number, Cmd+C, another chosen, Cmd+V; the instrument's title
+  // pressed, Cmd+C, Cmd+V; an item pressed on the timeline, Cmd+C, Cmd+V. Then the instrument's title pressed, the item right-clicked and
+  // DUPLICATE (or COPY) chosen: Cmd+C copies the item, Cmd+V pastes the item, the instrument is left alone. -> fdSelfTest.p13Result
+  p13: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), cmdK = (k) => key(k, { metaKey: true }), mid = (h) => stPress(h.x + (h.w >> 1), h.y + (h.h >> 1));
+    const rclick = (h) => { const r = cv.getBoundingClientRect(), x = h.x + (h.w >> 1), y = h.y + (h.h >> 1); cv.dispatchEvent(new MouseEvent("contextmenu", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 2, bubbles: true })); frame1(); };
+    const row = (label) => { frame1(); const it = menu && menu.items.find((i) => i.label === label); return it ? hits.filter((q) => q.click && q.tip === (it.tip || it.label)).pop() : null; };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, dev: seldev, sx: scrollX, cb: clipboard, ac: arrCopy };
+    if (showMaster) { showMaster = false; strip = -1; }
+    const t = 1, used = () => tr(t).used | madeOf(t), devs = () => JSON.stringify((model.tracks[t].devices || []).map(({ id, ...d }) => d)), clip0 = () => JSON.stringify(clipOf(model, t, 0));
+    const items = () => arrParse()[t].length, empty = [...Array(8).keys()].find((k) => k > 0 && !(used() >> k & 1));
+    setArrange(false); ui.tab = 0; select(t, 0); frame1();
+    const d0 = devs(), c0 = clip0(), u0 = used();
+    // 1. a clip's slot
+    { const sl = (k) => ({ x: t * CW + TOPX + (CW >> 1) + 6, y: rowY(k) + (ROW >> 1) });
+      let p = sl(0); stPress(p.x, p.y); cmdK("c"); out.slotCopied = !!clipboard && clipboard.kind === "clip";
+      p = sl(empty); stPress(p.x, p.y); cmdK("v"); await wait(500); frame1();
+      out.slotWords = heard().slice(0, 60); out.slotPasted = (used() >> empty & 1) === 1;
+      for (let i = 0; i < 4 && used() !== u0; i++) { send("w_undo", 0); await wait(300); } }
+    // 2. steps chosen by their numbers
+    { select(t, 0); ui.tab = 0; frame1(); frame1();
+      const tab = (s) => { frame1(); return hits.find((q) => new RegExp("^Choose step " + s + " to lock").test(q.tip || "")); };
+      let h = tab(1); if (h) mid(h); cmdK("c"); out.stepCopied = /^COPIED STEP 1/.test(heard());
+      h = tab(5); if (h) mid(h); cmdK("v"); await wait(400); frame1();
+      out.stepWords = heard().slice(0, 50); out.stepPasted = /^PASTED ONE STEP AT STEP 5/.test(out.stepWords);
+      lockNone(); for (let i = 0; i < 4 && clip0() !== c0; i++) { send("w_undo", 0); await wait(300); } }
+    // 3. the instrument, by its title
+    const title = () => { frame1(); let hd = devRects.find((q) => q.kind === "sound"); if (hd && hd.x + 40 > FW) { scrollX = Math.max(0, hd.x - BWID + scrollX - 6); frame1(); frame1(); hd = devRects.find((q) => q.kind === "sound"); } if (hd) stPress(hd.x + 20, hd.y + 3); return seldev === "sound"; };
+    out.devChosen = title(); cmdK("c"); await wait(200); out.devCopied = !!clipboard && clipboard.kind === "device";
+    cmdK("v"); await wait(500); frame1(); out.devWords = heard().slice(0, 50); out.devPasted = /^PASTED/.test(out.devWords);
+    for (let i = 0; i < 4 && devs() !== d0; i++) { send("w_undo", 0); await wait(300); }
+    const devCb = clipboard;
+    // 4. a timeline item pressed
+    setArrange(true); await wait(300);
+    const ib = items();
+    send("w_arrlay", t, 96, 16, 0, 0); await wait(400);
+    const itemHit = () => { frame1(); return hits.filter((q) => q.menu && q.y < TABY && /Delete takes it out/.test(q.tip || "") && (q.tip || "").includes(" of " + names[t] + ",") && (q.tip || "").includes(", " + posWords(96) + " for ")).pop(); };
+    let it = itemHit(); if (it) mid(it);
+    cmdK("c"); out.itemCopied = !!arrCopy && /IS COPIED/.test(heard());
+    cmdK("v"); await wait(500);
+    out.itemPasted = items() === ib + 2;
+    for (let i = 0; i < 3 && items() > ib + 1; i++) { send("w_undo", 0); await wait(300); }
+    // 5. the instrument's title, then the item chosen from its list: the keys take the item
+    ui.tab = 0; arrCopy = null; frame1();
+    out.devChosen2 = title(); clipboard = devCb;
+    it = itemHit(); if (it) { rclick(it); const r = row("DUPLICATE"); out.dupRow = !!r; if (r) mid(r); }
+    await wait(400); const ia = items();
+    cmdK("c"); await wait(200); out.newWordsC = heard().slice(0, 50);
+    out.newCopied = !!arrCopy && /IS COPIED/.test(out.newWordsC) && clipboard === devCb;
+    cmdK("v"); await wait(500); frame1(); out.newWordsV = heard().slice(0, 50);
+    out.newPasted = items() === ia + 1 && devs() === d0;
+    // .. and COPY from the item's list, then Cmd+V
+    arrCopy = null; out.devChosen3 = title();
+    it = itemHit(); if (it) { rclick(it); const r = row("COPY"); if (r) mid(r); }
+    const ib2 = items();
+    cmdK("v"); await wait(500); frame1();
+    out.copyWordsV = heard().slice(0, 50); out.copyRowPasted = /IS PASTED AT/.test(out.copyWordsV) && devs() === d0 && items() >= ib2;     // (at the playhead, over what the last paste laid there)
+    // put back
+    for (let i = 0; i < 8 && (items() !== ib || devs() !== d0); i++) { send("w_undo", 0); await wait(300); }
+    clipboard = was.cb; arrCopy = was.ac; ui.tab = was.tab; seldev = was.dev; scrollX = was.sx; setArrange(was.arr); await wait(200);
+    select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = items() === ib && devs() === d0 && used() === u0 && clip0() === c0;
+    out.ok = out.slotCopied && out.slotPasted && out.stepCopied && out.stepPasted && out.devChosen && out.devCopied && out.devPasted && out.itemCopied && out.itemPasted
+      && out.devChosen2 && out.newCopied && out.newPasted && out.copyRowPasted && out.leftAsFound;
+    window.fdSelfTest.p13Result = out; console.log("CMD+C AND CMD+V TAKE WHAT WAS CHOSEN LAST page check", JSON.stringify(out));
+    return out;
+  },
+  // The first note put in under a chosen timeline item is the chosen note (the design session's (b), docs/M0-AUDIT.md 362). Ordinary first:
+  // in the session, a note put in by a press, Delete: it goes. Then an item chosen on the timeline, its notes shown, one note put in by a press
+  // (which makes the item's clip its own), Delete: that note goes. -> fdSelfTest.p14Result
+  p14: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), mid = (h) => stPress(h.x + (h.w >> 1), h.y + (h.h >> 1));
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab };
+    if (showMaster) { showMaster = false; strip = -1; }
+    const t = 1, shownN = () => clipOf(model, t, sel.c).notes.length, items = () => arrParse()[t].length, owns = () => model.tracks[t].clips.filter((q) => q.i >= 16).length;
+    const gridOf = () => { frame1(); return hits.filter((q) => q.y >= TABY && q.start && "cursor" in q && q.w > 100 && q.h > 30).sort((a, b) => b.w * b.h - a.w * a.h)[0]; };
+    setArrange(false); select(t, 0); ui.tab = 1; await wait(500);
+    const c0 = JSON.stringify(clipOf(model, t, 0));
+    // the ordinary case
+    let n0 = shownN(), grid = gridOf();
+    if (grid) stPress(grid.x + 35, grid.y + 5);
+    await wait(400); out.putS = shownN() === n0 + 1;
+    key("Delete"); await wait(400); out.goneS = shownN() === n0;
+    // under a chosen item
+    setArrange(true); await wait(300);
+    const ib = items(), ob = owns();
+    send("w_arrlay", t, 96, 16, 0, 0); await wait(400); frame1();
+    const it = hits.filter((q) => q.menu && q.y < TABY && /Delete takes it out/.test(q.tip || "") && (q.tip || "").includes(" of " + names[t] + ",") && (q.tip || "").includes(", " + posWords(96) + " for ")).pop();
+    if (it) mid(it);
+    out.itemChosen = !!arrChosen(); ui.tab = 1; await wait(500);
+    n0 = shownN(); grid = gridOf();
+    if (grid) stPress(grid.x + 35, grid.y + 5);
+    await wait(500); frame1();
+    out.ownMade = owns() === ob + 1; out.putI = shownN() === n0 + 1; out.chosenI = !!selNote && selNote.t === t && selNote.c === sel.c;
+    key("Delete"); await wait(400); frame1();
+    out.goneI = shownN() === n0;
+    for (let k = 0; k < 8 && (items() !== ib || owns() !== ob); k++) { send("w_undo", 0); await wait(300); }
+    ownTo = null;      // (as p12)
+    ui.tab = was.tab; setArrange(was.arr); await wait(200); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = items() === ib && owns() === ob && JSON.stringify(clipOf(model, t, 0)) === c0;
+    out.ok = out.putS && out.goneS && out.itemChosen && out.ownMade && out.putI && out.chosenI && out.goneI && out.leftAsFound;
+    window.fdSelfTest.p14Result = out; console.log("THE FIRST NOTE UNDER A CHOSEN ITEM page check", JSON.stringify(out));
     return out;
   },
   // P3, P4 and P5 of the design session's list (docs/M0-AUDIT.md 359): the kit hearing's take-off wait. Ordinary first: A heard, B clicked, B
@@ -15626,7 +15734,7 @@ function drawClip() {
     if (there) { selNote = { t, c, s: st, p: pitch }; return say("THAT STEP HAS A NOTE OF THAT PITCH ALREADY: IT IS CHOSEN."); }
     if (SNAP === 24) send("w_toggle", t, c, st, pitch);
     else { send("w_noteput", t, c, st, pitch, 100, SNAP === 12 ? 12 : 0); if (m) send("w_noteedit", t, c, st, pitch, 3, m); }
-    selNote = { t, c, s: st, p: pitch };
+    selNote = { t, c: ownTo && ownTo.t === t && ownTo.from === c ? ownTo.to : c, s: st, p: pitch };      // (chosen where it landed: the first note under a linked item made the item's clip its own, the design session's (b), docs/M0-AUDIT.md 362)
   };
   const mx = mouse.x - ox, inG = mx >= gx && mx < gx + gwid && mouse.y >= gy && mouse.y < gy + ghei, hov = inG && !drag ? noteAt(mouse.x, mouse.y) : null, hz = hov ? zoneOf(hov, mx) : 0;
   const qp = inG ? pitchAt(mouse.y) : 0, qn = inG ? (isKit ? padLabel(qp - 36) : noteName(qp)) : "", qs = inG ? Math.floor(unitAt(mouse.x) / 24) : 0;

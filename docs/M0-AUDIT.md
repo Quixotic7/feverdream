@@ -13962,3 +13962,43 @@ ELASTICAT put on track 6 and undone after, MST on, 12 rows and the hidden clip a
 shown by `selectStrip` where the large view covers its header, as the Move or the FM-1 shows it). Ordinary first in each: the large view on
 its track; a sample on a pad; the arrows among a track's slots. Before: `p6Hidden`, `p6Back`, `p7NoPad`, `p8Down` to `p8Enter`, `p8Rows`
 false. After: all pass.
+
+## 361. Cmd+C and Cmd+V on a timeline item go by what was chosen last (the design session's (a), after 358)
+
+Reproduced first by the self-test below on the tree before: the instrument's title pressed, the item right-clicked and DUPLICATE chosen
+(the new item chosen), Cmd+C: "COPIED SUB. CHOOSE A TRACK, THEN PASTE." (the instrument, not the item); Cmd+V: "PASTED SUB ON BASS: SUB."
+(the instrument pasted over itself, the item not pasted).
+
+- **Cause:** as 358's: `copyChosen` and `pasteChosen` took the timeline's item only with `focusKind === "track"`, which a list's row never
+  sets, and `copyChosen` asked the chosen steps first.
+- **The fix:** the item is copied, and the copied item pasted at the playhead onto the chosen track, when the item was what was chosen
+  last (`lastPick === "item"`) or, as before, when the timeline was what was last pressed (`focusKind === "track"`); the item's own rule
+  comes before the steps' in `copyChosen`. A press anywhere after the item clears `lastPick`, so a device title or a step pressed after it is
+  what the keys take, as today. The item's list's COPY row now chooses the item it copies, as its other rows do.
+- **Words:** unchanged ("SUB 1 ON BARS 8 IS COPIED.", "SUB 1 IS PASTED AT BAR 1.").
+
+Tests: `fdSelfTest.p13()` (page; presses, a right-click, the list's rows pressed and the keys). Ordinary first, all as today: a clip's slot
+pressed, Cmd+C, an empty slot pressed, Cmd+V: "PASTED INTO CLIP 4 OF BASS"; step 1 chosen by its number, Cmd+C, step 5 chosen, Cmd+V:
+"PASTED ONE STEP AT STEP 5 OF SUB 1"; the instrument's title, Cmd+C, Cmd+V: "PASTED SUB ON BASS"; an item pressed, Cmd+C, Cmd+V: pasted.
+Then the instrument's title, DUPLICATE from the item's list, Cmd+C and Cmd+V: the item copied and pasted, the instrument unchanged; and
+COPY from the item's list, Cmd+V: the item pasted. Before: `newCopied`, `newPasted` false. After: all pass. Found while testing (item 2's
+first reproduction): a clip copied by Cmd+C from a slot pressed and pasted by Cmd+V on another pressed slot works in this page.
+
+## 362. The first note put in under a chosen timeline item is the chosen note (the design session's (b))
+
+Reproduced first by the self-test below on the tree before: an item of BASS chosen on the timeline, its notes shown, one note put in by a
+press (which makes the item's clip its own, "SUB 1 ON THE TIMELINE IS NOW ITS OWN CLIP."), Delete: nothing happened, the note stayed.
+
+- **Cause:** `putAt` chose the new note on the clip the press aimed at (the linked clip), but the same send turned the item's clip into its
+  own, and `arrMakeOwn` chose the own slot, so the chosen note named a clip that was no longer shown: it was neither drawn chosen nor taken
+  by Delete (whose rule asks the chosen note's clip to be the one shown).
+- **The fix:** `putAt` chooses the new note on the clip where the edit landed: the item's own clip when `ownTo` redirected it.
+- **Same pattern elsewhere:** the note's drag and its end (`selNote` after `w_notemove` and `w_noteedit`) choose on the clip of the note
+  pressed, which is already the own clip once one edit has made it so; only the first edit redirects.
+- **Found, not changed (a page fault outside this item):** `ownTo` (the page's memory of "this item's edits go to its own clip") is not let
+  go by an undo of the item's making: an item laid again at the same bar of the same track, from the same clip, then sends its first edit to
+  the own slot the undo emptied. The self-tests `p12` and `p14` let it go at their end.
+
+Tests: `fdSelfTest.p14()` (page; presses and Delete). Ordinary first: in the session, a note put in by a press, Delete: it goes. Then the
+first note under a chosen item: chosen (`selNote` on the shown own clip), Delete: it goes. Put back by undo. Before: `chosenI`, `goneI`
+false. After: all pass, with `p12` (358) in the same page.
