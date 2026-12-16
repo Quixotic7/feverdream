@@ -2557,10 +2557,9 @@ function deviceMenu(key, title) {
       { label: "SAVE AS A PRESET", tip: "The settings of " + nm + " kept under a name as yours: in the browser for any project, on a track or a return", pick: () => stripPresetAsk(s, at) },
       { label: "COPY", tip: "Remember " + nm + " as it stands, to paste it on a track, a return or the master. " + CMDKEY + "+C does the same", pick: () => copyDevice() },
       { label: "PASTE", tip: clipboard && clipboard.kind === "device" ? "Put the copied " + clipboard.entry.device + " on " + who : "No device is copied yet", pick: () => { if (!clipboard || clipboard.kind !== "device") return say("NO DEVICE IS COPIED YET."); pasteChosen(); } },
-      ...facts.map((q) => ({ label: q.name, tip: q.name + ": the effect set as it comes. Undo puts it back", pick: () => { const pre = JSON.stringify({ "feverdream-preset": 1, dw: 1, name: q.name, device: { type: P0.dev.type, p: Object.assign([...(P0.dev.p || [])], q.p) } }); send("w_presetload", 8 + s, at, pre); say(q.name + " LOADED ON " + who + "."); } })),
+      ...facts.map((q) => ({ label: q.name, tip: q.name + ": the effect set as it comes. Undo puts it back", pick: () => { const pre = JSON.stringify({ "feverdream-preset": 1, dw: 1, name: q.name, device: { type: P0.dev.type, p: Object.assign({}, P0.dev.p || {}, q.p) } }); send("w_presetload", 8 + s, at, pre); say(q.name + " LOADED ON " + who + "."); } })),
       ...mineP.map(([p]) => ({ label: "YOURS  " + p.name, tip: "Your preset " + p.name + ": into this one", pick: () => loadPresetStrip(p, s) })),
       { label: on ? "SWITCH OFF" : "SWITCH ON", tip: on ? nm + " off: the sound passes it as it is" : nm + " on again", pick: () => { send("w_stripfx", s, 3, at, on ? 0 : 1); say(nm + " OF " + who + (on ? " OFF." : " ON.")); } },
-      ...effectKinds().filter(([, k]) => k !== kind).map(([n2, k]) => ({ label: "SWAP FOR " + n2, tip: nm + " out, " + n2 + " in its place, with its first values. Undo brings " + nm + " back", pick: () => { send("w_stripfx", s, 5, at, k); say(who + ": " + nm + " SWAPPED FOR " + n2 + ", IN ITS PLACE."); } })),
       { label: "DELETE", tip: "Take " + nm + " out of " + who.toLowerCase() + ": the sound passes on without it. Undo brings it back. The Delete key does the same", pick: () => stripFxRemove(s, at, nm) }]);
   }
   const rack = key === "rack", ty = tr(sel.t).type, inst = rack || (key === "sound" && ty !== 2 && ty !== 4), can = rack || key.startsWith("ins") || key.startsWith("mfx") || key === "sound";      // (inst: the track's instrument, whole)
@@ -2573,7 +2572,6 @@ function deviceMenu(key, title) {
       { label: "COPY", tip: "Remember " + title + " as it stands, to paste it on another track. " + CMDKEY + "+C does the same", pick: () => copyDevice(64 + at) },
       { label: "PASTE", tip: clipboard && clipboard.kind === "device" ? "Put the copied " + clipboard.entry.device + " on " + trackName(sel.t) : "No device is copied yet", pick: () => { if (!clipboard || clipboard.kind !== "device") return say("NO DEVICE IS COPIED YET."); pasteChosen(); } },
       ...presetsFor(key),
-      ...mfxKinds().filter((k) => k.name !== title).map((k) => ({ label: "SWAP FOR " + k.name, tip: title + " out, " + k.name + " in its place, with its first values", pick: () => { send("w_mfx", sel.t, 0, at, k.kind); say(title + " IS NOW " + k.name + "."); } })),
       { label: "DELETE", tip: "Take " + title + " out: notes pass on without it. Undo brings it back", pick: () => mfxRemove(sel.t, at) }]);
   }
   if (key === "sound" && ty === 4) return addDeviceMenu(sel.t, mouse.x, mouse.y);
@@ -3351,8 +3349,8 @@ function stripName(s) { if (s === 2) return "MASTER"; const P0 = stripPlaces(s)[
 const sselOf = (s) => (model && model.ssel ? model.ssel[s] | 0 : 0);
 // A strip sequences as a track does (part 37; docs/M0-AUDIT.md 244). Its steps and its SEQ > STEP are the track's own
 // code: a strip has a track's address below 0 there (-1 - s), by which that code reads the strip's chosen clip
-// (js/view.js clipOf, tr, sxView), and what it sends for a track's step is said here as the strip's (sxSend: w_sstep,
-// w_sclip, w_slock). SQS: the strip whose steps and SEQ are shown, else -1
+// (js/view.js clipOf, tr, sxView), and what it sends for a track's step goes on the strip's address (SXE). SQS: the strip
+// whose steps and SEQ are shown, else -1
 const sxT = (s) => -1 - s;
 let SQS = -1, sxVc = { at: -1, key: "", v: null }, sxKindT = 0;
 function sxView(s) {                                    // the strip's chosen clip as the track's step code reads one (js/view.js derive)
@@ -3362,9 +3360,9 @@ function sxView(s) {                                    // the strip's chosen cl
   sxVc = { at: now, key, v: derive(one, 0, k) };
   return sxVc.v;
 }
-// A track's step command for a strip's address, as the strip's: 1 when it was one. What a strip's step has not (a
-// velocity, a ratchet, a slide, a note's pitch) goes nowhere
-const SXF = new Set(["w_noteedit", "w_trig", "w_stepunset", "w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_clipspan", "w_set", "w_mark", "w_audition", "w_pad", "w_padsel", "w_lockput", "w_lockdel"]);
+// What of a track's calls is left for a strip's address once SXE has sent its steps, locks, loop and clips on 8 + s (282):
+// the clip's rate and direction (w_set of SEQ, said as the strip's clip's), and what plays a note, which goes nowhere
+const SXF = new Set(["w_set", "w_audition", "w_pad", "w_padsel"]);
 function sxMixType(s) {                                // a strip's MIX worded as a track's mixer is (its LEVEL and PAN the same ids), DRIVE and GLUE as percents (248)
   const tm = CAT && CAT.byType.get(64), dl = CAT && CAT.effects.find((z) => z.name === "DELAY"), dw = dl && dl.params.find((q) => q.label === "DRY/WET" || q.label === "MIX");     // (a percent of 0..1, worded as DELAY's DRY/WET is)
   const pct = (id, label) => ({ ...(dw || {}), id, label, name: label[0] + label.slice(1).toLowerCase() });
@@ -3380,18 +3378,10 @@ function sxDevs(s) {                                    // a strip's devices for
 }
 const SXMM = new Set(["w_map", "w_macro", "w_macron", "w_macname", "w_macclear", "w_mod"]);     // the track's macro, mapping and modulator commands: a strip's while it is shown (FD_NT + s, 248)
 const sxDv = (s, dv) => (s < 2 && dv === 16 + s) || (dv >= 40 + 4 * s && dv < 44 + 4 * s) || dv === 52 + s;     // a device of strip s, by its number
-const SXUN = { 8: [1, 24], 9: [2, 0], 0: [3, 100], 1: [4, 0], 3: [5, 0], 4: [6, 1] };     // STEP_UNSET's value -> SSTEP's op and the value a new step has
 function sxSend(f, a) {
   const s = -1 - a[0];
   if (s < 0 || s > 2) return 1;
-  switch (f) {
-    case "w_noteedit": if (a[4] === 1 || a[4] === 3) send1("w_sstep", s, a[2], a[4] === 1 ? 1 : 2, a[5]); return 1;      // its LENGTH, its NUDGE
-    case "w_trig": { const op = ({ 0: 3, 1: 4, 3: 5, 4: 6 })[a[3]]; if (op) send1("w_sstep", s, a[2], op, a[4]); return 1; }     // CHANCE, CONDITION, FUNCTION, AMOUNT
-    case "w_stepunset": { const u = SXUN[a[3]]; if (u) send1("w_sstep", s, a[2], u[0], u[1]); return 1; }
-    case "w_toggle": send1("w_sstep", s, a[2], 0, -1); return 1;
-    case "w_noteput": send1("w_sstep", s, a[2], 0, 1); return 1;
-    case "w_notedel": case "w_stepclear": send1("w_sstep", s, a[2], 0, 0); return 1;
-    case "w_clipspan": send1("w_sclip", s, 5, a[2]); send1("w_sclip", s, 3, a[3]); return 1;      // its loop: first page, then length
+  switch (f) {                                          // (a strip's steps, values and loop go on its address 8 + s by the track's own commands, SXE: 282)
     case "w_set": if (a[1] === 1 && (a[2] === 11 || a[2] === 8)) send1("w_sclip", s, a[2] === 8 ? 4 : 6, a[3]); return 1;     // SEQ's DIRECTION, the clip's rate (272)
     default: return 1;                                  // (an undo mark, a step chosen in the engine, an audition: a track's own)
   }
@@ -3951,8 +3941,8 @@ function rename(t, x, y, what) {                        // x, y: where the name 
   edit = { t, x, y, ...what };
   nameIn.maxLength = edit.max || 11;
   nameIn.value = edit.raw ? edit.def : edit.save !== undefined ? tidy(edit.def) : edit.scene !== undefined ? snames[edit.scene] || "" : edit.clip !== undefined ? (cnames[t] && cnames[t][edit.clip]) || "" : names[t] || "";
-  nameIn.style.left = r.left + (BWID + x) * k + "px"; nameIn.style.top = r.top + y * k + "px";
-  nameIn.focus(); nameIn.select();
+  nameIn.style.left = Math.max(0, Math.min(r.left + (BWID + x) * k, innerWidth - 124)) + "px"; nameIn.style.top = Math.max(0, Math.min(r.top + y * k, innerHeight - 24)) + "px";
+  nameIn.focus({ preventScroll: true }); nameIn.select();     // (the hidden field kept inside the window: past its right edge it widened the page, which then scrolled sideways, 282)
 }
 function renameEnd(ok) {
   if (!edit) return;
@@ -6585,6 +6575,17 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         trackMenu(t0); out.fxTrackRows = colRows(); if (t1 !== undefined) { trackMenu(t1); out.fxTrackSave = /SAVE EFFECTS AS A RACK/.test(colRows()); } else out.fxTrackSave = "no track with an effect";
         rackMenu(t0, 0, 0); out.fxTrackList = !!menu && menu.items.some((r) => r.label === "ST FX  EFFECTS"); menu = null;
         library.kits = library.kits.filter((q) => q !== k); keepLibrary(); }
+      // a name asked for near the right edge (282): the hidden field stays inside the window and the page does not scroll sideways
+      { saveFxRackAsk(A); await wait(100); const rb = nameIn.getBoundingClientRect(); out.nameInWindow = rb.right <= innerWidth && scrollX === 0 && document.documentElement.scrollWidth <= innerWidth; renameEnd(false); }
+      // a return's effect's right-click (282): no SWAP FOR rows (the owner: the device's swap button does that); a factory preset
+      // applied by its row (it threw before: the values are an object by id)
+      { const ek = effectKinds().find(([nm]) => nm === "ECHO"), wasK = stripPlaces(0)[0] && stripPlaces(0)[0].dev.type;
+        if (ek) { send("w_stripfx", 0, 5, 0, ek[1]); await wait(500); }
+        selectStrip(0); deviceMenu("sfx:0", "ECHO"); const rowsE = menu ? menu.items.map((r) => r.label) : []; out.fxMenuNoSwap = rowsE.length > 0 && !rowsE.some((l) => /^SWAP/.test(l));
+        const cat = menu && menu.items.find((r) => r.label === "CAT DELAY"), p0 = JSON.stringify(stripPlaces(0)[0].dev.p); menu = null;
+        let threw = false; try { if (cat) cat.pick(); } catch (e) { threw = true; } await wait(500);
+        out.fxFactory = !!cat && !threw && JSON.stringify(stripPlaces(0)[0].dev.p) !== p0 && /CAT DELAY LOADED ON RETURN A/.test(heard());
+        send("w_undo", 0); send("w_undo", 0); await wait(500); out.fxFactoryUndone = stripPlaces(0)[0] && stripPlaces(0)[0].dev.type === wasK; }
       // EXPAND on the master's effect (277): an EQ 8 put on the master opens large, drawn from the master's own place (its dv and data
       // slot, the panel's), and closes; the chosen track's devices have no large view open meanwhile
       { const e8 = effectKinds().find(([nm]) => nm === "EQ 8"); if (e8) { send("w_stripfx", 2, 0, e8[1]); await wait(500); }
@@ -6617,7 +6618,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       && out.toolRot && /BAKE WRITES NOTES/.test(out.bake) && out.lowerLanes === "CHANCE|CONDITION|FUNCTION|FN AMOUNT"
       && /^RENAME\|(PLAY|STOP)\|COPY\|PASTE HERE\|(DELETE|NEW CLIP)$/.test(out.slotRows) && out.pastedOnB && /HOLDS LOCKS ONLY/.test(out.noTrackPaste) && out.modeToggle && out.folNamesReturn
       && out.colRowsA === "MUTE|STOP ITS CLIP|COPY THE TRACK|PASTE OVER IT|SAVE AS A RACK|LOAD A RACK" && out.colRowsM === "STOP ITS CLIP|LOAD A RACK"
-      && out.fxSaved && out.fxOnB && out.fxUndone && out.fxTrackSave === true && out.fxTrackList && /LOAD A RACK/.test(out.fxTrackRows) && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed && out.phoneStep
+      && out.fxSaved && out.fxOnB && out.fxUndone && out.fxTrackSave === true && out.fxTrackList && /LOAD A RACK/.test(out.fxTrackRows)
+      && out.fxMenuNoSwap && out.fxFactory && out.fxFactoryUndone && out.nameInWindow && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed && out.phoneStep
       && out.fnAdd === "QUANTIZE|HUMANIZE|SWING|LENGTH" && /^\[4,0,\d+\]$/.test(out.fnSwing) && out.fnRow === "TAKE IT OUT|MAKE IT QUANTIZE|MAKE IT HUMANIZE|MAKE IT SWING|MAKE IT LENGTH" && out.fnGone;
     console.log("STRIPS page check", JSON.stringify(out));
     return out;
@@ -12147,7 +12149,7 @@ function stepFill(t, c, s, hand) {                        // the notes in hand o
 function stepClick(s) {
   if (SQS >= 0) {                                       // a strip's step: on or off, as on the Move (244)
     const on = (seqData(sxT(SQS), sselOf(SQS), true).get(s) || []).length > 0;
-    send1("w_sstep", SQS, s, 0, -1);
+    send("w_toggle", sxT(SQS), sselOf(SQS), s, 60);     // (the track's NOTE_TOGGLE on the strip's address, its row's pitch 60: 282)
     say("STEP " + (s + 1) + " OF " + SNAME[SQS] + (on ? " OFF: ITS VALUES AND LOCKS WITH IT. UNDO PUTS THEM BACK." : " ON: ITS LOCKS PLAY FOR ITS LENGTH."));
     return;
   }
@@ -13898,7 +13900,7 @@ function drawBottom() {
   if (over || (drag && drag.r.cursor === "ns-resize" && drag.p.y >= TABY - 3)) rect(0, TABY, W, 1, c);
   ["DEVICES", "CLIP", "ROUTES"].forEach((nm, i) => {
     rect(2 + i * 58, TABY + 1, 56, TABH - 1, PAPER);
-    button(2 + i * 58, TABY + 1, 56, TABH - 1, nm, ui.tab === i, { tip: [ui.tab === 0 ? "The chosen track's devices are shown" : "Show the chosen track's devices. Tab", ui.tab === 1 ? "The chosen clip is shown: its notes, or on an audio track its sound" : "Show the chosen clip: its notes, or on an audio track its sound. Tab",
+    button(2 + i * 58, TABY + 1, 56, TABH - 1, nm, ui.tab === i, { tip: [ui.tab === 0 ? "The chosen track's devices are shown" : "Show the chosen track's devices. Tab", ui.tab === 1 ? (showMaster ? "The chosen clip is shown: its lanes of locks" : "The chosen clip is shown: its notes, or on an audio track its sound") : showMaster ? "Show the chosen clip: its lanes of locks. Tab" : "Show the chosen clip: its notes, or on an audio track its sound. Tab",     // (a return's or the master's: the design session's words, 282)
       ui.tab === 2 ? "Where each track's sound and notes go is shown" : "Show where each track's sound and notes go"][i], click: () => { ui.tab = i; } }, [ACC.dev, ACC.clip, ACC.mix][i]);
   });
   box(0, TABY, W, BOT - TABY + 1, fade([ACC.dev, ACC.clip, ACC.mix][ui.tab] || ACC.dev, 0.45));      // the part's own colour round it

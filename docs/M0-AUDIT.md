@@ -12265,3 +12265,42 @@ Tests:
   page was scrolled sideways in the widened preview (the track's LOAD A RACK list then opened off the left edge); not looked into.
 
 Differs by design: on a track an effects rack's macros and modulators are not loaded (the owner's rule).
+
+## 282. The closing of the returns' and the master's rework (item 7)
+
+- **The Info box over a return's or the master's CLIP tab** reads "The chosen clip is shown: its lanes of locks" (the design session's
+  words), "Show the chosen clip: its lanes of locks. Tab" before it is chosen; a track's as before.
+- **Copies the track's code now covers, deleted:** `sxSend`'s cases for a step's length, nudge, chance, condition, function, unset,
+  toggle, put, delete, clear and loop, with `SXUN` (never reached: `SXE` sends those on 8 + s first); `SXF` is down to the clip's rate
+  and direction and the calls that play notes. A click on a return's step goes by the track's `w_toggle` on its address (it was the
+  strip's own `w_sstep`): off, its values and locks go with it, undo brings them back.
+- **No SWAP FOR rows on a right-click, the owner's instruction.** The owner, in their words: "right clicking on a device should not
+  include swap options since there is a dedicated swap button on devices." Taken out of a return's and the master's effect menu and of a track's MIDI effect menu, the two
+  that had them; the device's swap button still swaps (checked on return A).
+- **A fault found by mouse:** a factory preset chosen from a return's effect menu threw ("(P0.dev.p || []) is not iterable") and did
+  nothing: an effect's values are an object by id. Now "CAT DELAY LOADED ON RETURN A.", one step of undo.
+- **The page scrolled sideways after a name was asked for** (seen in 281; the design session asked whether it was the page or the
+  preview). It was the page, at a normal window width too (1024 wide): a name asked for near the right edge (return A's SAVE AS A
+  RACK) put the hidden name field at 1161 px, past the window's edge; the page became 1282 wide and focusing the field scrolled it
+  258 px sideways, so a later list opened off the left. The field is now kept inside the window and focused without scrolling
+  (`rename`); the same steps leave the page at 0.
+- **A modulator's "REPLACE WITH ..." rows stay:** a modulator's slot has no swap button of its own, so they are the only way to swap
+  it (told to the design session).
+- **The closing lists** (shared notes folder, `strip-closing-lists-282.md`): differs by design with a reason each, the known gaps, and
+  every return-only piece left in `core/` and `web/js/` with why it stays.
+
+Checked by mouse in the page (`?fresh&vol=0`, 1400 by 1200):
+- UNLOCK on return A's step row: step 3 on, CHOOSE FOR LOCKS, DELAY's FEEDBK dragged to 72 % (marked locked), UNLOCK: "EVERY LOCK
+  TAKEN OFF STEP 3.", FEEDBK 45 % again, the step still on. Locked again and the step clicked off: "STEP 3 OF RETURN A OFF: ITS VALUES
+  AND LOCKS WITH IT. UNDO PUTS THEM BACK."
+- The effect menu's rows on return A: SAVE AS A PRESET, COPY, PASTE, (factory presets), (yours), SWITCH OFF / ON, DELETE.
+- A factory preset on a return's effect: DELAY swapped for ECHO by the swap button; CAT DELAY from the menu: MIX 100 % to 50 %.
+- SAVE AS and LOAD on a return's effect: SAVE AS A PRESET, Enter: "SAVED YOUR ECHO PRESET ECHO."; FDBK turned to 65 %; YOURS  ECHO:
+  "LOADED YOUR PRESET ECHO INTO THE ECHO OF RETURN A.", FDBK 30 % again.
+- The CLIP tab's Info box on return A and on track 1. No new error in the console.
+
+Tests:
+- `web/test.mjs`: a return's step clicked off by the track's toggle takes its lock with it; undo brings it back.
+- `fdSelfTest.strips()`: a name asked for at return A's SAVE AS A RACK keeps the hidden field inside the window and the page unscrolled;
+  return A's effect menu has no SWAP row; CAT DELAY applied from it changes ECHO's values and says so; undone.
+  All passing (with `bigBtn` as in 277).

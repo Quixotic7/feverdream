@@ -2150,6 +2150,19 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     jA.effects === 1 && jA.chain === 1 && jA.rack === 1 && okB && bLoaded && aSame && bBack && okT && tKept && tFx && macWorks && tBack && okM && mLoaded && mBack && no5 && noKit && still,
     JSON.stringify({ text: jA.devices.map((d) => d.role + d.at).join(), okB, bLoaded, aSame, bBack, okT, tKept, tFx, macWorks: [sv1, sv2], tBack, okM, mLoaded, mM: mM.maps, mBack, no5, noKit, still, err: x.last && x.last.err }));
 }
+{ // a return's step clicked off by the track's NOTE_TOGGLE on its address (the page's step row since docs/M0-AUDIT.md 282) takes its
+  // values and locks with it, as a track's does; undo brings them back
+  const x = engine();
+  x.w_new();
+  const A = 8, MA = 0xFFFFFF00, sc = () => ((x.model().sclips || [])[0] || []).find((q) => q.i === 0) || {};
+  x.w_toggle(A, 0, 2, 60); x.w_lockput(A, 0, 2, MA, 0, 0.3);
+  const n1 = (sc().locks || []).length, on1 = (sc().notes || []).length;
+  x.fl = 0; x.w_toggle(A, 0, 2, 60); x.fl = undefined;
+  const n2 = (sc().locks || []).length, on2 = (sc().notes || []).length;
+  x.w_undo(0);
+  const n3 = (sc().locks || []).length;
+  ok("a return's step clicked off by the track's toggle takes its locks with it; undo brings them back", n1 === 1 && on1 === 1 && n2 === 0 && on2 === 0 && n3 === 1, [n1, on1, n2, on2, n3].join());
+}
 { // a track's lanes on the timeline (core.h, fd_apt), by the page's own commands: two points of the level, and the
   // arrangement plays the track rising; the points come to the page with the project, and a lane is cleared
   const x = engine();
