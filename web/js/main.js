@@ -431,10 +431,10 @@ function ownFollow() {
   if (clip === ownTo.to) ownTo.seen = true;
   else if (clip < 0 || ownTo.seen || clip !== ownTo.from) ownTo = null;
 }
-const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_cliphold", "w_clipput", "w_trackcopy", "w_tool", "w_fn", "w_kitload"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
+const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_clipmove", "w_cliphold", "w_clipput", "w_trackcopy", "w_tool", "w_fn", "w_kitload"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
 const send1 = (f, ...a) => {
   if (SQS >= 0 && SXMM.has(f) && a[0] === sel.t) a = [8 + SQS, ...a.slice(1)];     // a strip's macros, mappings and modulators (248)
-  else if (SXE.has(f) && typeof a[0] === "number" && a[0] < 0 && a[0] >= -3) { a = [8 + (-1 - a[0]), ...a.slice(1)]; if (f === "w_clipcopy" && a[2] < 0 && a[2] >= -3) a[2] = 8 + (-1 - a[2]); if (f === "w_trackcopy" && a[1] < 0 && a[1] >= -3) a[1] = 8 + (-1 - a[1]); if (f === "w_tool") a[3] = a[2] === 0 || a[2] === 4 || a[2] === 5 ? 60 : -1; }     // (a SEQ tool: the track's STEP_TOOL on its address, its steps one row at the pitch they are put at: 278)     // (no translation into the strip's own commands: the track's, 266)
+  else if (SXE.has(f) && typeof a[0] === "number" && a[0] < 0 && a[0] >= -3) { a = [8 + (-1 - a[0]), ...a.slice(1)]; if ((f === "w_clipcopy" || f === "w_clipmove") && a[2] < 0 && a[2] >= -3) a[2] = 8 + (-1 - a[2]); if (f === "w_trackcopy" && a[1] < 0 && a[1] >= -3) a[1] = 8 + (-1 - a[1]); if (f === "w_tool") a[3] = a[2] === 0 || a[2] === 4 || a[2] === 5 ? 60 : -1; }     // (a SEQ tool: the track's STEP_TOOL on its address, its steps one row at the pitch they are put at: 278)     // (no translation into the strip's own commands: the track's, 266)
   else if (f !== "w_sstep" && f !== "w_sclip" && f !== "w_slock" && f !== "w_sunlock" && typeof a[0] === "number" && a[0] < 0 && SXF.has(f) && sxSend(f, a)) return;     // a strip's step (244)
   if (f === "w_set" && SQS >= 0 && lockStep >= 0 && sxDv(SQS, a[1])) { send1("w_slock", SQS, lockStep, a[1], a[2], a[3]); return; }     // a strip's step chosen and its knob turned: a lock there (244)
   let noRec = false;
@@ -3558,8 +3558,9 @@ function drawStripCol(s, x, k0) {
   rect(x + CW - 1, SY + HEAD, 1, TABY - SY - HEAD, LINE);
   for (let k = rowTop; k < Math.min(ROWS, rowTop + VIS); k++) {
     const y = rowY(k), used = st.used >> k & 1, on = st.clip === k && S.state[0] > 0, cue = st.queued === k, chosen = me && sselOf(s) === k, lit = on || (cue && blink);
-    const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: (used ? sclipName(s, k) + " of " + who + ", its locks" : "Empty slot of " + who) + (chosen ? ", chosen" : ". Click to choose it") + ". Double-click for its lanes of locks; right-click for more",
-      click: () => selectStrip(s, k), dbl: () => { selectStrip(s, k); if (!used) newClip(sxT(s), k); ui.tab = 1; }, menu: () => clipMenu(sxT(s), k) });     // (the track's slot menu and new clip, 274)
+    const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: (used ? sclipName(s, k) + " of " + who + ", its locks" : "Empty slot of " + who) + (chosen ? ", chosen" : ". Click to choose it") + ". Double-click for its lanes of locks; right-click for more" + (used ? ". Drag it to another slot to move it; with Alt, to copy it" : ""),
+      click: () => selectStrip(s, k), dbl: () => { selectStrip(s, k); if (!used) newClip(sxT(s), k); ui.tab = 1; }, menu: () => clipMenu(sxT(s), k),
+      drag: () => clipCarry(sxT(s), k), drop: clipDrop, end: () => { if (carry && carry.clip) carry = null; } });     // (dragged to another slot: 369)     // (the track's slot menu and new clip, 274)
     if (used) {
       const bw = Math.min(ROW + 1, 18);
       fillr(x + 2, y + 1, CW - 5, ROW - 2, lit ? c : fade(c, over ? 0.85 : 0.68));
@@ -3711,8 +3712,9 @@ function drawSession() {
     for (let k = rowTop; k < Math.min(ROWS, rowTop + VIS); k++) {
       const y = rowY(k), used = (T.used >> k & 1) | (madeOf(t) >> k & 1), on = T.clip === k, cue = T.queued === k, me = isSel && sel.c === k, lit = on || (cue && blink);
       // the clip itself chooses it, to edit; its button on the left plays or stops it
-      const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: used ? "Clip " + (k + 1) + " of " + name + (me ? ", chosen. Double-click for its notes" : ". Click to choose it; double-click for its notes")
+      const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: used ? "Clip " + (k + 1) + " of " + name + (me ? ", chosen. Double-click for its notes" : ". Click to choose it; double-click for its notes") + ". Drag it to another slot to move it; with Alt, to copy it"
         : "Empty slot" + (me ? ", chosen. Double-click for a new clip in it" : ". Click to choose it; double-click for a new clip in it"), click: () => select(t, k), dbl: () => { select(t, k); if (!used) newClip(t, k); ui.tab = 1; },
+        drag: () => clipCarry(t, k), drop: clipDrop, end: () => { if (carry && carry.clip) carry = null; },     // (dragged to another slot: 369)
         menu: () => clipMenu(t, k) });
       if (recSlot(t, k)) {                              // being recorded into: red; blinking, as a queued clip does, while its end waits for the bar line. Its button ends the recording (365)
         const bw = Math.min(ROW + 1, 18), ix = x + 2 + ((bw - 4) >> 1), iy = y + ((ROW - 5) >> 1), note = T.type !== 3, waits = recWaits(t, k), bars = note && T.clip === k && T.step >= 0 ? Math.floor(T.step / 16) + 1 : 0;
@@ -3922,6 +3924,30 @@ function pasteClip(t, k) {
   send("w_clipput", t, k);
   const words = "PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t);
   if (clipboard.t !== t) landSay(t, k, clipboard.nl | 0, words); else say(words + ".");
+}
+// A clip dragged to another slot (docs/PAGE-CLIPS-SPEC.md 1, docs/M0-AUDIT.md 369): the slot under the pointer, a track's or (t below 0) a
+// return's or the master's; null outside the session's slots
+function slotAt() {
+  if (arrange || !S || mouse.y < SY + HEAD || mouse.y >= MIXY || mouse.x < TOPX || bigOver()) return null;
+  const col = Math.floor((mouse.x - TOPX) / CW), k = rowTop + Math.floor((mouse.y - SY - HEAD) / ROW);
+  if (k < rowTop || k >= Math.min(ROWS, rowTop + VIS)) return null;
+  return col < 8 ? { t: col, k } : col - 8 < nStrips() ? { t: -1 - (col - 8), k } : null;
+}
+const slotUsed = (t, k) => !!(((tr(t).used | (t >= 0 ? madeOf(t) : 0)) >> k) & 1);
+const clipCarry = (t, k) => { if (!carry && slotUsed(t, k) && !(t >= 0 && recSlot(t, k))) carry = { label: clipName(t, k), clip: { t, k } }; };      // (an empty slot, or one being recorded into, is not carried: rule 9)
+// let go: on another slot it moves there (with Alt held, a copy), replacing what is there; on itself, outside the slots, or after Escape nothing.
+// A move or copy onto another track or return as PASTE HERE allows it, in its words; the moved clip, if it was the one chosen, is chosen where it lands
+function clipDrop() {
+  const q = carry && carry.clip, to = q && slotAt();
+  if (!to || (to.t === q.t && to.k === q.k)) return;
+  if ((to.t < 0) !== (q.t < 0)) return say(to.t < 0 ? "A CLIP OF A TRACK HOLDS NOTES: IT IS PASTED ONTO A TRACK. " + trackName(to.t) + "'S CLIPS HOLD LOCKS ONLY." : "A CLIP OF " + trackName(q.t) + " HOLDS LOCKS ONLY: IT IS PASTED ONTO A RETURN OR THE MASTER.");
+  if (to.t >= 0 && recSlot(to.t, to.k)) return say("SLOT " + (to.k + 1) + " OF " + trackName(to.t) + " IS BEING RECORDED INTO: NOTHING IS MOVED ONTO IT.");
+  const copy = altHeld, nm = carry.label, nl = (clipOf(model, q.t, q.k).locks || []).length;
+  const chosen = q.t < 0 ? showMaster && strip === -1 - q.t && sselOf(-1 - q.t) === q.k : !showMaster && sel.t === q.t && sel.c === q.k;
+  send(copy ? "w_clipcopy" : "w_clipmove", q.t, q.k, to.t, to.k);
+  if (!copy && chosen) { if (to.t < 0) selectStrip(-1 - to.t, to.k); else select(to.t, to.k); }
+  const words = nm + " OF " + trackName(q.t) + (copy ? " COPIED TO SLOT " : " MOVED TO SLOT ") + (to.k + 1) + (to.t !== q.t ? " OF " + trackName(to.t) : "");
+  if (to.t !== q.t) landSay(to.t, to.k, nl, words); else say(words + ".");
 }
 // A return's or the master's slot (t below 0) has the same rows, on its own clip, by the same commands (274)
 function clipMenu(t, k) {
@@ -7581,6 +7607,77 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.ok = out.stepCut && out.stepBack && out.keysPasted && out.asItWas && out.cutEmpty && out.cutUndo && out.cutPasted && out.cutRow && out.cutRowEmpty && out.editRow && out.editEmpty
       && out.lockCounted && out.retPasted && out.refused && out.leftAsFound;
     window.fdSelfTest.cut2Result = out; console.log("CUT, COPY AND PASTE OF A CLIP BY THE KEYS page check", JSON.stringify(out));
+    return out;
+  },
+  // Item 1 of docs/PAGE-CLIPS-SPEC.md, a clip dragged to another slot (docs/M0-AUDIT.md 369). Ordinary first: a press on a clip's slot that does not
+  // move chooses it, nothing moved. Then by pointer drags: BASS's clip to an empty slot (moved, one Cmd+Z puts both back), with Alt (copied, the
+  // tag "+ "), onto a slot that holds a clip (replaced), onto the kit with a lock that does not fit (counted), onto a return (refused), Escape
+  // while carried, let go on itself, let go outside the slots, a recording slot not carried, and among the returns. -> fdSelfTest.drag1Result
+  drag1: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), cmdK = (k, o = {}) => key(k, { metaKey: true, ...o });
+    const ev = (type, x, y, alt = false) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, altKey: alt })); };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, strips: ui.strips, s0: sselOf(0), s1: sselOf(1) };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); ui.tab = 0; ui.strips = true; select(1, 0); frame1();
+    const t = 1, used = (q = t) => tr(q).used | madeOf(q), u0 = used(), Q = (k, q = t) => clipOf(model, q, k), notes = (k, q = t) => Q(k, q).notes.length;
+    const slot = (col, k) => { frame1(); return { x: col * CW + TOPX + (CW >> 1) + 6, y: rowY(k) + (ROW >> 1) }; };
+    // a press on (col, k), moved past the drag distance and over (col2, k2) (or the point p2), then let go; esc: Escape while carried
+    const dragTo = async (col, k, col2, k2, o = {}) => { const a = slot(col, k), b = o.p2 || slot(col2, k2); ev("pointermove", a.x, a.y); ev("pointerdown", a.x, a.y); ev("pointermove", a.x + 4, a.y + 1, o.alt); ev("pointermove", b.x, b.y, o.alt); frame1(); out.tagSeen = out.tagSeen || !!(carry && carry.clip); if (o.look) o.look(); if (o.esc) { key("Escape"); frame1(); } ev("pointerup", b.x, b.y, o.alt); await wait(o.ms || 500); frame1(); };
+    const empties = [...Array(8).keys()].filter((q) => q > 0 && !(used() >> q & 1)), [e1, e2, e3] = empties, n0 = notes(0), c0 = JSON.stringify(Q(0));
+    // the ordinary case: a press that does not move chooses the slot
+    { const p = slot(t, e1); stPress(p.x, p.y); frame1(); out.chosen = sel.t === t && sel.c === e1 && used() === u0; }
+    // moved to an empty slot; one Cmd+Z puts both back
+    select(t, 0); frame1();
+    let tagCol = null;
+    await dragTo(t, 0, t, e1, { look: () => { const to = typeof slotAt === "function" ? slotAt() : null; tagCol = to ? [to.t, to.k] : null; } });
+    out.moved = notes(e1) === n0 && n0 > 0 && !(used() >> 0 & 1); out.wMoved = heard(); out.underPointer = !!tagCol && tagCol[0] === t && tagCol[1] === e1;
+    out.followed = sel.t === t && sel.c === e1;
+    cmdK("z"); await wait(500); frame1(); out.undoBoth = JSON.stringify(Q(0)) === c0 && !(used() >> e1 & 1);
+    // with Alt: a copy, the tag "+ "
+    let tag = "";
+    await dragTo(t, 0, t, e2, { alt: true, look: () => { tag = (altHeld ? "+ " : "") + (carry && carry.label || ""); } });
+    out.copied = notes(e2) === n0 && notes(0) === n0; out.wCopied = heard(); out.plusTag = /^\+ \S/.test(tag);
+    // onto a slot that holds a clip: it is replaced
+    send("w_toggle", t, e3, 3, 72); await wait(300);
+    await dragTo(t, e2, t, e3);
+    out.replaced = notes(e3) === n0 && !(used() >> e2 & 1);
+    // onto the kit: a lock on BASS's instrument, which the kit has not, does not fit, and is counted
+    { const src = (model.tracks[t].devices || []).find((d) => d.role === "src"), kt = [...Array(8).keys()].find((q) => tr(q).type === 2), ke = kt === undefined ? -1 : [...Array(8).keys()].find((q) => q > 0 && !(used(kt) >> q & 1));
+      if (src && ke >= 0) {
+        send("w_lockput", t, e3, 0, src.id, 0, 0.3); await wait(400);
+        await dragTo(t, e3, kt, ke, { ms: 1000 });
+        out.wLock = heard(); out.lockCounted = new RegExp("^" + clipName(t, e3).replace(/[^A-Z0-9 ]/g, ".") + " OF .* MOVED TO SLOT " + (ke + 1) + " OF .*, 1 LOCK DID NOT FIT\\.").test(out.wLock) || /MOVED TO SLOT \d+ OF .*, 1 LOCK DID NOT FIT\./.test(out.wLock);
+        out.kitHas = !!(used(kt) >> ke & 1) && !(used() >> e3 & 1);
+        send("w_clipop", kt, ke, 0); await wait(300);
+      } }
+    // onto a return: refused, nothing changed
+    await dragTo(t, 0, 8, e1);
+    out.refusedRet = /HOLDS NOTES: IT IS PASTED ONTO A TRACK/.test(heard()) && notes(0) === n0 && !(stripSt(0).used >> e1 & 1);
+    // Escape while carried, let go on itself, let go outside the slots: nothing changes
+    const before = used() + ":" + JSON.stringify(Q(0));
+    await dragTo(t, 0, t, e1, { esc: true }); out.escNothing = used() + ":" + JSON.stringify(Q(0)) === before && !carry;
+    await dragTo(t, 0, t, 0, { p2: { ...slot(t, 0), x: slot(t, 0).x + 8 } }); out.selfNothing = used() + ":" + JSON.stringify(Q(0)) === before;
+    await dragTo(t, 0, 0, 0, { p2: { x: TOPX + 4, y: SY + 4 } }); out.outNothing = used() + ":" + JSON.stringify(Q(0)) === before;
+    // a recording slot is not carried
+    send("w_recclip", t, e1); await wait(400); frame1();
+    let recCarry = true; await dragTo(t, e1, t, e2, { look: () => { recCarry = !!(carry && carry.clip); } });
+    out.recNotCarried = !recCarry && !(used() >> e2 & 1);
+    send("w_rec", 0); send("w_play", 0); await wait(400); send("w_clipop", t, e1, 0); await wait(300);
+    // among the returns: return A's clip to another of its slots
+    { send("w_sclip", 0, 2, 6); await wait(200); selectStrip(0, 6); if (!(stripSt(0).used >> 6 & 1)) send("w_toggle", -1, 6, 0, 60); await wait(400);
+      await dragTo(8, 6, 8, 7);
+      out.retMoved = !!(stripSt(0).used >> 7 & 1) && !(stripSt(0).used >> 6 & 1); out.wRet = heard();
+      await dragTo(8, 7, 9, 7); out.retAcross = !!(stripSt(1).used >> 7 & 1) && !(stripSt(0).used >> 7 & 1);
+      send("w_clipop", -2, 7, 0); await wait(300); }
+    // put back
+    for (const k of [e1, e2, e3]) if ((used() >> k & 1) && !(u0 >> k & 1)) { send("w_clipop", t, k, 0); await wait(200); }
+    send("w_sclip", 0, 2, was.s0); send("w_sclip", 1, 2, was.s1); await wait(400);
+    ui.tab = was.tab; ui.strips = was.strips; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = used() === u0 && JSON.stringify(Q(0)) === c0;
+    out.ok = out.chosen && out.moved && /^.* OF .* MOVED TO SLOT \d+\.$/.test(out.wMoved) && out.underPointer && out.undoBoth && out.copied && / COPIED TO SLOT \d+\.$/.test(out.wCopied) && out.plusTag
+      && out.replaced && out.lockCounted && out.kitHas && out.refusedRet && out.escNothing && out.selfNothing && out.outNothing && out.recNotCarried && out.retMoved && out.retAcross && out.leftAsFound;
+    window.fdSelfTest.drag1Result = out; console.log("A CLIP DRAGGED TO ANOTHER SLOT page check", JSON.stringify(out));
     return out;
   },
   // P3, P4 and P5 of the design session's list (docs/M0-AUDIT.md 359): the kit hearing's take-off wait. Ordinary first: A heard, B clicked, B
@@ -16627,6 +16724,7 @@ function drawStatus() {
   // still says it. The screen reader's line always gets the words, whichever of the two shows them.
   const prompt = edit && edit.save !== undefined ? "NAME YOUR " + edit.what + ". RETURN SAVES IT, ESCAPE DOES NOT." : edit ? "RENAMING TRACK " + (edit.t + 1) + ". RETURN KEEPS THE NAME, ESCAPE LEAVES IT AS IT WAS."
     : drag && carry && carry.pad != null ? "CARRYING PAD " + (carry.pad + 1) + " " + carry.label + ". LET GO ON ANOTHER PAD TO MOVE IT THERE; THE TWO CHANGE PLACES IF THAT ONE HOLDS A SOUND. HOLD ALT TO COPY IT."
+    : drag && carry && carry.clip ? "CARRYING " + carry.label + " OF " + trackName(carry.clip.t) + ". LET GO ON ANOTHER SLOT TO MOVE IT THERE, REPLACING WHAT IS THERE; HOLD ALT TO COPY IT. ESCAPE LEAVES IT WHERE IT WAS."
     : drag && carry && carry.sound ? "CARRYING " + carry.label + ". LET GO ON AN AUDIO TRACK'S CLIP, OR IN MY SAMPLES IN THE BROWSER TO KEEP IT AS A FILE THERE."
     : drag && carry ? (carry.move != null ? "MOVING " + carry.label + ". LET GO WHERE IT SHOULD SIT IN THE CHAIN." : "CARRYING " + carry.label + ". LET GO OVER A TRACK" + (carry.kind === "effect" || carry.kind === "midi effect" ? ", OR IN THE CHAIN OF DEVICES." : ".")) : "";
   const flashing = now < flash.until, pointed = prompt || (over ? over.tip : "");
@@ -16652,13 +16750,15 @@ function drawStatus() {
     const overPad = carry.pad != null && padRects.some((q) => q.l !== carry.pad && mouse.x >= q.x && mouse.x < q.x + q.w && mouse.y >= q.y && mouse.y < q.y + q.h);
     const sd = carryBrowsed() ? dropStrip() : -1;     // (a return's or the master's column, or its lane shown: where browserDrop puts it, 322; only for what it takes, a thing from the browser: BETA-18-REVIEW-3 W3, 336)
     const along = carry.smove != null ? (showMaster && strip >= 0 ? strip : -1) : -2;     // a return's effect moved along its own lane: the lane's colour and no frame, as a track's device moved along the track's (BETA-18-REVIEW-4 Z4, 345)
-    const t = sd >= 0 || along > -2 ? -1 : carry.pad != null ? (overPad ? sel.t : -1) : carry.move != null ? (insertAt() >= 0 ? sel.t : -1) : carry.mmove != null ? (mfxAt() >= 0 ? sel.t : -1) : dropTrack();     // (a MIDI effect moved along its lane: as a device moved, no frame: E, 351)
+    const t = carry.clip || sd >= 0 || along > -2 ? -1 : carry.pad != null ? (overPad ? sel.t : -1) : carry.move != null ? (insertAt() >= 0 ? sel.t : -1) : carry.mmove != null ? (mfxAt() >= 0 ? sel.t : -1) : dropTrack();     // (a MIDI effect moved along its lane: as a device moved, no frame: E, 351)
     const big = carryBrowsed() && inBig();               // (inside a large view: round the large view, in the lane owner's colour: X2, 351)
     if (big && (sd >= 0 || t >= 0)) box(TOPX, SY, W - TOPX, TABY - SY, sd >= 0 ? SCOL[sd] : PAL[t]);
     else if (sd >= 0) { if (mouse.y < TABY) box(TOPX + (8 + sd) * CW, SY, CW - 1, TABY - SY, SCOL[sd]); else box(BWID, TABY, W - BWID, H - STAT - TABY, SCOL[sd]); }
     if (t >= 0 && !big && carry.move == null && carry.mmove == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(TOPX, ARY[t], W - TOPX, ARH - 1, PAL[t]); else if (mouse.y < TABY) box(TOPX + t * CW, SY, CW - 1, TABY - SY, PAL[t]); else box(BWID, TABY, W - BWID, H - STAT - TABY, PAL[t]); }
-    const tag = (carry.pad != null && cmdHeld ? "+ LAYER " : carry.pad != null && altHeld ? "+ " : "") + carry.label;      // (a copy, while Alt is held; more layers for the pad under it, while Cmd or Ctrl is)
-    rect(mouse.x + 8, mouse.y + 6, tw(tag) + 8, 11, sd >= 0 ? SCOL[sd] : along >= 0 ? SCOL[along] : t >= 0 ? PAL[t] : INK);
+    const cc = carry.clip ? (carry.clip.t < 0 ? SCOL[-1 - carry.clip.t] : PAL[carry.clip.t]) : null;     // a clip carried: the slot under the pointer framed in its colour, and only that (369)
+    if (cc) { const to = slotAt(); if (to && !(to.t === carry.clip.t && to.k === carry.clip.k)) box(TOPX + (to.t < 0 ? 7 - to.t : to.t) * CW + 1, rowY(to.k), CW - 3, ROW - 1, cc); }
+    const tag = ((carry.pad != null || carry.clip) && cmdHeld && !carry.clip ? "+ LAYER " : (carry.pad != null || carry.clip) && altHeld ? "+ " : "") + carry.label;      // (a copy, while Alt is held; more layers for the pad under it, while Cmd or Ctrl is)
+    rect(mouse.x + 8, mouse.y + 6, tw(tag) + 8, 11, cc || (sd >= 0 ? SCOL[sd] : along >= 0 ? SCOL[along] : t >= 0 ? PAL[t] : INK));
     text(mouse.x + 12, mouse.y + 8, tag, PAPER);
   }
 }
@@ -17272,6 +17372,7 @@ addEventListener("keydown", (e) => {
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && ((!sxOn && tr(sel.t).type === 3) || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip
   if (focusKind === "browser" && !menu && ui.bopen && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); browKey(e.key); return; }
   if (e.key === "Escape" && focusKind === "browser" && !menu && (kitHear || hearSrc)) { if (!kitTryCancel()) { hearStop(); say("STOPPED."); } return; }
+  if (e.key === "Escape" && drag && carry && carry.clip) { const q = carry.clip; carry = null; say(clipName(q.t, q.k) + " OF " + trackName(q.t) + " STAYS WHERE IT WAS."); return; }      // (a clip carried: nothing moved, 369)
   if (e.key === "Escape") { if (menu) menu = null; else if (askBox) { askBox = null; say("NOT DONE."); } else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockNone(); send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
   if ((e.key === "Delete" || e.key === "Backspace") && !arrange && gridFocus && focusKind === "clip") { e.preventDefault(); if (sxOn) deleteClip(sxT(strip), sselOf(strip)); else deleteClip(sel.t, sel.c); return; }      // the chosen clip, when the slots were what was last pressed: a return's or the master's too (BETA-18-REVIEW-3 U2, 325)
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selPt && lastPick === "point") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrPointDel(selPt.t, selPt.id, selPt.pos); return; }      // a lane's point chosen

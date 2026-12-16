@@ -1051,6 +1051,7 @@ static int sx_clip_op(const fd_cmd *k)
     case FC_NOTE_TOGGLE: case FC_STEP_UNSET: case FC_PARAM_UNLOCK: case FC_UNDO_MARK: case FC_LOCK_CARRY: case FC_LANE_MODE:     /* (the page's steps on a strip, 266; its lanes' play modes, 271) */
     case FC_LAUNCH: case FC_CLIP_LAUNCH: case FC_CLIP_COPY: case FC_CLIP_NAME: case FC_CLIP_LEN:     /* (its clips launched, set, copied, named and made, as a track's: 274) */
     case FC_CLIP_HOLD: case FC_CLIP_PUT:                /* (its clip copied or cut and pasted by the keys, as a track's: 366) */
+    case FC_CLIP_MOVE:                                  /* (its clip dragged to another slot, as a track's: 369) */
     case FC_TRACK_COPY:                                 /* (a return made a copy of the other whole: 276) */
     case FC_STEP_TOOL:                                  /* (the Move's clip tools on a return's or the master's clip: 278) */
     case FC_KIT_LOAD:                                   /* (an effects rack loaded on a return or the master: 281; any other kit or rack is refused there) */
@@ -4239,6 +4240,70 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         mark(t, c);
         r->result = clip_into(&g_held, g_held_t, t, c);
         break;
+    case FC_CLIP_MOVE: {                                /* a clip dragged to another slot (docs/PAGE-CLIPS-SPEC.md 1, docs/M0-AUDIT.md 369) */
+        const int a = k->a, b = k->b, sx = SXT(t);
+        const char *const nm = g_name ? g_name : "MOVE CLIP";
+        if (a < 0 || a >= FD_NT + 3 || b < 0 || b >= FD_NC || c < 0 || c >= FD_NC)
+            return refuse(r, "No such place to move to");
+        if (!sx != !SXT(a))
+            return refuse(r, "A clip of a return or the master is moved onto a return or the master, a track's onto a track");
+        if (!SXCL(t, c)->used)
+            return refuse(r, "That slot holds no clip to move");
+        if ((!sx && q_rec_slot(t, 0) == c) || (!SXT(a) && q_rec_slot(a, 0) == b))
+            return refuse(r, "A slot being recorded into is not moved, and nothing is moved onto it");
+        if (a == t && b == c)
+            break;
+        {
+            const fd_clip src = *SXCL(t, c);
+            fd_play *const p = sx ? &Q.sx[t - FD_NT] : &Q.tr[t];
+            int i, items = 0;
+            /* kept for undo as one step: the slot it goes to, the slot it leaves, and within a track its timeline (items, own clips' session clip) */
+            if (sx)
+                sx_keep(nm, a - FD_NT, b), sx_keep(nm, t - FD_NT, c), u_join_last();
+            else {
+                u_push(nm, a, b), g_markh[a][b] = clip_hash(&P.t[a].clip[b]);
+                u_push(nm, t, c), g_markh[t][c] = clip_hash(&P.t[t].clip[c]), u_join_last();
+            }
+            if (!sx && a == t) {
+                for (i = 0; i < P.t[t].na; i++)
+                    items += P.t[t].arr[i].clip == c;
+                for (i = FD_NC; i < FD_NCA; i++)
+                    items += P.t[t].clip[i].used && P.t[t].clip[i].src == c;
+                if (items)
+                    u_push_arr(nm, t), u_join_last();
+            }
+            r->result = clip_into(&src, t, a, b);
+            m_clip_init(SXCL(t, c));
+            touch_clip(t, c), touch_clip(a, b);
+            if (a == t) {                               /* within its track: the player, the chosen clip, the items and own clips follow it */
+                if (p->clip == c)
+                    p->clip = (int8_t)b;                /* (its step and its start kept: it plays on) */
+                if (p->queued == c)
+                    p->queued = (int8_t)b;
+                if (sx) {
+                    if (P.ssel[t - FD_NT] == c)
+                        P.ssel[t - FD_NT] = (uint8_t)b, touch_project();
+                } else {
+                    if (P.t[t].clip_sel == c)
+                        P.t[t].clip_sel = (uint8_t)b, touch_track(t);
+                    for (i = 0; i < P.t[t].na; i++)
+                        if (P.t[t].arr[i].clip == c)
+                            P.t[t].arr[i].clip = (uint8_t)b;
+                    for (i = FD_NC; i < FD_NCA; i++)
+                        if (P.t[t].clip[i].used && P.t[t].clip[i].src == c)
+                            P.t[t].clip[i].src = (uint8_t)b, touch_clip(t, i);
+                    if (items)
+                        touch_arr(t);
+                }
+            } else {                                    /* to another: a wait dropped, the track it left stopped as a deleted clip's is */
+                if (p->queued == c)
+                    p->queued = -1;
+                if (p->clip == c)
+                    launch_at(t, -1, q_when(t, -1));
+            }
+        }
+        break;
+    }
     case FC_LANE_SET: {
         fd_track *tr = &P.t[t];
         fd_clip *cl = &tr->clip[c];

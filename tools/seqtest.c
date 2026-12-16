@@ -1997,6 +1997,101 @@ static void test_clip_hold(void)
        !cut && back == 2 && refused == -1000 && gone == -1000, why);
 }
 
+/* ------------------------------------------------------------------ a clip dragged to another slot (docs/PAGE-CLIPS-SPEC.md 1, docs/M0-AUDIT.md 369) */
+static void test_clip_move(void)
+{
+    char why[600];
+    int pos0, pos1, copied, moved, sel5, notes5, empty0, back0, back5, q7, wait_drop, own, src9, it9, it_back, src_back;
+    int stop1, other2, notes24, item_left, sxp, sxsel, sx0, sxundo, sxacross, refused_kind, refused_empty, refused_rec, same, one_step;
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0), C(FC_NOTE_TOGGLE, 1, 0, 4, 62, 0, 0), C(FC_NOTE_TOGGLE, 1, 0, 8, 64, 0, 0);
+    /* the ordinary case: ALT's copy, CLIP_COPY, leaves the clip where it was */
+    C(FC_CLIP_COPY, 1, 0, 1, 3, 0, 0);
+    copied = P.t[1].clip[0].nn == 3 && P.t[1].clip[3].nn == 3;
+    C(FC_CLIP_OP, 1, 3, 0, 0, 0, 0);
+    /* 1. a playing clip moved within its track: plays on from its new slot, no restart; the chosen clip follows; one undo puts both back */
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    play(bar_s() * 0.4, 0);
+    pos0 = Q.tr[1].pos;
+    moved = C(FC_CLIP_MOVE, 1, 0, 1, 5, 0, 0);
+    pos1 = Q.tr[1].pos;
+    sel5 = P.t[1].clip_sel == 5, notes5 = P.t[1].clip[5].nn, empty0 = !P.t[1].clip[0].used;
+    play(0.01, 0);
+    snprintf(why, sizeof why, "copy: %s; move: result %d, plays clip %d at pos %d (was %d, then %d), chosen 5: %d, notes in 5: %d, 0 empty: %d",
+             copied ? "yes" : "NO", moved, Q.tr[1].clip + 1, pos1, pos0, Q.tr[1].pos, sel5, notes5, empty0);
+    ok("a playing clip moved within its track plays on from its new slot without a restart; the slot it left is empty",
+       copied && moved == 0 && Q.tr[1].clip == 5 && pos1 == pos0 && Q.tr[1].pos >= pos0 && Q.tr[1].pos > 0 && sel5 && notes5 == 3 && empty0, why);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    back0 = P.t[1].clip[0].nn, back5 = P.t[1].clip[5].used;
+    one_step = 0;
+    C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    one_step = P.t[1].clip[5].nn == 3 && !P.t[1].clip[0].used;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "after one undo: clip 1 holds %d notes, clip 6 used %d; redo: both moved again %d", back0, back5, one_step);
+    ok("one undo puts both slots back; one redo moves it again", back0 == 3 && !back5 && one_step && P.t[1].clip[0].nn == 3, why);
+    C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    /* 2. a clip waiting to start, moved within its track: the wait follows */
+    C(FC_NOTE_TOGGLE, 1, 2, 0, 67, 0, 0);
+    C(FC_LAUNCH, 1, 2, 0, 0, 0, 0);
+    C(FC_CLIP_MOVE, 1, 2, 1, 7, 0, 0);
+    q7 = Q.tr[1].queued == 7;
+    C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    /* 3. the timeline's items and an own clip's session clip follow within the track; one undo puts them back */
+    C(FC_ARR_LAY, 1, -1, 0, 16, 0, 0), C(FC_ARR_LAY, 1, -1, 32, 16, 0, 0);
+    own = C(FC_ARR_EDIT, 1, -1, 32, 6, 0, 0);
+    C(FC_CLIP_MOVE, 1, 0, 1, 9, 0, 0);
+    it9 = P.t[1].na >= 1 && P.t[1].arr[0].clip == 9;
+    src9 = own >= FD_NC && P.t[1].clip[own].src == 9;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    it_back = P.t[1].arr[0].clip == 0 && P.t[1].clip[0].nn == 3 && !P.t[1].clip[9].used;
+    src_back = own >= FD_NC && P.t[1].clip[own].src == 0;
+    snprintf(why, sizeof why, "the wait followed to 8: %d; item on clip 10: %d, own clip %d from 10: %d; undo: item on 1 and clip back %d, own from 1 %d",
+             q7, it9, own, src9, it_back, src_back);
+    ok("a waiting clip's wait, the timeline's items and an own clip's session clip follow a move within the track; undo puts them back",
+       q7 && it9 && src9 && it_back && src_back, why);
+    /* 4. to another track: the track left stops as DELETE stops it, the other does not start it; its items stay; a wait is dropped */
+    C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    play(0.05, 0);
+    C(FC_NOTE_TOGGLE, 1, 3, 0, 69, 0, 0);
+    C(FC_CLIP_MOVE, 1, 0, 2, 4, 0, 0);
+    stop1 = Q.tr[1].queued == -2 || Q.tr[1].clip < 0;
+    other2 = Q.tr[2].clip != 4 && Q.tr[2].queued != 4;
+    notes24 = P.t[2].clip[4].nn == 3 && !P.t[1].clip[0].used;
+    item_left = P.t[1].arr[0].clip == 0;
+    C(FC_LAUNCH, 1, 3, 0, 0, 0, 0);
+    C(FC_CLIP_MOVE, 1, 3, 2, 6, 0, 0);
+    wait_drop = Q.tr[1].queued != 3 && Q.tr[1].queued != 6 && Q.tr[2].queued != 6;
+    snprintf(why, sizeof why, "track 2 stops: %d (plays %d, queued %d); track 3 not started: %d; clip on track 3 slot 5 with 3 notes, 1 empty: %d; item stays on clip 1: %d; a wait dropped: %d",
+             stop1, Q.tr[1].clip + 1, Q.tr[1].queued, other2, notes24, item_left, wait_drop);
+    ok("a clip moved to another track: the track it left stops, the other does not start it, its items stay, a wait is dropped",
+       stop1 && other2 && notes24 && item_left && wait_drop, why);
+    /* 5. a return's clip, within the return and to return B */
+    C(FC_LAUNCH, FD_NT, 0, 1, 0, 0, 0);
+    play(0.05, 0);
+    C(FC_CLIP_MOVE, FD_NT, 0, FD_NT, 3, 0, 0);
+    sxp = Q.sx[0].clip == 3, sxsel = P.ssel[0] == 3, sx0 = !P.sclip[0][0].used && P.sclip[0][3].used;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    sxundo = P.sclip[0][0].used && !P.sclip[0][3].used;
+    C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    C(FC_CLIP_MOVE, FD_NT, 3, FD_NT + 1, 2, 0, 0);
+    sxacross = P.sclip[1][2].used && !P.sclip[0][3].used && (Q.sx[0].queued == -2 || Q.sx[0].clip < 0) && Q.sx[1].clip != 2;
+    snprintf(why, sizeof why, "return A plays 4: %d, chosen 4: %d, slots: %d; undo: %d; to return B: %d", sxp, sxsel, sx0, sxundo, sxacross);
+    ok("a return's clip moves as a track's: within it, one undo, and to the other return", sxp && sxsel && sx0 && sxundo && sxacross, why);
+    /* 6. refusals: a track's clip onto a return; an empty slot; a slot being recorded into; onto its own slot nothing changes */
+    C(FC_NOTE_TOGGLE, 2, 0, 0, 60, 0, 0);
+    refused_kind = C(FC_CLIP_MOVE, 2, 0, FD_NT, 5, 0, 0);
+    refused_empty = C(FC_CLIP_MOVE, 2, 11, 2, 12, 0, 0);
+    same = C(FC_CLIP_MOVE, 2, 0, 2, 0, 0, 0) == 0 && P.t[2].clip[0].nn == 1;
+    C(FC_REC_CLIP, 5, 8, 0, 0, 0, 0);
+    refused_rec = C(FC_CLIP_MOVE, 5, 8, 5, 9, 0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "onto a return %d, an empty slot %d, a recording slot %d; onto itself: kept %d", refused_kind, refused_empty, refused_rec, same);
+    ok("a move is refused from a track onto a return, from an empty slot and from a slot being recorded; onto its own slot nothing changes",
+       refused_kind == -1000 && refused_empty == -1000 && refused_rec == -1000 && same, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    play(0.05, 0);
+}
+
 int main(void)
 {
     test_arm();
@@ -2030,6 +2125,7 @@ int main(void)
     test_rec_move();
     test_rec_clip();
     test_clip_hold();
+    test_clip_move();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }

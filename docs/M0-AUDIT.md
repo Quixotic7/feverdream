@@ -14206,3 +14206,44 @@ held at the left edge: the roll pans left, the loop's end at the pointer, 16 pag
 then the left: the roll pans each way, 16 pages; the start mark held past the right edge of a 3-page clip: 3 pages. Before: `added`,
 `oneUndo`, `sixteen`, `saidOnce`, `pannedRight`, `pannedLeft`, `leftUndo`, `startPans` false. After: all pass, with `loop4` and `len4` in
 the same page.
+
+## 369. A clip dragged to another slot moves it there; with Alt, copies it (docs/PAGE-CLIPS-SPEC.md 1)
+
+Reproduced first by the self-test below on the tree before: a press on BASS's clip moved to an empty slot and let go: nothing (a slot's hit had
+no drag), the clip where it was; the same with Alt, onto a full slot, onto the kit, among the returns: nothing.
+
+- **Engine (`core/cmd.def`, `core/cmd.c`, `core/model.c`, `core/core.h`):** `CLIP_MOVE` (127, new): clip c of track t into slot b of track a,
+  which it replaces, as CLIP_COPY does (`clip_into`: its locks carried onto the same kind of device, a return's clip only between the returns
+  and the master; result how many locks did not fit), and the slot it left emptied. One step of undo for all of it: the slot it goes to and
+  the slot it leaves are kept (`u_push` / `sx_keep`) and joined (`u_join_last`, new: undo and redo take joined steps together), and within
+  its track its timeline too when an item or an own clip followed it. Within its track (answers 2 and 3): the player's clip and a wait to
+  start follow it with no restart (its step and start kept), the chosen clip follows, the timeline's items that played it play it in its
+  new slot, and own clips made from it are made from the new slot (the timeline's undo step now keeps each own clip's session clip, `fd_tl`
+  `src`, so the undo puts it back). To another track or return: the track it left stops as DELETE stops a playing clip (at its LAUNCH AT,
+  the emptied slot silent at once), a wait to start is dropped, the other does not start it, and the items on the track it left stay as
+  DELETE leaves them, playing the emptied slot (confirmed by the test). Refused from an empty slot, from or onto a slot being recorded into.
+- **Page (`web/js/main.js`, `web/js/cmds.js`):** a track's and a return's slot that holds a clip carries it when pressed and moved past the
+  drag distance (rule 1); the play button on it is no handle; an empty slot or one being recorded into is not carried (rule 9). While carried:
+  the tag at the pointer is the clip's name ("+ " and the name with Alt held), in the clip's track colour; the slot under the pointer, and only
+  that, is framed in that colour; no column is framed (rule 2). Let go on another slot: `w_clipmove`, or with Alt `w_clipcopy` (rules 3-5);
+  across tracks and returns as PASTE HERE allows it, refused in its words (rule 6); on itself, outside the slots, or after Escape: nothing
+  (rule 7). A moved clip that was the chosen one is chosen where it landed.
+- **Words and tips (rule 11):** "SUB 1 OF BASS MOVED TO SLOT 4." / "... MOVED TO SLOT 4 OF KIT, 1 LOCK DID NOT FIT." / "... COPIED TO SLOT 5.",
+  the locks counted as a paste counts them (`landSay`, 366); a slot's tip gains "Drag it to another slot to move it; with Alt, to copy it".
+- **Mine, please check:** the Info box while carried, "CARRYING SUB 1 OF BASS. LET GO ON ANOTHER SLOT TO MOVE IT THERE, REPLACING WHAT IS
+  THERE; HOLD ALT TO COPY IT. ESCAPE LEAVES IT WHERE IT WAS."; Escape's words "SUB 1 OF BASS STAYS WHERE IT WAS."; a drop onto a recording
+  slot refused ("SLOT 5 OF BASS IS BEING RECORDED INTO: NOTHING IS MOVED ONTO IT."); the moved clip chosen where it lands when it was chosen.
+- **To know:** an undo of a move puts both slots back but leaves the player on the slot the clip was moved to, as an undo of DELETE leaves a
+  stopped clip stopped. The phone layout's slots are not dragged (the spec: the session; the phone has its own row of clips).
+
+Tests: `tools/seqtest.c` `test_clip_move` (ordinary first: CLIP_COPY keeps the source. A playing clip moved within its track plays clip 6 at the
+same step with no restart, chosen, 1 empty; one undo puts both back, one redo moves it again; a wait follows it; the items and an own clip's
+session clip follow, undo puts them back; to another track: the track left stops, the other does not start it, its item stays, a wait is
+dropped; a return's clip within return A, one undo, to return B; refusals: a track's onto a return, an empty slot, a recording slot; onto
+itself nothing). Before (the test built against the engine before, CLIP_MOVE sent as 127): 6 FAIL. After: all pass. `tools/cmdtest.c`'s
+session sends CLIP_MOVE, replayed from the saved project alike. Page `fdSelfTest.drag1()` (presses and moves by pointer events, Alt on the
+events, Escape by the key). Ordinary first: a press that does not move chooses the slot. Then moved (one Cmd+Z puts both back), copied with
+Alt, onto a full slot, onto the kit with "1 LOCK DID NOT FIT", onto a return refused, Escape, on itself, outside the slots, a recording slot
+not carried, a return's clip within return A and to return B. Before: `tagSeen`, `moved`, `underPointer`, `followed`, `copied`, `plusTag`,
+`replaced`, `lockCounted`, `kitHas`, `refusedRet`, `retMoved`, `retAcross` false. After: all pass, with `cut2` and `p13` in the same page
+(`strips()` there: only `bigBtn`, the preview's size, as before).

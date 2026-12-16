@@ -319,6 +319,8 @@ static void session(void)
     /* a clip held and pasted, as the page's copy and paste by the keys (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366) */
     C(FC_CLIP_HOLD, 2, 0, 0, 0, 0, 0);
     C(FC_CLIP_PUT, 2, 13, 0, 0, 0, 0);
+    /* a clip dragged to another slot, as the page's drag (docs/PAGE-CLIPS-SPEC.md 1, docs/M0-AUDIT.md 369) */
+    C(FC_CLIP_MOVE, 2, 13, 2, 14, 0, 0);
     /* last, a new clip recorded into an empty slot (docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365). Its end (Record off, the clock stopped)
      * cuts it by how far its recording got, which is the engine's running state, not the project's, as the notes Record writes are: so
      * nothing after it here ends it */

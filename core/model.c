@@ -2311,7 +2311,7 @@ typedef struct { uint8_t engine, preset, off, seq, ins[FD_NINS]; float insp[FD_N
                  uint8_t mfx[FD_NMFX], moff; float mfxp[FD_NMFX][FD_INSP]; uint32_t id_mfx[FD_NMFX]; int16_t mblob[FD_NMFX][FD_MBLOB], sblob[FD_MBLOB], iblob[FD_NINS][FD_MBLOB];
                  uint8_t mod[FD_NMOD], modoff, nmap; float modp[FD_NMOD][FD_INSP]; uint32_t id_mod[FD_NMOD]; fd_map map[FD_NMAP];
                  uint8_t nzone, zsel; float zone[FD_NZONE][ZF_N], zgrp[FD_NZGRP][ZG_N]; char zpath[FD_NZONE][160]; } fd_chain;      /* (and ZONES's zones with their sounds' names: docs/DEVICES-PLAN.md 4) */      /* (its modulators, and its mappings, which follow their slots: 1.2) */      /* (and its MIDI effects: docs/DEVICES-PLAN.md 1.1) */     /* path, dname: the instrument a MULTI plays, and what it is called; of any other instrument, nothing */
-typedef struct { uint8_t na; fd_arr arr[FD_NARR]; uint16_t napt; fd_apt apt[FD_NAPT]; } fd_tl;      /* a track's timeline, kept for undo */
+typedef struct { uint8_t na; fd_arr arr[FD_NARR]; uint16_t napt; fd_apt apt[FD_NAPT]; uint8_t src[FD_NCO]; } fd_tl;      /* a track's timeline, kept for undo; src: each own clip's session clip, which a clip moved within its track changes with its items (docs/M0-AUDIT.md 369) */
 /* the strips' effects, kept for undo (docs/M0-AUDIT.md 234): what each place holds, its values, its id, its data beside them */
 typedef struct { uint8_t ret[2], ret_ins[2], xk[3][FD_NINS], rnone; uint16_t xoff; float retp[2][FD_INSP], xp[3][FD_NINS][FD_INSP], fx[FX_NP];
                  uint32_t id_fx[4], xid[3][FD_NINS]; int16_t xblob[3][FD_NINS][FD_MBLOB]; fd_mm sxm[3]; } fd_strips;
@@ -2472,8 +2472,21 @@ void u_push_mix(const char *what, int t, int id)        /* -11: a value of track
     U[i].ps = (int8_t)id, U[i].bpm = dev_get(t, DV_MIX, id);
     u_n++, u_r = 0;
 }
-static void tl_take(const fd_track *k, fd_tl *o) { o->na = k->na, memcpy(o->arr, k->arr, sizeof o->arr), o->napt = k->napt, memcpy(o->apt, k->apt, sizeof o->apt); }
-static void tl_put(fd_track *k, const fd_tl *o) { k->na = o->na, memcpy(k->arr, o->arr, sizeof o->arr), k->napt = o->napt, memcpy(k->apt, o->apt, sizeof o->apt); m_own_drop(k); }
+static void tl_take(const fd_track *k, fd_tl *o)
+{
+    int i;
+    o->na = k->na, memcpy(o->arr, k->arr, sizeof o->arr), o->napt = k->napt, memcpy(o->apt, k->apt, sizeof o->apt);
+    for (i = 0; i < FD_NCO; i++)
+        o->src[i] = k->clip[FD_NC + i].src;
+}
+static void tl_put(fd_track *k, const fd_tl *o)
+{
+    int i;
+    k->na = o->na, memcpy(k->arr, o->arr, sizeof o->arr), k->napt = o->napt, memcpy(k->apt, o->apt, sizeof o->apt);
+    for (i = 0; i < FD_NCO; i++)
+        k->clip[FD_NC + i].src = o->src[i];
+    m_own_drop(k);
+}
 static void st_take(const fd_project *p, fd_strips *o)
 {
     memcpy(o->ret, p->ret, sizeof o->ret), memcpy(o->ret_ins, p->ret_ins, sizeof o->ret_ins), memcpy(o->xk, p->xk, sizeof o->xk);
@@ -2568,6 +2581,8 @@ void u_push_sclip(const char *what, int s, int ci)     /* -12: strip s's clip ci
     U[i].ps = (int8_t)ci, U[i].snap = P.sclip[s % 3][ci & (FD_NC - 1)];
     u_n++, u_r = 0;
 }
+/* the newest step joined to the one before it: undo and redo take them as one (a clip moved: its two slots and what followed it, 369) */
+void u_join_last(void) { if (u_n > 1 && !u_r) U[u_n - 1].j = 1; }
 void u_push_arr(const char *what, int t)                /* -10: track t's timeline */
 {
     tl_take(&P.t[t], &U[u_room(what, t, -10)].tl);

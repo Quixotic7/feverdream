@@ -141,6 +141,7 @@ export const CALLS = {
   w_clipcopy: ["CLIP_COPY", (t0, c0, t1, c1) => F(t0, c0, t1, c1)],
   w_cliphold: ["CLIP_HOLD", (t, c) => F(t, c)],          // clip c of track t held as it is now, outside the project (docs/M0-AUDIT.md 366)
   w_clipput: ["CLIP_PUT", (t, c) => F(t, c)],            // the clip held, into slot c of track t
+  w_clipmove: ["CLIP_MOVE", (t0, c0, t1, c1) => F(t0, c0, t1, c1)],     // clip c0 of track t0 moved into slot c1 of track t1: one step of undo (369)
   w_lane: ["LANE_SET", (t, c, lane, field, v) => F(t, c, lane, field, v)],
   w_padfile: ["PAD_FILE", (t, pad, path) => F(t, -1, pad, 0, 0, 0, { blob: new TextEncoder().encode(path) })],     // a file on the engine's own host, by its path there
   w_noteput: ["NOTE_PUT", (t, c, step, pitch, vel, len) => F(t, c, step, pitch, vel, len)],      // len in parts of a step, 24 a step; 0: the track's own
