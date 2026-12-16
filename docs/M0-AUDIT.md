@@ -12712,3 +12712,37 @@ project; the other self-tests change the project as they go too (they send comma
 
 Tests: the page opened with `?vol=0&selftest` (no `?fresh`): `strips()` returns the refusal, `pass` false, and the browser's storage is
 the same before and after; with `?fresh` the self-tests run as before (`strips()` all passing, with `bigBtn` as in 277).
+
+## 301. On the Move a return's effect change is one step of undo; 289's words and lights (E1)
+
+E1 (found at 284, not in the review; the design session: fix it, before the rest): on the Move a return's or the master's effect put
+in, replaced, moved, switched or taken out kept no step of undo, so the next Undo undid the track's last step instead ("UNDO EFFECT",
+and track 2's CRUSH went while return A stayed REVERB). The engine keeps a strip's step only when the command is not sent continuing
+(`FC_STRIP_FX`: the page groups one gesture's edits of a return so, review 6), and the Move's `cmd()` sends every change continuing.
+
+- **The fix, on the Move's side** (the engine's rule stays, the page's grouping relies on it): a return's effect change goes by
+  `sx_fx`, which asks for its own step ("EFFECT", "EFFECT ORDER" for a move: the track's words), at all eight places in `core/ctl.c`
+  (put in from the + or the kinds list, REPLACE, TURN OFF and Mute + a press, REMOVE and Delete + a press, a move). A mute stays no
+  step, as a track's (the mixer's). A pasted effect was already one (`PRESET_LOAD`: "UNDO PRESET").
+- **289's corrections (the design session's):** the master's S1 twice says "The master has no solo" (MASTER / NO SOLO) and its S2
+  "The master has no arm" (MASTER / NO ARM); a return's stay "Return A has no solo", "Return A has no arm"; the master's S1 keeps "NO MUTE
+  ON THE MASTER. It is what is heard". The lights in Session Mode among the returns are now the second bank's: S1 under return A and B
+  as a track's mute light (blue, dark red while muted), the master's S1 and every S2 dark. Before, they were tracks 1 to 3's.
+- **Same pattern searched:** every `cmd(FC_STRIP_FX` in `core/ctl.c` (ten: eight changed, two are mutes), and the Move's other changes of a
+  return that go by `cmd()`: its modulators (`FC_MOD` keeps its own step), its clips (the track's clip commands keep theirs).
+
+Tests: `tests/sxundo301.txt`: track 2 given a CRUSH; return A's DELAY replaced by REVERB, Undo: "UNDO EFFECT", DELAY again and the
+track's CRUSH still there; TURN OFF, Undo; Delete + a press (REMOVED), Undo: back; the next Undo is the track's (its CRUSH goes);
+return A's DELAY pasted on return B, Undo: B as it was. Before: 10 failures. `tests/sess289.txt`: the master's no arm and no solo, and
+the step lights (S1 under return A 003CFF; the master's S1 and the S2 under A and the master dark).
+
+## 302. C3 is not a fault; C10 not reproduced (BETA-18-REVIEW C3, C10)
+
+- **C3 (MAYBE):** a device from outside on a return's first place in an old project "now also passes its input". The design session's
+  test: does any outside device honour `wet_only`? None does. The repository's outside devices (`devices/modal`, `devices/ping`,
+  `devices/wobble`; `devices/prebuilt` is empty) never read it, and the host mixes nothing for them (`core/fx.c`: `wet_only` is read inside
+  the engine's own effects only). The Move holds none (no `.so` in the module's folder or `/data/UserData/feverdream`). So such a device
+  always passed its input on a return, before 233 and after: an old project sounds the same. Nothing changed.
+- **C10 (MAYBE):** "PART OF THE SCREEN COULD NOT BE DRAWN" when the lane owner changes with MODULATORS open. Not reproduced: with the
+  side bar's MODULATORS open, ten switches between a track with a modulator, return A, return B and a track without one, a frame drawn
+  after each, no frame faulted. The check stays in the self-test as a guard (`out.modsFrame`).

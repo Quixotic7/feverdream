@@ -26,6 +26,17 @@ wait 600
 step 2                  # S2: a track's arm; a return has none
 said Return A has no arm
 nosaid Track
+step 6                  # S2 under the master: no arm, in words; S1 twice under it: no solo (301)
+said The master has no arm
+wait 600
+step 5
+step 5
+said The master has no solo
+wait 600
+rgb note 16 003CFF      # the lights: S1 under return A as a track's mute light, the master's S1 and every S2 dark (301)
+led note 17 0
+led note 20 0
+led note 21 0
 tap 58                  # the stop mode: S2 stops its clip
 said Stop mode on
 step 2

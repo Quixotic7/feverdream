@@ -6704,6 +6704,12 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         out.modPresetIsReturns = !!pr && !!ry && pr.device === ry.name && JSON.parse(pr.text).device.type === rd.type;
         const tm = (model.tracks[st].devices || []).find((x) => x.role === "mod" && x.at === 0); out.modDistinct = !tm || !rd || tm.type !== rd.type; out.modKinds = (tm ? tm.type : "-") + "/" + (rd ? rd.type : "-");
         library.presets = library.presets.filter((q) => q !== pr); keepLibrary(); send("w_undo", 0); await wait(300); send("w_undo", 0); await wait(300); select(st, 0); }
+      // MODULATORS open while the lane owner changes, both ways, each with and without modulators: no frame faults (BETA-18-REVIEW C10, 302)
+      { const sideWas = ui.side, fr = () => { draw(performance.now()); return drawFault; }; let f = "";
+        ui.side = "mod"; select(t0, 0); send("w_mod", t0, 1, -1, 1); await wait(300); f = f || fr();
+        selectStrip(1); f = f || fr(); f = f || fr(); select(t0, 0); f = f || fr(); f = f || fr();
+        selectStrip(0); f = f || fr(); selectStrip(1); f = f || fr(); select(1, 0); f = f || fr(); selectStrip(0); f = f || fr(); select(t0, 0); f = f || fr();
+        out.modsFrame = f === "" ? true : f.slice(0, 80); ui.side = sideWas; send("w_undo", 0); await wait(300); }
       // a name asked for near the right edge (282): the hidden field stays inside the window and the page does not scroll sideways
       { saveFxRackAsk(A); await wait(100); const rb = nameIn.getBoundingClientRect(); out.nameInWindow = rb.right <= innerWidth && scrollX === 0 && document.documentElement.scrollWidth <= innerWidth; renameEnd(false); }
       // the left bar's tabs, right-clicked (283, the owner): a track's opens the bar's rack list; a return's its effects-rack list
@@ -6757,6 +6763,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       && out.midiOnReturn && out.midiOnTrack && out.midiOnTrackBack && out.ccMaster
       && out.viewLeaves && out.clipLetGo && out.seqRowKept && out.seqRowStore && out.pasteOnTrack && out.dropOnB && out.dropOnTrack && out.dropRefused && out.trackSame
       && out.modPresetIsReturns && out.modDistinct
+      && out.modsFrame === true
       && out.fxMenuNoSwap && out.fxFactory && out.fxFactoryUndone && out.nameInWindow
       && /> RACK: SAVE RACK\|SAVE EFFECTS AS A RACK\|LOAD RACK\.\.\./.test(out.barTrack) && out.barReturn === "RETURN A > RACK: SAVE AS A RACK|LOAD A RACK" && out.barReturnBack === out.barReturn && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed && out.phoneStep
       && out.fnAdd === "QUANTIZE|HUMANIZE|SWING|LENGTH" && /^\[4,0,\d+\]$/.test(out.fnSwing) && out.fnRow === "TAKE IT OUT|MAKE IT QUANTIZE|MAKE IT HUMANIZE|MAKE IT SWING|MAKE IT LENGTH" && out.fnGone;

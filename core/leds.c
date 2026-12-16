@@ -374,7 +374,7 @@ static void mix_led(int i, uint32_t now)
     static const uint8_t S1[3][3] = { { 0, 60, 255 }, { 120, 0, 0 }, { 255, 200, 0 } };
     const int t = i / 2, dim = t == C.trk && (now / 500u & 1u) ? 5 : 1;
     const uint8_t *c = S1[P.t[t].mute ? 1 : P.t[t].solo ? 2 : 0];
-    if (c_mixbank()) {                                  /* the second bank: a return's S1, blue or dark red while it is muted; nothing else (34 C) */
+    if (c_mixbank() || c_ssview()) {                    /* the second bank, or Session Mode among the returns: a return's S1, blue or dark red while it is muted; the master's and every S2 dark (34 C; 289, 301) */
         const uint8_t *q = S1[(P.rmute >> t & 1) ? 1 : 0];
         if (!(i & 1) && t < 2) led_rgb(0, N_STEP0 + i, q[0], q[1], q[2]);
         else led_send(0, N_STEP0 + i, C_OFF);

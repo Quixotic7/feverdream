@@ -942,6 +942,19 @@ static int cmd(int op, int t, int c, int a, int b, int d, float v)
         refused();
     return ok;
 }
+/* a return's or the master's effect put in, replaced, moved, switched or taken out: one step of undo, as a track's effect is
+ * (FC_STRIP_FX keeps one only when it is not sent continuing, and cmd() sends everything continuing: E1, docs/M0-AUDIT.md 301) */
+static int sx_fx(int s, int op, int pl, float v)
+{
+    const char *const was = g_keep;
+    int ok;
+    g_keep = op == 2 ? "EFFECT ORDER" : "EFFECT";
+    ok = cmdq(FC_STRIP_FX, -1, -1, -1, s, op, pl, v, 0, 0);
+    g_keep = was;
+    if (!ok)
+        refused();
+    return ok;
+}
 /* a device's value. step < 0: the value itself; else its lock on that step of the chosen clip. Quiet: the caller says
  * what a refusal means */
 static int param(int t, int dv, int id, float v, int step)
@@ -4686,7 +4699,7 @@ static void ov_press(void)
         C.ov = OV_NONE;
         if (at <= -2) {                                 /* on a strip, at the end of its chain: the wheel stands on it (227) */
             const int s = -2 - at;
-            if (!cmd(FC_STRIP_FX, -1, -1, s, 0, kind, 0))
+            if (!sx_fx(s, 0, kind, 0))
                 return;
             C.sxsel[s] = m_sx_n(&P, s), C.sxpg[s][m_sx_n(&P, s) - 1] = 0;
             msg(name, "ADDED");
@@ -4694,7 +4707,7 @@ static void ov_press(void)
         }
         if (at >= 0 && C.fx_sx) {                       /* replacing a strip's effect, from its options list (264): in its place, as a track's */
             const int s = C.fx_sx - 1;
-            if (kind != m_sx_kind(&P, s, at) && cmd(FC_STRIP_FX, -1, -1, s, 5, at, (float)kind)) {
+            if (kind != m_sx_kind(&P, s, at) && sx_fx(s, 5, at, (float)kind)) {
                 C.sxpg[s][at & (FD_NINS - 1)] = 0;
                 msg(name, "IN ITS PLACE");
             }
@@ -4920,12 +4933,12 @@ static void ov_press(void)
         if (C.fx_sx && sel != 0 && sel != 3 && sel != 4) {      /* on a strip's effect: the same rows, each done to the strip (264) */
             const int s = C.fx_sx - 1;
             if (sel == 1) {
-                if (cmd(FC_STRIP_FX, -1, -1, s, 3, at, m_sx_off(&P, s, at) ? 1.0f : 0.0f))
+                if (sx_fx(s, 3, at, m_sx_off(&P, s, at) ? 1.0f : 0.0f))
                     msg(m_sx_dev(&P, s, at)->name, m_sx_off(&P, s, at) ? "OFF" : "ON");
             } else if (sel == 2) {
                 char nm[20];
                 snprintf(nm, sizeof nm, "%.19s", m_sx_dev(&P, s, at)->name);
-                if (cmd(FC_STRIP_FX, -1, -1, s, 1, at, 0)) {
+                if (sx_fx(s, 1, at, 0)) {
                     memmove(&C.sxpg[s][at], &C.sxpg[s][at + 1], (size_t)(FD_NINS - 1 - at)), C.sxpg[s][FD_NINS - 1] = 0;
                     C.sxsel[s] = (uint8_t)clampi(at + 1, 0, c_sx_boxes(s) - 1);
                     msg(nm, "REMOVED");
@@ -5396,7 +5409,7 @@ static void shift_step(int i)
         const int s = C.strk;
         if (i == 10) {                                  /* 11: the marked effect on or off */
             const int b = C.sxsel[s];
-            if (b >= 1 && b <= m_sx_n(&P, s) && cmd(FC_STRIP_FX, -1, -1, s, 3, b - 1, m_sx_off(&P, s, b - 1) ? 1.0f : 0.0f))
+            if (b >= 1 && b <= m_sx_n(&P, s) && sx_fx(s, 3, b - 1, m_sx_off(&P, s, b - 1) ? 1.0f : 0.0f))
                 say("%s %s", m_sx_dev(&P, s, b - 1)->say, m_sx_off(&P, s, b - 1) ? "off" : "on");
             else
                 say("Mark an effect in the chain to switch it");
@@ -5829,6 +5842,11 @@ static void sx_s1(int s, uint32_t pressed)
     static uint32_t at;
     const int twice = pressed && last == s && pressed - at < FD_DOUBLE_MS;     /* (Mute held + S1, pressed 0: never a double click) */
     last = twice || !pressed ? -1 : s, at = pressed;
+    if (s == 2 && twice) {                              /* (the master's S1 twice: a track's solo; it has none: 301) */
+        toast("MASTER", "NO SOLO");
+        say("The master has no solo");
+        return;
+    }
     if (s == 2) {
         toast("NO MUTE", "ON THE MASTER");
         say("NO MUTE ON THE MASTER. It is what is heard");
@@ -5851,7 +5869,8 @@ static void sx_s2(int s)
         return;
     }
     toast(s == 2 ? "MASTER" : s ? "RETURN B" : "RETURN A", "NO ARM");
-    say("%s has no arm", sx_name(s));
+    if (s == 2) say("The master has no arm");           /* (the design session's words, 301) */
+    else say("%s has no arm", sx_name(s));
 }
 static void mix_step_down(int i)
 {
@@ -7457,7 +7476,7 @@ static void sx_turn(int s, int d)
     }
     if (c_shift() && C.sxsel[s] >= 1 && C.sxsel[s] <= n) {     /* Shift: the effect moves along the chain, and the wheel with it */
         const int from = C.sxsel[s] - 1, to = clampi(from + d, 0, n - 1);
-        if (to != from && cmd(FC_STRIP_FX, -1, -1, s, 2, from, (float)to)) {
+        if (to != from && sx_fx(s, 2, from, (float)to)) {
             const uint8_t pg = C.sxpg[s][from];
             C.sxpg[s][from] = C.sxpg[s][to], C.sxpg[s][to] = pg;
             C.sxsel[s] = to + 1;
@@ -7525,7 +7544,7 @@ static void sx_press(int s)
             char nm[20];
             snprintf(nm, sizeof nm, "%.19s", was);
             C.del.used = 1;
-            if (cmd(FC_STRIP_FX, -1, -1, s, 1, b - 1, 0)) {
+            if (sx_fx(s, 1, b - 1, 0)) {
                 memmove(&C.sxpg[s][b - 1], &C.sxpg[s][b], (size_t)(FD_NINS - b)), C.sxpg[s][FD_NINS - 1] = 0;
                 C.sxsel[s] = clampi(b, 0, c_sx_boxes(s) - 1);
                 msg(nm, "REMOVED");
@@ -7534,7 +7553,7 @@ static void sx_press(int s)
         }
         if (C.mute.down) {                              /* Mute held: switched off or on, as a track's effect is */
             C.mute.used = 1;
-            if (cmd(FC_STRIP_FX, -1, -1, s, 3, b - 1, m_sx_off(&P, s, b - 1) ? 1.0f : 0.0f))
+            if (sx_fx(s, 3, b - 1, m_sx_off(&P, s, b - 1) ? 1.0f : 0.0f))
                 say("%s %s", m_sx_dev(&P, s, b - 1)->say, m_sx_off(&P, s, b - 1) ? "off" : "on");
             return;
         }
