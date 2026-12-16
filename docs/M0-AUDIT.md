@@ -13883,3 +13883,82 @@ rightly answered "THAT SLOT HOLDS NO CLIP TO COPY.", and the paste after it had 
 
 Tests: in one page `z4`, `w34`, `x1`, `drop309` and then `strips()`: before, `strips().pass` false (the paste's words "NOTHING IS COPIED
 YET."); after, all five pass and the words are "A CLIP OF A TRACK HOLDS NOTES: IT IS PASTED ONTO A TRACK.". Not installed.
+
+## 358. Delete takes what was chosen last, wherever it was chosen (the design session's P1 and P2, after 346)
+
+Reproduced first, by the self-test below on the tree before (the old lines put back for one run): P1, an item chosen on the timeline, the
+CLIP tab's first lane switched to the timeline's LEVEL, a note put in, then the timeline's point pressed in that lane, Delete: the note was
+deleted and the point kept ("LEVEL 50% AT BAR 7, SIXTEENTH 5." said at the press). P2, the track's instrument title pressed, the item
+right-clicked, DUPLICATE, Delete: "BASS'S INSTRUMENT WAS TAKEN OUT." and the item kept.
+
+- **Cause:** 346 made the timeline's point and item rules wait for `focusKind === "track"`, where a press fell. A point pressed in the CLIP
+  tab's lane (below `TABY`) sets `focusKind` "clip", and a list's row (DUPLICATE, PASTE HERE, ITS NOTES) sets no `focusKind` at all, so
+  either the note rule or the device rule took the key.
+- **The fix:** one mark, `lastPick`, of what a press or a list's row chose last: "point" or "item", set at every place that sets `selPt`
+  or `selArr` to a thing (the lane's press and click, the point's press, click and drag, the item's click, double-click and drops, the
+  list's ITS NOTES and DUPLICATE, a paste onto the timeline), and cleared by every press on the page before the pressed thing runs. Delete's
+  point and item rules read `lastPick`, not `focusKind`. A device title pressed after a point is then the last thing chosen: 346's case.
+- **Words:** unchanged ("THE LEVEL POINT AT ... IS TAKEN OUT.", "THE ITEM IS DELETED."), and the tips already say "Delete takes it out".
+- **Same pattern elsewhere (reported, not changed):** `copyChosen` (Cmd+C) and `pasteChosen` (Cmd+V) still decide the timeline's item by
+  `arrange && focusKind === "track"`: an item chosen from its list and then Cmd+C copies what the last press chose. The clip items 2 and 1
+  below build their keys on `lastPick`.
+
+Tests: `fdSelfTest.p12()` (page; presses, a right-click and keys as the owner makes them; set-ups by command: an item laid at bar 7 of
+BASS and a LEVEL point at its fifth sixteenth). Ordinary first: a note put in by a press, Delete: the note goes. P1 and P2 as above. Put
+back by undo to the project as found. Before: `p1PointGone`, `p1NoteKept`, `p2ItemGone`, `p2DeviceKept` false. After: all pass, and 346's
+`z5` passes. Known while testing, not changed: the first note put in under a chosen linked item makes the item's clip its own, and the note
+just chosen stays named on the old clip, so a Delete right after that first note does nothing (the second note on is ordinary).
+
+## 359. A kit heard: its take-off is answered by the project, an undo ends the hearing, no answer ends the wait (P3, P4, P5, after 349)
+
+Reproduced first by the self-test below on the tree before. P3: kit A heard, Cmd+Z (A off), kit B clicked: "THE KIT STAYS ON: SOMETHING
+WAS CHANGED AFTER IT WAS PUT ON." though no kit was on, and B not heard. P4: A heard, every command answered inside `send` (the Move's link
+down, as `remote.js` does): B clicked was put on anyway and "HEARING YOUR KIT P3KITB ON KIT." said. P5: A heard, the take-off refused with
+words the page did not know ("The engine is not answering. Nothing was changed", `plat/net/serve.c`), or not answered at all: the wait never
+ended, and the next snapshot of any cause (here one asked for) counted as "taken off", so B was put on.
+
+- **The fix:** the take-off's answer is the project itself. `kitHear.own` keeps the track's pads (and the sounds they play, ids left out) as
+  the hearing found them; `kitBack` keeps the revision the take-off was sent at. `kitWatch`, at each look at the engine: the project changed
+  since and holding the own pads again: taken off. 3 seconds with no answer: the wait ends, nothing is put on, and "THE ENGINE IS NOT
+  ANSWERING. NOTHING WAS CHANGED." is said (the design session's words and time). A refusal while the take-off waits (an UNDO's, or one
+  that names no command, as the Move's link sends them) ends the wait as not taken off, its words said; one of another command does not. A
+  snapshot is no longer read as the answer.
+- **P3:** a kit heard that the project showed on the track and now shows off, with no take-off waiting (an undo took it off), ends the
+  hearing there and then, the clock and the clip as the hearing found them (as Escape's); B is then an ordinary new hearing. A refusal
+  "The kit stays on" that comes while the kit is in fact off is not said, and counts as taken off.
+- **P4:** `kitTryUndo` returns its own wait, which `kitTryOn` waits on, so an answer given inside `send` is not missed.
+- **Same pattern elsewhere:** `pendingKit` and the bake's wait (`baked`) also watch `model.rev`, each with its own end by time; nothing else
+  read a snapshot as a command's answer.
+
+Tests: `fdSelfTest.p345()` (page; each kit chosen by a click on its row in KITS, two kits of the page made by the test; the link down and
+the silent engine stood in for by replacing the port's `postMessage` for one click, as `z3` does). Ordinary first: A heard, B clicked: B
+heard, Escape: "HAS ITS OWN PADS AGAIN". Then P3, P4, P5 (a refusal of unknown words; no answer and a snapshot meanwhile). Before: `undoEnded`,
+`b3Heard`, `b4NotHearing`, `b5Ended`, `snapNoAnswer`, `b6Ended` false. After: all pass, and `z2`, `z3`, `kitname` pass in the same page.
+
+## 360. A return shown: the sampler's large view, the pads as drop targets, the arrow keys (P6, P7, P8)
+
+Reproduced first by the self-test below on the tree before. P6: ELASTICAT on track 6 with its large view open, return A shown: the large
+view still drawn over the session and pressable (`bigOver()` true), and the track's header under it out of reach. P7: a sample let go on
+pad 7 of the kit goes to pad 7 (right); the CLIP tab shown, the same sample let go where pad 7 had been drawn went to pad 7 again, choosing
+it, though no pad was drawn. P8: return A's slot pressed, Down chose the hidden track's next slot and left the return; TAKE EMPTY ROWS
+AWAY with the hidden clip past row 8 closed return A.
+
+- **P6:** `elOn()` is the sampler's large view only while no return or the master is shown; `bigOver`, the frame's choice of what to draw
+  over the session, and the drop's large-view rule all read it. `elBig` itself is kept, so the view is there again when its track is shown.
+- **P7:** the pads' and layers' drop places (`padRects`, `layRects`) are emptied at the start of every frame with the hits, so only a pad or
+  a layer drawn in that frame takes a drop.
+- **P8:** with the slots last pressed and a return or the master shown, Up and Down move among its own slots (`selectStrip(s, k)`), Left
+  and Right to the neighbouring column as the session draws them (RETURN A leftwards to track 8, track 8 rightwards to RETURN A when the
+  returns are shown, RETURN B, THE MASTER), each said as a track's slot is ("RETURN B, SLOT 2, EMPTY. ENTER STOPS ITS CLIP."); Enter already
+  launched or stopped the shown return's chosen slot (267). TAKE EMPTY ROWS AWAY with a return shown moves the hidden track's chosen clip
+  into the rows without leaving the return.
+- **Left as they are ("to know"):** `onMidi`'s `w_padsel` and TUMBLE's `dropNote` on `sel.t`; FILE > LOAD A SOUND FILE opening its picker
+  before the refusal.
+- **Same pattern elsewhere:** every other large view goes through `bigDev()`, which already looks at `showMaster`; no other drop list
+  outlived its frame (`devRects` is filled where the lane is drawn and read only in it).
+
+Tests: `fdSelfTest.p678()` (page; presses, carries of a browser row by the pointer, keys and a right-click; set-ups by command or value:
+ELASTICAT put on track 6 and undone after, MST on, 12 rows and the hidden clip at row 10, the lane scrolled to the instrument; return A
+shown by `selectStrip` where the large view covers its header, as the Move or the FM-1 shows it). Ordinary first in each: the large view on
+its track; a sample on a pad; the arrows among a track's slots. Before: `p6Hidden`, `p6Back`, `p7NoPad`, `p8Down` to `p8Enter`, `p8Rows`
+false. After: all pass.
