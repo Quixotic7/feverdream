@@ -12681,3 +12681,34 @@ which builds the preset from `model.tracks[sel.t]`: with a return shown, the hid
 
 Tests (`fdSelfTest.strips()`): return A shown, its first modulator saved as "ST MOD" by `savePresetAsk(96)`: the preset is of that
 modulator's kind and type, and the track behind holds no such first modulator. Before: "THERE IS NOTHING THERE TO SAVE." Passing.
+
+## 299. A page's copy follows a return's maps, mix and modulator values (BETA-18-REVIEW B10, C1)
+
+- **B10:** a page keeps its copy of the project by the engine's deltas (`applyDelta`, `web/js/model.js`). The head's writer
+  (`write_head`, `core/store.c`) writes some keys only while they hold something: a strip's clips and chosen clip (`sclips`, `ssel`, done
+  in review 10), a strip's macros and mappings (`smm`), the returns' mix away from unity (`strips`) and the project's colour (`col`). A key
+  that went away from the head stayed in the copy: a return's macro mapping taken away still showed, and `setPar` refused its knob ("MACRO
+  1 HOLDS TIME") until a full snapshot. Every such key (`HEAD_IF_SET`) is now dropped when a head comes without it.
+- **C1:** a return's or the master's modulator's value, as a page sends it (on the chosen track's address, its device number 64 +
+  8 s + slot: `modDv`), marked only that track changed (`touch_track`), so a page's copy kept the old value until something touched the
+  head. It marks the project now, as a return's effect's and mix's values do (`core/cmd.c`, `FC_PARAM_SET`).
+- **Same pattern searched:** every key `write_head` writes under a condition (the five above; `scenes` is always written), and every
+  device-number family of the strips in that `touch_project` test (DELAY to MASTER, the returns' buses, their further places, their mix,
+  and now their modulators).
+
+Tests (`web/test.mjs`): a copy kept by deltas alone, compared with the project after each of: return A's macro mapped, its mapping taken
+away, return A muted, unmuted, an LFO added on it, its first value set as a page sends it (the value checked to have changed). Before the
+page's change: "its mapping taken away (smm)"; with the page's change on the engine before C1's: "its first value set, as a page sends it".
+Both pass now.
+
+## 300. The page's self-test refuses to run without ?fresh (BETA-18-REVIEW C14)
+
+C14: `fdSelfTest.strips()` without `?fresh` saved, replaced and deleted an effects rack named "ST FX" in the owner's library and edited the
+project; the other self-tests change the project as they go too (they send commands: `shots` and `fxshots` among them).
+
+- **The fix (the design session's second choice, at the one place every self-test shares):** in a page opened without `?fresh`,
+  every function of `window.fdSelfTest` refuses before it touches anything: "THE SELF-TEST CHANGES THE PROJECT AND YOUR LIBRARY: OPEN THE
+  PAGE WITH ?fresh TO RUN IT. NOTHING WAS CHANGED." (said, and returned as `refused`). With `?fresh` nothing of them is kept, as before.
+
+Tests: the page opened with `?vol=0&selftest` (no `?fresh`): `strips()` returns the refusal, `pass` false, and the browser's storage is
+the same before and after; with `?fresh` the self-tests run as before (`strips()` all passing, with `bigBtn` as in 277).

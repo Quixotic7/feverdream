@@ -3076,8 +3076,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     arr_write(t, k->a, v);
                 if (dv == DV_SEQ && k->a >= CL_SPEED)
                     edit(k, t, tr->clip_sel), tr->clip[tr->clip_sel].used = 1;      /* the clip's own speed, feel, length, direction */
-                else if ((dv >= DV_DELAY && dv <= DV_MASTER) || DV_RET_BUS(dv) >= 0 || DV_SFX_S(dv) >= 0 || DV_SMIX_S(dv) >= 0)
-                    touch_project();                    /* the returns and the master are the project's */
+                else if ((dv >= DV_DELAY && dv <= DV_MASTER) || DV_RET_BUS(dv) >= 0 || DV_SFX_S(dv) >= 0 || DV_SMIX_S(dv) >= 0 || DV_SMOD_S(dv) >= 0)
+                    touch_project();                    /* the returns and the master are the project's (their modulators too: BETA-18-REVIEW C1, 299) */
                 else
                     touch_track(t);
                 if (dv == DV_PADS)

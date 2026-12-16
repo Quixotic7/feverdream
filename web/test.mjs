@@ -283,6 +283,21 @@ function engine() {
   x.w_arrrec(1); x.w_launch(0, 0); x.play(BAR * 2 + 200); x.w_launch(0, 1); x.play(BAR * 2); x.w_arrrec(0);
   const d = delta(), had = d && applyDelta(model, d);
   ok("what the sequencer writes by itself reaches the copy too", had && canon(model) === canon(JSON.parse(x.text())) && model.tracks[0].items.length >= 8, "arrangement of track 1: " + (model.tracks[0].items || []).join(","));
+  {   // a return's macro mapping taken away, its mix back to as it was, and a return's modulator's value: a copy kept by deltas alone stays the
+      // project (BETA-18-REVIEW B10, C1, docs/M0-AUDIT.md 299)
+    x.w_new(); delta(); let m = fromSnapshot(x.text());
+    const step = (what) => { const d = delta(); if (d && !applyDelta(m, d)) m = fromSnapshot(x.text()); return canon(m) === canon(JSON.parse(x.text())) ? "" : what; };
+    let bad = "";
+    x.w_map(8, 0xFFFFFF00, 0, 2, 0, 0, -0.3); bad = bad || step("a return's macro mapped");
+    x.w_map(8, 0xFFFFFF00, 0, 2, 0, 4); bad = bad || step("its mapping taken away (smm)");
+    x.w_stripfx(0, 4, 0, 1); bad = bad || step("return A muted");
+    x.w_stripfx(0, 4, 0, 0); bad = bad || step("return A unmuted (strips)");
+    x.w_mod(8, 1, -1, 1); bad = bad || step("an LFO on return A");
+    const v0 = JSON.stringify((JSON.parse(x.text()).devices || []).find((dd) => dd.role === "smod"));
+    x.w_set(0, 64, 0, 0.77); bad = bad || step("its first value set, as a page sends it (a return's modulator's value)");     // (on the chosen track's address, dv 64: modDv)
+    if (!bad && JSON.stringify((JSON.parse(x.text()).devices || []).find((dd) => dd.role === "smod")) === v0) bad = "the modulator's value did not change: nothing tested";
+    ok("a client's copy kept by deltas alone follows a return's maps, mix and modulator values", !bad, bad || "all six as the project");
+  }
 }
 
 // ---------------------------------------------------------------- devices as instances (docs/M0-AUDIT.md, M2b)

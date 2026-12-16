@@ -10,10 +10,13 @@ export const fromSnapshot = (text) => JSON.parse(text);
 
 // One delta into the copy. Returns false when the engine said "all": the copy is stale and the caller must take the
 // whole project again. Otherwise true, with model.rev set to the revision the copy now stands at.
+// the project's head keys that core/store.c (write_head) writes only while they hold something: a strip's clips and its chosen
+// clip, a strip's macros and mappings, the returns' mix away from unity, the project's colour
+const HEAD_IF_SET = ["sclips", "ssel", "smm", "strips", "col"];
 export function applyDelta(model, d) {
   if (d.all) return false;
   if (d.project) for (const k of Object.keys(d.project)) model[k] = d.project[k];         // the project's own values; its tracks are not among them
-  if (d.project) for (const k of ["sclips", "ssel"]) if (!(k in d.project)) delete model[k];     // (written only while a strip's clip holds something: gone from the head, they are none, review 10)
+  if (d.project) for (const k of HEAD_IF_SET) if (!(k in d.project)) delete model[k];     // (written only while set: gone from the head, they are none, review 10; BETA-18-REVIEW B10, 299)
   for (const tr of d.tracks || []) {                    // a track comes without its clips: they stay as they are
     const { t, ...rest } = tr;
     model.tracks[t] = { ...rest, clips: model.tracks[t].clips };

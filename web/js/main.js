@@ -7439,6 +7439,11 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   console.log("QUARTET patching check", JSON.stringify(out));
   return out;
 } };
+// The self-tests change the project and the library of this browser as they go: in a page opened with ?fresh nothing of
+// them is kept; without it each refuses, in words, before it touches anything (BETA-18-REVIEW C14, 300)
+const selfTestRefusal = "THE SELF-TEST CHANGES THE PROJECT AND YOUR LIBRARY: OPEN THE PAGE WITH ?fresh TO RUN IT. NOTHING WAS CHANGED.";
+if (window.fdSelfTest && !FRESH)
+  for (const k of Object.keys(window.fdSelfTest)) if (typeof window.fdSelfTest[k] === "function") window.fdSelfTest[k] = async () => { say(selfTestRefusal); return { pass: false, refused: selfTestRefusal }; };
 // The patch side, in the chain (FLIP), as mock-up 10b draws it (11.10): a module a titled box in its colour, its rows'
 // names by its columns' heads (PM's names), a socket where a row meets a column, an output's name on a filled chip;
 // ATTENUATORS a row each with its AMT knob, IN, CV, OUT; the dotted lines for what is joined inside; the cables ropes
