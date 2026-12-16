@@ -14175,3 +14175,34 @@ Tests: `fdSelfTest.own367()` (page; the item chosen by a press on the timeline, 
 command). Ordinary first: an item laid, chosen, a note: own, with the note. Then undone until gone, laid again, a note: own again, the
 session clip unchanged; one undo: linked; one redo: own with its note; a note: into the item's own clip, no other made. The test does not
 reset `ownTo`. Before: `ownAgain`, `linkedAgain`, `ownBack`, `redoNote` false. After: all pass, with `p14` and `p12` in the same page.
+
+## 368. A loop mark held at an edge of the note grid's ruler pans the roll, and the end mark adds pages (364's rule 8, the design session's (b))
+
+Reproduced first by the self-test below on the tree before: a 3-page clip's end mark taken past the grid's right edge and held: nothing
+happened (the pointer cannot reach a step past the grid where the steps fill its width); on a 16-page clip panned to its end, the end mark
+held at the left edge: the roll stayed, the mark stopped at the first step in sight; the start mark held at either edge: the same.
+
+- **The fix (the page only, `drawClip`'s loop marks):** the marks read the grid as it is drawn now (`loopGeo`), not as it was at the press,
+  and each frame, while a mark is held (moved past the drag distance) at an edge of the grid (within 3 dots of it, or past it):
+  - more of the clip off screen that way: the roll pans a page that way every half second, and the mark follows the pointer on page lines
+    (on steps with Shift) as elsewhere; both marks, both edges;
+  - the end mark at the right edge with the clip's last page in sight: a page added every half second, the loop's end with it (CLIP_SPAN),
+    words after each "CLIP 4 OF BASS: 5 PAGES." as LENGTH says the count; at sixteen nothing more, and "CLIP 4 OF BASS IS SIXTEEN PAGES
+    LONG: THE MOST A CLIP HAS." once (LENGTH's words);
+  - the start mark never adds pages;
+  - a pointer held still stays at its edge though the grid is drawn again under it (a page added makes the steps narrower and can move the
+    grid's edge past the pointer): it leaves the edge only when it moves back.
+- **Undo:** one step a let-go however many pages were added or pans made (the press's gesture); the let-go's words as 364's.
+- **Not narrower:** the steps are drawn narrower only when a page was added (the self-test watches each frame's step width against the
+  clip's length).
+- **Mine, please check:** the pan's pace (a page every half second, as adding); the edge's width (3 dots); a press held still on a mark
+  adds nothing: the edge counts only once the pointer has moved past the drag distance.
+
+Tests: `fdSelfTest.edge368()` (page; the browser shut; the clip made by a double-click on an empty slot, LENGTH "+" pressed, the marks pressed
+and held by pointer events, the page's frames drawn by the test each 100 ms while held, Cmd+Z by the key). Ordinary first: the end mark held
+on the page-2 line: "LOOP: PAGES 1 TO 2.", nothing added. Then held past the right edge: 4 pages, the loop's end with it, one Cmd+Z back to
+3; held on: the roll pans right as the last page goes out of sight, 16 pages and the loop to step 256, the sixteen words once; the end mark
+held at the left edge: the roll pans left, the loop's end at the pointer, 16 pages kept, one Cmd+Z; the start mark held at the right edge
+then the left: the roll pans each way, 16 pages; the start mark held past the right edge of a 3-page clip: 3 pages. Before: `added`,
+`oneUndo`, `sixteen`, `saidOnce`, `pannedRight`, `pannedLeft`, `leftUndo`, `startPans` false. After: all pass, with `loop4` and `len4` in
+the same page.

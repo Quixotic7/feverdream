@@ -7372,6 +7372,80 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.loop4Result = out; console.log("THE LOOP ON THE RULER page check", JSON.stringify(out));
     return out;
   },
+  // A loop mark held at an edge of the note grid's ruler (docs/M0-AUDIT.md 368, after 364's rule 8, the design session's (b)). Ordinary first:
+  // on a 3-page clip the end mark dragged to the page-2 line and held there: nothing added, the loop pages 1 to 2. Then the end mark held past
+  // the grid's right edge, the clip's last page in sight: a page every half second, the loop's end with it, the words each time; one Cmd+Z
+  // takes the whole let-go back. Held on to sixteen pages: the roll pans right as the last page goes out of sight, nothing past sixteen, the
+  // words of sixteen said once; the grid never narrower but where a page was added. The end mark held at the left edge: the roll pans left,
+  // the mark with the pointer. The start mark held at each edge: the roll pans, no page added. The page's frames drawn by the test while held.
+  // -> fdSelfTest.edge368Result
+  edge368: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), mid = (h) => stPress(h.x + (h.w >> 1), h.y + (h.h >> 1));
+    const ev = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, bopen: ui.bopen };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); ui.tab = 0; ui.bopen = false;
+    draw(performance.now()); draw(performance.now());
+    const t = 1, used = () => tr(t).used | madeOf(t), k = [...Array(8).keys()].find((q) => q > 0 && !(used() >> q & 1)), u0 = used();
+    const Q = () => clipOf(model, t, k), span = () => { const q = Q(); return [q.la | 0, q.len | 0, q.pages | 0].join(); };
+    const btn = (re) => { frame1(); return hits.find((h) => h.y >= TABY && re.test(h.tip || "")); };
+    const gridOf = () => { frame1(); return hits.filter((q) => q.y >= TABY && q.start && "cursor" in q && q.w > 100 && q.h > 30).sort((a, b) => b.w * b.h - a.w * a.h)[0]; };
+    const geo = () => (typeof loopGeo === "undefined" || !loopGeo ? { sx: -1, cw: -1, vlen: -1 } : { ...loopGeo });
+    const sl = { x: t * CW + TOPX + (CW >> 1) + 6, y: rowY(k) + (ROW >> 1) };
+    stPress(sl.x, sl.y); stPress(sl.x, sl.y); await wait(500); frame1();
+    const plus = async () => { const h = btn(/^A page longer/); if (h) mid(h); await wait(350); };
+    await plus(); await plus(); out.three = span() === "0,48,3";
+    let narrower = false;
+    // press a mark, move it past the drag distance, take it to x and hold it there for ms, the page drawn each 100 ms; let go
+    const hold = async (h, x, ms, then) => {
+      const x0 = h.x + (h.w >> 1), y = h.y + (h.h >> 1);
+      ev("pointermove", x0, y); ev("pointerdown", x0, y); ev("pointermove", x0 + (x > x0 ? 3 : -3), y); ev("pointermove", x, y);
+      let g0 = geo();
+      for (let i = 0; i < ms / 100; i++) { frame1(); const g = geo(); if (g.vlen === g0.vlen && g.cw < g0.cw) narrower = true; g0 = g; if (then) then(i); await wait(100); }
+      ev("pointerup", x, y); await wait(400); frame1();
+    };
+    const g = gridOf(), right = g ? g.x + g.w + 3 : 0, left = g ? g.x - 3 : 0;
+    // the ordinary case: held inside, nothing added
+    let em = btn(/^The loop's end: step 48\./), sm = btn(/^The loop's start: page 1\./);
+    out.marks = !!em && !!sm && !!g;
+    if (out.marks) {
+      await hold(em, Math.round(sm.x + (sm.w >> 1) + (em.x - sm.x) * 32 / 48), 1200);
+      out.inside = span() === "0,32,3"; out.wInside = heard();
+      key("z", { metaKey: true }); await wait(500); frame1();
+      // the end mark held past the right edge, the last page in sight: a page each half second, the loop's end with it
+      em = btn(/^The loop's end: step 48\./);
+      if (em) await hold(em, right, 1250);
+      const q = Q(); out.added = (q.pages | 0) >= 4 && (q.pages | 0) <= 6 && (q.len | 0) === (q.pages | 0) * 16 && (q.la | 0) === 0; out.wAdded = heard(); out.addedSpan = span();
+      key("z", { metaKey: true }); await wait(500); frame1(); out.oneUndo = span() === "0,48,3";
+      // held on to sixteen pages: the roll pans right when the last page goes out of sight; the words of sixteen once
+      em = btn(/^The loop's end: step 48\./); let maxSx = 0, sixteenAt = -1, after = "";
+      if (em) await hold(em, right, 18000, (i) => { maxSx = Math.max(maxSx, geo().sx); if (sixteenAt < 0 && (Q().pages | 0) === 16 && /SIXTEEN PAGES LONG/.test(heard())) { sixteenAt = i; flash.text = ""; } if (sixteenAt >= 0 && i > sixteenAt + 12) after = after || heard() || "-"; });
+      out.sixteen = span() === "0,256,16"; out.saidOnce = sixteenAt >= 0 && after === "-"; out.pannedRight = maxSx > 0; out.notNarrower = !narrower;
+      // the end mark held at the left edge: the roll pans left, the loop's end with the pointer
+      frame1(); const sx0 = geo().sx; em = btn(/^The loop's end: step 256\./);
+      if (em) await hold(em, left, 1150);
+      out.pannedLeft = sx0 > 0 && geo().sx < sx0 && (Q().pages | 0) === 16 && ((Q().len | 0) <= sx0); out.leftSpan = span();
+      key("z", { metaKey: true }); await wait(500); frame1(); out.leftUndo = span() === "0,256,16";
+      // the start mark held at the right edge, then the left: the roll pans each way, no page added
+      rollX = 0; frame1(); sm = btn(/^The loop's start: page 1\./); let sxR = 0;
+      const g16 = gridOf(), right16 = g16 ? g16.x + g16.w + 3 : 0;     // (the grid of sixteen pages: its own right edge)
+      if (sm) await hold(sm, right16, 2400, (i) => { if (i === 11) { sxR = geo().sx; ev("pointermove", left, sm.y + (sm.h >> 1)); } });
+      out.startPans = sxR > 0 && geo().sx < sxR && (Q().pages | 0) === 16;
+      sm = null; rollX = 0; frame1();
+      // the start mark never adds pages: on a 3-page clip, held past the right edge
+      send("w_clipspan", t, k, 0, 48, 3); await wait(400); frame1(); sm = btn(/^The loop's start: page 1\./);
+      if (sm) await hold(sm, right, 1250);
+      out.startNoAdd = (Q().pages | 0) === 3 && (Q().la | 0) <= 2;
+    }
+    send("w_clipop", t, k, 0); await wait(400);     // (the test's clip taken out: more steps than the engine's twelve of undo were made)
+    ui.tab = was.tab; ui.bopen = was.bopen; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = used() === u0;
+    out.ok = out.three && out.marks && out.inside && /^LOOP: PAGES 1 TO 2\./.test(out.wInside) && out.added && /PAGES\./.test(out.wAdded) && out.oneUndo && out.sixteen && out.saidOnce
+      && out.pannedRight && out.notNarrower && out.pannedLeft && out.leftUndo && out.startPans && out.startNoAdd && out.leftAsFound;
+    window.fdSelfTest.edge368Result = out; console.log("A LOOP MARK HELD AT AN EDGE page check", JSON.stringify(out));
+    return out;
+  },
   // Item 3 of docs/PAGE-CLIPS-SPEC.md, the recording slot's button (docs/M0-AUDIT.md 365). Ordinary first: a playing clip's button stops it.
   // Then the owner's case: the record button on an empty slot of BASS, three notes played on the computer's keys, the slot's button clicked:
   // Record stays on and the slot waits until the next bar line, where the recording ends, the clip is the whole bars recorded and plays on.
@@ -15898,7 +15972,7 @@ function drawLaunch(t, c, y0, bottom, col, ox, name) {
 // CLIP_SPAN: the pages it has, down as well as up; a loop that reached the end goes with it; one that did not is kept, and cut back only
 // where the new end falls inside it, or moved onto the new last page with its last page's length when it lies wholly past it. Steps past
 // the end are kept. A loop that does not reach the end leaves the end on a page line. Gives the end it set
-let lenSaid = 0, loopDrag = null;     // (what a drag of LENGTH or of a loop's mark has reached, for the words at its let-go)
+let lenSaid = 0, loopDrag = null, loopGeo = null;     // loopGeo: the note grid as last drawn, which a held loop mark reads (368)     // (what a drag of LENGTH or of a loop's mark has reached, for the words at its let-go)
 const clipLoopsToEnd = (Q, end) => (Q.la | 0) * 16 + Math.max(1, Q.len | 0) >= end;
 function clipEnd(t, c, E) {
   const Q = clipOf(model, t, c), pages = Math.max(1, Q.pages | 0), la = Q.la | 0, L = Math.max(1, Q.len | 0), le = la * 16 + L, end = Math.min(256, le > (pages - 1) * 16 ? le : pages * 16);
@@ -16031,23 +16105,42 @@ function drawClip() {
   if (play >= sx && play < sx + cols) rect(gx + (play - sx) * cw + 1, yg + RUL - 3, cw - 1, 2, col);
   {   // the loop's two marks, dragged along the ruler: the start onto page lines, the end onto page lines or, with Shift, any step. The end past
       // the clip's last page makes the clip longer, to sixteen pages. One step of undo a let-go; while one is dragged, where it would land is said
-    const pagesNow = Math.max(1, Ql.pages | 0), stepAt = () => (mouse.x - ox - gx) / cw + sx;
+    const pagesNow = Math.max(1, Ql.pages | 0), stepAt = () => (mouse.x - loopGeo.ox - loopGeo.gx) / loopGeo.cw + loopGeo.sx;     // (the grid as drawn now: the roll may have panned under a held mark, 368)
+    loopGeo = { ox, gx, cw, sx, cols, vlen, gwid };
     const loopWords = (A, B, np) => say("LOOP: " + (A % 16 === 0 && B % 16 === 0 ? (B - A === 16 ? "PAGE " + (A / 16 + 1) : "PAGES " + (A / 16 + 1) + " TO " + B / 16) : "STEPS " + (A + 1) + " TO " + B) + "."
       + (np !== pagesNow ? " " + cnm + " OF " + name + ": " + np + (np === 1 ? " PAGE." : " PAGES.") : ""));
     if (lpA >= sx && lpA <= sx + cols) {
       const x = sxOf(lpA), om = hit(x - 4, yg, 9, RUL, { cursor: "ew-resize", tip: "The loop's start: page " + (lpA / 16 + 1) + ". Drag it to another page",
-        start: () => (loopDrag = { p: lpA / 16, le: lpB, moved: false }),
+        start: () => (loopDrag = { t, c, p: lpA / 16, le: lpB, moved: false }), loopMark: 1,
         drag: (d, k) => { const p2 = Math.max(0, Math.min(Math.ceil(k.le / 16) - 1, Math.round(stepAt() / 16))); if (p2 === k.p) return; k.p = p2; k.moved = true; send("w_clipspan", t, c, p2, k.le - p2 * 16, -1); say("THE LOOP'S START: PAGE " + (p2 + 1) + "."); },
         end: () => { const k = loopDrag; loopDrag = null; if (k && k.moved) loopWords(k.p * 16, k.le, pagesNow); } });
       rect(x, yg, 2, RUL, om ? INK : col);
     }
     if (lpB >= sx && lpB <= sx + cols) {
       const x = sxOf(lpB), om = hit(x - 4, yg, 9, RUL, { cursor: "ew-resize", tip: "The loop's end: step " + lpB + ". Drag it; with Shift, by single steps",
-        start: () => (loopDrag = { e: lpB, a: lpA, p0: pagesNow, np: pagesNow, moved: false }),
+        start: () => (loopDrag = { t, c, e: lpB, a: lpA, p0: pagesNow, np: pagesNow, moved: false }), loopMark: 1,
         drag: (d, k) => { const fine = mods.shift || shiftHeld, st = stepAt(), e2 = Math.max(k.a + (fine ? 1 : 16), Math.min(256, fine ? Math.round(st) : Math.round(st / 16) * 16));
           if (e2 === k.e) return; k.e = e2; k.moved = true; k.np = Math.max(k.p0, Math.ceil(e2 / 16)); send("w_clipspan", t, c, -1, e2 - k.a, k.np); say("THE LOOP'S END: STEP " + e2 + "."); },
         end: () => { const k = loopDrag; loopDrag = null; if (k && k.moved) loopWords(k.a, k.e, k.np); } });
       rect(x - 1, yg, 2, RUL, om ? INK : col);
+    }
+    // A mark held at an edge of the grid (368, the design session's (b) to 364's rule 8): while more of the clip lies off screen that way the roll
+    // pans a page every half second, the mark following the pointer; the end mark at the right edge with the clip's last page in sight adds a
+    // page every half second, the loop's end with it, to sixteen. Drawn each frame, so it goes on while the pointer is still
+    const k = loopDrag;
+    if (k && k.t === t && k.c === c && drag && drag.moved && drag.r.loopMark) {
+      const mx = mouse.x - ox, tNow = performance.now();
+      let side = mx >= gx + gwid - 3 ? 1 : mx <= gx + 3 ? -1 : 0;
+      if (!side && k.side && (k.side > 0 ? mouse.x >= k.sideX : mouse.x <= k.sideX)) side = k.side;     // (the grid redrawn under a pointer held still, a page added: still at that edge)
+      if (side !== k.side) k.side = side, k.edgeT = tNow, k.sideX = mouse.x;
+      else if (side && tNow - k.edgeT >= 500) {
+        k.edgeT = tNow;
+        if (side < 0 ? sx > 0 : sx + cols < vlen) { rollX = Math.max(0, Math.min(vlen - cols, sx + side * 16)); loopGeo.sx = Math.round(rollX); drag.r.drag({ dx: mouse.x - drag.p.x, dy: mouse.y - drag.p.y }, drag.v0); }
+        else if (side > 0 && k.e != null) {
+          if (k.np >= 16) { if (!k.full) { k.full = true; say(cnm + " OF " + name + " IS SIXTEEN PAGES LONG: THE MOST A CLIP HAS."); } }
+          else { k.np++; k.e = k.np * 16; k.moved = true; send("w_clipspan", t, c, -1, k.e - k.a, k.np); say(cnm + " OF " + name + ": " + k.np + " PAGES."); }
+        }
+      }
     }
   }
   if (!isKit) {                                         // the bar over the roll
