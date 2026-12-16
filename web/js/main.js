@@ -1894,7 +1894,7 @@ async function run() {
       }      // the first message: only the names
       if (!model || !CAT) return;                         // the project itself, or the catalog of devices, has not arrived yet
       S = Object.assign(e.data, derive(model, sel.t, sel.c, e.data.lanes));      // the chosen clip, the session and the arrangement: from the page's own copy
-      ownFollow();
+      ownFollow(); samplesFollow();
       S.state = stateOf(e.data.state, model, CAT);
       S.seq = Uint8Array.from(model.tracks, (k) => { const d = find(k.devices, "seq"), y = d && CAT.byType.get(d.type); return y ? y.kind : 0; });     // which sequencer plays each track: the project's
       if (fixPitch) { fixPitch = false; lastPitch = tr(sel.t).type === 2 ? 36 + (model.tracks[sel.t].pad | 0) : 48; }     // a project just arrived: the note a new step gets
@@ -2002,8 +2002,31 @@ const smpLike = (T) => !!T && (T.type === 1 || (T.type === 0 && (T.devices ? T.d
 const poolSlot = (t) => { const d = model && model.tracks[t] && model.tracks[t].type === 0 && find(model.tracks[t].devices, "src"); if (!d || d.type !== 27) return 0; const v = (d.p || {})[115]; return Math.max(0, Math.min(15, Math.round(v === undefined ? 1 : v) - 1)); };
 const userSamples = new Map();                          // "track:slot" -> { t, slot, name, data }: the sound files loaded into pads and samplers
 const keepSamples = () => kvSet("samples", [...userSamples.values()]);
-function dropSample(t, slot) { if (userSamples.delete(t + ":" + slot)) keepSamples(); }
-function dropSamples() { userSamples.clear(); keepSamples(); dirty = true; }
+const samplesAside = new Map();                         // sound files let go from a pad, by name: an undo that brings the pad's sound back keeps its file again (E, docs/M0-AUDIT.md 382)
+function dropSample(t, slot) { const q = userSamples.get(t + ":" + slot); if (q) { samplesAside.set(nameOf(q.name), q); userSamples.delete(t + ":" + slot); keepSamples(); } }
+function dropSamples() { userSamples.clear(); samplesAside.clear(); keepSamples(); dirty = true; }
+// After any change of the page's copy of the project (an undo or redo by the page or the Move among them), the sound files this page keeps are
+// under the places the project names them at: each place that names a sound of the page's own gets the file of that name, wherever it was kept;
+// a file no place names any longer is set aside, not forgotten (E, docs/M0-AUDIT.md 382)
+let sampRev = -1;
+function samplesFollow() {
+  if (!model || model.rev === sampRev || (!userSamples.size && !samplesAside.size)) return;
+  sampRev = model.rev;
+  const refs = refsOf(model), zones = new Set(refs.filter((r) => r.zone).map((r) => r.t + ":" + r.slot)), want = new Map();     // (a ZONES' sounds are kept by their zone, not here)
+  for (const r of refs) if (!r.zone && /^(page|proj):/.test(r.ref)) want.set(r.t + ":" + r.slot, nameOf(r.ref));
+  const byName = new Map(samplesAside);
+  for (const q of userSamples.values()) byName.set(nameOf(q.name), q);
+  let changed = false;
+  for (const [k, n] of want) {                          // each place naming a sound of the page's own: that file, from wherever it was kept
+    const u = userSamples.get(k), q = byName.get(n);
+    if ((u && nameOf(u.name) === n) || !q) continue;
+    const [t, slot] = k.split(":").map(Number);
+    userSamples.set(k, { ...q, t, slot }); changed = true;
+  }
+  for (const [k, u] of [...userSamples]) if (!zones.has(k) && want.get(k) !== nameOf(u.name)) { samplesAside.set(nameOf(u.name), u); userSamples.delete(k); changed = true; }     // (named nowhere here: aside)
+  for (const n of [...samplesAside.keys()]) if ([...userSamples.values()].some((q) => nameOf(q.name) === n)) samplesAside.delete(n);
+  if (changed) keepSamples();
+}
 setInterval(() => { if (KEEP && dirty && node && S && !drag) { dirty = false; node.port.postMessage({ save: "auto" }); } }, 2500);
 function gotProject(bytes, why) {
   if (why === "auto") { kvSet("project", bytes); return; }
@@ -7472,6 +7495,42 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.edge368Result = out; console.log("A LOOP MARK HELD AT AN EDGE page check", JSON.stringify(out));
     return out;
   },
+  // E (docs/M0-AUDIT.md 382, prove first): the sound files this page keeps for pads (`userSamples`) after an undo. Two pads of the kit given
+  // sounds of this page's own (as a file loaded from this computer is); ordinary first: each file kept under the pad the project names it on.
+  // Then the two pads swapped and the swap undone; one pad cleared and the clear undone: is each file still under the pad the project names it
+  // on, so that a reload (the kept list) and EXPORT WITH ITS SOUNDS (`userSamples` by pad) carry it? -> fdSelfTest.smp382Result
+  smp382: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
+    const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
+    if (kt === undefined) { out.ok = false; out.noKit = true; return out; }
+    const was = [0, 1].map((s) => userSamples.get(kt + ":" + s));
+    const refAt = (s) => { const r = refsOf(model).find((q) => q.t === kt && q.slot === s); return r ? r.ref : ""; };
+    const kept = async () => { const l = (await kvGet("samples")) || []; return (s) => (l.find((q) => q.t === kt && q.slot === s) || {}).name || ""; };
+    // each pad that names a sound of this page's own: its file kept under it here (export) and in the kept list (reload)
+    const where = async () => { const k = await kept(), r = {}; for (const s of [0, 1]) { const ref = refAt(s), own = /^(page|proj):/.test(ref), u = userSamples.get(kt + ":" + s);
+      r[s] = { ref: nameOf(ref), own, here: u ? u.name : "", kept: k(s) }; } return r; };
+    const right = (w) => [0, 1].every((s) => !w[s].own || (w[s].here === w[s].ref && (!KEEP || w[s].kept === w[s].ref)));      // (with ?fresh nothing is kept for a reload: the kept list is written from the same map)
+    const mk = (v) => { const d = new Float32Array(4410); for (let i = 0; i < d.length; i++) d[i] = v * Math.sin(i / (5 + v * 10)); return d; };
+    putSound(kt, 0, mk(0.5), "SMPA382"); await wait(400);
+    putSound(kt, 1, mk(0.3), "SMPB382"); await wait(600);
+    let w = await where(); out.set = w; out.ordinary = w[0].own && w[1].own && right(w) && w[0].ref === "SMPA382" && w[1].ref === "SMPB382";
+    // (1) swapped, then undone
+    send("w_padswap", kt, 0, 1); await wait(500);
+    w = await where(); out.swapped = right(w) && w[0].ref === "SMPB382";
+    send("w_undo", 0); await wait(600);
+    w = await where(); out.afterSwapUndo = w; out.swapUndo = right(w) && w[0].ref === "SMPA382";
+    // (2) pad 1 cleared, then undone
+    send("w_padclear", kt, 0); await wait(500);
+    send("w_undo", 0); await wait(600);
+    w = await where(); out.afterClearUndo = w; out.clearUndo = right(w) && w[0].ref === "SMPA382";
+    // put back: the two sounds undone, the page's files as found
+    for (let i = 0; i < 2; i++) { send("w_undo", 0); await wait(400); }
+    [0, 1].forEach((s, i) => { if (was[i]) userSamples.set(kt + ":" + s, was[i]); else userSamples.delete(kt + ":" + s); }); keepSamples();
+    out.leftAsFound = !/SMP[AB]382/.test(refAt(0) + refAt(1));
+    out.ok = out.ordinary && out.swapped && out.swapUndo && out.clearUndo && out.leftAsFound;
+    window.fdSelfTest.smp382Result = out; console.log("THE PAGE'S SOUND FILES AFTER AN UNDO page check", JSON.stringify(out));
+    return out;
+  },
   // Item 3 of docs/PAGE-CLIPS-SPEC.md, the recording slot's button (docs/M0-AUDIT.md 365). Ordinary first: a playing clip's button stops it.
   // Then the owner's case: the record button on an empty slot of BASS, three notes played on the computer's keys, the slot's button clicked:
   // Record stays on and the slot waits until the next bar line, where the recording ends, the clip is the whole bars recorded and plays on.
@@ -8439,7 +8498,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         const tK = (q) => (model.tracks[q].devices || []).filter((d) => d.role === "ins").map((d) => d.type).join(",");
         const kt = [...Array(8).keys()].find((q) => tr(q).type === 2), st = [...Array(8).keys()].find((q) => tr(q).type === 0);
         if (k && kt !== undefined && st !== undefined) {
-          const ktWas = tK(kt), stWas = tK(st), aWas = sxKinds(0), kept = () => userSamples.has(kt + ":0") && userSamples.has(st + ":0");
+          const ktWas = tK(kt), stWas = tK(st), aWas = sxKinds(0), kept = () => [kt, st].every((q) => userSamples.has(q + ":0") || samplesAside.has("ST KEPT"));     // (kept: under its pad, or set aside where no pad names it, 382)
           userSamples.set(kt + ":0", { t: kt, slot: 0, name: "ST KEPT", data: null }); userSamples.set(st + ":0", { t: st, slot: 0, name: "ST KEPT", data: null });
           select(kt, sel.c); const row = browserItems("RACKS").find((r) => r.fxr === k); out.fxrRowNoKit = !!row && !row.kit;
           keptMenu("kit", k); out.fxrMenuTitle = menu ? menu.title : ""; menu = null;
@@ -8454,7 +8513,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
           send("w_undo", 0); await wait(500); out.fxrSynthBack = tK(st) === stWas;
           select(kt, sel.c); out.fxrLoadOnKit = await loadOnRow(); out.fxrOnKit = tK(kt) !== ktWas && tr(kt).type === 2 && kept() && !askBox && /EFFECTS RACK ST FXK ON/.test(heard());
           send("w_undo", 0); await wait(500); out.fxrKitBack = tK(kt) === ktWas;
-          userSamples.delete(kt + ":0"); userSamples.delete(st + ":0"); ui.hear = hearWas; askBox = null;
+          userSamples.delete(kt + ":0"); userSamples.delete(st + ":0"); samplesAside.delete("ST KEPT"); ui.hear = hearWas; askBox = null;
         } else out.fxrClick = "no effects rack, kit track or synth track to test with";
         library.kits = library.kits.filter((q) => q !== k); keepLibrary(); }
       // Cmd+C and Cmd+V with a return shown act on the return, as its menus' COPY and PASTE rows do (BETA-18-REVIEW A5, 287); the track behind

@@ -14440,3 +14440,29 @@ Session Mode: its clips. Then the path above: Note Mode. Then out of a mixer ope
 by the grab on and off (Sampling and the grab on the kit track, the only kinds they take), each followed by a mixer opened and closed from Note
 Mode: Note Mode. Last: a mixer opened from Session Mode still closes back to its clips. Before (HEAD b22af88's files): 2 FAIL (the click's
 path "mode 1 page 0"; HOME, Sampling and the grab each "mode 1 page 0"). After: all pass.
+
+## 382. After an undo or redo the page's kept sound files are under the pads the project names (E, found with 367; an old fault, in beta 17)
+
+Proven first by the self-test below on the tree before (f91a28b): two pads of the kit given sounds of the page's own (SMPA382 on pad 1,
+SMPB382 on pad 2, as a file loaded from this computer is: `putSound`), then:
+- the two pads swapped and the swap undone: the project named SMPA382 on pad 1 again, but the page kept SMPB382's file under pad 1 and
+  SMPA382's under pad 2: a reload (the kept list feeds each file back to its pad) or EXPORT WITH ITS SOUNDS (the file under each pad) would
+  give each pad the other's sound;
+- pad 1 cleared and the clear undone: the project named SMPA382 on pad 1, the page kept no file for it: a reload or an export would lose it.
+The same code is in beta 17 (`send1`'s `dropSample` and the swap's move of the files).
+
+- **Cause:** `send1` moves or lets go of the page's files as it sends a pad's swap, copy, clear or new sound; nothing follows the project back
+  when an undo or redo (the page's, or the Move's arriving as a whole project) changes the pads.
+- **The fix (the page only, `web/js/main.js`):** `samplesFollow()`, run at every change of the page's copy of the project (beside `ownFollow`):
+  each place that names a sound of the page's own (`page:` or `proj:`) gets the kept file of that name, from wherever it was kept; a kept file
+  no place names any longer is set aside (`samplesAside`, by name), not forgotten, so an undo that brings its pad back keeps it again;
+  `dropSample` sets aside instead of letting go. A ZONES' sounds (kept by their zone) are left alone. The kept list is written again when
+  anything moved. A project made or opened forgets both, as before. The Move's own undo reaches the page as a changed project and takes the
+  same path (by reading: no Move is linked to this check).
+- **Test set-up changed:** `strips()` planted two kept files no pad names ("ST KEPT") and asked they stay kept through a rack's loads: they
+  are now kept set aside, and its check counts that as kept.
+
+Tests: `fdSelfTest.smp382()` (page; the sounds put on by `putSound`, the swap, the clear and the undos sent as the page sends them; the kept
+list read only where the page keeps its project, as `?fresh` keeps none). Ordinary first: each file under the pad that names it; swapped: the
+files go with the pads. Then the swap undone, and the clear undone: each file under the pad the project names. Before: `swapUndo`, `clearUndo`
+false. After: all pass, with `x3`, `strips()` (only `bigBtn`, the preview's size, as before), `z2`, `p345`, `kitname`, `u23` in the same page.
