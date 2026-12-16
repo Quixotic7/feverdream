@@ -439,13 +439,18 @@ static void steps_let_go(void)          /* every step a white key pressed on the
             move_note(N_STEP0 + w, 0);
     F.wstep = 0;
 }
+static void fx_leave(void)               /* out of FX: the Move as it was when FX was entered, whose view it was with it (F6, 375); the snapshot forgotten */
+{
+    if (F.fxw.on)
+        C.mode = F.fxw.mode, C.spg = F.fxw.spg, C.mixer = F.fxw.mixer, C.tset = F.fxw.tset, C.sview = F.fxw.sview, C.mixbank = F.fxw.bank, F.fxw.on = 0;
+    else
+        C.mixer = 0, C.spg = SP_LEVEL;
+}
 static void go(int v)
 {
     if (v != F.view) {
-        if (F.view == FM1_V_FX && F.fxw.on)            /* out of FX: the Move as it was when FX was entered, whose view it was with it (F6, 375) */
-            C.mode = F.fxw.mode, C.spg = F.fxw.spg, C.mixer = F.fxw.mixer, C.tset = F.fxw.tset, C.sview = F.fxw.sview, C.mixbank = F.fxw.bank, F.fxw.on = 0;
-        else if (F.view == FM1_V_FX)
-            C.mixer = 0, C.spg = SP_LEVEL;
+        if (F.view == FM1_V_FX)
+            fx_leave();
         if (v == FM1_V_FX)
             F.fxw.on = 1, F.fxw.mode = C.mode, F.fxw.spg = C.spg, F.fxw.mixer = C.mixer, F.fxw.tset = C.tset, F.fxw.sview = C.sview, F.fxw.bank = C.mixbank;
         F.view = v;
@@ -652,6 +657,9 @@ static void page_walk(int d)            /* SELECT: the pages of the chosen devic
             const int step = d > 0 ? 1 : -1, h = F.half + step;
             if (h >= 0 && h < half_count())
                 algo_turn(step);
+            else if (step < 0 && C.spg <= SP_TRACK)
+                break;                                  /* (the first half of the first tracks' mixer page: no further, never the clips' page, which
+                                                         * is no tracks' mixer page to walk back from: the sixth review R9, docs/M0-AUDIT.md 404) */
             else {
                 move_turn(CC_JOG, step);
                 F.half = step > 0 ? 0 : half_count() - 1;
@@ -1112,8 +1120,10 @@ void fm1_linked(int on)
         return;
     if (!on) {
         release_all();
-        if (F.view == FM1_V_FX)                         /* (the Move's mixer, opened for FX, closed with it) */
-            C.mixer = 0, C.spg = SP_LEVEL;
+        if (F.view == FM1_V_FX)                         /* the link dropped in FX leaves it as its button would, the snapshot forgotten, and the FM-1
+                                                         * back on TRACK with no press of its own (no note_mode): FX's drawing would put its bus back
+                                                         * on the Move (the sixth review R4, docs/M0-AUDIT.md 403) */
+            fx_leave(), F.view = FM1_V_TRACK;
     }
     F.linked = on;
     memset(F.key_pitch, -1, sizeof F.key_pitch);
@@ -1787,7 +1797,7 @@ static void encoder_event(int e, int d)
             move_turn(CC_JOG, d);
             F.half = 0;
         } else if (F.view == FM1_V_TRACK) {             /* ALGORITHM walks the chain, as the wheel does at the chain (on a tracks' mixer page the Move's wheel: its pages, F1, 370) */
-            if (!C.ov && !c_held_steps(0))
+            if (!C.ov && !c_held_steps(0) && !tracks_mixer())     /* (a mixer page leaves C.indev alone: R9, 404) */
                 C.indev[t] = 0;
             move_turn(CC_JOG, d);
             F.half = 0;

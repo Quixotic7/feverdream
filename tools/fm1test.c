@@ -1911,6 +1911,99 @@ int main(void)
         said("");
     }
 
+    /* R4 (the sixth review, docs/M0-AUDIT.md 403): the link dropped while FX is shown leaves FX as its button would (the Move as it was when FX
+     * was entered), then forgets that snapshot, so after relinking no button writes it back over the Move. Ordinary first: Note Mode, a track,
+     * FX, HOME: as it was. Then Session Mode among the returns on CLIP, FX, the link dropped: Session Mode among the returns on CLIP, no mixer;
+     * the Move then put in Note Mode on the tracks, relinked, HOME: the Move stays as it was put */
+    {
+        int i;
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        const int spg0 = C.spg;
+        button(FM1_B_FX), button(FM1_B_HOME);
+        ok("R4: Note Mode, a track: FX, HOME: as it was", C.mode == MODE_NOTE && !C.mixer && C.spg == spg0 && !C.sview);
+        mv(50, 127), step(30), mv(50, 0), step(30);                                         /* Session Mode .. */
+        for (i = 0; i < 12 && C.spg != SP_CLIP; i++)
+            mv(14, C.spg < SP_CLIP ? 1 : 127), step(30);                                    /* .. on CLIP .. */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* .. among the returns */
+        const int setup = C.mode == MODE_SESSION && C.sview && C.spg == SP_CLIP, lo0 = c_lo();
+        button(FM1_B_FX);
+        const int infx = fm1_view() == FM1_V_FX && C.mixer;
+        fd_fm1_linked(0), step(40);
+        const int back = C.mode == MODE_SESSION && C.sview && C.spg == SP_CLIP && !C.mixer && c_lo() == lo0;
+        printf("     R4: after the drop in FX: mode %d, returns' view %d, page %d, mixer %d\n", C.mode, C.sview, C.spg, C.mixer);
+        ok("R4: Session Mode among the returns on CLIP, FX, the link dropped: the Move as it was when FX was entered", setup && infx && back);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks .. */
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);                                     /* .. in Note Mode */
+        const int spg1 = C.spg;
+        fd_fm1_linked(1), step(40);
+        for (i = 0; i < 2; i++)
+            button(FM1_B_HOME);
+        printf("     R4: relinked, HOME twice: view %d, mode %d, returns' view %d, page %d, mixer %d\n", fm1_view(), C.mode, C.sview, C.spg, C.mixer);
+        ok("R4: .. the Move then put in Note Mode on the tracks, relinked, HOME: the Move stays as it was put (no stale snapshot)",
+           C.mode == MODE_NOTE && !C.sview && !C.mixer && C.spg == spg1);
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        said("");
+    }
+
+    /* R9 (the sixth review, docs/M0-AUDIT.md 404): SELECT on a tracks' mixer page stops at the first half of the first tracks' mixer page
+     * (TRACK), never on into the clips' page; ALGORITHM there leaves C.indev alone. Ordinary first: a track's device, no mixer: ALGORITHM is at
+     * the chain (C.indev 0). Then Note Mode with the mixer up on LEVEL, and Session Mode on LEVEL: SELECT back ten times stops on TRACK, the
+     * mixer page kept, and SELECT on walks back to LEVEL; ALGORITHM keeps C.indev */
+    {
+        const uint8_t s12[4] = {0x09, 0x90, N_STEP0 + 11, 100}, s12u[4] = {0x09, 0x80, N_STEP0 + 11, 0};
+        const int t = C.trk;
+        int i, bad = 0;
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        C.indev[t] = 1;
+        turn(FM1_E_ALGO, 1), turn(FM1_E_ALGO, -1);
+        ok("R9: a track's device, no mixer: ALGORITHM at the chain (C.indev 0)", C.indev[t] == 0 && !C.mixer);
+        for (int m = 0; m < 2; m++) {
+            if (m == 0)
+                mv(49, 127), step(20), fd_midi_in(s12), step(30), fd_midi_in(s12u), step(30), mv(49, 0), step(30);     /* the mixer up */
+            else
+                mv(50, 127), step(30), mv(50, 0), step(30);                                 /* Session Mode */
+            for (i = 0; i < 12 && C.spg != SP_LEVEL; i++)
+                mv(14, C.spg < SP_LEVEL ? 1 : 127), step(30);
+            const int mode = C.mode, on = C.spg == SP_LEVEL && (m ? C.mode == MODE_SESSION : C.mixer);
+            for (i = 0; i < 10; i++)
+                turn(FM1_E_SELECT, -1);
+            const int low = C.spg == SP_TRACK && C.mode == mode && (m || C.mixer);
+            for (i = 0; i < 6 && C.spg != SP_LEVEL; i++)
+                turn(FM1_E_SELECT, 1);
+            const int again = C.spg == SP_LEVEL && C.mode == mode;
+            C.indev[t] = 1;
+            turn(FM1_E_ALGO, 1), turn(FM1_E_ALGO, -1);
+            const int keep = C.indev[t] == 1;
+            printf("     R9: %s: on LEVEL %d; SELECT back ten: page %d mode %d mixer %d; on again to LEVEL %d; ALGORITHM kept C.indev %d\n",
+                   m ? "Session Mode" : "Note Mode, the mixer up", on, C.spg, C.mode, C.mixer, again, keep);
+            bad += !(on && low && again && keep);
+            if (m == 0)
+                mv(49, 127), step(20), fd_midi_in(s12), step(30), fd_midi_in(s12u), step(30), mv(49, 0), step(30);     /* the mixer shut */
+            else {                                                                          /* (to CLIP first: on LEVEL a quick click flips the bank) */
+                for (i = 0; i < 12 && C.spg != SP_CLIP; i++)
+                    mv(14, C.spg < SP_CLIP ? 1 : 127), step(30);
+                C.mixbank = 0;
+                mv(50, 127), step(30), mv(50, 0), step(30);
+            }
+        }
+        ok("R9: on a tracks' mixer page (Note Mode with the mixer, Session Mode) SELECT stops on TRACK and walks back; ALGORITHM keeps C.indev", !bad);
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        said("");
+    }
+
     /* the link drops with a key held: everything let go, said */
     ev(FM1_EV_KEY, WHITE[6], 1, 100), step(50);
     fd_fm1_linked(0);

@@ -14520,3 +14520,34 @@ Tests: `tools/fm1test.c` block R3. Ordinary first: a track shown, FX: PRESETS th
 returns: FX, the same; MIX: PRESETS and SELECT the tracks; SESSION: PRESETS the next track. 379 kept: among the returns in KEYS, STEPS and
 TRANSPORT PRESETS return B and back; on a strip's mixer page the next strip's page; in Session Mode among the returns return B; the hidden
 track's choice kept in each. Before: 4 FAIL (the 379 checks passed). After: all pass.
+
+## 403. The FM-1's link dropped while FX is shown leaves FX as its button would, then forgets the snapshot (the sixth review R4)
+
+Reproduced first by `tools/fm1test.c` on 3d12b29's files: Session Mode among the returns on CLIP, FX, the link dropped: the Move was left on
+FX's bus (the mixer up on a return's page: the drop set the mixer off and LEVEL, and FX's next drawing put its bus back); the Move then put in
+Note Mode on the tracks, the link back, HOME: the stale snapshot was written over the Move (the returns' view again).
+
+- **The fix (`core/fm1.c`):** leaving FX is one function (`fx_leave`): the Move as it was when FX was entered, the snapshot forgotten. A view's
+  button and the link's drop both call it. On the drop the FM-1 is also put on TRACK, set with no press of its own (no `note_mode()`), because a
+  drawing of FX puts FX's bus back on the Move. "FM-1 connected" then says TRACK (mine, please check). `C.mix_from` comes back with the rest of
+  the Move's state as it was; nothing is cleared that the snapshot does not hold.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block R4. Ordinary first: Note Mode, a track, FX, HOME: as it was. Then the two cases above: the Move as it was when
+FX was entered; after relinking, HOME leaves the Move as it was put. Before: 2 FAIL. After: all pass.
+
+## 404. SELECT on a tracks' mixer page stops at TRACK's first half; ALGORITHM there leaves the device's place alone (the sixth review R9)
+
+Reproduced first by `tools/fm1test.c` on 3d12b29's files: Note Mode with the mixer up on LEVEL, and Session Mode on LEVEL: SELECT back ten
+times walked past TRACK onto the clips' page (SP_CLIP), where SELECT is no longer the mixer's and cannot walk back; ALGORITHM there set the
+chosen track's `C.indev` to 0.
+
+- **The fix (`core/fm1.c` `page_walk`, ALGORITHM in TRACK):** SELECT going back stops at the first half of the first tracks' mixer page (TRACK);
+  ALGORITHM on a tracks' mixer page (`tracks_mixer()`) turns the Move's wheel as before and does not touch `C.indev`.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+- **The test's own cleanup:** in Session Mode on LEVEL a quick click flips the mixer's bank, not the mode, so the block walks to CLIP before its
+  click.
+
+Tests: `tools/fm1test.c` block R9. Ordinary first: a track's device, no mixer: ALGORITHM at the chain (`C.indev` 0). Then Note Mode with the
+mixer up, and Session Mode, each on LEVEL: SELECT back ten stops on TRACK, the mode and mixer kept; SELECT on walks back to LEVEL; ALGORITHM
+keeps `C.indev`. Before: 1 FAIL (both). After: all pass.
