@@ -13565,3 +13565,52 @@ answered at once, as `remote.js` does); Escape's take-off: "THE ENGINE IS NOT CO
 OWN PADS AGAIN"; the kit undone; heard again; another command refused ("No such strip") on its way as the take-off is sent: the take-off's
 own answer said, "KIT HAS ITS OWN PADS AGAIN."; the page left as found. On the tree before (the two lines put back for one run, the file
 then restored, md5 the same): the wait left set, and "NO SUCH STRIP." the last word: FAIL. After: pass; `v456` passes as before.
+
+## 345. A return's effect carried along its own lane is the return's colour (BETA-18-REVIEW-4 Z4)
+
+Z4 (CHECKED, look; new with 336): return A's effect dragged along its own lane was framed, and its tag drawn, in the hidden track's colour.
+Since 336 the carry asks `dropStrip` only for a thing from the browser; a return's effect moved (`carry.smove`) fell to `dropTrack()`,
+which on the lane answers `sel.t`.
+
+- **The fix:** a return's effect moved along its lane is drawn as a track's device moved along the track's (`carry.move`): its tag in the
+  lane's owner's colour (`showMaster && strip >= 0`: `SCOL`), no frame. The drop is `stripMove`'s, as before.
+- **Same pattern searched** (`web/js/main.js`: a carry's colour by `sel.t` or `dropTrack()` with a return shown): `carry.move` (a track's
+  device: its track, as drawn), `carry.pad` (a return has no pads), the browser's things (`dropStrip`, 322, 336), `carry.mmove` (a track's
+  MIDI effect moved along its lane is framed in its track's colour, which a track's device moved is not: a look question, not changed),
+  the drop (`r.drop(dropTrack())`: `stripMove` takes no track).
+
+Tests: `fdSelfTest.z4()` (page, `?fresh&vol=0&selftest`): return A's first effect chosen by its title (`stFxHead`), it carried along its
+lane: the tag in return A's colour, no frame of the hidden track's; a track's first device carried along its lane: the track's colour, as
+before. On the tree before (the old lines put back for one run, the file restored, md5 the same): the tag and the frame FAIL. After: pass.
+
+## 346. In the arrangement, Delete asks what was last pressed: a title since the point is the effect's (BETA-18-REVIEW-4 Z5)
+
+Z5 (CHECKED; new order with 326): in the arrangement, a lane's point chosen, then an effect's title pressed: Delete took the point. The
+timeline's two Delete rules (a point, an item) come before the devices' and asked only that one had been chosen; a title press let go of
+the item (`selArr`) but not the point (`selPt`).
+
+- **The fix, at the shared cause (as 339's):** the timeline's rules ask what was last pressed: `focusKind === "track"`, which a press in
+  the timeline sets (a point, an item, a lane). A press on the device lane makes Delete the lane's.
+- **Same pattern searched** (`selArr`, `selPt`: every place that sets or lets go of one; about twenty): an item chosen, pasted, duplicated
+  or dropped sets `selArr` from a press in the timeline or a key there (`focusKind` "track" already); a device's title or body, a pad, a
+  layer and a track's head let go of `selArr` only; with the rules asking `focusKind`, none of them needs to let go of `selPt` too.
+
+Tests: `fdSelfTest.z5()`: the arrangement shown, a LEVEL point put on track 1's timeline and chosen (the test's lane is closed, so it is
+chosen as a press on it leaves it: `selPt`, `focusKind` "track"); return A's effect's title pressed; Delete: "DELAY TAKEN OUT OF RETURN A.",
+the point kept; the point chosen again, Delete: "THE LEVEL POINT AT BAR 1, SIXTEENTH 9 IS TAKEN OUT.", as before. On the tree before: the
+point taken at the first Delete, the effect kept: FAIL. After: pass.
+
+## 347. The rows and the returns: counted only while shown; a return's chosen empty slot put away with them (BETA-18-REVIEW-4 Z6)
+
+Z6 (CHECKED, low; new with 333): `rowsWanted` counted the returns' and the master's rows with MST hiding their columns, so rows showed for
+clips no column showed; and TAKE EMPTY ROWS AWAY moved the track's chosen slot back into the eight rows but not a shown return's, so it said
+"THE EMPTY ROWS AT THE END ARE PUT AWAY." while the return's chosen empty slot kept them.
+
+- **The fix:** `rowsWanted` counts the strips' rows only while MST shows them (`stripsOn()`); TAKE EMPTY ROWS AWAY puts a shown return's
+  chosen empty slot back on row 1, as it does the track's.
+- **Same pattern searched:** `shownC()` (the shown clip's row: kept, as a return's lane can be shown with MST off), the other `ROWS` users
+  (drawn rows only), a return not shown (its chosen slot is not counted).
+
+Tests: `fdSelfTest.z6()`: return A's clip in row 12 with a lock; MST off: 8 rows; MST on: 12, as before; its clip emptied, return A shown
+on it; the scene's TAKE EMPTY ROWS AWAY: "THE EMPTY ROWS AT THE END ARE PUT AWAY.", 8 rows. On the tree before: 12 rows with MST off, and
+12 after the words: FAIL. After: pass. The tests of 339, 325, 332 and 336 (`x1`, `u23`, `v456`, `w34`) and 344's pass with them.

@@ -3328,7 +3328,7 @@ const rowY = (k) => SY + HEAD + (k - rowTop) * ROW;
 const rowShown = (k) => k >= rowTop && k < rowTop + VIS;
 function rowsWanted() {                                  // every row a track, a return or the master uses, and the shown clip's (BETA-18-REVIEW-3 V5, 333)
   let n = Math.max(NROW, ui.rows | 0, sel.c + 1, shownC() + 1);
-  if (S) for (let t = -3; t < 8; t++) { const u = tr(t).used; if (u) n = Math.max(n, 32 - Math.clz32(u)); }
+  if (S) for (let t = stripsOn() ? -3 : 0; t < 8; t++) { const u = tr(t).used; if (u) n = Math.max(n, 32 - Math.clz32(u)); }     // (the returns' and the master's rows only while MST shows them: BETA-18-REVIEW-4 Z6, 347)
   return Math.min(MAXROW, n);
 }
 function showRow(k) { if (k < rowTop) rowTop = k; else if (k >= rowTop + VIS) rowTop = k - VIS + 1; rowTop = Math.max(0, rowTop); }
@@ -3804,7 +3804,7 @@ function sceneMenu(k) {
       pick: () => sceneOp(k, 2, "AN EMPTY SCENE IS PUT IN UNDER SCENE " + (k + 1) + "; THE SCENES BELOW MOVE DOWN ONE.") },
     { label: "DELETE", tip: "Take scene " + (k + 1) + "'s row out, its clips with it; the rows below move up one. A clip of it that plays is stopped first. Undo brings it back",
       pick: () => sceneOp(k, 3, "SCENE " + (k + 1) + " IS DELETED, ITS CLIPS WITH IT; THE SCENES BELOW MOVE UP ONE.") },
-    ...(ROWS > NROW ? [{ label: "TAKE EMPTY ROWS AWAY", tip: "Show eight rows again, or as many as hold a clip. Nothing is deleted: a row is only hidden", pick: () => { ui.rows = NROW; keep(); if (sel.c >= NROW) select(sel.t, 0); rowTop = 0; say("THE EMPTY ROWS AT THE END ARE PUT AWAY."); } }] : [])]);
+    ...(ROWS > NROW ? [{ label: "TAKE EMPTY ROWS AWAY", tip: "Show eight rows again, or as many as hold a clip. Nothing is deleted: a row is only hidden", pick: () => { ui.rows = NROW; keep(); if (sel.c >= NROW) select(sel.t, 0); if (showMaster && strip >= 0 && sselOf(strip) >= NROW && !(tr(sxT(strip)).used >> sselOf(strip) & 1)) selectStrip(strip, 0); rowTop = 0; say("THE EMPTY ROWS AT THE END ARE PUT AWAY."); } }] : [])]);     // (a return's chosen empty slot as the track's: Z6, 347)
 }
 // A new clip in an empty slot (docs/M0-AUDIT.md 111): a bar long, with nothing in it yet, as a double click makes one in Live
 const madeOf = (t) => { let m = 0; if (model && model.tracks[t]) for (const q of model.tracks[t].clips) if (q.name) m |= 1 << q.i; return m; };      // the slots a clip was made in by hand, with nothing in it yet: it has its name
@@ -6809,6 +6809,95 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_clipop", sxT(0), k0, 0); await wait(300); seldev = ""; select(1, 0); frame1();
     out.ok = out.clipUsed && out.headClicked && out.shownFx && out.presetSaves && out.slotFound && out.slotFocus && out.effectStays && out.clipGone && out.effectGone;
     window.fdSelfTest.u23Result = out; console.log("A RETURN'S EFFECT CHOSEN BY ITS TITLE page check", JSON.stringify(out));
+    return out;
+  },
+  // Z4 of BETA-18-REVIEW-4 (docs/M0-AUDIT.md 345): return A's effect carried along its own lane: its tag in return A's colour and no frame
+  // of the hidden track; a track's device carried along the track's lane: the track's colour, as before. -> fdSelfTest.z4Result
+  z4: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, m: { ...mouse }, tab: ui.tab, sx: scrollX };
+    const hex = (c) => parseInt(String(c).slice(1), 16) | 0, col = (x, y) => { const d = g.getImageData(x * SS, y * SS, 1, 1).data; return (d[0] << 16) | (d[1] << 8) | d[2]; };
+    const added = stripPlaces(0).length < 1;
+    if (added) { send("w_stripfx", 0, 0, 1); await wait(400); }
+    select(1, 0); frame1();
+    const T = hex(PAL[sel.t]), A = hex(SCOL[0]);
+    out.headPressed = stFxHead(0, 0); frame1();                       // return A's lane shown, its first effect chosen by its title
+    carry = { label: "Z4", smove: 0 }; drag = { moved: true, r: {} }; mouse = { x: BWID + 120, y: TABY + 60 }; frame1();
+    out.tagA = col(mouse.x + 10, mouse.y + 8) === A;
+    out.noFrameT = col(BWID, TABY + 100) !== T && col(BWID + 1, TABY + 100) !== T;
+    carry = null; drag = null;
+    select(1, 0); ui.tab = 0; frame1();                                // a track: its first device carried along its lane
+    const d0 = devRects.find((q) => q.x >= BWID && q.y >= TABY);
+    if (d0) { carry = { label: "Z4", move: 0 }; drag = { moved: true, r: {} }; mouse = { x: d0.x + 4, y: d0.y + 30 }; frame1(); out.trackIns = insertAt(); out.tagT = col(mouse.x + 10, mouse.y + 8) === T || insertAt() < 0; carry = null; drag = null; }
+    mouse = was.m; ui.tab = was.tab; scrollX = was.sx;
+    if (added) { send("w_undo", 0); await wait(300); }
+    select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.ok = out.headPressed && out.tagA && out.noFrameT && !!d0 && out.tagT;
+    window.fdSelfTest.z4Result = out; console.log("A RETURN'S EFFECT CARRIED ALONG ITS LANE page check", JSON.stringify(out));
+    return out;
+  },
+  // Z5 of BETA-18-REVIEW-4 (docs/M0-AUDIT.md 346): in the arrangement, a lane's point chosen, then return A's effect's title pressed: Delete
+  // takes the effect, the point kept; the point chosen again by a press on it: Delete takes the point, as before. -> fdSelfTest.z5Result
+  z5: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange };
+    const added = stripPlaces(0).length < 1;
+    if (added) { send("w_stripfx", 0, 0, 1); await wait(400); }
+    select(1, 0); setArrange(true); await wait(300); frame1();
+    const t = 1, id = 0, at = 8, pts = () => lanePts(t, id).length;
+    send("w_arrlane", t, 0, id, at, 0.5); await wait(400); frame1();
+    const p0 = pts();
+    const ptHit = () => hits.find((q) => q.start && /Drag to move it; double-click or Delete to take it out/.test(q.tip || ""));
+    let h = ptHit();
+    out.pointShown = !!h;
+    if (h) stPress(h.x + 4, h.y + 4); else { selPt = { t, id, pos: at }; focusKind = "track"; }     // the point chosen (by a press on it where it is drawn)
+    out.pointChosen = !!selPt;
+    const n0 = stripPlaces(0).length;
+    out.headPressed = stFxHead(0, 0); frame1();       // then return A's effect chosen by its title
+    key("Delete"); await wait(500); frame1();
+    out.words = heard(); out.effectGone = stripPlaces(0).length === n0 - 1; out.pointKept = pts() === p0;
+    if (out.effectGone) { send("w_undo", 0); await wait(400); }
+    select(t, 0); frame1(); h = ptHit();
+    if (h) stPress(h.x + 4, h.y + 4); else { selPt = { t, id, pos: at }; focusKind = "track"; }
+    key("Delete"); await wait(400); frame1();
+    out.pointWords = heard(); out.pointGone = pts() === p0 - 1;
+    if (!out.pointGone) { send("w_arrlane", t, 1, id, at); await wait(300); }
+    selPt = null; setArrange(was.arr); await wait(200);
+    if (added) { send("w_undo", 0); await wait(300); }
+    select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.ok = out.pointChosen && out.headPressed && out.effectGone && out.pointKept && out.pointGone;
+    window.fdSelfTest.z5Result = out; console.log("DELETE AFTER A TITLE IN THE ARRANGEMENT page check", JSON.stringify(out));
+    return out;
+  },
+  // Z6 of BETA-18-REVIEW-4 (docs/M0-AUDIT.md 347): a return's clip past the eight rows asks no rows while MST hides the returns, and does
+  // while it shows them, as before; TAKE EMPTY ROWS AWAY with return A's chosen slot empty there: the rows put away, as said. -> fdSelfTest.z6Result
+  z6: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, strips: ui.strips, rows: ui.rows, k0: sselOf(0) };
+    const used = () => { let u = 0; for (let t = 0; t < 8; t++) u |= tr(t).used; return u; };
+    const free = [...Array(16).keys()].find((k) => k >= 11 && !(used() >> k & 1) && !(tr(sxT(0)).used >> k & 1) && !(tr(sxT(1)).used >> k & 1) && !(tr(sxT(2)).used >> k & 1));
+    out.row = free;
+    if (free !== undefined && !(used() >> NROW)) {
+      select(1, 0); frame1();
+      send("w_sclip", 0, 2, free); send("w_slock", 0, 2, 16, 1, 0.6); await wait(400); frame1();       // return A: its clip in row free + 1 chosen, a lock on it
+      ui.strips = false; frame1();
+      out.hiddenRows = rowsWanted(); out.hiddenOk = out.hiddenRows === NROW;
+      ui.strips = true; frame1();
+      out.shownRows = rowsWanted(); out.shownOk = out.shownRows === free + 1;
+      send("w_clipop", sxT(0), free, 0); await wait(300); frame1();         // (its clip emptied again)
+      selectStrip(0); await wait(300); frame1();                              // return A shown, its chosen slot that empty one
+      out.wantBefore = rowsWanted();
+      sceneMenu(0);                                                           // (a scene's right-click list, where the row is)
+      const q = menu && menu.items.find((r) => r.label === "TAKE EMPTY ROWS AWAY"); menu = null;
+      if (q) q.pick();
+      await wait(300); frame1();
+      out.picked = !!q; out.words = heard(); out.rowsAfter = rowsWanted(); out.putAway = out.rowsAfter === NROW && /PUT AWAY/.test(out.words);
+    }
+    ui.strips = was.strips; ui.rows = was.rows; selectStrip(0, was.k0); await wait(200);
+    select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.ok = free !== undefined && out.hiddenOk && out.shownOk && out.picked && out.putAway;
+    window.fdSelfTest.z6Result = out; console.log("ROWS AND THE RETURNS page check", JSON.stringify(out));
     return out;
   },
   // Z3 of BETA-18-REVIEW-4 (docs/M0-AUDIT.md 344): the wait for a kit's take-off is its own. The engine out of reach answers it at once,
@@ -15377,11 +15466,12 @@ function drawStatus() {
   if (carry && drag && drag.moved) {                    // a thing from the browser on its way to a track
     const overPad = carry.pad != null && padRects.some((q) => q.l !== carry.pad && mouse.x >= q.x && mouse.x < q.x + q.w && mouse.y >= q.y && mouse.y < q.y + q.h);
     const sd = carryBrowsed() ? dropStrip() : -1;     // (a return's or the master's column, or its lane shown: where browserDrop puts it, 322; only for what it takes, a thing from the browser: BETA-18-REVIEW-3 W3, 336)
-    const t = sd >= 0 ? -1 : carry.pad != null ? (overPad ? sel.t : -1) : carry.move != null ? (insertAt() >= 0 ? sel.t : -1) : dropTrack();
+    const along = carry.smove != null ? (showMaster && strip >= 0 ? strip : -1) : -2;     // a return's effect moved along its own lane: the lane's colour and no frame, as a track's device moved along the track's (BETA-18-REVIEW-4 Z4, 345)
+    const t = sd >= 0 || along > -2 ? -1 : carry.pad != null ? (overPad ? sel.t : -1) : carry.move != null ? (insertAt() >= 0 ? sel.t : -1) : dropTrack();
     if (sd >= 0) { if (mouse.y < TABY) box(TOPX + (8 + sd) * CW, SY, CW - 1, TABY - SY, SCOL[sd]); else box(BWID, TABY, W - BWID, H - STAT - TABY, SCOL[sd]); }
     if (t >= 0 && carry.move == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(TOPX, ARY[t], W - TOPX, ARH - 1, PAL[t]); else if (mouse.y < TABY) box(TOPX + t * CW, SY, CW - 1, TABY - SY, PAL[t]); else box(BWID, TABY, W - BWID, H - STAT - TABY, PAL[t]); }
     const tag = (carry.pad != null && cmdHeld ? "+ LAYER " : carry.pad != null && altHeld ? "+ " : "") + carry.label;      // (a copy, while Alt is held; more layers for the pad under it, while Cmd or Ctrl is)
-    rect(mouse.x + 8, mouse.y + 6, tw(tag) + 8, 11, sd >= 0 ? SCOL[sd] : t >= 0 ? PAL[t] : INK);
+    rect(mouse.x + 8, mouse.y + 6, tw(tag) + 8, 11, sd >= 0 ? SCOL[sd] : along >= 0 ? SCOL[along] : t >= 0 ? PAL[t] : INK);
     text(mouse.x + 12, mouse.y + 8, tag, PAPER);
   }
 }
@@ -15985,8 +16075,8 @@ addEventListener("keydown", (e) => {
   if (e.key === "Escape" && focusKind === "browser" && !menu && (kitHear || hearSrc)) { if (!kitTryCancel()) { hearStop(); say("STOPPED."); } return; }
   if (e.key === "Escape") { if (menu) menu = null; else if (askBox) { askBox = null; say("NOT DONE."); } else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockNone(); send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
   if ((e.key === "Delete" || e.key === "Backspace") && !arrange && gridFocus && focusKind === "clip") { e.preventDefault(); if (sxOn) deleteClip(sxT(strip), sselOf(strip)); else deleteClip(sel.t, sel.c); return; }      // the chosen clip, when the slots were what was last pressed: a return's or the master's too (BETA-18-REVIEW-3 U2, 325)
-  if ((e.key === "Delete" || e.key === "Backspace") && arrange && selPt) { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrPointDel(selPt.t, selPt.id, selPt.pos); return; }      // a lane's point chosen
-  if ((e.key === "Delete" || e.key === "Backspace") && arrange && selArr) { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", selArr.t, selArr.at, 5, 0); selArr = null; say("THE ITEM IS DELETED."); return; }
+  if ((e.key === "Delete" || e.key === "Backspace") && arrange && selPt && focusKind === "track") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrPointDel(selPt.t, selPt.id, selPt.pos); return; }      // a lane's point chosen
+  if ((e.key === "Delete" || e.key === "Backspace") && arrange && selArr && focusKind === "track") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", selArr.t, selArr.at, 5, 0); selArr = null; say("THE ITEM IS DELETED."); return; }      // (the timeline's point and item only while the timeline was what was last pressed: a title pressed since is the effect's Delete, BETA-18-REVIEW-4 Z5, 346)
   if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && selNote && selNote.t === sel.t && selNote.c === sel.c && model && !sxOn) {      // the chosen note
     e.preventDefault();
     if (clipOf(model, sel.t, sel.c).notes.some((q) => q[0] === selNote.s && q[2] === selNote.p)) send("w_toggle", sel.t, sel.c, selNote.s, selNote.p);
