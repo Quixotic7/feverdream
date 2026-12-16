@@ -2476,6 +2476,15 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "The kit stays on: something was changed after it was put on");
         r->result = (k->a ? u_redo() : u_undo()) != 0;
         marks_forget();
+        if (r->result && u_mv_t >= 0 && u_mv_t < FD_NT + 3) {     /* a clip moved within its track, undone or redone: its player and a wait on it follow it, at the same
+                                                                     * step, no restart; never left on the slot it left (C2, docs/M0-AUDIT.md 380) */
+            fd_play *const p = u_mv_t >= FD_NT ? &Q.sx[u_mv_t - FD_NT] : &Q.tr[u_mv_t];
+            const int was = k->a ? u_mv_from : u_mv_to, now = k->a ? u_mv_to : u_mv_from;
+            if (p->clip == was)
+                p->clip = (int8_t)now;
+            if (p->queued == was)
+                p->queued = (int8_t)now;
+        }
         if (r->result) {
             int t2;
             for (t2 = 0; t2 < FD_NT; t2++)              /* a macro is not a step of undo: what it holds is put back where it now says (review A4) */
@@ -4272,6 +4281,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 if (items)
                     u_push_arr(nm, t), u_join_last();
             }
+            if (a == t)
+                u_mark_move(t, c, b);                   /* (an undo or redo of it: the player follows the clip, C2, 380) */
             r->result = clip_into(&src, t, a, b);
             m_clip_init(SXCL(t, c));
             touch_clip(t, c), touch_clip(a, b);

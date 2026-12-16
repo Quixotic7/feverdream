@@ -797,7 +797,9 @@ void u_undo_drop(void);                                 /* the newest step put b
 void u_push_mix(const char *what, int t, int id);      /* one value of track t's mixer (MX_LEVEL ..), as one step of undo */
 void u_push_launch(const char *what);                   /* the project's LAUNCH AT kept, as one step of undo */
 void u_push_row(const char *what, int rs);              /* a scene's row as cmd.c keeps it (rs), as one step of undo */
-void u_join_last(void);                                 /* the newest step joined to the one before it: one step for undo and redo */
+void u_join_last(void);
+void u_mark_move(int t, int from, int to);              /* the newest step (and those joined to it): clip from of track or strip t moved to slot to (380) */
+extern int u_mv_t, u_mv_from, u_mv_to;                  /* the last undo or redo was of such a move: its track or strip, -1 none (380) */                                 /* the newest step joined to the one before it: one step for undo and redo */
 void u_push_arr(const char *what, int t);               /* track t's timeline, its items and its lanes' points, as one step of undo */
 /* .. and of a kit's pad as it was (docs/M0-AUDIT.md 85): what it held is kept by cmd.c under a number, ps, and the
  * journal asks cmd.c to put it back (u_pad_swap) or to let it go when the step is given up (u_pad_drop) */

@@ -14399,3 +14399,24 @@ to 4 and "Track 4" was said, return A still shown. A fault (the design session's
 Tests: `tools/fm1test.c` block "PRESETS". Ordinary first: a track shown: the next track, said. Then among the returns: return B, the master,
 nothing past it, back to return A, each said, the hidden track's choice kept. Before: FAIL (and on HEAD the ordinary case failed too: the
 BROWSE block before it had changed the hidden track there). After: all pass.
+
+## 380. An undo or redo of a clip moved within its track: the player and a wait on it follow the clip (C2, a follow-up to 369)
+
+Said first by the test below on the tree before (369's engine): a playing clip of BASS moved from slot 1 to slot 6, then undone:
+- slot 6 empty before the move: the player stayed on slot 6, now empty again: silence (none of the clip's notes heard); the page drew slot 6
+  as an empty slot (dark, no play mark: an empty slot is never drawn playing), and no slot of BASS as playing;
+- slot 6 holding another clip before the move: the player stayed on slot 6, which the undo gave back to the other clip: the other clip heard
+  (4 of its notes in half a bar) in place of the one moved, and slot 6 drawn playing;
+- a clip waiting to start, moved and undone: the wait stayed on the slot it was moved to; a return's playing clip the same.
+
+- **Cause:** the undo journal puts clips back and knows nothing of the player; 369 moved the player with the clip and nothing moved it back.
+- **The fix (`core/model.c`, `core/cmd.c`):** CLIP_MOVE within a track or a strip marks its steps of undo as a move (`u_mark_move`: the track
+  or strip, from, to; three bytes in each step). An undo or redo of such a step says so (`u_mv_t`, `u_mv_from`, `u_mv_to`), and UNDO then sets
+  the player that is on the slot the clip leaves to the slot it is put back in, and a wait on it likewise: the same step, no restart. A slot
+  emptied by the undo is never left playing (the design session's rule 3 follows from it).
+- **Unchanged:** an undo of a move to another track starts and stops nothing (as DELETE's undo).
+
+Tests: `tools/seqtest.c` `test_clip_move_undo` (the player read from `Q`, the notes heard counted from the engine's notes started). Onto an
+empty slot and onto another clip: after the undo the player on slot 1 at the step it had, the moved clip's notes heard, none of the other's;
+after the redo on slot 6 again. A wait on the moved clip follows it back; return A's playing clip follows it back; an undo of a move to another
+track starts and stops nothing. Before: 3 FAIL (the two cases and the wait). After: all pass.

@@ -2315,7 +2315,7 @@ typedef struct { uint8_t na; fd_arr arr[FD_NARR]; uint16_t napt; fd_apt apt[FD_N
 /* the strips' effects, kept for undo (docs/M0-AUDIT.md 234): what each place holds, its values, its id, its data beside them */
 typedef struct { uint8_t ret[2], ret_ins[2], xk[3][FD_NINS], rnone; uint16_t xoff; float retp[2][FD_INSP], xp[3][FD_NINS][FD_INSP], fx[FX_NP];
                  uint32_t id_fx[4], xid[3][FD_NINS]; int16_t xblob[3][FD_NINS][FD_MBLOB]; fd_mm sxm[3]; } fd_strips;
-static struct { char what[24]; int8_t t, c, ps, pb, qs, kv; uint8_t j; uint16_t rp; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
+static struct { char what[24]; int8_t t, c, ps, pb, qs, kv, mt, mf, mto; uint8_t j; uint16_t rp; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
 __attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
 __attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
 __attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
@@ -2425,7 +2425,7 @@ static int u_room(const char *what, int t, int c)
         u_n--;
     }
     snprintf(U[u_n].what, sizeof U[u_n].what, "%s", what);
-    U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c, U[u_n].j = 0, U[u_n].rp = 0;
+    U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c, U[u_n].j = 0, U[u_n].rp = 0, U[u_n].mt = -1;
     return u_n;
 }
 void u_push(const char *what, int t, int c)
@@ -2583,6 +2583,19 @@ void u_push_sclip(const char *what, int s, int ci)     /* -12: strip s's clip ci
 }
 /* the newest step joined to the one before it: undo and redo take them as one (a clip moved: its two slots and what followed it, 369) */
 void u_join_last(void) { if (u_n > 1 && !u_r) U[u_n - 1].j = 1; }
+/* the newest step, with the steps joined to it, is a clip moved within track (or strip) t from slot from to slot to: an undo or redo of it
+ * says so (u_mv_*), so the player follows the clip (C2, docs/M0-AUDIT.md 380) */
+int u_mv_t = -1, u_mv_from, u_mv_to;
+void u_mark_move(int t, int from, int to)
+{
+    int i = u_n - 1;
+    while (i >= 0) {
+        U[i].mt = (int8_t)t, U[i].mf = (int8_t)from, U[i].mto = (int8_t)to;
+        if (!U[i].j)
+            break;
+        i--;
+    }
+}
 void u_push_arr(const char *what, int t)                /* -10: track t's timeline */
 {
     tl_take(&P.t[t], &U[u_room(what, t, -10)].tl);
@@ -2801,6 +2814,8 @@ static const char *u_swap(int i)
 {
     u_was_chain = U[i].c < 0 && U[i].c != -7 && U[i].c != -8 && U[i].c != -9 && U[i].c != -10 && U[i].c != -11 && U[i].c != -12 && U[i].c != -13 && U[i].c != -14, u_was_track = U[i].t;
     u_was_what = U[i].what;
+    if (U[i].mt >= 0)
+        u_mv_t = U[i].mt, u_mv_from = U[i].mf, u_mv_to = U[i].mto;
     if (U[i].c == -3)
         ;
     else if (U[i].c == -7) {                            /* the tempo */
@@ -2868,6 +2883,7 @@ static const char *u_swap(int i)
 const char *u_undo(void)
 {
     const char *w;
+    u_mv_t = -1;
     if (!u_n)
         return 0;
     do                                                  /* (a step joined to the one before it goes with it) */
@@ -2879,6 +2895,7 @@ const char *u_undo(void)
 const char *u_redo(void)
 {
     const char *w;
+    u_mv_t = -1;
     if (!u_r)
         return 0;
     do

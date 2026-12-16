@@ -2092,6 +2092,68 @@ static void test_clip_move(void)
     play(0.05, 0);
 }
 
+/* ------------------------------------------------------------------ an undo of a clip moved within its track, while it plays (docs/M0-AUDIT.md 380, C2) */
+static void test_clip_move_undo(void)
+{
+    char why[600];
+    int i, pos0, posu, heard_moved, heard_other, q_back, sx_back;
+    for (int full = 0; full < 2; full++) {
+        fresh();
+        for (i = 0; i < 16; i += 2)
+            C(FC_NOTE_TOGGLE, 1, 0, i, 60, 0, 0);       /* the clip moved: a note on every other step */
+        if (full)
+            for (i = 0; i < 16; i += 2)
+                C(FC_NOTE_TOGGLE, 1, 5, i, 72, 0, 0);   /* the slot it goes to holds another clip */
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+        play(bar_s() * 0.3, 0);
+        C(FC_CLIP_MOVE, 1, 0, 1, 5, 0, 0);
+        play(bar_s() * 0.2, 0);
+        pos0 = Q.tr[1].pos;
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        posu = Q.tr[1].pos;
+        memset(cnt, 0, sizeof cnt);
+        play(bar_s() * 0.5, 0);
+        heard_moved = (int)cnt[1][60], heard_other = (int)cnt[1][72];
+        snprintf(why, sizeof why, "slot 6 %s before the move; after the undo: plays clip %d (slot 6 %s), its step %d (was %d), heard %d of the moved clip's notes and %d of the other's",
+                 full ? "held another clip" : "was empty", Q.tr[1].clip + 1, P.t[1].clip[5].used ? (P.t[1].clip[5].nn ? "holds the other clip" : "used, empty") : "empty",
+                 posu, pos0, heard_moved, heard_other);
+        ok(full ? "an undo of a playing clip's move onto another clip: the player follows it back to slot 1, at the same step, the moved clip heard"
+                : "an undo of a playing clip's move onto an empty slot: the player follows it back to slot 1, at the same step, the moved clip heard",
+           Q.tr[1].clip == 0 && posu == pos0 && heard_moved > 0 && heard_other == 0, why);
+        C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+        snprintf(why, sizeof why, "after the redo: plays clip %d", Q.tr[1].clip + 1);
+        ok(full ? "its redo: the player follows it to slot 6 again (onto another clip)" : "its redo: the player follows it to slot 6 again", Q.tr[1].clip == 5 && P.t[1].clip[5].nn == 8, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* a wait to start on the moved clip follows it back; a return's clip the same */
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0), C(FC_NOTE_TOGGLE, 1, 2, 0, 62, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    play(0.05, 0);
+    C(FC_LAUNCH, 1, 2, 0, 0, 0, 0);                     /* clip 3 waits to start */
+    C(FC_CLIP_MOVE, 1, 2, 1, 7, 0, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    q_back = Q.tr[1].queued == 2;
+    C(FC_LAUNCH, FD_NT, 0, 1, 0, 0, 0);
+    play(0.05, 0);
+    C(FC_CLIP_MOVE, FD_NT, 0, FD_NT, 3, 0, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    sx_back = Q.sx[0].clip == 0 && P.sclip[0][0].used;
+    snprintf(why, sizeof why, "the wait after the undo: %d (clip 3 waits: %d); return A plays %d after its undo", Q.tr[1].queued + 1, q_back, Q.sx[0].clip + 1);
+    ok("an undo of a move: a wait on the moved clip follows it back; a return's playing clip follows it back too", q_back && sx_back, why);
+    /* to another track: the undo starts and stops nothing (as DELETE's undo) */
+    C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    play(0.05, 0);
+    C(FC_CLIP_MOVE, 1, 0, 2, 4, 0, 0);
+    play(bar_s() * 1.1, 0);
+    const int p1 = Q.tr[1].clip, p2 = Q.tr[2].clip;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "before the undo track 2 plays %d, track 3 %d; after: %d, %d", p1 + 1, p2 + 1, Q.tr[1].clip + 1, Q.tr[2].clip + 1);
+    ok("an undo of a move to another track starts and stops nothing", Q.tr[1].clip == p1 && Q.tr[2].clip == p2, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    play(0.05, 0);
+}
+
 int main(void)
 {
     test_arm();
@@ -2126,6 +2188,7 @@ int main(void)
     test_rec_clip();
     test_clip_hold();
     test_clip_move();
+    test_clip_move_undo();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }
