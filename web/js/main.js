@@ -6532,6 +6532,11 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         const F = bigFx(); out.bigEq = at >= 0 && bigKey === "sfx2:" + at && !!bigDev() && !!F && F.slot >= 1000 && hits.some((h) => /^EQ 8's graph/.test(h.tip || ""));
         bigToggle(bigKey); frame1(); out.bigClosed = bigKey === "" && !bigDev();
         if (at >= 0) send("w_stripfx", 2, 1, at); await wait(300); }
+      // the phone's steps on a return (279): a tap on step 11 of return A's row puts it on return A's clip, by the track's toggle
+      { selectStrip(0); const was0 = JSON.stringify(model.tracks[t0].clips), n0 = ((sclipOf(0, sselOf(0)).notes) || []).length;
+        hits.length = 0; phoneSteps(40); const h11 = hits.find((h) => /^Step 11, off/.test(h.tip || "")); if (h11) h11.click(); await wait(500);
+        const q = sclipOf(0, sselOf(0)); out.phoneStep = !!h11 && (q.notes || []).some((n) => n[0] === 10) && (q.notes || []).length === n0 + 1 && JSON.stringify(model.tracks[t0].clips) === was0;
+        send("w_toggle", A, sselOf(0), 10, 60); await wait(300); }
       out.folNamesReturn = folT(3, A) === "the next clip down on Return A starts; after the last, the first" && folT(5, sxT(2)) === "the master's first clip starts" && folT(5, t0) === FOLT[5];     // (FOLLOW's tips name the return: 275)
       ui.tab = 0;
     }
@@ -6540,7 +6545,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       && out.clipRate && out.clipLen && out.clipDir && out.clipGlide && out.clipAddMix && out.trackUnchanged
       && out.toolRot && /BAKE WRITES NOTES/.test(out.bake) && out.lowerLanes === "CHANCE|CONDITION|FUNCTION|FN AMOUNT"
       && /^RENAME\|(PLAY|STOP)\|COPY\|PASTE HERE\|(DELETE|NEW CLIP)$/.test(out.slotRows) && out.pastedOnB && /HOLDS LOCKS ONLY/.test(out.noTrackPaste) && out.modeToggle && out.folNamesReturn
-      && out.colRowsA === "MUTE|STOP ITS CLIP|COPY THE TRACK|PASTE OVER IT" && out.colRowsM === "STOP ITS CLIP" && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed;
+      && out.colRowsA === "MUTE|STOP ITS CLIP|COPY THE TRACK|PASTE OVER IT" && out.colRowsM === "STOP ITS CLIP" && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed && out.phoneStep;
     console.log("STRIPS page check", JSON.stringify(out));
     return out;
   },
@@ -14658,20 +14663,31 @@ function drawPhone() {
       { label: "RETURNS AND MASTER", on: showMaster, pick: () => { if (showMaster) select(sel.t, sel.c); else selectStrip(2); ui.ptab = 2; scrollX = 0; if (arrange) setArrange(false); } },
       { label: "HELP", pick: () => helpMenu(W - 150) }]) });
   rect(0, 19, W, 1, LINE);
-  for (let k = 0; k < 8; k++) {                         // the tracks
+  const bank = showMaster && strip >= 0, LO = bank ? sxT(strip) : t, LC = bank ? sselOf(strip) : sel.c, LT = tr(LO), lc = bank ? SCOL[strip] : c;     // (RETURNS AND MASTER on: every view's columns are A, B, MASTER, then five empty, as the Move's second bank: 279)
+  for (let k = 0; k < 8 && bank; k++) {                 // the returns and the master: chosen by a tap, the track's column menu on a right-click
+    const x = k * cw;
+    if (k > 2) { fillr(x + 1, 21, cw - 2, 16, OFF); continue; }
+    const me = k === strip;
+    hit(x, 20, cw, 18, { tip: SNAME[k] + (me ? ", chosen" : ". Tap to choose it"), click: () => { selectStrip(k); say(SNAME[k] + ". ITS DEVICES AND ITS CLIPS ARE BELOW."); }, menu: () => trackMenu(sxT(k)) });
+    fillr(x + 1, 21, cw - 2, 16, me ? SCOL[k] : fade(SCOL[k], 0.45));
+    if (me) box(x, 20, cw, 18, INK);
+    ntext(x + 3, 26, k === 2 ? "MASTER" : "AB"[k], PAPER, cw - 4);
+  }
+  for (let k = 0; k < 8 && !bank; k++) {                // the tracks
     const x = k * cw, K = tr(k), me = k === t && !showMaster, name = names[k] || "";
     hit(x, 20, cw, 18, { tip: "Track " + (k + 1) + " " + name, click: () => select(k, K.clip >= 0 ? K.clip : k === t ? sel.c : 0), dbl: () => rename(k, Math.min(x, W - 88), 21), menu: () => trackMenu(k) });
     fillr(x + 1, 21, cw - 2, 16, me ? PAL[k] : fade(PAL[k], 0.45));
     if (me) box(x, 20, cw, 18, INK);
     ntext(x + 3, 26, (k + 1) + name, PAPER, cw - 4);
   }
-  for (let k = 0; k < 8 && ptab !== 0; k++) {           // the chosen track's clips: tap to choose, tap the chosen one to play or stop it
-    const x = k * cw, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = sel.c === k, lit = on || (cue && blink);
+  const pick = (k) => (bank ? selectStrip(strip, k) : select(t, k));
+  for (let k = 0; k < 8 && ptab !== 0; k++) {           // the chosen track's clips (a return's or the master's, in that bank): tap to choose, tap the chosen one to play or stop it
+    const x = k * cw, T = LT, t = LO, c = lc, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = LC === k, lit = on || (cue && blink);
     hit(x, 38, cw, 18, { tip: (used ? clipName(t, k) : "Empty slot") + (me ? (used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ", chosen") : ". Tap to choose it"),
-      click: () => { if (me && used) pressOf(t, k).click(); else select(t, k); }, start: () => { if (me && used) pressOf(t, k).start(); }, end: () => { if (me && used) send("w_press", t, k, 1); }, dbl: () => { select(t, k); ui.ptab = 3; if (arrange) setArrange(false); }, menu: () => clipMenu(t, k) });
+      click: () => { if (me && used) pressOf(t, k).click(); else pick(k); }, start: () => { if (me && used) pressOf(t, k).start(); }, end: () => { if (me && used) send("w_press", t, k, 1); }, dbl: () => { pick(k); ui.ptab = 3; if (arrange) setArrange(false); }, menu: () => clipMenu(t, k) });
     if (lit) fillr(x + 1, 39, cw - 2, 16, c); else if (used) box(x + 1, 39, cw - 2, 16, fade(c, 0.6));
     if (me) box(x, 38, cw, 18, INK);
-    if (used) { if (on) rect(x + 4, 44, 5, 5, PAPER); else tri(x + 4, 44, lit ? PAPER : c); ntext(x + 12, 44, String((cnames[t] && cnames[t][k]) || k + 1), lit ? PAPER : INK, cw - 14); }
+    if (used) { if (on) rect(x + 4, 44, 5, 5, PAPER); else tri(x + 4, 44, lit ? PAPER : c); ntext(x + 12, 44, String(t < 0 ? sclipName(strip, k) : (cnames[t] && cnames[t][k]) || k + 1), lit ? PAPER : INK, cw - 14); }
     else text(x + (cw >> 1) - 2, 44, "+", GREY);
   }
   rect(0, top - 2, W, 1, LINE);
@@ -14682,6 +14698,7 @@ function drawPhone() {
     TABY = top - 2; BARY = top; STRIPY = top + 170;
     drawBar();
     if (!showMaster) { phoneSteps(STRIPY + 3); phoneKeys(STRIPY + 46, tabsY - STRIPY - 48); }
+    else if (bank) phoneSteps(STRIPY + 3);              // (a return's steps, by the track's step code on its address; no keys: it plays no notes, 279)
   } else { TABY = top - 2; BARY = top; FG = GREY; drawClip(); FG = INK; }
   drawEdit();
   rect(0, tabsY, W, 1, LINE);
@@ -14690,9 +14707,10 @@ function drawPhone() {
     click: () => { ui.ptab = i; if ((i === 1) !== arrange) setArrange(i === 1); } }, [ACC.top, ACC.top, ACC.dev, ACC.clip][i]));
 }
 function phoneClips(y0, y1) {                           // every track's clips in a grid, the scenes down the right, the mixer under them
-  const cw = Math.floor((W - 34) / 8), rh = 20, blink = Math.floor(now / 180) % 2, my = y0 + 8 * rh + 6, mh = y1 - my - 20;
-  for (let t = 0; t < 8; t++) {
-    const T = tr(t), c = PAL[t], x = t * cw;
+  const cw = Math.floor((W - 34) / 8), rh = 20, blink = Math.floor(now / 180) % 2, my = y0 + 8 * rh + 6, mh = y1 - my - 20, bank = showMaster && strip >= 0;
+  for (let col = 0; col < 8; col++) {
+    if (bank) { if (col < 3) phoneStripCol(col, col * cw, cw, y0, rh, my, mh, y1, blink); continue; }      // (the returns and the master in the first three columns, the rest empty: 279)
+    const t = col, T = tr(t), c = PAL[t], x = t * cw;
     for (let k = 0; k < 8; k++) {
       const y = y0 + k * rh, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = sel.t === t && sel.c === k, lit = on || (cue && blink);
       hit(x, y, cw, rh, { tip: (used ? clipName(t, k) + " of " + (names[t] || "") : "Empty slot") + (me && used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ". Tap to choose it"),
@@ -14718,13 +14736,32 @@ function phoneClips(y0, y1) {                           // every track's clips i
   fillr(x + 11, my + mh - 5 - Math.round(S.state[7] * (mh - 5)), W - x - 13, 5, ov ? ACC.top : INK);
   button(x, y1 - 17, W - x - 1, 15, (cc) => rect(x + ((W - x - 6) >> 1), y1 - 12, 5, 5, cc), false, { tip: "Stop every clip", click: () => send("w_stopall") });
 }
-function phoneSteps(y) {                                // the chosen clip's first sixteen steps, in two rows of eight
-  const T = tr(sel.t), c = PAL[sel.t], len = S.steps[0] | S.steps[1] << 8, play = T.clip === sel.c ? T.step : -1, cw = Math.floor(W / 8), isKit = T.type === 2, row = Math.max(0, Math.min(NPAD - 1, lastPitch - 36));
-  if (S.seq[sel.t] === 2) { text(4, y + 14, "TUMBLE PLAYS THIS CLIP'S POLYGON. ITS STEPS REST.", DIM); return; }
+function phoneStripCol(s, x, cw, y0, rh, my, mh, y1, blink) {     // a return's or the master's column of the CLIPS grid: its clips by the track's press and slot menu, its meter, level and mute (279)
+  const t = sxT(s), T = tr(t), c = SCOL[s], st = stripSt(s);
+  for (let k = 0; k < 8; k++) {
+    const y = y0 + k * rh, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = strip === s && sselOf(s) === k, lit = on || (cue && blink);
+    hit(x, y, cw, rh, { tip: (used ? clipName(t, k) + " of " + SNAME[s].toLowerCase() : "Empty slot") + (me && used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ". Tap to choose it"),
+      click: () => { if (me && used) pressOf(t, k).click(); else selectStrip(s, k); }, start: () => { if (me && used) pressOf(t, k).start(); }, end: () => { if (me && used) send("w_press", t, k, 1); }, menu: () => clipMenu(t, k) });
+    fillr(x + 1, y + 1, cw - 2, rh - 2, used ? (lit ? c : fade(c, 0.68)) : OFF);
+    if (on && used) box(x + 1, y + 1, cw - 2, rh - 2, INK);
+    if (me) { box(x, y, cw, rh, INK); box(x + 1, y + 1, cw - 2, rh - 2, INK); }
+    if (used) ntext(x + 3, y + 7, sclipName(s, k), PAPER, cw - 4);
+  }
+  if (mh < 30) return;
+  meter(x + 2, my, 7, mh, st.meter * 1.4);
+  const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + SNAME[s].toLowerCase() + " " + Math.round(st.level * 100) + ". Drag up or down", start: () => st.level, drag: (d, v0) => send("w_set", sel.t, 52 + s, 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
+  rect(x + 9 + ((cw - 11) >> 1), my, 3, mh, WELL);
+  fillr(x + 11, my + mh - 5 - Math.round(st.level * (mh - 5)), cw - 13, 5, over ? c : INK);
+  if (s < 2) button(x + 1, y1 - 17, cw - 2, 15, "AB"[s], !st.mute, { tip: SNAME[s] + (st.mute ? " is muted. Tap to unmute" : " is on. Tap to mute"), click: () => send("w_stripfx", s, 4, 0, st.mute ? 0 : 1) }, c);
+}
+function phoneSteps(y) {                                // the chosen clip's first sixteen steps, in two rows of eight (a return's or the master's too: 279)
+  const isx = showMaster && strip >= 0, G = isx ? seqG() : null, V = isx ? sxView(strip) : S, lt = isx ? sxT(strip) : sel.t, lc = isx ? sselOf(strip) : sel.c;
+  const T = tr(lt), c = isx ? SCOL[strip] : PAL[sel.t], len = isx ? G.len : S.steps[0] | S.steps[1] << 8, play = isx ? G.play : T.clip === sel.c ? T.step : -1, cw = Math.floor(W / 8), isKit = !isx && T.type === 2, row = Math.max(0, Math.min(NPAD - 1, lastPitch - 36));
+  if (!isx && S.seq[sel.t] === 2) { text(4, y + 14, "TUMBLE PLAYS THIS CLIP'S POLYGON. ITS STEPS REST.", DIM); return; }
   for (let st = 0; st < 16; st++) {
-    const x = (st % 8) * cw, yy = y + (st >> 3) * 20, o = 4 + st * 4, dead = st >= len, on = !dead && (isKit ? S.rows[row * 16 + st] : S.steps[o]);
+    const x = (st % 8) * cw, yy = y + (st >> 3) * 20, o = 4 + st * 4, dead = st >= len, on = !dead && (isKit ? S.rows[row * 16 + st] : V.steps[o]);
     if (dead) { fillr(x + 1, yy, cw - 2, 18, WELL); continue; }
-    hit(x, yy, cw, 20, { tip: "Step " + (st + 1) + (on ? ", on" : ", off") + ". Tap to turn it " + (on ? "off, its locks with it" : "on"), click: () => send("w_toggle", sel.t, sel.c, st, isKit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch) });
+    hit(x, yy, cw, 20, { tip: "Step " + (st + 1) + (on ? ", on" : ", off") + ". Tap to turn it " + (on ? "off, its locks with it" : "on"), click: () => send("w_toggle", lt, lc, st, isx ? 60 : isKit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch) });
     fillr(x + 1, yy, cw - 2, 18, on ? (st === play ? INK : c) : st === play ? DIM : st % 4 ? OFF : GREY);
     text(x + 4, yy + 6, st + 1, on || st === play ? PAPER : st % 4 ? DIM : INK);
   }

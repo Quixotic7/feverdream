@@ -12139,3 +12139,28 @@ Tests:
   STEP RIGHT IN CLIP 1 OF RETURN A.", the step row shows step 2 lit. No error.
 - 277's `make check` failed twice on timing checks alone (a seqtest block of 5.6 ms, a SPECTRUM test's block of 73.8 ms)
   while other programs loaded the computer, and passed on the third run of the same tree.
+
+## 279. The phone layout shows a return and the master as it shows a track (item 5)
+
+The design session's answer (its own, accepted 15 Dec): while MENU > RETURNS AND MASTER is on, every phone view's eight
+columns are RETURN A, RETURN B and MASTER, then five empty, as the Move's second bank (part 34 C/D); off, the eight tracks.
+
+- **The top row:** A, B and MASTER in their colours, the chosen one lit and boxed; a tap chooses it, a right-click (a long
+  press) is 276's column menu. The other five cells are dark. Leaving RETURNS AND MASTER goes back to the track chosen
+  before (the menu's `select(sel.t, sel.c)`, as it was).
+- **The second row** is the chosen strip's clips, by the track's code: a tap chooses one, a tap on the chosen one presses it
+  by its MODE (`pressOf`, `w_press`), a double tap opens NOTES, a right-click the slot menu (274).
+- **SOUND:** its devices as before, then its steps (`phoneSteps` on the lane owner: the strip's chosen clip as `sxView`
+  derives it, the track's `w_toggle` on its address, the row's pitch 60). No keys or pads: it plays no notes.
+- **NOTES:** the CLIP tab as on the desk (272: lanes, no note grid).
+- **CLIPS:** the grid's first three columns are the three strips' clips (`phoneStripCol`: the track's press and slot menu),
+  with each one's meter and level, and A's and B's mute; the other five columns empty.
+
+Tests:
+- `fdSelfTest.strips()`: the phone's step row drawn for return A, its step 11 tapped: return A's clip gains that step, the
+  track behind it unchanged; all passing.
+- Checked silently in the page at a phone's size (375 by 812, `?fresh&vol=0`): MENU > RETURNS AND MASTER: the top row A, B,
+  MAST, the master chosen, its clips' row and steps; A tapped, its step 1 tapped on (lit in A's colour, its LEN on the SEQ
+  card); CLIPS: A's clip, B, MASTER columns with their faders and A/B mutes, five empty; MENU > RETURNS AND MASTER again:
+  track 1, the kit's steps and pads. After that look `phoneSteps` was changed to name the strip itself rather than read
+  the frame's lane owner (the self-test draws it outside a frame); the self-test passed after it.
