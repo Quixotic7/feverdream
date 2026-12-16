@@ -579,6 +579,71 @@ static void rack_take(int t, const fd_track *rk)
     mods_slots(&tr->mm, none);
     tr->nmac = rk->nmac, memcpy(tr->mac, rk->mac, sizeof tr->mac), memcpy(tr->macname, rk->macname, sizeof tr->macname);
 }
+static int track_keep(int t, uint64_t mask);
+/* An effects rack (docs/M0-AUDIT.md 281) onto track or strip t, the rack read into rk. Its effects take the place of t's, new
+ * devices here, as one step of undo ("LOAD RACK"). On a track its macros and modulators are not loaded (the owner's rule): the
+ * track keeps its own, and only their mappings onto the effects replaced go. On a return or the master its macros, modulators
+ * and their mappings take the place of the strip's, as a rack's do on a track (rack_take). A lock on an effect replaced stays in
+ * its clip and acts on nothing, as after a rack on a track; undo brings it all back. More effects than t has places: refused
+ * before anything changes */
+static int fx_rack_load(int t, const fd_track *rk, fd_reply *r)
+{
+    const int nfx = g_prep->fxr;
+    int i, j, n = 0;
+    if (nfx <= 0)
+        return refuse(r, nfx < 0 ? "That effects rack holds no effect" : "That is not an effects rack");
+    if (nfx > FD_NINS)
+        return refuse(r, SXT(t) ? "That rack holds more effects than a return or the master has places for: nothing was changed"
+                                : "That rack holds more effects than a track has places for: nothing was changed");
+    if (SXT(t)) {
+        static const int none[FD_NMOD] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+        const int s = t - FD_NT;
+        fd_mm *mm = &P.sxm[s];
+        u_push_strips("LOAD RACK", s);
+        m_sx_from_track(&P, s, rk);
+        mods_slots(mm, none);
+        m_ids_fix(&P);
+        for (i = 0; i < rk->nmap && mm->nmap < FD_NMAP; i++) {      /* its mappings, each finding the device where the rack said it sits: 2 an effect, 5 a modulator */
+            const fd_map *m = &rk->map[i];
+            const int what = FD_MAP_WHAT(m->inst), at = (int)(m->inst & 255u);
+            const uint32_t id = !(m->inst & FD_MAP_PLACE) ? 0 : what == 2 ? m_sx_id(&P, s, at) : what == 5 && at < FD_NMOD ? mm->id_mod[at] : 0;
+            if (id)
+                mm->map[mm->nmap] = *m, mm->map[mm->nmap++].inst = id;
+        }
+        m_mac_apply(&P, t, -1);
+        if (rm_park(&P))
+            touch_all();
+        touch_project();
+        r->result = g_prep->kit_left;
+        return 1;
+    }
+    {
+        fd_track *tr = &P.t[t];
+        uint32_t old[FD_NINS];
+        const int k_ts = track_keep(t, 0);
+        memcpy(old, tr->id_ins, sizeof old);
+        for (i = 0; i < tr->nmap; i++) {               /* the track's own mappings onto the effects replaced go; the rest stay */
+            int gone = 0;
+            for (j = 0; j < FD_NINS; j++)
+                gone |= old[j] && tr->map[i].inst == old[j];
+            if (!gone)
+                tr->map[n++] = tr->map[i];
+        }
+        tr->nmap = (uint8_t)n;
+        memcpy(tr->ins, rk->ins, sizeof tr->ins), memcpy(tr->insp, rk->insp, sizeof tr->insp), memcpy(tr->iblob, rk->iblob, sizeof tr->iblob);
+        memset(tr->id_ins, 0, sizeof tr->id_ins);       /* the rack's effects are new devices here */
+        tr->off = (uint8_t)((tr->off & ~(15u * OFF_INS)) | (rk->off & 15u * OFF_INS));
+        m_ids_fix(&P);
+        m_mac_apply(&P, t, -1);
+        x_insert_reset(t);
+        u_push_type("LOAD RACK", t, k_ts);
+        if (rm_park(&P))
+            touch_all();
+        touch_track(t);
+        r->result = g_prep->kit_left;
+        return 1;
+    }
+}
 /* The track as it is, kept aside for a step of undo (u_push_type with what this returns), with the sounds of the places
  * in mask, which are taken out of it: the caller gives those places other sounds or none */
 static int track_keep(int t, uint64_t mask)
@@ -890,6 +955,7 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
         if (p->kit_ok)
             st_text_name(blob, (size_t)nblob, p->pname, sizeof p->pname);
         p->rack = p->kit_ok && st_text_rack(blob, (size_t)nblob);
+        p->fxr = p->kit_ok ? st_text_effects(blob, (size_t)nblob) : 0;
     }
 }
 void fd_cmd_finish(fd_prep *p)
@@ -934,6 +1000,7 @@ static int sx_clip_op(const fd_cmd *k)
     case FC_LAUNCH: case FC_CLIP_LAUNCH: case FC_CLIP_COPY: case FC_CLIP_NAME: case FC_CLIP_LEN:     /* (its clips launched, set, copied, named and made, as a track's: 274) */
     case FC_TRACK_COPY:                                 /* (a return made a copy of the other whole: 276) */
     case FC_STEP_TOOL:                                  /* (the Move's clip tools on a return's or the master's clip: 278) */
+    case FC_KIT_LOAD:                                   /* (an effects rack loaded on a return or the master: 281; any other kit or rack is refused there) */
     case FC_FN:                                         /* (QUANTIZE, HUMANIZE, SWING and LENGTH on a return's or the master's clip: 280) */
         return 1;
     case FC_PARAM_SET:                                  /* a clip's own values (its speed, feel, length, direction), or a lock on a step by its device's id */
@@ -1930,10 +1997,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_KIT_LOAD: {
         int k_ts;
-        fd_track *tr = &P.t[t];
+        fd_track *tr = SXT(t) ? 0 : &P.t[t];
         const fd_track *kit = g_prep && g_prep->kit_ok ? &g_prep->proj->t[0] : 0;
         if (!kit)
             return refuse(r, "That is not a Feverdream kit");
+        if ((k->b & 4) || g_prep->fxr)                  /* an effects rack (281): its effects alone onto a track, or with its macros and modulators onto a return */
+            return fx_rack_load(t, kit, r);
+        if (!tr)
+            return refuse(r, "A return or the master has no instrument: its chain is effects");
         if (tr->type != TY_KIT && (!(k->b & 1) || !(k->b & 2)))
             return refuse(r, "A kit goes on a kit track");
         k_ts = track_keep(t, ~(uint64_t)0 >> (64 - FD_NSLOT));     /* the track as it was, with its sounds: a step of undo (docs/M0-AUDIT.md 99) */

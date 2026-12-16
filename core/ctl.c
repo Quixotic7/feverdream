@@ -2186,8 +2186,18 @@ void c_report_done(int ok, const char *name)
     }
 }
 /* The track's own list (a press of the wheel on its settings, docs/M0-AUDIT.md 99): what can be done with the track whole */
-enum { TR_NAME, TR_COPY, TR_WIPE, TR_REMOVE, TR_ADD, TR_PRESETS, TR_LOADR, TR_SAVER, TR_N };
-static const char *const TR_ROW[TR_N] = { "NAME", "COPY TO", "CLEAR", "REMOVE", "ADD", "PRESETS", "LOAD RACK", "SAVE RACK" };
+enum { TR_NAME, TR_COPY, TR_WIPE, TR_REMOVE, TR_ADD, TR_PRESETS, TR_LOADR, TR_SAVER, TR_SAVEFX, TR_N };
+static const char *const TR_ROW[TR_N] = { "NAME", "COPY TO", "CLEAR", "REMOVE", "ADD", "PRESETS", "LOAD RACK", "SAVE RACK", "SAVE FX RACK" };
+/* how many audio effects track or strip t has: an effects rack is saved only of one that has some (281) */
+static int fx_count(int t)
+{
+    int i, n = 0;
+    if (t >= FD_NT)
+        return m_sx_n(&P, (t - FD_NT) % 3);
+    for (i = 0; i < FD_NINS; i++)
+        n += P.t[t].ins[i] != IN_NONE;
+    return n;
+}
 static int trkto_at(int row) { return row < C.trk ? row : row + 1; }        /* the list of the other tracks: the track a row is */
 /* The places of a track's sound or notes, a row each, each on or off (docs/M0-AUDIT.md 137): the knob on ROUTES picks
  * one place; this list, a wheel press there, adds and takes away one at a time */
@@ -2234,9 +2244,9 @@ static void proj_show(const char *folder, char *out, int cap)
         out[i] = out[i] == '_' ? ' ' : out[i] >= 'a' && out[i] <= 'z' ? (char)(out[i] - 32) : out[i];
 }
 /* A device's sheet (6.8), as far as it is built: what can be kept of the device under the wheel, and brought back */
-enum { SH_SRC, SH_LOADP, SH_SAVEP, SH_LOADK, SH_SAVEK, SH_LOADC, SH_SAVEC, SH_MACROS, SH_RND, SH_EXP, SH_MAC, SH_COPY, SH_PASTE, SH_ZADD, SH_ZDEL, SH_N };
+enum { SH_SRC, SH_LOADP, SH_SAVEP, SH_LOADK, SH_SAVEK, SH_LOADC, SH_SAVEC, SH_SAVEF, SH_MACROS, SH_RND, SH_EXP, SH_MAC, SH_COPY, SH_PASTE, SH_ZADD, SH_ZDEL, SH_N };
 /* (the sheet's own words, 6.8: Load, Save As. Each fits the list's line at its full size) */
-static const char *const SH_NAME[SH_N] = { "PAD SOUND", "LOAD", "SAVE AS", "LOAD KIT", "SAVE KIT", "LOAD RACK", "SAVE RACK", "MACROS", "RANDOM", "HAND MAP", "MACRO MAP", "COPY", "PASTE", "ADD SOUND", "REMOVE ZONE" };
+static const char *const SH_NAME[SH_N] = { "PAD SOUND", "LOAD", "SAVE AS", "LOAD KIT", "SAVE KIT", "LOAD RACK", "SAVE RACK", "SAVE FX RACK", "MACROS", "RANDOM", "HAND MAP", "MACRO MAP", "COPY", "PASTE", "ADD SOUND", "REMOVE ZONE" };
 /* Tools (Shift + Step 13, docs/M0-AUDIT.md 89): what has no button and is no edit of a clip, for the chosen pad or sound */
 enum { PT_BAKE, PT_BAKENEW, PT_TRIM, PT_NORM, PT_N };
 static const char *const PT_NAME[PT_N] = { "BAKE", "BAKE NEW", "TRIM", "NORMALIZE" };
@@ -2464,6 +2474,8 @@ void c_ov_item(int i, char *out, int cap)
     case OV_SHEET: snprintf(out, (size_t)cap, "%s", SH_NAME[C.sheet[i % 16] % SH_N]); break;
     case OV_LIB:
         if (C.lib_kit == 1 && i >= C.lib_mine) movekit_name(C.browse[i % NBROWSE], out, cap);
+        else if (C.lib_kit == 2 && C.lib_fxat > 0 && i >= C.lib_fxat) snprintf(out, (size_t)cap, "FX: %s", C.browse[i % NBROWSE]);     /* an effects rack among the track's racks (281) */
+        else if (C.lib_kit == 2 && C.lib_fxat == 0) snprintf(out, (size_t)cap, "%s", C.browse[i % NBROWSE]);
         else if (C.lib_kit == 2 && i >= C.lib_mine) snprintf(out, (size_t)cap, "%s: %s", T()->type == TY_SYNTH ? "KIT" : "SYNTH", C.browse[i % NBROWSE]);
         else snprintf(out, (size_t)cap, "%s", C.browse[i % NBROWSE]);
         break;
@@ -2581,6 +2593,8 @@ const char *c_ov_title(void)
     static const char *const N[] = { "", "SETTINGS", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "CLIP TOOLS", "PAD SOUND", "", "", "PROJECTS", "PAD LAYOUT", "INSTRUMENT", "TOOLS", "PAD FUNCTIONS", "PROJECT", "NAME", "ADD DEVICE", "TRACK", "COPY TO" };
     static char tb[20];
     if (C.ov == OV_TRACK) {
+        if (C.trow_sx)                                  /* a return's or the master's own list (281) */
+            return SP_NAME[6 + (C.trow_sx - 1) % 3];
         snprintf(tb, sizeof tb, "TRACK %d", C.trk + 1);
         return tb;
     }
@@ -2674,7 +2688,7 @@ int c_ov_cur(int row)
         const int at = sl->src == SRC_DRUM ? 1 + clampi(!strncmp(sl->path, "drum:", 5) ? atoi(sl->path + 5) : 0, 0, m_drum_preset_n() - 1) : 0;
         return row == at ? CUR_USE : CUR_DO;
     }
-    case OV_SHEET: return C.sheet[row % 16] == SH_ZADD ? CUR_OPEN : C.sheet[row % 16] == SH_SAVEP || C.sheet[row % 16] == SH_SAVEK || C.sheet[row % 16] == SH_SAVEC || C.sheet[row % 16] >= SH_COPY ? CUR_DO : CUR_OPEN;
+    case OV_SHEET: return C.sheet[row % 16] == SH_ZADD ? CUR_OPEN : C.sheet[row % 16] == SH_SAVEP || C.sheet[row % 16] == SH_SAVEK || C.sheet[row % 16] == SH_SAVEC || C.sheet[row % 16] == SH_SAVEF || C.sheet[row % 16] >= SH_COPY ? CUR_DO : CUR_OPEN;
     case OV_LAYOUT: return c_lay_at(row) == C.lay_was ? CUR_USE : CUR_DO;
     case OV_ENGINE: return C.fx_kind[row % 48] == t->engine ? CUR_USE : CUR_DO;
     case OV_ADDI: return CUR_DO;
@@ -2693,7 +2707,7 @@ static void ov_say(void)
         br_say();
     else if (C.ov == OV_LIB && C.lib_kit == 1 && C.ov_sel >= C.lib_mine)
         say("%s, a Move kit", b);
-    else if (C.ov == OV_LIB && C.lib_kit == 2 && C.ov_sel >= C.lib_mine)
+    else if (C.ov == OV_LIB && C.lib_kit == 2 && C.ov_sel >= C.lib_mine && !(C.lib_fxat >= 0 && C.ov_sel >= C.lib_fxat))
         say("%s, a %s's rack. This track is %s", C.browse[C.ov_sel % NBROWSE], T()->type == TY_SYNTH ? "kit" : "synth", T()->type == TY_SYNTH ? "a synth" : "a kit");
     else if (C.ov == OV_LIB && !C.lib_kit && C.lib_tone && C.ov_sel >= C.lib_mine)
         say("%s, a factory sound", b);
@@ -2750,10 +2764,20 @@ static void ov_say(void)
         say("Clear: every clip of the track emptied");
     else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_REMOVE)
         say("Remove: the track left empty, with no instrument, effects or clips");
+    else if (C.ov == OV_TRACK && C.trow_sx && C.trow[C.ov_sel & 7] == TR_LOADR)
+        say("Load rack: one of your effects racks in place of %s's effects, macros and modulators", sx_name((C.trow_sx - 1) % 3));
+    else if (C.ov == OV_TRACK && C.trow_sx && C.trow[C.ov_sel & 7] == TR_SAVER)
+        say("Save rack: %s's effects with its macros and modulators, kept as an effects rack of yours", sx_name((C.trow_sx - 1) % 3));
     else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_LOADR)
-        say("Load rack: one of your racks in place of the whole track, its instrument or kit with its effects, MIDI effects, modulators and macros");
+        say("Load rack: one of your racks in place of the whole track, its instrument or kit with its effects, MIDI effects, modulators and macros; or an effects rack in place of its effects");
     else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_SAVER)
         say("Save rack: the whole track, its instrument or kit with its effects, MIDI effects, modulators and macros, kept as a rack of yours");
+    else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_SAVEFX)
+        say("Save effects rack: this track's audio effects with its macros and modulators, kept as an effects rack of yours");
+    else if (C.ov == OV_SHEET && C.sheet[C.ov_sel % 16] == SH_SAVEF)
+        say("Save effects rack: this track's audio effects with its macros and modulators, kept as an effects rack of yours");
+    else if (C.ov == OV_LIB && C.lib_fxat >= 0 && C.ov_sel >= C.lib_fxat)
+        say("%s, an effects rack", C.browse[C.ov_sel % NBROWSE]);
     else if (C.ov == OV_SHEET && C.sheet[C.ov_sel % 16] >= SH_ZADD) {    /* ZONES' own */
         char zn[40];
         if (C.sheet[C.ov_sel % 16] == SH_ZADD) say("Add sound: a sound file as a new zone");
@@ -3029,14 +3053,21 @@ static void ov_open(int ov)
     case OV_SETUP: C.ov_n = ST_N; break;
     case OV_TRACK:
         C.ov_n = 0;
+        if (C.trow_sx) {                                /* a return's or the master's (281): its effects racks; NAME is not there, a return keeps its name */
+            C.trow[C.ov_n++] = TR_LOADR;
+            if (fx_count(FD_NT + C.trow_sx - 1))
+                C.trow[C.ov_n++] = TR_SAVER;
+            break;
+        }
         C.trow[C.ov_n++] = TR_NAME, C.trow[C.ov_n++] = TR_COPY, C.trow[C.ov_n++] = TR_WIPE;
         C.trow[C.ov_n++] = T()->type == TY_EMPTY ? TR_ADD : TR_REMOVE;
         if (T()->type == TY_KIT || T()->type == TY_SYNTH)
             C.trow[C.ov_n++] = TR_PRESETS;
-        if (T()->type == TY_KIT || T()->type == TY_SYNTH || T()->type == TY_EMPTY)     /* the track as a rack (docs/DEVICES-PLAN.md 9.3) */
-            C.trow[C.ov_n++] = TR_LOADR;
+        C.trow[C.ov_n++] = TR_LOADR;                    /* the track as a rack (docs/DEVICES-PLAN.md 9.3); an effects rack on every kind of track (281) */
         if (T()->type == TY_KIT || T()->type == TY_SYNTH)
             C.trow[C.ov_n++] = TR_SAVER;
+        if (fx_count(C.trk))                            /* its audio effects alone, as an effects rack (281) */
+            C.trow[C.ov_n++] = TR_SAVEFX;
         break;
     case OV_TRKTO:
         C.ov_n = FD_NT - 1;
@@ -3156,7 +3187,11 @@ static void ov_open(int ov)
             C.sheet[C.ov_n++] = SH_LOADP, C.sheet[C.ov_n++] = SH_SAVEP, C.sheet[C.ov_n++] = SH_LOADC, C.sheet[C.ov_n++] = SH_SAVEC;
         else if (T()->type == TY_KIT)
             C.sheet[C.ov_n++] = SH_SRC, C.sheet[C.ov_n++] = SH_LOADK, C.sheet[C.ov_n++] = SH_SAVEK,
-            C.sheet[C.ov_n++] = SH_LOADC, C.sheet[C.ov_n++] = SH_SAVEC, C.sheet[C.ov_n++] = SH_MACROS;     /* a chain: the kit with the track's effects (docs/M0-AUDIT.md 138) */
+            C.sheet[C.ov_n++] = SH_LOADC, C.sheet[C.ov_n++] = SH_SAVEC;     /* a chain: the kit with the track's effects (docs/M0-AUDIT.md 138) */
+        if ((T()->type == TY_SYNTH || T()->type == TY_KIT) && fx_count(C.trk))     /* .. its audio effects alone, as an effects rack, under SAVE RACK (281) */
+            C.sheet[C.ov_n++] = SH_SAVEF;
+        if (T()->type == TY_KIT)
+            C.sheet[C.ov_n++] = SH_MACROS;
         if (!C.tset && T()->type != TY_AUDIO && T()->type != TY_EMPTY) {       /* what its values can follow (docs/M0-AUDIT.md 99); not from the track's own list, which is of the track whole */
             C.sheet[C.ov_n++] = SH_RND, C.sheet[C.ov_n++] = SH_EXP;
             if (T()->type == TY_KIT)
@@ -3577,7 +3612,7 @@ static void dev_paste(int place)
 }
 static void lib_open(int kit, int place)
 {
-    C.lib_kit = kit, C.lib_place = place, C.sure = 0, C.lib_rel[0] = 0;
+    C.lib_kit = kit, C.lib_place = place, C.sure = 0, C.lib_rel[0] = 0, C.lib_fxat = -1, C.lib_fxt = C.trk;
     C.kit_prev = 0, C.lib_land = 0, C.lib_prev = 0;
     lib_folder(kit, place);
     C.nbrowse = C.lib_mine = st_lib_list(C.lib_sub, kit, C.browse, NBROWSE);
@@ -3585,6 +3620,8 @@ static void lib_open(int kit, int place)
     if (kit == 2) {                                     /* racks: the other kind's after the track's own, to be loaded by making the track that kind (7.4) */
         snprintf(C.lib_osub, sizeof C.lib_osub, "%s", T()->type == TY_SYNTH ? "chains" : "synth-chains");
         C.nbrowse += st_lib_list(C.lib_osub, kit, C.browse + C.nbrowse, NBROWSE - C.nbrowse);
+        C.lib_fxat = C.nbrowse;                         /* .. then the effects racks, in place of its effects alone (281) */
+        C.nbrowse += st_lib_list("fx-chains", kit, C.browse + C.nbrowse, NBROWSE - C.nbrowse);
     }
     if (kit == 1)
         C.nbrowse = lib_movekits(C.nbrowse);
@@ -3610,6 +3647,30 @@ static void lib_open(int kit, int place)
         return;
     }
     ov_open(OV_LIB);
+}
+/* An effects rack's list (281): your effects racks alone, to load on t, a track that holds no rack of another kind (a sampler, an
+ * audio track) or FD_NT + s a return or the master */
+static void lib_open_fx(int t)
+{
+    C.lib_kit = 2, C.lib_place = -1, C.sure = 0, C.lib_rel[0] = 0, C.lib_osub[0] = 0, C.lib_conv = 0;
+    C.kit_prev = 0, C.lib_land = 0, C.lib_prev = 0, C.lib_tone = 0, C.lib_fxk = 0;
+    snprintf(C.lib_sub, sizeof C.lib_sub, "fx-chains");
+    C.nbrowse = C.lib_mine = st_lib_list(C.lib_sub, 1, C.browse, NBROWSE);
+    C.lib_fxat = 0, C.lib_fxt = t;
+    if (!C.nbrowse) {
+        toast("NO RACKS", "SAVE ONE");
+        if (t >= FD_NT) say("There are no effects racks of yours yet. Save Rack, in the same list, keeps %s's effects as one", sx_name((t - FD_NT) % 3));
+        else say("There are no effects racks of yours yet. Save FX Rack, on a track with effects, keeps its effects as one");
+        return;
+    }
+    ov_open(OV_LIB);
+}
+static void lib_save_fx(int t)                          /* an effects rack of track or strip t (281), under a name made ready */
+{
+    C.lib_kit = 2, C.lib_place = -1;
+    snprintf(C.lib_sub, sizeof C.lib_sub, "fx-chains");
+    snprintf(C.lib_name, sizeof C.lib_name, "FX RACK");
+    C.lib_ask = LIB_SAVE_KIT, C.lib_t = t;
 }
 static void lib_save(int kit, int place)                 /* under a name made ready, as Move makes one: what it is, and a number */
 {
@@ -3656,7 +3717,7 @@ void c_lib_done(int what, int ok, const char *text)
         return;
     }
     C.lib_prev = 0;
-    const int macs = ok && what == LIB_LOAD_KIT && C.lib_kit == 2 && c_mac_holds(C.lib_t & (FD_NT - 1), -1);      /* a rack with a macro that holds a value: the wheel on its MACROS (docs/mockups/move-screen 15) */
+    const int macs = ok && what == LIB_LOAD_KIT && C.lib_kit == 2 && C.lib_t < FD_NT && strcmp(C.lib_sub, "fx-chains") && c_mac_holds(C.lib_t & (FD_NT - 1), -1);     /* (not an effects rack: a track keeps its own macros, 281) */      /* a rack with a macro that holds a value: the wheel on its MACROS (docs/mockups/move-screen 15) */
     if (macs)
         C.indev[C.lib_t & (FD_NT - 1)] = 0, C.page[C.lib_t & (FD_NT - 1)][DV_MACS] = 0;
     if (ok && what == LIB_LOAD_KIT && C.lib_kit == 2 && C.lib_conv) {      /* the track converted: it is another kind of track now, from its first device */
@@ -4430,6 +4491,13 @@ static void ov_press(void)
         return;
     case OV_TRACK: {
         const int what = C.trow[C.ov_sel & 7], tk = C.trk, step = C.ov_step;
+        if (C.trow_sx) {                                /* a return's or the master's (281): its effects racks */
+            const int st = FD_NT + (C.trow_sx - 1) % 3;
+            C.ov = OV_NONE;
+            if (what == TR_LOADR) lib_open_fx(st);
+            else if (what == TR_SAVER) lib_save_fx(st);
+            return;
+        }
         char a[12];
         snprintf(a, sizeof a, "TRACK %d", tk + 1);
         if (what == TR_NAME) {
@@ -4440,8 +4508,10 @@ static void ov_press(void)
         } else if (what == TR_COPY) C.trkto_for = 0, ov_open(OV_TRKTO);
         else if (what == TR_ADD) ov_open(OV_ADDI);
         else if (what == TR_PRESETS) ov_open(OV_SHEET);
+        else if (what == TR_LOADR && (T()->type == TY_SAMPLER || T()->type == TY_AUDIO)) lib_open_fx(tk);     /* (no rack of another kind goes there: effects racks alone, 281) */
         else if (what == TR_LOADR) lib_open(2, -1);
         else if (what == TR_SAVER) lib_save(2, -1);
+        else if (what == TR_SAVEFX) lib_save_fx(tk);
         else if (what == TR_WIPE) {
             C.ov = OV_NONE;
             if (cmd(FC_TRACK_CLEAR, tk, -1, 1, 0, 0, 0)) {
@@ -4864,6 +4934,7 @@ static void ov_press(void)
         else if (what == SH_SAVEK) lib_save(1, -1);
         else if (what == SH_LOADC) lib_open(2, -1);
         else if (what == SH_SAVEC) lib_save(2, -1);
+        else if (what == SH_SAVEF) lib_save_fx(C.trk);
         else if (what == SH_MACROS) mac_enter();
         else if (what == SH_COPY) dev_copy(-1);
         else if (what == SH_PASTE) dev_paste(-1);
@@ -4878,7 +4949,8 @@ static void ov_press(void)
          * so and a second within four seconds does it. Delete + a press forgets the one under the wheel, asked twice
          * the same way: its file is gone for good */
         const int forget = C.del.down != 0, code = 1 + C.ov_sel + (forget ? 1000 : 0), moves = C.lib_kit == 1 && C.ov_sel >= C.lib_mine;
-        const int other = C.lib_kit == 2 && C.ov_sel >= C.lib_mine;
+        const int fxr = C.lib_kit == 2 && C.lib_fxat >= 0 && C.ov_sel >= C.lib_fxat;      /* an effects rack (281): onto the effects, never a kind of track */
+        const int other = C.lib_kit == 2 && C.ov_sel >= C.lib_mine && !fxr;
         char shown[48];
         c_ov_item(C.ov_sel, shown, sizeof shown);
         if (!C.lib_kit && C.lib_tone && C.ov_sel >= C.lib_mine) {      /* one of FIZZ's factory sounds (or JUNE's ..): it is in the engine, not in a file */
@@ -4936,6 +5008,8 @@ static void ov_press(void)
         }
         if (other)                                      /* (its file, and its sounds, are in the other kind's folder) */
             snprintf(C.lib_sub, sizeof C.lib_sub, "%s", C.lib_osub);
+        if (fxr)
+            snprintf(C.lib_sub, sizeof C.lib_sub, "fx-chains");
         if (!other)
             C.lib_conv = 0;
         if (C.lib_kit && !forget && C.kit_prev && C.kit_row == C.ov_sel && !C.lib_ask) {      /* the kit on the pads already: kept. Undo brings the old one back */
@@ -4951,7 +5025,7 @@ static void ov_press(void)
         snprintf(C.lib_name, sizeof C.lib_name, "%.23s", moves ? shown : C.browse[C.ov_sel % NBROWSE]);
         snprintf(C.lib_rel, sizeof C.lib_rel, "%s", moves ? C.browse[C.ov_sel % NBROWSE] : "");
         C.lib_ask = forget ? (C.lib_kit ? LIB_FORGET_KIT : LIB_FORGET_PRESET) : C.lib_kit ? LIB_LOAD_KIT : LIB_LOAD_PRESET;
-        C.lib_t = !C.lib_kit && C.fx_sx && C.lib_place >= 0 && C.lib_place < FD_PLACE_MFX ? FD_NT + C.fx_sx - 1 : C.trk;     /* (a strip's effect: loaded into the strip's place, 264) */
+        C.lib_t = !C.lib_kit && C.fx_sx && C.lib_place >= 0 && C.lib_place < FD_PLACE_MFX ? FD_NT + C.fx_sx - 1 : fxr ? C.lib_fxt : C.trk;     /* (a strip's effect: loaded into the strip's place, 264; an effects rack where its list was opened for, 281) */
         C.ov = OV_NONE;
         return;
     }
@@ -5258,7 +5332,7 @@ int c_shift_live(int i)
 {
     const int ty = T()->type;
     if ((c_sview() || c_ssview()) && i >= 0 && i < 16)  /* among the returns: 3, 4, 7 to 10 and 13 have no job (34 E) */
-        return !(i == 2 || i == 3 || i == 6 || i == 7 || i == 8 || i == 9 || i == 12);
+        return !(i == 3 || i == 6 || i == 7 || i == 8 || i == 9 || i == 12);      /* (3: the return's own list, 281) */
     if (i < 0 || i > 15 || !SHIFT_LIVE[i])
         return 0;
     if (i == 7 || i == 8) return ty != TY_AUDIO && !(i == 8 && ty == TY_KIT);     /* an audio track's pads play nothing; a kit has no scale */
@@ -5309,8 +5383,18 @@ static void shift_step(int i)
                 say("Loop doubled, %d steps", c_clip()->len);
         } else if (i == 15)                             /* 16: the clip tools, the track's belt on its steps (278) */
             ov_open(OV_TOOLS);
+        else if (i == 2 && C.ov == OV_TRACK && C.ov_step == 2)      /* 3 again: closed, as Back closes it */
+            back_click();
+        else if (i == 2) {                              /* 3: the return's own list, as a track's (281): LOAD RACK, SAVE RACK, its effects racks */
+            if (C.ov)
+                back_click();
+            C.trow_sx = (uint8_t)(1 + s);
+            ov_open(OV_TRACK);
+            C.ov_step = 2;
+            ov_say();
+        }
         else
-            say("%s", i == 2 ? "The returns and the master have no track settings" : i == 3 ? "The returns and the master have no type to change"
+            say("%s", i == 3 ? "The returns and the master have no type to change"
                       : i == 6 ? "The returns and the master hold no instrument" : i == 7 || i == 8 || i == 9 ? "The pads have no job among the returns and the master"
                       : "The tools are for a track's notes");
         return;
@@ -7477,7 +7561,7 @@ static void wheel_turn(int d)
             C.br.moved = C.now, C.br.dir = C.ov_sel > was ? 1 : -1;
             if (C.ov == OV_BROWSE)
                 br_moved(C.ov_sel - was);
-            if (C.ov == OV_LIB && C.lib_kit && !(C.lib_kit == 2 && C.ov_sel >= C.lib_mine))     /* a kit: on the pads once the wheel rests on it (not another kind's rack: that is asked first) */
+            if (C.ov == OV_LIB && C.lib_kit && !(C.lib_kit == 2 && C.ov_sel >= C.lib_mine) && !(C.lib_fxat >= 0 && C.ov_sel >= C.lib_fxat))     /* a kit: on the pads once the wheel rests on it (not another kind's rack: that is asked first; not an effects rack, 281) */
                 C.lib_land = C.now + 350u;
             if (C.ov == OV_LIB)                         /* (a rack asked about and the wheel moved on: not converted) */
                 C.lib_conv = 0;
@@ -7758,6 +7842,7 @@ static void wheel_press(void)
     }
     if (C.tset) {                                       /* the track's settings: a press is what can be kept of the track and brought back. A kit whole, with its
                                                            pads and effects; a synth's instrument (docs/M0-AUDIT.md 92) */
+        C.trow_sx = 0;
         ov_open(OV_TRACK);                              /* (its name, a copy of it, its clips wiped, the track removed: docs/M0-AUDIT.md 99) */
         return;
     }

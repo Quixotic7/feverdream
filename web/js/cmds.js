@@ -110,7 +110,7 @@ export const CALLS = {
   // a preset into track t: a synth's makes it the track's instrument; an effect's goes into the effect at place at, or with at -1 is added
   w_presetload: ["PRESET_LOAD", (t, at, text, chain = false, convert = false) => F(t, -1, at, (chain ? 1 : 0) | (convert ? 2 : 0), 0, 0, { blob: new TextEncoder().encode(text) })],      // convert: a rack makes the track a synth track first (7.4)      // chain: a synth's chain, its effects too (docs/M0-AUDIT.md 139)
   // a kit into kit track t: its pads, their routing and its effects
-  w_kitload: ["KIT_LOAD", (t, text, chain = false, convert = false) => F(t, -1, 0, (chain ? 1 : 0) | (convert ? 2 : 0), 0, 0, { blob: new TextEncoder().encode(text) })],      // convert: a rack makes the track a kit track first (7.4)      // chain: with its effects (docs/M0-AUDIT.md 138)
+  w_kitload: ["KIT_LOAD", (t, text, chain = false, convert = false, effects = false) => F(t, -1, 0, (chain ? 1 : 0) | (convert ? 2 : 0) | (effects ? 4 : 0), 0, 0, { blob: new TextEncoder().encode(text) })],      // effects: an effects rack, on a track or a return (281)      // convert: a rack makes the track a kit track first (7.4)      // chain: with its effects (docs/M0-AUDIT.md 138)
   // a recording into clip c of audio track t: op 1 begin (from: 0 the input, 1 its left, 2 its right, 3 the engine's own mix; late: how many frames late the input arrives), 0 end, 2 drop
   w_audiorec: ["AUDIO_REC", (t, c, op, from = 0, late = 0) => F(t, c, op, from, late)],
   w_padrec: ["AUDIO_REC", (t, pad, from = 0, late = 0) => F(t, 0, 1, from, late, 0, { pad })],       // begun into a kit's pad (docs/M0-AUDIT.md 128): from 0..3 the input, its sides, the mix; 5 + n track n

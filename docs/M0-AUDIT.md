@@ -12192,3 +12192,76 @@ Tests:
 - Checked silently in the page (`?fresh&vol=0`, 1400 by 1200: FUNCTIONS needs a tall panel, on a track as on a return): return A's
   CLIP tab, FUNCTIONS +: QUANTIZE, HUMANIZE, SWING, LENGTH; SWING added, its row "SWING 40". No error in the console (the `/engine`
   probe's 404 is the page looking for a Move).
+
+## 281. The effects rack: a track's, a return's and the master's audio effects saved and loaded as one
+
+The owner: "yes" to an effects rack, "Yes" to a track loading one, and: "An FX Rack should carry macros and modulators saved with it.
+When applied to a bus, these are loaded, if applied to a track they are ignored and only the FX load." The design session's answers
+Q2 to Q6 (15 December).
+
+- **What it is:** a chain of audio effects in order, each with its kind, values, data and on/off, with the macros, modulators and the
+  mappings whose target is in it (its effects and its modulators; never the instrument, MIDI effects or the MIX). Nothing that plays
+  notes. Its text is the track rack's own ("feverdream-kit":1,"chain":1,"rack":1) with no pads or instrument and the mark
+  "effects":1; read by the track rack's own reader (`st_kit_parse`).
+- **Written** by the engine for the Move (`st_kit_text` with 3, `fx_rack_text`, `core/store.c`: a return's or the master's effects
+  written as a track's through `m_sx_as_track`; `write_maps` with 3 keeps what reaches its effects and modulators) and by the page
+  (`fxRackText`, `web/js/library.js`, from the same parts of the page's model).
+- **Loaded** by the track's KIT_LOAD with b 4 (or the mark), on any track and on a return's or the master's address (`fx_rack_load`,
+  `core/cmd.c`), one step of undo "LOAD RACK":
+  - on a track its effects take the place of the track's, new devices there; the track keeps its instrument, MIDI effects, macros,
+    modulators, clips and name; the track's mappings onto the effects replaced go, the rest stay; the rack's macros and modulators are
+    not loaded (the owner's rule). The track as it was is kept for undo as a full rack's load keeps it (`track_keep`).
+  - on a return or the master its effects, macros, modulators and mappings take the place of the strip's (`m_sx_from_track`), each
+    mapping finding its device by place, as a full rack's do on a track (`rack_take`); undo as the strip's effects (-13).
+  - locks on the effects replaced: as a full rack's load on a track today: they stay in the clips and act on nothing (their device is
+    gone); undo brings the effects back and they play again.
+  - refused in words before anything changes: more effects than the four places ("That rack holds more effects than a return or the
+    master has places for: nothing was changed"); a kit's or a synth's rack on a return or the master ("A return or the master has no
+    instrument: its chain is effects"). The page refuses the first itself in its own words.
+- **Kept** in the owner's library only: in the page among the kits (`library.kits`), shown in the browser's RACKS tagged EFFECTS; on the
+  Move in its own folder `fx-chains`, beside `chains` and `synth-chains`. Never in the factory library.
+- **Page rows:**
+  - a return's and the master's column menu: SAVE AS A RACK (its effects; shown when it has one; the MIX is not in it) and LOAD A RACK
+    (effects racks only).
+  - a track: SAVE EFFECTS AS A RACK directly under SAVE AS A RACK in the column menu, the instrument's device menu and EDIT, shown when
+    the track has an audio effect; LOAD A RACK on every kind of track, its list holding the track's kind of rack and then the effects
+    racks, marked "EFFECTS" (a sampler's and an audio track's: effects racks only). The rack bar's LOAD RACK... list has them too.
+  - while a return is shown, a rack with an instrument chosen in the browser is refused: "RETURN A HOLDS EFFECTS ONLY: YOUR RACK X HAS AN
+    INSTRUMENT. AN EFFECTS RACK LOADS HERE."
+  - `merge` tells an effects rack from a kit's rack of the same name.
+- **The Move:**
+  - among the returns, Shift + step 3 opens the return's own list (the master's the same), lit as a track's: LOAD RACK and SAVE RACK
+    (when it has an effect), both of effects racks; Shift + step 3 again closes it. Its title is the return's name. Words: "Load rack:
+    one of your effects racks in place of Return A's effects, macros and modulators", "Save rack: Return A's effects with its macros and
+    modulators, kept as an effects rack of yours". This step said "The returns and the master have no track settings" before.
+  - a track's list (a wheel press on its settings): LOAD RACK on every kind of track (a sampler's and an audio track's lists effects
+    racks alone), its racks then "FX: NAME" rows; SAVE FX RACK last, when the track has an effect, said "Save effects rack: this track's
+    audio effects with its macros and modulators, kept as an effects rack of yours". The instrument's sheet (Shift + a press) has SAVE FX
+    RACK under SAVE RACK on a synth or a kit with an effect. An effects rack row is said "NAME, an effects rack", is never asked to
+    convert the track, and is not put on the pads to be heard first.
+  - saved under a name made ready, "FX RACK 1", as a rack is "RACK 1"; "RACK SAVED", "RACK LOADED" as a rack's.
+
+Tests:
+- `web/test.mjs`: return A's DELAY and DRIVE with macro 1 at 0.7 on DRIVE and an LFO, saved by the page's writer: its text holds ins 0, ins 1,
+  mod 0; loaded on return B: B's effects and values are A's with ids of its own, its macro at 0.7, the map on B's own DRIVE, its LFO; A and
+  the tracks unchanged; undo brings B back. Loaded on track 2 (with CRUSH, a macro map on its instrument and one on CRUSH, an LFO): its
+  effects are the rack's, its instrument, modulator, macros, clips and name unchanged, only the map on its instrument left, which still
+  moves it (3 at macro 0.9, 0 at 0.1); undo brings CRUSH and both maps back. Track 2's rack loaded on the master: CRUSH, its map
+  re-pointed to the master's CRUSH, its LFO; the map on the instrument is not in the text; undo. Five effects refused and a kit's rack on
+  a return refused, nothing changed.
+- `tests/fxrack281.txt` (the Move): track 2's REVERB saved by SAVE FX RACK (its list: 8 rows); among the returns Shift + step 3: return
+  A's list (2 rows), its first row said; FX RACK 1 loaded on return A (it holds REVERB now), the track behind untouched; undo (DELAY
+  again); return A's saved by SAVE RACK; the list opened and closed by Shift + step 3; track 2's LOAD RACK lists both as effects racks,
+  return A's loaded on it, its instrument kept; undo. The engine's own text was read back: "effects":1, its DELAY as ins 0.
+- Changed with the new rows: `synthchains139.txt` and `chains138.txt` (one more row on a sheet with an effect), `held202.txt` (the wheel
+  one row further to MACROS and the macro map), `sclips230.txt` (Shift + step 3 among the returns opens the list now).
+- `fdSelfTest.strips()`: the return's and the master's menus with their new rows; return A's rack saved by the page and loaded on return
+  B by its LOAD A RACK row ("ST FX  EFFECTS"), undone; a track with an effect has SAVE EFFECTS AS A RACK; the track's LOAD A RACK lists
+  the effects rack. All passing (with `bigBtn` as in 277).
+- Checked silently in the page (`?fresh&vol=0`, 1400 by 1200): return A's header, SAVE AS A RACK, Enter: "SAVED YOUR EFFECTS RACK
+  RETURN A: 1 EFFECT. ..."; RACKS shows it tagged EFFECTS; track 2's header: no SAVE EFFECTS row (no effect there), LOAD A RACK lists
+  "RETURN A  EFFECTS"; loaded: "LOADED YOUR EFFECTS RACK RETURN A ON BASS: ITS EFFECT IN PLACE OF BASS'S. ITS INSTRUMENT, MIDI
+  EFFECTS, MACROS AND MODULATORS STAY. UNDO BRINGS BACK WHAT IT HAD." No error in the console. Seen in passing: after the name entry the
+  page was scrolled sideways in the widened preview (the track's LOAD A RACK list then opened off the left edge); not looked into.
+
+Differs by design: on a track an effects rack's macros and modulators are not loaded (the owner's rule).

@@ -1,0 +1,90 @@
+# An effects rack on the Move (docs/M0-AUDIT.md 281): a track's audio effects saved alone (SAVE FX RACK, its list), loaded on
+# return A by the return's own list (Shift + step 3 among the returns: LOAD RACK, SAVE RACK); return A's saved and loaded on the
+# track by its LOAD RACK, the instrument kept; each one step of undo
+speech 1
+tap 42                  # track 2, a synth, given a REVERB
+expect type=0
+cc 14 1
+tap 3
+cc 14 8
+tap 3
+expect fx=1
+said REVERB ADDED
+cc 14 127
+wait 1300
+cc 49 127               # its settings, then a press: the track's list, SAVE FX RACK last
+step 3
+cc 49 0
+tap 3
+expect ovn=8
+cc 14 7
+said Save effects rack: this track's audio effects with its macros and modulators
+tap 3
+said RACK SAVED FX RACK 1
+wait 1300
+cc 49 127               # its settings off
+step 3
+cc 49 0
+cc 49 127               # among the returns: return A holds DELAY
+tap 50
+cc 49 0
+said Return A. Delay
+cc 49 127               # Shift + step 3: the return's own list
+step 3
+cc 49 0
+expect ovn=2
+said Load rack: one of your effects racks in place of Return A's effects, macros and modulators
+shot fx0-return-list
+tap 3
+said FX RACK 1, an effects rack
+tap 3
+said RACK LOADED FX RACK 1
+wait 1300
+tap 43
+said Return A. Reverb
+expect bh=0/0/16/1/0    # the track behind untouched
+tap 56                  # one step of undo: return A's DELAY again
+said UNDO LOAD RACK
+wait 1300
+tap 43
+said Return A. Delay
+cc 49 127               # return A's own saved: SAVE RACK
+step 3
+cc 49 0
+cc 14 1
+said Save rack: Return A's effects with its macros and modulators
+tap 3
+said RACK SAVED FX RACK 2
+wait 1300
+cc 49 127               # Shift + step 3 opens the list, and again closes it
+step 3
+cc 49 0
+expect ovn=2
+cc 49 127
+step 3
+cc 49 0
+expect ov=0
+cc 49 127               # to the tracks: track 2's LOAD RACK lists the effects racks after its own kind's
+tap 50
+cc 49 0
+tap 42
+cc 49 127
+step 3
+cc 49 0
+tap 3
+cc 14 5
+said Load rack: one of your racks in place of the whole track
+tap 3
+said FX RACK 1, an effects rack
+cc 14 1
+said FX RACK 2, an effects rack
+tap 3
+said RACK LOADED FX RACK 2
+expect type=0
+expect fx=1
+wait 1300
+tap 56                  # one step of undo: its REVERB again
+said UNDO LOAD RACK
+expect type=0
+expect fx=1
+state

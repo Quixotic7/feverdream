@@ -51,10 +51,14 @@ tap 85                  # Play: the strip's clip plays with the tracks
 wait 1500
 expect play=1
 tap 85
-cc 49 127               # Shift + steps among the returns: 3 has no job, and says so; 15 doubles the loop
+cc 49 127               # Shift + steps among the returns: 3 opens the return's own list (281), and again closes it; 15 doubles the loop
 step 3
 cc 49 0
-said no track settings
+said Load rack: one of your effects racks in place of
+cc 49 127
+step 3
+cc 49 0
+expect ov=0
 cc 49 127
 step 15
 cc 49 0

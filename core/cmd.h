@@ -75,6 +75,7 @@ typedef struct {
     char pname[12];             /* PRESET_LOAD, KIT_LOAD: what the text calls itself */
     int ppreset, kit_ok, kit_left;      /* KIT_LOAD: the kit is read into proj's first track; how many of its devices are not installed */
     int rack;                           /* .. and it is a rack: a chain with its MIDI effects, modulators and macros (docs/DEVICES-PLAN.md 1.3) */
+    int fxr;                            /* .. and an effects rack (281): how many effects it holds (-1 none), else 0 */
     char why[64];
 } fd_prep;
 void fd_cmd_prepare(const fd_cmd *c, const void *blob, int nblob, fd_prep *p);
@@ -113,6 +114,7 @@ int st_preset_zones(const char *text, size_t n, void *track);
 int st_preset_qseq(const char *text, size_t n, void *track);      /* a QUARTET preset's sequences into k: 1 where it has them (else k's emptied) */     /* a ZONES preset's zones into k (its zones, groups and places): 1 where it has them */
 int st_preset_blob(const char *text, size_t n, int16_t *b);     /* a MIDI effect's preset: its numbers beside its values (1: it has them) */
 int st_preset_parse(const char *text, size_t n, const void **type, float *vals, int *preset, char *path, int pathcap, char *why, int cap);
+int st_text_effects(const char *text, size_t n);     /* an effects rack's text (281): how many effects it holds (-1 none), 0 another text */
 int st_kit_parse(const char *text, size_t n, struct fd_project *into, int *left_out);
 int st_chain_parse(const char *text, size_t n, struct fd_project *into, int *left_out);       /* a synth chain's effects and mappings (docs/M0-AUDIT.md 139) */
 void fd_host_track_sounds(int t);                       /* the platform's part: a track's pads were replaced, put a sound on each */

@@ -164,6 +164,7 @@ typedef struct {
     int dcb_n, dcb_kind, dcb_what;      /* its length; DC_*; the instrument (EN_*) or the kind of effect it is */
     char dcb_name[16];
     uint8_t trow[8];                    /* the track's list: what each row is, TR_* */
+    uint8_t trow_sx;                    /* .. shown for a return or the master (Shift + step 3 among them, 281): 1 + its strip; 0 a track's */
     uint8_t mm_row[FD_NMAP];            /* MAPPINGS (a modulator's): each row's mapping, its place in the track's */
     int mapv, map_src[ML_N];            /* the knobs set how far the page's values follow a source: 1 a random one, 2 the hand, 3 a macro, 4 a modulator; and the source chosen of each */
     int kit_prev, kit_row, lib_prev;    /* the kits' list: the kit under the wheel is on the pads, to be played before it is kept (its row); the load asked for is such a one */
@@ -176,6 +177,8 @@ typedef struct {
     int lib_mine;                       /* .. of the kits listed, how many are the person's own: the rows after them are the Move's (docs/M0-AUDIT.md 64) */
     char lib_osub[48];                  /* .. racks: the other kind's folder, its racks listed after the track's own kind's, from lib_mine on (docs/DEVICES-PLAN.md 7.4) */
     int lib_conv;                       /* .. one of those asked for: 1 + its row, until a press converts the track or Back says no */
+    int lib_fxat;                       /* .. racks: the rows from this one on are effects racks, in "fx-chains" (281); -1 none */
+    int lib_fxt;                        /* .. and what one loads onto: a track, or FD_NT + s a return or the master */
     int rep_ask;                        /* SAVE REPORT pressed: app.c writes the file, then c_report_done (docs/DEVICES-PLAN.md 8) */
     char lib_rel[160];                  /* .. and, asked to load one of the Move's: its folder and file among them; "" for one of the person's */
     int lib_ask, lib_t;                 /* asked of app.c: LIB_*, for that track */

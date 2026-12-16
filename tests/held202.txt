@@ -41,7 +41,7 @@ cc 14 127               # the sound's list: MACROS, macro 1 turned and named
 cc 49 127
 tap 3
 cc 49 0
-cc 14 6
+cc 14 7                 # (SAVE FX RACK is under SAVE RACK on a synth with an effect: 281)
 tap 3
 said Macros 1 to 8 of 8
 cc 71 55
@@ -115,7 +115,7 @@ cc 14 127               # the sound: its filter's CUTOFF under macro 1 as well, 
 cc 49 127
 tap 3
 cc 49 0
-cc 14 7
+cc 14 8                 # (SAVE FX RACK under SAVE RACK: 281)
 tap 3
 said Mapping TONE SWEEP
 cc 71 30
@@ -137,7 +137,7 @@ wait 1300
 cc 49 127               # its name made twelve letters: on the card it is brought to ten as a slot's name is brought to seven
 tap 3
 cc 49 0
-cc 14 6
+cc 14 7                 # (SAVE FX RACK under SAVE RACK: 281)
 tap 3
 cc 71 6
 wait 1300

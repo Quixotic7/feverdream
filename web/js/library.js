@@ -86,6 +86,18 @@ export function chainOf(model, t, cat, name) {
   const more = { ...(T.nmac ? { nmac: T.nmac, mac: T.mac || [] } : {}), ...(T.macn ? { macn: T.macn } : {}) };
   return { ...p, kind: "chain", text: JSON.stringify({ ...JSON.parse(p.text), chain: 1, rack: 1, devices, ...more, ...(maps.length ? { maps } : {}) }) };
 }
+// An effects rack (docs/M0-AUDIT.md 281): a track's rack's text ("chain":1,"rack":1) with no instrument and the mark "effects":1, as the
+// engine writes one (core/store.c, fx_rack_text). fx: the effects in the order the sound passes them; mods: the modulators, each { dev };
+// mm: { nmac, mac, macn, maps } of the track or the strip, a mapping [id, ...]: kept where it reaches one of its effects (2) or modulators (5)
+export function fxRackText(name, fx, mods, mm) {
+  const at = new Map(), keys = ["type", "uid", "ver", "on", "p", "blob"], one = (role, i) => (d) => ({ role, at: i, ...part(d, keys), ...(d.uid && d.name ? { name: d.name } : {}) });
+  fx.forEach((d, i) => at.set(d.id, [2, i])); mods.forEach((d, j) => at.set(d.id, [5, j]));
+  const devices = [...fx.map((d, i) => one("ins", i)(d)), ...mods.map((d, j) => one("mod", j)(d))];
+  const maps = ((mm && mm.maps) || []).map((m) => at.has(m[0]) ? [...at.get(m[0]), ...m.slice(1)] : null).filter(Boolean);
+  const more = { ...(mm && mm.nmac ? { nmac: mm.nmac, mac: mm.mac || [] } : {}), ...(mm && mm.macn ? { macn: mm.macn } : {}), ...(maps.length ? { maps } : {}) };
+  const nm = tidy(name) || "RACK";
+  return { name: nm, text: JSON.stringify({ "feverdream-kit": 1, dw: 1, chain: 1, rack: 1, effects: 1, name: nm, devices, ...more }) };
+}
 // A rack (docs/DEVICES-PLAN.md 1.3) is a chain that holds the track's MIDI effects, modulators and macros as well, and
 // every mapping between them, each device by its place: what the engine's text says (core/store.c, write_maps)
 const RACKED = ["ins", "midi", "mod"], PLACES = ["pad", "strip", "ins", "layer", "midi", "mod", "mix"], ML_MOD = 3;
@@ -95,7 +107,7 @@ const kinds = new Map();
 export function kitKind(text) {
   let k = kinds.get(text);
   if (!k) {
-    try { const j = JSON.parse(text); k = { chain: j.chain === 1, fx: (j.devices || []).some((d) => d.role === "ins") }; } catch { k = { chain: false, fx: false }; }
+    try { const j = JSON.parse(text); k = { chain: j.chain === 1, fx: (j.devices || []).some((d) => d.role === "ins"), effects: j.effects === 1 }; } catch { k = { chain: false, fx: false, effects: false }; }
     if (kinds.size > 200) kinds.clear();
     kinds.set(text, k);
   }
@@ -154,6 +166,6 @@ export async function libraryFrom(bytes) {
 export function merge(lib, more) {
   let n = 0;
   for (const p of more.presets) { const i = lib.presets.findIndex((q) => sameName(q.name, p.name) && q.device === p.device && kitKind(q.text).chain === kitKind(p.text).chain); if (i >= 0) lib.presets[i] = p; else lib.presets.push(p); n++; }      // (a synth's preset and its chain may share a name: 139)
-  for (const k of more.kits) { const i = lib.kits.findIndex((q) => sameName(q.name, k.name) && kitKind(q.text).chain === kitKind(k.text).chain); if (i >= 0) lib.kits[i] = k; else lib.kits.push(k); n++; }     // (a kit and a chain may share a name)
+  for (const k of more.kits) { const i = lib.kits.findIndex((q) => sameName(q.name, k.name) && kitKind(q.text).chain === kitKind(k.text).chain && kitKind(q.text).effects === kitKind(k.text).effects); if (i >= 0) lib.kits[i] = k; else lib.kits.push(k); n++; }     // (a kit, a chain and an effects rack may share a name)
   return n;
 }

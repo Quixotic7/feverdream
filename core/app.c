@@ -729,7 +729,8 @@ static void lib_step(void)
     if (!what)
         return;
     snprintf(sub, sizeof sub, "%s", C.lib_sub), snprintf(name, sizeof name, "%s", C.lib_name);
-    const int chain = kit && (!strcmp(sub, "chains") || !strcmp(sub, "synth-chains"));      /* a kit with the track's effects, kept in a folder of its own (docs/M0-AUDIT.md 138); a synth's (139) */
+    const int fxr = kit && !strcmp(sub, "fx-chains");  /* an effects rack (281): of a track's or a strip's effects, in a folder of its own */
+    const int chain = kit && (!strcmp(sub, "chains") || !strcmp(sub, "synth-chains") || fxr);      /* a kit with the track's effects, kept in a folder of its own (docs/M0-AUDIT.md 138); a synth's (139) */
     if (what == LIB_SAVE_PRESET || what == LIB_SAVE_KIT) {
         char base[24];
         snprintf(base, sizeof base, "%.23s", name);
@@ -747,8 +748,8 @@ static void lib_step(void)
         if (!ok)
             break;
         pthread_mutex_lock(&g_mu);
-        text = kit ? st_kit_text(&P, t, name, &n, chain) : st_preset_text(&P, t, place, t < FD_NT ? m_cur_slot(&P.t[t]) : 0, name, &n);
-        for (i = 0; i < FD_NSLOT && kit; i++)           /* the sounds the project stores for this kit's pads and their layers */
+        text = kit ? st_kit_text(&P, t, name, &n, fxr ? 3 : chain) : st_preset_text(&P, t, place, t < FD_NT ? m_cur_slot(&P.t[t]) : 0, name, &n);
+        for (i = 0; i < FD_NSLOT && kit && !fxr; i++)   /* the sounds the project stores for this kit's pads and their layers */
             if (P.t[t].slot[i].src == SRC_SAMPLE && !strncmp(P.t[t].slot[i].path, "proj:", 5) && strlen(P.t[t].slot[i].path) < 64)
                 snprintf(refs[nrefs++], 64, "%s", P.t[t].slot[i].path);
         pthread_mutex_unlock(&g_mu);
@@ -778,7 +779,7 @@ static void lib_step(void)
             memset(&k, 0, sizeof k), memset(&r, 0, sizeof r);
             const int synth = chain && !strcmp(sub, "synth-chains");        /* a synth's chain is its instrument's preset with more (docs/M0-AUDIT.md 139) */
             const int conv = chain && C.lib_conv != 0;                      /* .. and one of the other kind's makes the track that kind, asked first (docs/DEVICES-PLAN.md 7.4) */
-            k.op = (uint16_t)(kit && !synth ? FC_KIT_LOAD : FC_PRESET_LOAD), k.t = (int16_t)t, k.c = -1, k.dv = -1, k.pad = -1, k.a = synth ? -1 : place, k.b = chain | conv << 1;
+            k.op = (uint16_t)(kit && !synth ? FC_KIT_LOAD : FC_PRESET_LOAD), k.t = (int16_t)t, k.c = -1, k.dv = -1, k.pad = -1, k.a = synth ? -1 : place, k.b = fxr ? 4 : chain | conv << 1;
             fd_cmd_prepare(&k, text, (int)n, &p);
             cmd_lock();
             ok = fd_cmd_apply2(&k, text, (int)n, &p, &r);
@@ -810,12 +811,13 @@ static void lib_step(void)
 static struct { int row, dir, n, at, stage; char file[NWARM][520]; } g_warm = { -1, 0, 0, 0, 0, { { 0 } } };
 static void warm_list(int row)                          /* the files of the kit on that row of the list */
 {
-    const int moves = C.lib_kit == 1 && row >= C.lib_mine, other = C.lib_kit == 2 && row >= C.lib_mine;
+    const int fxr = C.lib_kit == 2 && C.lib_fxat >= 0 && row >= C.lib_fxat;     /* (an effects rack: its own folder, and no sounds, 281) */
+    const int moves = C.lib_kit == 1 && row >= C.lib_mine, other = C.lib_kit == 2 && row >= C.lib_mine && !fxr;
     char name[48], rel[160], *text = 0;
     size_t n = 0;
     char sub[48];
     pthread_mutex_lock(&g_mu);
-    snprintf(sub, sizeof sub, "%s", other ? C.lib_osub : C.lib_sub);     /* kits, chains or a synth's chains (docs/M0-AUDIT.md 139); the other kind's racks (7.4) */
+    snprintf(sub, sizeof sub, "%s", fxr ? "fx-chains" : other ? C.lib_osub : C.lib_sub);     /* kits, chains or a synth's chains (docs/M0-AUDIT.md 139); the other kind's racks (7.4) */
     c_ov_item(row, name, sizeof name);
     snprintf(rel, sizeof rel, "%s", moves ? C.browse[row % NBROWSE] : "");
     if (!moves)

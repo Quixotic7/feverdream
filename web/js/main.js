@@ -23,7 +23,7 @@ import { bundle, fileFor, isZip, nameOf, poolOf, refsOf, unbundle, unusedOf, wav
 import { bootScene } from "./boot.js";
 import { AGENT, AGENT_ZAP, C64, FLOOR, GENIUS_BIG, GENIUS_HA, LIFT, ROBOT } from "./genius.js";
 import { decode as instDecode, isInstrument, kindOf as instKind, labelOf as instLabel, resolve as instResolve, textOf as instText } from "./multi.js";
-import { chainOf, kitKind, kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf, presetOfFx, sameName, tidy } from "./library.js";
+import { chainOf, fxRackText, kitKind, kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf, presetOfFx, sameName, tidy } from "./library.js";
 // web/build.mjs writes version.js at each build; it is not kept in git, so a page served before any build still starts
 // What the Info box says about each device (web/js/help.js, the help editor's file); a page served before any is made still starts
 const HELP = (await import("./help.js").catch(() => ({ default: {} }))).default || {};
@@ -421,7 +421,7 @@ function sendBack(f, ...a) {
   node.port.postMessage({ name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: FLAG_CONT | FLAG_BACK }, m.blob ? [m.blob.buffer] : []);
 }
 let ownTo = null;                                       // an item just made its own: the edits still aimed at its session clip go to its own (until the page's copy shows it)
-const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_trackcopy", "w_tool", "w_fn"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
+const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_trackcopy", "w_tool", "w_fn", "w_kitload"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
 const send1 = (f, ...a) => {
   if (SQS >= 0 && SXMM.has(f) && a[0] === sel.t) a = [8 + SQS, ...a.slice(1)];     // a strip's macros, mappings and modulators (248)
   else if (SXE.has(f) && typeof a[0] === "number" && a[0] < 0 && a[0] >= -3) { a = [8 + (-1 - a[0]), ...a.slice(1)]; if (f === "w_clipcopy" && a[2] < 0 && a[2] >= -3) a[2] = 8 + (-1 - a[2]); if (f === "w_trackcopy" && a[1] < 0 && a[1] >= -3) a[1] = 8 + (-1 - a[1]); if (f === "w_tool") a[3] = a[2] === 0 || a[2] === 4 || a[2] === 5 ? 60 : -1; }     // (a SEQ tool: the track's STEP_TOOL on its address, its steps one row at the pitch they are put at: 278)     // (no translation into the strip's own commands: the track's, 266)
@@ -1317,8 +1317,9 @@ function rackSave(t) {                                  // (the bar is the chose
   say(trackName(t) + (ty === 3 ? " IS AN AUDIO TRACK" : ty === 1 ? " HOLDS A SAMPLER" : " IS EMPTY") + ": A RACK IS A SYNTH OR A KIT WITH THE TRACK'S EFFECTS, MIDI EFFECTS, MODULATORS AND MACROS.");
 }
 function rackLoads(t) {                                 // every rack of yours, kit or synth: one of the other kind asks first (CONVERT)
-  return [...library.kits.filter((k) => kitKind(k.text).chain || kitKind(k.text).fx).map((k) => ({ label: "KIT RACK  " + k.name, tip: "Your rack " + k.name + ": a drum rack with its effects, MIDI effects, modulators and macros, onto " + trackName(t) + ". Undo brings back what was there", pick: () => setTimeout(() => loadKit(k, t, true), 0) })),
-    ...library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === "chain").map(([p, f]) => ({ label: f.device + " RACK  " + p.name, tip: "Your rack " + p.name + ": " + f.device + " with its effects, MIDI effects, modulators and macros, onto " + trackName(t) + ". Undo brings back what was there", pick: () => loadChain(p, t, f) }))];
+  return [...library.kits.filter(kitRack).map((k) => ({ label: "KIT RACK  " + k.name, tip: "Your rack " + k.name + ": a drum rack with its effects, MIDI effects, modulators and macros, onto " + trackName(t) + ". Undo brings back what was there", pick: () => setTimeout(() => loadKit(k, t, true), 0) })),
+    ...library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === "chain").map(([p, f]) => ({ label: f.device + " RACK  " + p.name, tip: "Your rack " + p.name + ": " + f.device + " with its effects, MIDI effects, modulators and macros, onto " + trackName(t) + ". Undo brings back what was there", pick: () => loadChain(p, t, f) })),
+    ...fxRackRows(t).map((r) => ({ ...r, label: "EFFECTS RACK  " + r.label.replace(/  EFFECTS$/, "") }))];      // (281)
 }
 function rackBarMenu(t) {
   seldev = "track";
@@ -2336,6 +2337,8 @@ function loadOn(it, t, at) {
     send("w_stripfx", strip, 0, it.fxk); return say("ADDED " + it.label + " TO " + SNAME[strip] + ".");
   }
   if (it.pre) return loadPresetStrip(it.pre, strip);
+  if (it.fxr) return loadFxRack(it.fxr, sxT(strip));      // an effects rack (281)
+  if (it.chain || it.dev && /chain$/.test(it.kind || "")) return say(SNAME[strip] + " HOLDS EFFECTS ONLY: YOUR RACK " + String(it.label).toUpperCase() + " HAS AN INSTRUMENT. AN EFFECTS RACK LOADS HERE.");
   say(SNAME[strip] + " HOLDS EFFECTS ONLY: " + String(it.label).toUpperCase() + " IS NOT ONE.");
 }
 const loName = () => (showMaster && strip >= 0 ? SNAME[strip] : trackName(sel.t));
@@ -2524,7 +2527,7 @@ function presetsFor(key) {
   const t = sel.t, T = tr(t);
   if (!model || !CAT) return [];
   if (key === "rack") return [...library.kits.filter((k) => !kitKind(k.text).chain).map((k) => ({ label: "YOUR KIT  " + k.name, tip: "Your kit " + k.name + ": its pads in place of these; the track's effects stay. Undo brings these back", pick: () => setTimeout(() => loadKit(k, t), 0) })),
-    ...library.kits.filter((k) => kitKind(k.text).chain || kitKind(k.text).fx).map((k) => ({ label: "YOUR RACK  " + k.name, tip: "Your rack " + k.name + ": its pads, effects, MIDI effects, modulators and macros in place of these and the track's. Undo brings these back", pick: () => setTimeout(() => loadKit(k, t, true), 0) }))];
+    ...library.kits.filter(kitRack).map((k) => ({ label: "YOUR RACK  " + k.name, tip: "Your rack " + k.name + ": its pads, effects, MIDI effects, modulators and macros in place of these and the track's. Undo brings these back", pick: () => setTimeout(() => loadKit(k, t, true), 0) }))];
   const want = key.startsWith("ins") ? "effect" : key.startsWith("mfx") ? "midi" : key !== "sound" ? "" : T.type === 2 ? "pad" : T.type === 1 ? "sampler" : T.type === 0 ? "instrument" : "";
   if (!want) return [];
   const fact = want === "effect" ? fxFactory(t, +key.slice(3)) : [];      // the effect's own factory presets (core/devices.c FXPRE), first
@@ -2580,9 +2583,11 @@ function deviceMenu(key, title) {
   openMenu(mouse.x, mouse.y, title.replace("  ", " > "), [
     ...(named ? [{ label: "RENAME", tip: rack ? "Give this Drum Rack a name of its own: it is kept with the project, and is the name it is saved as a kit under" : "Give what " + trackName(sel.t) + "'s instrument holds a name of its own, kept with the project", pick: () => setTimeout(() => devRename(sel.t, rack ? "DRUM RACK" : "INSTRUMENT"), 0) }] : []),
     ...(rack ? [{ label: "SAVE THE KIT", tip: "The sixteen pads and each pad's routing, kept under a name as yours: in the browser for any project. Loaded, it leaves a track's effects as they are", pick: () => saveKitAsk() },
-      { label: "SAVE AS A RACK", tip: "The kit with the track's effects, MIDI effects, modulators and macros, kept under a name as yours: loaded, they all come too", pick: () => saveKitAsk(true) }]
+      { label: "SAVE AS A RACK", tip: "The kit with the track's effects, MIDI effects, modulators and macros, kept under a name as yours: loaded, they all come too", pick: () => saveKitAsk(true) },
+      ...(fxCount(sel.t) ? [{ label: "SAVE EFFECTS AS A RACK", tip: "The track's audio effects alone, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master", pick: () => saveFxRackAsk(sel.t) }] : [])]
       : [{ label: "SAVE AS A PRESET", tip: "The settings of " + title.replace("  ", " ") + (tr(sel.t).type === 2 && key === "sound" ? ", with the sound it plays," : "") + " kept under a name as yours: in the browser for any project", pick: () => savePresetAsk(key.startsWith("ins") ? +key.slice(3) : -1) },
-        ...(key === "sound" && ty === 0 ? [{ label: "SAVE AS A RACK", tip: "This instrument with the track's effects, MIDI effects, modulators and macros, kept under a name as yours: loaded, they all come too", pick: () => saveChainAsk(sel.t) }] : [])]),
+        ...(key === "sound" && ty === 0 ? [{ label: "SAVE AS A RACK", tip: "This instrument with the track's effects, MIDI effects, modulators and macros, kept under a name as yours: loaded, they all come too", pick: () => saveChainAsk(sel.t) },
+          ...(fxCount(sel.t) ? [{ label: "SAVE EFFECTS AS A RACK", tip: "The track's audio effects alone, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master", pick: () => saveFxRackAsk(sel.t) }] : [])] : [])]),
     ...(key === "sound" && ty === 1 ? [{ label: "GRAB...", tip: "The last bars of what was just heard become the sampler's sound: resampling after the fact. A list asks how many bars", pick: () => { const pt = { x: mouse.x, y: mouse.y }; setTimeout(() => grabMenu(pt, sel.t, 0), 0); } }] : []),
     { label: "COPY", tip: "Remember " + title.replace("  ", " ") + " as it stands, to paste it on another track. " + CMDKEY + "+C does the same", pick: () => copyDevice(rack ? "kit" : key.startsWith("ins") ? +key.slice(3) : -1) },
     { label: "PASTE", tip: clipboard && (clipboard.kind === "device" || clipboard.kind === "kit") ? "Put the copied " + (clipboard.kind === "kit" ? "kit" : clipboard.entry.device) + " on " + trackName(sel.t) : "No device is copied yet", pick: () => { if (!clipboard || (clipboard.kind !== "device" && clipboard.kind !== "kit")) return say("NO DEVICE IS COPIED YET."); pasteChosen(); } },
@@ -3082,6 +3087,7 @@ function editMenu(x) {
     { label: "SAVE AS A PRESET", tip: "The settings of the chosen effect, or else of " + trackName(sel.t) + "'s instrument (its synth, its sampler, or the chosen pad of its kit), kept under a name as yours. A right-click on a device does the same", pick: () => savePresetAsk() },
     { label: "SAVE THE KIT", tip: "A kit track's sixteen pads and each pad's routing, kept under a name as yours: in the browser for any project. Loaded, it leaves a track's effects as they are", pick: () => saveKitAsk() },
     { label: "SAVE AS A RACK", tip: "A kit track's kit, or a synth track's instrument, with the track's effects, MIDI effects, modulators and macros, kept under a name as yours: loaded, they all come too (docs/DEVICES-PLAN.md 1.3)", pick: () => saveKitAsk(true) },
+    ...(fxCount(sel.t) ? [{ label: "SAVE EFFECTS AS A RACK", tip: trackName(sel.t) + "'s audio effects alone, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master", pick: () => saveFxRackAsk(sel.t) }] : []),
     { label: "LOAD A RACK", tip: "One of your racks in place of " + trackName(sel.t) + "'s instrument and devices: a kit's on a kit track, an instrument's on a synth or an empty track. Undo brings back what it had", pick: () => setTimeout(() => rackMenu(sel.t, x, 22), 0) },
     { label: "FORGET A PRESET OR KIT", tip: "Delete one of the presets or kits you saved", pick: () => forgetMenu(x) },
     { sep: true },
@@ -3732,7 +3738,9 @@ function stripTrackMenu(t) {
     { label: "STOP ITS CLIP", tip: "Stop " + name, pick: () => send("w_launch", t, -1) },
     ...(s < 2 ? [{ label: "COPY THE TRACK", tip: "Remember " + name + " whole, to paste it over the other return: its effects, its mix, its macros and modulators and every clip", pick: () => copyTrack(t) }] : []),
     ...(s < 2 && !(cb && cb.t >= 0) ? [{ label: "PASTE OVER IT", tip: cb ? name + " becomes a copy of " + trackName(cb.t) + ". Undo brings back what it was" : clipboard && clipboard.kind === "device" ? "Put the copied " + clipboard.entry.device + " on " + name : "No return or device is copied yet",
-      pick: () => { if (!clipboard || clipboard.kind === "clip") return say("NO RETURN OR DEVICE IS COPIED YET."); if (clipboard.kind === "track") pasteTrack(t); else { selectStrip(s); pasteChosen(); } } }] : [])]);
+      pick: () => { if (!clipboard || clipboard.kind === "clip") return say("NO RETURN OR DEVICE IS COPIED YET."); if (clipboard.kind === "track") pasteTrack(t); else { selectStrip(s); pasteChosen(); } } }] : []),
+    ...(fxCount(t) ? [{ label: "SAVE AS A RACK", tip: name + "'s effects, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master. Its mix is not in it", pick: () => saveFxRackAsk(t) }] : []),
+    { label: "LOAD A RACK", tip: "One of your effects racks in place of " + name + "'s effects, macros and modulators. Undo brings back what it had", pick: () => setTimeout(() => rackMenu(t, x - BWID, y), 0) }]);
 }
 function trackMenu(t) {
   if (t < 0) return stripTrackMenu(t);
@@ -3747,7 +3755,8 @@ function trackMenu(t) {
     ...(clipboard && clipboard.kind === "track" && clipboard.t < 0 ? [] : [{ label: "PASTE OVER IT", tip: clipboard && clipboard.kind === "track" ? name + " becomes a copy of " + trackName(clipboard.t) + ". Undo brings back what it was" : clipboard && clipboard.kind === "device" ? "Put the copied " + clipboard.entry.device + " on " + name : "No track or device is copied yet",
       pick: () => { if (!clipboard || clipboard.kind === "clip") return say("NO TRACK OR DEVICE IS COPIED YET."); if (clipboard.kind === "track") pasteTrack(t); else { if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); pasteChosen(); } } }]),
     ...(T.type === 0 || T.type === 2 ? [{ label: "SAVE AS A RACK", tip: name + "'s " + (T.type === 2 ? "kit" : "instrument") + " with its effects, MIDI effects, modulators and macros, kept under a name as yours: the track is the rack (docs/DEVICES-PLAN.md 1.3)", pick: () => { if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); saveKitAsk(true); } }] : []),
-    ...(T.type === 0 || T.type === 2 || T.type === 4 ? [{ label: "LOAD A RACK", tip: "One of your racks in place of " + name + "'s instrument and devices. Undo brings back what it had", pick: () => setTimeout(() => rackMenu(t, x - BWID, y), 0) }] : []),
+    ...(fxCount(t) ? [{ label: "SAVE EFFECTS AS A RACK", tip: name + "'s audio effects alone, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master", pick: () => saveFxRackAsk(t) }] : []),
+    { label: "LOAD A RACK", tip: "One of your racks in place of " + name + "'s " + (T.type === 1 || T.type === 3 ? "effects: an effects rack" : "instrument and devices, or an effects rack in place of its effects") + ". Undo brings back what it had", pick: () => setTimeout(() => rackMenu(t, x - BWID, y), 0) },
     { label: "ROUTES: IN AND OUT", tip: "Where " + name + "'s sound and notes go, whether its notes go out as MIDI, which keys from outside it plays, and whether it hears the input", pick: () => { select(t, tr(t).clip >= 0 ? tr(t).clip : 0); ui.tab = 2; keep(); } }]);
 }
 let sceneCopied = false;                                // a scene's row is remembered in the engine (core/cmd.def SCENE_OP)
@@ -3835,11 +3844,53 @@ function removeDevice(t) {
 }
 // A rack onto track t (docs/DEVICES-PLAN.md 1.3): a kit's on a kit track, an instrument's on a synth track or an empty one
 function rackMenu(t, x, y) {
-  const T = tr(t), rows = T.type === 2 ? library.kits.filter((k) => kitKind(k.text).chain || kitKind(k.text).fx).map((k) => ({ label: k.name + "  KIT", tip: "Your rack " + k.name + ": its pads, effects, MIDI effects, modulators and macros in place of the track's. Undo brings these back", pick: () => setTimeout(() => loadKit(k, t, true), 0) }))
+  if (t < 0) return fxRackMenu(t, x, y);
+  const T = tr(t), rows = T.type === 2 ? library.kits.filter(kitRack).map((k) => ({ label: k.name + "  KIT", tip: "Your rack " + k.name + ": its pads, effects, MIDI effects, modulators and macros in place of the track's. Undo brings these back", pick: () => setTimeout(() => loadKit(k, t, true), 0) }))
     : T.type === 0 || T.type === 4 ? library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === "chain").map(([p, f]) => ({ label: p.name + "  " + f.device, tip: "Your rack " + p.name + ": " + f.device + " with its devices and macros in place of the track's. Undo brings these back", pick: () => loadChain(p, t, f) })) : [];
-  if (T.type === 1 || T.type === 3) return say(trackName(t) + " IS " + (T.type === 1 ? "A SAMPLER" : "AN AUDIO") + " TRACK. A RACK IS A KIT'S OR AN INSTRUMENT'S, AND GOES ON A KIT, A SYNTH OR AN EMPTY TRACK.");
+  rows.push(...fxRackRows(t));                          // effects racks, on every kind of track (281)
   if (!rows.length) return say("YOU HAVE NO RACK FOR " + trackName(t) + " YET. SAVE AS A RACK, IN THE SAME LIST, KEEPS ONE.");
   openMenu(x, y, "LOAD A RACK", rows);
+}
+// An effects rack (docs/M0-AUDIT.md 281): a chain of audio effects in order, with the macros, modulators and mappings it was saved
+// with, and nothing that plays notes: the track rack's own text with the mark "effects" (library.js fxRackText), kept among your
+// racks. Loaded on a track its effects take the place of the track's, and the track keeps its instrument, MIDI effects, macros,
+// modulators, clips and name; on a return or the master its macros and modulators come too (the owner's rule)
+const fxRack = (k) => kitKind(k.text).effects, kitRack = (k) => { const q = kitKind(k.text); return (q.chain || q.fx) && !q.effects; };
+const fxName = (t) => (t < 0 ? SNAME[-1 - t] : trackName(t));
+function fxChainOf(t) {                                 // t a track, or a return or the master (below 0): its effects in order, its modulators, its macros and mappings
+  if (!model) return { fx: [], mods: [], mm: {} };
+  if (t < 0) { const s = -1 - t; return { fx: stripPlaces(s).map((P0) => P0.dev), mods: (model.devices || []).filter((d) => d.role === "smod" && (d.at >> 3) === s).sort((a, b) => a.at - b.at), mm: (model.smm || [])[s] || {} }; }
+  const T = model.tracks[t], L = T.devices || [];
+  return { fx: L.filter((d) => d.role === "ins").sort((a, b) => a.at - b.at), mods: L.filter((d) => d.role === "mod").sort((a, b) => a.at - b.at), mm: T };
+}
+const fxCount = (t) => fxChainOf(t).fx.length;
+function fxRackRows(t) {
+  return library.kits.filter(fxRack).map((k) => ({ label: k.name + "  EFFECTS", tip: "Your effects rack " + k.name + ": its effects in place of " + fxName(t) + "'s" + (t < 0 ? ", with its macros and modulators" : "; the track keeps its instrument, MIDI effects, macros and modulators") + ". Undo brings these back", pick: () => setTimeout(() => loadFxRack(k, t), 0) }));
+}
+function fxRackMenu(t, x, y) {                          // a return's or the master's LOAD A RACK: effects racks only
+  const rows = fxRackRows(t);
+  if (!rows.length) return say("YOU HAVE NO EFFECTS RACK YET. SAVE AS A RACK, IN THE SAME LIST, KEEPS " + fxName(t) + "'S EFFECTS AS ONE.");
+  openMenu(x, y, "LOAD A RACK", rows);
+}
+function saveFxRackAsk(t) {
+  if (!fxCount(t)) return say(fxName(t) + " HAS NO AUDIO EFFECT TO SAVE.");
+  rename(sel.t, ...devNameAt(), { save: "ask", ask: (name) => saveFxRack(t, name), def: freeName(fxName(t), library.kits.filter(fxRack).map((q) => q.name)), what: "EFFECTS RACK" });
+}
+function saveFxRack(t, name) {
+  const c = fxChainOf(t), n = c.fx.length;
+  if (!n) return say(fxName(t) + " HAS NO AUDIO EFFECT TO SAVE.");
+  const r = fxRackText(name, c.fx, c.mods, c.mm), had = library.kits.some((q) => sameName(q.name, r.name) && fxRack(q)), more = c.mods.length || (c.mm.nmac | 0) ? ", WITH ITS MACROS AND MODULATORS" : "";
+  merge(library, { presets: [], kits: [{ name: r.name, text: r.text, sounds: [] }] }); keepLibrary();
+  browseTo("RACKS"); bsel = "your effects rack" + r.name;
+  say((had ? "REPLACED YOUR EFFECTS RACK " : "SAVED YOUR EFFECTS RACK ") + r.name + ": " + n + (n === 1 ? " EFFECT" : " EFFECTS") + more + ". IT IS IN THE BROWSER, UNDER YOUR RACKS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : "."));
+}
+function loadFxRack(k, t) {                             // t a track, or a return or the master (below 0)
+  let n = 0;
+  try { n = (JSON.parse(k.text).devices || []).filter((d) => d.role === "ins").length; } catch { return say("YOUR EFFECTS RACK " + k.name + " CANNOT BE READ."); }
+  if (n > 4) return say("YOUR EFFECTS RACK " + k.name + " HOLDS " + n + " EFFECTS, AND " + fxName(t) + " HAS PLACES FOR FOUR. NOTHING WAS CHANGED.");
+  send("w_kitload", t, k.text, false, false, true);
+  say("LOADED YOUR EFFECTS RACK " + k.name + " ON " + fxName(t) + ": ITS " + (n === 1 ? "EFFECT" : n + " EFFECTS") + (t < 0 ? ", WITH ITS MACROS AND MODULATORS," : "") + " IN PLACE OF " + fxName(t) + "'S"
+    + (t < 0 ? "" : ". ITS INSTRUMENT, MIDI EFFECTS, MACROS AND MODULATORS STAY") + ". UNDO BRINGS BACK WHAT IT HAD.");
 }
 function kindMenu(t, x, y) {
   const name = names[t] || "TRACK " + (t + 1), cur = tr(t).type;
@@ -4698,8 +4749,9 @@ function browserItems(cat) {
     if (!kits.length) list.push({ head: "NONE YET.", head2: "EDIT > SAVE THE KIT" });
     kits.forEach((k) => list.push({ label: k.name, kind: "your kit", icon: "drum", utags: keptTags(k), rename: () => keptRename("kit", k), kit: () => k, load: (t) => loadKit(k, t), menu: () => keptMenu("kit", k) }));
   } else if (cat === "RACKS") {                        // a kit with its effects: saved as a chain, or a kit saved before chains were that holds effects (docs/M0-AUDIT.md 138)
-    const chains = library.kits.filter((k) => kitKind(k.text).chain || kitKind(k.text).fx), synths = library.presets.filter(isChain);
-    if (!chains.length && !synths.length) list.push({ head: "NONE YET.", head2: "EDIT > SAVE AS A RACK" });
+    const chains = library.kits.filter(kitRack), synths = library.presets.filter(isChain);
+    if (!chains.length && !synths.length && !library.kits.some(fxRack)) list.push({ head: "NONE YET.", head2: "EDIT > SAVE AS A RACK" });
+    library.kits.filter(fxRack).forEach((k) => list.push({ label: k.name, kind: "your effects rack", icon: "fx", tag: "EFFECTS", utags: keptTags(k), rename: () => keptRename("kit", k), kit: () => k, fxr: k, load: (t) => loadFxRack(k, t), menu: () => keptMenu("kit", k) }));     // (281)
     chains.forEach((k) => list.push({ label: k.name, kind: "your rack", icon: "fx", tag: "KIT", utags: keptTags(k), rename: () => keptRename("kit", k), kit: () => k, chain: true, load: (t) => loadKit(k, t, true), menu: () => keptMenu("kit", k) }));
     synths.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " chain", dev: f.device, tag: "INSTRUMENT", right: f.device, icon: "keys", utags: keptTags(p), rename: () => keptRename("preset", p), load: (t) => loadChain(p, t, f), menu: () => keptMenu("preset", p) }); });      // a synth's (docs/M0-AUDIT.md 139)
   }
@@ -4941,7 +4993,7 @@ function drawBrowser() {                                // returns its width
   const y0 = top + DH + 2, vh = bot - y0 - 2, rx = LW + 3, rw = bw - rx - 5;
   // the kinds, down the left
   BCATS.forEach(([name, ic, what], i) => {
-    const y = y0 + i * (RH + 1) + (name === "TAGS" ? 6 : 0), me = bcat === name, n = name === "PRESETS" ? library.presets.filter((p) => !isChain(p)).length : name === "KITS" ? library.kits.filter((k) => !kitKind(k.text).chain).length : name === "RACKS" ? library.kits.filter((k) => kitKind(k.text).chain || kitKind(k.text).fx).length + library.presets.filter(isChain).length : name === "TAGS" ? userTags().length : -1;
+    const y = y0 + i * (RH + 1) + (name === "TAGS" ? 6 : 0), me = bcat === name, n = name === "PRESETS" ? library.presets.filter((p) => !isChain(p)).length : name === "KITS" ? library.kits.filter((k) => !kitKind(k.text).chain).length : name === "RACKS" ? library.kits.filter(kitRack).length + library.kits.filter(fxRack).length + library.presets.filter(isChain).length : name === "TAGS" ? userTags().length : -1;
     if (y + RH > bot - 2) return;
     const over = hit(2, y, LW - 3, RH, { tip: what + (n >= 0 ? ": " + n : "") + (me ? ". Shown on the right" : ". Click to show them"), click: () => { browseTo(name); keep(); } });
     if (me) fillr(3, y, LW - 5, RH - 1, c); else if (over) box(3, y, LW - 5, RH - 1, c);
@@ -6523,6 +6575,16 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       trackMenu(sxT(1)); const pb = menu && menu.items.find((q) => q.label === "PASTE OVER IT"); if (pb) pb.pick(); menu = null;
       await wait(500); out.colPasted = sxKinds(1) === sxKinds(0) && /IS NOW A COPY OF RETURN A/.test(heard());
       send("w_undo", 0); await wait(500); out.colUndone = sxKinds(1) === bWas; clipboard = null;
+      // an effects rack (281): return A's saved by the page's own writer and loaded on return B by its LOAD A RACK row; undo; a track's LOAD A
+      // RACK lists it, marked; a track with an effect has SAVE EFFECTS AS A RACK; the entry taken out of the library again
+      { saveFxRack(A, "ST FX"); const k = library.kits.find((q) => fxRack(q) && q.name === "ST FX"); out.fxSaved = !!k && /SAVED YOUR EFFECTS RACK ST FX: 1 EFFECT/.test(heard());
+        rackMenu(sxT(1), 0, 0); const row = menu && menu.items.find((r) => r.label === "ST FX  EFFECTS"); menu = null; if (row) { row.pick(); await wait(600); }
+        out.fxOnB = !!row && sxKinds(1) === sxKinds(0) && /LOADED YOUR EFFECTS RACK ST FX ON RETURN B/.test(heard());
+        send("w_undo", 0); await wait(500); out.fxUndone = sxKinds(1) === bWas;
+        const t1 = [...Array(8).keys()].find((q) => fxCount(q) > 0);
+        trackMenu(t0); out.fxTrackRows = colRows(); if (t1 !== undefined) { trackMenu(t1); out.fxTrackSave = /SAVE EFFECTS AS A RACK/.test(colRows()); } else out.fxTrackSave = "no track with an effect";
+        rackMenu(t0, 0, 0); out.fxTrackList = !!menu && menu.items.some((r) => r.label === "ST FX  EFFECTS"); menu = null;
+        library.kits = library.kits.filter((q) => q !== k); keepLibrary(); }
       // EXPAND on the master's effect (277): an EQ 8 put on the master opens large, drawn from the master's own place (its dv and data
       // slot, the panel's), and closes; the chosen track's devices have no large view open meanwhile
       { const e8 = effectKinds().find(([nm]) => nm === "EQ 8"); if (e8) { send("w_stripfx", 2, 0, e8[1]); await wait(500); }
@@ -6554,7 +6616,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       && out.clipRate && out.clipLen && out.clipDir && out.clipGlide && out.clipAddMix && out.trackUnchanged
       && out.toolRot && /BAKE WRITES NOTES/.test(out.bake) && out.lowerLanes === "CHANCE|CONDITION|FUNCTION|FN AMOUNT"
       && /^RENAME\|(PLAY|STOP)\|COPY\|PASTE HERE\|(DELETE|NEW CLIP)$/.test(out.slotRows) && out.pastedOnB && /HOLDS LOCKS ONLY/.test(out.noTrackPaste) && out.modeToggle && out.folNamesReturn
-      && out.colRowsA === "MUTE|STOP ITS CLIP|COPY THE TRACK|PASTE OVER IT" && out.colRowsM === "STOP ITS CLIP" && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed && out.phoneStep
+      && out.colRowsA === "MUTE|STOP ITS CLIP|COPY THE TRACK|PASTE OVER IT|SAVE AS A RACK|LOAD A RACK" && out.colRowsM === "STOP ITS CLIP|LOAD A RACK"
+      && out.fxSaved && out.fxOnB && out.fxUndone && out.fxTrackSave === true && out.fxTrackList && /LOAD A RACK/.test(out.fxTrackRows) && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed && out.phoneStep
       && out.fnAdd === "QUANTIZE|HUMANIZE|SWING|LENGTH" && /^\[4,0,\d+\]$/.test(out.fnSwing) && out.fnRow === "TAKE IT OUT|MAKE IT QUANTIZE|MAKE IT HUMANIZE|MAKE IT SWING|MAKE IT LENGTH" && out.fnGone;
     console.log("STRIPS page check", JSON.stringify(out));
     return out;

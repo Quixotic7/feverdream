@@ -663,6 +663,9 @@ int m_sx_add(fd_project *p, int s, int kind);
 int m_sx_del(fd_project *p, int s, int i);
 int m_sx_move(fd_project *p, int s, int from, int to);
 int m_sx_copy(fd_project *p, int from, int to);          /* return `to` made a copy of return `from` whole (276) */
+void m_sx_as_track(fd_project *p, int s, fd_track *out);    /* strip s's effects, macros and modulators as a track's (an effects rack, 281) */
+int m_sx_from_track(fd_project *p, int s, const fd_track *rk);  /* .. and a track's effects, macros and modulators put on strip s */
+uint32_t m_sx_id(fd_project *p, int s, int i);           /* the id of strip s's effect at place i */
 int m_dw_param(int kind);                                /* DELAY's, REVERB's, CHORUS's DRY/WET value, else -1 (233) */
 float m_dw_of_mix(int kind, float m);                   /* an old MIX on a track as DRY/WET, its balance kept */
 void m_dw_convert(fd_project *p);
@@ -1515,7 +1518,7 @@ int so_lib_dir(int place, const char *rel, char names[][160], uint8_t *kind, int
 int so_lib_dir2(int place, const char *rel, char names[][160], uint8_t *kind, int max, int inst);
 int so_lib_where(int place, const char *path, char *rel, int cap, char *name, int ncap);
 char *st_preset_text(const fd_project *p, int t, int place, int pad, const char *name, size_t *n);   /* one device as a preset's text, from malloc; place under 0: the instrument */
-char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n, int chain);     /* chain: with the track's effects (docs/M0-AUDIT.md 138) */
+char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n, int chain);     /* chain: with the track's effects (docs/M0-AUDIT.md 138); 3: an effects rack of track or strip t (281) */
 /* the person's own presets and kits on this host's disk (core/store.c): sub is a folder under the data folder */
 int st_lib_dir(const char *sub, char *out, int cap);
 int st_lib_list(const char *sub, int dirs, char names[][160], int max);

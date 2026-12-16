@@ -12,7 +12,7 @@ import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 import { clipOf, derive, state as stateOf, stepsCut, stepsPut, stepsTake } from "./js/view.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words } from "./js/devices.js";
 import { describe, openDevice, prebuiltWhy, sha256, startEngine } from "./js/extdev.js";
-import { chainOf, kitKind, kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf } from "./js/library.js";
+import { chainOf, fxRackText, kitKind, kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf } from "./js/library.js";
 import { bundle, refsOf, unbundle, wavFloat, wavRead } from "./js/bundle.js";
 import { hsName } from "./js/harmon.js";
 import { pickPoint, Rope, REACH } from "./js/qtpatch.js";
@@ -2089,6 +2089,66 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     sw.fns === "[4,0,100]" && sw.out[0][0] > plain[0] + step / 4 && ln.out[0][1] - ln.out[0][0] < (plain[1] - plain[0]) * 0.5 && late[0] > plain[0] + step / 3 && Math.abs(qn.out[0][0] - plain[0]) <= 2
       && hmoved && no.every(Boolean) && ok5 && no5 && same,
     "silence on step 2 from/to (blocks): plain " + plain + ", SWING 100 " + sw.out[0] + ", LENGTH 25 " + ln.out[0] + ", nudged late " + late + ", QUANTIZE 100 " + qn.out[0] + ", HUMANIZE 100 starts " + hs + "; fns " + sw.fns + "; refused " + no + "/" + no5 + ", tracks the same " + same);
+}
+{ // an effects rack (docs/M0-AUDIT.md 281): the track rack's own text with the mark "effects" (library.js fxRackText), loaded by the track's
+  // KIT_LOAD with b 4. Return A's chain (DELAY, DRIVE) with a macro on DRIVE and an LFO, saved and loaded on return B: B's effects are A's,
+  // new devices, its macro and LFO with it, the macro's map on B's own DRIVE; undo brings B back. Loaded on track 2: its effects are the
+  // rack's, its instrument, MIDI effects, macros, modulators, clips and name stay, its macro's map on the instrument still moves it, its
+  // map on the effect replaced is gone; undo. Track 2's rack loaded on the master: its effects, macros and modulator, the map re-pointed,
+  // the map on its instrument not in it; undo. Five effects and a kit's rack refused on a return before anything changes
+  const x = engine();
+  x.w_new();
+  const M = () => x.model(), D = () => M().devices || [], cat = x.cat, drv = cat.effects.find((z) => z.name === "DRIVE"), crs = cat.effects.find((z) => z.name === "CRUSH"), pid = drv.params[0].id;
+  const nameOf = (d) => cat.byType.get(d.type).name;
+  const chainS = (s) => [...D().filter((d) => d.role === "fx" && d.at === s && cat.byType.get(d.type) && cat.byType.get(d.type).cat === "effect"), ...D().filter((d) => d.role === "sfx" && d.at >= s * 4 && d.at < s * 4 + 4).sort((a, b) => a.at - b.at)];
+  const smods = (s) => D().filter((d) => d.role === "smod" && (d.at >> 3) === s).sort((a, b) => a.at - b.at), smm = (s) => (M().smm || [])[s] || {};
+  const kinds = (L) => L.map((d) => nameOf(d) + ":" + JSON.stringify(d.p)).join(" ");
+  const A = 8, B = 9, MS = 10;
+  x.w_stripfx(0, 0, drv.kind);
+  const dA = chainS(0)[1];
+  x.w_setinst(0, dA.id, pid, 0.3125);
+  x.w_map(A, dA.id, pid, 2, 0, 0, 0.3); x.w_macro(A, 0, 0.7); x.w_mod(A, 1, -1, 1);
+  const rA = fxRackText("RA", chainS(0), smods(0), smm(0)), jA = JSON.parse(rA.text);
+  const bWas = kinds(chainS(1)), bmm = JSON.stringify(smm(1)), trk = JSON.stringify(M().tracks);
+  x.w_kitload(B, rA.text, false, false, true);
+  const okB = x.last && x.last.ok, cB = chainS(1), mB = smm(1), modB = smods(1);
+  const bLoaded = kinds(cB) === kinds(chainS(0)) && cB.every((d, i) => d.id !== chainS(0)[i].id) && Math.abs(((mB.mac || [])[0] || 0) - 0.7) < 1e-3
+    && (mB.maps || []).length === 1 && mB.maps[0][0] === cB[1].id && modB.length === 1 && modB[0].type === smods(0)[0].type && modB[0].id !== smods(0)[0].id;
+  const aSame = chainS(0).length === 2 && JSON.stringify(M().tracks) === trk;
+  x.w_undo(0);
+  const bBack = kinds(chainS(1)) === bWas && JSON.stringify(smm(1)) === bmm && smods(1).length === 0;
+  // onto track 2 (a synth): its own macro on its instrument and on an effect of its own, its own LFO, a lock on that effect
+  const T = () => M().tracks[1], src = find(T().devices, "src"), sp = cat.byType.get(src.type).params[0].id;
+  x.w_insert(1, 0, crs.kind);
+  const e0 = find(T().devices, "ins", 0);
+  x.w_map(1, src.id, sp, 2, 0, 0, 1); x.w_map(1, e0.id, crs.params[0].id, 2, 0, 0, 1); x.w_mod(1, 1, -1, 1); x.w_macro(1, 0, 0.25);
+  const t2 = { type: T().type, src: src.id, clips: JSON.stringify(T().clips), name: T().name, mods: T().devices.filter((d) => d.role === "mod").map((d) => d.id).join(), mac: JSON.stringify(T().mac), insWas: kinds(T().devices.filter((d) => d.role === "ins")) };
+  x.w_kitload(1, rA.text, false, false, true);
+  const okT = x.last && x.last.ok, ins = T().devices.filter((d) => d.role === "ins").sort((a, b) => a.at - b.at);
+  const tKept = T().type === t2.type && find(T().devices, "src").id === t2.src && JSON.stringify(T().clips) === t2.clips && T().name === t2.name
+    && T().devices.filter((d) => d.role === "mod").map((d) => d.id).join() === t2.mods && JSON.stringify(T().mac) === t2.mac;
+  const tFx = ins.map(nameOf).join() === chainS(0).map(nameOf).join() && (T().maps || []).length === 1 && T().maps[0][0] === t2.src;
+  x.w_macro(1, 0, 0.9); const sv1 = find(T().devices, "src").p[sp]; x.w_macro(1, 0, 0.1); const sv2 = find(T().devices, "src").p[sp];
+  const macWorks = Math.abs(sv1 - sv2) > 0.1;
+  x.w_undo(0); x.w_undo(0); x.w_undo(0);                // (the two macro turns are steps of their own, then the load)
+  const tBack = kinds(T().devices.filter((d) => d.role === "ins")) === t2.insWas && (T().maps || []).length === 2;
+  // track 2's rack onto the master
+  const fxT = T().devices.filter((d) => d.role === "ins").sort((a, b) => a.at - b.at), rT = fxRackText("RT", fxT, T().devices.filter((d) => d.role === "mod"), T()), jT = JSON.parse(rT.text);
+  const mWas = kinds(chainS(2)), mmWas = JSON.stringify(smm(2));
+  x.w_kitload(MS, rT.text, false, false, true);
+  const okM = x.last && x.last.ok, cM = chainS(2), mM = smm(2);
+  const mLoaded = cM.map(nameOf).join() === "CRUSH" && (mM.maps || []).length === 1 && mM.maps[0][0] === cM[0].id && smods(2).length === 1 && jT.maps.length === 1;
+  x.w_undo(0);
+  const mBack = kinds(chainS(2)) === mWas && JSON.stringify(smm(2)) === mmWas;
+  // refusals: five effects; a kit's rack on a return
+  const five = JSON.stringify({ ...jA, devices: [0, 1, 2, 3, 4].map((i) => ({ ...jA.devices[1], at: i })).concat(jA.devices.filter((d) => d.role === "mod")), maps: [] });
+  const before = JSON.stringify([D(), M().smm]);
+  x.w_kitload(B, five, false, false, true); const no5 = x.last && !x.last.ok && /more effects/i.test(x.last.err || "");
+  x.w_kitload(B, kitOf(M(), 0, "K", true).text, true); const noKit = x.last && !x.last.ok && /no instrument/i.test(x.last.err || "");
+  const still = JSON.stringify([D(), M().smm]) === before;
+  ok("an effects rack: return A's to return B with its macro, LFO and map re-pointed, and undo; onto track 2, its instrument, MIDI effects, macros, modulators, clips and name kept, its macro still moving its instrument, and undo; track 2's onto the master, and undo; five effects and a kit's rack refused on a return",
+    jA.effects === 1 && jA.chain === 1 && jA.rack === 1 && okB && bLoaded && aSame && bBack && okT && tKept && tFx && macWorks && tBack && okM && mLoaded && mBack && no5 && noKit && still,
+    JSON.stringify({ text: jA.devices.map((d) => d.role + d.at).join(), okB, bLoaded, aSame, bBack, okT, tKept, tFx, macWorks: [sv1, sv2], tBack, okM, mLoaded, mM: mM.maps, mBack, no5, noKit, still, err: x.last && x.last.err }));
 }
 { // a track's lanes on the timeline (core.h, fd_apt), by the page's own commands: two points of the level, and the
   // arrangement plays the track rising; the points come to the page with the project, and a lane is cleared

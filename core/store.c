@@ -337,12 +337,13 @@ static void write_maps(FILE *f, const fd_project *p, int t, int kit)     /* t: a
         const fd_map *m = &k->map[i];
         if (kit) {
             fd_inst in;
-            const int rack = kit == 1;                  /* a rack (docs/DEVICES-PLAN.md 1.3) holds its MIDI effects, modulators and mix: what they move and what moves them goes along */
+            const int rack = kit == 1 || kit == 3;      /* a rack (docs/DEVICES-PLAN.md 1.3) holds its MIDI effects, modulators and mix: what they move and what moves them goes along */
             if (m->layer == ML_MOD && !rack)            /* a modulator's: a kit's text holds no modulators for it to name */
                 continue;
             if (!r_find((fd_project *)p, t, m->inst, &in) || (in.role != RL_PAD && in.role != RL_STRIP && in.role != RL_INS && in.role != RL_LAY && in.role != RL_SRC
-                                                              && (!rack || (in.role != RL_MFX && in.role != RL_MOD && in.role != RL_MIX))) || (kit == 2 && in.role == RL_INS))
-                continue;                               /* (a synth's chain: 0 is its instrument, docs/M0-AUDIT.md 139) */
+                                                              && (!rack || (in.role != RL_MFX && in.role != RL_MOD && in.role != RL_MIX))) || (kit == 2 && in.role == RL_INS)
+                || (kit == 3 && in.role != RL_INS && in.role != RL_MOD))
+                continue;                               /* (a synth's chain: 0 is its instrument, docs/M0-AUDIT.md 139; an effects rack: what reaches its effects and modulators, 281) */
             fprintf(f, "%s[%d,%d,", first ? "" : ",", in.role == RL_PAD || in.role == RL_SRC ? 0 : in.role == RL_STRIP ? 1 : in.role == RL_LAY ? 3 : in.role == RL_MFX ? 4 : in.role == RL_MOD ? 5 : in.role == RL_MIX ? 6 : 2,
                     in.role == RL_SRC || in.role == RL_MIX ? 0 : in.at);
         } else
@@ -751,8 +752,54 @@ static char *synth_chain_text(const fd_project *p, int t, const char *name, size
 /* A kit's text: kit track t's pads with their layers and each pad's routing; with chain, the track's effects as well,
  * marked "chain" (docs/M0-AUDIT.md 138: a kit is the drum rack alone, as Live's is; a chain is the rack and what comes
  * after it). On a synth track, with chain, the synth's chain (139). 0: it is neither */
+/* An effects rack (docs/M0-AUDIT.md 281): a track's rack's text, "chain":1,"rack":1, with no instrument and the mark "effects":1. It
+ * holds the effects of track or strip t, in order, with their values, data and switches, and its macros, modulators and what
+ * reaches its effects and modulators: never its instrument, MIDI effects or mix. A strip's is written as a track's */
+static char *fx_rack_text(const fd_project *p, int t, const char *name, size_t *n)
+{
+    fd_project *tmp = 0;
+    const fd_project *q = p;
+    fd_inst in[FD_NINST];
+    char *b = 0;
+    FILE *f;
+    int i, cnt, first = 1, tt = t;
+    if (t >= FD_NT) {                                   /* a return or the master: as a track of its effects alone */
+        if (t >= FD_NT + 3 || !(tmp = malloc(sizeof *tmp)))
+            return 0;
+        m_project_init(tmp);
+        m_track_init(&tmp->t[0], 0, TY_SYNTH);
+        m_sx_as_track((fd_project *)p, t - FD_NT, &tmp->t[0]);
+        q = tmp, tt = 0;
+    }
+    cnt = r_list((fd_project *)q, tt, in, FD_NINST);
+    for (i = 0; i < cnt && in[i].role != RL_INS; i++)
+        ;
+    if (i == cnt || !(f = open_memstream(&b, n))) {     /* (no effect: nothing to keep) */
+        free(tmp);
+        return 0;
+    }
+    fprintf(f, "{\"feverdream-kit\":1,\"dw\":1,\"chain\":1,\"rack\":1,\"effects\":1,\"name\":");
+    wstr(f, name);
+    fprintf(f, ",\"devices\":[");
+    for (i = 0; i < cnt; i++)
+        if (in[i].role == RL_INS || in[i].role == RL_MOD) {
+            fprintf(f, "%s\n", first ? "" : ","), first = 0;
+            write_dev(f, &in[i], 0, -1, &q->t[tt]);
+        }
+    fprintf(f, "],");
+    write_maps(f, q, tt, 3);
+    fprintf(f, "\"end\":1}");
+    free(tmp);
+    if (fclose(f) != 0) {
+        free(b);
+        return 0;
+    }
+    return b;
+}
 char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n, int chain)
 {
+    if (chain == 3)                                     /* 3: an effects rack, of a track or a strip (281) */
+        return fx_rack_text(p, t, name, n);
     const fd_track *k = &p->t[t];
     fd_inst in[FD_NINST];
     const int cnt = r_list((fd_project *)p, t, in, FD_NINST);
@@ -2285,6 +2332,21 @@ int st_text_rack(const char *text, size_t n)
     const int r = root && root->type == '{' && jnum(root, "rack", 0) == 1;
     jdone(keep);
     return r;
+}
+
+int st_text_effects(const char *text, size_t n)          /* an effects rack's text (281): how many effects it holds, 0 for another text */
+{
+    char *keep;
+    const jn *root = jopen(text, n, &keep), *list = root && root->type == '{' && jnum(root, "effects", 0) == 1 ? jget(root, "devices") : 0, *d;
+    int k = 0;
+    char role[16];
+    for (d = list && list->type == '[' ? list->child : 0; d; d = d->next)
+        if (d->type == '{') {
+            role[0] = 0, jstr(d, "role", role, sizeof role);
+            k += !strcmp(role, "ins");
+        }
+    jdone(keep);
+    return list ? (k ? k : -1) : 0;
 }
 
 int st_kit_parse(const char *text, size_t n, fd_project *p, int *left_out)

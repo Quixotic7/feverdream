@@ -1197,6 +1197,51 @@ int m_sx_copy(fd_project *p, int from, int to)
             }
     return nw;
 }
+/* An effects rack (docs/M0-AUDIT.md 281) is written and read as a track's: strip s's effects as a track's effects, with their
+ * values, data, switches and ids, and its macros, modulators and mappings as the track's (the ids the same, so a mapping
+ * still names its device) */
+void m_sx_as_track(fd_project *p, int s, fd_track *out)
+{
+    sx_place L[FD_NINS];
+    const int n = sx_get(p, s, L);
+    int i;
+    memset(out->ins, 0, sizeof out->ins), memset(out->id_ins, 0, sizeof out->id_ins);
+    out->off = (uint8_t)(out->off & ~(15u * OFF_INS));
+    for (i = 0; i < n; i++) {
+        out->ins[i] = (uint8_t)L[i].kind, out->id_ins[i] = L[i].id;
+        memcpy(out->insp[i], L[i].v, sizeof out->insp[i]), memcpy(out->iblob[i], L[i].b, sizeof out->iblob[i]);
+        if (L[i].off)
+            out->off = (uint8_t)(out->off | OFF_INS << i);
+    }
+    out->mm = p->sxm[s];
+}
+/* .. and loaded on strip s: the rack's effects in place of its own, new devices here (their ids 0 until m_ids_fix), and the
+ * rack's macros and modulators in place of its own, their mappings left to the caller. Returns how many effects */
+int m_sx_from_track(fd_project *p, int s, const fd_track *rk)
+{
+    sx_place L[FD_NINS];
+    int i, n = 0, j;
+    for (i = 0; i < FD_NINS; i++)
+        if (rk->ins[i] != IN_NONE) {
+            L[n].kind = rk->ins[i], L[n].id = 0, L[n].off = (rk->off >> i & OFF_INS) != 0;
+            memcpy(L[n].v, rk->insp[i], sizeof L[n].v), memcpy(L[n].b, rk->iblob[i], sizeof L[n].b);
+            n++;
+        }
+    sx_put(p, s, L, n);
+    p->sxm[s].nmac = rk->nmac, memcpy(p->sxm[s].mac, rk->mac, sizeof rk->mac), memcpy(p->sxm[s].macname, rk->macname, sizeof rk->macname);
+    memcpy(p->sxm[s].mod, rk->mod, sizeof rk->mod), memcpy(p->sxm[s].modp, rk->modp, sizeof rk->modp), p->sxm[s].modoff = rk->modoff;
+    for (j = 0; j < FD_NMOD; j++)
+        p->sxm[s].id_mod[j] = 0;
+    p->sxm[s].nmap = 0;
+    return n;
+}
+/* the id strip s's effect at place i has, 0 for none (an effects rack's mappings find their devices by it) */
+uint32_t m_sx_id(fd_project *p, int s, int i)
+{
+    sx_place L[FD_NINS];
+    const int n = sx_get(p, s, L);
+    return i >= 0 && i < n ? L[i].id : 0;
+}
 /* a new effect's first values; on a return all of it wet, as m_return_set gives one */
 static void sx_fresh(int s, int kind, float *v)
 {
