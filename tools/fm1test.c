@@ -69,6 +69,33 @@ static int said(const char *what)               /* the words since last asked ho
     return hit;
 }
 
+/* What the Move's voice keeps of the words of one poll (R2, docs/M0-AUDIT.md 401): every word the queue gives, fed as plat/move/voice.c's
+ * voice_say keeps them (a text with a colon is a value: it replaces the value waiting, and the next event drops it; an event is joined to the
+ * events waiting), then joined as its speak_pending joins them. A stand-in of its rule, kept beside it: the host's voice is not linked here */
+static const char *voice_keeps(void)
+{
+    static char ev[600], val[300], out[904];
+    char w[512];
+    ev[0] = val[0] = 0;
+    while (fd_say_take(w, sizeof w)) {
+        if (strchr(w, ':')) {
+            snprintf(val, sizeof val, "%s", w);
+            continue;
+        }
+        val[0] = 0;
+        const size_t e = strlen(ev), n = strlen(w);
+        if (e >= n && !strcmp(ev + e - n, w) && (e == n || ev[e - n - 1] == ' '))
+            continue;
+        if (e && e + 2 + n < sizeof ev)
+            memcpy(ev + e, ". ", 3);
+        else if (e)
+            ev[0] = 0;
+        strncat(ev, w, sizeof ev - strlen(ev) - 1);
+    }
+    snprintf(out, sizeof out, "%s%s%s", ev, ev[0] && val[0] ? ". " : "", val);
+    return out;
+}
+
 static void shot(const char *name)
 {
     char path[200];
@@ -1689,6 +1716,198 @@ int main(void)
             G_CLICK();
 #undef G_MIX
 #undef G_CLICK
+        said("");
+    }
+
+    /* R1 (the sixth review, docs/M0-AUDIT.md 400): LFO and ENV pressed in the FX view. Inside FX the Move's mixer is on a return's page, so
+     * whose view it is must be asked after leaving FX, never before. Ordinary first: a track shown, TRACK: LFO its modulator. Then a track shown,
+     * FX, LFO: the track's modulator, the Move still on the tracks, the returns' marks untouched; FX, ENV: the track's macros. Then among the
+     * returns: FX, LFO: return A's modulator; FX, ENV: return A's macros; the hidden track's device untouched */
+    {
+        const int t = C.trk;
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        ev(FM1_EV_KEY, BLACK[0], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[0], 0, 0), step(40);
+        button(FM1_B_LFO);
+        const int ord = DV_MOD_SLOT(C.dev[t]) >= 0 || C.dev[t] == DV_MODADD;
+        ok("R1: a track shown, TRACK: LFO its modulator or their +", ord);
+        ev(FM1_EV_KEY, BLACK[0], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[0], 0, 0), step(40);
+        const uint8_t sx2 = C.sxin[2], sl2 = C.sxsel[2];
+        button(FM1_B_FX);
+        const int infx = fm1_view() == FM1_V_FX;
+        button(FM1_B_LFO);
+        ok("R1: a track shown, FX, LFO: TRACK, the track's modulator, the Move still on the tracks, the master's marks untouched",
+           infx && fm1_view() == FM1_V_TRACK && !C.sview && c_lo() == t && (DV_MOD_SLOT(C.dev[t]) >= 0 || C.dev[t] == DV_MODADD) &&
+           C.sxin[2] == sx2 && C.sxsel[2] == sl2 && !C.mixer && C.mode == MODE_NOTE);
+        button(FM1_B_FX);
+        button(FM1_B_ENV);
+        ok("R1: a track shown, FX, ENV: TRACK, the track's macros, the Move still on the tracks",
+           fm1_view() == FM1_V_TRACK && !C.sview && c_lo() == t && C.dev[t] == DV_MACS && !C.mixer);
+        ev(FM1_EV_KEY, BLACK[0], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[0], 0, 0), step(40);
+        const int d0 = C.dev[t];
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        if (c_lo() != FD_NT)
+            mv(43, 127), step(20), mv(43, 0), step(20);                                    /* (return A's button) */
+        const int setup = c_lo() == FD_NT;
+        button(FM1_B_FX);
+        button(FM1_B_LFO);
+        const int nm = mm_mod_n(&P.sxm[0]);
+        const int lfo = c_lo() == FD_NT && C.sxsel[0] == (nm ? SXB_MOD0 : SXB_MODADD) && C.dev[t] == d0 && fm1_view() == FM1_V_TRACK;
+        button(FM1_B_FX);
+        button(FM1_B_ENV);
+        const int env = c_lo() == FD_NT && C.sxsel[0] == SXB_MACS && C.sxin[0] == 2 && C.dev[t] == d0 && fm1_view() == FM1_V_TRACK;
+        ok("R1: among the returns, FX, LFO: return A's modulator; FX, ENV: return A's macros; the hidden track's device untouched", setup && lfo && env);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        said("");
+    }
+
+    /* R2 (the sixth review, docs/M0-AUDIT.md 401): a refusal is always spoken. What the Move's voice keeps of the words (voice_keeps), not
+     * the say queue. Ordinary first: a track shown, BROWSE turned to SYNTHS: the voice keeps "Synths". Then among the returns: PRESETS turned
+     * onto SYNTHS: the voice keeps the refusal and the tab's name; BROWSE entered on SYNTHS (SAVE): the voice keeps the refusal */
+    {
+        int i, hit = 0;
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+        button(FM1_B_SAVE);
+        said("");
+        for (i = 0; i < 6 && !hit; i++)
+            turn(FM1_E_PRESETS, 1), hit = !!strstr(voice_keeps(), "Synths");
+        ok("R2: a track shown, BROWSE turned to SYNTHS: the voice keeps \"Synths\"", hit);
+        if (C.ov)
+            mv(51, 127), step(20), mv(51, 0), step(20);
+        button(FM1_B_HOME);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        if (c_lo() != FD_NT)
+            mv(43, 127), step(20), mv(43, 0), step(20);
+        button(FM1_B_SAVE);
+        said("");
+        char kept[904] = "";
+        for (i = 0; i < 6; i++) {
+            turn(FM1_E_PRESETS, 1);
+            snprintf(kept, sizeof kept, "%s", voice_keeps());
+            if (strstr(kept, "Synths"))
+                break;
+        }
+        printf("     R2: PRESETS onto SYNTHS among the returns, the voice keeps \"%s\"\n", kept);
+        ok("R2: among the returns, PRESETS onto SYNTHS: the voice keeps the refusal and the tab's name",
+           strstr(kept, "Synths") && strstr(kept, "RETURN A HOLDS EFFECTS AND MODULATORS ONLY") && strstr(kept, "A SYNTH IS NEITHER"));
+        button(FM1_B_HOME);
+        said("");
+        button(FM1_B_SAVE);
+        snprintf(kept, sizeof kept, "%s", voice_keeps());
+        printf("     R2: BROWSE entered on SYNTHS among the returns, the voice keeps \"%s\"\n", kept);
+        ok("R2: among the returns, BROWSE entered on SYNTHS: the voice keeps the refusal", strstr(kept, "A SYNTH IS NEITHER") != 0);
+        button(FM1_B_HOME);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        said("");
+    }
+
+    /* R3 and R8's SELECT (the sixth review, docs/M0-AUDIT.md 402): 379's walk of RETURN A, RETURN B and the MASTER is for the views that show
+     * a return as a track (TRACK, STEPS, KEYS, TRANSPORT); in FX, MIX and SESSION, PRESETS (and MIX's SELECT) walk the tracks as before 379.
+     * Ordinary first: a track shown, FX: PRESETS the next track. Then FX among the returns: PRESETS the next track, the Move still on FX's bus;
+     * MIX and SESSION among the returns: PRESETS and MIX's SELECT the next track. Then 379 itself in KEYS, in STEPS and TRANSPORT, on a
+     * strip's mixer page and in Session Mode among the returns: the return or the master, the hidden track's choice kept */
+    {
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        const int t0 = C.trk, dir = t0 < FD_NT - 1 ? 1 : -1;
+        button(FM1_B_FX), said("");
+        const int spg0 = C.spg;
+        turn(FM1_E_PRESETS, dir);
+        ok("R3: a track shown, FX: PRESETS the next track, said, FX's bus still shown",
+           C.trk == t0 + dir && said("Track") && fm1_view() == FM1_V_FX && spg0 >= SP_RA && C.spg == spg0 && C.mixer);
+        turn(FM1_E_PRESETS, -dir);
+        button(FM1_B_HOME);
+#define R3_RET() do { mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30); \
+                      if (c_lo() != FD_NT) mv(43, 127), step(20), mv(43, 0), step(20); } while (0)
+#define R3_TRK() (mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30))
+        R3_RET();
+        const int setup = c_lo() == FD_NT && C.trk == t0;
+        button(FM1_B_FX), said("");
+        const int spg = C.spg;
+        turn(FM1_E_PRESETS, dir);
+        const int fx = C.trk == t0 + dir && said("Track") && fm1_view() == FM1_V_FX && C.spg == spg && C.mixer;
+        turn(FM1_E_PRESETS, -dir);
+        button(FM1_B_HOME);
+        ok("R3: among the returns, FX: PRESETS the next track, said, FX's bus still shown", setup && fx && C.trk == t0 && c_lo() == FD_NT);
+        button(FM1_B_EDIT), said("");                                                      /* MIX */
+        turn(FM1_E_PRESETS, dir);
+        const int mixp = C.trk == t0 + dir && said("Track");
+        turn(FM1_E_SELECT, -dir);
+        const int mixs = C.trk == t0 && said("Track");
+        ok("R3, R8: among the returns, MIX: PRESETS and SELECT the tracks, said", mixp && mixs);
+        button(FM1_B_HOME);
+        while (fm1_view() != FM1_V_SESSION)
+            button(FM1_B_SEQ);
+        said("");
+        turn(FM1_E_PRESETS, dir);
+        ok("R3: among the returns, SESSION: PRESETS the next track, said", C.trk == t0 + dir && said("Track"));
+        turn(FM1_E_PRESETS, -dir);
+        /* 379 where it holds: KEYS, STEPS, TRANSPORT among the returns */
+        int bad = 0;
+        static const int V[3] = {FM1_B_HOME, FM1_B_SEQ, FM1_B_ARP}, VW[3] = {FM1_V_KEYS, FM1_V_STEPS, FM1_V_TRANSPORT};
+        for (int v = 0; v < 3; v++) {
+            while (fm1_view() != VW[v])
+                button(V[v]);
+            if (c_lo() != FD_NT)
+                mv(43, 127), step(20), mv(43, 0), step(20);
+            said("");
+            turn(FM1_E_PRESETS, 1);
+            const int b = c_lo() == FD_NT + 1 && C.trk == t0 && said("Return B");
+            turn(FM1_E_PRESETS, -1);
+            if (!b || c_lo() != FD_NT || C.trk != t0)
+                bad++, printf("     R3: view %d among the returns: PRESETS shows %d, track %d\n", VW[v], c_lo(), C.trk);
+        }
+        ok("R3: 379 kept among the returns in KEYS, STEPS and TRANSPORT: PRESETS return B and back, the hidden track's choice kept", !bad);
+        /* on a strip's mixer page (Note Mode, the mixer up on RETURN A's page): TRACK's PRESETS the next strip's page */
+        R3_TRK();
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        {
+            const uint8_t s12[4] = {0x09, 0x90, N_STEP0 + 11, 100}, s12u[4] = {0x09, 0x80, N_STEP0 + 11, 0};
+            int i;
+            mv(49, 127), step(20), fd_midi_in(s12), step(30), fd_midi_in(s12u), step(30), mv(49, 0), step(30);
+            for (i = 0; i < 12 && C.spg != SP_RA; i++)
+                mv(14, C.spg < SP_RA ? 1 : 127), step(30);
+            const int on = C.mixer && C.spg == SP_RA;
+            said("");
+            turn(FM1_E_PRESETS, 1);
+            const int nx = C.spg == SP_RA + 1 && C.mixer && C.trk == t0 && said("Return B");
+            turn(FM1_E_PRESETS, -1);
+            ok("R3: 379 on a strip's mixer page: PRESETS the next strip's page and back, the hidden track's choice kept", on && nx && C.spg == SP_RA && C.trk == t0);
+            mv(49, 127), step(20), fd_midi_in(s12), step(30), fd_midi_in(s12u), step(30), mv(49, 0), step(30);     /* the mixer shut */
+            if (C.mode != MODE_NOTE)
+                mv(50, 127), step(30), mv(50, 0), step(30);
+        }
+        /* Session Mode among the returns (their clips' columns), TRACK: PRESETS return B */
+        {
+            int i;
+            mv(50, 127), step(30), mv(50, 0), step(30);
+            for (i = 0; i < 12 && C.spg != SP_CLIP; i++)
+                mv(14, C.spg < SP_CLIP ? 1 : 127), step(30);
+            R3_RET();
+            const int on = C.mode == MODE_SESSION && c_lo() == FD_NT;
+            said("");
+            turn(FM1_E_PRESETS, 1);
+            const int nx = c_lo() == FD_NT + 1 && C.trk == t0 && said("Return B") && C.mode == MODE_SESSION;
+            turn(FM1_E_PRESETS, -1);
+            ok("R3: 379 in Session Mode among the returns: PRESETS return B and back, the hidden track's choice kept", on && nx && c_lo() == FD_NT && C.trk == t0);
+            R3_TRK();
+            if (C.mode != MODE_NOTE)
+                mv(50, 127), step(30), mv(50, 0), step(30);
+        }
+#undef R3_RET
+#undef R3_TRK
         said("");
     }
 

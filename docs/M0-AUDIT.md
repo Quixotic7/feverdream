@@ -14466,3 +14466,57 @@ Tests: `fdSelfTest.smp382()` (page; the sounds put on by `putSound`, the swap, t
 list read only where the page keeps its project, as `?fresh` keeps none). Ordinary first: each file under the pad that names it; swapped: the
 files go with the pads. Then the swap undone, and the clear undone: each file under the pad the project names. Before: `swapUndo`, `clearUndo`
 false. After: all pass, with `x3`, `strips()` (only `bigBtn`, the preview's size, as before), `z2`, `p345`, `kitname`, `u23` in the same page.
+
+## 400. LFO pressed in the FM-1's FX view leaves FX first, then asks whose view it is (the sixth review R1)
+
+Reproduced first by `tools/fm1test.c` on 3d12b29's files: a track shown, FX, LFO: the Move was thrown among the returns and the track's
+modulator was not shown; ENV after it failed with it; among the returns, FX, LFO did not show return A's modulator.
+
+- **Cause:** inside FX the Move's mixer is on a return's page (`bus_show`), so `fm1_sx() >= 0` always. LFO asked `fm1_sx()` before `go(TRACK)`;
+  `go()` put the Move back on the track, and `sx_box_show(-1, ..)` then wrote `C.sxsel[-1]` (that is `C.sxin[2]`) and `C.sxin[-1]` (that is
+  `C.sview`), outside the table.
+- **The fix (`core/fm1.c`, LFO's case):** in FX, `go(TRACK)` first; whose view it is is asked after it, as ENV already did. A track shown: as
+  before (the device set, then the view said with it).
+- **The other uses of `fm1_sx()` and `fm1_lo()` reachable in FX** were listed for the design session (B11 + B1-B8, B11, the white keys as steps
+  and B11 + a white key, the lights and the step views drawn: each the bus's clip); none changed here but PRESETS (402).
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block R1. Ordinary first: a track shown, TRACK: LFO its modulator. Then a track shown, FX, LFO: TRACK, the track's
+modulator, the Move on the tracks, the master's marks (`C.sxin[2]`, `C.sxsel[2]`) untouched; FX, ENV: the track's macros; among the returns, FX,
+LFO: return A's modulator; FX, ENV: return A's macros; the hidden track's device untouched. Before: 3 FAIL. After: all pass.
+
+## 401. A refusal of the FM-1's BROWSE among the returns is spoken by the Move's voice (the sixth review R2)
+
+Reproduced first by `tools/fm1test.c` on 3d12b29's files, asking what the Move's voice keeps of one poll's words (`voice_keeps`, a stand-in of
+`plat/move/voice.c`'s `voice_say` and `speak_pending`, not the say queue): among the returns PRESETS turned onto SYNTHS in BROWSE, the voice kept
+"Synths" only; BROWSE entered on SYNTHS (SAVE), it kept "FM-1, browse: nothing open" only.
+
+- **Cause:** 378's words held a colon ("RETURN A HOLDS EFFECTS AND MODULATORS ONLY: A SYNTH IS NEITHER."). The voice takes a text with a colon
+  for a value: the next event drops it ("Synths"), the next value replaces it ("FM-1, browse: nothing open"), in the same poll.
+- **The fix (`core/ctl.c` `c_fm1_browse`, `core/fm1.c` PRESETS in BROWSE), by what is said and in which order; the voice not touched:** the
+  refusal said with a full stop for the colon and no closing stop: "RETURN A HOLDS EFFECTS AND MODULATORS ONLY. A SYNTH IS NEITHER" (RETURN B,
+  MASTER, A KIT, A MIDI EFFECT, A TRACK'S PRESET as before; mine, please check). PRESETS in BROWSE says the tab's name first, then its list opens
+  or is refused, so the voice says "Synths. RETURN A HOLDS ... A SYNTH IS NEITHER". Entered by SAVE: "RETURN A HOLDS ... NEITHER. FM-1, browse:
+  nothing open". The screen's two lines (`toast`) unchanged. The page's own refusals (`web/js/main.js`) keep their colon: the page's voice is not
+  the Move's (not this area).
+- **A Move with no FM-1:** the line changed is inside `c_fm1_browse`, which only the FM-1 calls: nothing.
+
+Tests: `tools/fm1test.c` block R2. Ordinary first: a track shown, BROWSE turned to SYNTHS: the voice keeps "Synths". Then among the returns:
+PRESETS onto SYNTHS: the voice keeps the tab's name and the refusal; BROWSE entered on SYNTHS: the voice keeps the refusal. Before: 2 FAIL.
+After: all pass, with 378's block (its words checked in two parts, each kept).
+
+## 402. PRESETS walks the returns only in the FM-1's views that show a return as a track; FX, MIX and SESSION walk the tracks (the sixth review R3, R8's SELECT)
+
+Reproduced first by `tools/fm1test.c` on 3d12b29's files: a track shown, FX, PRESETS: a return's name said and nothing chosen (FX's bus is a
+return's mixer page, so 379's walk ran and FX's next turn put its bus back); among the returns FX, MIX (PRESETS and SELECT) and SESSION: the
+same, never the next track.
+
+- **The fix (`core/fm1.c` `track_by`), the design session's rule:** 379's walk of RETURN A, RETURN B, the MASTER only in TRACK, STEPS, KEYS and
+  TRANSPORT (BROWSE's PRESETS is its tab, as before). In FX, MIX and SESSION, PRESETS and MIX's SELECT choose the next track as before 379, said
+  "Track n"; FX stays on its bus. Among the returns in MIX and SESSION that changes the hidden track's choice: R8's known gap, left as it is.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block R3. Ordinary first: a track shown, FX: PRESETS the next track, said, FX's bus still shown. Then among the
+returns: FX, the same; MIX: PRESETS and SELECT the tracks; SESSION: PRESETS the next track. 379 kept: among the returns in KEYS, STEPS and
+TRANSPORT PRESETS return B and back; on a strip's mixer page the next strip's page; in Session Mode among the returns return B; the hidden
+track's choice kept in each. Before: 4 FAIL (the 379 checks passed). After: all pass.

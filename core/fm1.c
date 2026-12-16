@@ -1616,6 +1616,9 @@ static void button_event(int b, int down)
             c_fm1_macros();
         break;
     case FM1_B_LFO: {                                   /* its modulators: the first, or their +; among the returns the return's own (F5, 374) */
+        if (F.view == FM1_V_FX)                         /* out of FX first: inside it the Move's mixer is on a return's page, so whose view it is
+                                                         * is asked after leaving it, as ENV does (the sixth review R1, docs/M0-AUDIT.md 400) */
+            go(FM1_V_TRACK);
         if (fm1_sx() >= 0) {
             go(FM1_V_TRACK);
             sx_box_show(fm1_sx(), mm_mod_n(&P.sxm[fm1_sx()]) ? SXB_MOD0 : SXB_MODADD);
@@ -1646,7 +1649,9 @@ static int swing_at(void)               /* the chosen clip's SWING function: its
 }
 static void track_by(int d)                             /* PRESETS: the track (round 2); among the returns the return or the master (379) */
 {
-    if (fm1_sx() >= 0) {
+    /* 379's walk only in the views that show a return as a track; FX (whose bus puts the Move on a return's mixer page), MIX and SESSION walk
+     * the tracks as before 379 (the sixth review R3, R8's SELECT, docs/M0-AUDIT.md 402) */
+    if (fm1_sx() >= 0 && F.view != FM1_V_FX && F.view != FM1_V_MIX && F.view != FM1_V_SESSION) {
         const int s = fm1_sx() + (d > 0 ? 1 : -1);
         if (s < 0 || s > 2)                             /* (at an end: nothing, as at the tracks' ends) */
             return;
@@ -1795,8 +1800,8 @@ static void encoder_event(int e, int d)
         else {
             static const char *const TABS[5] = {"Synths", "Kits", "Effects", "MIDI effects", "Presets"};
             F.btab = (F.btab + (d > 0 ? 1 : 4)) % 5;
+            say("%s", TABS[F.btab]);                    /* (the tab's name first, then what its list says or why there is none: R2, 401) */
             c_fm1_browse(F.btab, fm1_sx());
-            say("%s", TABS[F.btab]);
         }
         return;
     }

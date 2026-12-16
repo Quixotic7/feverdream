@@ -9669,7 +9669,9 @@ int c_fm1_browse(int tab, int s)
         static const char *const SHORT[5] = {"NO SYNTH", "NO KIT", "", "NO MIDI FX", "NO PRESET"}, *const WHAT[5] = {"A SYNTH", "A KIT", "", "A MIDI EFFECT", "A TRACK'S PRESET"};
         const int k = tab < 0 || tab > 4 ? 0 : tab;
         toast(SHORT[k], c_lo_on());
-        say("%s HOLDS EFFECTS AND MODULATORS ONLY: %s IS NEITHER.", s == 0 ? "RETURN A" : s == 1 ? "RETURN B" : "MASTER", WHAT[k]);
+        say("%s HOLDS EFFECTS AND MODULATORS ONLY. %s IS NEITHER", s == 0 ? "RETURN A" : s == 1 ? "RETURN B" : "MASTER", WHAT[k]);
+                                                        /* (no colon: the Move's voice takes a text with one for a value, which the next words
+                                                         * replace or drop; a refusal is always spoken, the sixth review R2, 401) */
         return 0;
     }
     switch (tab) {
