@@ -1208,6 +1208,7 @@ int main(void)
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);
         step(20);
+        const int f1_at[7] = {C.mode, C.mixer, C.spg, C.mixbank, C.sview, C.trk, fm1_view()};     /* (where the block began: it ends there, the sixth review) */
         {
             const int has = track_knob_peek(1, &g);
             const float v0 = has && g.p ? dev_get(g.track, g.dv, g.p->id) : 0;
@@ -1275,12 +1276,22 @@ int main(void)
             turn(FM1_E_ALGO, 1), turn(FM1_E_SELECT, 1), turn(FM1_E_SELECT, 1), step(20);
             if (!setup || !has || (g.dv != DV_MIX && (g.dv < DV_SMIX0 || g.dv > DV_SMIX0 + 2)) || l1 == l0 || !kept || C.mode != MODE_SESSION || C.mixbank != bank)
                 bad++, printf("     F1: Session Mode, LEVEL, bank %d: set up %d, K2 on %d %d, %.3f to %.3f, kept %d, after the walks mode %d bank %d\n", bank, setup, has ? g.track : -1, has ? g.dv : -1, (double)l0, (double)l1, kept, C.mode, C.mixbank);
-            mv(50, 127), step(30), mv(50, 0), step(30);
+            for (i = 0; i < 12 && C.spg != SP_CLIP; i++)
+                mv(14, C.spg < SP_CLIP ? 1 : 127), step(30);                                /* (to CLIP first: on a mixer page the click flips the bank) */
+            mv(50, 127), step(30), mv(50, 0), step(30);                                     /* Note Mode, the tracks' bank */
         }
         ok("F1: Session Mode on LEVEL, either bank: K2 turns the mixer value it shows, the page kept; ALGORITHM and SELECT keep the mode and the bank", !bad);
-#undef F1_MIX
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);
+        if (C.spg != f1_at[2])
+            F1_MIX(), F1_MIX();                                                             /* (the mixer opened and shut: its page LEVEL, as it began) */
+#undef F1_MIX
+        {
+            const int f1_end[7] = {C.mode, C.mixer, C.spg, C.mixbank, C.sview, C.trk, fm1_view()};
+            printf("     F1: began mode %d mixer %d page %d bank %d returns %d track %d view %d; ended %d %d %d %d %d %d %d\n", f1_at[0], f1_at[1], f1_at[2], f1_at[3],
+                   f1_at[4], f1_at[5], f1_at[6], f1_end[0], f1_end[1], f1_end[2], f1_end[3], f1_end[4], f1_end[5], f1_end[6]);
+            ok("F1: the block ends where it began (the Move's mode, mixer, page, bank, the returns' view, the track, the FM-1's view)", !memcmp(f1_at, f1_end, sizeof f1_at));
+        }
         said("");
     }
 
@@ -1452,6 +1463,19 @@ int main(void)
         button(FM1_B_HOME);
         ok("F6: set-up: Session Mode among the returns, on CLIP", setup);
         ok("F6: .. FX, then HOME: still among the returns, the same one shown", C.sview && c_lo() == lo0 && fm1_view() == FM1_V_TRACK);
+        /* (the sixth review: back as it was for the mode and page too. HOME's TRACK puts Note Mode after the Move is put back, as from any view
+         * (Y1); left by ARP, whose TRANSPORT puts no Note Mode, the Move is as FX found it) */
+        if (C.mode != MODE_SESSION)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        for (i = 0; i < 12 && C.spg != SP_CLIP; i++)
+            mv(14, C.spg < SP_CLIP ? 1 : 127), step(30);
+        const int setup2 = C.mode == MODE_SESSION && C.sview && C.spg == SP_CLIP && !C.mixer, lo1 = c_lo();
+        button(FM1_B_FX);
+        button(FM1_B_ARP);
+        printf("     F6: Session Mode among the returns on CLIP %d; FX, then ARP: mode %d page %d mixer %d returns %d\n", setup2, C.mode, C.spg, C.mixer, C.sview);
+        ok("F6: .. FX, then ARP (TRANSPORT): the mode and page as they were, Session Mode on CLIP, no mixer, the same return",
+           setup2 && C.mode == MODE_SESSION && C.spg == SP_CLIP && !C.mixer && C.sview && c_lo() == lo1);
+        button(FM1_B_HOME);
         mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);

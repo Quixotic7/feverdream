@@ -14598,3 +14598,19 @@ step), B11 let go first, then the white key: its release reached `steps_key`, wh
 
 Tests: `tools/fm1test.c` block R10. Ordinary first: B11 held at both ends: the pad picked, Session Mode. Then B11 let go first: Session Mode
 still, no step held. Before: 1 FAIL. After: all pass.
+
+## 409. The sixth review's tests to add for the FM-1: where each is, and the two not written with an item (F6's mode and page, F1's end)
+
+- **Written with their items:** LFO and ENV from FX (400, block R1); what the voice keeps after a refusal (401, R2); 379 on a strip's mixer
+  page, in Session Mode, and in FX, MIX, KEYS (402, R3; STEPS and TRANSPORT too); the link dropped in FX (403, R4); a black key across a view
+  change (407, R5); a held step with a list opened (406, R7).
+- **F6's "back as it was" for the mode and page (block F6):** Session Mode among the returns on CLIP, FX, then ARP (TRANSPORT, which puts no
+  Note Mode): Session Mode on CLIP, no mixer, the same return. Passed at once: 375's restore holds. With HOME instead, TRACK then puts Note Mode,
+  still among the returns, as it does from any view (Y1, 340): the view's own rule, not FX's.
+- **F1's block ends where it began (block F1):** the Move's mode, mixer, page, bank, the returns' view, the track and the FM-1's view compared at
+  its end with its start. Before: FAIL. The block left Session Mode on SEND A in the returns' bank, because its quick clicks on LEVEL flipped the
+  mixer's bank instead of leaving Session Mode (the Move's own rule), so its second pass did not start from Note Mode. The fault was the test's
+  own: it now walks to CLIP before each click, and puts the mixer's page back by opening and shutting it. After: all pass, every later block
+  too. No line of `core/` changed.
+
+Tests: `tools/fm1test.c` blocks F1 and F6 (one check each added). Before: 1 FAIL (F1's end). After: all pass.
