@@ -32,6 +32,14 @@ EXPORT float w_get(int t, int dv, int id) { return dev_get(t, dv, id); }
 /* a step of a clip, on or off for one pitch */
 
 /* the transport and every track, as numbers the page reads back */
+/* a track's recording slot (docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365), on the number that holds its mute and arm: 4 a slot of it is being
+ * recorded into (a new clip, or one that was there), 8 its end waits for the bar line, and 16 times the slot and 1 */
+static int rec_bits(int t)
+{
+    int waits = 0;
+    const int c = q_rec_slot(t, &waits);
+    return c < 0 ? 0 : 4 + 8 * waits + 16 * (c + 1);
+}
 EXPORT float *w_state(void)
 {
     float *s = g_state;
@@ -64,7 +72,7 @@ EXPORT float *w_state(void)
         for (c = 0; c < FD_NC; c++)
             used |= (P.t[t].clip[c].used && !m_clip_empty(&P.t[t].clip[c])) << c;
         o[0] = P.t[t].type, o[1] = Q.tr[t].clip, o[2] = Q.tr[t].queued, o[3] = (float)q_step(t), o[4] = d_meter(t),
-        o[5] = (float)used, o[6] = (float)(P.t[t].mute + 2 * (P.arm >> t & 1)), o[7] = P.t[t].level, o[8] = P.t[t].engine, o[9] = P.t[t].preset,
+        o[5] = (float)used, o[6] = (float)(P.t[t].mute + 2 * (P.arm >> t & 1) + rec_bits(t)), o[7] = P.t[t].level, o[8] = P.t[t].engine, o[9] = P.t[t].preset,
         o[10] = P.t[t].ins[0], o[11] = P.t[t].ins[1], o[12] = P.t[t].ins[2], o[13] = P.t[t].ins[3], o[14] = P.t[t].off, o[15] = (float)(P.t[t].solo + 2 * (int)(d_missing(t) >> 16)),
         o[16] = P.t[t].pan, o[17] = P.t[t].send[0], o[18] = P.t[t].send[1], o[19] = (float)(d_missing(t) & 0xFFFF);       /* a bit a place: its sound is missing */
     }

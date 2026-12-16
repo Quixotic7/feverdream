@@ -28,7 +28,8 @@ export const CALLS = {
   w_sceneop: ["SCENE_OP", (k, op) => F(-1, -1, k, op)],      // scene k's row: 0 copied, 1 pasted over, 2 an empty row put under it, 3 deleted
   w_stopall: ["STOP_ALL", () => F()],
   w_pad: ["PAD", (t, pitch, vel, at = 0) => F(t, -1, pitch, vel, at)],       // at: STRUM, where a clicked string is picked, 1..100 (0: its PLACE)
-  w_rec: ["RECORD", (on) => F(-1, -1, on)],
+  w_rec: ["RECORD", (on) => F(-1, -1, on)],            // 1 on, 0 off, 2 off at the coming bar line (docs/M0-AUDIT.md 365)
+  w_recclip: ["REC_CLIP", (t, c) => F(t, c)],           // a new clip recorded into empty slot c of track t (docs/PAGE-CLIPS-SPEC.md 3)
   w_arrmode: ["ARR_MODE", (on) => F(-1, -1, on)],
   w_arrseek: ["ARR_SEEK", (bar) => F(-1, -1, bar)],
   w_arrrec: ["ARR_REC", (on) => F(-1, -1, on)],

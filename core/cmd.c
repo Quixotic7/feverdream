@@ -140,6 +140,7 @@ static void touch_clip(int t, int c)
     if (SXT(t)) touch_project();                       /* (a strip's clips are saved with the project's head) */
     else if (c >= 0 && c < FD_NCA) g_dirty.clip[t][c >> 6] |= 1ull << (c & 63), g_touched = 1;
 }
+void fd_touch_clip(int t, int c) { if (t >= 0 && t < FD_NT) touch_clip(t, c); }     /* (a new clip grown or cut as it is recorded: 365) */
 /* A move of a track's mixer while the session is written into the arrangement (core.h, fd_apt): a point where the
  * timeline's clock is, and the lane's older points between the last one this take wrote and this one taken out, so a
  * second take over a stretch replaces the first */
@@ -1090,6 +1091,7 @@ static void rl_end(void)
             apply(&q, 0, 0, &rr);                       /* (a device that has gone since is refused, and that is all) */
         }
 }
+void fd_rec_off(void) { rl_end(); }
 
 /* ------------------------------------------------------------------ a scene's row (docs/mockups/session/NOTES.md 3)
  * COPY remembers a row: its name and the slot on every track, as they are then. PASTE OVER IT, INSERT A SCENE and
@@ -1474,12 +1476,39 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         rl_end();
         break;
     case FC_RECORD:
+        if (k->a == 2) {                                /* ends at the coming bar line, timed here (docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365) */
+            if (Q.rec)
+                q_rec_end(1);
+            break;
+        }
         if (!k->a)
-            rl_end();
+            rl_end(), q_rec_end(0);
         else if (!Q.rec)
             q_rec_pass();
         Q.rec = k->a != 0;
         break;
+    case FC_REC_CLIP: {                                 /* the page's record button on an empty slot (docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365) */
+        fd_clip *cl;
+        if (SXT(t))
+            return refuse(r, "A return's clips hold locks: nothing is recorded into them");
+        cl = &P.t[t].clip[c];
+        if (P.t[t].type == TY_AUDIO)
+            return refuse(r, "An audio track's clips are recorded as sound");
+        if (P.t[t].seq == SQ_TUMBLE)
+            return refuse(r, "TUMBLE has no steps to record into");
+        if (cl->used && !m_clip_empty(cl))
+            return refuse(r, "That slot holds a clip: a new one is recorded into an empty slot");
+        edit(k, t, c);
+        m_clip_init(cl);
+        cl->used = 1;
+        snprintf(cl->name, sizeof cl->name, "CLIP %d", c + 1);
+        launch_at(t, c, q_when(t, c));
+        if (!Q.rec)
+            q_rec_pass();
+        Q.rec = 1;
+        q_rec_new(t, c);
+        break;
+    }
     case FC_FILL:
         Q.fill = k->a != 0;
         break;

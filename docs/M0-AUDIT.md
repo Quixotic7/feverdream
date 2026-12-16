@@ -14060,3 +14060,54 @@ the end mark to step 32: "LOOP: PAGES 1 TO 2.", the clip still 3 pages; one Cmd+
 STEPS 1 TO 28."; the start to page 2 "LOOP: STEPS 17 TO 28."; on a 2-page clip the end a page past the last (the pointer past the page's
 edge): "LOOP: PAGES 1 TO 3. CLIP 4 OF BASS: 3 PAGES." Before: no marks (`marks` false). After: all pass. Seen on screen: page 2 looped on a
 3-page clip, the band over page 2, page 1's notes under the tint.
+
+## 365. A recording clip's button: the recording ends at the next bar line and the clip plays on (docs/PAGE-CLIPS-SPEC.md 3)
+
+Reproduced first (rule 6) by the self-test below on the tree before, as the owner did it on BASS. Record button on an empty slot, three
+notes on the computer's keys, the slot's button clicked part way into the second bar: at once "RECORDED 1 BAR, 3 NOTES, INTO CLIP 4 OF BASS.
+IT PLAYS ON.", Record off at the click (not at a bar), the clip cut to 16 steps but left with 2 pages; the button had drawn the stop square
+under its tip "Click to end the recording: the clip is cut to the bar it has reached". Nothing played: "NOTHING WAS PLAYED: SLOT 5 OF BASS
+IS STILL EMPTY." and the slot drawn empty though its clip went on playing (no notes, no name: `madeOf`). Record from the transport over
+BASS's playing clip: the slot not shown as recording at all, and no button to end it.
+
+- **Engine (`core/cmd.def`, `core/cmd.c`, `core/seq.c`, `core/view.c`):**
+  - `REC_CLIP` (124, new): a new clip in an empty slot of a track that is not audio and not TUMBLE: named "CLIP n" as a new clip is,
+    a bar long, launched as a clip is (its LAUNCH AT), Record on. One step of undo; the recording pass is its own step after it.
+  - The sequencer grows it a bar ahead of its playhead while it is recorded into (the page's own `w_cliplen` growth is gone).
+  - `RECORD` a 2 (new value): Record ends on the coming bar line, timed by the engine (at once with the clock stopped). On that line the new
+    clip is cut to the whole bars from its start, its pages with it, and its playhead goes on from its first step in the same block: no
+    gap. A clip that was there (an overdub: the transport's Record, the Move's) keeps its length; only Record goes off (answer 5).
+  - Any other end keeps today's timing (rule 4): RECORD 0, the clock stopped or another clip launched on the track cut the new clip at
+    once to the bars begun, and Record goes off with it, as the page's `recordEnd` did. Ended before its first bar began: empty again,
+    with "THE RECORDING NEVER BEGAN." (answer 6). With something played or not, the clip is kept (rule 3).
+  - The view: the number holding a track's mute and arm gains 4 (a slot of it is being recorded into: a new clip, or the playing clip
+    with Record on and the track armed), 8 (its end waits for the bar line) and 16 times the slot and 1 (`q_rec_slot`). So the page shows
+    every recording slot, whoever began it (rule 5).
+  - The Move never sends REC_CLIP or RECORD 2: its recording is unchanged (the guard below).
+- **Page (`web/js/main.js`, `web/js/view.js`, `web/js/cmds.js`):** `recSlot` and `recWaits` read the engine's number (an audio slot the
+  recorder's state, as before); `recordClip` sends `w_recclip`; the slot's button sends `w_rec` 2 (an audio slot's `audioRec`, which already
+  ends at the coming bar). At rest the slot is red with the record button's round dot lit (white); under the pointer its button is a play
+  triangle; while its end waits it blinks as a queued clip does. `js/view.js` had kept only bit 2 of that number when it rebuilt the state
+  from the project: the bits above it are now kept (the cause of the page not seeing the engine's recording slot at first).
+- **Words and tips:** tip "Recording into clip 4 of BASS. Click: the recording ends at the next bar and the clip plays on" (while it waits:
+  "... It ends at the coming bar, and the clip plays on"); at the click "THE RECORDING ENDS AT THE COMING BAR, AND ITS CLIP PLAYS ON." (with
+  the clock stopped "THE RECORDING HAS ENDED."; clicked again while waiting "THE RECORDING ALREADY ENDS AT THE COMING BAR."); at the end, for
+  the clip this page began, "RECORDED 2 BARS, 3 NOTES, INTO CLIP 4 OF BASS. IT PLAYS ON." as before, or with nothing played "NOTHING WAS
+  PLAYED: CLIP 5 OF BASS IS KEPT, 1 BAR OF SILENCE. IT PLAYS ON. DELETE IT IF IT IS NOT WANTED." (my words: the old ones said the slot was
+  empty, which is no longer true).
+- **Same pattern elsewhere:** no other reader of the track's mute and arm number in the page or the FM-1 relay masks it; the Move reads the
+  project itself.
+
+Tests: `tools/seqtest.c` `test_rec_move` (the Move's own recording: Record, the chosen clip launched, three pads, Record off: clip 6 used,
+16 steps, 1 page, notes on steps 3, 8 and 15, no name; the same on the engine before this change, built in the scratchpad, and after) and
+`test_rec_clip` (REC_CLIP and three notes over three bars, grown to 64 in the third, RECORD 2: Record on until the line, then 48 steps,
+3 pages, playing at step 0 or 1; undo takes the notes, then the clip; nothing played: kept, 16 steps, "CLIP 7", playing; ended before its
+bar: empty; RECORD 0 in the second bar: 32 steps at once; the clock stopped: 16; the transport's Record over a clip that was there: shown,
+ended on the line, its length kept; refused on an audio track and a slot holding a clip). Page: `fdSelfTest.rec3()` (presses on the slots'
+buttons and the transport's Record, the computer's keys, the bars waited for). Ordinary first: the playing clip's button does what its tip
+says (a new project's clip is TRIGGER: started again). Before: the three cases false as above. After: all pass. Seen on screen: the slot red,
+its white dot and the bar it has reached, "1". Not installed: the Move's behaviour is unchanged by test, not checked on the unit.
+`tools/cmdtest.c`'s session reaches REC_CLIP last: its end (Record off, the clock stopped) cuts the clip by how far its recording got, the
+engine's running state and not the project's (as the notes Record writes are), so a replay of that end from the saved project alone could
+not give the same clip. A project made or opened ends a new clip's recording first (`halt` stops the clock), so nothing of it reaches the
+next project.

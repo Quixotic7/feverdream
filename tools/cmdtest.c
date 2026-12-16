@@ -316,6 +316,10 @@ static void session(void)
     /* an ELASTICAT, and the line after its first slice moved by hand (docs/M0-AUDIT.md 116) */
     C(FC_ENGINE, 1, -1, EN_ELASTI, 0, 0, 0);
     C(FC_EL_CUT, 1, -1, 0, 0, 0, 0.1f);
+    /* last, a new clip recorded into an empty slot (docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365). Its end (Record off, the clock stopped)
+     * cuts it by how far its recording got, which is the engine's running state, not the project's, as the notes Record writes are: so
+     * nothing after it here ends it */
+    C(FC_REC_CLIP, 2, 12, 0, 0, 0, 0);
 }
 
 int main(void)

@@ -1366,6 +1366,8 @@ float d_loop_pos(int t);                                /* where it is reading, 
 int x_gate_step(int t, int s);                           /* the step of PATTERN a PULSE GATE is on now, 0..15 */
 double x_beats(void);                                   /* .. and that clock, read */
 void fd_touch_track(int t);                             /* track t changed by the engine itself (a QUARTET recording a sequence): sent again to clients */
+void fd_touch_clip(int t, int c);                       /* .. and a clip of it (a new clip grown or cut as it is recorded: 365) */
+void fd_rec_off(void);                                  /* Record has gone off by itself, at a bar line: the knobs' recorded locks end as RECORD 0 ends them */
 void x_clock(double beats);                             /* the clock at the block's start, in quarter notes, for effects that keep time */
 /* what a picture of the sound is drawn from: a track's last FD_SCOPE samples (FD_NT: the master's), every second one
  * kept, oldest first; and how hard the master's glue is holding, 1 for not at all */
@@ -1446,6 +1448,9 @@ int q_capture_n(int t);                                 /* how many are kept for
 void q_capture_clear(void);                             /* all of them forgotten */
 int q_armed(int t);                                     /* track t is armed: the chosen one, or one armed as well (docs/mockups/arm/NOTES.md) */
 void q_rec_pass(void);                                  /* Record goes on: a new pass, one step of undo for every clip it writes into */
+void q_rec_new(int t, int c);                           /* clip c of track t is a new clip being recorded: it grows, and is cut when Record ends (REC_CLIP, docs/M0-AUDIT.md 365) */
+void q_rec_end(int at_bar);                             /* Record ends: at once (0), or at the coming bar line (1, RECORD a 2) */
+int q_rec_slot(int t, int *waits);                      /* the slot of track t being recorded into, -1 none; *waits: its end waits for the bar line */
 void q_rec_quant(int on);                               /* notes recorded and captured are put on their steps exactly */
 void q_pad(int t, int pitch, int vel);                  /* a pad: sounds, and is recorded while Record is on */
 /* a sequencer's way to start a note: at that tick, for len ticks. clip and step say whose locks it takes (-1: none) */

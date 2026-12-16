@@ -2159,45 +2159,49 @@ async function audioRec() {
   say("RECORDING " + recWords(t) + " INTO CLIP " + (c + 1) + " OF " + trackName(t) + (playing ? " FROM THE NEXT BAR. PRESS RECORD AGAIN TO END AT A BAR." : ". PRESS RECORD AGAIN TO END.")
     + (needs && engine ? " THE INPUT IS " + engineName() + "'S OWN." : ""));
 }
-// A new clip, recorded (docs/M0-AUDIT.md 51). An armed track's empty slots carry a record button, as Live's do. On
-// an audio track it begins the recording of sound that the record button begins, into that slot. On any other it
-// launches the empty clip and switches record on: what is played is written into it, and the clip grows a bar at a
-// time for as long as the recording goes on, one bar always ready ahead of the playhead. Ended, the clip is cut to
-// the bar it had reached, and plays on.
-let recNew = null;                                      // { t, c, seen, at, step, grew }: the clip of notes being recorded
-const recSlot = (t, k) => (recNew && recNew.t === t && recNew.c === k) || (tr(t).type === 3 && recHere(t, k) && recOn());
+// A new clip, recorded (docs/M0-AUDIT.md 51; the engine's since docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365). An armed track's empty slots
+// carry a record button, as Live's do. On an audio track it begins the recording of sound that the record button begins, into that slot. On any
+// other the engine makes the clip (REC_CLIP): named as a new clip is, launched, Record on; what is played is written into it, and it grows a
+// bar at a time, one bar always ready ahead of the playhead. Its button then ends the recording at the coming bar line (RECORD 2), the clip the
+// whole bars recorded, playing on. Whether a slot is being recorded into is the engine's (recSlot), whoever began it: the transport's Record,
+// the Move's, a page loaded again. recNew is only this page's memory of the one it began, for its words at the end
+let recNew = null;                                      // { t, c, seen, step, at, live }: the clip of notes this page began recording; live: the engine has shown it recording
+const recBits = (t) => (t >= 0 && S && S.state ? S.state[16 + t * 20 + 6] | 0 : 0);
+const recSlot = (t, k) => { const b = recBits(t); return (b >> 2 & 1 && (b >> 4) - 1 === k) || (t >= 0 && tr(t).type === 3 && recHere(t, k) && recOn()); };
+const recWaits = (t, k) => (t >= 0 && tr(t).type === 3 ? recHere(t, k) && recState() === 3 : !!(recBits(t) >> 3 & 1));      // its end waits for the bar line
 function recordClip(t, k) {
   const T = tr(t);
   if (recNew) recordEnd();
   select(t, k);
   if (T.type === 3) return audioRec();
   if (S.seq[t] === 2) return say(trackName(t) + " IS PLAYED BY TUMBLE, WHICH HAS NO STEPS TO RECORD INTO. SWAP ITS SEQUENCER FOR STEP" + (T.type === 2 ? " OR LANES" : "") + " FIRST.");
-  recNew = { t, c: k, seen: false, at: performance.now(), step: -1, grew: 0 };
-  send("w_cliplen", t, k, 16);
-  send("w_launch", t, k); send("w_rec", 1);
+  recNew = { t, c: k, seen: false, step: -1, at: performance.now(), live: false };
+  send("w_recclip", t, k);
   say("RECORDING A NEW CLIP IN SLOT " + (k + 1) + " OF " + trackName(t) + (S.state[0] > 0 ? ", FROM THE NEXT BAR" : "") + ". PLAY: IT GROWS A BAR AT A TIME. CLICK ITS BUTTON, OR RECORD, TO END.");
 }
-function recordEnd(why) {                               // cut to the bar reached; the clip plays on
+// a recording slot's button: a note clip's ends at the coming bar line (the engine's), an audio clip's as the record button ends it
+function recordStop(t, k) {
+  if (tr(t).type === 3) return audioRec();
+  if (recWaits(t, k)) return say("THE RECORDING ALREADY ENDS AT THE COMING BAR.");
+  send("w_rec", 2);
+  say(S.state[0] > 0 ? "THE RECORDING ENDS AT THE COMING BAR, AND ITS CLIP PLAYS ON." : "THE RECORDING HAS ENDED.");
+}
+function recordEnd(why) {                               // the one this page began has ended, by whatever ended it: what it came to, said
   const q = recNew;
   if (!q) return;
   recNew = null;
-  if ((S.state[8] & 2) > 0) send("w_rec", 0);
   const cl = clipOf(model, q.t, q.c), bars = Math.max(1, Math.floor(Math.max(0, q.step) / 16) + 1), n = cl.notes.length;
-  if (cl.len !== bars * 16) send("w_cliplen", q.t, q.c, bars * 16);
   say(!q.seen ? "THE RECORDING NEVER BEGAN." : n ? "RECORDED " + bars + (bars === 1 ? " BAR" : " BARS") + ", " + n + (n === 1 ? " NOTE" : " NOTES") + ", INTO CLIP " + (q.c + 1) + " OF " + trackName(q.t) + (why ? ". " + why : ". IT PLAYS ON.")
-    : "NOTHING WAS PLAYED: SLOT " + (q.c + 1) + " OF " + trackName(q.t) + " IS STILL EMPTY.");
+    : "NOTHING WAS PLAYED: CLIP " + (q.c + 1) + " OF " + trackName(q.t) + " IS KEPT, " + bars + (bars === 1 ? " BAR" : " BARS") + " OF SILENCE" + (why ? ". " + why : ". IT PLAYS ON. DELETE IT IF IT IS NOT WANTED."));
 }
-function newWatch() {                                   // each look at what the engine is doing
+function newWatch() {                                   // each look at what the engine is doing: the bars reached, and the end of the one this page began
   const q = recNew;
   if (!q || !model) return;
-  const T = tr(q.t), on = T.clip === q.c, rec = (S.state[8] & 2) > 0, playing = S.state[0] > 0, t = performance.now();
+  const T = tr(q.t), on = T.clip === q.c, playing = S.state[0] > 0;
   if (on && playing && T.step >= 0) { q.seen = true; q.step = Math.max(q.step, T.step); }
-  if (q.seen && !playing) return recordEnd("THE CLOCK STOPPED.");
-  if (q.seen && !rec) return recordEnd();
-  if (q.seen && !on) return recordEnd("ANOTHER CLIP PLAYS NOW.");
-  if (!q.seen && t - q.at > 8000 && T.queued !== q.c) return recordEnd();
-  const len = clipOf(model, q.t, q.c).len;
-  if (on && T.step >= len - 16 && len < 256 && t - q.grew > 400) { q.grew = t; send("w_cliplen", q.t, q.c, len + 16); }      // the last bar there is: one more
+  if (recSlot(q.t, q.c)) { q.live = true; return; }
+  if (!q.live && performance.now() - q.at < 1500) return;      // (the engine has not answered yet)
+  recordEnd(!playing ? "THE CLOCK STOPPED." : !on ? "ANOTHER CLIP PLAYS NOW." : "");
 }
 // What the engine says of its recorder, looked at each time it says it: a recording that has ended is told, the input
 // let go, and with the engine in this page its sound fetched, since nothing else holds it
@@ -3667,13 +3671,12 @@ function drawSession() {
       const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: used ? "Clip " + (k + 1) + " of " + name + (me ? ", chosen. Double-click for its notes" : ". Click to choose it; double-click for its notes")
         : "Empty slot" + (me ? ", chosen. Double-click for a new clip in it" : ". Click to choose it; double-click for a new clip in it"), click: () => select(t, k), dbl: () => { select(t, k); if (!used) newClip(t, k); ui.tab = 1; },
         menu: () => clipMenu(t, k) });
-      if (recSlot(t, k)) {                              // being recorded into: red, pulsing; its button ends the recording
-        const bw = Math.min(ROW + 1, 18), ix = x + 2 + ((bw - 4) >> 1), iy = y + ((ROW - 5) >> 1), note = T.type !== 3, bars = note && recNew.step >= 0 ? Math.floor(recNew.step / 16) + 1 : 0;
-        fillr(x + 2, y + 1, CW - 5, ROW - 2, blink ? REC : fade(REC, 0.6));
-        const ob = hit(x + 2, y + 1, bw, ROW - 2, { tip: "Recording into clip " + (k + 1) + " of " + name + ". Click to end the recording" + (note ? ": the clip is cut to the bar it has reached, and plays on" : ""),
-          click: () => { if (note) recordEnd(); else audioRec(); } });
-        if (ob) rect(x + 3, y + 2, bw - 1, ROW - 4, PAPER);
-        rect(ix, iy, 5, 5, ob ? REC : PAPER);
+      if (recSlot(t, k)) {                              // being recorded into: red; blinking, as a queued clip does, while its end waits for the bar line. Its button ends the recording (365)
+        const bw = Math.min(ROW + 1, 18), ix = x + 2 + ((bw - 4) >> 1), iy = y + ((ROW - 5) >> 1), note = T.type !== 3, waits = recWaits(t, k), bars = note && T.clip === k && T.step >= 0 ? Math.floor(T.step / 16) + 1 : 0;
+        fillr(x + 2, y + 1, CW - 5, ROW - 2, waits && !blink ? fade(REC, 0.6) : REC);
+        const ob = hit(x + 2, y + 1, bw, ROW - 2, { tip: "Recording into clip " + (k + 1) + " of " + name + (waits ? ". It ends at the coming bar, and the clip plays on" : ". Click: the recording ends at the next bar and the clip plays on"), click: () => recordStop(t, k) });
+        if (ob) { rect(x + 3, y + 2, bw - 1, ROW - 4, PAPER); tri(ix, iy, REC); }       // under the pointer: play, which is what the click does to it
+        else { rect(ix + 1, iy, 3, 5, PAPER); rect(ix, iy + 1, 5, 3, PAPER); }       // at rest: the record button's round dot, lit
         text(x + bw + 7, y + ty, (CW >= 66 ? "REC" : "") + (bars ? " " + bars : ""), PAPER);
       } else if (used) {
         const bw = Math.min(ROW + 1, 18);
@@ -6650,7 +6653,7 @@ function stFxHead(s, i) {
 }
 if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   cmd: (...a) => send(...a),                            // (a command from the console, as the page sends it)
-  peek: () => ({ model, mfxp }),                        // (what the page holds, for a check from the console)
+  peek: () => ({ model, mfxp, state: S && S.state ? [...S.state] : null }),     // (what the page holds, for a check from the console)
   log: (n = 8) => PAGE_LOG.slice(-n),                   // (the page's own log: its last lines)
   // the strips among the page's own (docs/M0-AUDIT.md 269): a step chosen on return A is let go when a track is chosen, and
   // the other way round, as from one track to another; the keys Enter, R, F2 and Cmd+R on a strip, each said, none acting on
@@ -7277,6 +7280,75 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.ok = out.plus && out.three && out.marks && out.end32 && /^LOOP: PAGES 1 TO 2\./.test(out.w32) && out.undo && out.end28 && /^LOOP: STEPS 1 TO 28\./.test(out.w28)
       && out.start2 && /^LOOP: STEPS 17 TO 28\./.test(out.w17) && out.undo2 && out.two && out.longer && /3 PAGES\./.test(out.w48) && out.leftAsFound;
     window.fdSelfTest.loop4Result = out; console.log("THE LOOP ON THE RULER page check", JSON.stringify(out));
+    return out;
+  },
+  // Item 3 of docs/PAGE-CLIPS-SPEC.md, the recording slot's button (docs/M0-AUDIT.md 365). Ordinary first: a playing clip's button stops it.
+  // Then the owner's case: the record button on an empty slot of BASS, three notes played on the computer's keys, the slot's button clicked:
+  // Record stays on and the slot waits until the next bar line, where the recording ends, the clip is the whole bars recorded and plays on.
+  // Then the same with nothing played: the clip is kept, named, a bar long, playing. Then Record from the transport over BASS's playing clip:
+  // the slot shows a recording too, its click ends Record at the bar and the clip keeps its length. Each by presses and keys; the clock's
+  // bars waited for. -> fdSelfTest.rec3Result
+  rec3: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k, type = "keydown") => dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true })), mid = (h) => stPress(h.x + (h.w >> 1), h.y + (h.h >> 1));
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, play: S.state[0] > 0 };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); ui.tab = 0;
+    const t = 1, T = () => tr(t), used = () => T().used | madeOf(t), u0 = used(), recOnNow = () => (S.state[8] & 2) > 0, Q = (k) => clipOf(model, t, k);
+    const btnAt = (k, re) => { frame1(); return hits.find((h) => h.y >= rowY(k) - 1 && h.y <= rowY(k) + 2 && h.x >= t * CW + TOPX && h.x < (t + 1) * CW + TOPX && re.test(h.tip || "")); };
+    const barMs = 4 * 60000 / (S.state[1] || 120);       // (a bar at the project's tempo)
+    const untilBar = async (k) => { for (let i = 0; i < 40 && !(T().clip === k && T().step >= 0); i++) await wait(100); };
+    select(t, 0); frame1();
+    // the ordinary case: clip 1 launched by its button, then its button stops it
+    { let b = btnAt(0, /./); const pb = hits.find((h) => h.x >= t * CW + TOPX && h.y >= rowY(0) && h.y < rowY(0) + ROW && h.w <= 20 && h.click);
+      if (pb) mid(pb); await wait(barMs + 300); frame1();
+      out.launched = T().clip === 0;
+      const sb = hits.find((h) => h.x >= t * CW + TOPX && h.y >= rowY(0) && h.y < rowY(0) + ROW && h.w <= 20 && h.click); out.playTip = sb ? sb.tip : ""; if (sb) mid(sb);
+      await wait(barMs + 300); out.stopped = /^Stop /.test(out.playTip) ? T().clip < 0 : /again from its first step/.test(out.playTip) && T().clip === 0;     // (its button does what its tip says: TOGGLE stops it, TRIGGER starts it again)
+      send("w_play", 0); await wait(300); }
+    const empties = [...Array(8).keys()].filter((q) => q > 0 && !(used() >> q & 1)), k1 = empties[0], k2 = empties[1];
+    // the owner's case: three notes
+    { select(t, 0); frame1();
+      const rb = btnAt(k1, /^Record a new clip here/); out.recBtn = !!rb; if (rb) mid(rb);
+      await untilBar(k1); out.started = T().clip === k1 && recOnNow();
+      for (const kk of ["a", "s", "d"]) { key(kk); await wait(120); key(kk, "keyup"); await wait(120); }
+      await wait(300); frame1();
+      const eb = btnAt(k1, /^Recording into clip/); out.endTip = eb ? eb.tip : "";
+      const st0 = T().step;
+      if (eb) mid(eb);
+      await wait(150); frame1();
+      out.clickWords = heard(); out.recStillOn = recOnNow(); out.lenAtClick = Q(k1).len;
+      out.atClickPlays = T().clip === k1;
+      await wait(barMs + 400); frame1();
+      out.recOff = !recOnNow(); out.len = Q(k1).len; out.pages = Q(k1).pages; out.notes = Q(k1).notes.length; out.playsOn = T().clip === k1; out.endWords = heard(); out.step0 = st0;
+      out.case1 = out.recStillOn && out.recOff && out.len === 16 * Math.max(1, Math.round(out.len / 16)) && out.len >= 16 && out.notes === 3 && out.playsOn && /THE RECORDING ENDS AT THE COMING BAR, AND ITS CLIP PLAYS ON\./.test(out.clickWords); }
+    // nothing played
+    { send("w_play", 0); await wait(300); select(t, 0); frame1();
+      const rb = btnAt(k2, /^Record a new clip here/); if (rb) mid(rb);
+      await untilBar(k2); await wait(barMs / 3);
+      const eb = btnAt(k2, /^Recording into clip/); if (eb) mid(eb);
+      await wait(barMs + 400); frame1();
+      out.k2Used = (used() >> k2 & 1) === 1; out.k2Len = Q(k2).len; out.k2Name = Q(k2).name; out.k2Plays = T().clip === k2; out.k2RecOff = !recOnNow(); out.k2Words = heard();
+      out.case2 = out.k2Used && out.k2Len === 16 && out.k2Name === "CLIP " + (k2 + 1) && out.k2Plays && out.k2RecOff; }
+    // Record from the transport over clip 1 playing
+    { send("w_play", 0); await wait(300); select(t, 0); frame1();
+      const len0 = Q(0).len;
+      send("w_launch", t, 0); await untilBar(0);
+      const tb = hits.find((h) => h.y < SY && /^Record: write what you play/.test(h.tip || "")); out.transportBtn = !!tb; if (tb) mid(tb);
+      await wait(200); frame1();
+      const eb = btnAt(0, /^Recording into clip/); out.overdubShown = !!eb && recOnNow();
+      if (eb) mid(eb);
+      await wait(150); out.odStillOn = recOnNow();
+      await wait(barMs + 400); frame1();
+      out.odOff = !recOnNow(); out.odLen = Q(0).len === len0; out.odPlays = T().clip === 0;
+      out.case3 = out.overdubShown && out.odStillOn && out.odOff && out.odLen && out.odPlays; }
+    // put back
+    send("w_play", 0); if (recOnNow()) send("w_rec", 0); await wait(400);
+    for (const k of [k1, k2]) if (used() >> k & 1) { send("w_clipop", t, k, 0); await wait(300); }
+    ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); if (was.play) send("w_play", 1); frame1();
+    out.leftAsFound = used() === u0;
+    out.ok = out.launched && out.stopped && out.recBtn && out.started && out.case1 && out.case2 && out.case3 && out.leftAsFound;
+    window.fdSelfTest.rec3Result = out; console.log("THE RECORDING SLOT'S BUTTON page check", JSON.stringify(out));
     return out;
   },
   // P3, P4 and P5 of the design session's list (docs/M0-AUDIT.md 359): the kit hearing's take-off wait. Ordinary first: A heard, B clicked, B

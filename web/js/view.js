@@ -103,7 +103,7 @@ export function state(tele, model, cat) {
     for (const q of k.clips) if (q.notes.length || q.locks.length || (q.tum && q.tum.length > 1) || q.au) used |= 1 << q.i;
     const L = k.devices, mix = find(L, "mix"), src = find(L, "src"), seq = find(L, "seq"), kind = (d) => d && cat && cat.byType.get(d.type) ? cat.byType.get(d.type).kind : 0;
     let off = (seq && !seq.on ? 1 : 0) | (src && !src.on ? 2 : 0);
-    s[o] = k.type; s[o + 5] = used; s[o + 6] = (k.mute ? 1 : 0) | ((s[o + 6] | 0) & 2);     // (2: armed as well, as the engine gives it: docs/mockups/arm/NOTES.md)
+    s[o] = k.type; s[o + 5] = used; s[o + 6] = (k.mute ? 1 : 0) | ((s[o + 6] | 0) & ~1);     // (2: armed as well, as the engine gives it: docs/mockups/arm/NOTES.md; 4 and up: a slot being recorded into, docs/M0-AUDIT.md 365)
     s[o + 15] = (s[o + 15] & ~1) | (k.solo ? 1 : 0);     // (its second sixteen missing-sound flags ride above it: left as the engine gave them)
     s[o + 8] = k.type === 0 ? Math.max(0, kind(src)) : 0; s[o + 9] = (src && src.preset) || 0;
     for (let i = 0; i < 4; i++) { const d = find(L, "ins", i); s[o + 10 + i] = kind(d); if (d && !d.on) off |= 4 << i; }
