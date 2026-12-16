@@ -41,7 +41,8 @@ static const fd_track *LT(void)                         /* the lane owner as a t
 /* The lane owner (255): whose clip the steps, Loop and the step keys work on. Among the strips, or on a strip's mixer
  * page, the strip's, at FD_NT + s, as the engine takes it; else the chosen track's. The track's code goes through these,
  * so a strip's clip is worked by the same code as a track's */
-int c_lo(void) { const int s = c_sx_strip(); return s >= 0 ? FD_NT + s : C.trk; }     /* (in Session Mode too, on a strip's page: its steps are its clip's, 236; 256) */
+int c_ssview(void);
+int c_lo(void) { const int s = c_sx_strip(); return s >= 0 ? FD_NT + s : c_ssview() ? FD_NT + C.strk % 3 : C.trk; }     /* (in Session Mode too, on a strip's page: its steps are its clip's, 236; 256; Session Mode among the returns: the chosen return, whose clips the columns show, BETA-18-REVIEW A7, 289) */
 /* where a refusal on the lane owner says it is: "ON A RETURN", "ON THE MASTER" (the owner's words: never "strip"; 260) */
 static const char *c_lo_on(void) { const int lo = c_lo(); return lo >= FD_NT + 2 ? "ON THE MASTER" : "ON A RETURN"; }
 int c_lo_sel(int lo) { return lo >= FD_NT ? P.ssel[(lo - FD_NT) % 3] & (FD_NC - 1) : P.t[lo].clip_sel; }
@@ -5816,11 +5817,49 @@ static void mix_s2(int t)
             say(on ? "Track %d armed" : "Track %d disarmed", t + 1);
     }
 }
+/* The columns are the returns and the master (a mixer's second bank, or Session Mode among the returns): their S1 and S2 are
+ * theirs, as a track's are its own: S1 the mute (the master has none), twice a solo (none: said), S2 the arm (none: said), or
+ * with the stop mode on its clip stopped. The five empty columns do nothing. Nothing reaches a hidden track (BETA-18-REVIEW A7, 289) */
+static int c_cols_sx(void) { return c_mixbank() || c_ssview(); }
+static void sx_s1(int s, uint32_t pressed)
+{
+    static int last = -1;
+    static uint32_t at;
+    const int twice = pressed && last == s && pressed - at < FD_DOUBLE_MS;     /* (Mute held + S1, pressed 0: never a double click) */
+    last = twice || !pressed ? -1 : s, at = pressed;
+    if (s == 2) {
+        toast("NO MUTE", "ON THE MASTER");
+        say("NO MUTE ON THE MASTER. It is what is heard");
+        return;
+    }
+    if (cmd(FC_STRIP_FX, -1, -1, s, 4, 0, (P.rmute >> s & 1) ? 0.0f : 1.0f) && !twice)
+        say("%s %s", sx_name(s), (P.rmute >> s & 1) ? "muted" : "unmuted");
+    if (twice) {                                        /* (its mute taken back, as a track's second click takes it back) */
+        toast(s ? "RETURN B" : "RETURN A", "NO SOLO");
+        say("%s has no solo", sx_name(s));
+    }
+}
+static void sx_s2(int s)
+{
+    if (C.stopm) {
+        if (Q.sx[s].clip >= 0 || Q.sx[s].queued >= 0) {
+            cmd(FC_LAUNCH, FD_NT + s, -1, 2, 0, 0, 0);
+            say("%s stops", sx_name(s));
+        }
+        return;
+    }
+    toast(s == 2 ? "MASTER" : s ? "RETURN B" : "RETURN A", "NO ARM");
+    say("%s has no arm", sx_name(s));
+}
 static void mix_step_down(int i)
 {
     btn *b = &g_ms[i];
-    if (C.mute.down && !(i & 1)) {                      /* Mute held: that track's mute, as ever */
-        track_mute(i / 2, 0);
+    if (C.mute.down && !(i & 1)) {                      /* Mute held: that column's mute, as ever (a return's where the columns are theirs, 289) */
+        C.mute.used = 1;
+        if (!c_cols_sx())
+            track_mute(i / 2, 0);
+        else if (i / 2 < 3)
+            sx_s1(i / 2, 0);
         return;
     }
     b->down = 1, b->held = b->used = 0, b->t = C.now;
@@ -5832,9 +5871,9 @@ static int mix_step_up(int i)                           /* 1: it was held as one
         return 0;
     b->down = 0;
     if (c_mix_steps() && !b->used && C.now - b->t < FD_HOLD_MS) {
-        if (c_mixbank()) {                              /* the second bank: S1 mutes a return; the master has none, nor anything S2 (34 C) */
-            if (!(i & 1) && i / 2 < 2 && cmd(FC_STRIP_FX, -1, -1, i / 2, 4, 0, (P.rmute >> (i / 2) & 1) ? 0.0f : 1.0f))
-                say("%s %s", sx_name(i / 2), (P.rmute >> (i / 2) & 1) ? "muted" : "unmuted");
+        if (c_cols_sx()) {                              /* the second bank, or Session Mode among the returns: the columns' own (34 C; 289) */
+            if (i / 2 < 3 && !(i & 1)) sx_s1(i / 2, b->t);
+            else if (i / 2 < 3) sx_s2(i / 2);
         } else if (i & 1) mix_s2(i / 2);
         else mix_s1(i / 2, b->t);
     }
@@ -8834,7 +8873,7 @@ static void on_cc(int cc, int v)
             /* .. and with record on, an empty clip too: it is about to be played into (docs/M0-AUDIT.md 51) */
             if (c_lo() >= FD_NT) {                      /* .. among the returns, the chosen one's clip, not the track's behind (34 E; 259) */
                 const int s2 = c_lo() - FD_NT;
-                if (!Q.playing && Q.sx[s2].clip < 0 && (!m_clip_empty(c_clip()) || Q.rec))     /* (as a track's: and with record on, an empty one) */
+                if (!Q.playing && !c_ssview() && Q.sx[s2].clip < 0 && (!m_clip_empty(c_clip()) || Q.rec))     /* (as a track's: and with record on, an empty one; in Session Mode nothing launched, as a track's: 289) */
                     cmd(FC_LAUNCH, FD_NT + s2, P.ssel[s2], 2, 0, 0, 0);     /* (the track's, on its address: 275) */
             } else if (!Q.playing && C.mode == MODE_NOTE && Q.tr[C.trk].clip < 0 && (c_clip_has(C.trk, T()->clip_sel) || (Q.rec && rec_takes(C.trk))))
                 cmd(FC_LAUNCH, C.trk, T()->clip_sel, 2, 0, 0, 0);
@@ -8855,7 +8894,7 @@ static void on_cc(int cc, int v)
              * be played into. Before this there was no way to record into an empty clip (docs/M0-AUDIT.md 51) */
             if (c_lo() >= FD_NT) {                      /* among the returns: the strip's clip, to be recorded into, never the track's behind (259) */
                 const int s2 = c_lo() - FD_NT;
-                if (Q.rec && Q.playing && Q.sx[s2].clip < 0 && Q.sx[s2].queued < 0) {
+                if (Q.rec && Q.playing && !c_ssview() && Q.sx[s2].clip < 0 && Q.sx[s2].queued < 0) {     /* (in Session Mode nothing launched, as a track's: 289) */
                     cmd(FC_LAUNCH, FD_NT + s2, P.ssel[s2], 0, 0, 0, 0);     /* (the track's, on its address: 275) */
                     say("Record on. Clip %d from the next bar", P.ssel[s2] + 1);
                 } else
@@ -9061,7 +9100,7 @@ static void on_note(int n, int vel)
             return;
         if (C.ov)
             return;
-        if (c_lo() >= FD_NT && !c_loop_mode()) {        /* the returns and the master (34 E), among the returns or on a strip's mixer page (236): the track's own step code on the strip's clip (256) */
+        if (c_lo() >= FD_NT && !c_loop_mode() && !c_ssview()) {     /* the returns and the master (34 E), among the returns or on a strip's mixer page (236): the track's own step code on the strip's clip (256; in Session Mode among the returns they are the columns' buttons, 289) */
             if (vel) note_step_down(i);
             else note_step_up(i);
             return;
@@ -9093,7 +9132,12 @@ static void on_note(int n, int vel)
         if (C.ov == OV_NAME && n == 0 && !C.nm_edit)    /* knob 1 touched: its letters under the name; let go, they go */
             C.nm_strip = vel > 0 && !C.nm_ok;
         if (n < 8 && vel && (C.mode == MODE_SESSION || C.mixer) && C.spg == SP_CLIP) {
-            if (C.mode == MODE_SESSION && n < FD_NT && n != C.trk)   /* CLIP: a knob touched selects its track */
+            if (c_ssview()) {                           /* among the returns: knobs 1 to 3 choose return A, B, the master, as their buttons do; the rest nothing (289) */
+                if (n < 3 && n != C.strk) {
+                    C.strk = n; if (!C.sxin[n]) C.sxin[n] = 1, C.sxsel[n] = (uint8_t)c_sx_box_at(n, c_sx_first(n));
+                    sx_page_say(n);
+                }
+            } else if (C.mode == MODE_SESSION && n < FD_NT && n != C.trk)   /* CLIP: a knob touched selects its track */
                 track_select(n);
         } else if (n < 8 && vel && C.mapv && !C.ov && C.mode == MODE_NOTE && !C.mixer && !c_held_steps(0)) {
             float amt;                                  /* the mapping view: how far the knob's value follows the source; with Delete, no further */

@@ -30,8 +30,8 @@ wait 300
 shot bk-muted
 step 1
 said Return A unmuted
-step 5                  # S1 under the master: nothing
-nosaid
+step 5                  # S1 under the master: refused in words (BETA-18-REVIEW A7, 289)
+said NO MUTE ON THE MASTER
 cc 14 1                 # PAN: the two returns, the master's column empty
 wait 1300
 shot bk-pan

@@ -12472,3 +12472,36 @@ steps are the return's, so return A's step 5 chosen and a key played put the not
 Tests (`fdSelfTest.strips()`): a synth track behind return A, return A's step 5 chosen, a MIDI note 67 in and out: neither the track's
 clips nor return A's clip change; the same note with the track's own step 5 chosen goes into the track's clip; undo. Before: the note
 went into the hidden track's clip. All passing (with `bigBtn` as in 277).
+
+## 289. Session Mode among the returns and the mixer's second bank act on what the columns show (BETA-18-REVIEW A7)
+
+A7: in Session Mode among the returns the pads and the screen show the returns' and the master's clips, but the lane owner (`c_lo()`)
+was still the chosen track: Shift + step 16's tools changed the hidden track's clip, Shift + step 15 doubled the return's loop and
+said the track's length, Delete + Play cleared the hidden track's clip; the step buttons muted, soloed, armed and stopped tracks 1 to
+8; a knob touched at CLIP chose a hidden track. In the mixer's second bank, Mute held + S1 under return A muted track 1
+(`mix_step_down` did not ask which bank).
+
+- **The cause and the fix:** in Session Mode among the returns the lane owner is the chosen return (`c_lo()` gives FD_NT + C.strk
+  when `c_ssview()`), so every gesture that goes by it (the tools, Shift + 15, Delete + Play, the clip's pages) reaches the return's
+  clip. The step buttons there stay the columns' buttons (not the clip's steps) and, like the second bank's, are the returns' and
+  the master's whenever the columns are theirs (`c_cols_sx`: the second bank or Session Mode among the returns), in both the press and
+  the release (`mix_step_down`, `mix_step_up`):
+  - S1: return A's and B's mute; the master's refused in the words Mute + the master's button already has ("NO MUTE ON THE MASTER. It
+    is what is heard"); S1 twice (a track's solo): the mute taken back, then "Return A has no solo"; S2 (a track's arm): "Return A has no
+    arm"; with the stop mode on, S2 stops its clip ("Return A stops"); the five empty columns nothing. Mute held + S1 the same mute.
+  - a knob touched at CLIP: knobs 1 to 3 choose return A, B and the master as their buttons do; the rest nothing.
+  - Play and Record launch nothing there, as on a track in Session Mode (the strip's Note-Mode launch is not taken there).
+  - Sampling there is refused as among the returns in Note Mode ("NO SAMPLING: It has no pads to put a sound on").
+- **The words for solo and arm are the builder's** (no solo, no arm), sent to the design session.
+- **Same pattern searched:** the 54 uses of `c_lo()` in `core/ctl.c`, the 8 in `core/ui.c` and the 5 in `core/leds.c`: the step-button
+  dispatch is the one that had to keep its old meaning in Session Mode (excluded by `c_ssview()`); Play and Record keep a track's
+  Session-Mode rule; the rest are Note-Mode paths (held steps, knobs on a held step, the Loop screen, the arrows) or already ask the
+  lane owner on purpose. `tests/bank228.txt` changed: S1 under the master says its refusal where it said nothing.
+
+Tests: `tests/sess289.txt`: a step on track 1's clip and on return A's; Session Mode among the returns: S1 under return A mutes and
+unmutes it, nothing said of a track; S1 under the master refused in words; S1 twice "Return A has no solo"; S2 "Return A has no arm";
+the stop mode, S2: return A stops, track 1 does not; Shift + 15: "Loop doubled, 32 steps" (return A's), the track behind 1/0/16;
+Shift + 16, EUCLID 4: on return A's clip (2 to 4 steps), the track behind still 1 note; Delete + Play: return A's clip cleared, the
+track's note stays; knob 2 touched: return B chosen, the chosen track still track 1; the mixer's second bank, Mute held + S1: "Return A
+muted", nothing of track 1. On the tree before this change: 12 failures (track 1 muted, soloed, armed, stopped; track 3 muted under the
+master's column; track 2 chosen; "Loop doubled, 16 steps"; EUCLID on the track's clip; "TRACK 1 MUTED" in the second bank). All pass now.
