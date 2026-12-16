@@ -9594,6 +9594,19 @@ void c_fm1_panic(void)
 }
 void c_fm1_cr_key(int t, int sl, int i, int down) { cr_key(t, sl, i, down); }
 void c_fm1_dev_power(int dv) { device_power(dv); }
+/* the FM-1's white key with the Move on a tracks' mixer page (TRACK, LEVEL, PAN, SEND A, SEND B, either bank; Session Mode, or Note Mode with
+ * the mixer up: BETA-18-REVIEW-4 Y6, docs/M0-AUDIT.md 349): the step is the chosen track's, as the FM-1 shows it. Note Mode on it as a
+ * quick click on Note/Session puts it, with no click: there the click flips the mixer's bank and the key would be the mixer's S1 or S2.
+ * The returns' view let go too, so Note Mode is the track's */
+void c_fm1_note_mode(void)
+{
+    C.mixbank = 0;
+    view_reset();
+    C.sview = 0;
+    C.mode = MODE_NOTE;
+    C.mixer = 0;
+    say_view();
+}
 /* the FM-1's TRACK among the returns (BETA-18-REVIEW-4 Y2, docs/M0-AUDIT.md 341): a return's or the master's box, as a track's device:
  * the Move's own code for a strip's effect or modulator, the same as its press with Mute held, its options' PASTE, REPLACE and LOAD */
 void c_fm1_sx_paste(int s, int box) { sx_dev_paste(s, box >= 1 && box <= m_sx_n(&P, s) ? box - 1 : -1); }

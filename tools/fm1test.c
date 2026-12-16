@@ -689,6 +689,132 @@ int main(void)
         said("");
     }
 
+    /* BETA-18-REVIEW-4 Y6 (docs/M0-AUDIT.md 349): a white key is a step of the lane owner the FM-1 shows. On a tracks' mixer page (TRACK,
+     * LEVEL, PAN, SEND A, SEND B, either bank) in Session Mode, and in Note Mode with the mixer up, that is the chosen track: the Move goes
+     * to Note Mode on it with no click (the click there flips the bank, and the key would be the mixer's S1 or S2), and the step is put;
+     * the bank, the arms, mutes and solos, the chosen track and every return's clip as they were. Note Mode with a track shown, and
+     * Session Mode on CLIP: as before. And the look: among the returns STEPS shows LENGTH where it would show VEL (drawn only) */
+    {
+        const int t = C.trk;
+        static fd_clip sx0[3][FD_NC];
+        const uint8_t step12[4] = {0x09, 0x90, N_STEP0 + 11, 100}, step12u[4] = {0x09, 0x80, N_STEP0 + 11, 0};
+        int i, pg, bank;
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* (the tracks) */
+        while (fm1_view() != FM1_V_STEPS)
+            button(FM1_B_SEQ);
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        int ts = C.spage[t] * 16;
+        uint32_t mu = 0, so = 0;
+        uint8_t arm = 0;
+#define Y6_KEEP() do { mu = so = 0; for (i = 0; i < FD_NT; i++) mu |= (uint32_t)P.t[i].mute << i, so |= (uint32_t)P.t[i].solo << i; \
+                       arm = P.arm; memcpy(sx0, P.sclip, sizeof sx0); } while (0)
+#define Y6_SAME() (C.trk == t && P.arm == arm && !memcmp(sx0, P.sclip, sizeof sx0) && ({ uint32_t m2 = 0, s2 = 0; \
+                       for (i = 0; i < FD_NT; i++) m2 |= (uint32_t)P.t[i].mute << i, s2 |= (uint32_t)P.t[i].solo << i; m2 == mu && s2 == so; }))
+#define Y6_PUT_OK() (c_step_on(t, c_trk_clip(), ts + 2) && C.mixbank == 0 && C.mode == MODE_NOTE && !C.mixer && !C.sview && Y6_SAME())
+        fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 2, 0), step(20);
+        Y6_KEEP();
+        key_tap(WHITE[2]);                                                                  /* Note Mode, a track shown: as before */
+        ok("Y6: Note Mode, a track shown: a white key puts the track's step 3, as before", Y6_PUT_OK());
+        fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 2, 0), step(20);
+        mv(50, 127), step(30), mv(50, 0), step(30);                                         /* Session Mode on CLIP: as before */
+        for (i = 0; i < 12 && C.spg != SP_CLIP; i++)
+            mv(14, C.spg < SP_CLIP ? 1 : 127), step(30);
+        Y6_KEEP();
+        key_tap(WHITE[2]);
+        ok("Y6: Session Mode on CLIP: Note Mode and the track's step 3, as before", Y6_PUT_OK());
+        fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 2, 0), step(20);
+        int bad = 0, setup = 0;
+        for (bank = 0; bank < 2; bank++)
+            for (pg = SP_TRACK; pg <= SP_SB; pg++) {
+                mv(50, 127), step(30), mv(50, 0), step(30);                                 /* the Move's mode: Session */
+                for (i = 0; i < 12 && C.spg != pg; i++)
+                    mv(14, C.spg < pg ? 1 : 127), step(30);                                 /* its wheel: the page */
+                if (bank)
+                    mv(50, 127), step(30), mv(50, 0), step(30);                             /* a quick click there: the returns' bank */
+                setup += C.mode == MODE_SESSION && C.spg == pg && C.mixbank == bank && c_lo() == t;
+                Y6_KEEP();
+                said("");
+                key_tap(WHITE[2]);
+                if (!Y6_PUT_OK())
+                    bad++, printf("     Y6: page %d bank %d: step %d, bank %d, mode %d, mixer %d, the rest %s\n", pg, bank,
+                                  c_step_on(t, c_trk_clip(), ts + 2), C.mixbank, C.mode, C.mixer, Y6_SAME() ? "kept" : "CHANGED");
+                fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 2, 0), step(20);
+            }
+        ok("Y6: the Move set to Session Mode on each of the five tracks' mixer pages in each bank", setup == 10);
+        ok("Y6: on each, a white key puts the chosen track's step 3, the Move in Note Mode, the bank the tracks', nothing else changed", !bad);
+        mv(50, 127), step(30), mv(50, 0), step(30);                                         /* Session Mode on CLIP .. */
+        for (i = 0; i < 12 && C.spg != SP_CLIP; i++)
+            mv(14, C.spg < SP_CLIP ? 1 : 127), step(30);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* .. among the returns (C.sview) .. */
+        for (i = 0; i < 12 && C.spg != SP_LEVEL; i++)
+            mv(14, C.spg < SP_LEVEL ? 1 : 127), step(30);                                   /* .. on the tracks' LEVEL */
+        ok("Y6: set-up: Session Mode, the returns' view kept (C.sview), on LEVEL: the view the track's", C.mode == MODE_SESSION && C.sview && C.spg == SP_LEVEL && c_lo() == t);
+        Y6_KEEP();
+        key_tap(WHITE[2]);
+        ok("Y6: .. a white key: the returns' view let go, the track's step 3, Note Mode", Y6_PUT_OK());
+        fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 2, 0), step(20);
+        for (bank = 0; bank < 2; bank++) {
+            mv(49, 127), step(20), fd_midi_in(step12), step(30), fd_midi_in(step12u), step(30), mv(49, 0), step(30);     /* Shift + step 12: the mixer */
+            if (bank)
+                mv(50, 127), step(30), mv(50, 0), step(30);
+            ok(bank ? "Y6: set-up: Note Mode, the mixer up on LEVEL, the returns' bank" : "Y6: set-up: Note Mode, the mixer up on LEVEL (its steps the mixer's)",
+               C.mode == MODE_NOTE && C.mixer && C.spg == SP_LEVEL && C.mixbank == bank && c_fad());
+            Y6_KEEP();
+            key_tap(WHITE[2]);
+            ok("Y6: .. a white key: the mixer closed, the track's step 3, nothing else changed", Y6_PUT_OK());
+            fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 2, 0), step(20);
+        }
+#undef Y6_KEEP
+#undef Y6_SAME
+#undef Y6_PUT_OK
+        /* the look: a track's STEPS lane as it was (VEL), return A's at rest LENGTH: a step on its length bar, a step off a foot line */
+        uint32_t lab_vel = 0, lab_len = 0, lab_ret = 0, lab_back = 0;
+#define Y6_LAB(h) do { h = 2166136261u; for (int y_ = 15; y_ < 23; y_++) for (int x_ = 84; x_ < 117; x_++) h = (h ^ (at(x_, y_) == RGB(0x9aa1b5))) * 16777619u; } while (0)
+        if (P.t[t].type == TY_KIT)
+            c_fm1_cmd(FC_NOTE_PUT, t, P.t[t].clip_sel, ts + 3, 36 + (P.t[t].pad_sel & (FD_NPAD - 1)), 100, 0);
+        else
+            c_fm1_cmd(FC_NOTE_PUT, t, P.t[t].clip_sel, ts + 3, 60, 100, 0);
+        step(20);
+        ev(FM1_EV_KEY, WHITE[3], 1, 100), step(400);                                        /* the track's step 4 held: STEP's bank */
+        for (i = 0; i < 6; i++) {
+            turn(FM1_E_SELECT, 1);
+            if (said("STEP:"))
+                break;
+        }
+        turn(FM1_E_K2, -1), turn(FM1_E_K2, 1);                                              /* LENGTH turned: its lane */
+        ev(FM1_EV_KEY, WHITE[3], 0, 0), step(400);
+        step(20);
+        Y6_LAB(lab_len);
+        ev(FM1_EV_KEY, WHITE[3], 1, 100), step(400);
+        turn(FM1_E_K1, -1), turn(FM1_E_K1, 1);                                              /* VEL turned: its lane, remembered */
+        ev(FM1_EV_KEY, WHITE[3], 0, 0), step(400);
+        step(20);
+        Y6_LAB(lab_vel);
+        shot("26-steps-track-vel");
+        static uint16_t track_pic[FM1_W * FM1_H];
+        memcpy(track_pic, scr, sizeof track_pic);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        const int k0 = c_lo_sel(FD_NT), b0 = C.spage[FD_NT] * 16;
+        fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 3, 0), fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 5, 0), step(20);
+        key_tap(WHITE[3]);                                                                  /* return A's step 4 on, 6 off */
+        step(20);
+        Y6_LAB(lab_ret);
+        ok("Y6: among the returns, at rest, STEPS says LENGTH where it would say VEL", c_lo() == FD_NT && lab_len != lab_vel && lab_ret == lab_len);
+        ok("Y6: .. return A's step 4 on its length bar, step 6 off a line at the foot",
+           c_step_on(FD_NT, &P.sclip[0][k0], b0 + 3) && at(4 + 3 * 7 + 2, 70) == RGB(0x4bd26b) && at(4 + 5 * 7 + 2, 70) == RGB(0x3a4256));
+        shot("27-steps-return-length");
+        fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 3, 0), step(20);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        step(20);
+        Y6_LAB(lab_back);
+        ok("Y6: back on the track: VEL again, the page dot for dot as before", c_lo() == t && lab_back == lab_vel && !memcmp(track_pic, scr, sizeof track_pic));
+#undef Y6_LAB
+        fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 3, 0), step(20);
+        said("");
+    }
+
     /* Y3 (340): B11 held + a white key, a kit behind return A: the picture shows no pads, and the press is refused in the Move's words,
      * the kit's pad as it was. A kit shown: B11 + a white key picks its pad, as before */
     {

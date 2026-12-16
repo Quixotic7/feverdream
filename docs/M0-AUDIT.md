@@ -13665,3 +13665,39 @@ left as found (the kits taken out, the changes undone, the browser, the clock). 
 file then restored, md5 the same): (2) B put on over A and Escape changed the pads: FAIL. After: pass; `z3`, `kit305` and `v456` pass with
 it. Not installed (the owner is at the Move). Not checked on the unit: a refusal from the Move's engine reaches the page as the same
 `refused` (remote.js 83).
+
+## 350. The FM-1's white key on a tracks' mixer page is the chosen track's step; a return's lane shows LENGTH, not VEL (BETA-18-REVIEW-4 Y6, Y5's look)
+
+Y6 (found by 340's test; new since 6b7c6a7): `note_mode()` (`core/fm1.c`) took one click on Note/Session to reach Note Mode. In Session
+Mode on a tracks' mixer page (TRACK, LEVEL, PAN, SEND A, SEND B, either bank), that click flips the mixer's bank (`core/ctl.c` CC_MODE,
+34 C), and the white key that follows is the mixer's S1 or S2: the FM-1 showed the chosen track's steps, and the key muted or armed a
+track or a return instead. In Note Mode with the mixer up (Shift + step 12, `c_fad()`) no click was sent and the key reached
+`mix_step_down` the same way.
+
+- **The rule (the design session's):** a white key (TRACK, STEPS, MIX, TRANSPORT, every caller of `note_mode`) is a step of the lane owner
+  drawn at the press (`fm1_lo()`). The FM-1 never flips the bank and never fires S1/S2.
+- **The fix:** on a tracks' mixer page (Session Mode, or Note Mode with the mixer up; the view the track's, `fm1_sx() < 0`) `note_mode`
+  asks the Move, through one new function `c_fm1_note_mode()` (`core/ctl.c`), for Note Mode on the chosen track with no click: as the
+  quick-click branch does it (`C.mixbank = 0`, `view_reset()`, `C.mode = MODE_NOTE`, `C.mixer = 0`, `say_view()`), and `C.sview` let go
+  (else Note Mode would be the returns' and the step not the one the FM-1 showed). Then the step press, as before. A return's or the
+  master's own page stays as 340 (the Move stays where it is); Session Mode on CLIP still clicks, as before.
+- **The look (Y5's follow-up):** among the returns the STEPS lane picture never shows a lane a return has none of: where it would be VEL
+  or NOTE (`lo_dark`) it draws LENGTH in its place (the word at the upper right, a step on its length bar, a step off a line at the foot).
+  Drawn only: `s_lane` as remembered is unchanged, so on a track VEL and NOTE show as before and a refused NOTES knob still leaves it.
+- **Same pattern searched** (`core/fm1.c`: a press that clicks the Move's mode or reaches the mixer's steps): `note_mode` is the only
+  `move_click(CC_MODE)`; its callers `go()` (into TRACK, STEPS, KEYS: on a tracks' mixer page now Note Mode on the track, where it flipped
+  the bank), `steps_key` (TRACK, STEPS, MIX, TRANSPORT), `device_key`, `sx_walk`, `sx_device_key`, ALGORITHM and K1-K4 in TRACK all take the
+  same rule; FX (`bus_show`) sits on a return's page (340's rule); nothing in the FM-1 sets `C.mixbank` or calls `mix_s1`/`mix_s2`/`sx_s1`/
+  `sx_s2` itself.
+
+Tests: `tools/fm1test.c` Y6, the chosen track's step 3 by a white key in STEPS each time, then checked: the step in the chosen track's clip,
+`C.mixbank` 0, the Move in Note Mode with no mixer and no returns' view, the arms, every track's mute and solo, the chosen track and every
+return's clips unchanged. Note Mode with a track shown (as before); Session Mode on CLIP (as before); Session Mode on each of the five pages
+in each bank (the bank set by the Move's own click there); Session Mode among the returns (`C.sview`) on the tracks' LEVEL; Note Mode with
+the mixer up on LEVEL, in each bank. The look: a track's STEPS with VEL shown (its word read from the picture, against the word drawn when
+LENGTH is turned); the returns shown: the word is LENGTH, return A's step 4 on a bar, step 6 off a foot line (shot
+`build/fm1shots/27-steps-return-length.png`); back on the track: VEL again and the page dot for dot as before the returns were shown. On the
+tree before (the test built against HEAD's `core/`): each mixer page FAILS (the bank flipped, the mutes or arms changed, no step), the
+returns' view and the mixer cases FAIL, the look FAILS. With the look alone reverted: only the two look checks fail, and the track's STEPS
+picture (`26-steps-track-vel.png`) is the same file, md5 for md5. After: all pass; Y1-Y5 pass as before. FM-1 behaviour is proven by
+`tools/fm1test.c` only: no FM-1 is linked to the unit. Not installed (the owner is at the Move).

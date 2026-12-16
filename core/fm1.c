@@ -324,7 +324,10 @@ static void note_mode(void)             /* the step keys are steps only in Note 
     /* never when the click would change whose view it is (Y1, 340): on a return's mixer page, in Session Mode or from FX, its
      * steps and knobs are already its own, and the Move stays where it is; Session Mode among the returns (their clips' columns)
      * goes to Note Mode still among them; a track's page as before */
-    if (C.mode != MODE_NOTE && fm1_lo() == (C.sview ? FD_NT + C.strk : C.trk) && (fm1_sx() < 0 || c_ssview()))
+    if (fm1_sx() < 0 && ((C.mode == MODE_NOTE && C.mixer) || C.mode == MODE_SESSION) && C.spg >= SP_TRACK && C.spg <= SP_SB)
+        c_fm1_note_mode();                              /* a tracks' mixer page: the click there flips the bank (and in Note Mode the mixer's
+                                                         * steps are S1, S2): the chosen track's Note Mode, with no click (Y6, 349) */
+    else if (C.mode != MODE_NOTE && fm1_lo() == (C.sview ? FD_NT + C.strk : C.trk) && (fm1_sx() < 0 || c_ssview()))
         move_click(CC_MODE);
 }
 
@@ -2136,9 +2139,11 @@ static void draw_steps(void)
     for (int i = 0; i < nbank(); i++)                   /* the banks, SELECT's: dots first, then the bank's name (as a device's pages) */
         fillr(4 + i * 6, 17, 5, 5, i == s_bank ? GREEN : OFF);
     text(6 + nbank() * 6, 16, BANK_NAME_OF(s_bank), GREEN, F_SILK, 1);
-    text_r(115, 16, SL_LAB[s_lane], DIM, F_SILK);
-    /* the lane of the last knob turned: a bar a step, its height the value; a bipolar one from the middle */
-    const int topy = 29, bot = 71, mid = (topy + bot) / 2, bip = s_lane == SL_MICRO || s_lane == SL_AMOUNT;
+    /* the lane of the last knob turned: a bar a step, its height the value; a bipolar one from the middle. Among the returns a lane a return's
+     * step has none of (VEL, NOTE) is drawn as LENGTH in its place: drawn only, the lane remembered is kept (Y5's look, docs/M0-AUDIT.md 349) */
+    const int ln = lo_dark(s_lane) ? SL_LEN : s_lane;
+    text_r(115, 16, SL_LAB[ln], DIM, F_SILK);
+    const int topy = 29, bot = 71, mid = (topy + bot) / 2, bip = ln == SL_MICRO || ln == SL_AMOUNT;
     for (int i = 0; i < 16; i++) {
         const int cx = 4 + i * 7, s2 = base + i;
         int isheld = 0;
@@ -2149,11 +2154,11 @@ static void draw_steps(void)
         rect(cx, topy, 6, bot - topy, i % 4 ? WELL : OFF);
         const int kind = step_kind(t, c, s2);           /* drawn as the step view draws a step: a trig a block, with locks dimmer under a
                                                            white cap, a ghost dithered; no step a line at the foot */
-        if (kind == SK_NONE || lo_dark(s_lane) || !ln_raw(s_lane, c, s2, &v)) {     /* (a lane a return's step has none of, VEL and NOTE: no value, as a track's with none: Y5, 342) */
+        if (kind == SK_NONE || !ln_raw(ln, c, s2, &v)) {     /* (no step, or no value: a line at the foot) */
             rect(cx, bot - 2, 6, 2, isheld || s2 == play ? INK : GREY);
             continue;
         }
-        const float f = ln_norm(s_lane, v);
+        const float f = ln_norm(ln, v);
         const uint16_t fill = col == INK ? INK : kind == SK_LOCKED ? mix565(0x4bd26b, 0x0b0d13, 0.45f) : col;
         int y0, h;
         if (bip) {

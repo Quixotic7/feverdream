@@ -366,6 +366,7 @@ void c_fm1_dev_paste(int dv);                   /* the device copied, pasted at 
 void c_fm1_panic(void);
 int c_fm1_browse(int tab);                      /* the FM-1's BROWSE tab: 0 SYNTHS, 1 KITS, 2 FX, 3 MIDI FX, 4 PRESETS, the Move's own list opened */
 int c_fm1_dev_list(int dv, int presets);        /* the Move's list of what can replace device dv (0), or its presets (1), opened; 0: none */
+void c_fm1_note_mode(void);                     /* the Move to Note Mode on the chosen track from a tracks' mixer page, with no click (the FM-1's white key there, Y6) */
 void c_fm1_dev_power(int dv);                   /* the chosen track's device dv switched off, or on again (the FM-1: its black key held, K4) */                         /* every track's notes end now (the FM-1's F3) */
 void c_fm1_sx_paste(int s, int box);            /* the device copied, pasted on strip s's box (core/fm1.c: F1 + a black key among the returns, Y2) */
 void c_fm1_sx_power(int s, int box);            /* strip s's effect or modulator switched off, or on again (a black key held, K4) */
