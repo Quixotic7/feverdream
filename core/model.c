@@ -2596,6 +2596,24 @@ void u_mark_move(int t, int from, int to)
         i--;
     }
 }
+/* the steps the next undo (or redo) takes, those joined with it among them: does one of them change clip c of track t, or the track whole (its
+ * kind changed or cleared, -5)? A clip of it kept with a pad's sound (-6) or with its chain (a bake after the MIDI effects) counts. A scene's row
+ * (-9) is cmd.c's to see to (BETA-18-REVIEW-6 Q6, docs/M0-AUDIT.md 385) */
+int u_reaches(int redo, int t, int c)
+{
+    int i = redo ? u_n : u_n - 1;
+    if (redo ? !u_r : !u_n)
+        return 0;
+    for (;;) {
+        if (U[i].t == t && (U[i].c == c || U[i].c == -5 || (U[i].c == -6 && U[i].pb == c) || (U[i].c == -1 && U[i].ps == c + 1)))
+            return 1;
+        if (redo) {
+            if (++i >= u_n + u_r || i >= NUNDO || !U[i].j)
+                return 0;
+        } else if (!U[i].j || i-- == 0)
+            return 0;
+    }
+}
 void u_push_arr(const char *what, int t)                /* -10: track t's timeline */
 {
     tl_take(&P.t[t], &U[u_room(what, t, -10)].tl);

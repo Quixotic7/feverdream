@@ -14466,3 +14466,143 @@ Tests: `fdSelfTest.smp382()` (page; the sounds put on by `putSound`, the swap, t
 list read only where the page keeps its project, as `?fresh` keeps none). Ordinary first: each file under the pad that names it; swapped: the
 files go with the pads. Then the swap undone, and the clear undone: each file under the pad the project names. Before: `swapUndo`, `clearUndo`
 false. After: all pass, with `x3`, `strips()` (only `bigBtn`, the preview's size, as before), `z2`, `p345`, `kitname`, `u23` in the same page.
+
+## 383. A recording into a new clip is its clip's: its bars counted from its own start, and every other command takes it along or ends it first (BETA-18-REVIEW-6 Q1, Q2, Q9)
+
+Said first by `test_rec_table` below, built on the tree before (`3d12b29`'s engine) in the scratchpad: 32 of its checks FAIL there (rows 1-5,
+6b, 9-26 as listed under Tests). Three bars recorded, then another clip launched, a stop, STOP ALL or a scene: the clip cut to 16 steps. A row
+put in above it: the recording went on in the slot number, so the clip that moved into that number was cut or grown, outside undo. A second
+REC_CLIP on the same track: the first never cut (64 steps, still growing). LAUNCH AT the beat or at once: Record ended on the clock's bar line,
+in the middle of the clip's own bar.
+
+- **Causes:** the recording was a bare slot number (`RN[t].c1`) that no other command kept in step; its bars were counted from the player's
+  `t0`, which every launch sets; RECORD 2 ended on the clock's bar line (`q_quant`), not the clip's.
+- **The fix (`core/seq.c`, `core/cmd.c`, `core/model.c`, `core/core.h`, `core/cmd.def`):**
+  - The recording keeps its own start tick (`rn_t.t0`), set when its own clip begins (`start_head` calls `rn_began`); until then it has not
+    begun, and nothing grows (Q9 a: a REC_CLIP on an empty slot its player already runs on grew a bar every chunk from the player's old run).
+  - Left by its player for another clip or a stop, it is cut to the bars begun when the other takes over (the tick of that launch); Record
+    goes off then, and every other recording is cut at that tick too. Ended at once (RECORD 0, the clock stopped): the bars begun by now.
+  - RECORD 2: each recording ends on its own clip's coming bar line (`rn_t.end`); Record goes off on the last of those lines (with no new
+    clip being recorded, on the clock's coming bar line, as before).
+  - Record going off by any way ends every recording: none is left growing with Record off (`rn_off`; and `rn_before` ends any found with
+    Record off).
+  - Growth and the cut stay within CLIP_SPAN's limit: `la * 16 + len <= 256` (Q12 c). The cut keeps the loop's first page as it is.
+  - The commands that move, replace or take away clips (the engine's list; `rec_end_on`, `row_rec_end`):
+
+| Command | Follows the recording | Ends it first (cut, Record off) | Refused |
+|---|---|---|---|
+| SCENE_OP put in (2) / taken out (3) above its row | yes, to its clip's new row (`q_rec_shift` in `row_head`; the player, the chosen clip and the clip before it follow) | | |
+| SCENE_OP taken out at its own row, pasted over its row (1); an undo of a row step that takes out or replaces its row | | yes (`row_take`, `row_close`, `row_swap_in`) | |
+| UNDO, REDO reaching its clip (its notes, REC_CLIP's own step, the track's kind) | | yes (`u_reaches`, 385) | |
+| CLIP_OP on it (delete, double, quantize, empty) | | yes | |
+| TRACK_COPY over its track, TRACK_TYPE, TRACK_CLEAR, BAKE on its track | | yes | |
+| TRACK_COPY from its track | the recording goes on; the copy holds the clip as it is | | |
+| CLIP_MOVE onto it or from it (369), CLIP_COPY onto it or from it, CLIP_PUT onto it | | | yes (S10's engine half) |
+| REC_CLIP on its track | | the first ends at once, cut; Record stays on; the second begins | |
+| REC_CLIP on another track | both record | | |
+| PROJECT_NEW, PROJECT_LOAD | forgotten with the project (`halt`, 384) | | |
+| PROJECT_LOAD of a file that is not a project | nothing changes: refused before `halt` (Q11 c) | | |
+
+The table of the review's interactions, each row a check of `test_rec_table` (setup: track 2 holds clips in rows 1, 3 and 6, tracks 3 and 4
+in row 1; REC_CLIP into row 5 of track 2 with the clock stopped, so its clip begins at once; two and a half bars played, so three bars begun;
+"others" is every other clip of every track compared to the byte with the clips before):
+
+| Row | After |
+|---|---|
+| 1. another clip launched on its track | at the bar: 48 steps, 3 pages; Record off; the other clip plays and is chosen; others unchanged |
+| 2. its track stopped | 48; Record off; the track stopped |
+| 3. STOP ALL | 48; Record off |
+| 4. a scene launched (row 1) | 48; Record off; the scene's clip plays |
+| 4b. its own row's scene (the clip launched again) | the recording goes on, counted from its own start: RECORD 0 a bar later gives 64 |
+| 5. a second REC_CLIP on its track | the first 48 at once; the second records; Record on; RECORD 0 a bar later: the second 16 |
+| 6. REC_CLIP on another track | both record; RECORD 0: 64 and 16 |
+| 6b. .. and that track launches another clip | that one 16 when it is left; Record off then; the first cut at that tick, 64 |
+| 7. RECORD 0, the clock running | 48 at once; Record off; it plays on |
+| 8. RECORD 1, the clock running | nothing changes; RECORD 0 a bar later: 64 |
+| 9. RECORD 2, the clock running | Record on and the slot waiting until its line; then 48, playing from step 0-2; a REC_CLIP meanwhile refused (384) |
+| 10. the clock stopped; then RECORD 1, RECORD 2 | 48, Record off; RECORD 1 on with nothing recording; RECORD 2 with the clock stopped: Record off at once (384) |
+| 11a. RECORD 1 in a count-in | nothing changes: after the count the clip begins and records (RECORD 0 1.5 bars in: 32) |
+| 11b. RECORD 2 in a count-in | the count called off, Record off, the slot empty again, the player and the chosen clip as before (384) |
+| 11c. RECORD 0 in a count-in | the slot empty again and kept so after the count; Record off; the player and the chosen clip as before (384) |
+| 11d. PROJECT_NEW in a count-in | the new project's clip in that slot untouched (384) |
+| 12a. UNDO while it records (notes in it) | ended first (2 bars begun), Record off, then its notes taken back; REDO: the clip as cut, 32, 2 notes (385) |
+| 12b. UNDO of REC_CLIP's own step (nothing played) | ended first, the slot empty, not played on, the chosen clip the one before; REDO: the clip as cut, 48, not played (385) |
+| 12c. UNDO of another track's edit | the recording goes on |
+| 12d. REC_CLIP called off twice on one slot | two steps of undo: two undos leave the edit before them (385) |
+| 13. a row put in above it | it follows to row 6; RECORD 0 a bar later: row 6 is "CLIP 5", 64; others moved down one, unchanged |
+| 14. a row taken out above it | it follows to row 4; 64 there; others moved up one, unchanged |
+| 15. its own row taken out | ended first (48), Record off; the row gone; one undo: the row back with the clip as cut |
+| 16. a row pasted over its row | ended first; the pasted clip left as pasted a bar later; one undo: the clip as cut, 48 |
+| 17-19. CLIP_MOVE, CLIP_COPY onto it and from it; CLIP_PUT onto it | refused; the recording goes on; others unchanged |
+| 20. CLIP_OP delete on it | ended first; the slot stays empty a bar later (it grew back before); one undo: the clip as cut |
+| 20b. CLIP_OP double on it | ended first (48), then doubled: 96, kept |
+| 21. TRACK_COPY from its track / over it | from: goes on; over: ended first, the copy's clip left as copied |
+| 22. TRACK_TYPE on its track | ended first, 48, kept |
+| 23. BAKE on its track (another clip) | ended first, 48, kept; only the baked clip changed |
+| 24. PROJECT_LOAD refused, then PROJECT_NEW | refused: the recording, Record, the clock and the clip held go on; PROJECT_NEW: the new project's slot unused, 16, Record off |
+| 25. its loop's first page moved to 2 while it records | kept: la 1, 48 steps from there, 4 pages |
+| 25b. its loop from page 15 | it reaches step 256 at most while growing and when cut (it grew to 320 before) |
+| 26a-c. LAUNCH AT the bar, the beat, at once; RECORD 2 | ended on its own bar line: Record still on past the clock's line (beat, once), then 32 (bar) or 48 |
+| Q9a. REC_CLIP on an empty slot its player runs on, RECORD 0 before its bar | nothing grown (16), empty again |
+| Q3. RECORD 2 before its clip began | at the line the slot is empty, its wait withdrawn, clip 1 plays on and is chosen (384) |
+
+- **My choices, please check** (the rules do not give them; my default in brackets, built so):
+  1. Ending one recording by a launch, a stop or a command turns Record off, which ends every other recording too (row 6b) [yes, as 365's
+     "Record goes off with it"]. Only a second REC_CLIP on the same track and RECORD 2's own lines leave Record on.
+  2. The recording clip launched again (its own row's scene, its slot's launch, a restart): the recording goes on, its bars still counted from
+     its own start (row 4b) [goes on].
+  3. A row put in or taken out above it: the recording follows its clip [follows]; the commands that replace or take away its clip end it.
+  4. CLIP_COPY from a slot being recorded into is refused, as CLIP_MOVE from it is [refused]. CLIP_HOLD from it is left as it is: it holds the
+     clip as it is at that moment [unchanged].
+  5. BAKE, TRACK_TYPE, TRACK_CLEAR and TRACK_COPY end a recording on their track whatever clip they touch [the whole track].
+  6. Its loop's first page moved while it records: kept; its length is the bars begun from its start, as far as CLIP_SPAN lets it reach
+     [kept]. Before, the cut put the loop back to page 1.
+  7. RECORD 2 with several recordings: Record goes off on the last of their own bar lines, so an overdub on another track runs to it [the last
+     line].
+- **Unchanged:** the Move's own Record (RECORD 0 and 1, no REC_CLIP): `test_rec_move` gives the clip it gave at `3d12b29` (used, 16 steps, 1
+  page, notes on steps 3, 8 and 15, no name), on the tree before and after; no new code runs where no REC_CLIP was sent (`RN` empty).
+
+Tests: `tools/seqtest.c` `test_rec_table` (every row above; `fd-seqtest rec_table` runs it alone; `main` now takes test names), `test_rec_move`,
+`test_rec_clip`, `test_clip_move`, `test_clip_move_undo`. Before (`3d12b29`'s engine with this test file): 32 FAIL, `test_rec_move` passes.
+After: all pass. `tools/cmdtest.c`: all pass.
+
+## 384. A recording's end before its clip began, with the clock stopped and in a count-in; REC_CLIP's refusals (BETA-18-REVIEW-6 Q3, Q4, Q5, Q12 a, b)
+
+Said first by `test_rec_table` rows 9, 10, 11b-d, Q3 and Q12 on the tree before: RECORD 2 before the clip began emptied the slot but left
+its launch waiting, so at the bar the playing clip stopped and the head sat on the empty slot (Q3); in a count-in RECORD 0 left the player and
+the chosen clip on the emptied slot; RECORD 2 with the clock stopped or in a count-in left Record on (Q5); a project made in a count-in kept
+the recording alive, and the new project's clip in that slot was wiped when Play came (Q4); REC_CLIP took slot 21 (an own clip's) and wiped a
+used clip of 32 steps with no notes (Q12 a, b).
+
+- **The fix (`core/seq.c`, `core/cmd.c`):**
+  - Ended before its clip began (`rn_end_at`, `rn_t.t0` -1): the slot is empty again, its wait withdrawn, the player as it was before
+    REC_CLIP (`rn_t.was`: with the clock stopped REC_CLIP puts its clip on the player at once), the chosen clip the one before
+    (`rn_t.sel0`), where that one is a clip.
+  - RECORD 2 before its clip began ends where it would begin: at the launch's tick the slot is emptied and the launch does not happen.
+  - RECORD 2 with the clock stopped: Record off at once, as RECORD 0; in a count-in the count is called off first. Play stopped in a count-in
+    ends a recording waiting to begin (empty again, Record off with it).
+  - `halt` forgets every recording whatever the clock is doing (`q_rec_forget`).
+  - REC_CLIP is refused while a RECORD 2 end waits ("A recording is ending at the bar": the page's words "A RECORDING IS ENDING AT THE BAR."
+    are builder 15's), on a slot past the session's sixteen, and on a slot holding anything a person made (`clip_blank`: a slot as a new
+    project's empty one is, its used mark aside: the chosen clip's empty slot still takes a recording).
+- **Unchanged:** the Move's own Record (`test_rec_move` passes before and after); RECORD 0 in a count-in leaves the count running, as before
+  (my default: the rules name RECORD 2 only).
+
+Tests: `test_rec_table` rows 9 (REC_CLIP refused while the end waits), 10, 11a-d, Q3, Q12. Before: FAIL (9, 10, 11b, 11c, 11d, Q3, Q12).
+After: all pass.
+
+## 385. An undo or redo that reaches a recording ends it first; REC_CLIP always leaves its own step (BETA-18-REVIEW-6 Q6)
+
+Said first by `test_rec_table` rows 12a, 12b and 12d on the tree before: UNDO while the recording ran took back its notes, or REC_CLIP's own
+step, and the recording went on (the slot unused and unnamed while it recorded and sounded; Record on). REC_CLIP called off and sent again
+on the same slot left no step (the slot was as its last kept mark), so the second undo took back the edit before it.
+
+- **The fix (`core/model.c`, `core/cmd.c`):** `u_reaches(redo, t, c)` says whether the steps the next undo (or redo) takes, those joined with
+  it among them, change clip c of track t or the track whole (its kind, -5; a clip kept with a pad's sound, -6, or with its chain). UNDO and
+  REDO end each recording they reach first (cut, Record off), then act. A slot the step leaves unused is not played on (the player stops at
+  once, a wait on it withdrawn) and the track's chosen clip is the one before the recording. A row's step is seen to by the row's own code
+  (383). REC_CLIP keeps the slot for undo itself (`u_push`, its mark set), never through `mark`'s comparison.
+- **Unchanged:** an undo that reaches no recording (row 12c: another track's edit) leaves it recording. The Move's own Record
+  (`test_rec_move`).
+
+Tests: `test_rec_table` rows 12a-d. Before: 12a, 12b, 12d FAIL. After: all pass.

@@ -799,6 +799,7 @@ void u_push_launch(const char *what);                   /* the project's LAUNCH 
 void u_push_row(const char *what, int rs);              /* a scene's row as cmd.c keeps it (rs), as one step of undo */
 void u_join_last(void);
 void u_mark_move(int t, int from, int to);              /* the newest step (and those joined to it): clip from of track or strip t moved to slot to (380) */
+int u_reaches(int redo, int t, int c);                  /* would the next undo (redo 1: redo) change clip c of track t, or the whole track? (BETA-18-REVIEW-6 Q6, 385) */
 extern int u_mv_t, u_mv_from, u_mv_to;                  /* the last undo or redo was of such a move: its track or strip, -1 none (380) */                                 /* the newest step joined to the one before it: one step for undo and redo */
 void u_push_arr(const char *what, int t);               /* track t's timeline, its items and its lanes' points, as one step of undo */
 /* .. and of a kit's pad as it was (docs/M0-AUDIT.md 85): what it held is kept by cmd.c under a number, ps, and the
@@ -1451,7 +1452,13 @@ int q_capture_n(int t);                                 /* how many are kept for
 void q_capture_clear(void);                             /* all of them forgotten */
 int q_armed(int t);                                     /* track t is armed: the chosen one, or one armed as well (docs/mockups/arm/NOTES.md) */
 void q_rec_pass(void);                                  /* Record goes on: a new pass, one step of undo for every clip it writes into */
-void q_rec_new(int t, int c);                           /* clip c of track t is a new clip being recorded: it grows, and is cut when Record ends (REC_CLIP, docs/M0-AUDIT.md 365) */
+void q_rec_new(int t, int c, int sel0);                 /* clip c of track t is a new clip being recorded: it grows, and is cut when Record ends (REC_CLIP, docs/M0-AUDIT.md 365); sel0 the chosen clip before */
+int q_rec_clip(int t);                                  /* the new clip track t is recording, -1 none (383) */
+int q_rec_sel0(int t);                                  /* .. and the track's chosen clip before it */
+void q_rec_cut(int t, int off);                         /* track t's ends at once, cut to the bars begun (empty if none began); off 1: Record goes off with it, and every other (383) */
+void q_rec_shift(int t, int from, int by);              /* a row moved: the recording on track t of row from or below follows its clip by `by` rows (383) */
+int q_rec_ending(void);                                 /* RECORD 2's end waits for its bar line (384) */
+void q_rec_forget(void);                                /* a project made or opened: every recording forgotten (384) */
 void q_rec_end(int at_bar);                             /* Record ends: at once (0), or at the coming bar line (1, RECORD a 2) */
 int q_rec_slot(int t, int *waits);                      /* the slot of track t being recorded into, -1 none; *waits: its end waits for the bar line */
 void q_rec_quant(int on);                               /* notes recorded and captured are put on their steps exactly */
