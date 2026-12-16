@@ -14512,3 +14512,43 @@ CLEAN OUT UNUSED SOUNDS: still set aside. Only a new or opened project let go of
 Tests: `fdSelfTest.clean417()` (page; the sound put on by `putSound`, the clear sent as the page sends it, `cleanSounds` as the menu row
 calls it). Ordinary first: the file kept, then set aside after the clear. Before: `released` false. After: all pass. `fdSelfTest.smp382()`
 now undoes by the page's own Cmd+Z (the review's tests list): passes.
+
+## 418. With a return shown, a change of the hidden track's chosen clip never changes what is shown (BETA-18-REVIEW-6 S5)
+
+Proven first by the self-test below on the tree before: return A shown, BASS's chosen clip (hidden behind it) dragged to an empty slot of
+BASS: the clip moved, and return A was closed, BASS shown in its place.
+
+- **Cause:** the engine's chosen clip follows a clip moved within its track (369); `selSync` took the new choice up by `select`, which shows
+  the track.
+- **The fix (`web/js/main.js`):** with a return or the master shown, `selSync` takes a new choice of the hidden track's clip up out of sight
+  (`selHidden`: `sel.c` and the engine told, nothing of what is shown touched). With a track shown, as before.
+
+Tests: `fdSelfTest.drag418()` (page; the clip dragged by pointer events). Ordinary first: with BASS shown, its chosen clip dragged is chosen
+where it lands, one Cmd+Z puts it back. Then with return A shown. Before: `returnStays`, `returnStaysUndo` false. After: all pass.
+
+## 419. Delete takes only the timeline's item or point drawn as chosen; the mark is dropped when its thing is gone (BETA-18-REVIEW-6 S4)
+
+Proven first by the self-test below on the tree before: an item moved from one place to sixteen steps on and chosen there, Cmd+Z put it back
+(over the chosen place, not drawn as chosen): Delete took it out (the engine's ARR_EDIT finds the item over a place). A lane's point moved
+and chosen, Cmd+Z: Delete said "THE LEVEL POINT ... IS TAKEN OUT." of a point that was not there, and made a step of undo.
+
+- **The fix (`web/js/main.js`):** `pickFollow()`, at each change of the page's copy of the project beside `ownFollow`: an item or point
+  chosen whose thing is no longer at that very place is dropped (a mark just made, before the engine has answered with its thing, is
+  dropped only if not seen in 0.4 s). Delete with the timeline last pressed and its chosen thing gone takes nothing, here or elsewhere:
+  "NOTHING IS CHOSEN ON THE TIMELINE." (mine, please check). `lastPick` stays: without that, the first try of this fix let Delete fall
+  through to the chosen device and take BASS's instrument out (seen in the test).
+
+Tests: `fdSelfTest.del419()` (page; the items laid and moved by the commands the timeline's drags send; Delete and Cmd+Z by their keys).
+Ordinary first: an item chosen, Delete takes it. Before: `itemMarkDropped`, `itemKept`, `ptMarkDropped`, `ptNoFalseWords` false. After: all
+pass, the track's devices untouched (`devsKept`), with `z5` and `p13` in the same page.
+
+## 420. Cmd+V of a copied timeline item with a return shown lays nothing on the hidden track (BETA-18-REVIEW-6 S11)
+
+Proven first by the self-test below on the tree before: an item copied by its list's COPY, return A shown, Cmd+V: the item was pasted on
+BASS (hidden behind return A), "SUB 1 IS PASTED AT BAR 129."
+
+- **The fix (`web/js/main.js`):** `pasteChosen`'s item paste is refused while a return or the master is shown: "RETURN A HAS NO ITEMS ON THE
+  TIMELINE: CHOOSE A TRACK, THEN PASTE THE ITEM." (the words mine, please check). An item's list's PASTE HERE names its own track, as before.
+
+Tests: `fdSelfTest.paste420()` (page). Ordinary first: Cmd+V with BASS shown lays the item at the playhead. Before: `hiddenUnchanged`,
+`refused` false. After: all pass.

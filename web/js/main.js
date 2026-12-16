@@ -509,6 +509,12 @@ function select(t, c) {
   sel = { t, c };
   node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.a > 0 || wz.b < 1 ? wz.b : 0, wp: wz.wp | 0 } });
 }
+// the hidden track's chosen clip changed while a return or the master is shown (BETA-18-REVIEW-6 S5): taken up, and nothing of what is shown changes
+function selHidden(t, c) {
+  if (t === sel.t && c === sel.c) return;
+  sel = { t, c };
+  node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.a > 0 || wz.b < 1 ? wz.b : 0, wp: wz.wp | 0 } });
+}
 // ---------------------------------------------------------------- what is chosen, in step with everyone else
 // The chosen track, each track's chosen device and a kit's chosen pad are the project's (docs/M0-AUDIT.md 49): choose
 // one here and the Move's own controls and any other page show it; choose one there and this page does. Whichever
@@ -541,7 +547,7 @@ function selSync() {
     else if (sel.c >= 0 && sel.c < 16 && sel.c !== syn.c[t]) { send("w_clipsel", t, sel.c);      // (an own clip is in no session slot: the chosen one stays)
       syn.c[t] = sel.c; syn.cw[t] = at + 1500; }
     else if (mc === syn.c[t]) syn.cw[t] = 0;
-    else if (!mine(syn.cw[t] || 0)) { syn.c[t] = mc; select(t, mc); } }
+    else if (!mine(syn.cw[t] || 0)) { syn.c[t] = mc; if (showMaster && strip >= 0) selHidden(t, mc); else select(t, mc); } }      // (a return shown: the hidden track's choice taken up out of sight, BETA-18-REVIEW-6 S5)
   if (!showMaster) {
     const md = T.dev === undefined ? 1 : T.dev | 0, code = devCode(seldev);
     // (the Move on a box this page has none of, its MACROS or a modulator: this page stays where it is, and what it has chosen
@@ -1894,7 +1900,7 @@ async function run() {
       }      // the first message: only the names
       if (!model || !CAT) return;                         // the project itself, or the catalog of devices, has not arrived yet
       S = Object.assign(e.data, derive(model, sel.t, sel.c, e.data.lanes));      // the chosen clip, the session and the arrangement: from the page's own copy
-      ownFollow(); samplesFollow();
+      ownFollow(); samplesFollow(); pickFollow();
       S.state = stateOf(e.data.state, model, CAT);
       S.seq = Uint8Array.from(model.tracks, (k) => { const d = find(k.devices, "seq"), y = d && CAT.byType.get(d.type); return y ? y.kind : 0; });     // which sequencer plays each track: the project's
       if (fixPitch) { fixPitch = false; lastPitch = tr(sel.t).type === 2 ? 36 + (model.tracks[sel.t].pad | 0) : 48; }     // a project just arrived: the note a new step gets
@@ -2834,6 +2840,7 @@ function copyChosen() {
 }
 function pasteChosen() {
   if (!S || !model) return;
+  if (arrange && (lastPick === "item" || focusKind === "track") && arrCopy && showMaster && strip >= 0) return say(SNAME[strip] + " HAS NO ITEMS ON THE TIMELINE: CHOOSE A TRACK, THEN PASTE THE ITEM.");      // (never onto the hidden track: BETA-18-REVIEW-6 S11)
   if (arrange && (lastPick === "item" || focusKind === "track") && arrCopy) return arrPaste(sel.t, asnap(Math.round((S.state[9] + S.state[12]) * 16)));      // an item: at the playhead, on the chosen track
   const cb = clipboard;
   if (!cb) return say("NOTHING IS COPIED YET. " + CMDKEY.toUpperCase() + "+C COPIES THE CHOSEN CLIP, TRACK OR DEVICE.");
@@ -4232,6 +4239,22 @@ function arrLane(t, id, y, h, gx, gw, x0, pw, from = 0, to = 1e9, writing = null
     if (ov || me) box(dx - 2, dy - 2, 9, 9, INK);         // the point under the pointer, in a white box
     rect(dx + 2, dy, 1, 5, INK); rect(dx + 1, dy + 1, 3, 3, INK); rect(dx, dy + 2, 5, 1, INK);
   });
+}
+// The timeline's item and point chosen, after any change of the project (an undo among them): a mark whose thing is no longer there, at that
+// very place, is dropped, so Delete never takes an item or point that is not drawn as chosen (BETA-18-REVIEW-6 S4). lastPick stays: the
+// timeline is still what was last pressed, and Delete then takes nothing at all
+// (a mark just made names a thing the engine has not answered with yet: it is dropped only once seen there and then gone, or never seen in 0.4 s: a look or two of the engine's)
+const pickLook = new WeakMap();
+function pickGone(m, here) {
+  if (here) { pickLook.set(m, -1); return false; }
+  const t0 = pickLook.get(m);
+  if (t0 === undefined) { pickLook.set(m, performance.now()); return false; }
+  return t0 < 0 || performance.now() - t0 > 400;
+}
+function pickFollow() {
+  if (!model || !S) return;
+  if (selArr && pickGone(selArr, !!S.arr && arrParse()[selArr.t].some((i) => i.at === selArr.at))) selArr = null;
+  if (selPt && pickGone(selPt, !!model.tracks[selPt.t] && lanePts(selPt.t, selPt.id).some((q) => q[0] === selPt.pos))) selPt = null;
 }
 function arrPointDel(t, id, p) { send("w_arrlane", t, 1, id, p); if (selPt && selPt.t === t && selPt.id === id && selPt.pos === p) selPt = null; say("THE " + ALN[id] + " POINT AT " + posWords(p).toUpperCase() + " IS TAKEN OUT."); }
 function arrPointMenu(t, id, p) {
@@ -7767,6 +7790,113 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.ok = out.chosen && out.moved && /^.* OF .* MOVED TO SLOT \d+\.$/.test(out.wMoved) && out.underPointer && out.undoBoth && out.copied && / COPIED TO SLOT \d+\.$/.test(out.wCopied) && out.plusTag
       && out.replaced && out.lockCounted && out.kitHas && out.refusedRet && out.escNothing && out.selfNothing && out.outNothing && out.recNotCarried && out.retMoved && out.retAcross && out.leftAsFound;
     window.fdSelfTest.drag1Result = out; console.log("A CLIP DRAGGED TO ANOTHER SLOT page check", JSON.stringify(out));
+    return out;
+  },
+  // S5 of BETA-18-REVIEW-6 (docs/M0-AUDIT.md 418): with a return shown, the hidden track's chosen clip dragged to another slot of its track.
+  // Ordinary first: with BASS shown, its chosen clip dragged: chosen where it lands. Then return A shown, BASS's chosen clip dragged: the clip
+  // moved, return A still shown, BASS's choice where the clip landed (the engine's, taken up out of sight). -> fdSelfTest.drag418Result
+  drag418: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o }));
+    const ev = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, strips: ui.strips };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); ui.tab = 0; ui.strips = true; select(1, 0); frame1();
+    const t = 1, used = () => tr(t).used | madeOf(t), u0 = used(), c0 = JSON.stringify(clipOf(model, t, 0));
+    const slot = (k) => { frame1(); return { x: t * CW + TOPX + (CW >> 1) + 6, y: rowY(k) + (ROW >> 1) }; };
+    const dragTo = async (k, k2) => { const a = slot(k), b = slot(k2); ev("pointermove", a.x, a.y); ev("pointerdown", a.x, a.y); ev("pointermove", a.x + 4, a.y + 1); ev("pointermove", b.x, b.y); frame1(); ev("pointerup", b.x, b.y);
+      for (let i = 0; i < 12; i++) { await wait(100); frame1(); } };
+    const [e1, e2] = [...Array(8).keys()].filter((q) => q > 0 && !(used() >> q & 1));
+    // the ordinary case
+    await dragTo(0, e1); out.trackFollowed = !showMaster && sel.t === t && sel.c === e1 && !(used() >> 0 & 1);
+    key("z", { metaKey: true }); await wait(600); frame1(); select(t, 0); for (let i = 0; i < 6; i++) { await wait(100); frame1(); }
+    out.back = JSON.stringify(clipOf(model, t, 0)) === c0;
+    // return A shown, BASS's chosen clip dragged
+    selectStrip(0); for (let i = 0; i < 4; i++) { await wait(100); frame1(); }
+    out.hiddenChosen = showMaster && strip === 0 && sel.t === t && sel.c === 0;
+    await dragTo(0, e2);
+    out.moved = !!(used() >> e2 & 1) && !(used() >> 0 & 1);
+    out.returnStays = showMaster && strip === 0;
+    out.hiddenFollowed = sel.t === t && sel.c === e2;
+    key("z", { metaKey: true }); for (let i = 0; i < 8; i++) { await wait(100); frame1(); }
+    out.returnStaysUndo = showMaster && strip === 0;
+    ui.tab = was.tab; ui.strips = was.strips; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = used() === u0 && JSON.stringify(clipOf(model, t, 0)) === c0;
+    out.ok = out.trackFollowed && out.back && out.hiddenChosen && out.moved && out.returnStays && out.hiddenFollowed && out.returnStaysUndo && out.leftAsFound;
+    window.fdSelfTest.drag418Result = out; console.log("A HIDDEN TRACK'S CHOSEN CLIP DRAGGED page check", JSON.stringify(out));
+    return out;
+  },
+  // S4 of BETA-18-REVIEW-6 (docs/M0-AUDIT.md 419): Delete after an undo takes only what is drawn as chosen. Ordinary first: an item chosen,
+  // Delete takes it. Then an item moved from bar 1 to step 17 and chosen there, Cmd+Z puts it back at bar 1 (over step 17, not drawn as
+  // chosen): the mark is dropped and Delete takes nothing. A lane's point moved from 8 to 12 and chosen, Cmd+Z: the mark dropped, Delete
+  // says nothing deleted. -> fdSelfTest.del419Result
+  del419: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o }));
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, fk: focusKind, lp: lastPick, sh: stepsHeld, sd: seldev, gf: gridFocus };
+    if (showMaster) { showMaster = false; strip = -1; }
+    select(1, 0); setArrange(true); await wait(300); frame1();
+    const t = 1, items = () => arrParse()[t], n0 = items().length, base = 1024;      // (far along the timeline: clear of the demo's items)
+    const choose = (at) => { lastPick = "item"; selArr = { t, at }; focusKind = "track"; }, nd0 = model.tracks[t].devices.length;
+    // the ordinary case
+    send("w_arrlay", t, base, 32, 0, 0); await wait(400); frame1(); choose(base);
+    key("Delete"); await wait(400); frame1(); out.ordinary = items().length === n0;
+    // moved, chosen where it landed, undone
+    send("w_arrlay", t, base, 32, 0, 0); await wait(400);
+    send("w_arredit", t, base, 0, base + 16); await wait(400); choose(base + 16); frame1();
+    out.movedChosen = !!arrChosen();
+    key("z", { metaKey: true }); for (let i = 0; i < 6; i++) { await wait(100); frame1(); }
+    out.backAt = items().some((i) => i.at === base);
+    out.itemMarkDropped = !selArr;
+    key("Delete"); await wait(400); frame1();
+    out.itemKept = items().some((i) => i.at === base); out.devsKept = model.tracks[t].devices.length === nd0;
+    send("w_arredit", t, base, 5, 0); await wait(400);
+    // a lane's point
+    const id = 0, pts = () => lanePts(t, id).map((q) => q[0]).join();
+    const p0 = pts();
+    send("w_arrlane", t, 0, id, base + 8, 0.5); await wait(400); gest.begin();
+    send("w_arrlane", t, 1, id, base + 8); send("w_arrlane", t, 0, id, base + 12, 0.5); await wait(400);      // (moved: as a point's drag sends it, one gesture)
+    lastPick = "point"; selPt = { t, id, pos: base + 12 }; frame1();
+    key("z", { metaKey: true }); for (let i = 0; i < 6; i++) { await wait(100); frame1(); }
+    out.ptBack = lanePts(t, id).some((q) => q[0] === base + 8);
+    out.ptMarkDropped = !selPt;
+    flash = { text: "", until: 0 }; key("Delete"); await wait(400); frame1();
+    out.ptWords = heard(); out.ptNoFalseWords = !/POINT AT .* IS/.test(out.ptWords) && model.tracks[t].devices.length === nd0;
+    send("w_arrlane", t, 1, id, base + 8); await wait(300);
+    selArr = null; selPt = null; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st);
+    focusKind = was.fk; lastPick = was.lp; stepsHeld = was.sh; seldev = was.sd; gridFocus = was.gf; frame1();
+    out.leftAsFound = items().length === n0 && pts() === p0;
+    out.ok = out.ordinary && out.movedChosen && out.backAt && out.itemMarkDropped && out.itemKept && out.devsKept && out.ptBack && out.ptMarkDropped && out.ptNoFalseWords && out.leftAsFound;
+    window.fdSelfTest.del419Result = out; console.log("DELETE AFTER AN UNDO page check", JSON.stringify(out));
+    return out;
+  },
+  // S11 of BETA-18-REVIEW-6 (docs/M0-AUDIT.md 420): Cmd+V after the item list's COPY, with a return shown, lays no item on the hidden track.
+  // Ordinary first: an item copied by its list's COPY, Cmd+V with BASS shown lays it at the playhead. Then return A shown: Cmd+V is refused in
+  // words, BASS's timeline unchanged. -> fdSelfTest.paste420Result
+  paste420: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const cmdK = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: true, bubbles: true }));
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, ac: arrCopy };
+    if (showMaster) { showMaster = false; strip = -1; }
+    select(1, 0); setArrange(true); await wait(300); frame1();
+    const t = 1, items = () => arrParse()[t], n0 = items().length, base = 1024;
+    send("w_arrlay", t, base, 16, 0, 0); await wait(400); frame1();
+    const it = items().find((i) => i.at === base);
+    arrCopyItem(t, it); lastPick = "item"; selArr = { t, at: base };      // (the item list's COPY row)
+    send("w_arrseek", 128); await wait(300); frame1();
+    cmdK("v"); await wait(500); frame1();
+    out.ordinary = items().length === n0 + 2;
+    if (out.ordinary) { cmdK("z"); await wait(500); frame1(); }
+    selectStrip(0); frame1(); lastPick = "item"; focusKind = "track";
+    const n1 = items().length;
+    cmdK("v"); await wait(500); frame1();
+    out.words = heard(); out.hiddenUnchanged = items().length === n1; out.refused = /HAS NO ITEMS ON THE TIMELINE/.test(out.words);
+    if (!out.hiddenUnchanged) { cmdK("z"); await wait(500); }
+    send("w_arredit", t, base, 5, 0); await wait(400);
+    arrCopy = was.ac; selArr = null; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = items().length === n0;
+    out.ok = out.ordinary && out.hiddenUnchanged && out.refused && out.leftAsFound;
+    window.fdSelfTest.paste420Result = out; console.log("AN ITEM PASTED WITH A RETURN SHOWN page check", JSON.stringify(out));
     return out;
   },
   // P3, P4 and P5 of the design session's list (docs/M0-AUDIT.md 359): the kit hearing's take-off wait. Ordinary first: A heard, B clicked, B
@@ -17464,6 +17594,9 @@ addEventListener("keydown", (e) => {
   if (e.key === "Escape" && drag && carry && carry.clip) { const q = carry.clip; carry = null; drag.dead = true; say(clipName(q.t, q.k) + " OF " + trackName(q.t) + " STAYS WHERE IT WAS."); return; }      // (a clip carried: nothing moved, 369; the press dead, so no move after it carries it again: BETA-18-REVIEW-6 S1)
   if (e.key === "Escape") { if (menu) menu = null; else if (askBox) { askBox = null; say("NOT DONE."); } else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockNone(); send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
   if ((e.key === "Delete" || e.key === "Backspace") && !arrange && gridFocus && focusKind === "clip") { e.preventDefault(); if (sxOn) deleteClip(sxT(strip), sselOf(strip)); else deleteClip(sel.t, sel.c); return; }      // the chosen clip, when the slots were what was last pressed: a return's or the master's too (BETA-18-REVIEW-3 U2, 325)
+  if ((e.key === "Delete" || e.key === "Backspace") && arrange && ((lastPick === "point" && !(selPt && lanePts(selPt.t, selPt.id).some((q) => q[0] === selPt.pos))) || (lastPick === "item" && !arrChosen()))) {      // the timeline last pressed, its chosen thing gone since (an undo): nothing taken, neither on the timeline nor elsewhere (BETA-18-REVIEW-6 S4)
+    e.preventDefault(); selPt = null; selArr = null; say("NOTHING IS CHOSEN ON THE TIMELINE."); return;
+  }
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selPt && lastPick === "point") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrPointDel(selPt.t, selPt.id, selPt.pos); return; }      // a lane's point chosen
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selArr && lastPick === "item") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", selArr.t, selArr.at, 5, 0); selArr = null; say("THE ITEM IS DELETED."); return; }      // (the timeline's point and item only while the timeline was what was last pressed: a title pressed since is the effect's Delete, BETA-18-REVIEW-4 Z5, 346)
   if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && selNote && selNote.t === sel.t && selNote.c === sel.c && model && !sxOn) {      // the chosen note
