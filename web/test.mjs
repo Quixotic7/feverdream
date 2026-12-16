@@ -2054,6 +2054,42 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     okCopy && bNow === aWas && idsOwn && mmOk && JSON.stringify(JSON.parse(lk).sort()) === want && aSame && bBack && bRedo && no1 && no2 && no3 && no4 && same,
     "B " + bNow + " (A " + aWas + "); B's locks " + lk + " want " + want + "; strips " + stWas + " -> " + stNow + "; own ids " + idsOwn + "; macros, maps and modulators " + JSON.stringify([mA, mB, modA.length, modB.length]) + " " + mmOk + ", A the same " + aSame + ", undo " + bBack + ", redo " + bRedo + ", refused " + [no1, no2, no3, no4] + ", tracks the same " + same);
 }
+{ // the clip's live functions on a return's or the master's clip, by the track's own FN on its address (docs/M0-AUDIT.md 280): the master's
+  // level locked to nothing on its step 2 silences that step; SWING starts the silence late, LENGTH ends it early, QUANTIZE pulls a step
+  // nudged late back onto its place, HUMANIZE moves it by chance; TRANSPOSE, STRUM and VELOCITY are refused; the tracks' clips untouched
+  const run = (kind, amt, micro = 0, bars = 1) => {
+    const x = engine();
+    x.w_new();
+    for (let s = 0; s < 16; s++) x.w_toggle(1, 0, s, 48);
+    x.w_toggle(10, 0, 1, 60); x.w_lockput(10, 0, 1, 0xFFFFFF02, 0, 0);
+    if (micro) x.w_noteedit(10, 0, 1, 60, 3, micro);
+    let added = null;
+    if (kind) { added = x.w_fn(10, 0, 0, 0, kind); x.w_fn(10, 0, 3, 0, amt); }
+    const sc = ((x.model().sclips || [])[2] || []).find((q) => q.i === 0) || {}, fns = JSON.stringify(sc.fns || []);
+    x.solo(1); x.w_launch(1, 0); x.w_play(1);
+    const r = [];
+    x.play(BAR * (1 + bars), (b, f) => { let s = 0; for (let i = 0; i < 256; i++) s += f[i] * f[i]; r.push(Math.sqrt(s / 256)); });
+    const loud = [...r].sort((a, b) => a - b)[Math.floor(r.length / 2)], out = [];
+    for (let k = 1; k <= bars; k++) {                    // each bar from the second: where the silence begins and ends, in blocks from step 2's place
+      const s0 = k * BAR + Math.round(BAR / 16), q = (i) => r[i] < loud * 0.1;
+      let a = s0 - 20; while (a < s0 + 60 && !q(a)) a++;
+      let e = a; while (e < s0 + 120 && q(e)) e++;
+      out.push([a - s0, e - s0]);
+    }
+    return { x, out, fns, added };
+  };
+  const plain = run(0, 0).out[0], sw = run(4, 100), ln = run(7, 25), late = run(0, 0, 12).out[0], qn = run(1, 100, 12), hu = run(3, 100, 0, 6);
+  const x = engine(); x.w_new();
+  const was = JSON.stringify(x.model().tracks.map((T) => T.clips));
+  const no = [5, 2, 6].map((k) => (x.w_fn(9, 0, 0, 0, k), x.last && !x.last.ok && /notes/.test(x.last.err || "")));
+  x.w_fn(9, 0, 0, 0, 1); const ok5 = x.last && x.last.ok; x.w_fn(9, 0, 5, 0, 5); const no5 = x.last && !x.last.ok;
+  const same = JSON.stringify(x.model().tracks.map((T) => T.clips)) === was && JSON.stringify(sw.x.model().tracks[1].clips) === JSON.stringify(run(0, 0).x.model().tracks[1].clips);
+  const step = BAR / 16, hs = hu.out.map((o) => o[0]), hmoved = hs.some((v) => v > plain[0] + 2) && hs.every((v) => v >= plain[0] - 1 && v <= plain[0] + step / 4 + 2);
+  ok("a return's and the master's clip take QUANTIZE, HUMANIZE, SWING and LENGTH by the track's FN on its address, heard in its locks' timing; TRANSPOSE, STRUM and VELOCITY refused; the tracks' clips untouched",
+    sw.fns === "[4,0,100]" && sw.out[0][0] > plain[0] + step / 4 && ln.out[0][1] - ln.out[0][0] < (plain[1] - plain[0]) * 0.5 && late[0] > plain[0] + step / 3 && Math.abs(qn.out[0][0] - plain[0]) <= 2
+      && hmoved && no.every(Boolean) && ok5 && no5 && same,
+    "silence on step 2 from/to (blocks): plain " + plain + ", SWING 100 " + sw.out[0] + ", LENGTH 25 " + ln.out[0] + ", nudged late " + late + ", QUANTIZE 100 " + qn.out[0] + ", HUMANIZE 100 starts " + hs + "; fns " + sw.fns + "; refused " + no + "/" + no5 + ", tracks the same " + same);
+}
 { // a track's lanes on the timeline (core.h, fd_apt), by the page's own commands: two points of the level, and the
   // arrangement plays the track rising; the points come to the page with the project, and a lane is cleared
   const x = engine();

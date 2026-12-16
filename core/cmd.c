@@ -934,6 +934,7 @@ static int sx_clip_op(const fd_cmd *k)
     case FC_LAUNCH: case FC_CLIP_LAUNCH: case FC_CLIP_COPY: case FC_CLIP_NAME: case FC_CLIP_LEN:     /* (its clips launched, set, copied, named and made, as a track's: 274) */
     case FC_TRACK_COPY:                                 /* (a return made a copy of the other whole: 276) */
     case FC_STEP_TOOL:                                  /* (the Move's clip tools on a return's or the master's clip: 278) */
+    case FC_FN:                                         /* (QUANTIZE, HUMANIZE, SWING and LENGTH on a return's or the master's clip: 280) */
         return 1;
     case FC_PARAM_SET:                                  /* a clip's own values (its speed, feel, length, direction), or a lock on a step by its device's id */
         return (k->dv == DV_SEQ && k->a >= CL_SPEED && k->d <= 0) || (k->b >= 0 && k->d != 0);
@@ -4097,8 +4098,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_FN: {
-        fd_clip *cl = &P.t[t].clip[c];
+        fd_clip *cl = SXCL(t, c);
         const int at = k->b, v = k->d;
+        if (SXT(t) && ((k->a == 0 && (v == LF_TRANS || v == LF_STRUM || v == LF_VEL)) || (k->a == 5 && (v == LF_TRANS || v == LF_STRUM || v == LF_VEL))))
+            return refuse(r, "That function works on notes. A return's clip holds locks only");      /* (TRANSPOSE, STRUM, VELOCITY: none on a return, the design session's Q3) */
         edit(k, t, c);
         cl->used = 1;
         switch (k->a) {

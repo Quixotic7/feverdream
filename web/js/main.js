@@ -421,7 +421,7 @@ function sendBack(f, ...a) {
   node.port.postMessage({ name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: FLAG_CONT | FLAG_BACK }, m.blob ? [m.blob.buffer] : []);
 }
 let ownTo = null;                                       // an item just made its own: the edits still aimed at its session clip go to its own (until the page's copy shows it)
-const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_trackcopy", "w_tool"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
+const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_trackcopy", "w_tool", "w_fn"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
 const send1 = (f, ...a) => {
   if (SQS >= 0 && SXMM.has(f) && a[0] === sel.t) a = [8 + SQS, ...a.slice(1)];     // a strip's macros, mappings and modulators (248)
   else if (SXE.has(f) && typeof a[0] === "number" && a[0] < 0 && a[0] >= -3) { a = [8 + (-1 - a[0]), ...a.slice(1)]; if (f === "w_clipcopy" && a[2] < 0 && a[2] >= -3) a[2] = 8 + (-1 - a[2]); if (f === "w_trackcopy" && a[1] < 0 && a[1] >= -3) a[1] = 8 + (-1 - a[1]); if (f === "w_tool") a[3] = a[2] === 0 || a[2] === 4 || a[2] === 5 ? 60 : -1; }     // (a SEQ tool: the track's STEP_TOOL on its address, its steps one row at the pitch they are put at: 278)     // (no translation into the strip's own commands: the track's, 266)
@@ -3358,7 +3358,7 @@ function sxView(s) {                                    // the strip's chosen cl
 }
 // A track's step command for a strip's address, as the strip's: 1 when it was one. What a strip's step has not (a
 // velocity, a ratchet, a slide, a note's pitch) goes nowhere
-const SXF = new Set(["w_noteedit", "w_trig", "w_stepunset", "w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_clipspan", "w_set", "w_mark", "w_audition", "w_pad", "w_padsel", "w_lockput", "w_lockdel", "w_fn"]);
+const SXF = new Set(["w_noteedit", "w_trig", "w_stepunset", "w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_clipspan", "w_set", "w_mark", "w_audition", "w_pad", "w_padsel", "w_lockput", "w_lockdel"]);
 function sxMixType(s) {                                // a strip's MIX worded as a track's mixer is (its LEVEL and PAN the same ids), DRIVE and GLUE as percents (248)
   const tm = CAT && CAT.byType.get(64), dl = CAT && CAT.effects.find((z) => z.name === "DELAY"), dw = dl && dl.params.find((q) => q.label === "DRY/WET" || q.label === "MIX");     // (a percent of 0..1, worded as DELAY's DRY/WET is)
   const pct = (id, label) => ({ ...(dw || {}), id, label, name: label[0] + label.slice(1).toLowerCase() });
@@ -6538,6 +6538,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         const q = sclipOf(0, sselOf(0)); out.phoneStep = !!h11 && (q.notes || []).some((n) => n[0] === 10) && (q.notes || []).length === n0 + 1 && JSON.stringify(model.tracks[t0].clips) === was0;
         send("w_toggle", A, sselOf(0), 10, 60); await wait(300); }
       out.folNamesReturn = folT(3, A) === "the next clip down on Return A starts; after the last, the first" && folT(5, sxT(2)) === "the master's first clip starts" && folT(5, t0) === FOLT[5];     // (FOLLOW's tips name the return: 275)
+      // FUNCTIONS on return A's CLIP tab (280): the add-list holds the four that move a step and its hold; SWING added by it reaches return A's
+      // clip by the track's FN on its address; its row's list offers the same four; taken out again; the track behind unchanged
+      { selectStrip(0); ui.tab = 1; ui.ctab = 0; frame1(); const k1 = sselOf(0), was1 = JSON.stringify(model.tracks[t0].clips);
+        const add = hits.find((h) => /^Add a live function\. It moves the steps/.test(h.tip || "")); menu = null; if (add) add.click();
+        out.fnAdd = menu ? menu.items.map((r) => r.label).join("|") : ""; const sw = menu && menu.items.find((r) => r.label === "SWING"); if (sw) sw.pick(); menu = null;
+        await wait(500); frame1(); out.fnSwing = JSON.stringify(sclipOf(0, k1).fns || []);
+        const row = hits.find((h) => /^SWING \d+, function 1 of 1/.test(h.tip || "")); if (row) row.click();
+        out.fnRow = menu ? menu.items.map((r) => r.label).join("|") : ""; const out1 = menu && menu.items.find((r) => r.label === "TAKE IT OUT"); if (out1) out1.pick(); menu = null;
+        await wait(500); out.fnGone = !(sclipOf(0, k1).fns || []).length && JSON.stringify(model.tracks[t0].clips) === was1; }
       ui.tab = 0;
     }
     out.pass = out.trackLanesNoMute && out.trackLanesMixer && out.mixerNoMute && out.returnLanesNoMute && out.chosenOnStrip && out.letGoToTrack && out.letGoToStrip && /RETURN A: .* LAUNCHED|RETURN A STOPS/.test(out.enter) && /KEEPS ITS OWN NAME/.test(out.f2) && /HOLD LOCKS, NOT SOUND/.test(out.r)
@@ -6545,7 +6554,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       && out.clipRate && out.clipLen && out.clipDir && out.clipGlide && out.clipAddMix && out.trackUnchanged
       && out.toolRot && /BAKE WRITES NOTES/.test(out.bake) && out.lowerLanes === "CHANCE|CONDITION|FUNCTION|FN AMOUNT"
       && /^RENAME\|(PLAY|STOP)\|COPY\|PASTE HERE\|(DELETE|NEW CLIP)$/.test(out.slotRows) && out.pastedOnB && /HOLDS LOCKS ONLY/.test(out.noTrackPaste) && out.modeToggle && out.folNamesReturn
-      && out.colRowsA === "MUTE|STOP ITS CLIP|COPY THE TRACK|PASTE OVER IT" && out.colRowsM === "STOP ITS CLIP" && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed && out.phoneStep;
+      && out.colRowsA === "MUTE|STOP ITS CLIP|COPY THE TRACK|PASTE OVER IT" && out.colRowsM === "STOP ITS CLIP" && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed && out.phoneStep
+      && out.fnAdd === "QUANTIZE|HUMANIZE|SWING|LENGTH" && /^\[4,0,\d+\]$/.test(out.fnSwing) && out.fnRow === "TAKE IT OUT|MAKE IT QUANTIZE|MAKE IT HUMANIZE|MAKE IT SWING|MAKE IT LENGTH" && out.fnGone;
     console.log("STRIPS page check", JSON.stringify(out));
     return out;
   },
@@ -13839,8 +13849,9 @@ function drawBottom() {
 // bottom, while the notes stay as written. A row is a function: its power, its name (click for a list: move it, swap
 // it, take it out) and its amount (drag). The dashed row adds one.
 let FNINFO = [];
+const SXFN = new Set(["QUANTIZE", "HUMANIZE", "SWING", "LENGTH"]);     // the functions a return's clip has: those that move a step and its hold (the design session's Q3; 280)
 function drawFns(t, c, y, bottom, col, ox) {
-  const F = S.fns || [0], n = F[0], RH = 12;
+  const isx = t < 0, F = (isx ? sxView(-1 - t).fns : S.fns) || [0], n = F[0], RH = 12, kinds = FNINFO.map((k, j) => [k, j]).slice(1).filter(([k]) => !isx || SXFN.has(k.name));
   if (bottom - y < 22 || !FNINFO.length) return;
   text(3, y, "FUNCTIONS", DIM);
   let ry = y + 10;
@@ -13854,7 +13865,7 @@ function drawFns(t, c, y, bottom, col, ox) {
       click: () => openMenu(ox + 16, ry + RH, q.name, [
         ...(i > 0 ? [{ label: "MOVE IT UP", pick: () => send("w_fn", t, c, 2, i, i - 1) }] : []), ...(i < n - 1 ? [{ label: "MOVE IT DOWN", pick: () => send("w_fn", t, c, 2, i, i + 1) }] : []),
         { label: "TAKE IT OUT", pick: () => send("w_fn", t, c, 1, i, 0) },
-        ...FNINFO.slice(1).map((k, j) => ({ label: "MAKE IT " + k.name, on: j + 1 === kind, pick: () => send("w_fn", t, c, 5, i, j + 1) }))]) });
+        ...kinds.map(([k, j]) => ({ label: "MAKE IT " + k.name, on: j === kind, pick: () => send("w_fn", t, c, 5, i, j) }))]) });
     const ov = hit(57, ry, 26, RH - 1, { tip: q.name + " " + val + ". Drag up or right for more, down or left for less", start: () => amt, drag: (d, v0) => send("w_fn", t, c, 3, i, v0 + Math.round(upOf(d) / 2)) });
     if (op) rect(3, ry, 13, RH - 1, col); if (onm) rect(16, ry, 41, RH - 1, col); if (ov) rect(57, ry, 26, RH - 1, col);
     box(6, ry + 4, 6, 5, op ? PAPER : ink); rect(8, ry + 4, 2, 1, op ? col : on ? INK : PAPER); rect(8, ry + 2, 2, 4, op ? PAPER : ink);
@@ -13862,8 +13873,8 @@ function drawFns(t, c, y, bottom, col, ox) {
     text(81 - tw(val), ry + 2, val, ov ? PAPER : ink);
   }
   if (n < 6 && ry + RH <= bottom) {
-    const oa = hit(3, ry, 80, RH - 1, { tip: "Add a live function. It changes the notes as they play; the notes stay as written",
-      click: () => openMenu(ox + 3, ry + RH, "ADD A FUNCTION", FNINFO.slice(1).map((k, j) => ({ label: k.name, pick: () => send("w_fn", t, c, 0, 0, j + 1) }))) });
+    const oa = hit(3, ry, 80, RH - 1, { tip: isx ? "Add a live function. It moves the steps and how long their locks hold as they play; the steps stay as written" : "Add a live function. It changes the notes as they play; the notes stay as written",
+      click: () => openMenu(ox + 3, ry + RH, "ADD A FUNCTION", kinds.map(([k, j]) => ({ label: k.name, pick: () => send("w_fn", t, c, 0, 0, j) }))) });
     for (let x = 3; x < 83; x += 4) { rect(x, ry, 2, 1, oa ? col : GREY); rect(x, ry + RH - 2, 2, 1, oa ? col : GREY); }
     rect(3, ry, 1, RH - 1, oa ? col : GREY); rect(82, ry, 1, RH - 1, oa ? col : GREY);
     text(40, ry + 2, "+", oa ? col : INK);
@@ -14055,7 +14066,7 @@ function drawClip() {
   button(56, y0 + 77, 13, 13, "+", false, { tip: "A page longer: 16 steps", click: () => send("w_cliplen", t, c, Math.min(256, len + 16)) });
   button(47, y0 + 65, 38, 11, "TOOLS", ui.ctab === 1, { tip: ui.ctab === 1 ? "The step tools are shown. Click for the clip's live functions again" : "Show the step tools here: rotate, shift, reverse, invert, thin out, fill in, spread, and bake to steps",
     click: () => { ui.ctab = ui.ctab === 1 ? 0 : 1; keep(); } }, col);
-  if (ui.ctab === 1) drawTools(t, c, y0 + 95, y0 + room - 2); else if (!isx) drawFns(t, c, y0 + 95, y0 + room - 2, col, ox);
+  if (ui.ctab === 1) drawTools(t, c, y0 + 95, y0 + room - 2); else drawFns(t, c, y0 + 95, y0 + room - 2, col, ox);     // (a return's too: 280)
   }
   if (isx) return drawClipLanes(t, c, y0, y1, IW, col);  // a return's or the master's: its lanes of locks where the notes would be
   if (isKit && S.seq[t] === 1 && S.lanes && W >= 400) return drawLaneEd(t, c, y0, y1, IW, notes, col, ox);      // a kit under LANES: each lane its own

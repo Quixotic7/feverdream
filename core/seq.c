@@ -631,23 +631,29 @@ static void sx_advance(int s, int64_t until)            /* a strip's steps, by t
     while (Q.sx[s].clip >= 0 && Q.sx[s].next < until && guard--)
         do_step(FD_NT + s);
 }
+typedef struct { int64_t off; int pitch, vel, len; } fd_out;      /* (a note on its way: see fn_apply) */
+static void fn_apply(int t, const fd_clip *c, int s, int rank, int n, int dur, fd_out *o);
 /* a strip's on step: when its locks begin (its nudge) and end (its length), as sched times a track's note */
 static void ssched(int h, int ci, const fd_clip *c, int s, int64_t at, int early, int both)
 {
     const int st = (h - FD_NT) % 3, unit = FD_SPEED_TICKS[c->speed & 7] / FD_SUB;
+    fd_out o;
     int i, k;
     for (i = 0; i < c->nn; i++) {
         const fd_note *n = &c->n[i];
         int64_t on;
         if (n->step != s || (!both && (n->micro < 0) != early))
             continue;
-        on = at + (int64_t)n->micro * FD_MICRO;
+        o.off = (int64_t)n->micro * FD_MICRO, o.pitch = n->pitch, o.vel = n->vel, o.len = n->len * unit;
+        if (c->nf)                                      /* the clip's live functions, as a track's note takes them: its start and its hold (280) */
+            fn_apply(h, c, s, 0, 1, q_step_ticks(c, s), &o);
+        on = at + o.off;
         if (on < Q.tick)
             on = Q.tick;
         for (k = 0; k < 8 && SE[st][k].used; k++)
             ;
         if (k < 8)
-            SE[st][k].on = on, SE[st][k].off = on + (n->len * unit < 12 ? 12 : n->len * unit), SE[st][k].step = (int16_t)s, SE[st][k].clip = (int8_t)ci, SE[st][k].used = 1;
+            SE[st][k].on = on, SE[st][k].off = on + (o.len < 12 ? 12 : o.len), SE[st][k].step = (int16_t)s, SE[st][k].clip = (int8_t)ci, SE[st][k].used = 1;
         break;                                          /* (one hold a step: a strip's note has no pitch to tell two apart) */
     }
 }
@@ -789,7 +795,6 @@ static void move(fd_play *p, const fd_clip *c, int by)
 /* A note on its way to being played, as the clip's live functions leave it: how far from its step's start it sounds
  * (in ticks; under 0 only by its own micro timing, since nothing can be moved back before now), and what it sounds as.
  * rank is the note's place in its chord from the lowest, of n. */
-typedef struct { int64_t off; int pitch, vel, len; } fd_out;
 static void fn_apply(int t, const fd_clip *c, int s, int rank, int n, int dur, fd_out *o)
 {
     int i;
@@ -806,7 +811,7 @@ static void fn_apply(int t, const fd_clip *c, int s, int rank, int n, int dur, f
             o->vel += ((int)(rnd() % 201u) - 100) * a * 30 / 10000;
             break;
         case LF_SWING: if (s & 1) o->off += (int64_t)a * dur / 300; break;
-        case LF_TRANS: if (P.t[t].type != TY_KIT) o->pitch += a; break;
+        case LF_TRANS: if (t < FD_NT && P.t[t].type != TY_KIT) o->pitch += a; break;     /* (a strip has none: 280) */
         case LF_VEL: o->vel = o->vel * (100 + a) / 100; break;
         case LF_LEN: o->len = (int)((int64_t)o->len * a / 100); break;
         default: break;

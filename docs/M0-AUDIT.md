@@ -12164,3 +12164,31 @@ Tests:
   card); CLIPS: A's clip, B, MASTER columns with their faders and A/B mutes, five empty; MENU > RETURNS AND MASTER again:
   track 1, the kit's steps and pads. After that look `phoneSteps` was changed to name the strip itself rather than read
   the frame's lane owner (the self-test draws it outside a frame); the self-test passed after it.
+
+## 280. The clip's live functions on a return's and the master's clip, by the track's own code (item 6)
+
+The design session's answer to Q3: QUANTIZE, HUMANIZE, SWING and LENGTH on a return's and the master's clip through the track's own
+function code; TRANSPOSE, STRUM and VELOCITY are not there (a return's clip holds locks only: differs by design).
+
+- **Engine:** FC_FN takes a strip's address (`sx_clip_op`), its clip `SXCL`, with the track's own undo (`edit`). TRANSPOSE, STRUM and
+  VELOCITY, added or made, are refused on a strip: "That function works on notes. A return's clip holds locks only".
+- **Played:** a strip's on step is timed by the track's own `fn_apply` (`ssched`, `core/seq.c`), as a track's note is in `sched`: its
+  start (QUANTIZE pulls a nudge in, HUMANIZE moves it by chance, SWING delays an odd step) and its hold (LENGTH). `fn_apply`'s
+  TRANSPOSE reads a track's kind only below FD_NT.
+- **Page:** the CLIP tab's FUNCTIONS on a return and the master (`drawFns` on the lane owner, reading `sxView(s).fns`); its ADD A
+  FUNCTION list and a row's MAKE IT list hold QUANTIZE, HUMANIZE, SWING and LENGTH only (`SXFN`). `w_fn` goes on the strip's address
+  (`SXE`; it was in `SXF`, translated to nothing). The add row's tip on a return (the design session's words): "Add a live function.
+  It moves the steps and how long their locks hold as they play; the steps stay as written".
+- **The Move:** a track's clip functions have no gesture on the Move (no FC_FN in `core/ctl.c`): page-only on a return too, as on a track.
+
+Tests:
+- `web/test.mjs`: the master's level locked to nothing on its step 2 silences that step under a playing track; measured in blocks of
+  128 from the step's place: plain 1 to 43; SWING 100 starts it at 15; LENGTH 25 ends it at 11; a step nudged half a step late (22)
+  is put back at 1 by QUANTIZE 100; HUMANIZE 100 starts it at 1 to 12 over six bars; TRANSPOSE, STRUM, VELOCITY refused added and
+  made; the tracks' clips unchanged.
+- `fdSelfTest.strips()`: on return A's CLIP tab the add list is QUANTIZE, HUMANIZE, SWING, LENGTH; SWING added by it reaches return A's
+  clip ([4,0,40]); its row's list is TAKE IT OUT and the four MAKE IT rows; taken out again; the track behind unchanged. All passing
+  (with `bigBtn` false as in 277: the EQ 8 is past the lane's edge in the preview).
+- Checked silently in the page (`?fresh&vol=0`, 1400 by 1200: FUNCTIONS needs a tall panel, on a track as on a return): return A's
+  CLIP tab, FUNCTIONS +: QUANTIZE, HUMANIZE, SWING, LENGTH; SWING added, its row "SWING 40". No error in the console (the `/engine`
+  probe's 404 is the page looking for a Move).
