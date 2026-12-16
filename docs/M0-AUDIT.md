@@ -13701,3 +13701,39 @@ tree before (the test built against HEAD's `core/`): each mixer page FAILS (the 
 returns' view and the mixer cases FAIL, the look FAILS. With the look alone reverted: only the two look checks fail, and the track's STEPS
 picture (`26-steps-track-vel.png`) is the same file, md5 for md5. After: all pass; Y1-Y5 pass as before. FM-1 behaviour is proven by
 `tools/fm1test.c` only: no FM-1 is linked to the unit. Not installed (the owner is at the Move).
+
+## 351. A browser row let go inside a large view goes to the device lane's owner; a MIDI effect moved along its lane has no frame (BETA-18-REVIEW-4 X2, E)
+
+X2 (asked by 339): a large view lies over the session (the clips, the mixer, or the arrangement), but a row carried from the browser and
+let go inside it was placed by the height and column under it (`dropStrip`, `dropTrack`): with track 2's SEQ large, DELAY let go over the
+sixth column was added to the hidden track 6 ("ADDED DELAY TO STRING"); with return A's EQ 8 large, DELAY let go over the fourth column
+went to track 4, and SAMPLER there replaced track 4's instrument. The frame while carrying was drawn round the hidden column. E (asked by
+345): a track's MIDI effect moved along its own lane (`carry.mmove`) was framed in the track's colour; a device moved has no frame.
+
+- **The fix:** one answer, `inBig()` (`bigOver()` and the pointer inside its area: `SY` to `TABY`, right of the browser). There a row from
+  the browser goes to the device lane's owner: `dropStrip` answers the return or master shown, `dropTrack` the chosen track (none while a
+  return is shown, whose drop is `dropStrip`'s). It lands as a drop on the lower lane away from any gap: no insert point, the same
+  refusals in the same words ("RETURN A HOLDS EFFECTS AND MODULATORS ONLY: SAMPLER IS NEITHER."). Nothing under a large view takes it: no
+  column, slot or arrangement row; a sound carried out of a sampler and let go there takes no row from the hidden clips (`soundDrop`: the
+  shown clip). The frame while carrying is round the large view (`TOPX` to `W`, `SY` to `TABY`) in the owner's colour (`SCOL` or `PAL`);
+  the tag keeps its rule. Targets the large view draws itself (pads, layers) work as before, now always on the chosen track. Things not
+  from the browser (`carry.move`, `carry.pad`, a return's effect moved) as before.
+- **E:** a MIDI effect moved along its lane is drawn as a device moved: no frame, its tag in the track's colour where it would land
+  (`mfxAt()`), else plain, as `carry.move`.
+- **Same pattern searched** (`web/js/main.js`: a drop or its mark placed by the pointer's height or column alone): `dropStrip`,
+  `dropTrack` (every drag's drop goes through it: `r.drop(dropTrack())`), `soundDrop`'s row (fixed); `browserDrop`'s pads and layers (the
+  large view's own); `insertAt`/`mfxAt` (the lower lane only); the drop marks of the devices (`insertAt`, `mfxAt`, the lower lane); racks
+  and presets carried to the browser (`mouse.x < BWID`). The "audio drop row" of the queue is `soundDrop`'s: `browserDrop` has none.
+
+Tests: `fdSelfTest.x2()` (page, `?fresh&vol=0&selftest`; each row carried from the browser's list by the pointer, as the owner drags it;
+set-ups made directly: the browser open, MST on, track 2 chosen, EQ 8 put on return A). The session shown: DELAY let go on track 4's column
+loads on track 4, framed round that column in its colour (as before); on return B's column, "ADDED DELAY TO RETURN B." (as before); carried
+over track 2's lane, framed round the lane in its colour, let go over the browser, nothing loads (as before). Track 2's SEQ opened by its
+EXPAND: DELAY carried over track 6's column inside it is framed round the large view in track 2's colour, not round track 6's column; let
+go: "ADDED DELAY TO BASS", track 6 untouched. Return A's EQ 8 opened by its EXPAND: DELAY over track 4's column framed in return A's colour,
+let go: "ADDED DELAY TO RETURN A.", track 4 untouched; SAMPLER there: "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: SAMPLER IS NEITHER.",
+nothing changed. A MIDI effect on track 2, carried along its lane by its title: no frame round the lane. Every load undone, the page left
+as found. On the tree before (the old lines put back for one run, the file then restored, md5 the same): "ADDED DELAY TO STRING", "ADDED
+DELAY TO SAMPLE", "SAMPLE IS A SAMPLER ALREADY.", the frames round the hidden columns and the MIDI effect framed: FAIL. After: pass; `z4`,
+`w34`, `x1`, `drop309` and `strips` pass with it. Known, not of this item: `strips()` run in one page after `z4`, `w34`, `x1` and
+`drop309` fails its `pass` on the tree before too (a test-order effect); alone, and after `x2`, it passes. Not installed.

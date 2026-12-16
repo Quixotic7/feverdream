@@ -5041,16 +5041,20 @@ function browserDrop(it, t, s) {
 // What is carried is a thing from the browser (a row of its list: it has a kind), which browserDrop takes onto a return or the master. A
 // return's effect being moved, a MIDI effect, a device or a rack carried to the browser, a pad's sound: none goes onto a return (W3, 336)
 const carryBrowsed = () => !!carry && typeof carry.kind === "string";
+// Let go inside a large view (it lies over the session, the arrangement or the mixer): a drop on the device lane's owner, the return or the
+// master shown, else the chosen track, as a drop over the lower lane away from any gap; nothing under the large view takes it (X2, 351)
+const inBig = () => bigOver() && mouse.y >= SY && mouse.y < TABY && mouse.x >= TOPX;
 function dropStrip() {                                  // a return's or the master's column under the mouse, or the lower lane while one is shown; -1 none (297)
   const x = mouse.x - (mouse.y < TABY ? TOPX : BWID);
   if (x < 0 || mouse.y < SY || mouse.y >= H - STAT) return -1;
-  if (mouse.y >= TABY) return showMaster && strip >= 0 ? strip : -1;
+  if (mouse.y >= TABY || inBig()) return showMaster && strip >= 0 ? strip : -1;
   const col = arrange ? -1 : Math.floor(x / CW) - 8;
   return col >= 0 && col < nStrips() ? col : -1;
 }
 function dropTrack() {                                  // the track under the mouse, for a thing being carried; -1: nowhere
   const x = mouse.x - (mouse.y < TABY ? TOPX : BWID);
   if (x < 0 || mouse.y < SY || mouse.y >= H - STAT) return -1;
+  if (inBig()) return showMaster && strip >= 0 ? -1 : sel.t;     // (the lane's owner: a return's is dropStrip's)
   if (mouse.y >= TABY) return sel.t;
   if (arrange) return arrRowAt(mouse.y);
   return x < 8 * CW ? Math.floor(x / CW) : -1;
@@ -6069,7 +6073,7 @@ async function soundDrop(q, t) {
     return libSave(q, bfolderOver != null ? bfolderOver : bpath[1]);
   }
   if (t < 0 || tr(t).type !== 3) return say("LET " + q.name + " GO ON AN AUDIO TRACK'S CLIP, OR IN MY SAMPLES IN THE BROWSER.");
-  const row = !arrange && mouse.y < TABY ? Math.floor((mouse.y - SY - HEAD) / ROW) + rowTop : -1, c = row >= 0 && row < MAXROW ? row : t === sel.t ? sel.c : 0, at = audioPlace(t, c), nm = names[t] || "TRACK " + (t + 1);
+  const row = !arrange && mouse.y < TABY && !inBig() ? Math.floor((mouse.y - SY - HEAD) / ROW) + rowTop : -1, c = row >= 0 && row < MAXROW ? row : t === sel.t ? sel.c : 0, at = audioPlace(t, c), nm = names[t] || "TRACK " + (t + 1);
   if (at < 0) return say(nm + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST.");
   if (engine && !/^(page|proj|builtin):/.test(q.path)) {  // a file on the engine's own computer: the clip points at it where it is
     send("w_padfile", t, at, q.path); send("w_audioclip", t, c, 0, at, 0); select(t, c); pendingFit = { t, c, until: now + 2000 };
@@ -7012,6 +7016,80 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.ok = kt !== undefined && out.ownBack && out.aHeard && out.bHeard && out.esc1Back && out.a2Heard && out.moveChanged && out.b2Refused && out.b2NotOn
       && out.b2Chosen && out.esc2Same && out.b3Heard && out.esc3Back && out.clean;
     window.fdSelfTest.z2Result = out; console.log("A SECOND KIT AFTER A REFUSED TAKE-OFF page check", JSON.stringify(out));
+    return out;
+  },
+  // X2 and E of BETA-18-REVIEW-4 (docs/M0-AUDIT.md 351): a browser row let go inside a large view goes to the device lane's owner, the
+  // return shown or the chosen track, never to the column, slot or row under the large view; the frame while it is carried is round the
+  // large view, in the owner's colour. A track's MIDI effect moved along its own lane has no frame, as a device moved. The ordinary cases:
+  // a row let go on a track's column, on return B's column; a row carried over a track's lane is framed. Every row carried by the pointer,
+  // from the browser's list. -> fdSelfTest.x2Result
+  x2: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const col = (x, y) => { const d = g.getImageData(x * SS, y * SS, 1, 1).data; return (d[0] << 16) | (d[1] << 8) | d[2]; }, hx = (c) => parseInt(String(c).slice(1), 16) | 0;
+    const find = (re) => hits.find((h) => re.test(h.tip || ""));
+    const mid = (h) => stPress(h.x + (h.w >> 1), h.y + (h.h >> 1));
+    const ev = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); frame1(); };
+    const carryFrom = (x0, y0, x, y, look) => { ev("pointermove", x0, y0); ev("pointerdown", x0, y0); ev("pointermove", x0 + 12, y0); ev("pointermove", x, y); ev("pointermove", x + 1, y); const l = look ? look() : null; ev("pointerup", x + 1, y); return l; };
+    const row = (cat, label) => { browseTo(cat); bfind = ""; findIn.value = ""; bscroll = 0; frame1(); frame1(); for (let i = 0; i < 60; i++) { const h = hits.find((q) => (q.tip || "").startsWith(label + ", ") && q.x < BWID); if (h) return h; bscroll += 40; frame1(); } return null; };
+    const carryRow = (cat, label, x, y, look) => { const h = row(cat, label); if (!h) return "no row " + label; return carryFrom(h.x + 30, h.y + (h.h >> 1), x, y, look); };
+    const nIns = (t) => tr(t).ins.filter((k) => k).length, nFx = (s) => stripPlaces(s).length;
+    const all = () => JSON.stringify([...Array(8).keys()].map((t) => [tr(t).ins, model.tracks[t].devices.filter((d) => d.role === "midi").length])) + "/" + [0, 1, 2].map(nFx).join(",");
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, bopen: ui.bopen, bcat: ui.bcat, bc: bcat, bs: bscroll, strips: ui.strips, tab: ui.tab, sx: scrollX, big: bigKey };
+    const start = all();
+    ui.bopen = true; ui.strips = true; ui.tab = 0; bigKey = ""; select(1, 0); frame1();     // (set-ups: the browser open, MST on, track 2 chosen)
+    const colX = (k) => TOPX + k * CW + (CW >> 1), gy = SY + HEAD + 2 * ROW + 4;
+    // 1. the session shown: a row on track 4's column loads on track 4; on return B's column on return B (as before)
+    { const n3 = nIns(3), n1 = nIns(1);
+      const f = carryRow("AUDIO FX", "DELAY", colX(3), gy, () => [col(TOPX + 3 * CW, gy), hx(PAL[3])]); await wait(500); frame1();
+      out.colFrame = !!f && f[0] === f[1]; out.onT4 = nIns(3) === n3 + 1 && nIns(1) === n1; }
+    { const nB = nFx(1), n1 = nIns(1);
+      carryRow("AUDIO FX", "DELAY", colX(9), gy); await wait(500); frame1();
+      out.onRB = nFx(1) === nB + 1 && nIns(1) === n1; out.rbWords = heard(); }
+    select(1, 0); frame1();
+    // E, the ordinary case: a browser row carried over the chosen track's lane is framed in its colour (let go over the browser: nothing loads)
+    { const a0 = all(); const h = row("AUDIO FX", "DELAY"), f = h ? (() => { ev("pointermove", h.x + 30, h.y + 5); ev("pointerdown", h.x + 30, h.y + 5); ev("pointermove", h.x + 42, h.y + 5); ev("pointermove", BWID + 200, TABY + 40); ev("pointermove", BWID + 201, TABY + 40); const l = [col(BWID, TABY + 30), hx(PAL[1])]; ev("pointermove", 30, SY + 60); ev("pointerup", 30, SY + 60); return l; })() : null; await wait(300); frame1();
+      out.laneFramed = !!f && f[0] === f[1]; out.laneNothing = all() === a0; }
+    // 2. a track's large view: a row let go over track 6's column lands on the chosen track (track 2), track 6 untouched; framed round the large view
+    { select(1, 0); frame1();
+      const b = find(/^Open the large view: every row of the steps/); if (b) mid(b); frame1();
+      out.tBig = bigOver() && bigKey === "seq";
+      const n1 = nIns(1), n5 = nIns(5);
+      const f = carryRow("AUDIO FX", "DELAY", colX(5), gy, () => [col(W - 1, gy), col(TOPX + 5 * CW, gy), hx(PAL[1]), hx(PAL[5])]); await wait(500); frame1();
+      out.tBigFrame = !!f && f[0] === f[2] && f[1] !== f[3]; out.tFrame = JSON.stringify(f);
+      out.tOnOwner = nIns(1) === n1 + 1 && nIns(5) === n5; out.tWords = heard();
+      bigKey = ""; frame1(); }
+    // 3. return A's effect's large view: an effect let go over a track's column lands on return A; an instrument there is refused, nothing changed
+    { selectStrip(0); ui.tab = 0; frame1();
+      const e8 = effectKinds().find(([nm]) => nm === "EQ 8");
+      if (e8 && nFx(0) < 3) { send("w_stripfx", 0, 0, e8[1]); await wait(500); frame1(); }
+      const at = stripPlaces(0).findIndex((q) => CAT.byType.get(q.dev.type).panel === "eq8");
+      if (at >= 0) { const r = devRects.find((d) => d.kind === "sfx" && d.slot === at); if (r && (r.x < BWID || r.x + r.w > FW)) { scrollX = Math.max(0, r.x - BWID + scrollX - 6); frame1(); frame1(); } }
+      const b = find(/^Open the large view: the graph/); if (b) mid(b); frame1();
+      out.aBig = at >= 0 && bigKey === "sfx0:" + at && bigOver();
+      const nA = nFx(0), t4 = JSON.stringify(tr(3).ins);
+      const f = carryRow("AUDIO FX", "DELAY", colX(3), gy, () => [col(W - 1, gy), hx(SCOL[0])]); await wait(500); frame1();
+      out.aBigFrame = !!f && f[0] === f[1]; out.aOnReturn = nFx(0) === nA + 1 && JSON.stringify(tr(3).ins) === t4; out.aWords = heard();
+      const a1 = all();
+      carryRow("INSTRUMENTS", "SAMPLER", colX(3), gy); await wait(500); frame1();
+      out.instWords = heard(); out.instRefused = /HOLDS EFFECTS AND MODULATORS ONLY/.test(out.instWords) && all() === a1;
+      bigKey = ""; frame1(); }
+    // E: a track's MIDI effect moved along its own lane: no frame, as a device moved
+    { select(1, 0); ui.tab = 0; frame1();
+      await window.fdSelfTest.mfx(mfxKinds()[0].name, false, 1); frame1();
+      const r = devRects.find((d) => d.kind === "mfx" && d.slot === 0);
+      let f = null;
+      const mx = Math.max(r ? r.x : 0, BWID + 4) + 30;     // (its title where the lane shows it, past the browser)
+      if (r) f = carryFrom(mx, r.y + 3, mx + 40, r.y + 20, () => [col(BWID, TABY + 30), hx(PAL[1]), !!carry && carry.mmove === 0]);
+      await wait(300); frame1();
+      out.mfxCarried = !!f && f[2]; out.mfxNoFrame = !!f && f[0] !== f[1]; out.mfxFrame = JSON.stringify(f); }
+    // the page as found: every load undone, the browser, the view
+    for (let i = 0; i < 12 && all() !== start; i++) { send("w_undo", 0); await wait(300); }
+    out.clean = all() === start;
+    bigKey = was.big; ui.tab = was.tab; ui.strips = was.strips; scrollX = was.sx; ui.bopen = was.bopen; ui.bcat = was.bcat; bcat = was.bc; bscroll = was.bs;
+    select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.ok = out.colFrame && out.onT4 && out.onRB && out.laneFramed && out.laneNothing && out.tBig && out.tBigFrame && out.tOnOwner && out.aBig && out.aBigFrame && out.aOnReturn
+      && out.instRefused && out.mfxCarried && out.mfxNoFrame && out.clean;
+    window.fdSelfTest.x2Result = out; console.log("X2 A DROP INSIDE A LARGE VIEW page check", JSON.stringify(out));
     return out;
   },
   // V4, V5, V6 of BETA-18-REVIEW-3 (docs/M0-AUDIT.md 332-334): a kit heard, an effects rack loaded on return A meanwhile, the kit clicked off:
@@ -15550,9 +15628,11 @@ function drawStatus() {
     const overPad = carry.pad != null && padRects.some((q) => q.l !== carry.pad && mouse.x >= q.x && mouse.x < q.x + q.w && mouse.y >= q.y && mouse.y < q.y + q.h);
     const sd = carryBrowsed() ? dropStrip() : -1;     // (a return's or the master's column, or its lane shown: where browserDrop puts it, 322; only for what it takes, a thing from the browser: BETA-18-REVIEW-3 W3, 336)
     const along = carry.smove != null ? (showMaster && strip >= 0 ? strip : -1) : -2;     // a return's effect moved along its own lane: the lane's colour and no frame, as a track's device moved along the track's (BETA-18-REVIEW-4 Z4, 345)
-    const t = sd >= 0 || along > -2 ? -1 : carry.pad != null ? (overPad ? sel.t : -1) : carry.move != null ? (insertAt() >= 0 ? sel.t : -1) : dropTrack();
-    if (sd >= 0) { if (mouse.y < TABY) box(TOPX + (8 + sd) * CW, SY, CW - 1, TABY - SY, SCOL[sd]); else box(BWID, TABY, W - BWID, H - STAT - TABY, SCOL[sd]); }
-    if (t >= 0 && carry.move == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(TOPX, ARY[t], W - TOPX, ARH - 1, PAL[t]); else if (mouse.y < TABY) box(TOPX + t * CW, SY, CW - 1, TABY - SY, PAL[t]); else box(BWID, TABY, W - BWID, H - STAT - TABY, PAL[t]); }
+    const t = sd >= 0 || along > -2 ? -1 : carry.pad != null ? (overPad ? sel.t : -1) : carry.move != null ? (insertAt() >= 0 ? sel.t : -1) : carry.mmove != null ? (mfxAt() >= 0 ? sel.t : -1) : dropTrack();     // (a MIDI effect moved along its lane: as a device moved, no frame: E, 351)
+    const big = carryBrowsed() && inBig();               // (inside a large view: round the large view, in the lane owner's colour: X2, 351)
+    if (big && (sd >= 0 || t >= 0)) box(TOPX, SY, W - TOPX, TABY - SY, sd >= 0 ? SCOL[sd] : PAL[t]);
+    else if (sd >= 0) { if (mouse.y < TABY) box(TOPX + (8 + sd) * CW, SY, CW - 1, TABY - SY, SCOL[sd]); else box(BWID, TABY, W - BWID, H - STAT - TABY, SCOL[sd]); }
+    if (t >= 0 && !big && carry.move == null && carry.mmove == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(TOPX, ARY[t], W - TOPX, ARH - 1, PAL[t]); else if (mouse.y < TABY) box(TOPX + t * CW, SY, CW - 1, TABY - SY, PAL[t]); else box(BWID, TABY, W - BWID, H - STAT - TABY, PAL[t]); }
     const tag = (carry.pad != null && cmdHeld ? "+ LAYER " : carry.pad != null && altHeld ? "+ " : "") + carry.label;      // (a copy, while Alt is held; more layers for the pad under it, while Cmd or Ctrl is)
     rect(mouse.x + 8, mouse.y + 6, tw(tag) + 8, 11, sd >= 0 ? SCOL[sd] : along >= 0 ? SCOL[along] : t >= 0 ? PAL[t] : INK);
     text(mouse.x + 12, mouse.y + 8, tag, PAPER);
