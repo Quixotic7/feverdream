@@ -71,7 +71,8 @@ static int said(const char *what)               /* the words since last asked ho
 
 /* What the Move's voice keeps of the words of one poll (R2, docs/M0-AUDIT.md 401): every word the queue gives, fed as plat/move/voice.c's
  * voice_say keeps them (a text with a colon is a value: it replaces the value waiting, and the next event drops it; an event is joined to the
- * events waiting), then joined as its speak_pending joins them. A stand-in of its rule, kept beside it: the host's voice is not linked here */
+ * events waiting), then joined as its speak_pending joins them. A stand-in of its rule, copied from plat/move/voice.c voice_say (lines 291-314)
+ * and speak_pending (266-275): a change there needs the same change here. The host's voice is not linked here */
 static const char *voice_keeps(void)
 {
     static char ev[600], val[300], out[904];
@@ -94,6 +95,61 @@ static const char *voice_keeps(void)
     }
     snprintf(out, sizeof out, "%s%s%s", ev, ev[0] && val[0] ? ". " : "", val);
     return out;
+}
+
+/* GLO + white key w against the Move's own Shift + step w (R6, docs/M0-AUDIT.md 405; 377's GLO check): from the same state each, in state sc
+ * (0 Note Mode, no mixer; 1 Note Mode, the mixer up on LEVEL; 2 Session Mode on CLIP; 3 Session Mode on LEVEL), a track shown. 1: the two
+ * results the same (the Move's mode, mixer, page, bank, the returns' view, where the mixer was opened from, its list, its track settings page) */
+static void sm_page(int p) { for (int i = 0; i < 12 && C.spg != p; i++) mv(14, C.spg < p ? 1 : 127), step(30); }
+static void sm_mix(void)
+{
+    const uint8_t a[4] = {0x09, 0x90, N_STEP0 + 11, 100}, b[4] = {0x09, 0x80, N_STEP0 + 11, 0};
+    mv(49, 127), step(20), fd_midi_in(a), step(30), fd_midi_in(b), step(30), mv(49, 0), step(30);
+}
+static void sm_home(void)                       /* Note Mode on the tracks, no mixer, no list, no track settings page */
+{
+    if (C.tset) {                               /* (Shift + step 3, the Move's own, shuts its track's settings page: the wheel is its there) */
+        const uint8_t a[4] = {0x09, 0x90, N_STEP0 + 2, 100}, b[4] = {0x09, 0x80, N_STEP0 + 2, 0};
+        mv(49, 127), step(20), fd_midi_in(a), step(30), fd_midi_in(b), step(30), mv(49, 0), step(30);
+    }
+    for (int i = 0; i < 3 && C.ov; i++)
+        mv(51, 127), step(20), mv(51, 0), step(20);
+    for (int i = 0; i < 3 && C.mixer; i++)
+        sm_mix();
+    if (C.sview)
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+    if (C.mode != MODE_NOTE) {
+        sm_page(SP_CLIP);                       /* (on a mixer page a quick click flips the bank) */
+        mv(50, 127), step(30), mv(50, 0), step(30);
+    }
+    C.mix_from = 0, C.mixbank = 0;
+}
+static int glo_is_shift(int w, int sc)
+{
+    const uint8_t on[4] = {0x09, 0x90, (uint8_t)(N_STEP0 + w), 100}, off[4] = {0x09, 0x80, (uint8_t)(N_STEP0 + w), 0};
+    int res[2][8];
+    for (int who = 0; who < 2; who++) {
+        sm_home();
+        if (sc == 1)
+            sm_mix(), sm_page(SP_LEVEL);
+        else if (sc >= 2) {
+            mv(50, 127), step(30), mv(50, 0), step(30);
+            sm_page(sc == 2 ? SP_CLIP : SP_LEVEL);
+        }
+        if (who == 0)
+            mv(49, 127), step(20), fd_midi_in(on), step(40), fd_midi_in(off), step(30), mv(49, 0), step(30);     /* the Move's own */
+        else
+            ev(FM1_EV_BUTTON, FM1_B_GLO, 1, 0), step(20), key_tap(WHITE[w]), ev(FM1_EV_BUTTON, FM1_B_GLO, 0, 0), step(30);
+        const int r[8] = {C.mode, C.mixer, C.spg, C.mixbank, C.sview, C.mix_from, C.ov, C.tset};
+        memcpy(res[who], r, sizeof r);
+    }
+    const int same = !memcmp(res[0], res[1], sizeof res[0]);
+    if (!same)
+        printf("     step %d, state %d: the Move's Shift + step mode %d mixer %d page %d bank %d returns %d from %d list %d settings %d; GLO + white key %d %d %d %d %d %d %d %d\n",
+               w + 1, sc, res[0][0], res[0][1], res[0][2], res[0][3], res[0][4], res[0][5], res[0][6], res[0][7], res[1][0], res[1][1], res[1][2], res[1][3],
+               res[1][4], res[1][5], res[1][6], res[1][7]);
+    sm_home();
+    return same;
 }
 
 static void shot(const char *name)
@@ -1533,13 +1589,14 @@ int main(void)
         key_tap(WHITE[2]);
         ok("F8: Session Mode on CLIP, a track shown, a white key: Note Mode, the tracks", C.mode == MODE_NOTE && !C.sview && c_lo() == t);
         F8_BACK();
-        F8_CLIP();
-        const int s0 = C.mode == MODE_SESSION && !C.sview;
-        ev(FM1_EV_BUTTON, FM1_B_GLO, 1, 0), step(20);
-        key_tap(WHITE[2]);
-        ev(FM1_EV_BUTTON, FM1_B_GLO, 0, 0), step(20);
-        ok("F8: .. the same with GLO held: Note Mode, the tracks (no Shift + Note)", s0 && C.mode == MODE_NOTE && !C.sview && c_lo() == t);
-        F8_BACK();
+        {                                                                                   /* (377's GLO check, replaced by R6's rule, 405: GLO + a white key
+                                                                                             * is the Move's own Shift + that step, the returns' view with it) */
+            int same = 1;
+            for (int sc = 0; sc < 4; sc++)
+                same &= glo_is_shift(2, sc);
+            ok("F8: .. GLO held, white key 3: what the Move's own Shift + step 3 gives from the same state, the returns' view too (four states)", same);
+            F8_BACK();
+        }
         F8_CLIP();
         C.shift_latch = 1;
         key_tap(WHITE[2]);
@@ -2163,6 +2220,73 @@ int main(void)
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);
         fd_test_cmd(FC_TRACK_CHOOSE, -1, -1, trk0, 0), step(30);
+        said("");
+    }
+
+    /* R6 (the sixth review, docs/M0-AUDIT.md 405): GLO + a white key is the Move's Shift + that step in the Move's present state, with no Note
+     * Mode put before it. The Move's own Shift + step 12 is the measure (glo_is_shift). Ordinary first: Note Mode, no mixer. Then Note Mode with
+     * the mixer up on LEVEL; Session Mode on CLIP; Session Mode on LEVEL */
+    {
+        while (fm1_view() != FM1_V_STEPS)
+            button(FM1_B_SEQ);
+        ok("R6: Note Mode, no mixer: GLO + white key 12 is the Move's Shift + step 12", glo_is_shift(11, 0));
+        const int a = glo_is_shift(11, 1), b = glo_is_shift(11, 2), c = glo_is_shift(11, 3);
+        ok("R6: Note Mode with the mixer up, Session Mode on CLIP and on LEVEL: GLO + white key 12 is the Move's Shift + step 12", a && b && c);
+        said("");
+    }
+
+    /* The FX guard (the sixth review, the design session's answer to R1's list, docs/M0-AUDIT.md 410): in FX the Move is on the shown bus's
+     * mixer page, where its steps are that bus's clip's (236), so the white keys, B11's pages and B11 with a step held act on the bus's clip;
+     * the chosen track's own clip, its step page and its locks are never touched; the white key's press (steps_key's note_mode()) changes
+     * nothing of the Move's mode, mixer, page or bank; leaving FX puts the Move back as it was */
+    {
+        static fd_clip tc0, bc0;
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        sm_home();
+        const int t = C.trk, tpg = C.spage[t], at0[6] = {C.mode, C.mixer, C.spg, C.mixbank, C.sview, C.tset};
+        tc0 = P.t[t].clip[P.t[t].clip_sel];
+        button(FM1_B_FX);
+        const int bus = C.spg - SP_RA, lo = FD_NT + bus, fx0[4] = {C.mode, C.mixer, C.spg, C.mixbank};
+        fd_clip *bc = &P.sclip[bus][P.ssel[bus] & (FD_NC - 1)];
+        bc0 = *bc;
+        const int bpg = C.spage[lo], s = bpg * 16 + 4;
+        const int on0 = c_step_on(lo, bc, s);
+        key_tap(WHITE[4]);
+#define FXG_SAME() (!memcmp(&tc0, &P.t[t].clip[P.t[t].clip_sel], sizeof tc0) && C.spage[t] == tpg)
+#define FXG_FX() (C.mode == fx0[0] && C.mixer == fx0[1] && C.spg == fx0[2] && C.mixbank == fx0[3] && fm1_view() == FM1_V_FX)
+        const int put = c_step_on(lo, bc, s) != on0, same1 = FXG_SAME(), fx1 = FXG_FX();
+        printf("     FX guard: bus %d; white key 5: the bus's step %d %d -> %d; the track untouched %d; the Move kept in FX %d (mode %d mixer %d page %d bank %d)\n",
+               bus, s + 1, on0, c_step_on(lo, bc, s), same1, fx1, C.mode, C.mixer, C.spg, C.mixbank);
+        ok("FX guard: a white key puts a step on the bus's clip; the chosen track's clip and step page untouched", fx0[0] == at0[0] && put && same1);
+        ok("FX guard: .. its press (steps_key's note_mode) changes nothing: the mixer up on the bus's page, the mode and bank kept", fx1);
+        ev(FM1_EV_KEY, 25, 1, 100), step(20);
+        key_tap(BLACK[1]);
+        const int pg2 = C.spage[lo] == 1, same2 = FXG_SAME(), fx2 = FXG_FX();
+        key_tap(BLACK[bpg < 8 ? bpg : 0]);
+        ev(FM1_EV_KEY, 25, 0, 0), step(40);
+        ok("FX guard: B11 held + B2: the bus's step page 2; the chosen track's clip and step page untouched; the Move kept in FX", pg2 && same2 && fx2 && C.spage[lo] == bpg);
+        const int nl0 = bc->nl;
+        ev(FM1_EV_KEY, WHITE[4], 1, 100), step(40);
+        turn(FM1_E_K1, 3), step(20);
+        ev(FM1_EV_KEY, WHITE[4], 0, 0), step(40);
+        const int nl1 = bc->nl;
+        said("");
+        ev(FM1_EV_KEY, WHITE[4], 1, 100), step(40);
+        ev(FM1_EV_KEY, 25, 1, 100), step(40);
+        const int reset = said("reset");
+        ev(FM1_EV_KEY, 25, 0, 0), step(20);
+        ev(FM1_EV_KEY, WHITE[4], 0, 0), step(40);
+        printf("     FX guard: locks on the bus's clip %d, after a step held and K1 turned %d, after B11 with it held %d; said reset %d\n", nl0, nl1, bc->nl, reset);
+        ok("FX guard: B11 with a step held: that step's locks off the bus's clip, said; the chosen track's clip, its step page and its locks untouched",
+           reset && bc->nl <= nl0 && FXG_SAME() && FXG_FX());
+        if (c_step_on(lo, bc, s) != on0)
+            key_tap(WHITE[4]);                                                              /* (the bus's step as it was) */
+        button(FM1_B_HOME);
+        const int at1[6] = {C.mode, C.mixer, C.spg, C.mixbank, C.sview, C.tset};
+        ok("FX guard: leaving FX puts the Move back as it was (mode, page, mixer, bank, the returns' view)", !memcmp(at0, at1, sizeof at0) && FXG_SAME());
+#undef FXG_SAME
+#undef FXG_FX
         said("");
     }
 

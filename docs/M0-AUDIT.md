@@ -14614,3 +14614,42 @@ still, no step held. Before: 1 FAIL. After: all pass.
   too. No line of `core/` changed.
 
 Tests: `tools/fm1test.c` blocks F1 and F6 (one check each added). Before: 1 FAIL (F1's end). After: all pass.
+
+## 405. GLO + a white key is the Move's own Shift + that step, from the Move's state as it is (the sixth review R6)
+
+Reproduced first by `tools/fm1test.c` (`glo_is_shift`: from the same state each, the Move's own Shift + step against GLO + that white key,
+compared by the Move's mode, mixer, page, bank, the returns' view, where the mixer was opened from, its list and its track settings page). On
+b303d9a's files, Shift + step 12: Note Mode with no mixer the same; Note Mode with the mixer up, the FM-1 shut the mixer and opened it again
+where the Move shuts it; Session Mode on CLIP and on LEVEL, the FM-1 opened the mixer from Note Mode where the Move opens it from Session Mode
+(`C.mix_from`), so closing it no longer went back to the clips.
+
+- **Cause:** `steps_key` called `note_mode()` before the step, so the Move's Shift + step saw Note Mode (and on a tracks' mixer page 350's
+  closing of the mixer), not the Move's state as it was.
+- **The fix (`core/fm1.c` `steps_key`), the design session's rule:** with GLO held, no `note_mode()` before the step: the press is the Move's
+  Shift + step in the Move's present state. Without GLO a white key still puts Note Mode first (350, 353).
+- **377's GLO check replaced (the design session's answer):** F8 checked "Session Mode on CLIP, GLO held, white key 3: Note Mode, the tracks".
+  It guarded against `note_mode()`'s old simulated click becoming Shift + Note, which toggled the returns' view. With no `note_mode()` on this
+  path no such click is made, and the guard has nothing left to guard. It now checks that GLO + white key 3 gives what the Move's own Shift +
+  step 3 gives from the same state (the track settings page, `C.tset`), the returns' view included, in the four states above. F8's black-key and
+  latched-Shift checks are unchanged.
+- **`fx_leave()`'s second branch (the design session's note on 403):** it cannot be reached. FX is entered only through `go()`, which takes
+  the snapshot (`F.fxw.on`), and every way out (`go()`, the link's drop) clears it as it leaves. The branch is kept as a guard, and the mixer
+  it shuts now also forgets where it was opened from (`C.mix_from = 0`, 381's rule). No test reaches it.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block R6 (Shift + step 12, four states) and block F8 (Shift + step 3, four states). Before: 2 FAIL (R6: the three
+states other than Note Mode with no mixer; F8: three of four). After: all pass. The test's helper shuts the Move's track settings page with
+the Move's own Shift + step 3 before walking the wheel, because the wheel works that page while it is up.
+
+## 410. In FX the white keys and B11 act on the bus shown, never on the chosen track (a guard, the design session's answer to 400's list)
+
+No fault: in FX the Move is on the bus's mixer page, where its steps are that bus's clip's (236). So a white key, B11's pages and B11 with a
+step held acting on the bus shown is that rule, and stays (beta 18 frozen). B11 + a white key's "NO PADS" is right for a bus. The playing keys
+and a layout sound the chosen track in FX (353): kept.
+
+Guarded by `tools/fm1test.c`, block "FX guard". FX is entered from TRACK, a track shown, Note Mode; the bus shown was the master here. A white
+key puts step 5 on the bus's clip. B11 held + B2 turns the bus's step page to 2, and B1 turns it back. A step held and K1 turned puts a lock on
+the bus's clip (0 to 1), and B11 with the step held takes it off, said ("reset"). After each, the chosen track's clip (its steps and locks,
+compared whole) and its step page are exactly as before. The white key's press (`steps_key`'s `note_mode()`) changes nothing: the mixer stays
+up on the bus's page, the mode and the bank as they were. Leaving FX (HOME) puts the Move back as it was (mode, page, mixer, bank, the returns'
+view), which also shows FX's snapshot (`F.fxw`, not seen from the test) was untouched. Passed at once: no line of `core/` changed.

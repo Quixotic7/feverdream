@@ -456,8 +456,9 @@ static void fx_leave(void)               /* out of FX: the Move as it was when F
 {
     if (F.fxw.on)
         C.mode = F.fxw.mode, C.spg = F.fxw.spg, C.mixer = F.fxw.mixer, C.tset = F.fxw.tset, C.sview = F.fxw.sview, C.mixbank = F.fxw.bank, F.fxw.on = 0;
-    else
-        C.mixer = 0, C.spg = SP_LEVEL;
+    else                                                /* (not reached: FX is entered only by go(), which takes the snapshot; kept as a guard, and the
+                                                         * mixer shut here forgets where it was opened from, as 381's rule: 405) */
+        C.mixer = 0, C.spg = SP_LEVEL, C.mix_from = 0;
 }
 static void go(int v)
 {
@@ -1230,7 +1231,9 @@ static void steps_key(int w, int down, int vel)          /* a white key as the M
         move_cc(CC_DELETE, 127), F.del_sent = 1;
     if (down && (F.btn[FM1_B_OCTDN] || F.btn[FM1_B_OCTUP]))
         F.bused[F.btn[FM1_B_OCTDN] ? FM1_B_OCTDN : FM1_B_OCTUP] = 1;
-    note_mode();
+    if (!F.btn[FM1_B_GLO])                              /* GLO + a white key is the Move's Shift + that step in the Move's state as it is: no Note Mode
+                                                         * put before it (the sixth review R6, docs/M0-AUDIT.md 405); without GLO, Note Mode first (350) */
+        note_mode();
     move_note(N_STEP0 + w, down ? (vel ? vel : 100) : 0);
     F.wstep = (uint16_t)(down ? F.wstep | 1u << w : F.wstep & ~(1u << w));
 }
