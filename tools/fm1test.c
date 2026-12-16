@@ -608,6 +608,10 @@ int main(void)
         turn(FM1_E_K1, 3);
         n = m_step_notes(rc, b0 + 3, idx);
         ok("U5: VELOCITY: refused in the Move's words, the step as it was", n == 1 && rc->n[idx[0]].vel == vel0 && said("NO VELOCITY"));
+        ev(FM1_EV_KEY, BLACK[2], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[2], 0, 0), step(20);     /* (338: the black keys' note path, guarded) */
+        n = m_step_notes(rc, b0 + 3, idx);
+        ok("U5 (338): a black key with the step held: refused, NO NOTE; return A's step and the track's clip as they were",
+           n == 1 && rc->n[idx[0]].pitch == 60 && said("NO NOTE") && !memcmp(&tw, c_trk_clip(), sizeof tw));
         ev(FM1_EV_KEY, WHITE[3], 0, 0), step(400);
         ok("U5: .. and the track's clip as it was", !memcmp(&tw, c_trk_clip(), sizeof tw));
         shot("23-steps-return-dark");                                                       /* its name, the meter, VEL dark */

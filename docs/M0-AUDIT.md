@@ -13385,3 +13385,31 @@ W4 `kit305` leaves the level and the tab, `t456` leaves the tempo and the modula
 On the tree before: W3's five marked, W4's level, tab, tempo and modulator changed. After: all pass. (The test runs a new ENVELOPE once
 before anything keys it: a key in the block where a modulator first runs is lost to its setting up; not a fault of W1.)
 `v456`, `u23`, `edit304`, `drop309`, `kit305`, `lock306`, `smod313`, `t456`, `t789` pass; `strips()` only `bigBtn` false.
+
+## 338. A track recording into an empty clip plays its row; W2's edge kept; 328's three track sites (BETA-18-REVIEW-3 W2; 324, 328 checks)
+
+The design session's checks on 324 and 328, and W2's answer (c).
+
+- **324's edge, reproduced (a fault 324 added):** with the stop mode on, a track recording into its empty clip of row 1 (Record on, the
+  track armed) did not count as playing the row (`lo_plays` asked for a clip with something in it). Alone in the row, scene 1's button
+  launched the row, which stopped the track at the bar ("Scene 1: all clips stop"): the same end. With return A's clip playing in the row,
+  "Scene 1 stops" stopped return A and left the track recording. Before 324 it stopped with the row.
+  **The fix:** `lo_plays` asks the engine's own answer for a track that records: a track's head on clip c plays it when c holds something,
+  or Record is on and the track is armed (`q_armed`, `core/seq.c`). Now in both cases the row's playing clips stop, the recording
+  track's with them, "Scene 1 stops"; returns on their empty clips are left (324). The scene lights (`c_scene_playing`, 331) count a
+  recording track's row as playing.
+- **W2, answer (c): left as it is, a known edge:** a return on its empty clip 16 when a row is put in above is left stopped on what was
+  row 15's (its head stops, 314; its chosen clip stays 16). A guard test that it stops and reads in bounds.
+- **328's three track sites** (`core/fm1.c`): 341, the view's words "FM-1, steps, track …": the `else` of `lo >= FD_NT`, a track only.
+  691, `step_fill`'s `FC_NOTE_PUT` on `P.t[t].clip_sel`: after the return's own branch (60), which returns; a track only. 1210, STEPS'
+  black key `FC_NOTE_TOGGLE` on `P.t[t].clip_sel`: after the returns' branch (328), which refuses with "NO NOTE" and returns. None is
+  reached with the Move among the returns; the third is the one a return could reach before 328, so it gets a guard test.
+
+Tests: `tests/rec338.txt`: Record and Play, track 1 recording into its empty clip 1, the stop mode, scene 1: "Scene 1 stops", track 1
+stopped; again with return A's clip 1 playing: "Scene 1 stops", track 1 and return A stopped, return B and the master left on their
+empty clips. On the tree before (3451cb8): "Scene 1: all clips stop" the first time, and the second time track 1 recorded on (`pclip=0`).
+After: it passes; `stop324`, `scene310`, `sxplay259`, `sess289` pass. `tools/seqtest.c` `test_row_last_guard` (W2): return A sat on its
+empty, never made clip 16 (chosen, then the project's start), a row put in: it plays nothing, no step, chosen clip 16 with row 15's lock;
+passes before and after (a guard). `tools/fm1test.c` (328): among the returns, return A's step 4 held, a black key: "NO NOTE", the step's
+one note at 60, the track's clip unchanged; passes (by reading, before 328 it toggled a note into the track's clip).
+Not installed: the owner is at the Move (the design session's word); the unit runs 332's build.

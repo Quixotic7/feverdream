@@ -1760,6 +1760,30 @@ static void test_strip_mod_key(void)
     play(0.2, 0);
     #undef ENVL
 }
+/* W2's known edge, left as it is (the design session's answer (c), BETA-18-REVIEW-3 W2, docs/M0-AUDIT.md 338): a return on its empty
+ * chosen clip 16 when a row is put in above stops, its chosen clip stays 16 (now what was row 15's), and nothing reads past its clips */
+static void test_row_last_guard(void)
+{
+    char why[300];
+    uint32_t fb;
+    int a1, a2;
+    fresh();
+    fb = P.id_fx[0];
+    C(FC_PARAM_SET, FD_NT, 14, 1, 0, (int)fb, 0.4f), P.sclip[0][14].used = 1;     /* return A: a lock in row 15 */
+    C(FC_LAUNCH, FD_NT, 15, 4, 0, 0, 0);                /* its empty clip 16 chosen, never made */
+    q_sx_home();                                        /* .. and sat on, as when the project is opened */
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.3, 0);
+    a1 = Q.sx[0].clip == 15 && !P.sclip[0][15].used;
+    C(FC_SCENE_OP, -1, -1, 0, 2, 0, 0);                 /* a row put in under scene 1 */
+    play(0.5, 0);
+    a2 = Q.sx[0].clip == -1 && Q.sxcur[0] == -1 && P.ssel[0] == 15 && P.sclip[0][15].nl == 1;
+    snprintf(why, sizeof why, "on its empty clip 16: %s; a row put in: plays %d, step %d, chosen %d, which holds %d lock(s)",
+             a1 ? "yes" : "NO", Q.sx[0].clip + 1, Q.sxcur[0] + 1, P.ssel[0] + 1, P.sclip[0][15].nl);
+    ok("a return on its empty clip 16 when a row is put in above stops, its chosen clip in bounds (a known edge, left)", a1 && a2, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    play(0.2, 0);
+}
 static void test_row_delete(void)
 {
     char why[300];
@@ -1830,6 +1854,7 @@ int main(void)
     test_row_undo_insert();
     test_row_delete_wait();
     test_strip_mod_key();
+    test_row_last_guard();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }
