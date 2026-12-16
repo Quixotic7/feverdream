@@ -3415,8 +3415,10 @@ function sclipOf(s, k) {
 }
 const sclipName = (s, k) => sclipOf(s, k).name || "CLIP " + (k + 1);
 function selectStrip(s, k) {                            // the lower part becomes the strip's own
-  if (strip !== s || !showMaster || (k != null && k !== sselOf(s))) lockNone();     // (a track's chosen steps are not the strip's: 244; nor another clip's of the same strip, BETA-18-REVIEW C9, 297)
-  strip = s; showMaster = true; seldev = ""; scrollX = 0;
+  const other = strip !== s || !showMaster;             // (another return, or from a track; the one shown chosen again keeps its chosen effect and its lane's place, as select keeps a track's: BETA-18-REVIEW-2 R6, 309)
+  if (other || (k != null && k !== sselOf(s))) lockNone();     // (a track's chosen steps are not the strip's: 244; nor another clip's of the same strip, BETA-18-REVIEW C9, 297)
+  strip = s; showMaster = true;
+  if (other) seldev = "", scrollX = 0;
   if (ui.tab === 2) ui.tab = 0;
   if (k != null && k !== sselOf(s)) send("w_sclip", s, 2, k);
 }
@@ -6643,6 +6645,25 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     lockNone(); send("w_clipop", t0, 0, 0); send("w_set", t0, DVM, 0, 0.8); send("w_set", t0, DVM, 1, 0.5); send("w_set", t0, DVM, 2, 0); await wait(300);
     out.ok = out.returnStep && out.trackNotLocked && out.returnNotLocked && out.levelSet && out.trackStepLocks;
     window.fdSelfTest.lock306Result = out; console.log("A TRACK'S VALUE WITH A RETURN'S STEP CHOSEN page check", JSON.stringify(out));
+    return out;
+  },
+  // A preset dragged onto the shown return's lane (BETA-18-REVIEW-2 R6, docs/M0-AUDIT.md 309): it goes into the chosen effect of its kind, as a
+  // double-click does; the chosen effect and the lane's place stay. -> fdSelfTest.drop309Result
+  drop309: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "";
+    selectStrip(0); await wait(200);
+    const P0 = stripPlaces(0)[0], f = P0 && presetOfFx(P0.dev, CAT, "MYDRAG");
+    out.hasEffect = !!f;
+    if (!f) { out.ok = false; return out; }
+    const n0 = stripPlaces(0).length, it = { label: "MYDRAG", kind: f.device + " preset", pre: { name: "MYDRAG", kind: f.kind, device: f.device, text: f.text } };
+    seldev = "sfx:0"; scrollX = 24;
+    browserDrop(it, -1, 0); await wait(500);
+    out.words = heard(); out.intoChosen = /INTO THE/.test(out.words); out.noMore = stripPlaces(0).length === n0;
+    out.keptChoice = seldev === "sfx:0"; out.keptPlace = scrollX === 24;
+    selectStrip(1); out.otherClears = seldev === "" && scrollX === 0;     // (another return chosen: its own, from its start)
+    scrollX = 0; selectStrip(0); seldev = "";
+    out.ok = out.hasEffect && out.intoChosen && out.noMore && out.keptChoice && out.keptPlace && out.otherClears;
+    window.fdSelfTest.drop309Result = out; console.log("A PRESET DROPPED ON THE SHOWN RETURN page check", JSON.stringify(out));
     return out;
   },
   strips: async () => {

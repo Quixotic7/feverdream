@@ -12896,3 +12896,24 @@ undos: the kind, the row, LAUNCH AT, the tempo and return A's lock each come bac
 On the tree before (the old rule put back in `u_of_devices` for the run): it failed, "the row LEFT, LAUNCH AT LEFT, the tempo LEFT (133.0),
 return A's lock LEFT ON". After: it passes, and the earlier kind tests (a track's devices' steps do nothing after its kind changes) pass.
 The test's first form counted one undo short (the note put in is a step of its own) and is corrected.
+
+## 309. A preset dragged onto the shown return's lane goes into its chosen effect (BETA-18-REVIEW-2 R6)
+
+R6 (CHECKED, NEW at 297, reproduced): `browserDrop` calls `selectStrip(s)` before `loadOn`, and `selectStrip` cleared the chosen
+effect (`seldev = ""`) and the lane's place (`scrollX = 0`) even when s was the return already shown. `loadPresetStrip` then never
+found the chosen effect: a DELAY preset dropped on return A's lane, with its DELAY chosen, was added as a second DELAY ("ONTO THE END
+OF RETURN A"); with four effects it was refused with advice a drag cannot follow, and the lane jumped to its start.
+
+- **The shared cause:** `selectStrip` treated choosing the return shown as choosing another one. It now clears the chosen effect and the
+  lane's place only when another return is chosen, or a return after a track, as `select` keeps a track's chosen device when the same
+  track is chosen again. Its chosen steps are let go as before (another clip of the same return lets them go too, 297).
+- **Same pattern searched** (callers of `selectStrip` in `web/js/main.js` that act on the chosen effect after it): `browserDrop` (the
+  fault), the column header and slot clicks (choosing the shown return again keeps its effect, as a track's header does), `clipMenu`,
+  the EDIT menu's DUPLICATE (304), VIEW > RETURNS AND MASTER (from a track: cleared as before). None needed the clearing.
+
+Tests: `fdSelfTest.drop309()` (page, `?fresh&vol=0&selftest`): return A shown, its DELAY chosen, the lane moved along; a DELAY preset of
+yours dropped on the lane: "LOADED YOUR PRESET MYDRAG INTO THE DELAY OF RETURN A.", no effect more, the DELAY still chosen, the lane where it
+was; return B chosen then: nothing chosen, its lane from its start. On the tree before: `intoChosen`, `noMore`, `keptChoice`, `keptPlace`
+failed ("ONTO THE END OF RETURN A"). After: all pass; `edit304`, `kit305`, `lock306` pass. `fdSelfTest.strips()`: only `bigBtn` in two
+runs; in one run before them its overall `pass` was false while no single check read false, and it did not come again (not found).
+The install (`make web`, `make package`, deploy) began while the check's last tools still ran, on the same sources; the check ended EXIT 0, and the next check (310) ran the tree with this change on a still tree.
