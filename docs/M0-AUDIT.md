@@ -12113,3 +12113,29 @@ Tests:
 - Checked silently in the page (`?fresh&vol=0`, widened): MASTER chosen, + > EQ 8 ("ADDED EQ 8 TO MASTER."), the lane
   scrolled to it, EXPAND: "LARGE VIEW: EQ 8. ..."; band 3 dragged up in the large view to +12 dB, the panel under it shows
   the same curve; CLOSE. No error in the console.
+
+## 278. The Move's clip tools on a return's and the master's clip, by the track's belt and STEP_TOOL (item 4)
+
+- **Shift + step 16 among the returns** opens the track's Clip Tools belt (`OV_TOOLS`) on the lane owner's clip; it used to
+  refuse ("The clip tools work on notes"). The belt is the track's: EUCLID, ROTATE, SHIFT, REVERSE, INVERT, DENSITY,
+  QUANTIZE (the Move's own names; the page's TOOLS rows are the page's), the wheel chooses, knob 1 sets how much, a press
+  does it, Back leaves, Undo takes the last back. SLICE TO KIT is a clip of sound's alone (`tools_sound`: never a
+  return's). The Move has no BAKE row, so it needs no refusal there.
+- `tool_apply` reads the lane owner: on a return its steps are one row at the pitch they are put at (60), which EUCLID,
+  INVERT and DENSITY take as their row, as the strip SEQ's tools did; the words are the track's ("ROTATE +1, done").
+- **Engine:** FC_STEP_TOOL takes a return's or the master's address (`sx_clip_op`), its clip `SXCL`, the steps worked as a
+  synth's row (`m_tool_span` with no track, a step a sixteenth long), locks moving with their steps as on a track.
+- **A copy gone:** the page's translation of `w_tool` into the strip SEQ's own tool command (`sxSend`'s `w_sstep` op 7) is
+  deleted: the page's TOOLS and the SEQ card's ROTATE, SHIFT and DENSITY send the track's `w_tool` on the strip's address
+  (`SXE`), the row's pitch set as the engine's strip tool set it. FC_SSTEP op 7 stays in the engine (older pages, the
+  tests of 244).
+
+Tests:
+- `tests/sxtools278.txt`: return A, steps 1 and 5 and a lock on step 1: Shift + step 16 opens the belt ("EUCLID 4" large on
+  the screen), ROTATE +1 keeps two steps and the lock, REVERSE and its undo, QUANTIZE, EUCLID 4 makes four steps; the
+  master the same; the track behind return A untouched.
+- `fdSelfTest.strips()`: all passing, its ROT > now by the track's STEP_TOOL on return A's address.
+- Checked silently in the page (`?fresh&vol=0`, widened): return A's step 1 on, CLIP > TOOLS > ROT >: "ROTATED THE STEPS ONE
+  STEP RIGHT IN CLIP 1 OF RETURN A.", the step row shows step 2 lit. No error.
+- 277's `make check` failed twice on timing checks alone (a seqtest block of 5.6 ms, a SPECTRUM test's block of 73.8 ms)
+  while other programs loaded the computer, and passed on the third run of the same tree.

@@ -933,6 +933,7 @@ static int sx_clip_op(const fd_cmd *k)
     case FC_NOTE_TOGGLE: case FC_STEP_UNSET: case FC_PARAM_UNLOCK: case FC_UNDO_MARK: case FC_LOCK_CARRY: case FC_LANE_MODE:     /* (the page's steps on a strip, 266; its lanes' play modes, 271) */
     case FC_LAUNCH: case FC_CLIP_LAUNCH: case FC_CLIP_COPY: case FC_CLIP_NAME: case FC_CLIP_LEN:     /* (its clips launched, set, copied, named and made, as a track's: 274) */
     case FC_TRACK_COPY:                                 /* (a return made a copy of the other whole: 276) */
+    case FC_STEP_TOOL:                                  /* (the Move's clip tools on a return's or the master's clip: 278) */
         return 1;
     case FC_PARAM_SET:                                  /* a clip's own values (its speed, feel, length, direction), or a lock on a step by its device's id */
         return (k->dv == DV_SEQ && k->a >= CL_SPEED && k->d <= 0) || (k->b >= 0 && k->d != 0);
@@ -4072,7 +4073,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_STEP_TOOL: {
-        fd_clip *cl = &P.t[t].clip[c];
+        static const fd_track none;                     /* (a strip's steps are one row, of no pitch it sounds: the tools take it as a synth's, as its SEQ's do: 278) */
+        fd_clip *cl = SXCL(t, c);
+        const fd_track *tk = SXT(t) ? &none : &P.t[t];
         if (k->a < 0 || k->a >= TL_N)
             return refuse(r, "No such tool");
         if (k->b > 127)
@@ -4089,7 +4092,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 n0 = reach - a0 < 16 ? reach - a0 : 16;
             }
             edit(k, t, c);
-            r->result = m_tool_span(&P.t[t], cl, k->a, k->b, k->d, 100, P.t[t].deflen, a0, n0);
+            r->result = m_tool_span(tk, cl, k->a, k->b, k->d, 100, SXT(t) ? FD_SUB : P.t[t].deflen, a0, n0);
         }
         break;
     }

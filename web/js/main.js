@@ -421,10 +421,10 @@ function sendBack(f, ...a) {
   node.port.postMessage({ name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: FLAG_CONT | FLAG_BACK }, m.blob ? [m.blob.buffer] : []);
 }
 let ownTo = null;                                       // an item just made its own: the edits still aimed at its session clip go to its own (until the page's copy shows it)
-const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_trackcopy"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
+const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_trackcopy", "w_tool"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
 const send1 = (f, ...a) => {
   if (SQS >= 0 && SXMM.has(f) && a[0] === sel.t) a = [8 + SQS, ...a.slice(1)];     // a strip's macros, mappings and modulators (248)
-  else if (SXE.has(f) && typeof a[0] === "number" && a[0] < 0 && a[0] >= -3) { a = [8 + (-1 - a[0]), ...a.slice(1)]; if (f === "w_clipcopy" && a[2] < 0 && a[2] >= -3) a[2] = 8 + (-1 - a[2]); if (f === "w_trackcopy" && a[1] < 0 && a[1] >= -3) a[1] = 8 + (-1 - a[1]); }     // (no translation into the strip's own commands: the track's, 266)
+  else if (SXE.has(f) && typeof a[0] === "number" && a[0] < 0 && a[0] >= -3) { a = [8 + (-1 - a[0]), ...a.slice(1)]; if (f === "w_clipcopy" && a[2] < 0 && a[2] >= -3) a[2] = 8 + (-1 - a[2]); if (f === "w_trackcopy" && a[1] < 0 && a[1] >= -3) a[1] = 8 + (-1 - a[1]); if (f === "w_tool") a[3] = a[2] === 0 || a[2] === 4 || a[2] === 5 ? 60 : -1; }     // (a SEQ tool: the track's STEP_TOOL on its address, its steps one row at the pitch they are put at: 278)     // (no translation into the strip's own commands: the track's, 266)
   else if (f !== "w_sstep" && f !== "w_sclip" && f !== "w_slock" && f !== "w_sunlock" && typeof a[0] === "number" && a[0] < 0 && SXF.has(f) && sxSend(f, a)) return;     // a strip's step (244)
   if (f === "w_set" && SQS >= 0 && lockStep >= 0 && sxDv(SQS, a[1])) { send1("w_slock", SQS, lockStep, a[1], a[2], a[3]); return; }     // a strip's step chosen and its knob turned: a lock there (244)
   let noRec = false;
@@ -3358,7 +3358,7 @@ function sxView(s) {                                    // the strip's chosen cl
 }
 // A track's step command for a strip's address, as the strip's: 1 when it was one. What a strip's step has not (a
 // velocity, a ratchet, a slide, a note's pitch) goes nowhere
-const SXF = new Set(["w_noteedit", "w_trig", "w_stepunset", "w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_clipspan", "w_set", "w_tool", "w_mark", "w_audition", "w_pad", "w_padsel", "w_lockput", "w_lockdel", "w_fn"]);
+const SXF = new Set(["w_noteedit", "w_trig", "w_stepunset", "w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_clipspan", "w_set", "w_mark", "w_audition", "w_pad", "w_padsel", "w_lockput", "w_lockdel", "w_fn"]);
 function sxMixType(s) {                                // a strip's MIX worded as a track's mixer is (its LEVEL and PAN the same ids), DRIVE and GLUE as percents (248)
   const tm = CAT && CAT.byType.get(64), dl = CAT && CAT.effects.find((z) => z.name === "DELAY"), dw = dl && dl.params.find((q) => q.label === "DRY/WET" || q.label === "MIX");     // (a percent of 0..1, worded as DELAY's DRY/WET is)
   const pct = (id, label) => ({ ...(dw || {}), id, label, name: label[0] + label.slice(1).toLowerCase() });
@@ -3386,7 +3386,6 @@ function sxSend(f, a) {
     case "w_noteput": send1("w_sstep", s, a[2], 0, 1); return 1;
     case "w_notedel": case "w_stepclear": send1("w_sstep", s, a[2], 0, 0); return 1;
     case "w_clipspan": send1("w_sclip", s, 5, a[2]); send1("w_sclip", s, 3, a[3]); return 1;      // its loop: first page, then length
-    case "w_tool": send1("w_sstep", s, (a[2] & 15) + 16 * (a[5] | 0), 7, a[4]); return 1;          // a SEQ tool: ROTATE, SHIFT, DENSITY, REVERSE, INVERT
     case "w_set": if (a[1] === 1 && (a[2] === 11 || a[2] === 8)) send1("w_sclip", s, a[2] === 8 ? 4 : 6, a[3]); return 1;     // SEQ's DIRECTION, the clip's rate (272)
     default: return 1;                                  // (an undo mark, a step chosen in the engine, an audition: a track's own)
   }

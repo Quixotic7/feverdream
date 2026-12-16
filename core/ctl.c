@@ -701,6 +701,7 @@ static int cmd(int op, int t, int c, int a, int b, int d, float v);
 static int fxopt_n(void);
 static int fxo_kind(void);
 static const char *sx_name(int s);
+static int tools_sound(void);
 static void sx_dev_copy(int s, int pl);
 static void sx_dev_paste(int s, int pl);
 static void e8sw_text(int row, char *out, int cap);
@@ -3188,7 +3189,7 @@ static void ov_open(int ov)
         for (C.ov_sel = 0; C.ov_sel < C.ov_n - 1 && seq_at(C.ov_sel) != T()->seq; C.ov_sel++)
             ;
         break;
-    case OV_TOOLS: C.ov_n = T()->type == TY_AUDIO ? 1 : TOOL_SLICE; break;       /* notes have seven; a clip of sound has one, which cuts it onto a kit */
+    case OV_TOOLS: C.ov_n = tools_sound() ? 1 : TOOL_SLICE; break;       /* notes have seven; a clip of sound has one, which cuts it onto a kit */
     case OV_SRC: {                                      /* what the chosen pad can hold: a sample, or one of the drum synth's sounds. It opens on what it holds */
         const fd_slot *sl = &T()->slot[m_cur_slot(T())];
         C.ov_n = 1 + m_drum_preset_n();
@@ -3212,10 +3213,11 @@ static void ov_open(int ov)
 }
 
 /* ------------------------------------------------------------------ the sequencers, and the tools (7.6, 11) */
+static int tools_sound(void) { return c_lo() < FD_NT && T()->type == TY_AUDIO; }     /* the lane owner's clip is of sound: the belt holds SLICE TO KIT alone (a return's never: 278) */
 const char *const TOOL_NAME[TOOL_N] = { "EUCLID", "ROTATE", "SHIFT", "REVERSE", "INVERT", "DENSITY", "QUANTIZE", "SLICE TO KIT" };
 /* (SLICE TO KIT's amount is the count as a power of two: 1 to 5 are 2 to 32 slices) */
 static const int8_t TOOL_LO[TOOL_N] = { 1, -15, -15, 0, 0, 0, 0, 1 }, TOOL_HI[TOOL_N] = { 16, 15, 15, 0, 0, 100, 0, 5 }, TOOL_DEF[TOOL_N] = { 4, 1, 1, 0, 0, 50, 0, 3 };
-int c_tool_at(int i) { return T()->type == TY_AUDIO ? TOOL_SLICE : i < 0 ? 0 : i >= TOOL_SLICE ? TOOL_SLICE - 1 : i; }
+int c_tool_at(int i) { return tools_sound() ? TOOL_SLICE : i < 0 ? 0 : i >= TOOL_SLICE ? TOOL_SLICE - 1 : i; }
 int c_tool_has_amount(int tool) { return tool >= 0 && tool < TOOL_N && TOOL_LO[tool] != TOOL_HI[tool]; }
 static int tool_amount(int tool) { return C.tool_amt[tool] ? C.tool_amt[tool] - 1000 : TOOL_DEF[tool]; }     /* (kept one thousand up: 0 is "not turned yet") */
 void c_tool_text(int tool, char *out, int cap)
@@ -3283,8 +3285,8 @@ static void slice_to_kit(int n, int to)
  * and take the note played last */
 static void tool_apply(int tool)
 {
-    const int t = C.trk, kit = T()->type == TY_KIT, row = tool == TOOL_EUCLID || tool == TOOL_INVERT;
-    const int pitch = kit ? kit_pitch() : row ? (C.nlast[t] ? C.last[t][0] : -1) : -1, amt = tool_amount(tool);
+    const int t = C.trk, sx = c_lo() >= FD_NT, kit = !sx && T()->type == TY_KIT, row = tool == TOOL_EUCLID || tool == TOOL_INVERT;
+    const int pitch = sx ? (row || tool == TOOL_DENSITY ? 60 : -1) : kit ? kit_pitch() : row ? (C.nlast[t] ? C.last[t][0] : -1) : -1, amt = tool_amount(tool);     /* (a return's steps: one row, the pitch its SEQ's tools give it, 278) */
     char what[24], nm[8] = "";
     if (tool == TOOL_SLICE) {                           /* which track: the list of the others, opened on the first that holds nothing */
         if (!slice_ok(1 << amt))
@@ -3293,7 +3295,7 @@ static void tool_apply(int tool)
         ov_open(OV_TRKTO);
         return;
     }
-    if (c_tumbling(t)) {
+    if (!sx && c_tumbling(t)) {
         msg("TOOLS WORK", "ON STEPS");
         return;
     }
@@ -3311,7 +3313,7 @@ static void tool_apply(int tool)
     if (!clip(FC_STEP_TOOL, tool, pitch, amt, 0))
         return;
     c_tool_text(tool, what, sizeof what);
-    if (pitch >= 0 && !kit)
+    if (pitch >= 0 && !kit && !sx)
         m_note_name(pitch, nm);
     toast(what, "DONE");
     say("%s, done%s%s", what, nm[0] ? ", on " : kit ? ", on the chosen pad" : "", nm);
@@ -5305,8 +5307,8 @@ static void shift_step(int i)
             keep("DOUBLE LOOP");
             if (cmd(FC_SCLIP, -1, -1, s, 9, 0, 0))
                 say("Loop doubled, %d steps", c_clip()->len);
-        } else if (i == 15)                             /* 16: the clip tools are for notes */
-            say("The clip tools work on notes. %s clip holds locks only", s == 2 ? "The master's" : "A return's");     /* (the owner's words, 260) */
+        } else if (i == 15)                             /* 16: the clip tools, the track's belt on its steps (278) */
+            ov_open(OV_TOOLS);
         else
             say("%s", i == 2 ? "The returns and the master have no track settings" : i == 3 ? "The returns and the master have no type to change"
                       : i == 6 ? "The returns and the master hold no instrument" : i == 7 || i == 8 || i == 9 ? "The pads have no job among the returns and the master"

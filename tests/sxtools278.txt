@@ -1,0 +1,62 @@
+# The Move's clip tools on a return's clip by the track's belt and the track's STEP_TOOL on its address (docs/M0-AUDIT.md
+# 278): Shift + step 16 among the returns opens the belt; ROTATE moves the steps with their locks, REVERSE, undo, QUANTIZE,
+# EUCLID on the return's one row; the master the same; the track behind untouched
+speech 1
+cc 49 127               # among the returns: return A, steps 1 and 5 on, a lock on step 1
+tap 50
+cc 49 0
+said Return A
+step 1
+step 5
+expect nn=2
+hold 1 100
+cc 71 120
+note 16 0
+said Lock
+expect nl=1
+cc 49 127               # Shift + step 16: the track's Clip Tools belt
+step 16
+cc 49 0
+expect ov=9
+said EUCLID 4
+drewbig EUCLID 4
+cc 14 1                 # ROTATE +1: the steps and the lock one step on
+said ROTATE +1
+tap 3
+said ROTATE +1, done
+expect nn=2
+expect nl=1
+cc 14 2                 # REVERSE, then undo
+said REVERSE
+tap 3
+said REVERSE, done
+tap 56
+said UNDO REVERSE
+cc 14 3                 # QUANTIZE
+said QUANTIZE
+tap 3
+said QUANTIZED
+cc 14 127               # back to EUCLID: four hits on the return's row
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+said EUCLID 4
+tap 3
+said EUCLID 4, done
+expect nn=4
+tap 51                  # Back leaves the belt
+expect ov=0
+expect bh=0/0/16/1/0    # the track behind return A untouched
+tap 41                  # the master: the same belt
+cc 49 127
+step 16
+cc 49 0
+expect ov=9
+said EUCLID 4
+tap 3
+said EUCLID 4, done
+expect nn=4
+tap 51
+expect bh=0/0/16/1/0
