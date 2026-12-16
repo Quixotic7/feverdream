@@ -778,6 +778,7 @@ static void lo_refuse(const char *what, const char *why)  /* a gesture with no m
     toast(what, c_lo_on());
     say("%s %s. %s", what, c_lo_on(), why);
 }
+void c_lo_refuse(const char *what, const char *why) { lo_refuse(what, why); }     /* (the FM-1's, in the Move's words: U5, 328) */
 
 /* What a press did, on the screen as it is in the voice (docs/M0-AUDIT.md 98): a step copied, pasted or cut and a page
  * turned to were only said. The same two lines every other result has; the voice keeps its own sentence */

@@ -557,6 +557,67 @@ int main(void)
         said("");
     }
 
+    /* BETA-18-REVIEW-3 U5 (docs/M0-AUDIT.md 328): STEPS among the returns shows and edits return A's clip, as the Move's steps do: a white
+     * key puts the step there and changes only what is drawn; a knob's value lands on return A's step; LENGTH works; velocity is refused in
+     * the Move's words. A track shown again: its own steps, as before */
+    {
+        const int t = C.trk, tp = P.t[t].type == TY_KIT ? 36 + (P.t[t].pad_sel & (FD_NPAD - 1)) : 60, ts = C.spage[t] * 16;
+        static fd_clip tw;
+        int idx[FD_CHORD], i, n;
+        if (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 3, 0);
+        c_fm1_cmd(FC_NOTE_PUT, t, P.t[t].clip_sel, ts + 5, tp, 100, 0), step(20);       /* the track: a step 6, no step 4 */
+        tw = *c_trk_clip();
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        ok("U5: among the returns, return A's steps", c_lo() == FD_NT);
+        const int k0 = c_lo_sel(FD_NT), b0 = C.spage[FD_NT] * 16;
+        fd_clip *rc = &P.sclip[0][k0];
+        fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 3, 0), fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 5, 0), step(20);
+        said("");
+        button(FM1_B_SEQ);
+        ok("U5: STEPS names return A", fm1_view() == FM1_V_STEPS && said("FM-1, steps, Return A"));
+        key_tap(WHITE[3]);                                                                  /* a white key: return A's step 4 */
+        ok("U5: a white key puts the step on return A's clip; the track's clip as it was",
+           m_step_notes(rc, b0 + 3, idx) == 1 && !memcmp(&tw, c_trk_clip(), sizeof tw));
+        ok("U5: the keys' lights are return A's steps: 4 lit, the track's 6 not",
+           led[FM1_NB + WHITE[3]] >= FM1_LED_MID && led[FM1_NB + WHITE[5]] < FM1_LED_DIM);
+        ev(FM1_EV_KEY, WHITE[3], 1, 100), step(400);                                        /* step 4 held */
+        for (i = 0; i < 4; i++) {
+            turn(FM1_E_SELECT, 1);
+            if (said("TRIG:"))
+                break;
+        }
+        const int ch0 = rc->t[b0 + 3].chance ? rc->t[b0 + 3].chance : 100;
+        turn(FM1_E_K1, -10);
+        ok("U5: K1 with the step held: the chance of return A's step; the track's clip as it was",
+           rc->t[b0 + 3].chance && rc->t[b0 + 3].chance < ch0 && !memcmp(&tw, c_trk_clip(), sizeof tw));
+        step(20);
+        ok("U5: the drawn bars are return A's: step 4 a bar, the track's 6 none", at(4 + 3 * 7 + 2, 60) != RGB(0x0b0d13) && at(4 + 5 * 7 + 2, 60) == RGB(0x0b0d13));
+        shot("22-steps-return");
+        for (i = 0; i < 4; i++) {
+            turn(FM1_E_SELECT, 1);
+            if (said("STEP:"))
+                break;
+        }
+        n = m_step_notes(rc, b0 + 3, idx);
+        const int len0 = n ? rc->n[idx[0]].len : -1, vel0 = n ? rc->n[idx[0]].vel : -1;
+        turn(FM1_E_K2, 2);
+        n = m_step_notes(rc, b0 + 3, idx);
+        ok("U5: LENGTH: return A's step longer", n == 1 && rc->n[idx[0]].len > len0);
+        turn(FM1_E_K1, 3);
+        n = m_step_notes(rc, b0 + 3, idx);
+        ok("U5: VELOCITY: refused in the Move's words, the step as it was", n == 1 && rc->n[idx[0]].vel == vel0 && said("NO VELOCITY"));
+        ev(FM1_EV_KEY, WHITE[3], 0, 0), step(400);
+        ok("U5: .. and the track's clip as it was", !memcmp(&tw, c_trk_clip(), sizeof tw));
+        shot("23-steps-return-dark");                                                       /* its name, the meter, VEL dark */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks again */
+        step(20);
+        ok("U5: a track shown: its own steps again, 6 lit and 4 not", c_lo() == t && led[FM1_NB + WHITE[5]] >= FM1_LED_MID && led[FM1_NB + WHITE[3]] < FM1_LED_DIM);
+        fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 3, 0), fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 5, 0), step(20);
+        said("");
+    }
+
     /* the link drops with a key held: everything let go, said */
     ev(FM1_EV_KEY, WHITE[6], 1, 100), step(50);
     fd_fm1_linked(0);

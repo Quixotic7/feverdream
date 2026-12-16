@@ -36,6 +36,17 @@ static const uint32_t TRK_HEX[8] = {0xf07a28, 0xf2d22e, 0x4bd26b, 0x2cc6d2, 0x4c
 #define CYAN RGB(0x2cc6d2)
 
 static uint16_t trk_col(int t) { return RGB(TRK_HEX[t & 7]); }
+/* STEPS among the returns (BETA-18-REVIEW-3 U5, docs/M0-AUDIT.md 328): the steps shown and edited are the lane owner's (c_lo: the chosen
+ * track, or a return or the master wherever the Move shows its steps), its clip c_clip(), exactly as the Move's steps are; never P.t
+ * indexed with FD_NT + s. A return's step plays no note: its pitch and velocity are dark and refused in the Move's words */
+static const uint32_t SX_HEX[3] = {0x7aa5d8, 0xb29cf5, 0xeae6d4};     /* return A, return B, the master: the Move's own (core/leds.c SX_RGB) */
+static uint32_t lo_hex(int lo) { return lo >= FD_NT ? SX_HEX[(lo - FD_NT) % 3] : TRK_HEX[lo & 7]; }
+static int lo_kit(int lo) { return lo < FD_NT && P.t[lo].type == TY_KIT; }
+static float lo_meter(int lo) { return lo < FD_NT ? d_meter(lo) : lo >= FD_NT + 2 ? d_meter(FD_NT) : x_ret_meter(lo - FD_NT); }
+static const char *lo_name(int lo) { static const char *const N[3] = {"RETURN A", "RETURN B", "MASTER"}; return N[(lo - FD_NT) % 3]; }
+static const char *lo_say(int lo) { static const char *const N[3] = {"Return A", "Return B", "Master"}; return N[(lo - FD_NT) % 3]; }
+static int lo_dark(int l);                              /* (below: a lane a return's step has none of) */
+static void lo_no(int l);
 static uint16_t mix565(uint32_t a, uint32_t b, float f)   /* a toward b by f */
 {
     uint32_t r = (uint32_t)lroundf((float)((a >> 16) & 255) * (1 - f) + (float)((b >> 16) & 255) * f);
@@ -322,7 +333,14 @@ static void fm1_say_view(void)
         break;
     }
     case FM1_V_KEYS: say("FM-1, keys, track %d, octave %d", t + 1, F.oct); break;
-    case FM1_V_STEPS: say("FM-1, steps, track %d, clip %d, steps %d to %d", t + 1, P.t[t].clip_sel + 1, C.spage[t] * 16 + 1, C.spage[t] * 16 + 16); break;
+    case FM1_V_STEPS: {
+        const int lo = c_lo();                          /* (the lane owner's: a return's or the master's among the returns, U5, 328) */
+        if (lo >= FD_NT)
+            say("FM-1, steps, %s, clip %d, steps %d to %d", lo_say(lo), c_lo_sel(lo) + 1, C.spage[lo] * 16 + 1, C.spage[lo] * 16 + 16);
+        else
+            say("FM-1, steps, track %d, clip %d, steps %d to %d", t + 1, P.t[t].clip_sel + 1, C.spage[t] * 16 + 1, C.spage[t] * 16 + 16);
+        break;
+    }
     case FM1_V_SESSION: say("FM-1, session, scenes %d to %d", F.scene_top + 1, F.scene_top + 4); break;
     case FM1_V_MIX: say("FM-1, mix, track %d", t + 1); break;
     case FM1_V_FX: say("FM-1, FX, %s", F.bus == 2 ? "master" : F.bus ? "return B" : "return A"); break;
@@ -584,7 +602,7 @@ static const int8_t BANK_ALL[NBANK_ALL][4] = {{SL_NOTE, SL_C2, SL_C3, SL_C4}, {S
 static int bank_id(int i)                               /* the i-th bank this track shows */
 {
     static const int8_t MEL[4] = {BK_NOTES, BK_STEP, BK_TRIG, BK_FUNC}, KIT[4] = {BK_STEP, BK_TRIG, BK_FUNC, BK_LANE};
-    return (P.t[C.trk].type == TY_KIT ? KIT : MEL)[i & 3];
+    return (lo_kit(c_lo()) ? KIT : MEL)[i & 3];          /* (a return's: as a synth's, 328) */
 }
 #define NBANK 4
 #define BANK_NAME_OF(i) BANK_ALL_NAME[bank_id(i)]
@@ -594,8 +612,8 @@ static const char *const SL_LANE_SAY[4] = {"Lane length", "Lane rate", "Lane dir
 static int nbank(void) { return NBANK; }
 static void lane_text(int l, char *out, int cap)       /* the chosen pad's lane: its value, or the clip's ("CLIP") */
 {
-    const int t = C.trk, pad = P.t[t].pad_sel & (FD_NLANE - 1);
-    const fd_lane *q = &c_trk_clip()->lane[pad];
+    const int t = c_lo(), pad = t < FD_NT ? P.t[t].pad_sel & (FD_NLANE - 1) : 0;
+    const fd_lane *q = &c_clip()->lane[pad];
     if (l == SL_LLEN)
         q->len ? snprintf(out, (size_t)cap, "%d", q->len) : snprintf(out, (size_t)cap, "CLIP");
     else if (l == SL_LSPEED)
@@ -603,12 +621,15 @@ static void lane_text(int l, char *out, int cap)       /* the chosen pad's lane:
     else if (l == SL_LDIR)
         snprintf(out, (size_t)cap, "%s", q->dir ? FD_DIR_NAME[(q->dir - 1) % DIR_N] : "CLIP");
     else
-        snprintf(out, (size_t)cap, "%s", P.t[t].seq == SQ_LANES ? "LANES" : "STEP");
+        snprintf(out, (size_t)cap, "%s", t < FD_NT && P.t[t].seq == SQ_LANES ? "LANES" : "STEP");
 }
 static void lane_turn(int l, int d)
 {
-    const int t = C.trk, cl = P.t[t].clip_sel, pad = P.t[t].pad_sel & (FD_NLANE - 1);
-    const fd_lane *q = &c_trk_clip()->lane[pad];
+    const int t = c_lo(), cl = c_lo_sel(t);
+    if (t >= FD_NT)                                     /* (a kit's lanes: no bank of a return's, 328) */
+        return;
+    const int pad = P.t[t].pad_sel & (FD_NLANE - 1);
+    const fd_lane *q = &c_clip()->lane[pad];
     const int dd = d > 0 ? 1 : -1;
     char b[16];
     if (l == SL_SEQ) {
@@ -655,11 +676,15 @@ static int held_step(int *s)
 }
 static void step_fill(int s)            /* a step held with no note: one put on it first (the owner: a knob turned on an empty step adds it) */
 {
-    const int t = C.trk;
-    const fd_clip *c = c_trk_clip();
+    const int t = c_lo();
+    const fd_clip *c = c_clip();
     int idx[FD_CHORD];
-    if (m_step_notes(c, s, idx) && (P.t[t].type != TY_KIT || c_step_on(t, c, s)))
+    if (m_step_notes(c, s, idx) && (!lo_kit(t) || c_step_on(t, c, s)))
         return;
+    if (t >= FD_NT) {                                   /* a return's step: on, at the one pitch its clip keeps, as the Move's step press puts it (256) */
+        c_fm1_cmd(FC_NOTE_PUT, t, c_lo_sel(t), s, 60, 100, 0);
+        return;
+    }
     const fd_trig *g = &c->t[s];
     const int pitch = P.t[t].type == TY_KIT ? 36 + (P.t[t].pad_sel & (FD_NPAD - 1)) : 12 * (F.oct + 2) + m_t_root(&P.t[t]);
     const int vel = g->gvel ? g->gvel : 100, len = g->glen ? g->glen : P.t[t].deflen ? P.t[t].deflen : FD_SUB;
@@ -693,15 +718,19 @@ static void chord_text(int j, const fd_clip *c, int s, char *out, int cap)     /
 }
 static void chord_turn(int j, int d)                    /* NOTES: j 0 the lowest, the chord moving with it; 1..3 a note over it */
 {
-    const int t = C.trk, cl = P.t[t].clip_sel;
+    const int t = c_lo(), cl = c_lo_sel(t);
     int s, p[FD_CHORD], vel = 100, len = FD_SUB;
+    if (t >= FD_NT) {                                   /* (a return's step has no notes to move: 328) */
+        lo_no(SL_NOTE);
+        return;
+    }
     static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
     if (!held_step(&s)) {
         say(j ? "Note %d: hold a step" : "Lowest note: hold a step", j + 1);
         return;
     }
     step_fill(s);
-    const int n = chord_of(c_trk_clip(), s, p, &vel, &len);
+    const int n = chord_of(c_clip(), s, p, &vel, &len);
     if (!n)
         return;
     if (j == 0) {                                       /* the whole chord up or down */
@@ -736,8 +765,11 @@ static void chord_turn(int j, int d)                    /* NOTES: j 0 the lowest
 /* a lane's value on step s (s < 0: the track's own for new steps). 0: none there */
 static int ln_raw(int l, const fd_clip *c, int s, float *v)
 {
-    const int t = C.trk;
-    const fd_track *tk = &P.t[t];
+    const int t = c_lo();
+    static const fd_trig none;                          /* (a return has no values of its own for new steps: the Move's "Hold a step", 328) */
+    const fd_track *tk = t < FD_NT ? &P.t[t] : 0;
+    if (s < 0 && !tk)
+        return 0;
     if (l <= SL_MICRO) {
         if (s < 0) {
             if (l != SL_LEN)
@@ -762,7 +794,7 @@ static int ln_raw(int l, const fd_clip *c, int s, float *v)
         *v = l == SL_VEL ? n->vel : l == SL_LEN ? n->len : n->micro;
         return 1;
     }
-    const fd_trig *g = s < 0 ? &tk->deftrig : &c->t[s], *d = &tk->deftrig;
+    const fd_trig *g = s < 0 ? &tk->deftrig : &c->t[s], *d = tk ? &tk->deftrig : &none;
     switch (l) {
     case SL_CHANCE: *v = g->chance ? g->chance : d->chance ? d->chance : 100; break;
     case SL_COND: *v = g->cond; break;
@@ -821,12 +853,20 @@ static void step_turn(int k, int d)
         lane_turn(l, d);
         return;
     }
+    const int t = c_lo(), cl = c_lo_sel(t);
+    if (lo_dark(l)) {                                   /* a return's step: no pitch, no velocity (328) */
+        lo_no(l);
+        return;
+    }
     s_lane = l;
-    const int t = C.trk, cl = P.t[t].clip_sel;
     int s = -1;
     if (held_step(&s))
         step_fill(s);
-    const fd_clip *c = c_trk_clip();
+    if (s < 0 && t >= FD_NT) {                          /* none held on a return: its steps' values want a step, as the Move's knob says (257) */
+        say("Hold a step to set its %s", SL_SAY[l]);
+        return;
+    }
+    const fd_clip *c = c_clip();
     float v;
     if (!ln_raw(l, c, s, &v)) {                         /* no note here (or no value of the track's own): the lane shown, named */
         ln_say(l, 0, 0);
@@ -848,8 +888,17 @@ static void step_turn(int k, int d)
         c_fm1_cmd(FC_NOTE_EDIT, t, cl, s, n->pitch, NE[l], to);
     } else
         c_fm1_cmd(FC_TRIG_SET, t, cl, s, SL_TRIG[l], (int)lroundf(l == SL_SLIDE ? (d > 0) : to), 0);
-    ln_raw(l, c_trk_clip(), s, &v);
+    ln_raw(l, c_clip(), s, &v);
     ln_say(l, v, 1);
+}
+
+static int lo_dark(int l) { return c_lo() >= FD_NT && (l == SL_NOTE || l == SL_VEL || l >= SL_C2); }
+static void lo_no(int l)                                /* the Move's own refusal (edit_steps, ctl.c) */
+{
+    if (l == SL_VEL)
+        c_lo_refuse("NO VELOCITY", "Its steps play no notes to strike");
+    else
+        c_lo_refuse("NO NOTE", "Its steps play no notes to move");
 }
 
 /* ------------------------------------------------------------------ the events */
@@ -1062,11 +1111,11 @@ static void mix_key(int b, int down)                    /* MIX: B1-B8 the tracks
 
 static void b11_key(int down)                           /* B11, the second shift: a click flips the keys, held the step view */
 {
-    const int t = C.trk;
+    const int t = c_lo();                               /* (the lane owner's clip: a return's too, 328) */
     if (down) {
         int hs[16];
         if (c_held_steps(hs)) {                         /* a step held, then B11: that step's locks gone */
-            c_fm1_cmd(FC_PARAM_UNLOCK, t, P.t[t].clip_sel, -1, hs[0], 0, 0);
+            c_fm1_cmd(FC_PARAM_UNLOCK, t, c_lo_sel(t), -1, hs[0], 0, 0);
             say("Step %d reset", hs[0] % 16 + 1);
             F.kused[25] = 1;
         }
@@ -1111,8 +1160,8 @@ static void key_event(int k, int down, int vel)
         if (b11_down() && b < 8 && F.view != FM1_V_BROWSE) {    /* B11 + B1-B8: the page (Fizz) */
             F.kused[25] = 1;
             if (down) {
-                const fd_clip *c = c_trk_clip();
-                C.spage[t] = b;                         /* past the clip's end: a new page, as the Move's arrows show one */
+                const fd_clip *c = c_clip();
+                C.spage[c_lo()] = b;                    /* past the clip's end: a new page, as the Move's arrows show one (the lane owner's, 328) */
                 say(b >= c->pages ? "Page %d, new" : "Page %d", b + 1);
             }
             return;
@@ -1142,6 +1191,11 @@ static void key_event(int k, int down, int vel)
             }
             return;
         case FM1_V_STEPS:
+            if (c_lo() >= FD_NT) {                      /* among the returns: no notes; a step held, refused in the Move's words (328) */
+                if (down && c_held_steps(0))
+                    lo_no(SL_NOTE);
+                return;
+            }
             if (P.t[t].type != TY_KIT) {                /* a melodic track: B1-B10 notes of the scale; a step held: that note in or out of it */
                 const int k = BLACK_K[b];
                 if (!down) {
@@ -1325,9 +1379,9 @@ static void button_event(int b, int down)
     }
 }
 
-static int swing_at(void)               /* the chosen clip's SWING function: its place, -1 none */
+static int swing_at(void)               /* the chosen clip's SWING function: its place, -1 none (the lane owner's clip, 328) */
 {
-    const fd_clip *c = c_trk_clip();
+    const fd_clip *c = c_clip();
     for (int i = 0; i < c->nf; i++)
         if (c->fn[i].kind == LF_SWING)
             return i;
@@ -1516,14 +1570,14 @@ static void encoder_event(int e, int d)
             c_fm1_cmd(FC_METRONOME, -1, -1, d > 0, 0, 0, 0);
             say(P.metro ? "Click on" : "Click off");
         } else if (k == 1) {                            /* SWING: the chosen clip's SWING function (the engine's swing is a clip's) */
-            const int t = C.trk, cl = P.t[t].clip_sel;
+            const int t = c_lo(), cl = c_lo_sel(t);
             int at = swing_at();
             if (at < 0 && d > 0)
                 c_fm1_cmd(FC_FN, t, cl, 0, 0, LF_SWING, 0), at = swing_at();
             if (at < 0)
                 break;
             const fd_fninfo *fi = &FD_LF[LF_SWING];
-            const int v = c_trk_clip()->fn[at].amt + d, to = v < fi->min ? fi->min : v > fi->max ? fi->max : v;
+            const int v = c_clip()->fn[at].amt + d, to = v < fi->min ? fi->min : v > fi->max ? fi->max : v;
             c_fm1_cmd(FC_FN, t, cl, 3, at, to, 0);
             say("Swing: %d%%", to);
         } else {                                        /* QUANT: recorded notes on their steps exactly, or as played */
@@ -1836,15 +1890,22 @@ static void draw_track(uint32_t now)
 
 static void draw_steps(void)
 {
-    const int t = C.trk;
-    const fd_clip *c = c_trk_clip();
+    const int t = c_lo();                               /* (the lane owner's: a return's or the master's among the returns, 328) */
+    const fd_clip *c = c_clip();
     int hs[16];
     const int held = c_held_steps(hs), base = C.spage[t] * 16, play = Q.playing ? q_step(t) : -1;
     char s[32], r[16];
-    snprintf(r, sizeof r, "CLIP %d", P.t[t].clip_sel + 1);
+    snprintf(r, sizeof r, "CLIP %d", c_lo_sel(t) + 1);
     if (held) {
         snprintf(s, sizeof s, "STEP %d HELD", hs[0] + 1);
         top_bar(s, r, GREEN);
+    } else if (t >= FD_NT) {                            /* its name where a track's number is: RETURN A, RETURN B, MASTER */
+        fillr(0, 0, 13, 11, RGB(lo_hex(t)));
+        text_c(6, 2, t >= FD_NT + 2 ? "M" : t == FD_NT ? "A" : "B", PAPER, F_SANS);
+        snprintf(s, sizeof s, "%s STEPS", lo_name(t));
+        fit(s, 80, F_SANS);
+        text(16, 2, s, INK, F_SANS, 1);
+        chip(99, 1, lo_meter(t));
     } else if (P.t[t].type == TY_KIT) {
         const int pad = P.t[t].pad_sel & (FD_NPAD - 1);
         snprintf(s, sizeof s, "PAD %d %s", pad + 1, c_pad_name(t, pad));
@@ -1899,6 +1960,12 @@ static void draw_steps(void)
         if (l < 0)
             continue;
         float v;
+        if (lo_dark(l)) {                               /* a return's step: no note, no velocity; the knob named, dark (328) */
+            snprintf(cl[k].label, 12, "%s", l >= SL_C2 ? "-" : l == SL_NOTE && bank_id(s_bank) == BK_NOTES ? "LOW" : SL_LAB[l]);
+            snprintf(cl[k].value, 12, "-");
+            cl[k].on = 0;
+            continue;
+        }
         if (l >= SL_C2) {                               /* NOTES: the notes over the lowest */
             snprintf(cl[k].label, 12, "N%d", k + 1);
             chord_text(k, c, held ? hs[0] : -1, cl[k].value, 12);
@@ -2151,7 +2218,7 @@ static void draw_transport(void)
     snprintf(c[2].label, 12, "CLICK"), snprintf(c[2].value, 12, P.metro ? "ON" : "OFF"), c[2].v = P.metro, c[2].on = 1;
     {
         const int at = swing_at();
-        const int sw = at >= 0 ? c_trk_clip()->fn[at].amt : 0;
+        const int sw = at >= 0 ? c_clip()->fn[at].amt : 0;
         snprintf(c[1].label, 12, "SWING");
         at >= 0 ? snprintf(c[1].value, 12, "%d%%", sw) : snprintf(c[1].value, 12, "OFF");
         c[1].v = (float)sw / 100.0f, c[1].on = 1;
@@ -2215,7 +2282,7 @@ static void pages_grid(int y, int t, const fd_clip *c, uint16_t hue)
             if (k == SK_GHOST)
                 dither(cx, cy, 4, 4, hue);
             else
-                rect(cx, cy, 4, 4, k == SK_TRIG ? hue : k == SK_LOCKED ? mix565(TRK_HEX[t & 7], 0x0b0d13, 0.5f) : PANEL);
+                rect(cx, cy, 4, 4, k == SK_TRIG ? hue : k == SK_LOCKED ? mix565(lo_hex(t), 0x0b0d13, 0.5f) : PANEL);
         }
         if (Q.playing && play >= 0 && play / 16 == p)
             rect(x + 3, yy + box_ + 1, box_ - 6, 1, INK);
@@ -2226,14 +2293,14 @@ static void steps_row(int y, int h, int t, const fd_clip *c, uint16_t hue, int m
     /* the page's 16 steps, one over each white key: a trig a block, with locks dimmer under a white cap, a ghost the
      * block dithered, no step a line at the foot; the playing step white; copied or picked-up steps a yellow bar over */
     const int base = C.spage[t] * 16, play = Q.playing ? q_step(t) : -1;
-    const int mine = C.cb_clip == t * FD_NC + P.t[t].clip_sel;
+    const int mine = C.cb_clip == t * FD_NC + c_lo_sel(t);
     for (int i = 0; i < 16; i++) {
         const int x = 4 + i * 7, s = base + i, k = step_kind(t, c, s), now_ = s == play;
         const uint16_t col = now_ ? INK : hue;
         if (k == SK_TRIG)
             rect(x, y, 6, h, col);
         else if (k == SK_LOCKED) {
-            rect(x, y, 6, h, now_ ? INK : mix565(TRK_HEX[t & 7], 0x0b0d13, 0.45f));
+            rect(x, y, 6, h, now_ ? INK : mix565(lo_hex(t), 0x0b0d13, 0.45f));
             rect(x, y, 6, 2, INK);
         } else if (k == SK_GHOST)
             dither(x, y, 6, h, col);
@@ -2247,12 +2314,12 @@ static void steps_row(int y, int h, int t, const fd_clip *c, uint16_t hue, int m
 }
 static void draw_stepview(int which)    /* 0 B11, 1 F1, 2 F2 */
 {
-    const int t = C.trk;
-    const fd_clip *c = c_trk_clip();
-    const uint16_t hue = trk_col(t);
+    const int t = c_lo();                               /* (the lane owner's, 328) */
+    const fd_clip *c = c_clip();
+    const uint16_t hue = RGB(lo_hex(t));
     const int np = c->pages < 1 ? 1 : c->pages;
     char title[32], right[16];
-    const int kit = which == 0 && P.t[t].type == TY_KIT;
+    const int kit = which == 0 && lo_kit(t);
     if (kit) {
         const int pad = P.t[t].pad_sel & (FD_NPAD - 1);
         snprintf(title, sizeof title, "B11  PAD %d %s", pad + 1, c_pad_name(t, pad));
@@ -2260,7 +2327,7 @@ static void draw_stepview(int which)    /* 0 B11, 1 F1, 2 F2 */
         snprintf(right, sizeof right, "%d/%d", C.spage[t] + 1, np);
     } else {
         snprintf(title, sizeof title, "%s", which == 0 ? "B11 HELD" : which == 1 ? "F1 COPY" : "F2 MOVE");
-        if (which == 1 && C.cb_n && C.cb_clip == t * FD_NC + P.t[t].clip_sel)
+        if (which == 1 && C.cb_n && C.cb_clip == t * FD_NC + c_lo_sel(t))
             snprintf(right, sizeof right, "%d COPIED", C.cb_n);
         else if (which == 2 && C.cb_cut)
             snprintf(right, sizeof right, "1 IN HAND");
@@ -2457,7 +2524,8 @@ void fm1_leds(uint8_t lv[FM1_NLED], int *green)
     lv[FM1_B_PLAY] = Q.playing ? FM1_LED_LIT : FM1_LED_DIM;
     lv[FM1_B_REC] = Q.rec ? FM1_LED_LIT : FM1_LED_DIM;
     *green = Q.playing;
-    const fd_clip *c = c_trk_clip();
+    const fd_clip *c = c_clip();                        /* (the steps' keys: the lane owner's clip, 328) */
+    const int lo = c_lo();
     const int np = c->pages < 1 ? 1 : c->pages, b11 = b11_down() && v != FM1_V_KEYS && v != FM1_V_BROWSE && lay == LAY_NONE;
     int dk[10];
     const int ndk = dev_keys(t, dk, 0);
@@ -2482,7 +2550,7 @@ void fm1_leds(uint8_t lv[FM1_NLED], int *green)
             l = F.key[k] ? FM1_LED_LIT : F.keys_on ? FM1_LED_DIM : FM1_LED_FAINT;
         } else if (b >= 0) {
             if (b11 && b < 8)                           /* B11 held: B1-B8 the clip's pages */
-                l = b == C.spage[t] ? FM1_LED_LIT : b < np ? FM1_LED_DIM : FM1_LED_OFF;
+                l = b == C.spage[lo] ? FM1_LED_LIT : b < np ? FM1_LED_DIM : FM1_LED_OFF;
             else if (v == FM1_V_FX)
                 l = b < 3 ? (b == F.bus ? FM1_LED_LIT : FM1_LED_DIM) : FM1_LED_OFF;
             else if (v == FM1_V_MIX || v == FM1_V_SESSION) {
@@ -2493,7 +2561,9 @@ void fm1_leds(uint8_t lv[FM1_NLED], int *green)
                     l = b == t ? FM1_LED_LIT : P.t[b].mute ? FM1_LED_OFF : has ? FM1_LED_DIM : FM1_LED_FAINT;
                 }
             } else if (v == FM1_V_STEPS) {             /* a kit: its pads, eight at a time; B9 / B10 the bank */
-                if (P.t[t].type != TY_KIT)              /* a melodic track: notes of the scale */
+                if (lo >= FD_NT)                        /* among the returns: no notes, dark (328) */
+                    l = FM1_LED_OFF;
+                else if (P.t[t].type != TY_KIT)         /* a melodic track: notes of the scale */
                     l = b < 10 ? (F.key[k] ? FM1_LED_LIT : b % 7 == 0 ? FM1_LED_MID : FM1_LED_DIM) : l;
                 else {
                     const int sel = P.t[t].pad_sel & (FD_NPAD - 1), pad = sel / 8 * 8 + b;
@@ -2507,20 +2577,20 @@ void fm1_leds(uint8_t lv[FM1_NLED], int *green)
             for (int cl = 0; cl < FD_NT; cl++)
                 has |= c_clip_has(cl, w);
             l = Q.playing && c_scene_playing(w) ? FM1_LED_LIT : has ? FM1_LED_DIM : FM1_LED_OFF;
-        } else if (b11 && P.t[t].type == TY_KIT) {     /* B11 held on a kit: the pads; the chosen lit */
+        } else if (b11 && lo_kit(lo)) {                /* B11 held on a kit: the pads; the chosen lit */
             l = (P.t[t].pad_sel & 16) + w == (P.t[t].pad_sel & (FD_NPAD - 1)) ? FM1_LED_LIT : FM1_LED_DIM;
         } else if (F.keys_on && v != FM1_V_BROWSE) {    /* the keys play the scale: the roots mid */
             l = F.key[k] ? FM1_LED_LIT : w % 7 == 0 ? FM1_LED_MID : FM1_LED_DIM;
         } else if (v != FM1_V_BROWSE) {
-            const int s = C.spage[t] * 16 + w;
+            const int s = C.spage[lo] * 16 + w;
             int locked = 0;
             for (int i = 0; i < c->nl; i++)
                 locked |= c->l[i].step == s;
             if (F.key[k])
                 l = FM1_LED_LIT;
-            else if (c_step_on(t, c, s))
+            else if (c_step_on(lo, c, s))
                 l = locked ? FM1_LED_MID : FM1_LED_LIT;      /* a trig with locks dimmer (decision 8) */
-            else if (s == q_step(t))
+            else if (s == q_step(lo))
                 l = FM1_LED_DIM;
         }
         lv[id] = l;

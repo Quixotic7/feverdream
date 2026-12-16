@@ -307,7 +307,8 @@ int c_strum_pad(int t, int pad);                /* STRUM's chord pads: a CHORD v
 int c_browse_kind(int row);                     /* a row of the sound browser: 0 Back, 1 a folder, 2 a sound; -1 none */
 int c_step_on(int t, const fd_clip *c, int s);
 fd_clip *c_clip(void);                          /* the lane owner's chosen clip: the chosen track's, or among the strips the strip's (255) */
-fd_clip *c_trk_clip(void);                      /* the chosen track's chosen clip, whatever is shown (the FM-1's) */
+fd_clip *c_trk_clip(void);                      /* the chosen track's chosen clip, whatever is shown */
+void c_lo_refuse(const char *what, const char *why);     /* a gesture with no meaning among the returns, refused in the Move's words */
 int c_sx_trig(void);                            /* a strip's Trig page: its SEQ's TRIG (256) */
 int c_lo(void);                                 /* the lane owner: the chosen track, or FD_NT + s while a strip's steps are shown (255) */
 int c_lo_sel(int lo);                           /* .. its chosen clip */

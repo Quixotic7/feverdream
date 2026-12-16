@@ -13215,3 +13215,37 @@ hand: the arrangement never makes one wait), a scene deleted: it still waits. On
 "a scene put in: plays 0", stopped; the wait dropped). After: it passes; `cmdtest`'s 314 row (a session clip on the last row stops) passes.
 On the unit: installed (PROJECT_2, test mode, then left plainly). Not checked there: the Move's controls make no own clip (the timeline is
 the page's), so the case is the engine's alone, run by seqtest.
+
+## 328. The FM-1's STEPS among the returns show and edit the return's clip (BETA-18-REVIEW-3 U5; BETA-18-REVIEW C13 b)
+
+C13 (b), the first review's last open item (reproduced by builder 6): with the Move among the returns, the FM-1's STEPS drew the chosen
+track's clip, its knobs edited the track's steps, while a white key (the Move's step button, `move_note`) put a step on the return's clip.
+The design session's answer (a): it shows and edits the return's clip exactly as the Move's steps do; LENGTH and MICRO work; only pitch and
+velocity are dark and refused in the Move's words.
+
+- **The shared cause:** `core/fm1.c` asked the chosen track (`C.trk`, `c_trk_clip()`, `P.t[t].clip_sel`) where the Move's steps ask the
+  lane owner (`c_lo()`, `c_clip()`, `c_lo_sel()`). Every steps site asks the lane owner now, and never indexes `P.t` with `FD_NT + s`:
+  - the 13 reads of `c_trk_clip()` (the lanes' text and turn, `step_fill`, `chord_turn`, `step_turn` twice, the page by B11 + B1-B8,
+    SWING's `swing_at`, its turn and its drawing, `draw_steps`, `draw_stepview`, the keys' lights): `c_clip()`; `c_trk_clip()` is read
+    nowhere in the file now;
+  - the commands (`FC_NOTE_PUT`, `FC_NOTE_EDIT`, `FC_TRIG_SET`, `FC_PARAM_UNLOCK` by B11 with a step held, `FC_FN` for SWING): on the lane
+    owner's address and chosen clip, each a strip command of the engine (`sx_clip_op`);
+  - `bank_id`: a return's banks are a synth's (NOTES, STEP, TRIG, FUNC); `C.spage`, `q_step`, `step_kind`, `c_step_on` by the lane owner;
+  - `draw_steps`' title: the return's letter in its colour (the Move's `SX_RGB`: A #7AA5D8, B #B29CF5, the master #EAE6D4) and
+    "RETURN A STEPS" (RETURN B, MASTER), its meter `x_ret_meter` (the master's `d_meter(FD_NT)`), "CLIP n" its chosen clip; the view's
+    words "FM-1, steps, Return A, clip n, …".
+- **What a return's step has not:** NOTE (NOTES' four knobs) and VEL are dark (the dark knob's look, as an empty knob's) and refused in the
+  Move's words through `c_lo_refuse` (the Move's `lo_refuse`, now shared): "NO NOTE ON A RETURN. Its steps play no notes to move",
+  "NO VELOCITY …to strike". STEPS' black keys (a melodic track's scale notes) are dark; with a step held, "NO NOTE". With no step held a
+  knob says "Hold a step to set its …" (the Move's words for a return's SEQ, 257): a return has no values of its own for new steps. A
+  knob turned on an empty held step puts the step in at 60, as the Move's step press does on a return (256).
+- **Same pattern searched** (`core/fm1.c`: `C.trk`, `P.t[t]`, `clip_sel`, `TRK_HEX[t`): the remaining reads are the views of the chosen
+  track itself (TRACK's devices, KEYS, MIX, PRESETS' track, SESSION's columns) and the SEL layout list, each a track's by its own map
+  (C13 a and c, 303). The scene lights (2038, 2509) are V3.
+
+Tests: `tools/fm1test.c` (U5 block): the track's clip given a step 6 and no step 4; the Move among the returns (Shift + Note); STEPS says
+"FM-1, steps, Return A"; a white key puts step 4 on return A's clip, the track's clip unchanged; the keys' lights: 4 lit, 6 not; step 4
+held, TRIG's K1: return A's step's chance down, the track's clip unchanged; the drawn bars: step 4 a bar, 6 none; STEP's K2 (LENGTH): the
+return's step longer; K1 (VELOCITY): refused, "NO VELOCITY", unchanged; the tracks again: 6 lit, 4 not. On the tree before: 8 of the 10
+failed. After: all pass; shots `22-steps-return`, `23-steps-return-dark`.
+On the unit: installed (PROJECT_2, test mode, then left plainly). Not checked there: no FM-1 was linked to the Move (its log names none).
