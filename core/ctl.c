@@ -5932,13 +5932,15 @@ int c_scene_playing(int scene)
     return any;
 }
 
-static void scene_launch(int sc)
+static int lo_has(int lo, int c);
+static int lo_clip(int lo);
+static void scene_launch(int sc)                        /* every lane owner's clip of the row: the tracks', then the returns' and the master's, as the engine's scene (230; BETA-18-REVIEW-2 S5, docs/M0-AUDIT.md 310) */
 {
-    int t, any = 0;
-    for (t = 0; t < FD_NT; t++) {
-        const int used = c_clip_has(t, sc);
+    int lo, any = 0;
+    for (lo = 0; lo < FD_NT + 3; lo++) {
+        const int used = lo_has(lo, sc);
         any |= used;
-        cmd(FC_LAUNCH, t, used ? sc : -1, 2, 0, 0, 0);  /* a clip launched is the track's chosen one */
+        cmd(FC_LAUNCH, lo, used ? sc : -1, 2, 0, 0, 0); /* a clip launched is the track's chosen one (a strip's by the track's launch on its address, 275) */
     }
     say(any ? "Scene %d queued" : "Scene %d: all clips stop", sc + 1);
 }
@@ -6072,10 +6074,10 @@ static void session_track_btn(int row)
         return;
     }
     if (C.stopm && Q.playing) {                         /* the stop mode: the scene's playing clips stop; with none, it is launched */
-        int t, any = 0;
-        for (t = 0; t < FD_NT; t++)
-            if (Q.tr[t].clip == sc)
-                any = 1, cmd(FC_LAUNCH, t, -1, 2, 0, 0, 0);
+        int lo, any = 0;
+        for (lo = 0; lo < FD_NT + 3; lo++)             /* (the returns' and the master's too: 310) */
+            if (lo_clip(lo) == sc)
+                any = 1, cmd(FC_LAUNCH, lo, -1, 2, 0, 0, 0);
         if (any) {
             say("Scene %d stops", sc + 1);
             return;
@@ -8231,7 +8233,8 @@ static void home(void)
  * with no visit to Session Mode (docs/M0-AUDIT.md 98). Chosen at once; and while the track is playing a clip it starts
  * at the coming bar, as a pad in Session Mode starts it */
 static int lo_has(int lo, int c) { return lo >= FD_NT ? !m_clip_empty(&P.sclip[(lo - FD_NT) % 3][c & (FD_NC - 1)]) : c_clip_has(lo, c); }
-static int lo_playing(int lo) { return lo >= FD_NT ? Q.sx[(lo - FD_NT) % 3].clip >= 0 : Q.tr[lo].clip >= 0; }
+static int lo_clip(int lo) { return lo >= FD_NT ? Q.sx[(lo - FD_NT) % 3].clip : Q.tr[lo].clip; }     /* the clip a lane owner plays, -1 none (310) */
+static int lo_playing(int lo) { return lo_clip(lo) >= 0; }
 static void clip_step(int d)                            /* Shift + Left/Right: the lane owner's clip before or after, a track's or a strip's (259) */
 {
     const int t = c_lo(), was = c_lo_sel(t);

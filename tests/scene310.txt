@@ -1,0 +1,11 @@
+# The Move's scene launch: the returns' and the master's clips of that row go with the tracks', as the engine's and the page's scene
+# does; a row where they hold no clip stops them (BETA-18-REVIEW-2 S5, docs/M0-AUDIT.md 310)
+speech 1
+expect sxp=0/0/0
+tap 50                  # Session Mode: a track button launches its scene
+expect mode=session
+tap 42                  # scene 2: no return or master clip in row 2
+expect sxp=-1/-1/-1
+said Scene 2
+tap 43                  # scene 1: theirs are empty too
+expect sxp=-1/-1/-1

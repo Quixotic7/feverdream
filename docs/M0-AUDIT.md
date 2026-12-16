@@ -12917,3 +12917,24 @@ was; return B chosen then: nothing chosen, its lane from its start. On the tree 
 failed ("ONTO THE END OF RETURN A"). After: all pass; `edit304`, `kit305`, `lock306` pass. `fdSelfTest.strips()`: only `bigBtn` in two
 runs; in one run before them its overall `pass` was false while no single check read false, and it did not come again (not found).
 The install (`make web`, `make package`, deploy) began while the check's last tools still ran, on the same sources; the check ended EXIT 0, and the next check (310) ran the tree with this change on a still tree.
+
+## 310. The Move's scene launch takes the returns' and the master's clips with the tracks' (BETA-18-REVIEW-2 S5, treated as an R)
+
+S5 (MAYBE, found by a test first, then treated as an R as the design session asked): the Move's scene launch (`scene_launch`,
+`core/ctl.c`; a track button in Session Mode) sent the track's launch to the eight tracks only. The engine's scene (`FC_SCENE`, the page's
+LAUNCH) launches the returns' and the master's clips of the row too, and stops those with no clip there (230). On the Move, a scene left
+them on whatever they played. The test showed it: scene 2, with no return or master clip in row 2, left them on clip 1 (`sxp=0/0/0`).
+
+- **The shared cause:** the Move's scene asked a track ("does it hold a clip here") where it should ask a lane owner. `scene_launch` now goes
+  over every lane owner, the eight tracks then the returns and the master (`FD_NT + s`), with the lane owner's own questions (`lo_has`,
+  and `lo_clip`, new beside `lo_playing`, which now asks it), sending each the track's launch on its address (275). A clip launched is
+  the chosen one, as a track's is.
+- **Same pattern searched** (`core/ctl.c`: loops `for (t = 0; t < FD_NT; t++)` that launch or stop clips): the stop mode's scene press,
+  four lines above, stopped only the tracks' clips of the row; it goes over every lane owner now. `FC_STOP_ALL` (a double click) already
+  takes the strips (230). Session Mode's columns among the returns launch by `session_pad` on the lane owner already (275).
+
+Tests: `tests/scene310.txt`: Session Mode, scene 2 then scene 1 launched by their track buttons, with no return or master clip in either
+row: `sxp=-1/-1/-1` after each (they stop, as the engine's scene stops them). On the tree before: both failed, `sxp=0/0/0` (left where
+they were). After: it passes; `tests/sess289.txt`, `tests/sxpad275.txt`, `tests/sxknob258.txt` pass. Not tested: the stop mode's scene
+press among the returns (by reading: it now takes the returns' playing clips of the row too).
+On the unit (PROJECT_2, test mode): Session Mode, scene 2 then scene 1 from the track buttons: `sxp` 0/2/0 before, -1/-1/-1 after scene 2, 0/0/0 after scene 1 (PROJECT_2's returns hold clips in row 1; return B's chosen clip there is now clip 1, was 3).
