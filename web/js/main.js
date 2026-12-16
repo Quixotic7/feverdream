@@ -7170,6 +7170,115 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.p14Result = out; console.log("THE FIRST NOTE UNDER A CHOSEN ITEM page check", JSON.stringify(out));
     return out;
   },
+  // Item 4 of docs/PAGE-CLIPS-SPEC.md, the length (docs/M0-AUDIT.md 363): LENGTH is the clip's end. Ordinary first: a new clip made by a
+  // double-click on an empty slot, LENGTH "+" three times: 32, 48, 64. Then "-" from 64: 48, and again: 32 (it stuck at 48 before); one
+  // Cmd+Z: 48 again. A loop of page 2 alone, "-" from 4 pages: 3 pages, the loop kept. Page 4 alone, "-": the new last page loops. 40 steps,
+  // "-": 24. A loop that does not reach the end: the number dragged moves in whole pages. A return's clip: "+" and "-". The steps on a page
+  // taken away come back with it. Each LENGTH press by the pointer; loops set up by command. -> fdSelfTest.len4Result
+  len4: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), mid = (h) => stPress(h.x + (h.w >> 1), h.y + (h.h >> 1));
+    const ev = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, s0: sselOf(0), strips: ui.strips };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); ui.strips = true; ui.tab = 0;
+    const t = 1, used = () => tr(t).used | madeOf(t), k = [...Array(8).keys()].find((q) => q > 0 && !(used() >> q & 1)), u0 = used();
+    const Q = () => clipOf(model, t, k), span = () => { const q = Q(); return [q.la | 0, q.len | 0, q.pages | 0]; };
+    const btn = (re) => { frame1(); return hits.find((h) => h.y >= TABY && re.test(h.tip || "")); };
+    const shown = () => { const h = btn(/^Length \d+ steps/); return h ? +/^Length (\d+)/.exec(h.tip)[1] : -1; };
+    const press = async (re) => { const h = btn(re); if (h) mid(h); await wait(350); frame1(); return !!h; };
+    const minus = () => press(/^A page shorter/), plus = () => press(/^A page longer/);
+    // a new clip, by a double-click on its slot
+    const sl = { x: t * CW + TOPX + (CW >> 1) + 6, y: rowY(k) + (ROW >> 1) };
+    stPress(sl.x, sl.y); stPress(sl.x, sl.y); await wait(500); frame1();
+    out.made = (used() >> k & 1) === 1 && ui.tab === 1 && sel.c === k;
+    out.start = shown();
+    await plus(); out.p32 = shown() === 32; await plus(); await plus(); out.p64 = shown() === 64 && span().join() === "0,64,4";
+    // the stuck case
+    await minus(); out.m48 = shown() === 48 && span().join() === "0,48,3";
+    await minus(); out.m32 = shown() === 32 && span().join() === "0,32,2"; out.words32 = heard();
+    key("z", { metaKey: true }); await wait(500); frame1(); out.undo48 = shown() === 48;
+    // steps on a page taken away come back with it
+    send("w_clipspan", t, k, 0, 64, 4); await wait(300); send("w_toggle", t, k, 52, 60); await wait(300); frame1();
+    const n52 = () => Q().notes.filter((q) => q[0] === 52).length;
+    await minus(); out.hidden = n52() === 1 && shown() === 48; await plus(); out.back = n52() === 1 && shown() === 64;
+    // a loop of page 2 alone: kept
+    send("w_clipspan", t, k, 1, 16, 4); await wait(300);
+    await minus(); out.loopKept = span().join() === "1,16,3" && shown() === 48;
+    // page 4 alone: the new last page loops, its last page's length kept
+    send("w_clipspan", t, k, 3, 16, 4); await wait(300);
+    await minus(); out.lastLoops = span().join() === "2,16,3";
+    // 40 steps, the loop the whole of it: "-" gives 24
+    send("w_clipspan", t, k, 0, 40, 3); await wait(300); frame1(); out.at40 = shown() === 40;
+    await minus(); out.m24 = shown() === 24 && span().join() === "0,24,2";
+    // the loop not reaching the end: the number dragged moves in whole pages
+    send("w_clipspan", t, k, 0, 16, 4); await wait(300); frame1();
+    { const h = btn(/^Length \d+ steps/); if (h) { const x = h.x + (h.w >> 1), y = h.y + (h.h >> 1); ev("pointermove", x, y); ev("pointerdown", x, y); ev("pointermove", x, y + 4); ev("pointermove", x, y + 4); ev("pointerup", x, y + 4); }
+      await wait(400); frame1(); out.dragPage = shown() === 48 && span().join() === "0,16,3"; out.dragWords = heard(); }
+    // a return's clip: its slot pressed, "+" and "-"
+    { const rs = { x: 8 * CW + TOPX + (CW >> 1) + 10, y: rowY(5) + (ROW >> 1) }; stPress(rs.x, rs.y); stPress(rs.x, rs.y); await wait(500); frame1();
+      const SQ = () => { const q = clipOf(model, -1, 5); return [q.la | 0, q.len | 0, q.pages | 0].join(); };
+      out.retShown = showMaster && strip === 0 && ui.tab === 1;
+      await plus(); await plus(); out.ret48 = SQ() === "0,48,3"; await minus(); out.ret32 = SQ() === "0,32,2";
+      send("w_clipop", -1, 5, 0); await wait(400); }
+    // put back
+    send("w_clipop", t, k, 0); await wait(400);     // (the test's clip taken out: more steps than the engine's twelve of undo were made)
+    send("w_sclip", 0, 2, was.s0); await wait(200);
+    ui.tab = was.tab; ui.strips = was.strips; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = used() === u0;
+    out.ok = out.made && out.p32 && out.p64 && out.m48 && out.m32 && out.undo48 && out.hidden && out.back && out.loopKept && out.lastLoops && out.at40 && out.m24 && out.dragPage
+      && out.retShown && out.ret48 && out.ret32 && out.leftAsFound;
+    window.fdSelfTest.len4Result = out; console.log("A CLIP'S LENGTH page check", JSON.stringify(out));
+    return out;
+  },
+  // Item 4 of docs/PAGE-CLIPS-SPEC.md, the loop on the ruler (docs/M0-AUDIT.md 364). Ordinary first: LENGTH "+" still adds a page. Then a
+  // clip of 4 pages: the end mark dragged to the page-3 line: the loop pages 1 to 3, the clip still 4 pages, one Cmd+Z puts it back; with
+  // Shift, to step 44; the start mark to page 2: steps 17 to 44; the end mark past the last page: the clip 5 pages long. Each mark by the
+  // pointer; the words at each let-go. -> fdSelfTest.loop4Result
+  loop4: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), mid = (h) => stPress(h.x + (h.w >> 1), h.y + (h.h >> 1));
+    const ev = (type, x, y, shift = false) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, shiftKey: shift })); };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, bopen: ui.bopen };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); ui.tab = 0; ui.bopen = false;     // (the browser shut: the four pages of steps in sight, the end mark with them)
+    draw(performance.now()); draw(performance.now());
+    const t = 1, used = () => tr(t).used | madeOf(t), k = [...Array(8).keys()].find((q) => q > 0 && !(used() >> q & 1)), u0 = used();
+    const span = () => { const q = clipOf(model, t, k); return [q.la | 0, q.len | 0, q.pages | 0].join(); };
+    const btn = (re) => { frame1(); return hits.find((h) => h.y >= TABY && re.test(h.tip || "")); };
+    const sl = { x: t * CW + TOPX + (CW >> 1) + 6, y: rowY(k) + (ROW >> 1) };
+    stPress(sl.x, sl.y); stPress(sl.x, sl.y); await wait(500); frame1();
+    const plus = async () => { const h = btn(/^A page longer/); if (h) mid(h); await wait(350); };
+    await plus(); out.plus = span() === "0,32,2";
+    await plus(); out.three = span() === "0,48,3";     // (three pages: all of them in sight at the page's narrowest, with the browser shut)
+    const mark = (re) => btn(re);
+    const dragTo = async (h, x, shift = false) => { const x0 = h.x + (h.w >> 1), y = h.y + (h.h >> 1); ev("pointermove", x0, y, shift); ev("pointerdown", x0, y, shift); ev("pointermove", x0 + (x > x0 ? 3 : -3), y, shift); ev("pointermove", x, y, shift); ev("pointermove", x, y, shift); ev("pointerup", x, y, shift); await wait(400); frame1(); };
+    const sm = mark(/^The loop's start: page 1\./), em = mark(/^The loop's end: step 48\./);
+    out.marks = !!sm && !!em && sm.w >= 9 && em.w >= 9 && sm.cursor === "ew-resize" && em.cursor === "ew-resize";
+    if (sm && em) {
+      const xs = (st) => Math.round(sm.x + (sm.w >> 1) + (em.x - sm.x) * st / 48);      // (the two marks 48 steps apart)
+      await dragTo(em, xs(32)); out.end32 = span() === "0,32,3"; out.w32 = heard();
+      key("z", { metaKey: true }); await wait(500); frame1(); out.undo = span() === "0,48,3";
+      await dragTo(mark(/^The loop's end: step 48\./), xs(28), true); out.end28 = span() === "0,28,3"; out.w28 = heard();
+      await dragTo(mark(/^The loop's start: page 1\./), xs(16)); out.start2 = span() === "1,12,3"; out.w17 = heard();
+      key("z", { metaKey: true }); await wait(400); key("z", { metaKey: true }); await wait(500); frame1();
+      out.undo2 = span() === "0,48,3";
+      const mh = btn(/^A page shorter/); if (mh) mid(mh); await wait(400); frame1();
+      out.two = span() === "0,32,2";
+      await wait(300); frame1();
+      const em2 = mark(/^The loop's end: step 32\./), sm2 = mark(/^The loop's start: page 1\./);     // (two pages: the steps drawn wider)
+      out.marks2 = !!em2 && !!sm2;
+      if (em2 && sm2) await dragTo(em2, Math.round(em2.x + (em2.w >> 1) + (em2.x - sm2.x) * 16 / 32));     // (the pointer a page past the last: past the page's right edge when the steps fill its width, which a held pointer can reach only where there is room; asked of the design session, audit 364)
+      out.longer = span() === "0,48,3"; out.w48 = heard();
+    }
+    send("w_clipop", t, k, 0); await wait(400);     // (the test's clip taken out: more steps than the engine's twelve of undo were made)
+    ui.tab = was.tab; ui.bopen = was.bopen; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = used() === u0;
+    out.ok = out.plus && out.three && out.marks && out.end32 && /^LOOP: PAGES 1 TO 2\./.test(out.w32) && out.undo && out.end28 && /^LOOP: STEPS 1 TO 28\./.test(out.w28)
+      && out.start2 && /^LOOP: STEPS 17 TO 28\./.test(out.w17) && out.undo2 && out.two && out.longer && /3 PAGES\./.test(out.w48) && out.leftAsFound;
+    window.fdSelfTest.loop4Result = out; console.log("THE LOOP ON THE RULER page check", JSON.stringify(out));
+    return out;
+  },
   // P3, P4 and P5 of the design session's list (docs/M0-AUDIT.md 359): the kit hearing's take-off wait. Ordinary first: A heard, B clicked, B
   // heard, Escape the own pads. P3: A heard, Cmd+Z takes it off: the hearing is over at once, and B clicked is an ordinary new hearing. P4:
   // A heard, the engine out of reach (every command answered inside send): B clicked is not put on and nothing says HEARING. P5: A heard,
@@ -14681,7 +14790,7 @@ function padWatch() {
   for (let l = 0; l < NPAD; l++) { const n = L[l * 8 + 7]; if (!fresh && n !== padSeen.n[l]) padAt[l] = performance.now(); padSeen.n[l] = n; }
   if (fresh) { padSeen.t = sel.t; padAt.fill(0); }
 }
-let padRects = [], rackBank = 0, rackSeen = -1, bankWait = { b: -1, t: 0 }, altHeld = false, cmdHeld = false;
+let padRects = [], rackBank = 0, rackSeen = -1, bankWait = { b: -1, t: 0 }, altHeld = false, cmdHeld = false, shiftHeld = false;
 const CMDKEY = /Mac|iPhone|iPad/.test(navigator.platform || "") ? "Cmd" : "Ctrl";
 // A pad let go over another: the two change places, so one let go over an empty pad has moved; with Alt held the other
 // becomes a copy of it (as Live's Drum Rack does both). The sounds this page keeps for pads go the same way, in send().
@@ -15554,6 +15663,25 @@ function drawLaunch(t, c, y0, bottom, col, ox, name) {
 }
 // On a return or the master (the lane owner t below 0) it is the same code without the note grid: its clip holds locks
 // only, and the lanes of locks take the grid's room (part 36; docs/M0-AUDIT.md 272)
+// A clip's end and its loop (docs/PAGE-CLIPS-SPEC.md 4, docs/M0-AUDIT.md 361). The end shown is the loop's end where that lies on the clip's
+// last page, else its whole pages (js/view.js derive). clipLoopsToEnd: the loop reaches the end; clipEnd: the end made E steps, by
+// CLIP_SPAN: the pages it has, down as well as up; a loop that reached the end goes with it; one that did not is kept, and cut back only
+// where the new end falls inside it, or moved onto the new last page with its last page's length when it lies wholly past it. Steps past
+// the end are kept. A loop that does not reach the end leaves the end on a page line. Gives the end it set
+let lenSaid = 0, loopDrag = null;     // (what a drag of LENGTH or of a loop's mark has reached, for the words at its let-go)
+const clipLoopsToEnd = (Q, end) => (Q.la | 0) * 16 + Math.max(1, Q.len | 0) >= end;
+function clipEnd(t, c, E) {
+  const Q = clipOf(model, t, c), pages = Math.max(1, Q.pages | 0), la = Q.la | 0, L = Math.max(1, Q.len | 0), le = la * 16 + L, end = Math.min(256, le > (pages - 1) * 16 ? le : pages * 16);
+  const whole = le >= end, tail = ((L - 1) & 15) + 1;
+  E = Math.max(1, Math.min(256, whole ? E : Math.ceil(E / 16) * 16));
+  const np = Math.ceil(E / 16);
+  let la2 = la, L2 = L;
+  if (whole) { la2 = Math.min(la, np - 1); L2 = E - la2 * 16; }
+  else if (la >= np) { la2 = np - 1; L2 = Math.min(tail, E - la2 * 16); }
+  else if (le > E) L2 = E - la * 16;
+  send("w_clipspan", t, c, la2, L2, np);
+  return E;
+}
 function drawClip() {
   const isx = showMaster && strip >= 0 && !!model;
   if (!isx && tr(sel.t).type === 3 && model) return drawAudioClip();
@@ -15593,9 +15721,14 @@ function drawClip() {
       click: () => openMenu(ox + 3, y0 + 63, "DIRECTION", DIRN.map((w, k) => ({ label: w, on: k === dir, tip: "Its steps play " + DIRWORD[k], pick: () => { send("w_set", t, 1, 11, k); say(cnm + " OF " + name + " PLAYS " + DIRWORD[k].toUpperCase() + "."); } }))) }, col);
   }
   text(3, y0 + 67, "LENGTH");
-  button(3, y0 + 77, 13, 13, "-", false, { tip: "A page shorter: 16 steps", click: () => send("w_cliplen", t, c, Math.max(1, len - 16)) });
-  button(18, y0 + 77, 36, 13, String(len), false, { tip: "Length " + len + " steps. Drag up or right for more, down or left for less", start: () => len, drag: (d, v0) => send("w_cliplen", t, c, Math.max(1, Math.min(256, v0 + Math.round(upOf(d) / 3)))) });
-  button(56, y0 + 77, 13, 13, "+", false, { tip: "A page longer: 16 steps", click: () => send("w_cliplen", t, c, Math.min(256, len + 16)) });
+  {   // the clip's end (docs/PAGE-CLIPS-SPEC.md 4, docs/M0-AUDIT.md 361): how many pages it has, down as well as up; its loop goes with it when it reached it
+    const Q = clipOf(model, t, c), byPage = !clipLoopsToEnd(Q, len), words = (E) => say(cnm + " OF " + name + ": " + (E % 16 ? E + " STEPS." : E / 16 + (E === 16 ? " PAGE." : " PAGES.")));
+    button(3, y0 + 77, 13, 13, "-", false, { tip: "A page shorter: 16 steps. Steps on the page taken away are kept, and come back with it", click: () => { if (len <= 16) return say(cnm + " OF " + name + " IS ONE PAGE OR LESS: DRAG ITS LENGTH FOR FEWER STEPS."); words(clipEnd(t, c, len - 16)); } });
+    button(18, y0 + 77, 36, 13, String(len), false, { tip: "Length " + len + " steps: the clip's end. Drag up or right for more, down or left for less" + (byPage ? ", a page at a time: its loop does not reach its end" : ""), start: () => len,
+      drag: (d, v0) => { const E = Math.max(1, Math.min(256, v0 + Math.round(upOf(d) / 3) * (byPage ? 16 : 1))); if (E !== lenSaid) { lenSaid = E; clipEnd(t, c, E); } },
+      end: () => { if (lenSaid > 0) words(lenSaid); lenSaid = 0; } });
+    button(56, y0 + 77, 13, 13, "+", false, { tip: "A page longer: 16 steps", click: () => { if (len + 16 > 256) return say(cnm + " OF " + name + " IS SIXTEEN PAGES LONG: THE MOST A CLIP HAS."); words(clipEnd(t, c, len + 16)); } });
+  }
   button(47, y0 + 65, 38, 11, "TOOLS", ui.ctab === 1, { tip: ui.ctab === 1 ? "The step tools are shown. Click for the clip's live functions again" : "Show the step tools here: rotate, shift, reverse, invert, thin out, fill in, spread, and bake to steps",
     click: () => { ui.ctab = ui.ctab === 1 ? 0 : 1; keep(); } }, col);
   if (ui.ctab === 1) drawTools(t, c, y0 + 95, y0 + room - 2); else drawFns(t, c, y0 + 95, y0 + room - 2, col, ox);     // (a return's too: 280)
@@ -15657,6 +15790,8 @@ function drawClip() {
       }
     }
   }
+  const Ql = clipOf(model, t, c), lpA = (Ql.la | 0) * 16, lpB = Math.min(len, lpA + Math.max(1, Ql.len | 0)), sxOf = (st) => gx + (st - sx) * cw;      // the loop: its first step and the step after its last (docs/PAGE-CLIPS-SPEC.md 4, docs/M0-AUDIT.md 362)
+  { const u0 = Math.max(lpA, sx), u1 = Math.min(lpB, sx + cols); if (u1 > u0) rect(sxOf(u0) + 1, yg, (u1 - u0) * cw - 1, RUL, fade(col, 0.35)); }      // (under the ruler's numbers and lines: they are drawn over it)
   for (let i = 0; i <= cols; i++) {                     // the ruler and the upright lines: a page, a beat
     const s = sx + i, x = gx + i * cw;
     if (s % 16 === 0) { rect(x, yg, 1, RUL + ghei); if (i < cols) text(x + 3, yg + 1, s / 16 + 1); }
@@ -15664,6 +15799,27 @@ function drawClip() {
   }
   rect(gx, gy - 1, gwid + 1, 1); rect(gx, gy + ghei, gwid + 1, 1); rect(gx + gwid, yg, 1, RUL + ghei);
   if (play >= sx && play < sx + cols) rect(gx + (play - sx) * cw + 1, yg + RUL - 3, cw - 1, 2, col);
+  {   // the loop's two marks, dragged along the ruler: the start onto page lines, the end onto page lines or, with Shift, any step. The end past
+      // the clip's last page makes the clip longer, to sixteen pages. One step of undo a let-go; while one is dragged, where it would land is said
+    const pagesNow = Math.max(1, Ql.pages | 0), stepAt = () => (mouse.x - ox - gx) / cw + sx;
+    const loopWords = (A, B, np) => say("LOOP: " + (A % 16 === 0 && B % 16 === 0 ? (B - A === 16 ? "PAGE " + (A / 16 + 1) : "PAGES " + (A / 16 + 1) + " TO " + B / 16) : "STEPS " + (A + 1) + " TO " + B) + "."
+      + (np !== pagesNow ? " " + cnm + " OF " + name + ": " + np + (np === 1 ? " PAGE." : " PAGES.") : ""));
+    if (lpA >= sx && lpA <= sx + cols) {
+      const x = sxOf(lpA), om = hit(x - 4, yg, 9, RUL, { cursor: "ew-resize", tip: "The loop's start: page " + (lpA / 16 + 1) + ". Drag it to another page",
+        start: () => (loopDrag = { p: lpA / 16, le: lpB, moved: false }),
+        drag: (d, k) => { const p2 = Math.max(0, Math.min(Math.ceil(k.le / 16) - 1, Math.round(stepAt() / 16))); if (p2 === k.p) return; k.p = p2; k.moved = true; send("w_clipspan", t, c, p2, k.le - p2 * 16, -1); say("THE LOOP'S START: PAGE " + (p2 + 1) + "."); },
+        end: () => { const k = loopDrag; loopDrag = null; if (k && k.moved) loopWords(k.p * 16, k.le, pagesNow); } });
+      rect(x, yg, 2, RUL, om ? INK : col);
+    }
+    if (lpB >= sx && lpB <= sx + cols) {
+      const x = sxOf(lpB), om = hit(x - 4, yg, 9, RUL, { cursor: "ew-resize", tip: "The loop's end: step " + lpB + ". Drag it; with Shift, by single steps",
+        start: () => (loopDrag = { e: lpB, a: lpA, p0: pagesNow, np: pagesNow, moved: false }),
+        drag: (d, k) => { const fine = mods.shift || shiftHeld, st = stepAt(), e2 = Math.max(k.a + (fine ? 1 : 16), Math.min(256, fine ? Math.round(st) : Math.round(st / 16) * 16));
+          if (e2 === k.e) return; k.e = e2; k.moved = true; k.np = Math.max(k.p0, Math.ceil(e2 / 16)); send("w_clipspan", t, c, -1, e2 - k.a, k.np); say("THE LOOP'S END: STEP " + e2 + "."); },
+        end: () => { const k = loopDrag; loopDrag = null; if (k && k.moved) loopWords(k.a, k.e, k.np); } });
+      rect(x - 1, yg, 2, RUL, om ? INK : col);
+    }
+  }
   if (!isKit) {                                         // the bar over the roll
     const by = y0 + 4, SRC = [0, 2, 1], cur = SRC.indexOf(ssrc), sl = ["GLOBAL", "TRACK", "OFF"], sw = sl.map((l) => tw(l) + 9), pj = NOTEN[S.state[13] % 12] + " " + (SCALEN[S.state[14]] || "");
     const corners = (x, w) => { for (const [cx, cy] of [[x, by], [x, by + 10], [x + w - 1, by], [x + w - 1, by + 10]]) rect(cx, cy, 1, 1, PAPER); };
@@ -15718,6 +15874,7 @@ function drawClip() {
       rect(xa + 1, gy + r * RH, xb - xa - 1, RH - 1, fade(col, 0.35));
     }
   }
+  { const dim = (s0, s1) => { const u0 = Math.max(s0, sx), u1 = Math.min(s1, sx + cols); if (u1 > u0) dith(sxOf(u0) + 1, gy, (u1 - u0) * cw - 1, ghei, "d50", WELL); }; dim(0, lpA); dim(lpB, len); }     // outside the loop: dimmer, as hollow pages in the page strip
   g.restore();
   const noteAt = (px, py) => {                          // the note under a point, and its ends
     const lx = px - ox, pitch = pitchOf(top + Math.floor((py - gy) / RH));
@@ -16758,8 +16915,8 @@ async function filesToLib(files) {
 }
 const KEYS = "awsedftgyhujk";
 let kbOct = 0;                                          // how many octaves off C3 the computer's keys play
-addEventListener("keydown", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; }, true);
-addEventListener("keyup", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; }, true);
+addEventListener("keydown", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; shiftHeld = e.shiftKey; }, true);
+addEventListener("keyup", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; shiftHeld = e.shiftKey; }, true);
 addEventListener("keydown", (e) => {
   gest.begin();
   if ((e.metaKey || e.ctrlKey) && S && view === "main") {       // Command or Control: undo, redo, save

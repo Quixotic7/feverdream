@@ -14002,3 +14002,61 @@ press (which makes the item's clip its own, "SUB 1 ON THE TIMELINE IS NOW ITS OW
 Tests: `fdSelfTest.p14()` (page; presses and Delete). Ordinary first: in the session, a note put in by a press, Delete: it goes. Then the
 first note under a chosen item: chosen (`selNote` on the shown own clip), Delete: it goes. Put back by undo. Before: `chosenI`, `goneI`
 false. After: all pass, with `p12` (358) in the same page.
+
+## 363. LENGTH is the clip's end: its pages, down as well as up (docs/PAGE-CLIPS-SPEC.md 4, rules 1 to 4)
+
+Reproduced first by the self-test below on the tree before: a new clip, LENGTH "+" three times (64 steps, 4 pages), "-": the loop became 48
+steps, the clip kept 4 pages and the number still read 64; "-" again sent 48 again: stuck, as the spec says. A return's clip the same.
+
+- **Cause:** LENGTH sent `w_cliplen` (CLIP_LEN), which sets the loop's length only; `m_clip_fit` raises a clip's pages and never lowers
+  them, and the number shown is the loop's end only where that lies on the last page (`js/view.js` derive), else all the pages.
+- **The fix (the page only):** LENGTH's "-", "+" and dragged number send `w_clipspan` (CLIP_SPAN: the loop's first page, its length and the
+  pages) through `clipEnd`. A loop that reached the end goes with it; one that did not is kept, cut back only where the new end falls inside
+  it, and moved onto the new last page with its last page's length when it lay wholly past it (the design session's answer 7). "-" and
+  "+" are 16 steps, the last page's length kept (40 gives 24: answer 8). Where the loop does not reach the end the number moves in whole
+  pages (answer 9). 1 step to 16 pages. CLIP_SPAN deletes no steps: those on pages taken away are there again with them (the engine's own
+  rule; nothing in the page or the engine clears steps past `pages`). The same for a return's and the master's clip (the CLIP tab's LENGTH
+  is one code for both).
+- **Words and tips:** at each press and at the drag's let-go "CLIP 4 OF BASS: 3 PAGES." (or "... 40 STEPS." off a page line); "-" at one
+  page or less: "CLIP 4 OF BASS IS ONE PAGE OR LESS: DRAG ITS LENGTH FOR FEWER STEPS."; "+" at 16 pages: "... IS SIXTEEN PAGES LONG: THE
+  MOST A CLIP HAS." Tips: "A page shorter: 16 steps. Steps on the page taken away are kept, and come back with it"; the number's tip names
+  the end and, where the loop does not reach it, "a page at a time: its loop does not reach its end". (The two limit sentences are mine:
+  the spec has none for them.)
+- **Same pattern elsewhere:** the SEQ's page strip and its end handle already send CLIP_SPAN with pages; an audio clip's number (LASTS, /2,
+  X2) shows `q.len` itself and is never stuck, though its pages are not lowered (nothing shows them); the recording's growth raises only.
+  LOOP LEN's knob sets the loop only, as before: after it lowers the loop below a page line LENGTH reads the whole pages and its "-" works.
+- **Undo:** each press, and each drag, is one step (the page's gesture: CLIP_SPAN is a clip edit). The engine keeps 12 steps of undo.
+
+Tests: `fdSelfTest.len4()` (page; the clip made by a double-click on an empty slot of BASS, LENGTH pressed and dragged by the pointer, a
+return's clip made by a double-click on return A's slot 6; loops set up by command). Ordinary first: "+" from 16: 32, then 64. Then "-":
+48 and 32 (0,48,3 and 0,32,2), one Cmd+Z: 48; a note on step 53 kept through "-" and "+"; page 2 alone kept (1,16,3); page 4 alone moves
+to page 3 (2,16,3); 40 gives 24; the number dragged with page 1 looped: 48, the loop kept; return A's clip 48 then 32. Before: `m48`,
+`m32`, `undo48`, `hidden`, `loopKept`, `lastLoops`, `m24`, `dragPage`, `ret32` false. After: all pass. The test takes its clips out by
+CLIP_OP 0 at its end (its steps outnumber the 12 of undo).
+
+## 364. The clip's loop on the CLIP tab's ruler, dragged by its two marks (docs/PAGE-CLIPS-SPEC.md 4, rules 5 to 12)
+
+- **Drawn:** under the ruler's page numbers a band in the track's colour (faded) from the loop's first step to its last, with a 2-dot mark
+  in the track's colour at each end (white under the pointer); the grid's steps outside the loop under a 42 % dark tint, over the notes.
+  The note grid of a synth, a sampler and a kit under STEP only (the design session's answer 10: a kit under LANES, a return's CLIP tab and
+  an audio clip as they were; "to know").
+- **Dragged:** each mark is 9 dots wide to press, with the left-right cursor. The start lands on page lines, never past the loop's last page
+  (the loop's end stays). The end lands on page lines, with Shift (held at the press or during the drag: `shiftHeld`) on any step, never
+  before the start plus a page (a step with Shift); past the clip's last page it makes the clip longer, to 16 pages, and back again while
+  still held. One step of undo a let-go (the gesture).
+- **Words and tips:** while dragged "THE LOOP'S START: PAGE 2." / "THE LOOP'S END: STEP 28." (the Info box shows what is said); at the let-go
+  "LOOP: PAGES 1 TO 2." / "LOOP: STEPS 17 TO 28." and, when the clip grew, "CLIP 4 OF BASS: 3 PAGES."; tips "The loop's start: page 1.
+  Drag it to another page" / "The loop's end: step 48. Drag it; with Shift, by single steps".
+- **One loop everywhere:** the ruler, the page strip, the step row's end handle and the Move's Loop mode all read the clip's `la`, `len` and
+  `pages`; nothing new is kept in the page.
+- **Asked of the design session, not built (rule 8):** the grid fills the page's width, so the end mark on the clip's last step sits at the
+  right edge and a pointer cannot go a page past it unless there is room (a long clip at the narrowest steps); a clip of 4 or more pages on a
+  narrow page has its end mark out of sight until the roll is panned. Choices sent: (a) room for one more page while the mark is held, (b)
+  a page added while it is held at the edge, (c) as it is. Built as (c) until answered.
+
+Tests: `fdSelfTest.loop4()` (page; the browser shut so a 3-page clip is all in sight; the clip made by a double-click, LENGTH "+" and "-"
+pressed, each mark dragged by pointer events, Shift on the pointer, Cmd+Z by the key). Ordinary first: "+" adds a page. Then on a 3-page clip
+the end mark to step 32: "LOOP: PAGES 1 TO 2.", the clip still 3 pages; one Cmd+Z back; with Shift to step 28 "LOOP:
+STEPS 1 TO 28."; the start to page 2 "LOOP: STEPS 17 TO 28."; on a 2-page clip the end a page past the last (the pointer past the page's
+edge): "LOOP: PAGES 1 TO 3. CLIP 4 OF BASS: 3 PAGES." Before: no marks (`marks` false). After: all pass. Seen on screen: page 2 looped on a
+3-page clip, the band over page 2, page 1's notes under the tint.
