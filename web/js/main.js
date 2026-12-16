@@ -6636,7 +6636,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         select(t0, 6); focusKind = "clip"; cmdK("v"); await wait(300); out.cvClipOnTrack = heard().slice(0, 70); out.cvClipOnTrackNot = clipsWas() === behind;
         select(t0, 0); focusKind = "clip"; clipboard = null; cmdK("c"); await wait(100); selectStrip(0, 6); await wait(300); focusKind = "clip"; cmdK("v"); await wait(300);
         out.cvTrackClipOnReturn = heard().slice(0, 70); out.cvTrackClipOnReturnNot = clipsWas() === behind && !((model.sclips || [])[0] || []).some((q) => q.i === 6 && (q.notes.length || q.locks.length));
+        selectStrip(2); focusKind = "track"; clipboard = null; cmdK("c"); await wait(100); out.ccMaster = !clipboard && /THE MASTER IS NOT COPIED WHOLE/.test(heard());
         selectStrip(0, ka); await wait(200); clipboard = null; select(t0, sel.c); }
+      // a MIDI note in with a return shown and its step chosen writes into no clip (a return holds no notes); on a track it still goes in (BETA-18-REVIEW A6, 288)
+      { const st = [...Array(8).keys()].find((q) => tr(q).type === 0) ?? t0, midiKey = (p) => { onMidi({ data: [0x90, p, 100], target: null }); onMidi({ data: [0x80, p, 0], target: null }); };
+        const tc = () => JSON.stringify(model.tracks[st].clips), rc = () => JSON.stringify(((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || null);
+        select(st, 0); const trWas = tc(), rWas = rc(); selectStrip(0); lockPick(4, false); midiKey(67); await wait(400);
+        out.midiOnReturn = tc() === trWas && rc() === rWas; lockNone();
+        select(st, 0); lockPick(4, false); midiKey(67); await wait(400); out.midiOnTrack = tc() !== trWas; lockNone();
+        send("w_undo", 0); await wait(400); out.midiOnTrackBack = tc() === trWas; select(t0, sel.c); }
       // a name asked for near the right edge (282): the hidden field stays inside the window and the page does not scroll sideways
       { saveFxRackAsk(A); await wait(100); const rb = nameIn.getBoundingClientRect(); out.nameInWindow = rb.right <= innerWidth && scrollX === 0 && document.documentElement.scrollWidth <= innerWidth; renameEnd(false); }
       // the left bar's tabs, right-clicked (283, the owner): a track's opens the bar's rack list; a return's its effects-rack list
@@ -6687,6 +6695,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       && out.fxSaved && out.fxOnB && out.fxUndone && out.fxTrackSave === true && out.fxTrackList && /LOAD A RACK/.test(out.fxTrackRows)
       && out.fxrRowNoKit && out.fxrMenuTitle === "YOUR EFFECTS RACK ST FXK" && out.fxrClick === true && out.fxrOnReturn && out.fxrReturnBack && out.fxrOnSynth && out.fxrSynthBack && out.fxrOnKit && out.fxrKitBack
       && out.ccReturn && out.cvReturn && out.cvReturnBack && out.ccClip && out.cvClip && /HOLDS LOCKS ONLY/.test(out.cvClipOnTrack) && out.cvClipOnTrackNot && /HOLDS NOTES/.test(out.cvTrackClipOnReturn) && out.cvTrackClipOnReturnNot
+      && out.midiOnReturn && out.midiOnTrack && out.midiOnTrackBack && out.ccMaster
       && out.fxMenuNoSwap && out.fxFactory && out.fxFactoryUndone && out.nameInWindow
       && /> RACK: SAVE RACK\|SAVE EFFECTS AS A RACK\|LOAD RACK\.\.\./.test(out.barTrack) && out.barReturn === "RETURN A > RACK: SAVE AS A RACK|LOAD A RACK" && out.barReturnBack === out.barReturn && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed && out.phoneStep
       && out.fnAdd === "QUANTIZE|HUMANIZE|SWING|LENGTH" && /^\[4,0,\d+\]$/.test(out.fnSwing) && out.fnRow === "TAKE IT OUT|MAKE IT QUANTIZE|MAKE IT HUMANIZE|MAKE IT SWING|MAKE IT LENGTH" && out.fnGone;
@@ -12229,6 +12238,7 @@ function stepClick(s) {
   else { stepFill(t, c, s, hand); say("STEP " + (s + 1) + " ON: " + names + "."); }
 }
 function stepKey(t, pitch, vel) {                         // a step chosen, then a key: its note goes in, or comes out if it is there (the Move: a step held, then a pad)
+  if (showMaster && strip >= 0) return;                // a return's or the master's steps chosen: no note goes into any clip (it holds none); the key still plays the track (BETA-18-REVIEW A6, 288)
   const c = sel.c, all = clipOf(model, t, c).notes, steps = [...lockSet].sort((a, b) => a - b);
   let put = 0, out = 0;
   for (const s of steps) {

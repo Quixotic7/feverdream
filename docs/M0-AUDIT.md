@@ -12455,3 +12455,20 @@ copied; return B's slot 6 chosen, Cmd+V: pasted there, the track behind unchange
 refused in the slot menu's words; a track's clip copied, return A's slot 7, Cmd+V: refused, nothing pasted on return A or the track.
 Before the change: "COPIED TRACK KIT", "THAT IS THE TRACK THAT WAS COPIED", "THAT SLOT HOLDS NO CLIP TO COPY", "PASTED BEAT A INTO CLIP
 1 OF KIT". All passing now (with `bigBtn` as in 277).
+
+## 288. A MIDI note in with a return shown writes into no clip (BETA-18-REVIEW A6)
+
+A6: the computer's keys are refused with a return shown (267), but a note from a MIDI keyboard was not: `onMidi` → `handDown(sel.t)`
+→ `stepKey`, which writes the note into the chosen steps of `sel.c` of `sel.t` when steps are chosen. With a return shown the chosen
+steps are the return's, so return A's step 5 chosen and a key played put the note on step 5 of the hidden track's clip.
+
+- **The fix, at the one place every path shares:** `stepKey` writes nothing while a return or the master is shown (the design
+  session's rule: a return holds no notes; the note still plays the chosen track's instrument, as with nothing chosen, by the same
+  `w_midiin`). It covers the MIDI keyboard, the on-screen keys and pads, and the computer's keys (refused earlier anyway).
+- **Same pattern searched:** every caller of `stepKey` and `handDown` (`onMidi`, the keys panel's press, the chord held, the
+  computer's keys): all reach the guard; TUMBLE's `dropNote` throws a note into the sequencer, not into a clip, and is left as it is.
+- **From 287:** the master's header with Cmd+C is now tested ("THE MASTER IS NOT COPIED WHOLE. …").
+
+Tests (`fdSelfTest.strips()`): a synth track behind return A, return A's step 5 chosen, a MIDI note 67 in and out: neither the track's
+clips nor return A's clip change; the same note with the track's own step 5 chosen goes into the track's clip; undo. Before: the note
+went into the hidden track's clip. All passing (with `bigBtn` as in 277).
