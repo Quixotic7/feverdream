@@ -13760,3 +13760,31 @@ shown: "LOADED X3BEEP", as before (then undone, the page's kept samples as found
 ONLY: X3BEEP.WAV IS NEITHER.", the hidden track's devices and the page's kept samples unchanged; the picker answering: the same words for
 X3PICK.WAV, nothing changed. On the tree before (the old lines put back for one run, the file then restored, md5 the same): "LOADED
 X3BEEP" and "LOADED X3PICK" into the hidden track: FAIL. After: pass; `x2` and `z2` pass with it. Not installed.
+
+## 353. The FM-1's playing keys among the returns: a guard test, no change (BETA-18-REVIEW-4, the design session's answer (1): KEEP)
+
+Asked with 340: a track's layout (CHROMATIC, the drum pads, CHORALROOT), B11's scale keyboard and KEYS still play the chosen track's
+instrument while the returns are shown. The design session's answer: keep it, as 288 keeps the page's keys and MIDI notes (a return holds
+no notes; the note still plays the chosen track's instrument, and is written nowhere); a guard test to hold it; a write found is fixed as
+288.
+
+- **What the test found:** no write. Every playing key of the FM-1 is `pad_on` (`core/fm1.c`): `FC_PAD` on the chosen track, which plays
+  and records only with Record on, into the playing clip (`core/cmd.c` FC_PAD). It never asks the Move's held steps. So among the returns a
+  return's step held on the Move and a layout key, a B11 scale key or a KEYS key sounds on the chosen track and changes no clip; let go,
+  the note ends on that track (Y4's `key_trk`).
+- **A fact for the design session (the queue expected a write):** with a track shown and the Move's step held, a layout key does not
+  write a note into that step either: it plays, as the Move's pads with no step held. That is today's behaviour, kept and now tested.
+  The STEPS black keys of a melodic track are the FM-1's keys that write into held steps (`FC_NOTE_TOGGLE`), refused among the returns
+  since 328.
+- **Known, left (the table's "to know"):** with Record on and the clock running, a played key is recorded into the chosen track's playing
+  clip, among the returns too.
+- **Same pattern searched** (`core/fm1.c`: a key that writes notes): `pad_on`/`pad_off` (sound only), the STEPS black keys (`FC_NOTE_TOGGLE`,
+  guarded, 328), B11 + a white key (a pad's choice, 340), `steps_key` (the Move's step buttons: 349, 350).
+
+Tests: `tools/fm1test.c` "keys": a synth track chosen, STEPS, CHROMATIC on (SEL held, SELECT). (a) A track shown: a layout key plays the
+track (its meter) and ends at its release, no clip changed; with the Move's step 3 held: it sounds and writes into no clip. (b) The returns
+shown, the synth behind, return A's step 3 held on the Move: a layout key, then (layout off, B11 clicked) a B11 scale key, then a KEYS key:
+each sounds on the chosen track, changes no clip (every track's and every return's), and ends there. A guard: no code was changed, so it
+passes on the tree before too. FM-1 behaviour is proven by `tools/fm1test.c` only: no FM-1 is linked to the unit. Not installed. make check:
+the first run failed three host timing checks (the audio thread's jobs, longest 7871 microseconds; the machine's load 3.5 to 4.0), which
+this change cannot reach; the run again: EXIT 0.

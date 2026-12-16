@@ -689,6 +689,91 @@ int main(void)
         said("");
     }
 
+    /* The keys among the returns (BETA-18-REVIEW-4, the design session's answer (1): KEEP; docs/M0-AUDIT.md 353): a layout's keyboard,
+     * B11's scale keyboard and KEYS still play the chosen track's instrument among the returns, and write into no clip, a return's step
+     * held on the Move or not (as 288 on the page); let go, the note ends on that track. A track shown: a layout key plays, and with the
+     * Move's step held does what it did before. A guard: no code was changed for it */
+    {
+        static int16_t au[2 * 512];
+        static fd_clip tc[FD_NT][FD_NCA], sc[3][FD_NC];
+        const int was = C.trk;
+        const uint8_t s3d[4] = {0x09, 0x90, N_STEP0 + 2, 100}, s3u[4] = {0x09, 0x80, N_STEP0 + 2, 0};
+        int st = -1, i;
+        for (i = 0; i < FD_NT && st < 0; i++)
+            if (P.t[i].type == TY_SYNTH)
+                st = i;
+        ok("keys: a synth track to test with", st >= 0);
+        if (st >= 0) {
+#define K_KEEP() do { for (int t_ = 0; t_ < FD_NT; t_++) memcpy(tc[t_], P.t[t_].clip, sizeof tc[t_]); memcpy(sc, P.sclip, sizeof sc); } while (0)
+#define K_SAME() (({ int s_ = 1; for (int t_ = 0; t_ < FD_NT; t_++) s_ &= !memcmp(tc[t_], P.t[t_].clip, sizeof tc[t_]); s_; }) && !memcmp(sc, P.sclip, sizeof sc))
+            float on = 0, off = 0;
+#define K_PLAY(k) do { ev(FM1_EV_KEY, k, 1, 100), step(20); for (int a_ = 0; a_ < 40; a_++) fd_audio(au, 512); on = d_meter(st); \
+                       ev(FM1_EV_KEY, k, 0, 0), step(40); for (int a_ = 0; a_ < 600; a_++) fd_audio(au, 512); off = d_meter(st); } while (0)
+            c_fm1_cmd(FC_TRACK_CHOOSE, -1, -1, st, 0, 0, 0), step(20);
+            while (fm1_view() != FM1_V_STEPS)
+                button(FM1_B_SEQ);
+            if (C.mode != MODE_NOTE)
+                mv(50, 127), step(30), mv(50, 0), step(30);
+            ev(FM1_EV_BUTTON, FM1_B_SEL, 1, 0), step(400);                                  /* SEL held: the layout list; CHROMATIC */
+            for (i = 0; i < 8 && !said("Chromatic"); i++)
+                turn(FM1_E_SELECT, 1);
+            ev(FM1_EV_BUTTON, FM1_B_SEL, 0, 0), step(20);
+            said("");
+            const int ts = C.spage[st] * 16;
+            fd_test_cmd(FC_STEP_CLEAR, st, P.t[st].clip_sel, ts + 2, 0), step(20);
+            /* (a) a track shown */
+            K_KEEP();
+            K_PLAY(BLACK[3]);
+            ok("keys (a): a track shown, CHROMATIC on: a layout key plays the track and ends at its release, as before", on > 0.01f && off < 0.001f && K_SAME());
+            fd_midi_in(s3d), step(400);                                                     /* the Move's step 3 held */
+            K_KEEP();
+            K_PLAY(BLACK[3]);
+            fd_midi_in(s3u), step(40);
+            const int wrote = !K_SAME();
+            printf("     keys (a): with the Move's step 3 held, a layout key %s the track's clip\n", wrote ? "CHANGED" : "left");
+            ok("keys (a): .. with the Move's step held: it sounds, and writes into no clip (as before: the FM-1's keys play, as the Move's pads with no step held)", on > 0.01f && off < 0.001f && !wrote);
+            fd_test_cmd(FC_STEP_CLEAR, st, P.t[st].clip_sel, ts + 2, 0), step(20);
+            /* (b) among the returns, return A's step held */
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+            ok("keys (b): among the returns, the synth behind", c_lo() == FD_NT && C.trk == st && C.mode == MODE_NOTE);
+            const int k0 = c_lo_sel(FD_NT), b0 = C.spage[FD_NT] * 16;
+            fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 2, 0), step(20);
+            fd_midi_in(s3d), step(400);                                                     /* return A's step 3 held on the Move */
+            ok("keys (b): return A's step held", c_held_steps(0) >= 1);
+            K_KEEP();
+            K_PLAY(BLACK[3]);
+            ok("keys (b): a layout key sounds on the chosen track, changes no clip, and ends there", on > 0.01f && off < 0.001f && K_SAME());
+            fd_midi_in(s3u), step(40);
+            button(FM1_B_SEL);                                                              /* the layout off .. */
+            said("");
+            ev(FM1_EV_KEY, BLACK[10], 1, 100), step(40), ev(FM1_EV_KEY, BLACK[10], 0, 0), step(40);     /* .. B11 clicked: the keys play the scale */
+            ok("keys (b): B11 clicked: keys play", said("Keys play"));
+            fd_midi_in(s3d), step(400);
+            K_KEEP();
+            K_PLAY(WHITE[4]);
+            ok("keys (b): a B11 scale key sounds on the chosen track, changes no clip, and ends there", on > 0.01f && off < 0.001f && K_SAME());
+            fd_midi_in(s3u), step(40);
+            ev(FM1_EV_KEY, BLACK[10], 1, 100), step(40), ev(FM1_EV_KEY, BLACK[10], 0, 0), step(40);     /* B11 again: keys are steps */
+            said("");
+            while (fm1_view() != FM1_V_KEYS)
+                button(FM1_B_HOME);
+            fd_midi_in(s3d), step(400);
+            K_KEEP();
+            K_PLAY(WHITE[4]);
+            ok("keys (b): KEYS: a key sounds on the chosen track, changes no clip, and ends there", on > 0.01f && off < 0.001f && K_SAME());
+            fd_midi_in(s3u), step(40);
+#undef K_KEEP
+#undef K_SAME
+#undef K_PLAY
+            fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 2, 0), step(20);
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+            while (fm1_view() != FM1_V_STEPS)
+                button(FM1_B_SEQ);
+            c_fm1_cmd(FC_TRACK_CHOOSE, -1, -1, was, 0, 0, 0), step(20);
+            said("");
+        }
+    }
+
     /* BETA-18-REVIEW-4 Y6 (docs/M0-AUDIT.md 349): a white key is a step of the lane owner the FM-1 shows. On a tracks' mixer page (TRACK,
      * LEVEL, PAN, SEND A, SEND B, either bank) in Session Mode, and in Note Mode with the mixer up, that is the chosen track: the Move goes
      * to Note Mode on it with no click (the click there flips the bank, and the key would be the mixer's S1 or S2), and the step is put;
