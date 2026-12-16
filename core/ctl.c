@@ -3752,7 +3752,7 @@ void c_proj_done(int what, int ok, const char *text)
     }
     if (what == PROJ_OPEN || what == PROJ_NEW) {
         int t;
-        C.sampling = 0, C.rec_seen = 0, C.rec_pad = -1, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0, C.ov = OV_NONE;
+        C.sampling = 0, C.rec_seen = 0, C.rec_pad = -1, C.mixer = 0, C.mix_from = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0, C.ov = OV_NONE;
         C.mapv = C.grab = C.tcb = 0;
         free(C.dcb), C.dcb = 0, C.dcb_kind = DC_NONE;   /* (a device copied names sounds the project it left stores) */
         C.tset = 0;                                     /* (nothing of the hand's on the project before stays: its settings page, where its pitches stood, its last notes) */
@@ -6008,7 +6008,7 @@ static void session_pad(int pad, int vel)
         C.trk = col, C.bank = col / 4;
     if (c_shift()) {
         if (dbl(&C.last_shpad_click, &C.t_shpad_click, pad)) {     /* a double click: its track, in Note Mode (docs/mockups/move-screen 20); a return's among the returns */
-            C.mode = MODE_NOTE, C.mixer = 0, C.tset = 0, C.loop.down = 0;
+            C.mode = MODE_NOTE, C.mixer = 0, C.mix_from = 0, C.tset = 0, C.loop.down = 0;
             if (!sx)
                 track_select(col);
             return;
@@ -6156,7 +6156,7 @@ static void sampling_toggle(void)
         say("Sound is recorded into an audio track's clip or a kit's pad. Track %d is neither", C.trk + 1);
         return;
     }
-    C.ov = OV_NONE, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0, C.mode = MODE_NOTE;
+    C.ov = OV_NONE, C.mixer = 0, C.mix_from = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0, C.mode = MODE_NOTE;
     memset(C.step, 0, sizeof C.step);
     C.sampling = 1, C.rec_pad = -1, C.howl_until = 0;
     C.toast_until = 0, C.pop = POP_NONE;                /* (its screen is not hidden behind the last thing's message) */
@@ -6356,7 +6356,7 @@ static void grab_toggle(void)
     }
     if (C.sampling)
         sampling_leave();
-    C.ov = OV_NONE, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.tset = 0, C.loop_latch = 0, C.mapv = 0, C.mode = MODE_NOTE;
+    C.ov = OV_NONE, C.mixer = 0, C.mix_from = 0, C.trig_view = 0, C.pads_view = 0, C.tset = 0, C.loop_latch = 0, C.mapv = 0, C.mode = MODE_NOTE;
     memset(C.step, 0, sizeof C.step);
     C.grab = 1, C.toast_until = 0, C.pop = POP_NONE;
     say_view();
@@ -8234,7 +8234,7 @@ static void home(void)
 {
     if (C.ov == OV_LAYOUT)
         param(C.trk, DV_PADS, PD_LAYOUT, (float)C.lay_was, -1);
-    C.ov = OV_NONE, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.tset = 0, C.loop_latch = 0, C.mapv = C.grab = 0;
+    C.ov = OV_NONE, C.mixer = 0, C.mix_from = 0, C.trig_view = 0, C.pads_view = 0, C.tset = 0, C.loop_latch = 0, C.mapv = C.grab = 0;
     C.indev[C.trk] = 0;
     if (C.sampling)
         sampling_leave();
@@ -8908,7 +8908,7 @@ static void on_cc(int cc, int v)
                 C.mixbank = 0;
                 view_reset();
                 C.mode = C.mode == MODE_NOTE ? MODE_SESSION : MODE_NOTE;
-                C.mixer = 0;
+                C.mixer = 0, C.mix_from = 0;            /* (a mixer left by the mode's click forgets where it was opened from, as Back's closing does: G, 381) */
                 say_view();
             }
             C.toggle.down = 0;

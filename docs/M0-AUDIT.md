@@ -14420,3 +14420,23 @@ Tests: `tools/seqtest.c` `test_clip_move_undo` (the player read from `Q`, the no
 empty slot and onto another clip: after the undo the player on slot 1 at the step it had, the moved clip's notes heard, none of the other's;
 after the redo on slot 6 again. A wait on the moved clip follows it back; return A's playing clip follows it back; an undo of a move to another
 track starts and stops nothing. Before: 3 FAIL (the two cases and the wait). After: all pass.
+
+## 381. A mixer left by the Move's own mode click forgets that it was opened from Session Mode (G, found with 376)
+
+Proven first by `tools/fm1test.c` block G on the tree before (b22af88), the Move's own buttons only: the mixer opened from Session Mode (Shift +
+step 12), the wheel to RETURN A's mixer page, a quick Note/Session click there (the mode's: it leaves the mixer), a click back to Note Mode,
+then a mixer opened and closed from Note Mode: the Move dropped into Session Mode's clips (mode Session, page CLIP) where Note Mode was left.
+The visible outcome: closing the mixer from Note Mode lands on the clips. `C.mix_from` (226) is new since beta 17 (not in beta-17's
+`core/ctl.c`).
+
+- **The fix (`core/ctl.c`), the rule of 376:** the quick mode click that shuts the mixer clears `C.mix_from`, as Back's and Shift + step 12's
+  closings do. The same line on the five other ways the Move shuts the mixer, each of which left it set the same way (the design session: the
+  same rule): HOME (Back held, `home`), Sampling Mode coming on (`sampling_toggle`), the grab coming on (`grab_toggle`): each tested below;
+  a project made or opened (`c_proj_done`) and a Session pad's Shift + double click (`session_pad`, Session Mode only): read only, not tested.
+  Nothing else of the Move's behaviour changes: the mixer opened from Session Mode still closes back to its clips (a check below).
+
+Tests: `tools/fm1test.c` block G, the Move's own controls only. Ordinary first: the mixer opened and closed from Note Mode: Note Mode; from
+Session Mode: its clips. Then the path above: Note Mode. Then out of a mixer opened from Session Mode by HOME, by Sampling Mode on and off, and
+by the grab on and off (Sampling and the grab on the kit track, the only kinds they take), each followed by a mixer opened and closed from Note
+Mode: Note Mode. Last: a mixer opened from Session Mode still closes back to its clips. Before (HEAD b22af88's files): 2 FAIL (the click's
+path "mode 1 page 0"; HOME, Sampling and the grab each "mode 1 page 0"). After: all pass.

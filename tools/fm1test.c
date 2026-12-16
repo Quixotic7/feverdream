@@ -1617,6 +1617,81 @@ int main(void)
         said("");
     }
 
+    /* G (docs/M0-AUDIT.md 381, prove first): the Move's own buttons only. The mixer opened from Session Mode (Shift + step 12) remembers to
+     * go back to the clips when it closes (C.mix_from, 226). Left instead by a quick Note/Session click (on a return's mixer page, where the
+     * click is the mode's), it was still remembered: the next mixer, opened and closed from Note Mode, dropped the Move into Session Mode's
+     * clips. Ordinary first: opened and closed from Note Mode: Note Mode; from Session Mode: back to the clips */
+    {
+        const uint8_t step12[4] = {0x09, 0x90, N_STEP0 + 11, 100}, step12u[4] = {0x09, 0x80, N_STEP0 + 11, 0};
+        int i;
+#define G_MIX() (mv(49, 127), step(20), fd_midi_in(step12), step(30), fd_midi_in(step12u), step(30), mv(49, 0), step(30))
+#define G_CLICK() (mv(50, 127), step(30), mv(50, 0), step(30))
+        if (C.sview)
+            mv(49, 127), G_CLICK(), mv(49, 0), step(30);
+        if (C.mode != MODE_NOTE)
+            G_CLICK();
+        G_MIX(), G_MIX();
+        const int note_ok = C.mode == MODE_NOTE && !C.mixer;
+        G_CLICK();                                                                          /* Session Mode */
+        G_MIX();
+        const int from = C.mixer && C.mode == MODE_NOTE;
+        G_MIX();
+        ok("G: the Move's mixer from Note Mode closes to Note Mode; from Session Mode to its clips, as before",
+           note_ok && from && C.mode == MODE_SESSION && C.spg == SP_CLIP && !C.mixer);
+        G_MIX();                                                                            /* from Session Mode again .. */
+        for (i = 0; i < 12 && C.spg != SP_RA; i++)
+            mv(14, C.spg < SP_RA ? 1 : 127), step(30);                                      /* .. the wheel to RETURN A's mixer page .. */
+        const int onra = C.mixer && C.spg == SP_RA;
+        G_CLICK();                                                                          /* .. a quick click there: the mode's */
+        const int left = !C.mixer, mode1 = C.mode;
+        if (C.mode != MODE_NOTE)
+            G_CLICK();                                                                      /* (Note Mode) */
+        const int note2 = C.mode == MODE_NOTE && !C.mixer;
+        G_MIX(), G_MIX();                                                                   /* the mixer opened and closed from Note Mode */
+        printf("     G: on RETURN A's mixer page %d; the click left the mixer %d (mode %d); Note Mode %d; after a mixer opened and closed from Note Mode: mode %d page %d\n",
+               onra, left, mode1, note2, C.mode, C.spg);
+        ok("G: the mixer left by a quick click; then a mixer opened and closed from Note Mode closes to Note Mode", onra && left && note2 && C.mode == MODE_NOTE && !C.mixer);
+        if (C.mode != MODE_NOTE)
+            G_CLICK();
+        /* the other ways out of a mixer opened from Session Mode, each followed by a mixer opened and closed from Note Mode: HOME (Back held),
+         * Sampling Mode on and off, the grab (Shift + Sampling) on and off */
+        int bad = 0;
+        const int trk0 = C.trk;
+        int kt = 0;
+        while (kt < FD_NT - 1 && P.t[kt].type != TY_KIT)
+            kt++;
+        for (int w = 0; w < 3; w++) {
+            if (w == 1)
+                fd_test_cmd(FC_TRACK_CHOOSE, -1, -1, kt, 0), step(30);                    /* (Sampling Mode and the grab: a kit's) */
+            G_CLICK();                                                                      /* Session Mode */
+            G_MIX();                                                                        /* the mixer, from Session Mode */
+            const int up = C.mixer && C.mode == MODE_NOTE;
+            if (w == 0)
+                mv(51, 127), step(400), mv(51, 0), step(30);                                /* Back held: HOME */
+            else if (w == 1)
+                mv(118, 127), step(20), mv(118, 0), step(30), mv(118, 127), step(20), mv(118, 0), step(30);     /* Sampling Mode on, off */
+            else
+                mv(49, 127), mv(118, 127), step(20), mv(118, 0), mv(49, 0), step(30), mv(118, 127), step(20), mv(118, 0), step(30);     /* the grab on, off */
+            const int out = !C.mixer;
+            if (C.mode != MODE_NOTE)
+                G_CLICK();
+            G_MIX(), G_MIX();
+            if (!up || !out || C.mode != MODE_NOTE || C.mixer)
+                bad++, printf("     G: way out %d (HOME, Sampling, grab): mixer up %d, left %d, then from Note Mode closed to mode %d page %d\n", w, up, out, C.mode, C.spg);
+            if (C.mode != MODE_NOTE)
+                G_CLICK();
+        }
+        fd_test_cmd(FC_TRACK_CHOOSE, -1, -1, trk0, 0), step(30);
+        ok("G: HOME, Sampling Mode and the grab out of a mixer opened from Session Mode: a later mixer from Note Mode closes to Note Mode", !bad && P.t[kt].type == TY_KIT);
+        G_CLICK(), G_MIX(), G_MIX();
+        ok("G: .. and a mixer opened from Session Mode still closes back to its clips", C.mode == MODE_SESSION && C.spg == SP_CLIP && !C.mixer);
+        if (C.mode != MODE_NOTE)
+            G_CLICK();
+#undef G_MIX
+#undef G_CLICK
+        said("");
+    }
+
     /* the link drops with a key held: everything let go, said */
     ev(FM1_EV_KEY, WHITE[6], 1, 100), step(50);
     fd_fm1_linked(0);
