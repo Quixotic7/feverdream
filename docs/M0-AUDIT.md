@@ -13157,3 +13157,41 @@ before: it failed ("Scene 1 stops", `pclip=-1`). After: it passes; `scene310`, `
 pass.
 On the unit (PROJECT_2, test mode; speech is off there, so the words were not checked): Play, Session Mode, the stop mode on, scene 1's
 button: `sxp` 0/0/0 to -1/-1/-1 (the returns' clips of row 1 hold locks: they stop); pressed again, nothing of row 1 playing: 0/0/0 (launched).
+
+## 325. A return's effect chosen by its title is the one its rows act on (BETA-18-REVIEW-3 U3)
+
+U3 (CHECKED, new with 304): EDIT > SAVE AS A PRESET with a return or the master shown tested `seldev.startsWith("sfx:")`, while the key
+the page makes for a return's effect is `"sfx" + s + ":" + i` (its title bar's click, `drawStrip`; a move, `stripMove`), e.g. `sfx0:0`.
+It always said "CHOOSE ONE OF RETURN A'S EFFECTS FIRST…". The tests hid it: `edit304` and `drop309` set `seldev = "sfx:0"` by hand, a
+key the page never makes.
+
+- **The shared cause:** four places each read the key in their own way (2266 with the wrong prefix; 2340, 2647 and the Delete rule by
+  `startsWith("sfx")` and the number after the colon, never asking whose effect it is). One function answers "the shown return's chosen
+  effect, or -1" now (`shownFx`, beside `selectStrip`): a key `sfx<s>:<i>` of the shown return or the master with an effect in that
+  place. SAVE AS A PRESET, `loadPresetStrip`, `copyDevice` and Delete ask it, as a track's rows ask `chosenEffect`.
+- **Same pattern searched** (`seldev` and `key` read by `split`/`slice` in `web/js/main.js`): `chosenEffect` and `chosenMfx` (a track's,
+  left); `deviceMenu` (2574, its key comes from the title bar's right-click, which makes it); `bigFx`/`bigDev` (parse `s` and `i` and ask
+  `strip === s`). The self-tests: `edit304`, `drop309` and two rows of `strips()` set `"sfx:0"` by hand; they choose by the title bar
+  now (`stFxHead`, a click through the page's pointer handlers); `strips()`'s `deviceMenu("sfx:0")` takes the page's key.
+
+## 326. Delete among the returns goes by what was last pressed, as on a track (BETA-18-REVIEW-3 U2)
+
+U2 (CHECKED, new with 309): RETURN A shown, DELAY's title clicked, then one of return A's slots, then Delete: DELAY was taken out. The
+return's effect rule came before every other Delete rule and never asked what was last pressed; since 309 a slot click of the shown
+return keeps its chosen effect. The track's slot rule (`gridFocus && focusKind === "clip" && !sxOn`) left a return's clip with no
+Delete at all.
+
+- **The shared cause:** the track's Delete asks what was last pressed (the slots: `gridFocus`, set by every press); the return's did
+  not. The slots' rule now holds for both: a return's or the master's chosen clip is deleted (`deleteClip` on its address, as its slot
+  menu's DELETE does). The effect's rule sits beside the track's device rule, after the slots' and the steps' rules, and asks `shownFx`
+  (325). The design session's answer: as a track.
+- **Same pattern searched** (the Delete rules of the key handler): the arrangement's point and item, the chosen note (`!sxOn`), the chosen
+  steps (`stepsOn`, a return's own), the track's device: each asks its own focus; no other rule comes before what was last pressed.
+
+Tests: `fdSelfTest.u23()` (page, `?fresh&vol=0&selftest`): return A's chosen clip given a lock; DELAY chosen by a click on its title
+bar (`sfx0:0`); SAVE AS A PRESET opens "DELAY PRESET"; a click on return A's chosen slot, then Delete: "CLIP 1 OF RETURN A DELETED.",
+DELAY stays; a click on DELAY's title, then Delete: "DELAY TAKEN OUT OF RETURN A.". On the tree before: SAVE AS A PRESET said "CHOOSE ONE
+OF RETURN A'S EFFECTS FIRST…" and the slot's Delete took DELAY out (the clip stayed). After: all pass; `edit304`, `drop309`, `kit305`,
+`lock306`, `smod313`, `t456`, `t789` pass; `strips()` only `bigBtn` false (as before, the narrow preview).
+On the unit: installed (PROJECT_2, test mode, then left plainly); the page the Move serves holds `shownFx`. Not checked there: the
+page's clicks against the Move's engine (the self-test refuses a page whose engine is the Move's, 323).

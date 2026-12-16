@@ -2263,7 +2263,7 @@ function stripKeepAsk(mk) {                              // a strip's device, na
 }
 function savePresetAsk(place = chosenEffect()) {
   if (showMaster && strip >= 0 && place >= 96) return stripModPresetAsk(strip, place - 96);     // (a return's modulator: its own, never the hidden track's: 298)
-  if (showMaster && strip >= 0) return seldev.startsWith("sfx:") ? stripPresetAsk(strip, +seldev.split(":")[1]) : say("CHOOSE ONE OF " + SNAME[strip] + "'S EFFECTS FIRST. ITS MIX IS NOT SAVED BY ITSELF.");     // (its chosen effect: BETA-18-REVIEW-2 R1, 304)
+  if (showMaster && strip >= 0) return shownFx() >= 0 ? stripPresetAsk(strip, shownFx()) : say("CHOOSE ONE OF " + SNAME[strip] + "'S EFFECTS FIRST. ITS MIX IS NOT SAVED BY ITSELF.");     // (its chosen effect: BETA-18-REVIEW-2 R1, 304)
   const t = sel.t, pad = curSlot(t), p = model && presetOf(model, t, place, CAT, "", pad);      // (pad: the place of the chosen pad's chosen layer)
   if (!p) return say(tr(t).type === 3 ? "AN AUDIO TRACK'S PLAYER HAS NO PRESET TO SAVE. CHOOSE ONE OF ITS EFFECTS." : "THERE IS NOTHING THERE TO SAVE.");
   const base = p.kind === "effect" || p.kind === "midi" || p.kind === "mod" ? p.device : p.kind === "pad" ? soundName(CAT, (slotDev(t, pad) || {}).path) || p.device : devName(t) || trackName(t);
@@ -2337,7 +2337,7 @@ function loadPresetStrip(p, s, pasted = false) {
   if (f.kind === "mod") return loadModPreset(p, f, sxT(s));     // (a modulator's: as on a track, S2, 313)
   if (f.kind !== "effect") return say(SNAME[s] + " HOLDS EFFECTS AND MODULATORS ONLY: " + String(f.device).toUpperCase() + " IS NEITHER.");
   let at = -1;
-  if (seldev.startsWith("sfx") && strip === s) { const P0 = L[+seldev.split(":")[1]], y = P0 && CAT.byType.get(P0.dev.type); if (y && y.name === f.device) at = +seldev.split(":")[1]; }
+  if (strip === s && shownFx() >= 0) { const P0 = L[shownFx()], y = P0 && CAT.byType.get(P0.dev.type); if (y && y.name === f.device) at = shownFx(); }     // (U3, 325)
   if (at < 0 && L.length >= 4) return say(SNAME[s] + " HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST, OR CHOOSE ITS " + f.device + ".");
   send("w_presetload", 8 + s, at, p.text);
   say((pasted ? "PASTED " + f.device : "LOADED YOUR PRESET " + p.name) + (at >= 0 ? " INTO THE " + f.device + " OF " : " ONTO THE END OF ") + SNAME[s] + ".");
@@ -2644,7 +2644,7 @@ async function copyDevice(place = seldev === "rack" ? "kit" : chosenMfx() >= 0 ?
   const t = sel.t, T = tr(t);
   if (!model) return;
   if (showMaster && strip >= 0) {                       // a return's or the master's chosen effect: copied as a track's effect is (264, 266)
-    const P0 = seldev.startsWith("sfx") ? stripPlaces(strip)[+seldev.split(":")[1]] : null, p = P0 && presetOfFx(P0.dev, CAT, "");
+    const P0 = shownFx() >= 0 ? stripPlaces(strip)[shownFx()] : null, p = P0 && presetOfFx(P0.dev, CAT, "");
     if (!p) return say("CHOOSE ONE OF " + SNAME[strip] + "'S EFFECTS FIRST. ITS MIX IS NOT COPIED BY ITSELF.");
     clipboard = { kind: "device", entry: { name: p.name, kind: p.kind, device: p.device, text: p.text } };
     return say("COPIED " + p.device + " OF " + SNAME[strip] + ". CHOOSE A TRACK, A RETURN OR THE MASTER, THEN PASTE.");
@@ -3419,6 +3419,9 @@ function sclipOf(s, k) {
   return L.find((q) => q.i === k) || { i: k, name: "", len: 16, la: 0, speed: 5, dir: 0, pages: 1, locks: [] };
 }
 const sclipName = (s, k) => sclipOf(s, k).name || "CLIP " + (k + 1);
+// The shown return's or the master's chosen effect: its place among its effects (stripPlaces), or -1. The one answer to that question:
+// a key the page makes is "sfx" + s + ":" + i (its title bar's click); one of another return, or none, is -1 (BETA-18-REVIEW-3 U3, 325)
+function shownFx() { const m = /^sfx(\d):(\d+)$/.exec(seldev); return m && showMaster && strip >= 0 && +m[1] === strip && stripPlaces(strip)[+m[2]] ? +m[2] : -1; }
 function selectStrip(s, k) {                            // the lower part becomes the strip's own
   const other = strip !== s || !showMaster;             // (another return, or from a track; the one shown chosen again keeps its chosen effect and its lane's place, as select keeps a track's: BETA-18-REVIEW-2 R6, 309)
   if (other || (k != null && k !== sselOf(s))) lockNone();     // (a track's chosen steps are not the strip's: 244; nor another clip's of the same strip, BETA-18-REVIEW C9, 297)
@@ -6567,6 +6570,20 @@ let devCheck = new URLSearchParams(location.search).has("selftest") ? { found: n
   end(title, b, x, y, w, h) { this.seen.add(title.split("  ")[0]); if (!b || b.l > b.r) return;
     const out = { left: Math.max(0, Math.round(x - b.l)), right: Math.max(0, Math.round(b.r - (x + w))), top: Math.max(0, Math.round(y - b.t)), bottom: Math.max(0, Math.round(b.b - (y + h))) };
     if (out.left + out.right + out.top + out.bottom > 0) this.found.set(title.split("  ")[0], out); } } : null;
+// ?selftest: a press where a person presses, through the page's own pointer handlers, a frame drawn at each step; and a return's or the
+// master's effect chosen as a person chooses it, by a click on its title bar (BETA-18-REVIEW-3 U2, U3, docs/M0-AUDIT.md 325)
+function stPress(x, y) {
+  const r = cv.getBoundingClientRect(), ev = (type) => cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true }));
+  ev("pointermove"); draw(performance.now()); ev("pointerdown"); draw(performance.now()); ev("pointerup"); draw(performance.now());
+}
+function stFxHead(s, i) {
+  if (!showMaster || strip !== s) selectStrip(s);
+  ui.tab = 0; draw(performance.now());
+  const d = devRects.find((q) => q.kind === "sfx" && q.slot === i);
+  if (!d) return false;
+  stPress(d.x + 20, d.y + 3);
+  return true;
+}
 if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   cmd: (...a) => send(...a),                            // (a command from the console, as the page sends it)
   peek: () => ({ model, mfxp }),                        // (what the page holds, for a check from the console)
@@ -6598,7 +6615,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     selectStrip(0, k0); await wait(300);
     editMenu(0); pick("EMPTY THE CLIP"); await wait(400);
     out.emptied = sa(k0).length === 0; out.emptyWords = heard(); out.trackAfterEmpty = trk() === was;
-    seldev = "sfx:0"; editMenu(0); pick("SAVE AS A PRESET"); const P0 = stripPlaces(0)[0], fp = P0 && presetOfFx(P0.dev, CAT, "");
+    stFxHead(0, 0); editMenu(0); pick("SAVE AS A PRESET"); const P0 = stripPlaces(0)[0], fp = P0 && presetOfFx(P0.dev, CAT, "");
     out.presetWhat = edit ? String(edit.what) : ""; out.presetIsReturns = !!edit && !!fp && edit.what === fp.device + " PRESET"; renameEnd(false);
     editMenu(0); pick("NAME THE CLIP"); out.nameIsReturns = !!edit && edit.save === "sclip"; renameEnd(false);
     editMenu(0); pick("SAVE AS A RACK"); out.rackWhat = edit ? String(edit.what) : ""; out.rackIsFx = !!edit && edit.what === "EFFECTS RACK"; renameEnd(false);
@@ -6665,10 +6682,10 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.hasEffect = !!f;
     if (!f) { out.ok = false; return out; }
     const n0 = stripPlaces(0).length, it = { label: "MYDRAG", kind: f.device + " preset", pre: { name: "MYDRAG", kind: f.kind, device: f.device, text: f.text } };
-    seldev = "sfx:0"; scrollX = 24;
+    scrollX = 24; stFxHead(0, 0); const chosenKey = seldev;
     browserDrop(it, -1, 0); await wait(500);
     out.words = heard(); out.intoChosen = /INTO THE/.test(out.words); out.noMore = stripPlaces(0).length === n0;
-    out.keptChoice = seldev === "sfx:0"; out.keptPlace = scrollX === 24;
+    out.keptChoice = !!chosenKey && seldev === chosenKey; out.keptPlace = scrollX === 24;
     selectStrip(1); out.otherClears = seldev === "" && scrollX === 0;     // (another return chosen: its own, from its start)
     scrollX = 0; selectStrip(0); seldev = "";
     out.ok = out.hasEffect && out.intoChosen && out.noMore && out.keptChoice && out.keptPlace && out.otherClears;
@@ -6749,6 +6766,38 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   // T7, T8, T9 of BETA-18-REVIEW-2 (docs/M0-AUDIT.md 321-323): an effects rack renamed stays the chosen row; FORGET lists and says it as an
   // effects rack; a thing carried over return A's column is marked there in return A's colour; the self-test refuses on a page whose engine
   // is the Move's or the desk host's. -> fdSelfTest.t789Result
+  // U2, U3 of BETA-18-REVIEW-3 (docs/M0-AUDIT.md 325), the effect chosen by a click on its title bar: SAVE AS A PRESET saves return A's chosen
+  // effect; Delete after a click on one of return A's slots deletes its chosen clip and leaves the effect; Delete after a click on the
+  // effect's title takes the effect out, as on a track. -> fdSelfTest.u23Result
+  u23: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })), pick = (l) => { const q = menu && menu.items.find((r) => r.label === l); menu = null; if (q) q.pick(); return !!q; };
+    select(1, 0); frame1(); selectStrip(0); frame1();
+    const k0 = sselOf(0), n0 = stripPlaces(0).length;
+    send("w_slock", 0, 2, 16, 1, 0.7); await wait(400); frame1();      // return A's chosen clip holds a lock: a clip there to delete
+    out.clipUsed = (sclipOf(0, k0).locks || []).length > 0;
+    out.headClicked = stFxHead(0, 0); out.chosen = seldev; out.shownFx = typeof shownFx === "function" && shownFx() === 0;
+    // U3: SAVE AS A PRESET
+    const P0 = stripPlaces(0)[0], fp = P0 && presetOfFx(P0.dev, CAT, "");
+    editMenu(0); pick("SAVE AS A PRESET"); out.presetWhat = edit ? String(edit.what) : heard(); out.presetSaves = !!edit && !!fp && edit.what === fp.device + " PRESET"; if (edit) renameEnd(false);
+    // U2: a slot of return A clicked, then Delete: its chosen clip goes, the effect stays
+    stFxHead(0, 0); frame1();
+    const slot = hits.find((h) => h.click && /of return a/.test(h.tip || "") && /chosen/.test(h.tip || ""));
+    out.slotFound = !!slot; if (slot) stPress(slot.x + (slot.w >> 1), slot.y + (slot.h >> 1));
+    out.slotFocus = gridFocus && focusKind === "clip";
+    key("Delete"); await wait(500); frame1();
+    out.slotWords = heard(); out.effectStays = stripPlaces(0).length === n0; out.clipGone = (sclipOf(0, k0).locks || []).length === 0;
+    if (!out.effectStays) { send("w_undo", 0); await wait(400); frame1(); }
+    // the effect's title clicked, then Delete: the effect goes
+    stFxHead(0, 0); key("Delete"); await wait(500); frame1();
+    out.fxWords = heard(); out.effectGone = stripPlaces(0).length === n0 - 1;
+    if (out.effectGone) { send("w_undo", 0); await wait(400); }
+    if (out.clipGone) { send("w_undo", 0); await wait(400); }
+    send("w_clipop", sxT(0), k0, 0); await wait(300); seldev = ""; select(1, 0); frame1();
+    out.ok = out.clipUsed && out.headClicked && out.shownFx && out.presetSaves && out.slotFound && out.slotFocus && out.effectStays && out.clipGone && out.effectGone;
+    window.fdSelfTest.u23Result = out; console.log("A RETURN'S EFFECT CHOSEN BY ITS TITLE page check", JSON.stringify(out));
+    return out;
+  },
   t789: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
     {   // T7
@@ -6898,7 +6947,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       // a return's state never outlives its view, and an action on a track's column goes to that track (BETA-18-REVIEW B11, B12, C9, C11, C12; 297)
       { const frame2 = () => draw(performance.now()), stp = (q) => JSON.stringify(model.tracks[q].clips), st = t0, trWas = stp(st), aWas = sxKinds(0);
         // B11: View > DEVICES with return A's step 5 chosen: a knob turned writes no lock on the track's step 5
-        select(st, 0); selectStrip(0); frame2(); lockPick(4, false); seldev = "sfx:0";
+        select(st, 0); selectStrip(0); frame2(); lockPick(4, false); stFxHead(0, 0);
         viewMenu(0); const dv = menu && menu.items.find((r) => r.label === "DEVICES"); menu = null; if (dv) dv.pick(); frame2();
         out.viewLeaves = !!dv && !showMaster && lockStep < 0 && lockSet.size === 0 && seldev === "";
         // C9: another clip of the same return chosen: the steps chosen in the first are let go
@@ -6907,7 +6956,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         select(st, 0); frame2(); ui.seqKind = 6; selectStrip(0); frame2(); const sxRow = seqKindOf(); select(st, 0); frame2();
         out.seqRowKept = ui.seqKind === 6 && SXK.includes(sxRow); selectStrip(0); frame2(); out.seqRowStore = ui.seqKind === 6; select(st, 0); frame2(); ui.seqKind = 0;
         // B12: with return A shown, PASTE OVER IT on the hidden track's own column, a copied effect: onto that track, not return A
-        const fxWas = fxCount(st); selectStrip(0); seldev = "sfx:0"; await copyDevice(); selectStrip(0); frame2();
+        const fxWas = fxCount(st); selectStrip(0); stFxHead(0, 0); await copyDevice(); selectStrip(0); frame2();
         trackMenu(st); const po = menu && menu.items.find((r) => r.label === "PASTE OVER IT"); menu = null; if (po) po.pick(); await wait(500);
         out.pasteOnTrack = !!po && fxCount(st) === fxWas + 1 && sxKinds(0) === aWas; send("w_undo", 0); await wait(400); clipboard = null;
         // B12, C12: a browser drop: on the hidden track's own column, onto that track; on return B's column or the lane shown, onto that return;
@@ -6946,7 +6995,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       // applied by its row (it threw before: the values are an object by id)
       { const ek = effectKinds().find(([nm]) => nm === "ECHO"), wasK = stripPlaces(0)[0] && stripPlaces(0)[0].dev.type;
         if (ek) { send("w_stripfx", 0, 5, 0, ek[1]); await wait(500); }
-        selectStrip(0); deviceMenu("sfx:0", "ECHO"); const rowsE = menu ? menu.items.map((r) => r.label) : []; out.fxMenuNoSwap = rowsE.length > 0 && !rowsE.some((l) => /^SWAP/.test(l));
+        selectStrip(0); deviceMenu("sfx0:0", "ECHO"); const rowsE = menu ? menu.items.map((r) => r.label) : []; out.fxMenuNoSwap = rowsE.length > 0 && !rowsE.some((l) => /^SWAP/.test(l));
         const cat = menu && menu.items.find((r) => r.label === "CAT DELAY"), p0 = JSON.stringify(stripPlaces(0)[0].dev.p); menu = null;
         let threw = false; try { if (cat) cat.pick(); } catch (e) { threw = true; } await wait(500);
         out.fxFactory = !!cat && !threw && JSON.stringify(stripPlaces(0)[0].dev.p) !== p0 && /CAT DELAY LOADED ON RETURN A/.test(heard());
@@ -15685,12 +15734,6 @@ addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (view === "boot") { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); run(); } return; }
   if (!S) return;
-  if ((e.key === "Delete" || e.key === "Backspace") && seldev.startsWith("sfx") && ui.tab === 0 && showMaster && strip >= 0) {      // a strip's chosen effect, taken out (review 13)
-    e.preventDefault();
-    const at = +seldev.split(":")[1], P0 = stripPlaces(strip)[at];
-    if (P0) stripFxRemove(strip, at, stripDevName(P0.dev));
-    return;
-  }
   const sxOn = showMaster && strip >= 0, sxWho = () => (strip === 2 ? "THE MASTER" : "A RETURN");     // among the strips the keys are the strip's, as a track's; what has no meaning there says so (267)
   if (e.key === " ") { e.preventDefault(); send("w_play", S.state[0] > 0 ? 0 : 1); return; }
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && sxOn && !recOn()) { e.preventDefault(); say(sxWho() + "'S CLIPS HOLD LOCKS, NOT SOUND: R RECORDS NO SOUND INTO THEM."); return; }      // (a sound being recorded is still stopped by R, below, wherever the page stands: 267)
@@ -15698,7 +15741,7 @@ addEventListener("keydown", (e) => {
   if (focusKind === "browser" && !menu && ui.bopen && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); browKey(e.key); return; }
   if (e.key === "Escape" && focusKind === "browser" && !menu && (kitHear || hearSrc)) { if (!kitTryCancel()) { hearStop(); say("STOPPED."); } return; }
   if (e.key === "Escape") { if (menu) menu = null; else if (askBox) { askBox = null; say("NOT DONE."); } else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockNone(); send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
-  if ((e.key === "Delete" || e.key === "Backspace") && !arrange && gridFocus && focusKind === "clip" && !sxOn) { e.preventDefault(); deleteClip(sel.t, sel.c); return; }      // the chosen clip, when the slots were what was last pressed
+  if ((e.key === "Delete" || e.key === "Backspace") && !arrange && gridFocus && focusKind === "clip") { e.preventDefault(); if (sxOn) deleteClip(sxT(strip), sselOf(strip)); else deleteClip(sel.t, sel.c); return; }      // the chosen clip, when the slots were what was last pressed: a return's or the master's too (BETA-18-REVIEW-3 U2, 325)
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selPt) { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrPointDel(selPt.t, selPt.id, selPt.pos); return; }      // a lane's point chosen
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selArr) { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", selArr.t, selArr.at, 5, 0); selArr = null; say("THE ITEM IS DELETED."); return; }
   if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && selNote && selNote.t === sel.t && selNote.c === sel.c && model && !sxOn) {      // the chosen note
@@ -15708,6 +15751,12 @@ addEventListener("keydown", (e) => {
     return;
   }
   if ((e.key === "Delete" || e.key === "Backspace") && stepsOn()) { e.preventDefault(); clearSteps(seqChosen(stepTop(loT(), loC()))); return; }      // (a strip's too, on its own clip: 267)      // the chosen steps, when they were what was last chosen
+  if ((e.key === "Delete" || e.key === "Backspace") && shownFx() >= 0 && ui.tab === 0) {      // a return's or the master's chosen effect, when the lane was what was last pressed, as a track's below (review 13; U2, 325)
+    e.preventDefault();
+    const at = shownFx();
+    stripFxRemove(strip, at, stripDevName(stripPlaces(strip)[at].dev));
+    return;
+  }
   if ((e.key === "Delete" || e.key === "Backspace") && seldev && ui.tab === 0 && !showMaster) {      // the chosen device, if it is an effect
     e.preventDefault();
     if (tr(sel.t).type === 2 && seldev === "sound" && laysOf(sel.t, curPad()).length > 1) { layRemove(sel.t, curPad(), curLay()); return; }      // one of a pad's several layers: that layer
