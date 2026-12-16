@@ -1,0 +1,19 @@
+# The stop mode's scene press in a project that never touched a return's clip: the returns and the master sit on their
+# chosen clip 1 from the start, empty, and play nothing there, so scene 1's button launches the scene, as with no
+# returns (BETA-18-REVIEW-3 U1, docs/M0-AUDIT.md 324)
+speech 1
+step 1                  # track 1: a step in its clip 1
+tap 85                  # playing
+tap 50                  # Session Mode, the stop mode on: track 1's clip stopped by its pad
+tap 58
+pad 25 100
+pad 25 0
+wait 2100
+expect pclip=-1
+expect sxp=0/0/0        # the returns and the master on their empty clip 1, as from the start
+tap 43                  # scene 1's button, the stop mode still on: nothing of row 1 plays, so the scene is launched
+said Scene 1 queued
+wait 2100
+expect pclip=0
+tap 58                  # the stop mode off
+tap 85

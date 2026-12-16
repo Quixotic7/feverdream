@@ -13133,3 +13133,27 @@ refuses in the words above. On the tree before: all three failed ("your kitT7FY"
 refusal). After: all pass (the T7 check's first form looked for the row in the list before the list was drawn again, and was corrected to
 the row's key); `edit304`, `kit305`, `lock306`, `drop309`, `smod313`, `t456` pass; `strips()` only `bigBtn`; a page without `?fresh` still
 refuses in 300's words. Not tested: a page served by the Move (by reading only, as the test sets the engine by hand).
+
+## 324. The stop mode's scene press launches a row that plays nothing (BETA-18-REVIEW-3 U1)
+
+U1 (CHECKED, new with 310): in Session Mode with the stop mode on, a track button asks whether any lane owner plays the
+scene's clip; if one does, the row's clips stop, else the scene is launched. It asked `lo_clip(lo) == sc`: whether the
+head is on that clip. Every head sits on its chosen clip once the transport runs, an empty one too: a return's and the
+master's from the start (`q_sx_home`), a track's that holds nothing in that row likewise. So in a project that never
+touched a return's clip, scene 1's button said "Scene 1 stops" and launched nothing (the returns and the empty tracks
+"played" row 1). Before 310 the tracks alone did the same in a project whose tracks were empty in row 1.
+
+- **The shared cause:** "plays the scene's clip" was asked as "its head is on it". One function answers it now
+  (`lo_plays(lo, c)`, `core/ctl.c`, beside `lo_clip` and `lo_has`): the head is on clip c and c holds something. The stop
+  mode's scene press asks it. `lo_clip` and `lo_playing` (Shift + Left/Right's "queued") are left as they were.
+- **Same pattern searched** (`core/ctl.c`, `core/leds.c`, `core/ui.c`, `core/fm1.c`: a head's clip compared with a row):
+  `c_scene_playing` (ctl.c, the tracks only, `Q.tr[t].clip == scene`): the scene lights, V3, next. Session Mode's pad
+  press (`pl->clip == sc` in the stop mode, the press and the release): a press on that column's slot, its own column's
+  head, left. `leds.c` 137-139 and 514, `ui.c` 1374: each asks the slot's content too already.
+
+Tests: `tests/stop324.txt`: a fresh project, a step on track 1's clip 1, Play, Session Mode, the stop mode on, track 1
+stopped by its pad (`pclip=-1`, `sxp=0/0/0`); scene 1's button: "Scene 1 queued" and track 1 plays clip 1. On the tree
+before: it failed ("Scene 1 stops", `pclip=-1`). After: it passes; `scene310`, `sxplay259`, `sess289`, `padmixer209`
+pass.
+On the unit (PROJECT_2, test mode; speech is off there, so the words were not checked): Play, Session Mode, the stop mode on, scene 1's
+button: `sxp` 0/0/0 to -1/-1/-1 (the returns' clips of row 1 hold locks: they stop); pressed again, nothing of row 1 playing: 0/0/0 (launched).

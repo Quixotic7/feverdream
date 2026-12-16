@@ -5934,6 +5934,7 @@ int c_scene_playing(int scene)
 
 static int lo_has(int lo, int c);
 static int lo_clip(int lo);
+static int lo_plays(int lo, int c);
 static void scene_launch(int sc)                        /* every lane owner's clip of the row: the tracks', then the returns' and the master's, as the engine's scene (230; BETA-18-REVIEW-2 S5, docs/M0-AUDIT.md 310) */
 {
     int lo, any = 0;
@@ -6076,7 +6077,7 @@ static void session_track_btn(int row)
     if (C.stopm && Q.playing) {                         /* the stop mode: the scene's playing clips stop; with none, it is launched */
         int lo, any = 0;
         for (lo = 0; lo < FD_NT + 3; lo++)             /* (the returns' and the master's too: 310) */
-            if (lo_clip(lo) == sc)
+            if (lo_plays(lo, sc))                      /* (only a clip with something in it: U1, 324) */
                 any = 1, cmd(FC_LAUNCH, lo, -1, 2, 0, 0, 0);
         if (any) {
             say("Scene %d stops", sc + 1);
@@ -8234,6 +8235,9 @@ static void home(void)
  * at the coming bar, as a pad in Session Mode starts it */
 static int lo_has(int lo, int c) { return lo >= FD_NT ? !m_clip_empty(&P.sclip[(lo - FD_NT) % 3][c & (FD_NC - 1)]) : c_clip_has(lo, c); }
 static int lo_clip(int lo) { return lo >= FD_NT ? Q.sx[(lo - FD_NT) % 3].clip : Q.tr[lo].clip; }     /* the clip a lane owner plays, -1 none (310) */
+/* the lane owner plays clip c and c holds something. Every head sits on its chosen clip once the transport runs, an empty
+ * one too (a strip's from the start, q_sx_home), and plays nothing there (BETA-18-REVIEW-3 U1, docs/M0-AUDIT.md 324) */
+static int lo_plays(int lo, int c) { return c >= 0 && lo_clip(lo) == c && lo_has(lo, c); }
 static int lo_playing(int lo) { return lo_clip(lo) >= 0; }
 static void clip_step(int d)                            /* Shift + Left/Right: the lane owner's clip before or after, a track's or a strip's (259) */
 {
