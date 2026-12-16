@@ -7092,6 +7092,47 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.x2Result = out; console.log("X2 A DROP INSIDE A LARGE VIEW page check", JSON.stringify(out));
     return out;
   },
+  // X3 of BETA-18-REVIEW-4 (docs/M0-AUDIT.md 352): a sound file let go on the page loads into the shown track's sampler, as before; with a
+  // return shown it changes nothing and says so; the picker answering then the same. The file is let go through the page's own drop, and
+  // chosen through the picker's own change. -> fdSelfTest.x3Result
+  x3: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const wav = (name) => { const n = 4410, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, s) => [...s].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
+      w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(8000 * Math.sin(i * 0.06)), true);
+      return new File([b], name, { type: "audio/wav" }); };
+    const files = (f) => { const dt = new DataTransfer(); dt.items.add(f); return dt; };
+    const dropAt = (f, x, y) => { const r = cv.getBoundingClientRect(); dispatchEvent(new DragEvent("drop", { dataTransfer: files(f), clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, bubbles: true, cancelable: true })); };
+    const pick = (f) => { picker.files = files(f).files; picker.dispatchEvent(new Event("change")); };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, bopen: ui.bopen };
+    const st = [...Array(8).keys()].find((q) => tr(q).type === 1);     // a sampler track
+    out.samplerTrack = st;
+    if (st !== undefined) {
+      const kept = () => JSON.stringify([...userSamples.keys()].sort()), devs = () => JSON.stringify(model.tracks[st].devices), k0 = kept(), d0 = devs();
+      ui.bopen = false; select(st, 0); frame1();                        // (set-ups: the browser folded, the sampler track chosen)
+      const mx = TOPX + 3 * CW, my = SY + HEAD + 20;
+      // 1. a track shown: the file loads into its sampler, as before
+      dropAt(wav("x3beep.wav"), mx, my); await wait(800); frame1();
+      out.tWords = heard(); out.tLoaded = /^LOADED X3BEEP/.test(out.tWords) && kept() !== k0;
+      for (let i = 0; i < 3 && devs() !== d0; i++) { send("w_undo", 0); await wait(300); }
+      for (const k of [...userSamples.keys()]) if (!JSON.parse(k0).includes(k)) userSamples.delete(k);
+      keepSamples();
+      const k1 = kept(), d1 = devs();
+      // 2. return A shown: a file let go on the page changes nothing, and the words are said
+      selectStrip(0); frame1();                                         // (set-up: return A shown, the sampler track behind it)
+      dropAt(wav("x3beep.wav"), mx, my); await wait(800); frame1();
+      out.rWords = heard(); out.rRefused = out.rWords === "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: X3BEEP.WAV IS NEITHER." && kept() === k1 && devs() === d1 && sel.t === st && showMaster;
+      // 3. the picker answering while return A is shown: the same
+      say(""); pick(wav("x3pick.wav")); await wait(800); frame1();
+      out.pWords = heard(); out.pRefused = out.pWords === "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: X3PICK.WAV IS NEITHER." && kept() === k1 && devs() === d1;
+      out.clean = kept() === k0 && devs() === d0;
+    }
+    ui.bopen = was.bopen; select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.ok = st !== undefined && out.tLoaded && out.rRefused && out.pRefused && out.clean;
+    window.fdSelfTest.x3Result = out; console.log("X3 A SOUND FILE WITH A RETURN SHOWN page check", JSON.stringify(out));
+    return out;
+  },
   // V4, V5, V6 of BETA-18-REVIEW-3 (docs/M0-AUDIT.md 332-334): a kit heard, an effects rack loaded on return A meanwhile, the kit clicked off:
   // the page says what the engine answered (the kit stays), never "HAS ITS OWN PADS AGAIN"; DUPLICATE THE CLIP on a return past the rows the
   // tracks use: the grid shows the row it lands in; a return's slot menu > RENAME names the slot right-clicked. -> fdSelfTest.v456Result
@@ -16136,6 +16177,7 @@ async function loadFile(file, asNew = false) {           // asNew: on a kit, as 
     if (!(await importLibrary(new Uint8Array(await file.arrayBuffer())))) say("THAT FILE HOLDS NO FIZZ SOUNDS. NOTHING WAS CHANGED.");
     return;
   }
+  if (showMaster && strip >= 0) return fileOnStrip(file);     // (the picker answering while a return or the master is shown: X3, 352)
   if (model && isZones(sel.t)) return zonesLoadFiles(sel.t, [file]);
   if (isInstrument(file.name)) return say("AN INSTRUMENT NEEDS ITS RECORDINGS TOO. LOAD ITS WHOLE FOLDER: MULTISAMPLE IN THE BROWSER, LOAD A FOLDER.");
   const T = tr(sel.t);
@@ -16170,6 +16212,10 @@ async function loadFile(file, asNew = false) {           // asNew: on a kit, as 
     say("LOADED " + name + (T.type === 2 ? " INTO " + slotWords(sel.t, slot) : "") + (ch === 2 ? ", IN STEREO" : ""));
   } catch (err) { say("COULD NOT READ " + file.name.toUpperCase().slice(0, 40)); }
 }
+// A sound file let go on the page, or chosen in the picker, while a return or the master is shown: the hidden track is not the one shown,
+// and a return holds no sound: nothing changes, and it is said (BETA-18-REVIEW-4 X3, 352). Your samples (the browser's SAMPLES) and FIZZ's
+// sounds as always
+const fileOnStrip = (file) => say(SNAME[strip] + " HOLDS EFFECTS AND MODULATORS ONLY: " + String(file.name).toUpperCase().slice(0, 40) + " IS NEITHER.");
 let pickNew = false;                                    // the picker was opened for one more layer
 picker.addEventListener("change", () => { loadFile(picker.files[0], pickNew); pickNew = false; picker.value = ""; });
 addEventListener("dragover", (e) => e.preventDefault());
@@ -16178,6 +16224,7 @@ addEventListener("drop", (e) => {
   e.preventDefault();
   const files = [...e.dataTransfer.files];
   if (S && view === "main" && files.length) { mouse = at(e); draw(now); if (!PHONE && ui.bopen && mouse.x < BWID && bcat === "SAMPLES") return filesToLib(files); }
+  if (S && model && showMaster && strip >= 0 && files[0] && !/\.(fizzsnd|fizzlib)$/i.test(files[0].name)) return fileOnStrip(files[0]);     // (a return or the master shown: X3, 352)
   if (S && model && isZones(sel.t) && !/\.(fizzsnd|fizzlib)$/i.test(files[0] ? files[0].name : "")) return zonesLoadFiles(sel.t, files);
   if (S && model && isWaves(sel.t) && wvDropAt) for (const [dx, dy, dw, dh, o] of wvDropAt) if (mouse.x >= dx && mouse.x < dx + dw && mouse.y >= dy && mouse.y < dy + dh) wvOsc = o;      // let go on an oscillator: its table
   loadFile(files[0]);

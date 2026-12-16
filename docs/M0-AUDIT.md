@@ -13737,3 +13737,26 @@ as found. On the tree before (the old lines put back for one run, the file then 
 DELAY TO SAMPLE", "SAMPLE IS A SAMPLER ALREADY.", the frames round the hidden columns and the MIDI effect framed: FAIL. After: pass; `z4`,
 `w34`, `x1`, `drop309` and `strips` pass with it. Known, not of this item: `strips()` run in one page after `z4`, `w34`, `x1` and
 `drop309` fails its `pass` on the tree before too (a test-order effect); alone, and after `x2`, it passes. Not installed.
+
+## 352. A sound file let go on the page while a return or the master is shown is refused in words (BETA-18-REVIEW-4 X3)
+
+X3: `loadFile` (a sound file let go on the page, and the picker's answer) went by `sel.t` with no look at `showMaster`: with RETURN A shown,
+a WAV let go on the page loaded into the hidden track's sampler ("LOADED X3BEEP"), and so did one chosen in the picker. The page's drop also
+handed it to a hidden ZONES track (`zonesLoadFiles`) before `loadFile` was asked.
+
+- **The fix:** while a return or the master is shown (`showMaster && strip >= 0`) a file let go on the page outside the browser's SAMPLES
+  list changes nothing and is said: "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: X3BEEP.WAV IS NEITHER." (`fileOnStrip`, the return's or
+  the master's name and the file's name in capitals). In the page's drop it is asked before ZONES; in `loadFile` before anything is read,
+  so the picker answering while a return is shown gets the same words. Your samples (`filesToLib`, let go on the browser's SAMPLES) and
+  FIZZ's sounds (.fizzsnd, .fizzlib) as they were. A sample row's LOAD and a Move file fetched (`loadFar`) choose their track first, as before.
+- **Same pattern searched** (`web/js/main.js`: a file from this computer loaded by `sel.t`): the page's drop and `picker` (fixed);
+  `zonesLoadFiles` (through the drop, fixed); `filesToLib`, `libPicker`, `projPicker`, `findPicker` (the library, a project, the missing
+  sounds: no track); `devPicker` (devices from outside: no track). Not changed, asked of the design session: `instPicker` (MULTISAMPLE's
+  "Choose the folder an instrument lies in" and LOAD A FOLDER) loads on `sel.t` with a return shown, and its tip names the hidden track.
+
+Tests: `fdSelfTest.x3()` (page, `?fresh&vol=0&selftest`; a WAV made by the test, let go through the page's own drop event, chosen through
+the picker's own change event; set-ups made directly: the browser folded, the sampler track chosen, return A shown). The sampler track
+shown: "LOADED X3BEEP", as before (then undone, the page's kept samples as found). Return A shown: "RETURN A HOLDS EFFECTS AND MODULATORS
+ONLY: X3BEEP.WAV IS NEITHER.", the hidden track's devices and the page's kept samples unchanged; the picker answering: the same words for
+X3PICK.WAV, nothing changed. On the tree before (the old lines put back for one run, the file then restored, md5 the same): "LOADED
+X3BEEP" and "LOADED X3PICK" into the hidden track: FAIL. After: pass; `x2` and `z2` pass with it. Not installed.
