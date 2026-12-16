@@ -289,6 +289,45 @@ static void name_from(char *out, size_t cap, const void *blob, int n)
     out[len] = 0;
 }
 
+/* clip src, of track from (a track, or FD_NT + s a strip), into slot c of track t, which it replaces: each lock onto the same kind of device
+ * there, or dropped (261), its lanes' play modes with them. How many locks were dropped. The caller keeps the slot for undo first (CLIP_COPY,
+ * CLIP_PUT, CLIP_MOVE: docs/M0-AUDIT.md 366, 367) */
+static int clip_into(const fd_clip *src, int from, int t, int c)
+{
+    fd_clip *cl = SXCL(t, c);
+    int i, n2 = 0, dropped = 0;
+    touch_clip(t, c);
+    *cl = *src;
+    cl->used = 1;
+    if (from == t)
+        return 0;
+    for (i = 0; i < cl->nl; i++) {
+        uint32_t in;
+        int pa;
+        if (r_lock_carry(&P, from, t, cl->l[i].inst, cl->l[i].param, &in, &pa)) {
+            cl->l[n2] = cl->l[i];
+            cl->l[n2].inst = in, cl->l[n2].param = (uint8_t)pa;
+            n2++;
+        }
+    }
+    dropped = cl->nl - n2;
+    cl->nl = (uint16_t)n2;
+    for (i = n2 = 0; i < cl->nlm && i < FD_NLM; i++) {     /* (its lanes' play modes by the same rule; one whose device is not there goes: BETA-18-REVIEW B9, 296) */
+        uint32_t in;
+        int pa;
+        if (r_lock_carry(&P, from, t, cl->lm[i].inst, cl->lm[i].param, &in, &pa)) {
+            cl->lm[n2] = cl->lm[i];
+            cl->lm[n2].inst = in, cl->lm[n2].param = (uint8_t)pa;
+            n2++;
+        }
+    }
+    for (i = n2; i < cl->nlm && i < FD_NLM; i++)
+        memset(&cl->lm[i], 0, sizeof cl->lm[0]);
+    cl->nlm = (uint8_t)n2;
+    return dropped;
+}
+static fd_clip g_held;                                  /* CLIP_HOLD's clip, outside the project and its undo (docs/PAGE-CLIPS-SPEC.md 2, 366) */
+static int g_held_t = -1;                               /* .. and the track or strip it was held from; -1 none */
 static void halt(void)
 {
     int t;
@@ -298,6 +337,7 @@ static void halt(void)
     Q.apos = 0, Q.rec = 0, Q.arec = 0;
     memset(g_rl, 0, sizeof g_rl);                       /* (values held for a knob being recorded were the other project's) */
     rc_drop();                                          /* a recording under way is not this project's any more */
+    g_held_t = -1;                                      /* (a clip held is the other project's: forgotten, docs/M0-AUDIT.md 366) */
 }
 
 static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);
@@ -1010,6 +1050,7 @@ static int sx_clip_op(const fd_cmd *k)
     case FC_CLIP_SPAN: case FC_STEP_CLEAR: case FC_NOTE_PUT: case FC_CLIP_OP: case FC_TRIG_SET: case FC_NOTE_EDIT: case FC_NOTE_DEL:
     case FC_NOTE_TOGGLE: case FC_STEP_UNSET: case FC_PARAM_UNLOCK: case FC_UNDO_MARK: case FC_LOCK_CARRY: case FC_LANE_MODE:     /* (the page's steps on a strip, 266; its lanes' play modes, 271) */
     case FC_LAUNCH: case FC_CLIP_LAUNCH: case FC_CLIP_COPY: case FC_CLIP_NAME: case FC_CLIP_LEN:     /* (its clips launched, set, copied, named and made, as a track's: 274) */
+    case FC_CLIP_HOLD: case FC_CLIP_PUT:                /* (its clip copied or cut and pasted by the keys, as a track's: 366) */
     case FC_TRACK_COPY:                                 /* (a return made a copy of the other whole: 276) */
     case FC_STEP_TOOL:                                  /* (the Move's clip tools on a return's or the master's clip: 278) */
     case FC_KIT_LOAD:                                   /* (an effects rack loaded on a return or the master: 281; any other kit or rack is refused there) */
@@ -4175,37 +4216,28 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "A clip of a return or the master is pasted onto a return or the master, a track's onto a track");
         if (k->a == t && k->b == c)
             break;
-        mark(k->a, k->b);
-        touch_clip(k->a, k->b);
-        *SXCL(k->a, k->b) = *SXCL(t, c);
-        SXCL(k->a, k->b)->used = 1;
-        if (k->a != t) {                                /* onto another track: each lock onto the same kind of device there, or dropped (261) */
-            fd_clip *cl = SXCL(k->a, k->b);
-            int n2 = 0;
-            for (i = 0; i < cl->nl; i++) {
-                uint32_t in;
-                int pa;
-                if (r_lock_carry(&P, t, k->a, cl->l[i].inst, cl->l[i].param, &in, &pa)) {
-                    cl->l[n2] = cl->l[i];
-                    cl->l[n2].inst = in, cl->l[n2].param = (uint8_t)pa;
-                    n2++;
-                }
-            }
-            r->result = cl->nl - n2;                    /* (how many were dropped) */
-            cl->nl = (uint16_t)n2;
-            for (i = n2 = 0; i < cl->nlm && i < FD_NLM; i++) {     /* .. and its lanes' play modes with them, by the same rule; one whose device is not there goes (BETA-18-REVIEW B9, 296) */
-                uint32_t in;
-                int pa;
-                if (r_lock_carry(&P, t, k->a, cl->lm[i].inst, cl->lm[i].param, &in, &pa)) {
-                    cl->lm[n2] = cl->lm[i];
-                    cl->lm[n2].inst = in, cl->lm[n2].param = (uint8_t)pa;
-                    n2++;
-                }
-            }
-            for (i = n2; i < cl->nlm && i < FD_NLM; i++)
-                memset(&cl->lm[i], 0, sizeof cl->lm[0]);
-            cl->nlm = (uint8_t)n2;
+        {
+            const fd_clip src = *SXCL(t, c);
+            mark(k->a, k->b);
+            r->result = clip_into(&src, t, k->a, k->b);
         }
+        break;
+    case FC_CLIP_HOLD:                                  /* (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366) */
+        if (SXT(t) ? c < 0 || c >= FD_NC : c < 0 || c >= FD_NCA)
+            return refuse(r, "No such clip");
+        if (!SXCL(t, c)->used)
+            return refuse(r, "That slot holds no clip to copy");
+        g_held = *SXCL(t, c), g_held_t = t;
+        break;
+    case FC_CLIP_PUT:
+        if (g_held_t < 0)
+            return refuse(r, "No clip is copied: copy or cut one first");
+        if (c < 0 || c >= FD_NC)
+            return refuse(r, "No such place to paste to");
+        if (!SXT(g_held_t) != !SXT(t))
+            return refuse(r, "A clip of a return or the master is pasted onto a return or the master, a track's onto a track");
+        mark(t, c);
+        r->result = clip_into(&g_held, g_held_t, t, c);
         break;
     case FC_LANE_SET: {
         fd_track *tr = &P.t[t];

@@ -1963,6 +1963,40 @@ static void test_rec_clip(void)
     ok("REC_CLIP refused on an audio track and on a slot that holds a clip", C(FC_REC_CLIP, 3, 2, 0, 0, 0, 0) == -1000 && C(FC_REC_CLIP, 1, 0, 0, 0, 0, 0) == -1000, why);
 }
 
+/* ------------------------------------------------------------------ a clip held by the keys' copy and cut (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366) */
+static void test_clip_hold(void)
+{
+    char why[400];
+    int n5, n6, n7, u7, cut, back, refused, gone, held_before;
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0), C(FC_NOTE_TOGGLE, 1, 0, 8, 62, 0, 0);
+    held_before = C(FC_CLIP_PUT, 1, 9, 0, 0, 0, 0);      /* nothing held yet: refused */
+    C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
+    C(FC_NOTE_TOGGLE, 1, 0, 4, 64, 0, 0);               /* the slot changed after the copy */
+    C(FC_CLIP_PUT, 1, 5, 0, 0, 0, 0), C(FC_CLIP_PUT, 1, 6, 0, 0, 0, 0);
+    n5 = P.t[1].clip[5].nn, n6 = P.t[1].clip[6].nn;
+    C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);                    /* .. and deleted */
+    C(FC_CLIP_PUT, 1, 7, 0, 0, 0, 0);
+    n7 = P.t[1].clip[7].nn;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    u7 = P.t[1].clip[7].used;
+    snprintf(why, sizeof why, "before a copy: %d; held with 2 notes, the slot then given a third and deleted: pasted %d, %d, %d; one undo empties the last: used %d",
+             held_before, n5, n6, n7, u7);
+    ok("a clip copied is held as it was: it pastes as often as wanted, whatever its slot does after", held_before == -1000 && n5 == 2 && n6 == 2 && n7 == 2 && !u7, why);
+    /* a cut: held, the slot emptied, one undo brings it back; it pastes */
+    C(FC_CLIP_HOLD, 1, 5, 0, 0, 0, 0), C(FC_CLIP_OP, 1, 5, 0, 0, 0, 0);
+    cut = P.t[1].clip[5].used;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    back = P.t[1].clip[5].nn;
+    C(FC_CLIP_PUT, 1, 9, 0, 0, 0, 0);
+    refused = C(FC_CLIP_PUT, FD_NT, 3, 0, 0, 0, 0);     /* a track's clip onto return A */
+    C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
+    gone = C(FC_CLIP_PUT, 1, 9, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "cut: used %d, one undo: %d notes; pasted after: %d notes; onto return A: %d; after a new project: %d", cut, back, P.t[1].clip[9].nn, refused, gone);
+    ok("a cut empties the slot in one step of undo; a track's clip is refused on a return; a new project forgets the clip held",
+       !cut && back == 2 && refused == -1000 && gone == -1000, why);
+}
+
 int main(void)
 {
     test_arm();
@@ -1995,6 +2029,7 @@ int main(void)
     test_row_last_guard();
     test_rec_move();
     test_rec_clip();
+    test_clip_hold();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }

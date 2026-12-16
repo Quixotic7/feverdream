@@ -421,7 +421,7 @@ function sendBack(f, ...a) {
   node.port.postMessage({ name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: FLAG_CONT | FLAG_BACK }, m.blob ? [m.blob.buffer] : []);
 }
 let ownTo = null;                                       // an item just made its own: the edits still aimed at its session clip go to its own (until the page's copy shows it)
-const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_trackcopy", "w_tool", "w_fn", "w_kitload"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
+const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_cliphold", "w_clipput", "w_trackcopy", "w_tool", "w_fn", "w_kitload"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
 const send1 = (f, ...a) => {
   if (SQS >= 0 && SXMM.has(f) && a[0] === sel.t) a = [8 + SQS, ...a.slice(1)];     // a strip's macros, mappings and modulators (248)
   else if (SXE.has(f) && typeof a[0] === "number" && a[0] < 0 && a[0] >= -3) { a = [8 + (-1 - a[0]), ...a.slice(1)]; if (f === "w_clipcopy" && a[2] < 0 && a[2] >= -3) a[2] = 8 + (-1 - a[2]); if (f === "w_trackcopy" && a[1] < 0 && a[1] >= -3) a[1] = 8 + (-1 - a[1]); if (f === "w_tool") a[3] = a[2] === 0 || a[2] === 4 || a[2] === 5 ? 60 : -1; }     // (a SEQ tool: the track's STEP_TOOL on its address, its steps one row at the pitch they are put at: 278)     // (no translation into the strip's own commands: the track's, 266)
@@ -1860,6 +1860,7 @@ async function run() {
         }
         if (e.data.project) gotProject(e.data.project, e.data.why);
         if (e.data.loaded !== undefined) {
+          if (clipboard && clipboard.kind === "clip") clipboard = null;      // (the engine forgets the clip it held with the project: 366)
           const back = e.data.why === "restore";
           if (e.data.loaded) {
             arrClip.fill(-1); selArr = null; selPt = null; rollKey = -1; select(0, 0); fixPitch = true;
@@ -1911,6 +1912,7 @@ async function run() {
       padWatch();                                       // a kit's pads struck since the last look, whatever struck them
       newWatch();                                       // a new clip being recorded: a bar more, or its end
       kitWatch();                                       // a kit heard: its take-off answered, or taken off by an undo (359)
+      landWatch();                                      // a clip pasted or moved onto another track: its words, with what did not fit (366)
       bakeWatch(); padBakeWatch(); grabWatch(); kitTryWatch();
       recWatch();                                       // a recording that began or ended since the last look
       if (pendingKit) {                                 // a kit just loaded: once the engine has said which of its sounds it could not find, the kit's own copies go in
@@ -2673,7 +2675,36 @@ function deviceMenu(key, title) {
 // Ctrl with C copies what was last pressed: a track's header is the track, a clip's slot the clip, a device the device.
 // V pastes onto what is chosen now. A paste is the engine's own command, so undo takes it back (a kit asks first).
 let focusKind = "clip", gridFocus = false;               // gridFocus: the session's slots were what was last pressed, so Delete means the chosen clip
-function copyClip(t, c) { clipboard = { kind: "clip", t, c }; say("COPIED " + clipName(t, c) + " OF " + trackName(t) + ". CHOOSE A SLOT, THEN PASTE."); }
+// A clip copied or cut is the clip as it was then (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366): the engine holds a copy of it (CLIP_HOLD),
+// outside the project and its undo, which pastes as often as wanted whatever happens to its slot after; forgotten with the project
+function copyClip(t, c) {
+  if (!((tr(t).used | (t >= 0 ? madeOf(t) : 0)) >> c & 1)) return say("SLOT " + (c + 1) + " OF " + trackName(t) + " HOLDS NO CLIP TO COPY.");
+  send("w_cliphold", t, c);
+  clipboard = { kind: "clip", t, c, nl: (clipOf(model, t, c).locks || []).length };
+  say("COPIED " + clipName(t, c) + " OF " + trackName(t) + ". CHOOSE A SLOT, THEN PASTE.");
+}
+function cutClip(t, c) {                                // held, then the slot emptied: one step of undo, as DELETE's
+  if (!((tr(t).used | (t >= 0 ? madeOf(t) : 0)) >> c & 1)) return say("SLOT " + (c + 1) + " OF " + trackName(t) + " HOLDS NO CLIP TO CUT.");
+  const nm = clipName(t, c);
+  send("w_cliphold", t, c);
+  clipboard = { kind: "clip", t, c, nl: (clipOf(model, t, c).locks || []).length };
+  if (tr(t).clip === c) send("w_launch", t, -1);
+  send("w_clipop", t, c, 0);
+  say(nm + " OF " + trackName(t) + " CUT. CHOOSE A SLOT, THEN PASTE. UNDO PUTS IT BACK.");
+}
+// the words of a paste or a move onto another track, said once the project shows where it landed: how many of its locks did not fit there,
+// the engine's own count (what it carried, against what it was given: 366, the design session's answer 1); without an answer in a second, said as they are
+let landWait = null;                                    // { t, k, nl, words, at, rev }
+function landSay(t, k, nl, words) { landWait = { t, k, nl, words, at: performance.now(), rev: model ? model.rev : -1 }; }
+function landWatch() {
+  const q = landWait;
+  if (!q || !model) return;
+  const late = performance.now() - q.at > 1000;
+  if (model.rev === q.rev && !late) return;
+  landWait = null;
+  const lost = late ? 0 : Math.max(0, q.nl - (clipOf(model, q.t, q.k).locks || []).length);
+  say(q.words + (lost ? ", " + lost + (lost > 1 ? " LOCKS DID NOT FIT" : " LOCK DID NOT FIT") : "") + ".");
+}
 function copyTrack(t) {
   if (t === -3) return say("THE MASTER IS NOT COPIED WHOLE. COPY ITS CLIP FROM ITS SLOT, OR ONE OF ITS EFFECTS.");     // (287's words, from every row that copies a track: 304)
   if (t < 0) { clipboard = { kind: "track", t }; return say("COPIED " + trackName(t) + ". CHOOSE THE OTHER RETURN, THEN PASTE: IT BECOMES A COPY."); }     // (a return whole: 276)
@@ -3146,7 +3177,8 @@ function editMenu(x) {                                 // every row on what is s
     { label: "NAME A SCENE", tip: "Give a scene a name", pick: () => openMenu(x, 22, "WHICH SCENE?", Array.from({ length: ROWS }, (_, k) => ({ label: "SCENE " + (k + 1) + (snames[k] ? "  " + snames[k] : ""),
       pick: () => nameScene(k) }))) },
     { sep: true },
-    { label: "COPY THE CLIP", tip: "Remember the chosen clip, to paste it into another slot", pick: () => { copyClip(t, c); } },
+    { label: "COPY THE CLIP", tip: "Remember the chosen clip as it is now, to paste it into another slot", pick: () => { copyClip(t, c); } },
+    { label: "CUT THE CLIP", tip: "Remember the chosen clip and take it out of its slot, to paste it into another. Undo puts it back", pick: () => { cutClip(t, c); } },
     { label: "PASTE INTO THIS SLOT", tip: "Put the copied clip in the chosen slot, replacing what is there", pick: () => {
       if (!clipboard || clipboard.kind !== "clip") return say("NO CLIP IS COPIED YET. CHOOSE A CLIP AND COPY IT FIRST.");
       pasteChosen(); } },
@@ -3876,7 +3908,9 @@ function pasteClip(t, k) {
   const sx = t < 0;
   if (!clipboard || clipboard.kind !== "clip") return say("NO CLIP IS COPIED YET. COPY A CLIP FIRST.");
   if ((clipboard.t < 0) !== sx) return say(sx ? "A CLIP OF A TRACK HOLDS NOTES: IT IS PASTED ONTO A TRACK. " + trackName(t) + "'S CLIPS HOLD LOCKS ONLY." : "A CLIP OF " + trackName(clipboard.t) + " HOLDS LOCKS ONLY: IT IS PASTED ONTO A RETURN OR THE MASTER.");
-  send("w_clipcopy", clipboard.t, clipboard.c, t, k); say("PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t) + (clipboard.t !== t && sx ? ". ITS LOCKS GO ONTO THE SAME KIND OF DEVICE HERE; ONE WHOSE KIND IS NOT HERE IS DROPPED" : ""));
+  send("w_clipput", t, k);
+  const words = "PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t);
+  if (clipboard.t !== t) landSay(t, k, clipboard.nl | 0, words); else say(words + ".");
 }
 // A return's or the master's slot (t below 0) has the same rows, on its own clip, by the same commands (274)
 function clipMenu(t, k) {
@@ -3885,7 +3919,8 @@ function clipMenu(t, k) {
   openMenu(mouse.x, mouse.y, (sx ? clipName(t, k) : "CLIP " + (k + 1)) + " OF " + trackName(t), [
     { label: "RENAME", tip: "Give this clip a name of up to eleven letters", pick: () => nameClip(t, k) },     // (this slot, whatever the engine has chosen by the pick: V6, 334)
     { label: on ? "STOP" : "PLAY", tip: on ? "Stop " + trackName(t) : used ? "Play this clip" : "Play this empty slot: the track falls silent", pick: () => send("w_launch", t, on ? -1 : k) },
-    { label: "COPY", tip: "Remember this clip, to paste it into another slot", pick: () => copyClip(t, k) },
+    { label: "COPY", tip: "Remember this clip as it is now, to paste it into another slot. " + CMDKEY + "+C does the same with its slot chosen", pick: () => copyClip(t, k) },
+    { label: "CUT", tip: "Remember this clip and take it out of its slot, to paste it into another. Undo puts it back. " + CMDKEY + "+X does the same with its slot chosen", pick: () => cutClip(t, k) },
     { label: "PASTE HERE", tip: clipboard && clipboard.kind === "clip" ? "Put the copied clip in this slot, replacing what is there" : "No clip is copied yet", pick: () => pasteClip(t, k) },
     ...(used ? [{ label: "DELETE", tip: "Take this clip out: its slot is empty again. Undo brings it back. The Delete key does the same for the chosen clip", pick: () => deleteClip(t, k) }]
       : [{ label: "NEW CLIP", tip: "A new clip here, a bar long and empty. A double click on the slot does the same", pick: () => { newClip(t, k); ui.tab = 1; } }]),
@@ -7351,6 +7386,74 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.rec3Result = out; console.log("THE RECORDING SLOT'S BUTTON page check", JSON.stringify(out));
     return out;
   },
+  // Item 2 of docs/PAGE-CLIPS-SPEC.md, cut, copy and paste by the keys (docs/M0-AUDIT.md 366). Ordinary first: step 1 chosen by its number,
+  // Cmd+X cuts the step. Then the owner's case: a clip's slot pressed, Cmd+C, another slot pressed, Cmd+V. A clip copied, its slot then changed
+  // and deleted: Cmd+V pastes it as it was, twice. Cmd+X on a pressed slot: empty at once, one Cmd+Z puts it back, Cmd+V pastes it. CUT in the
+  // slot's list and in EDIT. Between the returns: return A's clip copied, pasted on return B; onto a track refused. -> fdSelfTest.cut2Result
+  cut2: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), cmdK = (k, o = {}) => key(k, { metaKey: true, ...o }), mid = (h) => stPress(h.x + (h.w >> 1), h.y + (h.h >> 1));
+    const rclick = (x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new MouseEvent("contextmenu", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 2, bubbles: true })); frame1(); };
+    const row = (label) => { frame1(); const it = menu && menu.items.find((i) => i.label === label); return it ? hits.filter((q) => q.click && q.tip === (it.tip || it.label)).pop() : null; };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, cb: clipboard, strips: ui.strips, s0: sselOf(0), s1: sselOf(1) };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); ui.tab = 0; ui.strips = true; select(1, 0); frame1();
+    const t = 1, used = () => tr(t).used | madeOf(t), u0 = used(), Q = (k) => clipOf(model, t, k), notes = (k) => Q(k).notes.length;
+    const slot = (col, k) => { frame1(); return { x: col * CW + TOPX + (CW >> 1) + 6, y: rowY(k) + (ROW >> 1) }; };
+    const press = (col, k) => { const p = slot(col, k); stPress(p.x, p.y); };
+    const empties = [...Array(8).keys()].filter((q) => q > 0 && !(used() >> q & 1)), [e1, e2, e3, e4] = empties;
+    // the ordinary case: steps cut by Cmd+X
+    { const tab = (s) => { frame1(); return hits.find((q) => new RegExp("^Choose step " + s + " to lock").test(q.tip || "")); }, c0 = JSON.stringify(Q(0));
+      const h = tab(1); if (h) mid(h); cmdK("x"); await wait(400); frame1();
+      out.stepCut = /^CUT STEP 1/.test(heard()) && JSON.stringify(Q(0)) !== c0;
+      cmdK("z"); await wait(400); lockNone(); out.stepBack = JSON.stringify(Q(0)) === c0; }
+    // the owner's case, by the keys
+    const n0 = notes(0);
+    press(t, 0); cmdK("c"); press(t, e1); cmdK("v"); await wait(500); frame1();
+    out.keysPasted = notes(e1) === n0 && n0 > 0; out.keysWords = heard();
+    // copied, then its slot changed and deleted: pasted as it was, twice
+    press(t, e1); cmdK("c");
+    send("w_toggle", t, e1, 15, 72); await wait(300);
+    press(t, e2); cmdK("v"); await wait(400);
+    press(t, e1); key("Delete"); await wait(400);
+    press(t, e3); cmdK("v"); await wait(500); frame1();
+    out.asItWas = notes(e2) === n0 && notes(e3) === n0 && !(used() >> e1 & 1);
+    // Cmd+X: empty at once, one Cmd+Z puts it back, Cmd+V pastes it
+    press(t, e2); cmdK("x"); await wait(400); frame1();
+    out.cutWords = heard(); out.cutEmpty = !(used() >> e2 & 1);
+    cmdK("z"); await wait(500); frame1(); out.cutUndo = notes(e2) === n0;
+    press(t, e2); cmdK("x"); await wait(300); press(t, e4); cmdK("v"); await wait(500); frame1();
+    out.cutPasted = notes(e4) === n0 && !(used() >> e2 & 1);
+    // CUT in the slot's list
+    { const p = slot(t, e4); rclick(p.x, p.y); const r = row("CUT"); out.cutRow = !!r; if (r) mid(r); await wait(400); frame1();
+      out.cutRowEmpty = !(used() >> e4 & 1); }
+    // .. and in EDIT
+    { press(t, e3); editMenu(40); const r = row("CUT THE CLIP"); out.editRow = !!r; if (r) mid(r); await wait(400); frame1();
+      out.editEmpty = !(used() >> e3 & 1); }
+    // onto another track: a lock on BASS's instrument, which the kit has not, did not fit, counted in the words (answer 1)
+    { const src = (model.tracks[t].devices || []).find((d) => d.role === "src"), kt = [...Array(8).keys()].find((q) => tr(q).type === 2), ke = kt === undefined ? -1 : [...Array(8).keys()].find((q) => q > 0 && !((tr(kt).used | madeOf(kt)) >> q & 1));
+      if (src && ke >= 0) {
+        send("w_toggle", t, e1, 0, 60); send("w_lockput", t, e1, 0, src.id, 0, 0.3); await wait(400);
+        press(t, e1); cmdK("c"); press(kt, ke); cmdK("v"); await wait(900); frame1();
+        out.lockWords = heard(); out.lockCounted = /^PASTED INTO CLIP \d+ OF .*, 1 LOCK DID NOT FIT\./.test(out.lockWords);
+        send("w_clipop", kt, ke, 0); send("w_clipop", t, e1, 0); await wait(300);
+      } }
+    // between the returns, and a return's clip onto a track refused
+    { send("w_sclip", 0, 2, 6); await wait(200); selectStrip(0, 6); if (!(stripSt(0).used >> 6 & 1)) send("w_toggle", -1, 6, 0, 60); await wait(400);      // (a step on, so it holds something to copy)
+      press(8, 6); await wait(400); cmdK("c"); await wait(200);      // (a return's slot chosen: the engine's answer waited for)
+      press(9, 6); await wait(400); cmdK("v"); await wait(600); frame1();
+      out.retPasted = !!(stripSt(1).used >> 6 & 1); out.retWords = heard();
+      press(t, 7); cmdK("v"); await wait(300); out.refused = /HOLDS LOCKS ONLY/.test(heard()); }
+    // put back
+    for (const k of [e1, e2, e3, e4, 7]) if ((used() >> k & 1) && !(u0 >> k & 1)) { send("w_clipop", t, k, 0); await wait(200); }
+    send("w_clipop", -1, 6, 0); send("w_clipop", -2, 6, 0); send("w_sclip", 0, 2, was.s0); send("w_sclip", 1, 2, was.s1); await wait(400);
+    clipboard = was.cb; ui.tab = was.tab; ui.strips = was.strips; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = used() === u0;
+    out.ok = out.stepCut && out.stepBack && out.keysPasted && out.asItWas && out.cutEmpty && out.cutUndo && out.cutPasted && out.cutRow && out.cutRowEmpty && out.editRow && out.editEmpty
+      && out.lockCounted && out.retPasted && out.refused && out.leftAsFound;
+    window.fdSelfTest.cut2Result = out; console.log("CUT, COPY AND PASTE OF A CLIP BY THE KEYS page check", JSON.stringify(out));
+    return out;
+  },
   // P3, P4 and P5 of the design session's list (docs/M0-AUDIT.md 359): the kit hearing's take-off wait. Ordinary first: A heard, B clicked, B
   // heard, Escape the own pads. P3: A heard, Cmd+Z takes it off: the hearing is over at once, and B clicked is an ordinary new hearing. P4:
   // A heard, the engine out of reach (every command answered inside send): B clicked is not put on and nothing says HEARING. P5: A heard,
@@ -8240,7 +8343,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       && /KEEPS ITS OWN NAME/.test(out.cmdR) && out.trackName && out.locked && out.unlocked
       && out.clipRate && out.clipLen && out.clipDir && out.clipGlide && out.clipAddMix && out.trackUnchanged
       && out.toolRot && /BAKE WRITES NOTES/.test(out.bake) && out.lowerLanes === "CHANCE|CONDITION|FUNCTION|FN AMOUNT"
-      && /^RENAME\|(PLAY|STOP)\|COPY\|PASTE HERE\|(DELETE|NEW CLIP)$/.test(out.slotRows) && out.pastedOnB && /HOLDS LOCKS ONLY/.test(out.noTrackPaste) && out.modeToggle && out.folNamesReturn
+      && /^RENAME\|(PLAY|STOP)\|COPY\|CUT\|PASTE HERE\|(DELETE|NEW CLIP)$/.test(out.slotRows) && out.pastedOnB && /HOLDS LOCKS ONLY/.test(out.noTrackPaste) && out.modeToggle && out.folNamesReturn
       && out.colRowsA === "MUTE|STOP ITS CLIP|COPY THE TRACK|PASTE OVER IT|SAVE AS A RACK|LOAD A RACK" && out.colRowsM === "STOP ITS CLIP|LOAD A RACK"
       && out.fxSaved && out.fxOnB && out.fxUndone && out.fxTrackSave === true && out.fxTrackList && /LOAD A RACK/.test(out.fxTrackRows)
       && out.fxrRowNoKit && out.fxrMenuTitle === "YOUR EFFECTS RACK ST FXK" && out.fxrClick === true && out.fxrOnReturn && out.fxrReturnBack && out.fxrOnSynth && out.fxrSynthBack && out.fxrOnKit && out.fxrKitBack
@@ -16996,7 +17099,12 @@ addEventListener("keydown", (e) => {
     if (k === "z") { e.preventDefault(); send("w_undo", e.shiftKey ? 1 : 0); resyncAt = performance.now() + 300; say(e.shiftKey ? "REDO" : "UNDO"); }
     else if (k === "s") { e.preventDefault(); saveProject(); }
     else if (k === "c" && !edit) { e.preventDefault(); copyChosen(); }
-    else if (k === "x" && !edit) { e.preventDefault(); if (stepsOn()) copySteps(true); else say(CMDKEY.toUpperCase() + "+X CUTS THE CHOSEN STEPS. CHOOSE A STEP FIRST: HOLD IT, OR CLICK ITS NUMBER."); }
+    else if (k === "x" && !edit) {                     // the chosen steps, or the chosen clip when the slots were what was last pressed (as Delete's rule: 366)
+      e.preventDefault();
+      if (stepsOn()) copySteps(true);
+      else if (!arrange && gridFocus && focusKind === "clip") { if (showMaster && strip >= 0) cutClip(sxT(strip), sselOf(strip)); else cutClip(sel.t, sel.c); }
+      else say(CMDKEY.toUpperCase() + "+X CUTS THE CHOSEN STEPS, OR THE CHOSEN CLIP. CHOOSE A STEP, OR PRESS A CLIP'S SLOT, FIRST.");
+    }
     else if (k === "v" && !edit) { e.preventDefault(); pasteChosen(); }
     else if (k === "r") {                               // rename, as in Live: the kit or preset of yours chosen in the browser if the pointer is there, else the track
       e.preventDefault();

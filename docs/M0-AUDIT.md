@@ -14111,3 +14111,44 @@ its white dot and the bar it has reached, "1". Not installed: the Move's behavio
 engine's running state and not the project's (as the notes Record writes are), so a replay of that end from the saved project alone could
 not give the same clip. A project made or opened ends a new clip's recording first (`halt` stops the clock), so nothing of it reaches the
 next project.
+
+## 366. Cut, copy and paste of a clip by the keys; a clip copied is the clip as it was (docs/PAGE-CLIPS-SPEC.md 2)
+
+Reproduced first (rule 6) by the self-test below, as the owner does it: a clip's slot pressed, Cmd+C, an empty slot pressed, Cmd+V: pasted
+("PASTED INTO CLIP 4 OF BASS"), here and in 361's test: that way works. What failed by the keys was the cut: Cmd+X with a slot pressed
+said "CMD+X CUTS THE CHOSEN STEPS. CHOOSE A STEP FIRST: HOLD IT, OR CLICK ITS NUMBER." and copied nothing, so a Cmd+X and then Cmd+V pasted
+nothing ("NOTHING IS COPIED YET"): the owner's case of "cannot use keyboard shortcuts to cut and paste clips" (taken so by the design
+session). Also on the tree before: a
+clip copied, its slot then given a note and deleted, pasted the changed and then the deleted clip (the clipboard named the slot, not the
+clip); the slot's list and EDIT had no CUT.
+
+- **Engine:** `CLIP_HOLD` (125) copies clip c of track t, or of a strip at FD_NT + s, into a place of the engine's own, outside the project
+  and its undo; `CLIP_PUT` (126) pastes it into a slot as CLIP_COPY does (its locks carried onto the same kind of device, a return's clip
+  only onto a return or the master, one step of undo), answering how many locks did not fit. CLIP_COPY's paste is the one code for both
+  (`clip_into`). A project made or opened forgets the clip held (`halt`), and the page its clipboard with it (answer 4).
+- **Page:** COPY (the slot's list, EDIT's COPY THE CLIP, Cmd+C) holds the clip; CUT (new, between COPY and PASTE HERE), EDIT's CUT THE CLIP
+  (new) and Cmd+X with the slots last pressed (as Delete's rule) hold it and empty the slot: a playing clip stopped as DELETE stops it,
+  one step of undo. Cmd+X with steps chosen still cuts steps. Paste (Cmd+V, PASTE HERE) keeps its rules and refusals and sends CLIP_PUT.
+- **Words:** "SUB 1 OF BASS CUT. CHOOSE A SLOT, THEN PASTE. UNDO PUTS IT BACK." (the clip's name, as copy's words say it); a paste onto
+  another track or return "PASTED INTO CLIP 4 OF KIT, 1 LOCK DID NOT FIT." (answer 1, said only when some did not fit), counted from the
+  project the engine sends back (the locks it was given against those it kept), so the Move-hosted page counts too; within a track "PASTED
+  INTO CLIP 4 OF BASS."; Cmd+X with nothing chosen "CMD+X CUTS THE CHOSEN STEPS, OR THE CHOSEN CLIP. CHOOSE A STEP, OR PRESS A CLIP'S SLOT,
+  FIRST."; an empty slot "SLOT 5 OF BASS HOLDS NO CLIP TO CUT.". Tips of COPY, CUT, COPY THE CLIP and CUT THE CLIP name the key and undo.
+- **Same pattern elsewhere:** DUPLICATE THE CLIP (EDIT) copies within its own track at once, as before; the Move's Copy button has its own
+  clipboard (core/ctl.c) and is not changed.
+
+Tests: `tools/seqtest.c` `test_clip_hold` (nothing held: refused; held with 2 notes, its slot then given a third and deleted: pasted three
+times with 2; one undo takes back the last paste; a cut is one step of undo; a track's clip onto return A refused; a new project forgets it).
+Page `fdSelfTest.cut2()` (presses, right-clicks and keys). Ordinary first: step 1 chosen by its number, Cmd+X: "CUT STEP 1", Cmd+Z back.
+Then the owner's Cmd+C, Cmd+V; copied then changed and deleted: pasted as it was, twice; Cmd+X: empty, Cmd+Z back, Cmd+X then Cmd+V; CUT
+from the slot's list; CUT THE CLIP from EDIT; a lock that did not fit counted; return A's clip pasted on return B; a return's clip onto a
+track refused. Before: `asItWas`, `cutEmpty`, `cutUndo`, `cutPasted`, `cutRow`, `editRow` false. After: all pass. `strips()` expected the slot's list
+without CUT ("RENAME|STOP|COPY|PASTE HERE|DELETE"): its expectation now has CUT between COPY and PASTE HERE (rule 4), and it passes, with
+`p13`, `p12`, `rec3`, `len4`, `u23`, `edit304`, `kitname`. `tools/cmdtest.c`'s session holds and pastes a clip; its check that each command
+replayed from the saved project alone gives the same project skips CLIP_PUT, which pastes what is held outside the project by design.
+make check, three runs, each failing one timing check and a different one each time, every functional check and the golden sound passing:
+run 1 lock-test "the Move makes a minute of sound as loud as it can be, and no block waits for it ... the longest block meanwhile 29.6 ms";
+run 2 seq-test "jumps on every step and eightfold ratchets stay under the cap and never stall a block ... longest block 36483 us on this
+machine"; run 3 host-test "... the audio thread's longest turn on the server's jobs: 56328 microseconds" (three lines of one cause). Load
+4.6-5.5 throughout, Draw Things and Downie busy on the Mac. No run of make check gave EXIT 0 for this audit; the design session reruns make
+check on a still tree before anything is built on it.

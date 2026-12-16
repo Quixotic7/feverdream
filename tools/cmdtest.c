@@ -316,6 +316,9 @@ static void session(void)
     /* an ELASTICAT, and the line after its first slice moved by hand (docs/M0-AUDIT.md 116) */
     C(FC_ENGINE, 1, -1, EN_ELASTI, 0, 0, 0);
     C(FC_EL_CUT, 1, -1, 0, 0, 0, 0.1f);
+    /* a clip held and pasted, as the page's copy and paste by the keys (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366) */
+    C(FC_CLIP_HOLD, 2, 0, 0, 0, 0, 0);
+    C(FC_CLIP_PUT, 2, 13, 0, 0, 0, 0);
     /* last, a new clip recorded into an empty slot (docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365). Its end (Record off, the clock stopped)
      * cuts it by how far its recording got, which is the engine's running state, not the project's, as the notes Record writes are: so
      * nothing after it here ends it */
@@ -367,7 +370,7 @@ int main(void)
     for (i = 0; i < nl; i++) {
         char *before, *after, *again;
         size_t n0 = 0, n1 = 0, n2 = 0;
-        if (L[i].k.op == FC_UNDO || L[i].k.op == FC_UNDO_MARK)
+        if (L[i].k.op == FC_UNDO || L[i].k.op == FC_UNDO_MARK || L[i].k.op == FC_CLIP_PUT)     /* (CLIP_PUT pastes the clip CLIP_HOLD keeps outside the project, by design: docs/PAGE-CLIPS-SPEC.md 2, 366) */
             continue;
         before = text(&n0);
         fd_cmd_apply(&L[i].k, L[i].blob, L[i].n, 0);
