@@ -5201,7 +5201,7 @@ function drawBrowser() {                                // returns its width
         + (it.fold != null ? ". The triangle " + (it.fold ? "folds its sounds away" : "unfolds its sounds") : "") + (it.kit && shownT() < 0 ? ". A kit is heard on a kit track: choose one to hear it there. A double-click or a drag onto a kit track loads it" : it.kit ? ". A click hears it on " + (names[sel.t] || "") + " playing its clip" + (ui.hear === false ? ", while PREVIEW is on" : "") + "; a click again or Escape gives back the track's own pads; a double-click, Enter or a drag keeps it" : ". Double-click or Enter to load it on " + (SQS >= 0 ? SNAME[SQS] : names[sel.t] || "") + ", or drag it to a track") + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : "") + ". Up and down go through the list" + (it.menu ? ". Right-click for more" : ""),
       click: () => { clearTimeout(renameWait); focusKind = "browser";      // the arrow keys go through the list from here (docs/M0-AUDIT.md 134)
         if (me && it.kit && kitHear && kitHear.key === key) { renameWait = setTimeout(() => { if (bsel === key && !drag) kitTryCancel(); }, 300); return; }      // the kit being heard clicked again: the track as it was, unless the click is half a double-click
-        if (me && it.rename) renameWait = setTimeout(() => { if (bsel === key && !drag) it.rename(); }, 430);      // a second click on the one chosen: its name is typed over, unless a third makes it a double-click
+        if (me && it.rename && !(it.kit && ui.hear !== false)) renameWait = setTimeout(() => { if (bsel === key && !drag) it.rename(); }, 430);      // a second click on the one chosen: its name is typed over, unless a third makes it a double-click; a kit's click that starts a hearing does only that (its name from the right-click list, or with PREVIEW off: 355)
         bsel = key; hearChoose(it, ui.hear !== false); if (it.fold != null && mouse.x < rx + 11) it.toggle(); }, dbl: () => { clearTimeout(renameWait); bsel = key; loadOn(it, shownT()); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}),
       drop: (t) => browserDrop(it, t, dropStrip()) });
     if (over && it.enter !== undefined && it.menu) bfolderOver = it.enter;       // a folder of your own, under the pointer: where a sound carried here would be kept
@@ -7002,7 +7002,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       key("Escape"); await wait(700); frame1();
       out.esc2Same = pads() === pm && !/HAS ITS OWN PADS AGAIN/.test(heard());
       // 3. B clicked again: a new hearing over A, which Escape gives back
-      out.b3 = row("Z2KITB"); clearTimeout(renameWait); await wait(900);      // (a second click on the chosen row would also open its name: see 349)
+      out.b3 = row("Z2KITB"); await wait(900);      // (a click that starts a hearing opens no name: 355)
       out.b3Heard = !!kitTry && kitTry.name === "Z2KITB" && pads() !== pm;
       key("Escape"); await wait(800); frame1();
       out.esc3Words = heard(); out.esc3Back = pads() === pm && /HAS ITS OWN PADS AGAIN/.test(out.esc3Words);
@@ -7131,6 +7131,108 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     ui.bopen = was.bopen; select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.ok = st !== undefined && out.tLoaded && out.rRefused && out.pRefused && out.clean;
     window.fdSelfTest.x3Result = out; console.log("X3 A SOUND FILE WITH A RETURN SHOWN page check", JSON.stringify(out));
+    return out;
+  },
+  // 355 (the design session's rule, after Z2): a click on a kit row that starts a hearing does only that; it never also opens the name.
+  // PREVIEW off, your kit's chosen row clicked again: the name opens after 430 ms, as before; PREVIEW on, the kit being heard clicked again:
+  // taken off, no name; A kept by a refused take-off, B clicked again: B heard, no name; a kit kept by a change, its row clicked again: heard,
+  // no name. Each kit chosen by a click on its row. -> fdSelfTest.kitnameResult
+  kitname: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, bopen: ui.bopen, bcat: ui.bcat, bsel, nk: library.kits.length, play: S.state[0] > 0, hear: ui.hear, kp: kplace, bc: bcat, bs: bscroll };
+    const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
+    out.kitTrack = kt;
+    if (kt !== undefined) {
+      if (showMaster) selectStrip(strip); select(kt, 0); ui.hear = true; frame1();
+      const pads = () => JSON.stringify(model.tracks[kt].devices.filter((d) => d.role === "pad").map(({ id, ...d }) => d)), own = pads(), clipWas = tr(kt).clip;
+      const made = async (name, pad, pre) => { send("w_padsrc", kt, pad, 1, pre); await wait(300); const k = kitOf(model, kt, name); send("w_undo", 0); await wait(300); return { name, text: k.text.replace(/"name":"[^"]*"/, '"name":"' + name + '"'), sounds: [] }; };
+      const A = await made("KNKITA", 0, 3), B = await made("KNKITB", 1, 4);
+      library.kits.push(A, B);
+      ui.bopen = true; browseTo("KITS"); kplace = 0; bsel = ""; bscroll = 0; frame1(); frame1();
+      const row = (name) => { frame1(); const h = hits.find((q) => (q.tip || "").startsWith(name + ", ")); if (h) stPress(h.x + (h.w >> 1), h.y + (h.h >> 1)); return !!h; };
+      const named = () => !!edit && String(edit.def) !== "" && /KNKIT/.test(String(edit.def));
+      // 1. PREVIEW off: the chosen row clicked again opens its name, as before
+      ui.hear = false; frame1();
+      row("KNKITA"); await wait(800); row("KNKITA"); await wait(600); frame1();      // (apart: not a double-click, which loads it)
+      out.offNamed = named() && !kitTry; if (edit) renameEnd(false); await wait(100);
+      ui.hear = true; bsel = ""; frame1();
+      // 2. PREVIEW on: the kit being heard clicked again: taken off, no name
+      row("KNKITA"); await wait(700); const heardA = !!kitTry && kitTry.name === "KNKITA";
+      row("KNKITA"); await wait(900); frame1();
+      out.offTaken = heardA && !kitTry && pads() === own && !named();
+      if (edit) renameEnd(false);
+      // 3. A kept by a refused take-off: B clicked again is heard, no name
+      row("KNKITA"); await wait(700);
+      const m = command("w_padsrc", [kt, 2, 1, 5], { lock: { t: loT(), c: loC(), step: -1 }, sel, inst: instOf, arm: false });
+      node.port.postMessage({ name: m.name, k: m.k, flags: gest.flags(m.name, m.k) }); await wait(400);     // (the engine's own change, as the Move's controls make it)
+      row("KNKITB"); await wait(900); frame1();
+      out.refused = /THE KIT STAYS ON/.test(heard()) && !kitHear;
+      row("KNKITB"); await wait(900); frame1();
+      out.bHeardNoName = !!kitTry && kitTry.name === "KNKITB" && !named();
+      if (edit) renameEnd(false);
+      key("Escape"); await wait(800); frame1();
+      // 4. a kit kept by a change: its row clicked again is heard, no name
+      row("KNKITA"); await wait(700);
+      send("w_padsrc", kt, 3, 1, 6); await wait(400); frame1();     // (a change on the kit track: A kept)
+      out.keptByChange = !kitTry && /KEPT ON/.test(heard());
+      row("KNKITA"); await wait(900); frame1();
+      out.keptHeardNoName = !!kitTry && kitTry.name === "KNKITA" && !named();
+      if (edit) renameEnd(false);
+      key("Escape"); await wait(800);
+      kitTryEnd(true); send("w_play", was.play ? 1 : 0); if (clipWas < 0) send("w_launch", kt, -1); await wait(200);
+      for (let i = 0; i < 8 && pads() !== own; i++) { send("w_undo", 0); await wait(300); }
+      out.clean = pads() === own;
+      library.kits.splice(was.nk);
+    }
+    bsel = was.bsel; ui.bopen = was.bopen; ui.bcat = was.bcat; bcat = was.bc; bscroll = was.bs; kplace = was.kp; ui.hear = was.hear; select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.ok = kt !== undefined && out.offNamed && out.offTaken && out.refused && out.bHeardNoName && out.keptByChange && out.keptHeardNoName && out.clean;
+    window.fdSelfTest.kitnameResult = out; console.log("A KIT ROW'S CLICK THAT HEARS OPENS NO NAME page check", JSON.stringify(out));
+    return out;
+  },
+  // 356 (found with X3; the design session's words): an instrument's folder from this computer with a return or the master shown. A track
+  // shown: MULTISAMPLE's LOAD A FOLDER opens the folder picker, its tip names the track, its answer loads on that track, as before. Return A
+  // shown: the tip names no track, the click opens nothing and says so, the hidden track unchanged; an answer arriving then loads nothing.
+  // The row clicked by the pointer; the picker's opening is watched (its native dialog cannot be), its answer given by its change event.
+  // -> fdSelfTest.inst356Result
+  inst356: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, bopen: ui.bopen, bcat: ui.bcat, bc: bcat, bs: bscroll };
+    const st = [...Array(8).keys()].find((q) => tr(q).type === 0 && !isMulti(q));
+    out.synthTrack = st;
+    if (st !== undefined) {
+      const devs = () => JSON.stringify(model.tracks[st].devices), d0 = devs();
+      const wav = () => { const n = 4410, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), w = (o, s) => [...s].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
+        w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+        v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+        for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(8000 * Math.sin(i * 0.06)), true);
+        return new File([buf], "x356.wav", { type: "audio/wav" }); };
+      const folder = () => { const dt = new DataTransfer(); dt.items.add(new File(["<region> sample=x356.wav\n"], "x356.sfz")); dt.items.add(wav()); return dt.files; };
+      const answer = () => { instPicker.files = folder(); instPicker.dispatchEvent(new Event("change")); };
+      let opened = 0; const click0 = instPicker.click; instPicker.click = () => { opened++; };     // (the dialog watched, not opened)
+      const row = () => { frame1(); return hits.find((q) => (q.tip || "").startsWith("Choose the folder an instrument lies in: ") && q.x < BWID); };
+      ui.bopen = true; browseTo("MULTISAMPLE"); bscroll = 0; select(st, 0); frame1(); frame1();     // (set-ups: the browser at MULTISAMPLE, a synth track chosen)
+      let h = row();
+      out.tTip = !!h && h.tip.includes("It is loaded on " + trackName(st));
+      if (h) stPress(h.x + 20, h.y + (h.h >> 1));
+      out.tOpened = opened === 1;
+      answer(); await wait(800); frame1();
+      out.tWords = heard(); out.tLoads = /X356/.test(out.tWords) && !/COULD NOT/.test(out.tWords) && devs() !== d0;
+      for (let i = 0; i < 4 && devs() !== d0; i++) { send("w_undo", 0); await wait(300); }
+      const d1 = devs();
+      selectStrip(0); frame1(); frame1();                             // (set-up: return A shown, the synth track behind it)
+      h = row();
+      out.rTip = !!h && h.tip.endsWith("A return holds no instrument: choose a track first.") && !h.tip.includes(trackName(st));
+      say(""); if (h) stPress(h.x + 20, h.y + (h.h >> 1)); await wait(300);
+      out.rWords = heard(); out.rRefused = opened === 1 && out.rWords === "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: AN INSTRUMENT IS NEITHER." && devs() === d1;
+      say(""); answer(); await wait(800); frame1();
+      out.aWords = heard(); out.aNothing = out.aWords === "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: X356.SFZ IS NEITHER." && devs() === d1;
+      instPicker.click = click0;
+      out.clean = devs() === d0;
+    }
+    ui.bopen = was.bopen; ui.bcat = was.bcat; bcat = was.bc; bscroll = was.bs; select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.ok = st !== undefined && out.tTip && out.tOpened && out.tLoads && out.rTip && out.rRefused && out.aNothing && out.clean;
+    window.fdSelfTest.inst356Result = out; console.log("AN INSTRUMENT'S FOLDER WITH A RETURN SHOWN page check", JSON.stringify(out));
     return out;
   },
   // V4, V5, V6 of BETA-18-REVIEW-3 (docs/M0-AUDIT.md 332-334): a kit heard, an effects rack loaded on return A meanwhile, the kit clicked off:
@@ -10541,7 +10643,10 @@ function multiChoose() { ui.bopen = true; browseTo("MULTISAMPLE"); keep(); }
 const instPicker = document.createElement("input");
 instPicker.type = "file"; instPicker.webkitdirectory = true; instPicker.multiple = true; instPicker.style.display = "none";
 document.body.appendChild(instPicker);
+// An instrument's folder with a return or the master shown (356, as X3): the picker does not open, and an answer arriving then loads nothing
+const instPick = () => showMaster && strip >= 0 ? say(SNAME[strip] + " HOLDS EFFECTS AND MODULATORS ONLY: AN INSTRUMENT IS NEITHER.") : instPicker.click();
 instPicker.addEventListener("change", () => {
+  if (showMaster && strip >= 0) { const f0 = instPicker.files[0], nm = f0 ? (f0.webkitRelativePath || f0.name).split("/")[0] : ""; instPicker.value = ""; if (f0) fileOnStrip({ name: nm }); return; }
   const files = new Map([...instPicker.files].map((f) => [(f.webkitRelativePath || f.name).toLowerCase(), f])), t = sel.t;
   const base = new Map([...instPicker.files].map((f) => [f.name.toLowerCase(), f]));
   const mains = [...instPicker.files].filter((f) => isInstrument(f.name)).map((f) => f.webkitRelativePath || f.name).sort();
@@ -10564,7 +10669,7 @@ function multiRows() {                                  // the browser's MULTISA
   if (mnav.place >= 0 && !instLibs[mnav.place]) mnav = { place: -1, rel: "" };
   if (mnav.place < 0) {
     if (!engine) list.push({ label: "LOAD A FOLDER", kind: "an instrument's folder, from this computer", icon: "folder", pin: true,
-      tip: "Choose the folder an instrument lies in: its SFZ file or DecentSampler preset, with its recordings. It is loaded on " + trackName(sel.t) + " and kept in this browser", act: () => instPicker.click() });
+      tip: "Choose the folder an instrument lies in: its SFZ file or DecentSampler preset, with its recordings. " + (showMaster && strip >= 0 ? "A return holds no instrument: choose a track first." : "It is loaded on " + trackName(sel.t) + " and kept in this browser"), act: instPick });
     if (!engine) for (const k of muKept.values()) { const label = instLabel(k.key); list.push({ label, kind: "multisample", tag: "KEPT HERE", icon: "keys", load: (t) => multiSet(t, k.key, null, label),
       menu: () => openMenu(mouse.x, mouse.y, label, [{ label: "LOAD ON " + trackName(sel.t), tip: "As a double-click does", pick: () => multiSet(sel.t, k.key, null, label) },
         { label: "FORGET IT", tip: "Take " + label + " out of this browser. A track that plays it keeps playing it until the page is loaded again", pick: () => { muKept.delete(k.key); if (KEEP) { kvPut("inst:" + k.key, null); kvPut("insts", [...muKept.keys()]); } say("FORGOT " + label + "."); } }]) }); }
@@ -10621,7 +10726,7 @@ function drawMulti(x, y) {
     + (state === "gone" ? ". This one was loaded in another browser, and its recordings are not in this one: load its folder again" : state === "failed" ? ". This one could not be read" : "")
     + ". Click to choose one in the browser; right-click for more. A key that plays is bright, a key that sounds has the track's colour" + (ready && V[4] ? ". Its long recordings are read from the disk as they play" : ""),
     click: () => multiChoose(), menu: () => openMenu(mouse.x, mouse.y, "MULTI" + (name ? " " + name : ""), [{ label: "CHOOSE AN INSTRUMENT...", tip: "Open the browser at the instruments MULTI plays", pick: () => multiChoose() },
-      ...(engine ? [] : [{ label: "LOAD A FOLDER...", tip: "Choose the folder an instrument lies in, on this computer: its SFZ file or DecentSampler preset, with its recordings", pick: () => instPicker.click() }]),
+      ...(engine ? [] : [{ label: "LOAD A FOLDER...", tip: "Choose the folder an instrument lies in, on this computer: its SFZ file or DecentSampler preset, with its recordings", pick: instPick }]),
       ...(path && ready ? [{ label: "OPEN AS ZONES", tip: "This instrument's regions, the first 64, as ZONES' zones to change by hand. Each points at its recording where it is", pick: () => { send("w_zone", t, 6); say("OPENED AS ZONES."); } }] : []),
       ...(!engine && path ? [{ label: "READ IT AGAIN", tip: "Hand " + name + " to the engine again, from what this browser keeps of it", pick: () => { muHave[t] = null; muTold = { t, key: path, label: name, at: now }; } }] : [])]) });
   FG = DACC;

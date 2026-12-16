@@ -13814,3 +13814,50 @@ return A, its values as the track's; the returns shown, its black key chooses it
 `30-track-return-eq8-gain`). On the tree before (the test built against HEAD's `core/`): the return's curve and its move FAIL; the
 track's EQ 8 picture `28-track-eq8.png` is the same file, md5 for md5, before and after. FM-1 behaviour is proven by `tools/fm1test.c` only:
 no FM-1 is linked to the unit. Not installed.
+
+## 355. A click on a kit row that starts a hearing does only that: it never also opens the name (after BETA-18-REVIEW-4 Z2)
+
+Found with 349: after a refused take-off kit B's row stays chosen, so the next click on it was a second click on the chosen row: B was
+heard, and 430 ms later its name opened for typing over (the rename rule of every row, `it.rename`). The same after a heard kit was kept by
+a change: its row clicked again was heard and its name opened.
+
+- **The rule (the design session's, kit rows only):** a click on a kit row that starts a hearing (PREVIEW on) does only that. The name
+  still opens on a second click that starts no hearing (PREVIEW off) and from the right-click list, as before. The kit being heard,
+  clicked again, is taken off as before. Every other kind of row keeps the rename rule as it is.
+- **The fix:** the row's click sets the rename wait only when it is not a kit row heard on a click (`it.kit && ui.hear !== false`). The
+  same rows in RACKS (a kit with its effects, heard the same way) follow it; an effects rack (`fxr`, never heard) keeps the rule. 349's
+  test no longer clears the rename wait itself.
+- **Same pattern searched:** the rename wait is set in one place (the browser's row click); a preset's or a sample's row heard on a click
+  (`hear`) keeps its name rule (not kit rows: unchanged, as asked).
+
+Tests: `fdSelfTest.kitname()` (page; two kits of your own made from the kit track and put in the list for the test only, each chosen by a
+click on its row, clicks 800 ms apart so none is a double-click). PREVIEW off: A's chosen row clicked again: its name opens, as before.
+PREVIEW on: A heard, clicked again: taken off, the own pads back, no name. A heard, a pad changed in the engine directly (as the Move's
+controls change it), B clicked: "THE KIT STAYS ON"; B clicked again: heard, and no name box 900 ms later. A heard, a change sent on the kit
+track: "KEPT ON"; A clicked again: heard, no name box. The page left as found. On the tree before (the old line put back for one run, the
+file then restored): the name box opened in the last two cases: FAIL. After: pass; `z2`, `z3`, `v456` and `kit305` pass with it.
+Not installed.
+
+## 356. An instrument's folder from this computer with a return or the master shown is refused in words (as X3)
+
+Found with 352: MULTISAMPLE's LOAD A FOLDER row ("Choose the folder an instrument lies in") and the MULTI device's LOAD A FOLDER... open
+`instPicker`, whose answer loads on `sel.t` with no look at `showMaster`: with RETURN A shown it loaded the instrument onto the hidden
+track ("LOADED X356 ON BASS"), and the row's tip named that track.
+
+- **The fix (the design session's words):** at the click, with a return or the master shown, the picker does not open and the page says
+  "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: AN INSTRUMENT IS NEITHER." (`instPick`, both places). At the answer, if a return or the
+  master is shown by then, nothing loads and it says the X3 words with the folder's name (or the first file's: `fileOnStrip`). The row's
+  tip names no track then: "... with its recordings. A return holds no instrument: choose a track first."
+- **Same pattern searched** (every `<input type=file>` and folder picker's answer in `web/js/main.js`): `picker` (352), `instPicker`
+  (fixed); `devPicker` (a device from outside: no track), `libPicker` (your library: FIZZ sounds, kits, presets: no track), `projPicker`
+  (a project), `findPicker` (the missing sounds, found by their own places, not `sel.t`): none answers by the chosen track. ZONES' ADD A
+  SAMPLE... and WAVES' table use `picker` (guarded by 352).
+
+Tests: `fdSelfTest.inst356()` (page; the row pressed by the pointer; the picker's opening watched, as its dialog cannot be opened in a test;
+its answer given by its change event, a folder of one SFZ file and its WAV made by the test; set-ups made directly: the browser at
+MULTISAMPLE, a synth track chosen, return A shown). A track shown: the tip names it, the click opens the picker, the answer: "LOADED X356 ON
+BASS: 1 RECORDING.", then undone. Return A shown: the tip ends "A return holds no instrument: choose a track first."; the click opens
+nothing and says "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: AN INSTRUMENT IS NEITHER.", the hidden track unchanged; the answer arriving
+then: "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: X356.SFZ IS NEITHER.", nothing loaded. On the tree before (the old lines put back for
+one run, the file then restored): the picker opened and "LOADED X356 ON BASS" with return A shown: FAIL. After: pass, with `kitname`, `z2`,
+`z3`, `x3`, `x2`, `v456`, `kit305` in the same page. Not installed.
