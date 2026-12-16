@@ -6706,10 +6706,11 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   // double-click does; the chosen effect and the lane's place stay. -> fdSelfTest.drop309Result
   drop309: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "";
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, sx: scrollX, dev: seldev };     // (the page as found: 357)
     selectStrip(0); await wait(200);
     const P0 = stripPlaces(0)[0], f = P0 && presetOfFx(P0.dev, CAT, "MYDRAG");
     out.hasEffect = !!f;
-    if (!f) { out.ok = false; return out; }
+    if (!f) { out.ok = false; select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); return out; }
     const n0 = stripPlaces(0).length, it = { label: "MYDRAG", kind: f.device + " preset", pre: { name: "MYDRAG", kind: f.kind, device: f.device, text: f.text } };
     scrollX = 24; stFxHead(0, 0); const chosenKey = seldev;
     browserDrop(it, -1, 0); await wait(500);
@@ -6717,6 +6718,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.keptChoice = !!chosenKey && seldev === chosenKey; out.keptPlace = scrollX === 24;
     selectStrip(1); out.otherClears = seldev === "" && scrollX === 0;     // (another return chosen: its own, from its start)
     scrollX = 0; selectStrip(0); seldev = "";
+    select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); scrollX = was.sx; seldev = was.dev;
     out.ok = out.hasEffect && out.intoChosen && out.noMore && out.keptChoice && out.keptPlace && out.otherClears;
     window.fdSelfTest.drop309Result = out; console.log("A PRESET DROPPED ON THE SHOWN RETURN page check", JSON.stringify(out));
     return out;
@@ -7299,6 +7301,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   // step 5, the tracks' clips unchanged. -> fdSelfTest.w34Result
   w34: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip };     // (the page as found: 357)
     {   // W3
       select(1, 0); frame1();
       const mx = TOPX + 8 * CW + 10, my = SY + 30, was = { ...mouse }, A = parseInt(String(SCOL[0]).slice(1), 16) | 0;
@@ -7332,6 +7335,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       out.w4Locks = on5.length >= 3 && [0.61, 0.42, 0.66].every((v) => on5.some((l) => Math.abs(l[3] - v) < 1e-3)); out.w4Tracks = trk() === twas;
       lockNone(); if (n0 === 0) send("w_clipop", sxT(1), k, 0); await wait(300); select(1, 0); frame1();
     }
+    select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.ok = out.w3Browser && out.w3NotMarked.every(Boolean) && out.w4Level && out.w4Browser && out.w4UndoKept && out.w4Locks && out.w4Tracks;
     window.fdSelfTest.w34Result = out; console.log("W3 W4 page check", JSON.stringify(out));
     return out;

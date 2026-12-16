@@ -13861,3 +13861,25 @@ nothing and says "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: AN INSTRUMENT IS N
 then: "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: X356.SFZ IS NEITHER.", nothing loaded. On the tree before (the old lines put back for
 one run, the file then restored): the picker opened and "LOADED X356 ON BASS" with return A shown: FAIL. After: pass, with `kitname`, `z2`,
 `z3`, `x3`, `x2`, `v456`, `kit305` in the same page. Not installed.
+
+## 357. Two page tests leave the page as found; a return's EQ 8 band page names no knobs, as a track's (the design session's (a))
+
+`strips()` run in one page after `z4`, `w34`, `x1` and `drop309` failed its `pass` (on the tree before 351 too). The one check that
+failed: a track's clip pasted onto a return heard "NOTHING IS COPIED YET." in place of "A CLIP OF A TRACK HOLDS NOTES". `strips()` takes
+the track chosen when it starts as its track (`t0 = sel.t`) and copies that track's clip 1. `w34` ended with track 2 chosen and
+`drop309` with return A shown, neither putting back what it found, so `strips()` began on another track, whose clip 1 is empty: the page
+rightly answered "THAT SLOT HOLDS NO CLIP TO COPY.", and the paste after it had nothing.
+
+- **Test set-up, not the page's code:** nothing the page leaves after an ordinary action was involved (no flag, wait or chosen thing of
+  the page's own); the page's answers were right for what was chosen.
+- **The fix (as 348):** `w34` and `drop309` save the selection (the track and clip, the shown return, the lane's scroll and the chosen
+  device for `drop309`) and put it back at their end, also on `drop309`'s early return.
+- **Same pattern searched** (the self-tests that choose a track or a return: `z4`, `x1`, `x2`, `x3`, `z2`, `z3`, `z5`, `z6`, `u23`, `v456`,
+  `kitname`, `inst356`, `t456`, `kit305`): each puts the selection back already; `drop309` and `w34` were the two that did not.
+- **A return's EQ 8 first page (the design session's answer (a), no change):** inside EQ 8's band page the FM-1's K1-K4 turn the bands
+  (the Move's `e8_knob`) and show no names, on a track and on a return alike. A return's EQ 8 chosen by its FM-1 black key is inside its
+  pages (Y2's rule), so it shows that state; a track's chosen by its black key is marked, not inside, and its K1-K4 are FREQ 1-4. Kept:
+  the table's "to know".
+
+Tests: in one page `z4`, `w34`, `x1`, `drop309` and then `strips()`: before, `strips().pass` false (the paste's words "NOTHING IS COPIED
+YET."); after, all five pass and the words are "A CLIP OF A TRACK HOLDS NOTES: IT IS PASTED ONTO A TRACK.". Not installed.
