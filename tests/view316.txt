@@ -1,0 +1,27 @@
+# The mapping view opened on a return's page of the mixer ends when the mixer is closed with Shift + step 12, or when the wheel leaves the
+# page; the mapping is the return's, and no other page shows it (BETA-18-REVIEW-2 T2, docs/M0-AUDIT.md 316)
+speech 1
+cc 49 127               # Note Mode, the mixer (Shift + step 12), its RETURN A page; into its chain, its effect's list: MACRO MAP
+step 12
+cc 49 0
+expect mixer=1
+cc 14 4
+wait 1300
+said Return A
+tap 3
+cc 49 127
+wait 50
+tap 3
+wait 50
+cc 49 0
+said REPLACE
+cc 14 7
+said MACRO MAP
+tap 3
+said Mapping MACRO 1
+expect mapv=3
+cc 49 127               # the mixer closed with Shift + step 12: the mapping view ends with it
+step 12
+cc 49 0
+expect mixer=0
+expect mapv=0

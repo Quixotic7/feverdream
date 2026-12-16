@@ -13013,3 +13013,43 @@ Whether a play head can be left on an unused clip 16 by the controls was not fou
 Tests: `tools/cmdtest.c`: return A and track 1 left on clip 16, return B on clip 4 waiting for clip 16; a row put in under row 2: return A
 and track 1 stop, return B plays 5 and waits no more. On the tree before: "return A plays 16, track 1 plays 16, return B plays 4 and waits
 for 16". After: it passes.
+
+## 315. A return's clip kept for undo by its own commands keeps its mark (BETA-18-REVIEW-2 T1)
+
+T1 (MAYBE, reproduced): `core/cmd.c` kept a return's clip for undo directly (`u_push_sclip`) in six of the strip's own commands (a clip
+copied or deleted, named, edited, a lock, a step tool, a step's value) without the clip's mark (`g_markhs`), which only `mark` set. When such
+commands brought the clip back to the state last marked, the next marked edit found the mark equal and kept no step: it joined the step
+before, and one undo took both away. Shown: return A's step 1 locked and the clip marked; step 6's chance set to 50 and back to 100 by the
+strip's step command; step 3 locked; one undo left step 6's chance at 50 (B1's residue, as the review says).
+
+- **The shared cause:** two ways to keep a strip's clip, only one of them with its mark. One function keeps it now (`sx_keep`: the step, and
+  the mark set to the clip as kept, as `mark` sets it); the six direct pushes go by it. `mark` keeps its own.
+- **Same pattern searched** (`u_push_sclip` and `u_push` in `core/cmd.c`): `u_push` for a track's clip is only called from `mark` and the
+  Record pass, which sets its mark; the strips' whole-clip steps of a row (292) forget every mark afterwards (`marks_forget`).
+
+Tests: `tools/cmdtest.c` (the steps above). On the tree before: it failed ("step 6's chance 50 (was 100)"). After: it passes.
+
+## 316. The mapping view ends with the return's page it was opened on (BETA-18-REVIEW-2 T2)
+
+T2 (MAYBE, reproduced): the mapping view opened on a return's page of the mixer (293) stayed on (`C.mapv`) after the mixer was closed with
+Shift + step 12 (`case 11` toggles the mixer with no `view_reset`) or the wheel left the page: the next screen was the track's with a
+mapping view of the return's macro. Back ended it, since Back ends a mapping view before it closes the mixer.
+
+## 317. A step held on a return's page is let go when the page is left (BETA-18-REVIEW-2 T3)
+
+T3 (MAYBE, reproduced): a step held on a return's page of the mixer stayed held after the mixer was closed with Back (or Shift + step 12):
+it became the track's held step, and a pad then put its note on the track's step 2 (`bh` 1 note).
+
+- **The shared cause of T2 and T3:** what is bound to the lane owner (the mapping view, the steps held) was ended only by the paths that
+  call `view_reset` or `track_select`; the mixer's own close and its page change do not, and the lane owner changed under them. One
+  watcher (`lo_watch`, `core/ctl.c`), run before and after every event as 284's list target sweep is, ends both when the lane owner changes
+  with a return or the master one of the two, as `view_reset` ends them. A track to a track is left to its buttons, which end them already.
+- **Same pattern searched** (`core/ctl.c`: what changes the lane owner without `view_reset`): the mixer's toggle (Shift + step 12), its
+  close by Back, the wheel's page change, Session Mode's Left and Right among the returns (312), the fader's touch on the second bank
+  (289): all covered by the watcher, which asks the lane owner itself rather than each path.
+
+Tests: `tests/view316.txt`: Note Mode, the mixer's RETURN A page, MACRO MAP (`mapv=3`), Shift + step 12: `mixer=0`, `mapv=0`.
+`tests/held317.txt`: the mixer's RETURN A page, step 2 held, Back, a pad pressed, the step let go: the track's clip unchanged
+(`bh=0/0/16/1/0`). On the tree before: `view316` failed (`mapv=3` stayed), `held317` failed (`bh=1/0/16/1/0`). After: both pass; `map293`,
+`mixlock236`, `sxheld291`, `sxheld311`, `sess289`, `sess312`, `stale284`, `sxfix303`, `lane295` pass.
+On the unit (PROJECT_2, test mode): T3's steps by its buttons: after Back `mixer=0`; the pad left track 1's clip as it was (`bh=0/0/16/1/0` before and after the pad).

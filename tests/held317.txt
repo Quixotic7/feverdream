@@ -1,0 +1,18 @@
+# A step held on a return's page of the mixer is let go when the mixer is left with Back: it never becomes the track's step (BETA-18-REVIEW-2
+# T3, docs/M0-AUDIT.md 317)
+speech 1
+expect bh=0/0/16/1/0
+cc 49 127               # Note Mode, the mixer, its RETURN A page
+step 12
+cc 49 0
+cc 14 4
+wait 1300
+said Return A
+hold 2 600              # return A's step 2 held
+said Step 2:
+tap 51                  # Back, the step still held: the mixer closes
+expect mixer=0
+pad 1 100               # a pad: with a track's step held it would be put on it
+note 68 0
+note 17 0               # the step let go
+expect bh=0/0/16/1/0

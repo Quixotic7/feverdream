@@ -188,6 +188,14 @@ static uint32_t g_markhs[3][FD_NC];
 /* every clip's kept mark forgotten, the tracks' and the strips' (after an undo, a scene's row, a project opened): the next edit
  * of any clip is a step of undo again. The strips' were never forgotten (BETA-18-REVIEW B1, docs/M0-AUDIT.md 290) */
 static void marks_forget(void) { memset(g_markh, 0, sizeof g_markh), memset(g_markhs, 0, sizeof g_markhs); }
+/* a strip's clip kept for undo as it is now, by a command that keeps its own step: its mark takes the clip as kept, as mark does, so the next
+ * marked edit compares with what this step will give back (BETA-18-REVIEW-2 T1, docs/M0-AUDIT.md 315) */
+static void sx_keep(const char *what, int s, int ci)
+{
+    s %= 3, ci &= FD_NC - 1;
+    u_push_sclip(what, s, ci);
+    g_markhs[s][ci] = clip_hash(&P.sclip[s][ci]);
+}
 static void mark(int t, int c)
 {
     const uint32_t h = clip_hash(SXCL(t, c));
@@ -2179,7 +2187,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 return refuse(r, "No such clip");
             if (op == 10 && dd == P.ssel[s])
                 break;
-            u_push_sclip(g_name ? g_name : op == 10 ? "COPY CLIP" : "DELETE CLIP", s, dd);
+            sx_keep(g_name ? g_name : op == 10 ? "COPY CLIP" : "DELETE CLIP", s, dd);
             if (op == 10) P.sclip[s][dd] = *cl;
             else {
                 if (Q.sx[s].clip == dd)
@@ -2194,7 +2202,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             const int nb = nblob < (int)sizeof nm - 1 ? nblob : (int)sizeof nm - 1;
             if (nb > 0) memcpy(nm, blob, (size_t)nb);
             nm[nb > 0 ? nb : 0] = 0;
-            u_push_sclip(g_name ? g_name : "NAME", s, P.ssel[s]);
+            sx_keep(g_name ? g_name : "NAME", s, P.ssel[s]);
             snprintf(cl->name, sizeof cl->name, "%s", nm), cl->used = 1;
             touch_project();
             break;
@@ -2202,7 +2210,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (op < 3 || op > 9)
             return refuse(r, "No such thing to do to that clip");
         if (!(k->flags & FD_CF_CONT))                   /* a step of undo, as a track's clip's edit is */
-            u_push_sclip(g_name ? g_name : "EDIT", s, P.ssel[s]);
+            sx_keep(g_name ? g_name : "EDIT", s, P.ssel[s]);
         if (op == 3) cl->len = (uint16_t)(dd < 1 ? 1 : dd > (FD_NPAGE - cl->la) * 16 ? (FD_NPAGE - cl->la) * 16 : dd);
         else if (op == 4) cl->speed = (uint8_t)(dd < 0 ? 0 : dd > 7 ? 7 : dd);
         else if (op == 5) cl->la = (uint16_t)(dd < 0 ? 0 : dd >= FD_NPAGE ? FD_NPAGE - 1 : dd);
@@ -2250,7 +2258,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (!inst || id < (k->pad == 1 ? -1 : 0) || id >= (DV_SMIX_S(dv) >= 0 ? 3 : FD_INSP) || (id >= 0 && !m_sx_param(&P, s, inst, id)))     /* (a return's mute is no lock: 265) */
             return refuse(r, "No such value on that return or the master");     /* (a value its device has, review 11) */
         if (!(k->flags & FD_CF_CONT))
-            u_push_sclip(g_name ? g_name : k->pad == 1 ? "UNLOCK" : "LOCK", s, ci);
+            sx_keep(g_name ? g_name : k->pad == 1 ? "UNLOCK" : "LOCK", s, ci);
         if (k->pad == 1) {                              /* pad 1: that lock taken off the step; id -1, every one of that device's there (the page's lanes, 237) */
             int j;
             for (j = cl->nl - 1; j >= 0; j--)
@@ -2289,7 +2297,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 n0 = reach - a0 < 16 ? reach - a0 : 16;
             }
             if (!(k->flags & FD_CF_CONT))
-                u_push_sclip(g_name ? g_name : "STEP TOOL", s, P.ssel[s]);
+                sx_keep(g_name ? g_name : "STEP TOOL", s, P.ssel[s]);
             r->result = m_tool_span(&none, cl, tool, tool == TL_EUCLID || tool == TL_INVERT || tool == TL_DENSITY ? 60 : -1, v, 100, FD_SUB, a0, n0);
             cl->used = 1;
             m_clip_fit(cl);
@@ -2301,7 +2309,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if ((op == 1 || op == 2) && !m_step_notes(cl, step, 0))       /* (its length and nudge are its note's; its trig's values an off step keeps, as a track's) */
             return refuse(r, "That step is off: put it on first");
         if (!(k->flags & FD_CF_CONT))
-            u_push_sclip(g_name ? g_name : op == 0 ? "STEP" : "STEP VALUE", s, P.ssel[s]);
+            sx_keep(g_name ? g_name : op == 0 ? "STEP" : "STEP VALUE", s, P.ssel[s]);
         if (op == 0) {
             const int on = v < 0 ? !m_step_notes(cl, step, 0) : v != 0;
             if (on && !m_step_notes(cl, step, 0))

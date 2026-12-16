@@ -875,6 +875,27 @@ int main(void)
         Q.sx[0].clip = Q.sx[1].clip = Q.tr[0].clip = -1, Q.sx[1].queued = -1;
     }
 
+    {   /* a return's clip kept for undo by a command of its own (the strip's step command) leaves its mark as it found it: a marked edit after two
+         * such commands that bring the clip back to the marked state is still a step of its own (BETA-18-REVIEW-2 T1, docs/M0-AUDIT.md 315) */
+        char d[220];
+        int r1, r2, r3, ch0;
+        uint32_t fb;
+        m_project_blank(&P), u_clear();
+        fb = P.id_fx[0];
+        #define SXL(st, v) (C(FC_UNDO_MARK, FD_NT, 0, 0, 0, 0, 0), cmd(FC_PARAM_SET, FD_NT, 0, -1, -1, 1, st, (int)fb, v, 0, 0, 0))
+        SXL(0, 0.2f);                                       /* step 1 locked */
+        C(FC_UNDO_MARK, FD_NT, 0, 0, 0, 0, 0);              /* marked as it is now */
+        ch0 = P.sclip[0][0].t[5].chance;
+        r1 = cmd(FC_SSTEP, -1, -1, -1, -1, 0, 5, 3, 50, 0, 0, 0) && cmd(FC_SSTEP, -1, -1, -1, -1, 0, 5, 3, (float)ch0, 0, 0, 0);     /* step 6's chance 50, then back */
+        SXL(2, 0.4f);                                       /* step 3 locked: a step of its own */
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        r2 = !m_lock_get(&P.sclip[0][0], 2, fb, 1), r3 = P.sclip[0][0].t[5].chance == ch0;
+        snprintf(d, sizeof d, "chance set and back: %s; one undo: step 3's lock %s, step 6's chance %d (was %d)", r1 ? "yes" : "REFUSED", r2 ? "off" : "LEFT",
+                 P.sclip[0][0].t[5].chance, ch0);
+        ok("a return's clip kept for undo by its own step command still leaves the next marked edit its own step", r1 && r2 && r3, d);
+        #undef SXL
+    }
+
     free(a);
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

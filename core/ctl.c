@@ -9260,11 +9260,25 @@ static void on_note(int n, int vel)
 }
 
 static void c_midi_in(const uint8_t p[4]);
+/* The lane owner changed between two events with a return or the master one of the two (the mixer closed with Back or Shift + step 12,
+ * the wheel off a return's page, Session Mode's columns): what was bound to the old one ends with it, as view_reset ends it, the mapping
+ * view and the steps held, so neither is taken up by the one shown now. A track to a track is its own buttons' business, which end them
+ * already (BETA-18-REVIEW-2 T2, T3, docs/M0-AUDIT.md 316, 317) */
+static void lo_watch(void)
+{
+    static int was = -1;
+    const int lo = c_lo();
+    if (was >= 0 && lo != was && (lo >= FD_NT || was >= FD_NT))
+        C.mapv = 0, memset(C.step, 0, sizeof C.step);
+    was = lo;
+}
 void c_midi(const uint8_t p[4])
 {
     sx_target_sweep();                                  /* (before and after every event: 284) */
+    lo_watch();
     c_midi_in(p);
     sx_target_sweep();
+    lo_watch();
 }
 static void c_midi_in(const uint8_t p[4])
 {
