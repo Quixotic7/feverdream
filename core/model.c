@@ -934,7 +934,6 @@ float m_dw_of_mix(int kind, float m) { (void)kind; return m <= 0 ? 0 : m >= 1 ? 
  * CHORUS 1.5625 m^2 (on a return its effect was louder than on a track) */
 static float dw_ret_ratio(int kind, float m) { return kind == IN_CHORUS ? m * m * 1.5625f : m * m; }
 static int dw_crossfade(int kind) { return kind == IN_RESON || kind == IN_PITCH; }   /* (on a return these gave their effect times MIX) */
-static int dw_ref(fd_project *p, uint32_t *inst, uint8_t *param, float *v, int nv);
 /* a return's first place, as it was: what it gave, over what it gives at full; and its values made a track's */
 static float dw_ret(fd_project *p, int b, uint32_t *was_id, int *was_kind, int *lvl_param)
 {
@@ -972,53 +971,57 @@ static float dw_ret(fd_project *p, int b, uint32_t *was_id, int *was_kind, int *
         }
     return r;
 }
-static struct { uint32_t id; int kind, lp, bus; float k, lv; } g_dwr[2];     /* (an Elasticat effect's MIX or WET on a return did nothing there: what points at it goes) */
-int g_dw_gone;     /* (lv: its level before) */
-static struct { uint32_t id; int kind; float m; } g_dwt[FD_NT * FD_NINS + 16 + FD_NINS];     /* (m: its MIX before; FD_NINS more: a kit's or chain's effects named by place, review 8) */
-static int g_ndwt;
-static int dw_ref(fd_project *p, uint32_t *inst, uint8_t *param, float *v, int nv)    /* 1: it is to go */
+/* What one bringing over is doing, its own: each call of m_dw_convert has its own, so a project read or made on one thread
+ * (a file parsed before it is taken, a scratch project for an effects rack) never meets another's (BETA-18-REVIEW C2, B4, 294) */
+typedef struct {
+    struct { uint32_t id; int kind, lp, bus; float k, lv; } r[2];     /* (an Elasticat effect's MIX or WET on a return did nothing there: what points at it goes; lv: its level before) */
+    struct { uint32_t id; int kind; float m; } t[FD_NT * FD_NINS + 16 + FD_NINS];     /* (m: its MIX before; FD_NINS more: a kit's or chain's effects named by place, review 8) */
+    int nt, gone;
+} dw_ctx;
+int g_dw_gone;                                          /* (the last bringing over's count, for the checks) */
+static int dw_ref(dw_ctx *x, fd_project *p, uint32_t *inst, uint8_t *param, float *v, int nv)    /* 1: it is to go */
 {
     int i, j;
     (void)p;
     for (i = 0; i < 2; i++)                             /* a return's first place */
-        if (g_dwr[i].id && *inst == g_dwr[i].id) {
-            if (g_dwr[i].kind > 0 && x_wet_full(g_dwr[i].kind)) {     /* an Elasticat effect's MIX or WET: it did nothing there, so it goes, and the project sounds the same */
-                const fd_dev *d = dev_insert(g_dwr[i].kind);
+        if (x->r[i].id && *inst == x->r[i].id) {
+            if (x->r[i].kind > 0 && x_wet_full(x->r[i].kind)) {     /* an Elasticat effect's MIX or WET: it did nothing there, so it goes, and the project sounds the same */
+                const fd_dev *d = dev_insert(x->r[i].kind);
                 for (j = 0; j < d->npar; j++)
                     if (d->par[j].id == *param && d->par[j].kind == K_CONT && (!strcmp(d->par[j].label, "MIX") || !strcmp(d->par[j].label, "WET")))
                         return 1;
                 return 0;
             }
-            if (g_dwr[i].kind < 0 && *param != g_dwr[i].lp) {      /* its own kind's other values: their places in the chain's row */
+            if (x->r[i].kind < 0 && *param != x->r[i].lp) {      /* its own kind's other values: their places in the chain's row */
                 static const int BASE[3] = { FX_DL_TIME, FX_RV_SIZE, FX_CH_RATE };
-                const int kd = -1 - g_dwr[i].kind;
+                const int kd = -1 - x->r[i].kind;
                 *param = (uint8_t)(kd == 2 && *param >= FX_CH_VOICE ? 3 + *param - FX_CH_VOICE : *param - BASE[kd]);
                 return 0;
             }
-            if (*param == g_dwr[i].lp) {                 /* what it gave: the return's level, the nearest that sounds the same */
+            if (*param == x->r[i].lp) {                 /* what it gave: the return's level, the nearest that sounds the same */
                 for (j = 0; j < nv; j++) {
-                    const int kd = g_dwr[i].kind < 0 ? (g_dwr[i].kind == -3 ? IN_CHORUS : IN_DELAY) : g_dwr[i].kind;
+                    const int kd = x->r[i].kind < 0 ? (x->r[i].kind == -3 ? IN_CHORUS : IN_DELAY) : x->r[i].kind;
                     const float m = v[j], gl = m_dw_param(kd) >= 0 ? dw_ret_ratio(kd, m) : m;
-                    v[j] = g_dwr[i].lv * sqrtf(gl);
+                    v[j] = x->r[i].lv * sqrtf(gl);
                     v[j] = v[j] > 1 ? 1 : v[j] < 0 ? 0 : v[j];
                 }
                 *inst = SX_MIX_INST(i), *param = 0;
             }
             return 0;
         }
-    for (i = 0; i < g_ndwt; i++)                        /* a track's (or a strip's further place's) DELAY, REVERB or CHORUS: its MIX to DRY/WET */
-        if (*inst == g_dwt[i].id && *param == m_dw_param(g_dwt[i].kind)) {
+    for (i = 0; i < x->nt; i++)                        /* a track's (or a strip's further place's) DELAY, REVERB or CHORUS: its MIX to DRY/WET */
+        if (*inst == x->t[i].id && *param == m_dw_param(x->t[i].kind)) {
             if (nv < 0) {                               /* -nv depths of a source (a modulator, the randomizer, the expression mapper), signed: each the change it made from where
                                                            the MIX stood, made again from where DRY/WET stands (review 8) */
-                const float m = g_dwt[i].m;
+                const float m = x->t[i].m;
                 for (j = 0; j < -nv; j++) {
                     const float to = m + v[j] < 0 ? 0 : m + v[j] > 1 ? 1 : m + v[j];
-                    v[j] = m_dw_of_mix(g_dwt[i].kind, to) - m_dw_of_mix(g_dwt[i].kind, m);
+                    v[j] = m_dw_of_mix(x->t[i].kind, to) - m_dw_of_mix(x->t[i].kind, m);
                 }
                 return 0;
             }
             for (j = 0; j < nv; j++)
-                v[j] = m_dw_of_mix(g_dwt[i].kind, v[j]);
+                v[j] = m_dw_of_mix(x->t[i].kind, v[j]);
             return 0;
         }
     return 0;
@@ -1050,30 +1053,30 @@ float m_lock_clamp(const fd_param *pr, float v)        /* a lock's value held to
 
 void m_dw_convert(fd_project *p)
 {
+    static const dw_ctx none;
+    dw_ctx x0 = none, *x = &x0;                         /* (its own, on this call's stack: 294) */
     int t, i, c, b;
-    g_ndwt = 0, g_dw_gone = 0;
-    memset(g_dwr, 0, sizeof g_dwr);
     for (t = 0; t < FD_NT; t++)
         for (i = 0; i < FD_NINS; i++)
             if (m_dw_param(p->t[t].ins[i]) >= 0) {
                 fd_track *k = &p->t[t];
-                g_dwt[g_ndwt].id = k->id_ins[i], g_dwt[g_ndwt].m = k->insp[i][m_dw_param(k->ins[i])], g_dwt[g_ndwt++].kind = k->ins[i];
+                x->t[x->nt].id = k->id_ins[i], x->t[x->nt].m = k->insp[i][m_dw_param(k->ins[i])], x->t[x->nt++].kind = k->ins[i];
                 if (t == 0)                             /* (a kit's or a chain's maps name its effects by place: review 8) */
-                    g_dwt[g_ndwt] = g_dwt[g_ndwt - 1], g_dwt[g_ndwt++].id = FD_MAP_PLACE | 2u << 8 | (uint32_t)i;
+                    x->t[x->nt] = x->t[x->nt - 1], x->t[x->nt++].id = FD_MAP_PLACE | 2u << 8 | (uint32_t)i;
                 k->insp[i][m_dw_param(k->ins[i])] = m_dw_of_mix(k->ins[i], k->insp[i][m_dw_param(k->ins[i])]);
             }
     for (b = 0; b < 3; b++)                             /* the strips' further places played as a track's (227) */
         for (i = b < 2 ? 1 : 0; i < FD_NINS; i++)
             if (m_dw_param(p->xk[b][i]) >= 0) {
-                g_dwt[g_ndwt].id = p->xid[b][i], g_dwt[g_ndwt].m = p->xp[b][i][m_dw_param(p->xk[b][i])], g_dwt[g_ndwt++].kind = p->xk[b][i];
+                x->t[x->nt].id = p->xid[b][i], x->t[x->nt].m = p->xp[b][i][m_dw_param(p->xk[b][i])], x->t[x->nt++].kind = p->xk[b][i];
                 p->xp[b][i][m_dw_param(p->xk[b][i])] = m_dw_of_mix(p->xk[b][i], p->xp[b][i][m_dw_param(p->xk[b][i])]);
             }
     for (b = 0; b < 2; b++) {
         uint32_t id;
         int kind, lp;
         const float r = dw_ret(p, b, &id, &kind, &lp);
-        g_dwr[b].id = id, g_dwr[b].kind = kind, g_dwr[b].lp = lp, g_dwr[b].bus = b;
-        g_dwr[b].k = r, g_dwr[b].lv = p->rlv[b];
+        x->r[b].id = id, x->r[b].kind = kind, x->r[b].lp = lp, x->r[b].bus = b;
+        x->r[b].k = r, x->r[b].lv = p->rlv[b];
         p->rlv[b] = p->rlv[b] * sqrtf(r);               /* (the returns' law is the square of the level: what it gave, carried in) */
         p->rlv[b] = p->rlv[b] > 1 ? 1 : p->rlv[b];
     }
@@ -1082,11 +1085,11 @@ void m_dw_convert(fd_project *p)
         const int nc = t < FD_NT ? FD_NCA : FD_NC;
         for (c = 0; c < nc; c++) {
             for (i = cl[c].nl - 1; i >= 0; i--)
-                if (dw_ref(p, &cl[c].l[i].inst, &cl[c].l[i].param, &cl[c].l[i].v, 1))
-                    memmove(&cl[c].l[i], &cl[c].l[i + 1], (size_t)(cl[c].nl - i - 1) * sizeof cl[c].l[0]), cl[c].nl--, g_dw_gone++;
+                if (dw_ref(x, p, &cl[c].l[i].inst, &cl[c].l[i].param, &cl[c].l[i].v, 1))
+                    memmove(&cl[c].l[i], &cl[c].l[i + 1], (size_t)(cl[c].nl - i - 1) * sizeof cl[c].l[0]), cl[c].nl--, x->gone++;
             for (i = cl[c].nlm - 1; i >= 0; i--) {
                 float none = 0;
-                if (dw_ref(p, &cl[c].lm[i].inst, &cl[c].lm[i].param, &none, 0))
+                if (dw_ref(x, p, &cl[c].lm[i].inst, &cl[c].lm[i].param, &none, 0))
                     memmove(&cl[c].lm[i], &cl[c].lm[i + 1], (size_t)(cl[c].nlm - i - 1) * sizeof cl[c].lm[0]), cl[c].nlm--;
             }
         }
@@ -1094,8 +1097,8 @@ void m_dw_convert(fd_project *p)
             for (i = p->t[t].nmap - 1; i >= 0; i--) {
                 float ab[2] = { p->t[t].map[i].a, p->t[t].map[i].b };
                 const int depth = p->t[t].map[i].layer != ML_MAC;      /* (a macro's ends are values; the others' a is a signed depth: review 8) */
-                if (dw_ref(p, &p->t[t].map[i].inst, &p->t[t].map[i].param, ab, depth ? -1 : 2)) {
-                    memmove(&p->t[t].map[i], &p->t[t].map[i + 1], (size_t)(p->t[t].nmap - i - 1) * sizeof p->t[t].map[0]), p->t[t].nmap--, g_dw_gone++;
+                if (dw_ref(x, p, &p->t[t].map[i].inst, &p->t[t].map[i].param, ab, depth ? -1 : 2)) {
+                    memmove(&p->t[t].map[i], &p->t[t].map[i + 1], (size_t)(p->t[t].nmap - i - 1) * sizeof p->t[t].map[0]), p->t[t].nmap--, x->gone++;
                     continue;
                 }
                 p->t[t].map[i].a = ab[0];
@@ -1103,6 +1106,7 @@ void m_dw_convert(fd_project *p)
                     p->t[t].map[i].b = ab[1];
             }
     }
+    g_dw_gone = x->gone;
 }
 
 static int sx_get(fd_project *p, int s, sx_place *L)

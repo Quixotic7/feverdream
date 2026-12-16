@@ -724,6 +724,7 @@ static void lib_step(void)
     const int kit = what == LIB_SAVE_KIT || what == LIB_LOAD_KIT || what == LIB_FORGET_KIT;
     char sub[64], ksub[96], name[32], sdir[520], why[96] = "", refs[FD_NSLOT][64];
     char *text = 0;
+    fd_project *rk = 0;                                 /* (a return's effects rack's scratch project: 294) */
     size_t n = 0;
     int ok = 0, nrefs = 0, i;
     if (!what)
@@ -747,12 +748,18 @@ static void lib_step(void)
     case LIB_SAVE_KIT:
         if (!ok)
             break;
+        rk = kit && fxr && t >= FD_NT ? st_fx_rack_prep() : 0;     /* a return's effects rack: its scratch project made ready before the lock (BETA-18-REVIEW B4, 294) */
         pthread_mutex_lock(&g_mu);
-        text = kit ? st_kit_text(&P, t, name, &n, fxr ? 3 : chain) : st_preset_text(&P, t, place, t < FD_NT ? m_cur_slot(&P.t[t]) : 0, name, &n);
+        if (rk)
+            st_fx_rack_take(rk, &P, t - FD_NT);          /* (the strip copied: a few kilobytes, under the lock) */
+        else
+            text = kit ? st_kit_text(&P, t, name, &n, fxr ? 3 : chain) : st_preset_text(&P, t, place, t < FD_NT ? m_cur_slot(&P.t[t]) : 0, name, &n);
         for (i = 0; i < FD_NSLOT && kit && !fxr; i++)   /* the sounds the project stores for this kit's pads and their layers */
             if (P.t[t].slot[i].src == SRC_SAMPLE && !strncmp(P.t[t].slot[i].path, "proj:", 5) && strlen(P.t[t].slot[i].path) < 64)
                 snprintf(refs[nrefs++], 64, "%s", P.t[t].slot[i].path);
         pthread_mutex_unlock(&g_mu);
+        if (rk)
+            text = st_fx_rack_from(rk, name, &n), rk = 0;     /* (its text written after, the sound not waiting) */
         ok = text && st_lib_write(kit ? ksub : sub, kit ? "kit" : name, text, n);
         for (i = 0; i < nrefs && ok; i++)
             so_copy_out(refs[i], sdir);

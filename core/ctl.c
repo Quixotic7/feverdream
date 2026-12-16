@@ -823,16 +823,17 @@ static int cmdq(int op, int t, int c, int dv, int a, int b, int d, float v, cons
 /* a change to a clip: the one that begins a step for undo uses the step up */
 /* a change that was refused: shown for a second and said whole. The budget's refusal has words of its own for the
  * screen (docs/M6-PLAN.md) */
-static int g_heldby = -1;                               /* while a knob is turned: the macro that holds its value, else -1 (enc_turn) */
-const char *c_mac_said(int t, int m, char *out, int cap)       /* a macro's name aloud: "the macro Tone Sweep"; one with no name, "macro 1" */
+static int g_heldby = -1, g_heldby_t;                   /* while a knob is turned: the macro that holds its value, else -1 (enc_turn); whose macro it is (295) */
+const char *c_mac_said(int t, int m, char *out, int cap)       /* a macro's name aloud: "the macro Tone Sweep"; one with no name, "macro 1". t a track, or FD_NT + s a return's or the master's (295) */
 {
+    const fd_mm *k = m_mm(&P, t);
     char mb[12];
     int i, n;
-    if (!P.t[t].macname[m][0]) {
+    if (!k->macname[m][0]) {
         snprintf(out, (size_t)cap, "macro %d", m + 1);
         return out;
     }
-    n = snprintf(out, (size_t)cap, "the macro %s", m_mac_name(&P.t[t], m, mb));
+    n = snprintf(out, (size_t)cap, "the macro %s", mm_mac_name(k, m, mb));
     for (i = 11; i < n && i < cap - 1; i++)             /* (kept in capitals, which a voice may spell) */
         if (out[i - 1] != ' ')
             out[i] = (char)tolower((unsigned char)out[i]);
@@ -842,8 +843,8 @@ static void refused(void)
 {
     if (g_heldby >= 0 && !strncmp(R.err, "A macro", 7)) {      /* (named: docs/mockups/move-screen 14) */
         char mb[12], w[32];
-        toast("HELD BY", m_mac_name(T(), g_heldby, mb));
-        c_mac_said(C.trk, g_heldby, w, sizeof w);
+        toast("HELD BY", mm_mac_name(m_mm(&P, g_heldby_t), g_heldby, mb));     /* (a return's macro by its own name, never the hidden track's: BETA-18-REVIEW B8, 295) */
+        c_mac_said(g_heldby_t, g_heldby, w, sizeof w);
         w[0] = (char)toupper((unsigned char)w[0]);
         say("%s holds that value: turn the macro", w);
         return;
@@ -1050,7 +1051,7 @@ static const fd_dev *sx_mac_dev(int s)                 /* a strip's MACROS as a 
     d = (fd_dev){ "MACROS", "Macros", g_macpar, FD_NMAC, PG, (P.sxm[s % 3].nmac + 7) / 8, 0 };
     return &d;
 }
-int c_macs(void) { return C.mode == MODE_NOTE && !C.mixer && !C.tset && !C.trig_view && !C.pads_view && C.dev[C.trk] == DV_MACS; }
+int c_macs(void) { return C.mode == MODE_NOTE && !C.mixer && !C.tset && !C.trig_view && !C.pads_view && C.dev[C.trk] == DV_MACS && c_lo() < FD_NT; }     /* (the chosen track's MACROS in front: never while a return's steps are shown, BETA-18-REVIEW B6, 295) */
 int c_mac_page(int t, int *n)
 {
     const int np = (P.t[t].nmac + 7) / 8;
@@ -1848,6 +1849,7 @@ static int g_owner(const fd_target *g)
     const int s = DV_RET_BUS(g->dv) >= 0 ? DV_RET_BUS(g->dv) : DV_SFX_S(g->dv) >= 0 ? DV_SFX_S(g->dv) : DV_SMIX_S(g->dv) >= 0 ? DV_SMIX_S(g->dv) : DV_SMOD_S(g->dv);
     return s >= 0 ? FD_NT + s : g->dv == DV_MACRO && g->track >= FD_NT ? g->track : g->track;
 }
+int c_tgt_owner(const fd_target *g) { return g_owner(g); }
 int c_mm_owner(void) { return c_sx_strip() >= 0 ? FD_NT + c_sx_strip() : C.trk; }
 /* the device a knob's target is of, and the value, as a mapping names them; 0: none a mapping can name */
 static uint32_t map_inst(const fd_target *g, int *param, int layer)
@@ -5777,7 +5779,7 @@ static void fad_tick(void)
             f->began = 1;
         else if (dv == DV_MIX) {                                          /* a macro holds it: said once */
             fd_target g = { t, DV_MIX, dev_of(t, DV_MIX), &dev_of(t, DV_MIX)->par[id], 0 };
-            f->dead = 1, g_heldby = t == C.trk ? c_mac_held(&g) : -1;
+            f->dead = 1, g_heldby = t == C.trk ? c_mac_held(&g) : -1, g_heldby_t = t;
             refused();
             g_heldby = -1;
         }
@@ -7104,6 +7106,7 @@ static void enc_turn(int i, int d)
 {
     fd_target g;
     g_heldby = c_target(i, &g) ? c_mac_held(&g) : -1;  /* (so that a refusal names the macro that holds it) */
+    g_heldby_t = g_heldby >= 0 ? g_owner(&g) : C.trk;   /* (.. by its owner's name: 295) */
     enc_turned(i, d);
     g_heldby = -1;
 }
@@ -9196,7 +9199,7 @@ static void on_note(int n, int vel)
                         if (c[a] == '%') n += snprintf(u + n, sizeof u - (size_t)n, " percent");
                         else u[n++] = c[a];
                     u[n] = 0;
-                    say("%s, held by %s%s%s", u, c_mac_said(g.track, c_mac_held(&g), w, sizeof w), c_idle(&g, &why) ? ". " : "", c_idle(&g, &why) ? why : "");
+                    say("%s, held by %s%s%s", u, c_mac_said(g_owner(&g), c_mac_held(&g), w, sizeof w), c_idle(&g, &why) ? ". " : "", c_idle(&g, &why) ? why : "");
                 }
                 else if (c_idle(&g, &why)) say("%s. %s", sp, why);      /* a knob that does nothing as things stand says why */
                 else say("%s", sp);

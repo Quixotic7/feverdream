@@ -256,6 +256,7 @@ int c_sx_first(int s);
 int c_sx_pl_n(int s);                          /* the columns of a strip's chain in the page list (248) */
 int sxb_mod(int s, int box);                   /* a strip's box that is a modulator: its slot, else -1 (248) */                         /* the position of a strip's first effect (or its + when it has none): where going in lands */
 int c_sx_count(int s, int box, int *at);       /* the boxes of its chain that are devices (no +), and box's place among them, 1 on */
+int c_tgt_owner(const fd_target *g);                     /* whose macros hold a knob's value: its track, or FD_NT + s for a return's or the master's device (295) */
 int c_mm_owner(void);                          /* whose macros and modulators the Capture list maps: the chosen track, or FD_NT + s on a strip's page (248) */
 int c_sx_box_at(int s, int p);
 int sxb_ok(int s, int box);                    /* a box with pages: an effect, or SEQ */

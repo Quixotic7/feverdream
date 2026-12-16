@@ -12577,3 +12577,48 @@ view's knob lights read the hidden track's `C.indev[t]` on a return.
 Tests: `tests/map293.txt`: Session Mode, the mixer's RETURN A page, its DELAY's list, MACRO MAP: "Mapping MACRO 1, on Delay", the
 map drawn ("FOLLOW: MACRO 1"), two knob turns "Delay Time follows MACRO 1 from …", Back ends it; the same from the Note Mode mixer's
 RETURN A page. Before: the screen stayed "MIXER: RETURN A" and the knob turned the DELAY's time (3 failures).
+
+## 294. A return's effects rack is written outside the audio lock (BETA-18-REVIEW B4, C2)
+
+B4 (a MAYBE, measured first): saving a return's or the master's effects rack on the Move built its text under the audio lock
+(`core/app.c`, `g_mu`), and that text needs a scratch project (`fx_rack_text`, `core/store.c`: a track of the strip's effects alone).
+A project is 10,174,904 bytes (9.7 MB). Measured with a program of the builder's (not kept) calling `st_kit_text(&P, FD_NT, …, 3)` on
+return A with four effects and eight modulators, 200 times: on the Mac 319 µs at best, 404 µs on average, 1,074 µs at worst; **on the
+Move (its own aarch64 build, run in test mode on PROJECT_2) 12,283 µs at best, 12,766 µs on average, 25,186 µs at worst: four to nine
+blocks of 2,902 µs** with the sound waiting on the lock.
+
+- **The fix:** the rack is written in three parts (`st_fx_rack_prep`, `st_fx_rack_take`, `st_fx_rack_from`): the scratch project is
+  made ready before the lock is taken, only the strip is copied into it under the lock (`m_sx_as_track`, a few kilobytes), and the text
+  is written after the lock is let go. A track's effects rack, a kit and a preset are written as before (no scratch project).
+  `fx_rack_text` itself is the three parts in a row, so the engine's other callers write the same text.
+- **C2, made necessary by this:** the scratch project's making (`m_project_init`) runs `m_dw_convert`, whose working lists were
+  statics (`g_dwt`, `g_ndwt`, `g_dwr`), shared by every thread that makes or reads a project (the audio thread's new project, a file
+  parsed before it is taken, and now this). They are one call's own now (`dw_ctx` on its stack); `g_dw_gone` is only written at the
+  end, for the checks. The race itself was not reproduced by a test.
+
+Tests: `tools/cmdtest.c`: return A with three effects and an LFO: its rack text made in three parts is byte for byte the text made
+in one (809 bytes). `routetest`'s bringing-over checks (233) pass with the new working lists. The time under the lock after the change
+is measured at 294's install (below, in the commit's report).
+
+## 295. Among the returns, nothing reads the hidden track's state (BETA-18-REVIEW B6, B7, B8, C7)
+
+- **B6:** with the hidden track's wheel on its MACROS, a return's held step and a knob were refused "Macros take no step locks":
+  `c_macs()` read `C.dev[C.trk]`. It now holds only while a track's steps are shown (`c_lo() < FD_NT`). The MAYBE part (knobs 1 and 2
+  sent to the hidden track's EVIL GENIUS or ARP step) is **not a fault**: `c_ev_own` and `c_mfx_front` (under `c_arp_front`) return
+  nothing while a return's steps are shown (`LO_STRIP()`, since 255).
+- **B7:** a return's button held 300 ms drew a track's popup ("2 SYNTH BASS" for return B): `track_pop(C.bank * 4 + i)`. Among the
+  returns a button is a return's: no track's popup is drawn (the return's view stays; the button's hold already gives the wheel its pan
+  and Volume its level, 263).
+- **B8:** a value held by a return's macro named the hidden track's macro: the refusal's "HELD BY" toast and words (`refused`,
+  `c_mac_said(C.trk, …)`), the knob's touch ("…, held by …") and the drawn card (name and the macro's bar from `P.t[g.track]`). Each
+  now asks whose macro holds it (`g_owner`, exported as `c_tgt_owner`) and reads that owner's names and values (`m_mm`).
+- **C7:** a return's held step on its TRIG page drew the hidden kit's LANES banner ("STEP 7 CHANCE", and with a matching pad its pad's
+  name); the banner asks the lane owner now as the voice already did (`c_lo() < FD_NT`).
+- **Same pattern searched:** `T()`, `C.trk`, `P.t[C.trk]` and `C.dev[C.trk]` in the Move's knob, held-step, refusal and drawing paths
+  that run among the returns: `c_macs` (B6), the track popup (B7), the three macro-name places (B8), the LANES banner (C7), the mapping
+  lights (C6, done in 293). The others found are already behind `LO_STRIP()` or `c_lo() < FD_NT`.
+
+Tests: `tests/lane295.txt`: track 1's wheel on its MACROS and its macro 1 named TONE SWEEP; among the returns return A's step 3 held and
+a knob: "Lock, …", nothing of macros, one lock; return B's button held: no "2", "SYNTH" drawn; return A's DELAY TIME mapped to return
+A's macro 1: its touch "held by macro 1", a turn "Macro 1 holds that value", nothing of Tone Sweep; a return's step held on its TRIG
+page: the banner "CHANCE", not "STEP 7 CHANCE". On the tree before: 8 failures. Now all pass.

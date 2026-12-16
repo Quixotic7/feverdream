@@ -798,6 +798,25 @@ int main(void)
         #undef RA
     }
 
+    {   /* a return's effects rack written in three parts, the long ones outside the audio lock: the same text as in one (BETA-18-REVIEW B4,
+         * docs/M0-AUDIT.md 294) */
+        char d[200], *one, *three;
+        size_t n1 = 0, n3 = 0;
+        fd_project *rk;
+        int i;
+        m_project_blank(&P), u_clear();
+        for (i = 0; i < 3; i++)
+            C(FC_STRIP_FX, -1, -1, 0, 0, IN_DRIVE + i, 0);
+        C(FC_MOD, FD_NT, -1, 1, -1, 1, 0);
+        one = st_kit_text(&P, FD_NT, "FX RACK", &n1, 3);
+        rk = st_fx_rack_prep();
+        st_fx_rack_take(rk, &P, 0);
+        three = st_fx_rack_from(rk, "FX RACK", &n3);
+        snprintf(d, sizeof d, "%zu and %zu bytes, %s", n1, n3, one && three && n1 == n3 && !memcmp(one, three, n1) ? "the same" : "NOT THE SAME");
+        ok("a return's effects rack made ready, taken and written in three parts is the one text", one && three && n1 == n3 && !memcmp(one, three, n1) && strstr(one, "\"effects\":1"), d);
+        free(one), free(three);
+    }
+
     free(a);
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

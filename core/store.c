@@ -755,29 +755,48 @@ static char *synth_chain_text(const fd_project *p, int t, const char *name, size
 /* An effects rack (docs/M0-AUDIT.md 281): a track's rack's text, "chain":1,"rack":1, with no instrument and the mark "effects":1. It
  * holds the effects of track or strip t, in order, with their values, data and switches, and its macros, modulators and what
  * reaches its effects and modulators: never its instrument, MIDI effects or mix. A strip's is written as a track's */
+/* A return's or the master's effects rack is written as a track of its effects alone, in a scratch project of its own (a
+ * project is ten megabytes: making one took 12 to 25 ms on the Move, four to nine blocks). The host makes it ready before it
+ * takes the lock (st_fx_rack_prep), copies the strip into it under the lock (st_fx_rack_take: a few kilobytes), and writes the
+ * text after (st_fx_rack_from), so the sound never waits on it (BETA-18-REVIEW B4, 294) */
+fd_project *st_fx_rack_prep(void)
+{
+    fd_project *tmp = malloc(sizeof *tmp);
+    if (tmp) {
+        m_project_init(tmp);
+        m_track_init(&tmp->t[0], 0, TY_SYNTH);
+    }
+    return tmp;
+}
+void st_fx_rack_take(fd_project *tmp, const fd_project *p, int s) { m_sx_as_track((fd_project *)p, s % 3, &tmp->t[0]); }
+static char *rack_text_of(const fd_project *q, int tt, const char *name, size_t *n);
+char *st_fx_rack_from(fd_project *tmp, const char *name, size_t *n)
+{
+    char *b = tmp ? rack_text_of(tmp, 0, name, n) : 0;
+    free(tmp);
+    return b;
+}
 static char *fx_rack_text(const fd_project *p, int t, const char *name, size_t *n)
 {
-    fd_project *tmp = 0;
-    const fd_project *q = p;
+    fd_project *tmp;
+    if (t < FD_NT)
+        return rack_text_of(p, t, name, n);
+    if (t >= FD_NT + 3 || !(tmp = st_fx_rack_prep()))   /* a return or the master: as a track of its effects alone */
+        return 0;
+    st_fx_rack_take(tmp, p, t - FD_NT);
+    return st_fx_rack_from(tmp, name, n);
+}
+static char *rack_text_of(const fd_project *q, int tt, const char *name, size_t *n)
+{
     fd_inst in[FD_NINST];
     char *b = 0;
     FILE *f;
-    int i, cnt, first = 1, tt = t;
-    if (t >= FD_NT) {                                   /* a return or the master: as a track of its effects alone */
-        if (t >= FD_NT + 3 || !(tmp = malloc(sizeof *tmp)))
-            return 0;
-        m_project_init(tmp);
-        m_track_init(&tmp->t[0], 0, TY_SYNTH);
-        m_sx_as_track((fd_project *)p, t - FD_NT, &tmp->t[0]);
-        q = tmp, tt = 0;
-    }
+    int i, cnt, first = 1;
     cnt = r_list((fd_project *)q, tt, in, FD_NINST);
     for (i = 0; i < cnt && in[i].role != RL_INS; i++)
         ;
-    if (i == cnt || !(f = open_memstream(&b, n))) {     /* (no effect: nothing to keep) */
-        free(tmp);
+    if (i == cnt || !(f = open_memstream(&b, n)))       /* (no effect: nothing to keep) */
         return 0;
-    }
     fprintf(f, "{\"feverdream-kit\":1,\"dw\":1,\"chain\":1,\"rack\":1,\"effects\":1,\"name\":");
     wstr(f, name);
     fprintf(f, ",\"devices\":[");
@@ -789,7 +808,6 @@ static char *fx_rack_text(const fd_project *p, int t, const char *name, size_t *
     fprintf(f, "],");
     write_maps(f, q, tt, 3);
     fprintf(f, "\"end\":1}");
-    free(tmp);
     if (fclose(f) != 0) {
         free(b);
         return 0;

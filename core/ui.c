@@ -2677,7 +2677,7 @@ static int dv_focus(gfx *s)
         int hs[16];
         char lb[48];
         const int nh = c_held_steps(hs);
-        if (nh == 1 && g.trig && c_laning(g.track)) {   /* LANES, a step held: whose value it is, the step and the pad, or the step alone (docs/mockups/lanes-move 3, 4) */
+        if (nh == 1 && g.trig && c_lo() < FD_NT && c_laning(g.track)) {     /* LANES, a step held: whose value it is, the step and the pad, or the step alone (docs/mockups/lanes-move 3, 4; never a return's step, BETA-18-REVIEW C7, 295) */
             const int pad = P.t[g.track].pad_sel & (FD_NPAD - 1);
             if ((g.p->id == TG_RATCH || g.p->id == TG_CHANCE || g.p->id == TG_COND) && m_pad_note(c_clip(), hs[0], pad) >= 0)
                 snprintf(lb, sizeof lb, "STEP %d %.10s %s", hs[0] % 16 + 1, c_pad_name(g.track, pad), c_par_label(&g));
@@ -2736,12 +2736,13 @@ static int dv_focus(gfx *s)
                                                            (docs/mockups/move-screen 14). A picture wider than the arc keeps its width, and these stand beside it */
         const int x = b ? 80 : g.p->picto != PIC_BAR ? 68 : 50, w = 124 - x;
         char mb[12], nm[16];
-        const char *n = m_mac_name(&P.t[g.track], held, mb);
+        const fd_mm *own = m_mm(&P, c_tgt_owner(&g));  /* (a return's macro: its own name and place, never the hidden track's: BETA-18-REVIEW B8, 295) */
+        const char *n = mm_mac_name(own, held, mb);
         g_fill(s, x - (x == 50 ? 2 : 3), 10, GW - x + 3, 54, 0);
         g_fill(s, 0, 48, GW, 16, 0);
         g_text(s, x, 14, "MACRO", 1, 1);
         g_rect(s, x, 26, w, 9, 1);
-        g_fill(s, x + 2, 28, (int)lroundf(dv_clamp(P.t[g.track].mac[held], 0, 1) * (float)(w - 4)), 5, 1);
+        g_fill(s, x + 2, 28, (int)lroundf(dv_clamp(own->mac[held], 0, 1) * (float)(w - 4)), 5, 1);
         if (strlen(n) > 10) lab_fit_to(nm, sizeof nm, n, 10);
         else snprintf(nm, sizeof nm, "%s", n);
         g_text(s, 4, 49, nm, 1, 2);
@@ -4322,7 +4323,7 @@ void ui_draw(gfx *s, uint32_t now)
     if (C.del.down) { draw_mod(s, 1); return; }
     if (C.mute.down && C.mute.held) { draw_mod(s, 2); return; }
     /* Shift held draws nothing of its own: the step icons are printed and lit on the surface. The corner says it. */
-    for (i = 0; i < 4 && C.mode == MODE_NOTE; i++)
+    for (i = 0; i < 4 && C.mode == MODE_NOTE && !c_sview(); i++)     /* (among the returns a button is a return's: no track's popup, BETA-18-REVIEW B7, 295) */
         if (C.trkb[i].down && C.trkb[i].held) {         /* a track button held: the track popup */
             track_pop(s, C.bank * 4 + i);
             return;
