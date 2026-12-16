@@ -1183,18 +1183,26 @@ static void row_swap_in(rowsnap *q)                     /* what is kept and row 
     }
     memcpy(nm, P.scene[q->k], sizeof nm), memcpy(P.scene[q->k], q->name, sizeof nm), memcpy(q->name, nm, sizeof nm);
 }
+/* row k going: a clip of it that plays stops at once; one of it only waiting to start waits no more, and the clip of another row that
+ * plays goes on. A track's and a strip's (FD_NT + s) alike (BETA-18-REVIEW-2 R4, docs/M0-AUDIT.md 307) */
+static void row_stop(int h, int k)
+{
+    fd_play *p = h < FD_NT ? &Q.tr[h] : &Q.sx[(h - FD_NT) % 3];
+    if (p->clip == k)
+        q_stop_now(h);
+    else if (p->queued == k)
+        p->queued = -1;
+}
 static void row_take(rowsnap *q)                        /* DELETE: the row and its items kept, the row taken out */
 {
     int t, i;
     q->ni = 0;
     for (t = 0; t < FD_NT; t++) {
-        if (Q.tr[t].clip == q->k || Q.tr[t].queued == q->k)
-            q_hush(t), Q.tr[t].clip = -1, Q.tr[t].queued = -1;
+        row_stop(t, q->k);
         q->clip[t] = P.t[t].clip[q->k];
         m_clip_init(&P.t[t].clip[q->k]);
         if (t < 3) {                                    /* (a return's or the master's: kept and stopped as a track's, 292) */
-            if (Q.sx[t].clip == q->k || Q.sx[t].queued == q->k)
-                q_slaunch(t, -1, LAT_ONCE), Q.sx[t].queued = -1;
+            row_stop(FD_NT + t, q->k);
             q->sclip[t] = P.sclip[t][q->k];
             m_clip_init(&P.sclip[t][q->k]);
         }

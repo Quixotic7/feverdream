@@ -12851,3 +12851,27 @@ own step 4 chosen, its level is locked there as before.
 On the tree before: `trackNotLocked` and `levelSet` failed (the level was locked at the track's step 4 instead of set). The test's first
 form chose the step before a frame was drawn (`SQS` follows a frame) and is corrected. After: all pass; `edit304`, `kit305` pass;
 `strips()` only `bigBtn`.
+
+## 307. A scene row deleted stops its return's clip at once, the transport running (BETA-18-REVIEW-2 R4)
+
+R4 (CHECKED, reproduced with the transport running): `row_take` (`core/cmd.c`, DELETE of a scene row) stopped a return's clip of that
+row by `q_slaunch(t, -1, LAT_ONCE)` and then set `queued = -1`. With the transport running `q_launch_at` only queues the stop
+(`queued = -2`), and the second half cancelled it: `Q.sx[t].clip` stayed on the row's number and played the clip that moved up into it.
+The 292 tests ran with the transport stopped, where the stop is immediate.
+
+- **The shared cause:** a track and a strip each had their own stop in `row_take`, and only the track's stopped outright. One function now
+  stops a play head of the deleted row, a track's or a strip's (`row_stop(h, k)`, by the lane owner's address h). It uses one stop that
+  takes effect at once in `core/seq.c` (`q_stop_now`: nothing left waiting; a track's notes end, a strip's holds and locks let go). A clip
+  of the row that plays stops at once. A clip of the row only waiting to start waits no more, and the clip of another row that plays goes
+  on.
+- **What changed for tracks:** before, a track whose clip of the deleted row was only waiting to start was stopped outright, its playing
+  clip of another row too. It now goes on playing that clip, as a return does (the review's second case, for both).
+- **Same pattern searched** (`q_slaunch(…, -1, LAT_ONCE)` and `q_launch(t, -1, 1)` followed by a change of `queued`, in `core/cmd.c`): none
+  other. `row_swap_in` (an undo of a row's insert or delete) queues a stop at the current tick for a slot left empty and leaves it
+  queued: the next block stops it, transport running or not. `FC_STOP_ALL` and `FC_SCENE` queue as intended.
+
+Tests: `tools/seqtest.c` `test_row_delete` (the transport runs, 0.5 s and 2.5 s of blocks): return A plays its clip in row 3, row 3 deleted:
+after 2.5 s return A plays no clip; return A and track 1 each play row 1 with row 3 waiting for the next bar, row 3 deleted: both still play
+row 1, nothing waits, and after 2.5 s both still play row 1.
+On the tree before: both failed ("after 2.5 s return A plays clip 3"; "track 1 plays 0": stopped). After: all pass. Not tested on the
+unit by its buttons (the test hook has no scene-row delete in a script yet); the engine is the same there.

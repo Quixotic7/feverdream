@@ -1451,6 +1451,7 @@ void q_pad(int t, int pitch, int vel);                  /* a pad: sounds, and is
 /* a sequencer's way to start a note: at that tick, for len ticks. clip and step say whose locks it takes (-1: none) */
 void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide);
 extern void (*q_tap)(int t, int pitch, int vel, int64_t tick);     /* for the checks: called as each sequenced note starts */
+void q_stop_now(int h);                                 /* a track's play head, or a strip's at FD_NT + s, stopped now with nothing waiting (307) */
 void q_hush(int t);                                     /* the track's notes end now and none waits: after a mute, a swap, a switch off */
 void q_restart(int t);                                  /* its sequencer begins its clip again from now */
 int q_shut(int t);                                      /* muted, or left out by another track's solo (docs/M0-AUDIT.md 219) */

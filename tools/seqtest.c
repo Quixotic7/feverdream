@@ -1629,6 +1629,51 @@ static void test_arm(void)
        && chosen1 && aud == -1000 && at && keep1 == 4 && old1 == 0, why);
 }
 
+/* ------------------------------------------------------------------ a scene row taken out while the transport runs (BETA-18-REVIEW-2 R4,
+ * docs/M0-AUDIT.md 307): a return's clip of that row that plays stops at once, as a track's does, and does not go on as the clip that moved
+ * up; a clip of that row only waiting to start, on a return or a track, waits no more, and the clip of another row that plays goes on */
+static void test_row_delete(void)
+{
+    char why[300];
+    uint32_t fb;
+    int a1, a2, b1, b2, b3;
+    fresh();
+    fb = P.id_fx[0];
+    C(FC_PARAM_SET, FD_NT, 2, 1, 0, (int)fb, 0.3f), P.sclip[0][2].used = 1;     /* return A: a clip in row 3, a lock */
+    C(FC_PARAM_SET, FD_NT, 3, 1, 0, (int)fb, 0.7f), P.sclip[0][3].used = 1;     /* .. and one in row 4, which moves up into row 3 */
+    C(FC_LAUNCH, FD_NT, 2, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.5, 0);
+    a1 = Q.sx[0].clip == 2;
+    C(FC_SCENE_OP, -1, -1, 2, 3, 0, 0);                 /* DELETE row 3 */
+    play(2.5, 0);
+    a2 = Q.sx[0].clip == -1 && Q.sx[0].queued == -1;
+    snprintf(why, sizeof why, "return A played row 3: %s; row 3 deleted, after 2.5 s return A plays clip %d (queued %d)", a1 ? "yes" : "NO", Q.sx[0].clip + 1, Q.sx[0].queued);
+    ok("a scene row deleted while its return's clip plays stops that return, the transport running", a1 && a2, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    play(0.2, 0);
+
+    fresh();
+    fb = P.id_fx[0];
+    C(FC_PARAM_SET, FD_NT, 0, 1, 0, (int)fb, 0.3f), P.sclip[0][0].used = 1;     /* return A: clips in rows 1 and 3 */
+    C(FC_PARAM_SET, FD_NT, 2, 1, 0, (int)fb, 0.7f), P.sclip[0][2].used = 1;
+    C(FC_NOTE_TOGGLE, 0, 0, 0, 48, 0, 0), C(FC_NOTE_TOGGLE, 0, 2, 0, 50, 0, 0);     /* track 1: the same */
+    C(FC_LAUNCH, FD_NT, 0, 1, 0, 0, 0), C(FC_LAUNCH, 0, 0, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.5, 0);
+    C(FC_LAUNCH, FD_NT, 2, 0, 0, 0, 0), C(FC_LAUNCH, 0, 2, 0, 0, 0, 0);     /* row 3 waiting for the next bar on both */
+    b1 = Q.sx[0].clip == 0 && Q.sx[0].queued == 2 && Q.tr[0].clip == 0 && Q.tr[0].queued == 2;
+    C(FC_SCENE_OP, -1, -1, 2, 3, 0, 0);                 /* DELETE row 3 */
+    b2 = Q.sx[0].clip == 0 && Q.sx[0].queued == -1 && Q.tr[0].clip == 0 && Q.tr[0].queued == -1;
+    play(2.5, 0);
+    b3 = Q.sx[0].clip == 0 && Q.tr[0].clip == 0;
+    snprintf(why, sizeof why, "row 3 queued on both: %s; deleted: return A plays %d queued %d, track 1 plays %d queued %d; 2.5 s on: return A %d, track 1 %d",
+             b1 ? "yes" : "NO", Q.sx[0].clip + 1, Q.sx[0].queued, Q.tr[0].clip + 1, Q.tr[0].queued, Q.sx[0].clip + 1, Q.tr[0].clip + 1);
+    ok("a deleted row's clip only waiting to start waits no more; the return's and the track's playing clips go on", b1 && b2 && b3, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    play(0.2, 0);
+}
+
 int main(void)
 {
     test_arm();
@@ -1652,6 +1697,7 @@ int main(void)
     test_lanes_own();
     test_bake_fx();
     test_route_rec();
+    test_row_delete();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }
