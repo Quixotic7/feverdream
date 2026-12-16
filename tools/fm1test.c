@@ -41,6 +41,7 @@ static void ev(int kind, int id, int down, int value)
     fm1_ev e = {(uint8_t)kind, (uint8_t)id, (uint8_t)down, (int16_t)value};
     fd_fm1(&e, 1, scr, led, &green, now);
 }
+static void mv(int cc, int v) { const uint8_t k[4] = {0x0B, 0xB0, (uint8_t)cc, (uint8_t)v}; fd_midi_in(k); }     /* a Move control, as the surface sends it */
 static void button(int b) { ev(FM1_EV_BUTTON, b, 1, 0), step(20), ev(FM1_EV_BUTTON, b, 0, 0), step(20); }
 static void key_tap(int k) { ev(FM1_EV_KEY, k, 1, 100), step(40), ev(FM1_EV_KEY, k, 0, 0), step(400); }
 static void turn(int e, int d) { ev(FM1_EV_ENCODER, e, 0, d), step(20); }
@@ -508,6 +509,53 @@ int main(void)
     shot("10-shift");
     ev(FM1_EV_BUTTON, FM1_B_GLO, 0, 0), step(20);
     ok("GLO let go: the view again", at(100, 1) != RGB(0xf2d22e));
+
+    /* BETA-18-REVIEW A1 (docs/M0-AUDIT.md 284): a return's options list, or its modulators' list, left with Back on the
+     * Move, the tracks again; then the FM-1's device list on the track's effect, or on its modulator, is the track's */
+    {
+        const int t = C.trk, r0 = P.ret_ins[0], m0 = mm_mod_n(&P.sxm[0]);
+        int b, kind0;
+        if (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        ok("A1: among the returns", c_sview());
+        mv(49, 127), mv(3, 127), step(30), mv(3, 0), step(30), mv(49, 0), step(30);       /* Shift + a press: its options list */
+        ok("A1: return A's options list", C.ov == OV_FXOPT && C.fx_sx);
+        mv(51, 127), step(30), mv(51, 0), step(30);                                        /* Back */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the tracks */
+        ok("A1: the tracks again, no list", !c_sview() && !C.ov && C.trk == t && fm1_view() == FM1_V_TRACK);
+        for (b = 0; b < 10; b++) {                                                          /* the track's effect, by its key on the FM-1 */
+            ev(FM1_EV_KEY, BLACK[b], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[b], 0, 0), step(20);
+            if (DV_INS_SLOT(C.dev[t]) >= 0)
+                break;
+        }
+        kind0 = P.t[t].ins[DV_INS_SLOT(C.dev[t])];
+        ev(FM1_EV_KEY, BLACK[b], 1, 100), step(20);                                         /* held + ALGORITHM: what can replace it */
+        turn(FM1_E_ALGO, 1), turn(FM1_E_ALGO, 1);
+        ev(FM1_EV_KEY, BLACK[b], 0, 0), step(40);
+        ok("A1: the FM-1's ALGORITHM on the track's effect replaces the track's", P.t[t].ins[DV_INS_SLOT(C.dev[t])] != kind0);
+        ok("A1: .. and return A's effect is as it was", P.ret_ins[0] == r0);
+        c_fm1_cmd(FC_MOD, t, -1, 1, -1, 1, 0), step(20);                                    /* a modulator on the track */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the returns: the modulators' + */
+        for (int i = 0; i < 12 && C.sxsel[C.strk] != SXB_MODADD; i++)
+            mv(14, 1), step(30);
+        mv(3, 127), step(30), mv(3, 0), step(30);
+        ok("A1: return A's modulators' list", C.ov == OV_MOD && C.mod_sx);
+        mv(51, 127), step(30), mv(51, 0), step(30);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        for (b = 0; b < 10; b++) {
+            ev(FM1_EV_KEY, BLACK[b], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[b], 0, 0), step(20);
+            if (DV_MOD_SLOT(C.dev[t]) >= 0)
+                break;
+        }
+        kind0 = P.t[t].mod[DV_MOD_SLOT(C.dev[t])];
+        ev(FM1_EV_KEY, BLACK[b], 1, 100), step(20);
+        turn(FM1_E_ALGO, 1), turn(FM1_E_ALGO, 1);
+        ev(FM1_EV_KEY, BLACK[b], 0, 0), step(40);
+        ok("A1: the FM-1's ALGORITHM on the track's modulator replaces the track's", P.t[t].mod[DV_MOD_SLOT(C.dev[t])] != kind0);
+        ok("A1: .. and return A gains no modulator", mm_mod_n(&P.sxm[0]) == m0);
+        said("");
+    }
 
     /* the link drops with a key held: everything let go, said */
     ev(FM1_EV_KEY, WHITE[6], 1, 100), step(50);

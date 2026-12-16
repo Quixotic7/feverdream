@@ -3043,6 +3043,33 @@ static void br_tick(void)
 }
 int c_browse_kind(int row) { return row >= 0 && row < C.ov_n ? C.br.kind[row] : -1; }
 
+/* A return's or the master's target (an effect's options list, the modulators' list, its own list: C.fx_sx, C.mod_sx,
+ * C.trow_sx) belongs to the list open on it: with no list open there is none, and a track's list never inherits it
+ * (BETA-18-REVIEW A1, docs/M0-AUDIT.md 284) */
+static void sx_target_sweep(void)
+{
+    if (C.ov == OV_NONE)
+        C.fx_sx = C.mod_sx = 0, C.trow_sx = 0;
+}
+static void trk_lists(void) { C.fx_sx = C.mod_sx = 0, C.trow_sx = 0; }     /* a track's own list about to open: the track's */
+static void rec_end(void);
+/* What a change of side leaves behind: the mode's quick click and Shift + Note (the tracks, or the returns and the
+ * master) both end Sampling Mode, put a layout being tried back, close any list, let go of held steps and Loop, and
+ * drop a return's list target (C8, 284) */
+static void view_reset(void)
+{
+    if (C.sampling) {                                   /* out of Sampling Mode first, its recording ended and kept */
+        if (c_rec_busy())
+            rec_end();
+        C.sampling = 0, C.rec_pad = -1;
+    }
+    if (C.ov == OV_LAYOUT)
+        param(C.trk, DV_PADS, PD_LAYOUT, (float)C.lay_was, -1);
+    C.ov = OV_NONE, C.trig_view = 0, C.pads_view = 0, C.tset = 0, C.loop_latch = 0, C.mapv = C.grab = 0;
+    memset(C.step, 0, sizeof C.step);
+    C.loop.down = 0;                                    /* (Loop held across the change is neither side's click) */
+    trk_lists();
+}
 static void ov_open(int ov)
 {
     C.ov = ov, C.ov_sel = 0, C.ov_step = -1, C.ov_edit = 0, C.ov_open_t = C.now;
@@ -5451,6 +5478,7 @@ static void shift_step(int i)
         return;
     case 6: {                                           /* what could stand in the chosen device's place */
         const int dv = C.dev[t], slot = DV_INS_SLOT(dv), ty = T()->type;
+        trk_lists();                                    /* (the track's: never a return's list left open before, 284) */
         if (slot >= 0 || dv == DV_ADD) C.fx_at = slot, ov_open(OV_FX);
         else if (DV_MFX_SLOT(dv) >= 0 || dv == DV_MADD) C.fx_at = DV_MFX_SLOT(dv), ov_open(OV_MFX);      /* a MIDI effect, or their +: the MIDI effects */
         else if (DV_MOD_SLOT(dv) >= 0 || dv == DV_MODADD) C.fx_at = DV_MOD_SLOT(dv), C.mod_sx = 0, ov_open(OV_MOD);   /* a modulator, or their +: the modulators */
@@ -7872,7 +7900,7 @@ static void wheel_press(void)
             return;
         }
         if (dv == DV_ADD) {                             /* the +: the effects there are, to put one here */
-            C.fx_at = -1;
+            C.fx_at = -1, trk_lists();                  /* (the track's, 284) */
             ov_open(OV_FX);
             return;
         }
@@ -8762,7 +8790,8 @@ static void on_cc(int cc, int v)
                 say(C.mixbank ? "Returns and master" : "Tracks");
             } else if (C.toggle.down && !C.toggle.held && (C.shift.down || C.shift_latch) && !(C.mode == MODE_NOTE && C.mixer)) {
                 /* Shift + a click, outside a mixer: the returns and the master in place of the tracks, and again back (the owner, 34 D) */
-                C.sview = !C.sview, C.ov = OV_NONE, C.tset = C.trig_view = C.pads_view = C.mapv = 0;     /* (in Session Mode it stays there: their clips on the first three columns, 34 E) */
+                view_reset();                           /* (a step held, a list, Sampling Mode: none of them crosses to the other side; 284) */
+                C.sview = !C.sview;                     /* (in Session Mode it stays there: their clips on the first three columns, 34 E) */
                 if (C.mode == MODE_SESSION)
                     C.spg = SP_CLIP;
                 if (C.sview) {
@@ -8772,17 +8801,9 @@ static void on_cc(int cc, int v)
                     say_view();
             } else if (C.toggle.down && !C.toggle.used && !C.toggle.held) {    /* a quick click: the mode, at its release */
                 C.mixbank = 0;
-                if (C.sampling) {                       /* out of Sampling Mode first, its recording ended and kept */
-                    if (c_rec_busy())
-                        rec_end();
-                    C.sampling = 0, C.rec_pad = -1;
-                }
+                view_reset();
                 C.mode = C.mode == MODE_NOTE ? MODE_SESSION : MODE_NOTE;
-                if (C.ov == OV_LAYOUT)
-        param(C.trk, DV_PADS, PD_LAYOUT, (float)C.lay_was, -1);
-    C.ov = OV_NONE, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.tset = 0, C.loop_latch = 0, C.mapv = C.grab = 0;
-                memset(C.step, 0, sizeof C.step);
-                C.loop.down = 0;                        /* (Loop held across the change is neither mode's click) */
+                C.mixer = 0;
                 say_view();
             }
             C.toggle.down = 0;
@@ -9145,7 +9166,14 @@ static void on_note(int n, int vel)
     }
 }
 
+static void c_midi_in(const uint8_t p[4]);
 void c_midi(const uint8_t p[4])
+{
+    sx_target_sweep();                                  /* (before and after every event: 284) */
+    c_midi_in(p);
+    sx_target_sweep();
+}
+static void c_midi_in(const uint8_t p[4])
 {
     const int st = p[1] & 0xF0;
     g_keep = 0;                                         /* a step for undo that was to begin and did not is not owed by the next thing pressed */
@@ -9248,6 +9276,7 @@ void c_tick(uint32_t now)
     int i, any = 0;
     static int logo = -1;                               /* the logo as it was at the last tick; -1 before the first */
     C.now = now;
+    sx_target_sweep();
     if ((C.mode == MODE_SESSION || C.mixer) && C.spg == SP_TRACK && C.pop == POP_ENC && C.pop_enc < MX_NP)
         C.tpar = C.pop_enc;                             /* TRACK: the screen and the pads follow the knob touched */
     {
@@ -9448,6 +9477,7 @@ int c_fm1_browse(int tab)
     const int ty = T()->type;
     if (C.ov)
         C.ov = OV_NONE;
+    trk_lists();                                        /* (the track's lists, 284) */
     switch (tab) {
     case 0: if (ty == TY_SYNTH) ov_open(OV_ENGINE); else ov_open(OV_TYPE); break;
     case 1: lib_open(1, -1); break;
@@ -9463,6 +9493,7 @@ int c_fm1_dev_list(int dv, int presets)
      * lists, as its options' REPLACE and LOAD PRESET open them. 0: that device has no such list */
     const int t = C.trk, ins = DV_INS_SLOT(dv), mfx = DV_MFX_SLOT(dv), mod = DV_MOD_SLOT(dv), ty = T()->type;
     C.dev[t] = dv, C.indev[t] = 0;
+    trk_lists();                                        /* (the track's device: its lists are the track's, 284) */
     if (presets) {
         if (ins >= 0) lib_open(0, ins);
         else if (mfx >= 0) lib_open(0, FD_PLACE_MFX + mfx);

@@ -12330,3 +12330,41 @@ Tests:
   KIT, WITH NO EFFECTS. ... UNTIL THIS PAGE IS CLOSED."; return A's modulators tab right-clicked: RETURN A > RACK with its two rows; the
   SEQ card over return A's empty step 6: "Length of step 6: No lock there: draw, and the step keeps it. ..."; return A's DELAY, SAVE AS A
   PRESET: "SAVED YOUR DELAY PRESET DELAY. IT IS IN THE BROWSER, UNDER YOUR PRESETS, UNTIL THIS PAGE IS CLOSED." The page not scrolled.
+
+## 284. A return's list target ends with its list; Shift + Note leaves nothing behind (BETA-18-REVIEW A1, C8)
+
+The review before beta 18 (`docs/reviews/BETA-18-REVIEW.md`), A1: among the returns, Shift and a press on return A's effect (its
+options list), Back, Shift + Note to the tracks, Shift + step 7 on a track's effect: the kind picked went in place of return A's DELAY,
+the track's effect stayed. The same through the FM-1's device lists (ALGORITHM on a track's effect, or on its modulator: return A's
+effect replaced, or a modulator added to return A). C8: a step held on a track through Shift + Note became the return's: a knob then
+locked return A's step.
+
+- **The cause:** what a return's list acts on (`C.fx_sx` an effect's options list and the lists it opens, `C.mod_sx` the modulators'
+  list, `C.trow_sx` the return's own list) was set when the list opened and cleared only by some track gestures (the wheel's press);
+  Back closed the list and left it set, so the next track list that keeps it (the kinds list, the library) acted on the return.
+- **The fix, in one place:** that target belongs to the list open on it. With no list open there is none: `sx_target_sweep` before
+  and after every event from the surface (`c_midi`, which the FM-1's own presses also pass through) and on every tick. A track's
+  list about to open clears it too (`trk_lists`: Shift + step 7, the wheel on the +, the FM-1's device lists and BROWSE).
+  A return's own chains still reach it: options > REPLACE > the kinds, options > LOAD > the library, options > SAVE AS.
+- **Shift + Note** (the tracks, or the returns and the master) now does what the mode's quick click does when it changes side
+  (`view_reset`, shared by both): ends Sampling Mode (its recording ended and kept), puts a layout being tried back, closes any list,
+  lets go of held steps and Loop, and drops a return's list target.
+- **Same pattern searched:** every `ov_open(OV_FX)`, `ov_open(OV_MOD)`, `ov_open(OV_FXOPT)`, `ov_open(OV_TRACK)`, `lib_open(0, …)` and
+  `lib_save(0, …)` in `core/ctl.c` and `core/fm1.c`: the track's + (the wheel on DV_ADD) was a further way in (now `trk_lists`);
+  the others open from a list already open (theirs) or already cleared the target. `C.lib_fxt` (an effects rack's target) is set each
+  time its list opens: not stale.
+
+Found in passing, not in the review, not changed: on the Move a return's effect put in, taken out, replaced or switched leaves no step
+of undo. The Move's `cmd()` sends `FC_STRIP_FX` without a step (`FD_CF_CONT`), and the engine keeps one only without that flag; a
+track's effect keeps one. Told to the design session.
+
+Tests:
+- `tests/stale284.txt`: the review's steps (track 2's CRUSH replaced by FILTER from a list opened on CRUSH; return A's DELAY as it
+  was); the track's options > REPLACE > the kinds (track 2's); return A's options > REPLACE > the kinds (return A's REVERB, the
+  track behind untouched); return A's options > SAVE AS, then options > LOAD > the library (loaded on return A); track 2's options >
+  SAVE AS and LOAD (the track's, return A unchanged); C8: return A's step 5 on, track 2's step 5 held through Shift + Note, three
+  knob turns among the returns: no lock on return A's step 5, nothing said of a lock. On the tree before this change the script
+  fails 17 times (the review's result, and C8's "Lock, Bit Depth: 9"); now all pass.
+- `tools/fm1test.c`: return A's options list left with Back, the tracks; the FM-1's ALGORITHM on the track's effect replaces the
+  track's, return A's as it was; return A's modulators' list left with Back; ALGORITHM on the track's modulator replaces the
+  track's, return A gains none. Before: four failures; now passing.
