@@ -4408,6 +4408,12 @@ void ui_words(char *out, int cap)
         snprintf(out, (size_t)cap, "%s, %s, page %d of %d", d2->say, sx_kind_page(st, bx, pg) ? sx_kind_page(st, bx, pg) : d2->npage ? d2->page[pg].name : "", pg + 1, d2->npage);
         return;
     }
+    if (c_sview() && !C.ov && c_held_steps(hs)) {       /* a return's held step: said as a track's held step is; it holds no notes, so ON or EMPTY and its locks (BETA-18-REVIEW B3, 291) */
+        const int nl = m_step_locks(c_clip(), hs[0]);
+        step_facts(c_clip(), hs[0], f, sizeof f);
+        snprintf(out, (size_t)cap, "Step %d: %s%s%.0d%s %s", hs[0] % 16 + 1, c_step_on(c_lo(), c_clip(), hs[0]) ? "ON" : "EMPTY", nl ? ", " : "", nl, nl ? (nl == 1 ? " LOCK" : " LOCKS") : "", f);
+        return;
+    }
     if (c_sview() && !C.ov) {                           /* the returns and the master (34 D) */
         static const char *const SN[3] = { "Return A", "Return B", "Master" };
         const int st = C.strk, b2 = C.sxsel[st], n2 = m_sx_n(&P, st);

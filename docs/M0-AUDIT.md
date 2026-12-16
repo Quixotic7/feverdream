@@ -12505,3 +12505,37 @@ Shift + 16, EUCLID 4: on return A's clip (2 to 4 steps), the track behind still 
 track's note stays; knob 2 touched: return B chosen, the chosen track still track 1; the mixer's second bank, Mute held + S1: "Return A
 muted", nothing of track 1. On the tree before this change: 12 failures (track 1 muted, soloed, armed, stopped; track 3 muted under the
 master's column; track 2 chosen; "Loop doubled, 16 steps"; EUCLID on the track's clip; "TRACK 1 MUTED" in the second bank). All pass now.
+
+## 290. Every edit of a return's clip is a step of undo, after an undo too (BETA-18-REVIEW B1)
+
+B1: a clip's edit is kept for undo when its clip differs from the one last kept (`mark`, `core/cmd.c`: a hash of the clip as it was
+kept). The tracks' hashes are forgotten after an undo, a scene's row change and a project opened; the strips' (`g_markhs`) never were.
+So on a return's clip: a lock on step 1, a lock on step 2, undo, a lock on step 3: the clip was again as last kept, nothing was kept,
+and the next undo took two edits away (step 1's lock with step 3's); and after a project was opened, the first edit of a return's
+empty clip kept nothing when the last one kept before was of an empty clip too.
+
+- **The fix:** one `marks_forget()` forgets both, used at every place the tracks' were forgotten whole (undo and redo, a scene's row
+  and its undo, a new project, a project opened); a return copied whole over the other (276) forgets that return's own, as a track
+  copied forgets its own.
+- **Same pattern searched:** the six places a track's own marks are forgotten (a track removed, copied, made another kind, a rack or a
+  kit loaded, its type changed): of these only the whole copy has a return's counterpart (`u_push_strip_whole`); an effects rack on a
+  return changes no clip.
+
+Tests (`tools/cmdtest.c`): return A's clip from a page's calls (a mark, then a lock by the DELAY's id): locks on steps 1 and 2, undo,
+a lock on step 3, undo: step 1 locked, steps 2 and 3 not (before: step 1's lock gone too). A lock on an empty clip, a new project, a
+lock on its return A's empty clip, undo: taken off (before: it stayed, no step had been kept).
+
+## 291. A held step on a return is said (BETA-18-REVIEW B3)
+
+B3: holding a return's step drew "STEP n" (273) and said nothing: the hold's words were asked only when the lane owner is a track
+(`c_tick`, `core/ctl.c`), and the screen reader's words for the returns (`ui_words`, `core/ui.c`) returned before the held-step words.
+
+- **The fix:** a step held among the returns is said as a track's is, when its hold begins, in Note Mode outside the Loop screen.
+  The words are the track's held-step words ("Step n: …" with its chance, condition, repeats, function); a return's step holds no
+  notes, so in place of the notes "ON" or "EMPTY", and its locks: "Step 3: ON, 1 LOCK". A track's held step does not name the track,
+  so neither does a return's (the builder's words, sent to the design session).
+- **Same pattern searched:** the other `c_lo() < FD_NT` guards in `core/ctl.c` (35, 1120, 3279, 7086, 9378): each keeps a track-only
+  job (an audition, LANES, a sound clip's tools), not words.
+
+Tests: `tests/sxheld291.txt`: track 1's step held: "Step 2: KICK"; return A's step 3 on and held: "Step 3: ON"; an empty step held:
+"Step 5: EMPTY"; a lock put on step 3 while held, held again: "Step 3: ON, 1 LOCK". Before: nothing said for a return's step.

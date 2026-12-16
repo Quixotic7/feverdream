@@ -737,6 +737,36 @@ int main(void)
         }
     }
 
+    {   /* a return's clip edited from a page, step by step: each edit one step of undo, also after an undo and after a project is
+         * opened (BETA-18-REVIEW B1, docs/M0-AUDIT.md 290) */
+        char d[200];
+        int r1, r2, r3, r4, r5;
+        const fd_clip *q = &P.sclip[0][0];
+        uint32_t fb;
+        m_project_blank(&P), u_clear();
+        fb = P.id_fx[0];
+        #define SXLOCK(st, v) (C(FC_UNDO_MARK, FD_NT, 0, 0, 0, 0, 0), cmd(FC_PARAM_SET, FD_NT, 0, -1, -1, 1, st, (int)fb, v, 0, 0, 0))
+        SXLOCK(1, 0.2f); SXLOCK(2, 0.3f);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);                     /* step 2's lock taken off */
+        SXLOCK(3, 0.4f);
+        r1 = C(FC_UNDO, -1, -1, 0, 0, 0, 0);                /* step 3's taken off; step 1's stays */
+        r2 = !!m_lock_get(q, 1, fb, 1), r3 = !m_lock_get(q, 2, fb, 1), r4 = !m_lock_get(q, 3, fb, 1);
+        snprintf(d, sizeof d, "after lock 1, 2, undo, lock 3, undo: step 1 %s, step 2 %s, step 3 %s", r2 ? "locked" : "GONE", r3 ? "gone" : "LOCKED", r4 ? "gone" : "LOCKED");
+        ok("a return's step locks from a page: every edit after an undo is its own step of undo", r1 && r2 && r3 && r4, d);
+        {   /* a project opened: the first edit on a return's clip is a step of undo */
+            m_project_blank(&P), u_clear();
+            fb = P.id_fx[0];
+            SXLOCK(1, 0.2f);                                /* (the mark kept is of an empty clip) */
+            r1 = C(FC_PROJECT_NEW, -1, -1, 1, 0, 0, 0);     /* a new project: its return A's clip empty again */
+            fb = P.id_fx[0];
+            SXLOCK(5, 0.6f);
+            r5 = C(FC_UNDO, -1, -1, 0, 0, 0, 0) && !m_lock_get(&P.sclip[0][0], 5, P.id_fx[0], 1);
+            snprintf(d, sizeof d, "opened %s; its first lock %s by one undo", r1 ? "yes" : "NO", r5 ? "taken off" : "STAYS");
+            ok("after a project is opened, the first edit of a return's clip is a step of undo", r1 && r5, d);
+        }
+        #undef SXLOCK
+    }
+
     free(a);
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

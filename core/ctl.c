@@ -9383,7 +9383,8 @@ void c_tick(uint32_t now)
                 if (m_step_notes(c, s, 0))
                     set_last(c, s);
                 say_view();
-            }
+            } else if (C.mode == MODE_NOTE && !c_loop_mode())     /* a strip's held step is said as a track's is (BETA-18-REVIEW B3, 291) */
+                say_view();
         }
     }
     for (i = 0; i < 4; i++) {

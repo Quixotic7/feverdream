@@ -185,6 +185,9 @@ static uint32_t clip_hash(const fd_clip *c)
 static const char *g_what, *g_name;
 void fd_cmd_undo_name(const char *what) { g_what = what; }
 static uint32_t g_markhs[3][FD_NC];
+/* every clip's kept mark forgotten, the tracks' and the strips' (after an undo, a scene's row, a project opened): the next edit
+ * of any clip is a step of undo again. The strips' were never forgotten (BETA-18-REVIEW B1, docs/M0-AUDIT.md 290) */
+static void marks_forget(void) { memset(g_markh, 0, sizeof g_markh), memset(g_markhs, 0, sizeof g_markhs); }
 static void mark(int t, int c)
 {
     const uint32_t h = clip_hash(SXCL(t, c));
@@ -1206,7 +1209,7 @@ void u_row_swap(int rs)                                 /* an undo or a redo of 
     case 3: if (q->used == 1) row_give(q), q->used = 2; else row_take(q), q->used = 1; break;
     }
     row_chosen();
-    memset(g_markh, 0, sizeof g_markh);
+    marks_forget();
 }
 static int row_slot(void)
 {
@@ -1296,7 +1299,7 @@ static int scene_op(int k, int op, fd_reply *r)
         row_take(q);
     u_push_row(op == 1 ? "PASTE SCENE" : op == 2 ? "INSERT SCENE" : "DELETE SCENE", rs);
     row_chosen();
-    memset(g_markh, 0, sizeof g_markh);
+    marks_forget();
     touch_all();
     return 1;
 }
@@ -1541,6 +1544,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (a == t)
                 break;
             u_push_strip_whole("COPY TRACK", t - FD_NT);
+            memset(g_markhs[(t - FD_NT) % 3], 0, sizeof g_markhs[0]);     /* (its clips are the other's now: 290) */
             m_sx_copy(&P, a - FD_NT, t - FD_NT);
             if (q->budget > 0 && rm_cost(&P) > q->budget && rm_cost(&P) > before) {     /* more than the host can play at once: put back as it was, refused as one more device is */
                 u_undo_drop();
@@ -1697,7 +1701,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
         d_fresh();
         fd_host_sounds();
-        memset(g_markh, 0, sizeof g_markh);
+        marks_forget();
         u_clear();                                      /* the journal's steps are of the project that was open: undone here they would edit this one */
         z_reset();                                      /* (its MIDI effects begin with nothing: a MONITOR's list was the last project's) */
         touch_all();
@@ -1710,7 +1714,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         P = *g_prep->proj;
         d_fresh();
         fd_host_sounds();
-        memset(g_markh, 0, sizeof g_markh);
+        marks_forget();
         r->result = 1 | (g_prep->lost ? 2 : 0) | g_prep->notes;     /* opened; and what could not be brought across as it was */
         if (rm_park(&P))                                /* more than this host can play: its dearest effects are switched off, not lost */
             r->result |= 16;
@@ -2333,7 +2337,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             break;
         }
         r->result = (k->a ? u_redo() : u_undo()) != 0;
-        memset(g_markh, 0, sizeof g_markh);
+        marks_forget();
         if (r->result) {
             int t2;
             for (t2 = 0; t2 < FD_NT; t2++)              /* a macro is not a step of undo: what it holds is put back where it now says (review A4) */
