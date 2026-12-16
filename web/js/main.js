@@ -2207,18 +2207,18 @@ async function audioRec() {
 // other the engine makes the clip (REC_CLIP): named as a new clip is, launched, Record on; what is played is written into it, and it grows a
 // bar at a time, one bar always ready ahead of the playhead. Its button then ends the recording at the coming bar line (RECORD 2), the clip the
 // whole bars recorded, playing on. Whether a slot is being recorded into is the engine's (recSlot), whoever began it: the transport's Record,
-// the Move's, a page loaded again. recNew is only this page's memory of the one it began, for its words at the end
-let recNew = null;                                      // { t, c, seen, step, at, live }: the clip of notes this page began recording; live: the engine has shown it recording
+// the Move's, a page loaded again. recNews is only this page's memory of the ones it began, for its words at the end of each: each end is said
+// when the engine shows it, by what the engine shows of that slot, never by the page's own guess (BETA-18-REVIEW-6 S6)
+let recNews = [];                                       // [{ t, c, seen, step, at, live }]: the clips of notes this page began recording; live: the engine has shown it recording
 const recBits = (t) => (t >= 0 && S && S.state ? S.state[16 + t * 20 + 6] | 0 : 0);
 const recSlot = (t, k) => { const b = recBits(t); return (b >> 2 & 1 && (b >> 4) - 1 === k) || (t >= 0 && tr(t).type === 3 && recHere(t, k) && recOn()); };
 const recWaits = (t, k) => (t >= 0 && tr(t).type === 3 ? recHere(t, k) && recState() === 3 : !!(recBits(t) >> 3 & 1));      // its end waits for the bar line
 function recordClip(t, k) {
   const T = tr(t);
-  if (recNew) recordEnd();
   select(t, k);
   if (T.type === 3) return audioRec();
   if (S.seq[t] === 2) return say(trackName(t) + " IS PLAYED BY TUMBLE, WHICH HAS NO STEPS TO RECORD INTO. SWAP ITS SEQUENCER FOR STEP" + (T.type === 2 ? " OR LANES" : "") + " FIRST.");
-  recNew = { t, c: k, seen: false, step: -1, at: performance.now(), live: false };
+  recNews = recNews.filter((q) => q.t !== t || q.c !== k).concat([{ t, c: k, seen: false, step: -1, at: performance.now(), live: false }]);     // (one already recording, on this track or another, ends when the engine ends it, and is said then)
   send("w_recclip", t, k);
   say("RECORDING A NEW CLIP IN SLOT " + (k + 1) + " OF " + trackName(t) + (S.state[0] > 0 ? ", FROM THE NEXT BAR" : "") + ". PLAY: IT GROWS A BAR AT A TIME. CLICK ITS BUTTON, OR RECORD, TO END.");
 }
@@ -2229,22 +2229,23 @@ function recordStop(t, k) {
   send("w_rec", 2);
   say(S.state[0] > 0 ? "THE RECORDING ENDS AT THE COMING BAR, AND ITS CLIP PLAYS ON." : "THE RECORDING HAS ENDED.");
 }
-function recordEnd(why) {                               // the one this page began has ended, by whatever ended it: what it came to, said
-  const q = recNew;
-  if (!q) return;
-  recNew = null;
+function recordEnd(q, why) {                            // one this page began has ended, by whatever ended it: what it came to, in words
   const cl = clipOf(model, q.t, q.c), bars = Math.max(1, Math.floor(Math.max(0, q.step) / 16) + 1), n = cl.notes.length;
-  say(!q.seen ? "THE RECORDING NEVER BEGAN." : n ? "RECORDED " + bars + (bars === 1 ? " BAR" : " BARS") + ", " + n + (n === 1 ? " NOTE" : " NOTES") + ", INTO CLIP " + (q.c + 1) + " OF " + trackName(q.t) + (why ? ". " + why : ". IT PLAYS ON.")
+  return (!q.seen ? "THE RECORDING IN SLOT " + (q.c + 1) + " OF " + trackName(q.t) + " NEVER BEGAN." : n ? "RECORDED " + bars + (bars === 1 ? " BAR" : " BARS") + ", " + n + (n === 1 ? " NOTE" : " NOTES") + ", INTO CLIP " + (q.c + 1) + " OF " + trackName(q.t) + (why ? ". " + why : ". IT PLAYS ON.")
     : "NOTHING WAS PLAYED: CLIP " + (q.c + 1) + " OF " + trackName(q.t) + " IS KEPT, " + bars + (bars === 1 ? " BAR" : " BARS") + " OF SILENCE" + (why ? ". " + why : ". IT PLAYS ON. DELETE IT IF IT IS NOT WANTED."));
 }
-function newWatch() {                                   // each look at what the engine is doing: the bars reached, and the end of the one this page began
-  const q = recNew;
-  if (!q || !model) return;
-  const T = tr(q.t), on = T.clip === q.c, playing = S.state[0] > 0;
-  if (on && playing && T.step >= 0) { q.seen = true; q.step = Math.max(q.step, T.step); }
-  if (recSlot(q.t, q.c)) { q.live = true; return; }
-  if (!q.live && performance.now() - q.at < 1500) return;      // (the engine has not answered yet)
-  recordEnd(!playing ? "THE CLOCK STOPPED." : !on ? "ANOTHER CLIP PLAYS NOW." : "");
+function newWatch() {                                   // each look at what the engine is doing: the bars reached, and the end of each this page began
+  if (!recNews.length || !model) return;
+  const playing = S.state[0] > 0, ended = [];
+  recNews = recNews.filter((q) => {
+    const T = tr(q.t), on = T.clip === q.c;
+    if (on && playing && T.step >= 0) { q.seen = true; q.step = Math.max(q.step, T.step); }
+    if (recSlot(q.t, q.c)) { q.live = true; return true; }
+    if (!q.live && performance.now() - q.at < 1500) return true;      // (the engine has not answered yet)
+    ended.push(recordEnd(q, !playing ? "THE CLOCK STOPPED." : !on ? "ANOTHER CLIP PLAYS NOW." : ""));
+    return false;
+  });
+  if (ended.length) say(ended.join(" "));               // (two ended in one look: both said)
 }
 // What the engine says of its recorder, looked at each time it says it: a recording that has ended is told, the input
 // let go, and with the engine in this page its sound fetched, since nothing else holds it
@@ -2835,8 +2836,7 @@ function copyChosen() {
   if (focusKind === "track") return copyTrack(ot);
   if (focusKind === "device" && seldev) return copyDevice();
   if (focusKind === "device") return say("CHOOSE A DEVICE FIRST: PRESS ITS HEADER.");
-  if (!(tr(ot).used >> oc & 1)) return say("THAT SLOT HOLDS NO CLIP TO COPY.");
-  copyClip(ot, oc);
+  copyClip(ot, oc);                                     // (its own words for an empty slot; a named empty clip is copied, as Cmd+X cuts it: BETA-18-REVIEW-6 S10)
 }
 function pasteChosen() {
   if (!S || !model) return;
@@ -3220,7 +3220,7 @@ function editMenu(x) {                                 // every row on what is s
       pick: () => nameScene(k) }))) },
     { sep: true },
     { label: "COPY THE CLIP", tip: "Remember the chosen clip as it is now, to paste it into another slot", pick: () => { copyClip(t, c); } },
-    { label: "CUT THE CLIP", tip: "Remember the chosen clip and take it out of its slot, to paste it into another. Undo puts it back", pick: () => { cutClip(t, c); } },
+    ...(sx || c < 16 ? [{ label: "CUT THE CLIP", tip: "Remember the chosen clip and take it out of its slot, to paste it into another. Undo puts it back", pick: () => { cutClip(t, c); } }] : []),      // (a session clip's row: an item's own clip has no slot to take it out of, BETA-18-REVIEW-6 S8)
     { label: "PASTE INTO THIS SLOT", tip: "Put the copied clip in the chosen slot, replacing what is there", pick: () => {
       if (!clipboard || clipboard.kind !== "clip") return say("NO CLIP IS COPIED YET. CHOOSE A CLIP AND COPY IT FIRST.");
       pasteChosen(); } },
@@ -3946,12 +3946,17 @@ function deleteClip(t, k) {                             // the slot empty again;
   send("w_clipop", t, k, 0);
   say(nm + " OF " + trackName(t) + " DELETED. UNDO BRINGS IT BACK.");
 }
+// An audio track's clips are sound, played from its own places: one goes from it, or onto it, only within that track (BETA-18-REVIEW-6 S10). The
+// words of the refusal, the same for a drop and a paste; "" when it may go
+const auWhy = (from, to) => from === to || from < 0 || to < 0 || ((tr(from).type === 3) === false && (tr(to).type === 3) === false) ? "" : trackName(tr(from).type === 3 ? from : to) + "'S CLIPS ARE SOUND: THEY ARE MOVED AND PASTED WITHIN " + trackName(tr(from).type === 3 ? from : to) + " ONLY.";
 // The copied clip into slot k of t (a track, or a return or the master below 0): the slot menu's PASTE HERE and Cmd+V, one
 // code with one set of refusals (274; 287)
 function pasteClip(t, k) {
   const sx = t < 0;
   if (!clipboard || clipboard.kind !== "clip") return say("NO CLIP IS COPIED YET. COPY A CLIP FIRST.");
   if ((clipboard.t < 0) !== sx) return say(sx ? "A CLIP OF A TRACK HOLDS NOTES: IT IS PASTED ONTO A TRACK. " + trackName(t) + "'S CLIPS HOLD LOCKS ONLY." : "A CLIP OF " + trackName(clipboard.t) + " HOLDS LOCKS ONLY: IT IS PASTED ONTO A RETURN OR THE MASTER.");
+  if (t >= 0 && recSlot(t, k)) return say("SLOT " + (k + 1) + " OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PASTED ONTO IT.");      // (as a drop onto it is refused: BETA-18-REVIEW-6 S10)
+  if (auWhy(clipboard.t, t)) return say(auWhy(clipboard.t, t));
   send("w_clipput", t, k);
   const words = "PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t);
   if (clipboard.t !== t) landSay(t, k, clipboard.nl | 0, words); else say(words + ".");
@@ -3973,6 +3978,7 @@ function clipDrop() {
   if (!to || (to.t === q.t && to.k === q.k)) return;
   if ((to.t < 0) !== (q.t < 0)) return say(to.t < 0 ? "A CLIP OF A TRACK HOLDS NOTES: IT IS PASTED ONTO A TRACK. " + trackName(to.t) + "'S CLIPS HOLD LOCKS ONLY." : "A CLIP OF " + trackName(q.t) + " HOLDS LOCKS ONLY: IT IS PASTED ONTO A RETURN OR THE MASTER.");
   if (to.t >= 0 && recSlot(to.t, to.k)) return say("SLOT " + (to.k + 1) + " OF " + trackName(to.t) + " IS BEING RECORDED INTO: NOTHING IS MOVED ONTO IT.");
+  if (auWhy(q.t, to.t)) return say(auWhy(q.t, to.t));      // (S10)
   const copy = altHeld, nm = carry.label, nl = (clipOf(model, q.t, q.k).locks || []).length;
   const chosen = q.t < 0 ? showMaster && strip === -1 - q.t && sselOf(-1 - q.t) === q.k : !showMaster && sel.t === q.t && sel.c === q.k;
   send(copy ? "w_clipcopy" : "w_clipmove", q.t, q.k, to.t, to.k);
@@ -7643,12 +7649,32 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       await wait(barMs + 400); frame1();
       out.odOff = !recOnNow(); out.odLen = Q(0).len === len0; out.odPlays = T().clip === 0;
       out.case3 = out.overdubShown && out.odStillOn && out.odOff && out.odLen && out.odPlays; }
+    // two tracks at once (BETA-18-REVIEW-6 S6): BASS's empty slot recorded by its button, then another track's while BASS's records: nothing
+    // is said ended, both record; BASS's button ends both at the bar (Record's end is one), and both ends are said then, each by its slot
+    const k3 = empties[2], t2 = [0, 2, 3, 4, 5, 6, 7].find((q) => tr(q).type === 0 && S.seq[q] !== 2), k4 = t2 === undefined ? -1 : [...Array(8).keys()].find((q) => q > 0 && !((tr(t2).used | madeOf(t2)) >> q & 1));
+    if (k3 !== undefined && k4 >= 0) {
+      send("w_play", 0); await wait(300); select(t, 0); frame1();
+      const rb = btnAt(k3, /^Record a new clip here/); if (rb) mid(rb);
+      await untilBar(k3); await wait(barMs / 4);
+      const l0 = PAGE_LOG.length;
+      recordClip(t2, k4); await wait(barMs + 400); frame1();      // (the other track's slot by the same route its button takes)
+      out.twoWords = PAGE_LOG.slice(l0).join(" | "); out.noFalseEnd = !/RECORDED|NEVER BEGAN|NOTHING WAS PLAYED/.test(out.twoWords.replace(/RECORDING A NEW CLIP/g, ""));      // (every word said meanwhile, not only the last)
+      const l1 = PAGE_LOG.length;
+      out.bothRec = recSlot(t, k3) && recSlot(t2, k4);
+      const eb = btnAt(k3, /^Recording into clip/); if (eb) mid(eb);
+      await wait(barMs + 600); frame1();
+      out.twoEndWords = PAGE_LOG.slice(l1).join(" | "); out.bothEnded = !recSlot(t, k3) && !recSlot(t2, k4);
+      out.bothSaid = new RegExp("CLIP " + (k3 + 1) + " OF " + trackName(t)).test(out.twoEndWords) && new RegExp("CLIP " + (k4 + 1) + " OF " + trackName(t2)).test(out.twoEndWords);
+      send("w_play", 0); if (recOnNow()) send("w_rec", 0); await wait(400);
+      if ((tr(t2).used | madeOf(t2)) >> k4 & 1) { send("w_clipop", t2, k4, 0); await wait(300); }
+      out.case4 = out.noFalseEnd && out.bothRec && out.bothEnded && out.bothSaid;
+    } else out.case4 = false;
     // put back
     send("w_play", 0); if (recOnNow()) send("w_rec", 0); await wait(400);
-    for (const k of [k1, k2]) if (used() >> k & 1) { send("w_clipop", t, k, 0); await wait(300); }
+    for (const k of [k1, k2, k3]) if (k !== undefined && used() >> k & 1) { send("w_clipop", t, k, 0); await wait(300); }
     ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); if (was.play) send("w_play", 1); frame1();
     out.leftAsFound = used() === u0;
-    out.ok = out.launched && out.stopped && out.recBtn && out.started && out.case1 && out.case2 && out.case3 && out.leftAsFound;
+    out.ok = out.launched && out.stopped && out.recBtn && out.started && out.case1 && out.case2 && out.case3 && out.case4 && out.leftAsFound;
     window.fdSelfTest.rec3Result = out; console.log("THE RECORDING SLOT'S BUTTON page check", JSON.stringify(out));
     return out;
   },
@@ -7897,6 +7923,83 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.leftAsFound = items().length === n0;
     out.ok = out.ordinary && out.hiddenUnchanged && out.refused && out.leftAsFound;
     window.fdSelfTest.paste420Result = out; console.log("AN ITEM PASTED WITH A RETURN SHOWN page check", JSON.stringify(out));
+    return out;
+  },
+  // S8 of BETA-18-REVIEW-6 (docs/M0-AUDIT.md 422, prove first): EDIT > CUT THE CLIP with an item's own clip chosen. Ordinary first: a session
+  // clip chosen, the row is offered. Then an item made its own and its own clip chosen: is the row offered, and what does it do? -> fdSelfTest.cut422Result
+  cut422: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const rows = () => (menu ? menu.items.filter((q) => !q.sep).map((q) => q.label) : []), pick = (l) => { const q = menu && menu.items.find((r) => r.label === l); menu = null; if (q) q.pick(); return !!q; };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, cb: clipboard };
+    if (showMaster) { showMaster = false; strip = -1; }
+    const t = 1, items = () => arrParse()[t], owns = () => model.tracks[t].clips.filter((q) => q.i >= 16).length, base = 1024;
+    setArrange(false); select(t, 0); frame1();
+    editMenu(40); out.sessionRow = rows().includes("CUT THE CLIP"); menu = null;
+    setArrange(true); await wait(300);
+    const ib = items().length, ob = owns(), n0 = clipOf(model, t, 0).notes.length;
+    send("w_arrlay", t, base, 16, 0, 0); await wait(400); frame1();
+    const it = items().find((i) => i.at === base);
+    lastPick = "item"; selArr = { t, at: base }; select(t, 0);
+    const k = it ? arrMakeOwn(t, it, true) : -1; await wait(500); frame1();
+    out.ownChosen = k >= 16 && sel.c === k && owns() === ob + 1;
+    const nOwn = () => clipOf(model, t, k).notes.length, nk0 = nOwn();
+    editMenu(40); out.ownRow = rows().includes("CUT THE CLIP");
+    if (out.ownRow) { pick("CUT THE CLIP"); await wait(500); frame1(); out.ownEmptied = nOwn() !== nk0; out.sessionKept = clipOf(model, t, 0).notes.length === n0; } else menu = null;
+    send("w_arredit", t, base, 5, 0); await wait(400);
+    clipboard = was.cb; selArr = null; ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = items().length === ib && owns() === ob && clipOf(model, t, 0).notes.length === n0;
+    out.ok = out.sessionRow && out.ownChosen && !out.ownRow && out.leftAsFound;
+    window.fdSelfTest.cut422Result = out; console.log("EDIT'S CUT WITH AN OWN CLIP CHOSEN page check", JSON.stringify(out));
+    return out;
+  },
+  // S10 of BETA-18-REVIEW-6 (docs/M0-AUDIT.md 423): the clip keys agree with their sibling routes. Ordinary first: a clip with notes copied by
+  // Cmd+C. A named empty clip (NEW CLIP) copied by Cmd+C, as Cmd+X cuts it. A paste by Cmd+V onto a slot being recorded into: refused, as a
+  // drop is, nothing pasted. An audio track's clip pasted and dragged onto a synth track: refused, the same words. -> fdSelfTest.keys423Result
+  keys423: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const cmdK = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: true, bubbles: true }));
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, cb: clipboard, play: S.state[0] > 0 };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); ui.tab = 0; select(1, 0); frame1();
+    const t = 1, used = () => tr(t).used | madeOf(t), u0 = used(), Q = (k) => clipOf(model, t, k);
+    const press = (k) => { frame1(); stPress(t * CW + TOPX + (CW >> 1) + 6, rowY(k) + (ROW >> 1)); };
+    const [e1, e2] = [...Array(8).keys()].filter((q) => q > 0 && !(used() >> q & 1));
+    // the ordinary case
+    clipboard = null; press(0); cmdK("c"); await wait(200); out.ordinary = !!clipboard && clipboard.kind === "clip" && clipboard.c === 0;
+    // a named empty clip
+    newClip(t, e1); await wait(400); frame1();
+    clipboard = null; press(e1); cmdK("c"); await wait(200); out.emptyWords = heard(); out.emptyCopied = !!clipboard && clipboard.kind === "clip" && clipboard.c === e1;
+    send("w_clipop", t, e1, 0); await wait(300);
+    // a paste onto a slot being recorded into
+    press(0); cmdK("c"); await wait(200);
+    send("w_recclip", t, e2); await wait(600); frame1();
+    out.recording = recSlot(t, e2);
+    const before = JSON.stringify(Q(e2));
+    press(e2); cmdK("v"); await wait(600); frame1();
+    out.recWords = heard(); out.recRefused = /IS BEING RECORDED INTO: NOTHING IS PASTED ONTO IT\./.test(out.recWords) && JSON.stringify(Q(e2)) === before;
+    send("w_rec", 0); send("w_play", 0); await wait(400); if (used() >> e2 & 1) { send("w_clipop", t, e2, 0); await wait(300); }
+    // an audio track's clip, pasted by Cmd+V and dragged, onto a synth track: refused in the same words, nothing changed (BELL made an audio
+    // track for it, a sound put in its first clip; all of it undone after)
+    { const at = 7, to = 6, tt0 = tr(at).type, toU = () => tr(to).used | madeOf(to), tu0 = toU(), te = [...Array(8).keys()].find((q) => q > 0 && !(toU() >> q & 1));
+      const ev = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+      const sl = (q, k) => { frame1(); return { x: q * CW + TOPX + (CW >> 1) + 6, y: rowY(k) + (ROW >> 1) }; };
+      send("w_tracktype", at, 3, 0); await wait(400);
+      const d = new Float32Array(22050); for (let i = 0; i < d.length; i++) d[i] = 0.2 * Math.sin(i / 9);
+      send("w_sample", at, 0, d, "S10AUDIO", 1); send("w_audioclip", at, 0, 0, 0, 0); send("w_cliplen", at, 0, 16); await wait(600); frame1();
+      out.audioMade = tr(at).type === 3 && !!((tr(at).used | madeOf(at)) & 1);
+      let p = sl(at, 0); stPress(p.x, p.y); cmdK("c"); await wait(200);
+      p = sl(to, te); stPress(p.x, p.y); cmdK("v"); await wait(600); frame1();
+      out.auPasteWords = heard(); out.auPasteRefused = /'S CLIPS ARE SOUND: THEY ARE MOVED AND PASTED WITHIN .* ONLY\./.test(out.auPasteWords) && toU() === tu0;
+      if (toU() !== tu0) { send("w_clipop", to, te, 0); await wait(300); }
+      const a = sl(at, 0), b = sl(to, te); ev("pointermove", a.x, a.y); ev("pointerdown", a.x, a.y); ev("pointermove", a.x + 4, a.y + 1); ev("pointermove", b.x, b.y); frame1(); ev("pointerup", b.x, b.y); await wait(600); frame1();
+      out.auDragWords = heard(); out.auDragRefused = out.auDragWords === out.auPasteWords && toU() === tu0 && !!((tr(at).used | madeOf(at)) & 1);
+      if (toU() !== tu0) { send("w_clipop", to, te, 0); await wait(300); }
+      for (let i = 0; i < 8 && tr(at).type !== tt0; i++) { send("w_undo", 0); await wait(300); }
+      out.audioUndone = tr(at).type === tt0; }
+    clipboard = was.cb; ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); if (was.play) send("w_play", 1); frame1();
+    out.leftAsFound = used() === u0;
+    out.ok = out.ordinary && out.emptyCopied && out.recording && out.recRefused && out.audioMade && out.auPasteRefused && out.auDragRefused && out.audioUndone && out.leftAsFound;
+    window.fdSelfTest.keys423Result = out; console.log("THE CLIP KEYS AND THEIR SIBLINGS page check", JSON.stringify(out));
     return out;
   },
   // P3, P4 and P5 of the design session's list (docs/M0-AUDIT.md 359): the kit hearing's take-off wait. Ordinary first: A heard, B clicked, B

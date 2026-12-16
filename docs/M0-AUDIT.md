@@ -14552,3 +14552,52 @@ BASS (hidden behind return A), "SUB 1 IS PASTED AT BAR 129."
 
 Tests: `fdSelfTest.paste420()` (page). Ordinary first: Cmd+V with BASS shown lays the item at the playhead. Before: `hiddenUnchanged`,
 `refused` false. After: all pass.
+
+## 421. What the page says of a recording comes from the engine's own state of each slot (BETA-18-REVIEW-6 S6)
+
+Proven first by the changed self-test below on the tree before: BASS's empty slot recorded by its button, then KEYS's empty slot recorded
+while BASS's still recorded: the page said at once "NOTHING WAS PLAYED: CLIP 6 OF BASS IS KEPT, 1 BAR OF SILENCE. IT PLAYS ON." though
+BASS went on recording (the engine still showed its slot recording); when both did end, only KEYS's end was said.
+
+- **Cause:** `recNew` remembered one recording, and a second `recordClip` ended the first in words (`recordEnd`) without asking the engine.
+- **The fix (`web/js/main.js`):** `recNews`, the recordings this page began; `newWatch` looks at each against the engine's own state of its
+  slot (`recSlot`, the view's bits 4, 8 and 16 x slot of each track: core/view.c `rec_bits`) and says each end when the engine shows it
+  ended; ends seen in the same look are said together. A second recording on the same track is said ended when the engine shows the first
+  slot no longer recording ("ANOTHER CLIP PLAYS NOW." when its track plays another clip), whatever the engine's own rule for it (Q1, the
+  engine's, built by builder 13 at the same time); a REC_CLIP the engine refuses is said in its own words and, never shown recording, ends
+  after 1.5 s as "THE RECORDING IN SLOT n OF X NEVER BEGAN." (the slot named: mine, please check).
+- **What the engine does not give the page:** why a slot stopped recording (the bar line, a second REC_CLIP's cut, the clock stopped): the
+  page tells these apart by what it sees (the clock, the clip playing), not by the engine's word. And RECORD 2's "end waits" bit is the
+  engine's one end for every track at once.
+
+Tests: `fdSelfTest.rec3()` gains a fourth case (the review's tests list: "rec3 records on two tracks"): BASS's slot by its button, KEYS's by
+the route its button takes, every word said meanwhile read from the page's log (not only the last). Before: `noFalseEnd`, `bothSaid` false.
+After: all pass.
+
+## 422. EDIT > CUT THE CLIP is not offered with a timeline item's own clip chosen (BETA-18-REVIEW-6 S8)
+
+Proven first by the self-test below on the tree before: an item laid and made its own, its own clip chosen: EDIT listed CUT THE CLIP, and
+picking it emptied the own clip under its item (the item then plays nothing).
+
+- **The fix (`web/js/main.js`):** `editMenu` lists CUT THE CLIP for a session clip (or a return's or the master's) only. COPY THE CLIP and
+  PASTE INTO THIS SLOT unchanged (the rule names CUT alone).
+
+Tests: `fdSelfTest.cut422()` (page). Ordinary first: a session clip chosen, the row is listed. Before: `ownRow` true (and `ownEmptied`).
+After: not listed; all pass.
+
+## 423. The clip keys agree with their sibling routes (BETA-18-REVIEW-6 S10, the page's half)
+
+Proven first by the self-test below on the tree before: a named empty clip (NEW CLIP) and Cmd+C: "THAT SLOT HOLDS NO CLIP TO COPY." (Cmd+X
+cuts it); a clip pasted by Cmd+V onto a slot being recorded into: "PASTED INTO CLIP 5 OF BASS." (a drop there is refused); BELL made an
+audio track with a sound in its first clip, the clip copied and pasted onto LEAD: pasted, and dragged onto LEAD: moved, LEAD's clip then
+naming a sound place of LEAD's own that holds nothing (proven also by the commands alone: CLIP_PUT, CLIP_COPY and CLIP_MOVE each take an
+audio track's clip onto a synth track: the engine's half, builder 13's).
+
+- **The fix (`web/js/main.js`):** Cmd+C copies what `copyClip` takes (a named empty clip too, as CUT does); `pasteClip` refuses a slot
+  being recorded into ("SLOT n OF X IS BEING RECORDED INTO: NOTHING IS PASTED ONTO IT.", the drop's words with its verb); `auWhy`, one
+  refusal for the drop and the paste of a clip from or onto an audio track across tracks: "AUDIO'S CLIPS ARE SOUND: THEY ARE MOVED AND
+  PASTED WITHIN AUDIO ONLY." (words mine, please check). The engine's own refusals, when builder 13 adds them, reach the page as any.
+
+Tests: `fdSelfTest.keys423()` (page; Cmd+C, Cmd+V by their keys, the drag by pointer events). Ordinary first: a clip with notes copied by
+Cmd+C. Before: `emptyCopied`, `recRefused`, `auPasteRefused`, `auDragRefused` false (the audio half proven with the fix's check switched
+off). After: all pass, the audio track undone back to BELL.
