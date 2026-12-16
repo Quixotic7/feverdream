@@ -6785,8 +6785,9 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   u23: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
     const key = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })), pick = (l) => { const q = menu && menu.items.find((r) => r.label === l); menu = null; if (q) q.pick(); return !!q; };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, head: stripSt(0).clip };     // (the page as found, and return A's play head: Z7, 348)
     select(1, 0); frame1(); selectStrip(0); frame1();
-    const k0 = sselOf(0), n0 = stripPlaces(0).length;
+    const k0 = sselOf(0), n0 = stripPlaces(0).length, locks0 = JSON.stringify(sclipOf(0, k0).locks || []);
     send("w_slock", 0, 2, 16, 1, 0.7); await wait(400); frame1();      // return A's chosen clip holds a lock: a clip there to delete
     out.clipUsed = (sclipOf(0, k0).locks || []).length > 0;
     out.headClicked = stFxHead(0, 0); out.chosen = seldev; out.shownFx = typeof shownFx === "function" && shownFx() === 0;
@@ -6806,8 +6807,11 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.fxWords = heard(); out.effectGone = stripPlaces(0).length === n0 - 1;
     if (out.effectGone) { send("w_undo", 0); await wait(400); }
     if (out.clipGone) { send("w_undo", 0); await wait(400); }
-    send("w_clipop", sxT(0), k0, 0); await wait(300); seldev = ""; select(1, 0); frame1();
-    out.ok = out.clipUsed && out.headClicked && out.shownFx && out.presetSaves && out.slotFound && out.slotFocus && out.effectStays && out.clipGone && out.effectGone;
+    send("w_undo", 0); await wait(400);                                // (the lock it put, undone: the clip as found, never emptied whole: Z7, 348)
+    if (was.head >= 0 && stripSt(0).clip !== was.head) { send("w_launch", sxT(0), was.head); await wait(300); }     // (return A's play head as found)
+    seldev = ""; select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = JSON.stringify(sclipOf(0, k0).locks || []) === locks0 && stripSt(0).clip === was.head;
+    out.ok = out.clipUsed && out.headClicked && out.shownFx && out.presetSaves && out.slotFound && out.slotFocus && out.effectStays && out.clipGone && out.effectGone && out.leftAsFound;
     window.fdSelfTest.u23Result = out; console.log("A RETURN'S EFFECT CHOSEN BY ITS TITLE page check", JSON.stringify(out));
     return out;
   },
@@ -6942,6 +6946,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   v456: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
     const pick = (l) => { const q = menu && menu.items.find((r) => r.label === l); menu = null; if (q) q.pick(); return !!q; };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, bopen: ui.bopen, bcat: ui.bcat };     // (the page as found: Z7, 348)
     {   // V4
       const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
       if (kt !== undefined) {
@@ -6957,7 +6962,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         out.v4StillHeard = !!kitHear;
         kitTryCancel(); await wait(700); frame1();
         out.v4Words = heard(); out.v4KitStays = pads() !== own;
-        out.v4Said = out.v4KitStays ? !/HAS ITS OWN PADS AGAIN/.test(out.v4Words) : /HAS ITS OWN PADS AGAIN/.test(out.v4Words);
+        out.v4Said = out.v4KitStays ? /THE KIT STAYS ON/.test(out.v4Words) : /HAS ITS OWN PADS AGAIN/.test(out.v4Words);     // (the engine's words said, not only the wrong ones unsaid: Z7, 348)
         bsel = ""; send("w_play", 0); for (let i = 0; i < 6 && pads() !== own; i++) { send("w_undo", 0); await wait(250); }     // (the rack and the kit undone)
         out.v4Back = pads() === own;
         select(kt, 0); bsel = it.kind + it.label; await kitTryOn(it); await wait(500); kitTryCancel(); await wait(700);     // nothing changed meanwhile: taken off, said so
@@ -6981,10 +6986,14 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       selectStrip(0, 0); await wait(300); send("w_clipname", sxT(0), 0, "V6ZERO"); await wait(300); frame1();
       clipMenu(sxT(0), 3); pick("RENAME");                            // picked at once, before the engine's answer to the slot's choice
       out.v6NamesSlot = !!edit && edit.save === "sclip" && String(edit.def) !== "V6ZERO";
-      out.v6Edit = edit ? JSON.stringify({ save: edit.save, c: edit.c, def: edit.def }) : "none"; renameEnd(false); await wait(300);
-      selectStrip(0, 0); await wait(300); send("w_clipname", sxT(0), 0, ""); await wait(200); select(1, 0); frame1();
+      out.v6Edit = edit ? JSON.stringify({ save: edit.save, c: edit.c, def: edit.def }) : "none";
+      if (edit) { nameIn.value = "V6NAME"; renameEnd(true); } await wait(400); frame1();     // a name entered: it lands on the slot right-clicked (Z7, 348)
+      out.v6Named = sclipOf(0, 3).name === "V6NAME" && sclipOf(0, 0).name === "V6ZERO";
+      send("w_clipname", sxT(0), 3, ""); selectStrip(0, 0); await wait(300); send("w_clipname", sxT(0), 0, ""); await wait(200);
     }
-    out.ok = !!out.v4Trial && !!out.v4Said && out.v4Off !== false && out.v5Shown && out.v6NamesSlot;
+    ui.bopen = was.bopen; ui.bcat = was.bcat; select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = ui.bopen === was.bopen && ui.bcat === was.bcat;
+    out.ok = !!out.v4Trial && !!out.v4Said && out.v4Off !== false && out.v5Shown && out.v6NamesSlot && out.v6Named && out.leftAsFound;
     window.fdSelfTest.v456Result = out; console.log("V4 V5 V6 page check", JSON.stringify(out));
     return out;
   },

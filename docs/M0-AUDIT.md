@@ -13614,3 +13614,23 @@ clips no column showed; and TAKE EMPTY ROWS AWAY moved the track's chosen slot b
 Tests: `fdSelfTest.z6()`: return A's clip in row 12 with a lock; MST off: 8 rows; MST on: 12, as before; its clip emptied, return A shown
 on it; the scene's TAKE EMPTY ROWS AWAY: "THE EMPTY ROWS AT THE END ARE PUT AWAY.", 8 rows. On the tree before: 12 rows with MST off, and
 12 after the words: FAIL. After: pass. The tests of 339, 325, 332 and 336 (`x1`, `u23`, `v456`, `w34`) and 344's pass with them.
+
+## 348. The page's tests leave the page as found and ask for the words said (BETA-18-REVIEW-4 Z7)
+
+Z7 (CHECKED; the tests of 332-337): `v456` left the browser open on KITS and the chosen track changed; `u23` ended by emptying return A's
+chosen clip whole, whatever it held before, and left return A's play head stopped; `v4Said` passed when nothing was said at all (it asked
+only that "HAS ITS OWN PADS AGAIN" was not said); `v6NamesSlot` opened RENAME on the slot right-clicked but entered no name.
+
+- **The fix:** `u23` keeps what it found (the selection, return A's play head, the chosen clip's locks), undoes the lock it put instead of
+  emptying the clip, launches return A's play head again where it was, and checks it (`leftAsFound`); `v456` keeps the browser and the
+  selection and puts them back (`leftAsFound`); `v4Said` asks for the engine's own words ("THE KIT STAYS ON"); V6 enters a name, which
+  must land on the slot right-clicked (slot 4) and not on the chosen one (slot 1, "V6ZERO"), then takes both names away (`v6Named`).
+- **Same pattern searched** (this review's new tests, 339 and 344-347): each saves and puts back what it changes (the selection, the
+  shown return, the browser, the lane's scroll, the arrangement, MST, the rows) and undoes what it put; each asks for the words it expects.
+  The tests choose a return's effect by its title (`stFxHead`), a slot and a menu row by a press or a pick, as the owner does; a few
+  set-ups (a track selected, MST switched, a timeline point that its closed lane does not draw) are made directly and say so.
+
+Tests: `u23`, `v456` and `w34` pass with the stricter checks (`v4Words` "THE KIT STAYS ON: SOMETHING WAS CHANGED AFTER IT WAS PUT ON.";
+V6's name on slot 4). Z8 of the same review (Record on: a chosen track's head on an empty clip counts as playing its row, for the scene
+lights too; a lock-only step inside a long held step lets the key go at that step) asks for nothing to be built; none of this review's tests
+showed either consequence wrong.
