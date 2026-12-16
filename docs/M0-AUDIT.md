@@ -12430,3 +12430,28 @@ asked; undo each. Before the change: "HEARING YOUR KIT ST FXK ON KIT." and all t
 Checked silently by mouse (`?fresh&vol=0`, 1400 by 1200): return B's SAVE AS A RACK; RACKS: "RETURN B  EFFECTS"; clicked with the kit
 track chosen and PREVIEW on: the words above, the pads untouched; right-click: "YOUR EFFECTS RACK RETURN B", LOAD ON KIT: "LOADED YOUR
 EFFECTS RACK RETURN B ON KIT: ITS EFFECT IN PLACE OF KIT'S. …". No error in the console.
+
+## 287. Cmd+C and Cmd+V with a return shown act on the return (BETA-18-REVIEW A5)
+
+A5: with a return or the master shown, Cmd+C copied the hidden track (its header chosen) or its clip; Cmd+V pasted a copied clip
+into the hidden track's slot, made the hidden track a copy of a copied track, and a copied return was always refused ("A RETURN IS
+COPIED OVER THE OTHER RETURN ONLY"), because `copyChosen` and `pasteChosen` (`web/js/main.js`) read `sel.t` and `sel.c`.
+
+- **The fix:** both name what is shown first, the return's own address and its chosen clip (`sxT(strip)`, `sselOf(strip)`), and go
+  where its menus go: with its header chosen, COPY THE TRACK and PASTE OVER IT (`copyTrack`, `pasteTrack`, their words and refusals);
+  a clip, the slot menu's COPY and PASTE HERE. The slot menu's PASTE HERE is now one function, `pasteClip(t, k)`, that Cmd+V calls too,
+  on a track as on a return, so its refusals are the same everywhere: a track's clip on a return "A CLIP OF A TRACK HOLDS NOTES: IT IS
+  PASTED ONTO A TRACK. RETURN A'S CLIPS HOLD LOCKS ONLY."; a return's clip on a track "A CLIP OF RETURN A HOLDS LOCKS ONLY: IT IS PASTED
+  ONTO A RETURN OR THE MASTER." (Cmd+V of a clip on a track now says the menu's "PASTED INTO CLIP n OF X" in place of "PASTED <NAME>
+  INTO CLIP n OF X".) Cmd+X cuts chosen steps only, already on the lane owner (`copySteps`, 267). A device as before (264, 266).
+- **The master's header** has no COPY THE TRACK row: Cmd+C there copies nothing and says "THE MASTER IS NOT COPIED WHOLE. COPY ITS CLIP
+  FROM ITS SLOT, OR ONE OF ITS EFFECTS." (the builder's words, sent to the design session for its own).
+- **Same pattern searched:** the page's keydown handler: Delete of the chosen clip, a note, a device, the arrows, Enter, R and F2 already
+  go by `sxOn` or the lane owner (267, 269); copy and paste were the two left.
+
+Tests (`fdSelfTest.strips()`, `?fresh&vol=0&selftest`): return A shown, its header chosen, Cmd+C: return A copied; return B shown,
+Cmd+V: return B a copy of return A, the track behind unchanged; undo. A lock on return A's clip, Cmd+C on its clip: return A's clip
+copied; return B's slot 6 chosen, Cmd+V: pasted there, the track behind unchanged; undo. A track's slot, Cmd+V of the return's clip:
+refused in the slot menu's words; a track's clip copied, return A's slot 7, Cmd+V: refused, nothing pasted on return A or the track.
+Before the change: "COPIED TRACK KIT", "THAT IS THE TRACK THAT WAS COPIED", "THAT SLOT HOLDS NO CLIP TO COPY", "PASTED BEAT A INTO CLIP
+1 OF KIT". All passing now (with `bigBtn` as in 277).

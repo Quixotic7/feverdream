@@ -2689,11 +2689,12 @@ function copyChosen() {
   if (!S || !model) return;
   if (stepsOn()) return copySteps(false);
   if (arrange && focusKind === "track" && arrChosen()) { const it = arrChosen(); return arrCopyItem(it.t, it); }      // an item chosen on the timeline: it is what is copied
-  if (focusKind === "track") return copyTrack(sel.t);
+  const sx = showMaster && strip >= 0, ot = sx ? sxT(strip) : sel.t, oc = sx ? sselOf(strip) : sel.c;     // a return shown: its own, as its menus' COPY rows (BETA-18-REVIEW A5, 287)
+  if (focusKind === "track") return sx && strip > 1 ? say("THE MASTER IS NOT COPIED WHOLE. COPY ITS CLIP FROM ITS SLOT, OR ONE OF ITS EFFECTS.") : copyTrack(ot);
   if (focusKind === "device" && seldev) return copyDevice();
   if (focusKind === "device") return say("CHOOSE A DEVICE FIRST: PRESS ITS HEADER.");
-  if (!(tr(sel.t).used >> sel.c & 1)) return say("THAT SLOT HOLDS NO CLIP TO COPY.");
-  copyClip(sel.t, sel.c);
+  if (!(tr(ot).used >> oc & 1)) return say("THAT SLOT HOLDS NO CLIP TO COPY.");
+  copyClip(ot, oc);
 }
 function pasteChosen() {
   if (!S || !model) return;
@@ -2701,8 +2702,9 @@ function pasteChosen() {
   const cb = clipboard;
   if (!cb) return say("NOTHING IS COPIED YET. " + CMDKEY.toUpperCase() + "+C COPIES THE CHOSEN CLIP, TRACK OR DEVICE.");
   if (cb.kind === "steps") return pasteSteps();
-  if (cb.kind === "clip") { send("w_clipcopy", cb.t, cb.c, sel.t, sel.c); return say("PASTED " + clipName(cb.t, cb.c) + " INTO CLIP " + (sel.c + 1) + " OF " + trackName(sel.t) + "."); }
-  if (cb.kind === "track") return pasteTrack(sel.t);
+  const sx = showMaster && strip >= 0, ot = sx ? sxT(strip) : sel.t, oc = sx ? sselOf(strip) : sel.c;     // a return shown: onto it, as its menus' PASTE rows (A5, 287)
+  if (cb.kind === "clip") return pasteClip(ot, oc);
+  if (cb.kind === "track") return pasteTrack(ot);
   if (showMaster && strip >= 0) return cb.kind === "device" ? loadPresetStrip(cb.entry, strip, true) : say(SNAME[strip] + " HOLDS EFFECTS ONLY: WHAT IS COPIED IS NOT ONE.");      // (266)
   if (cb.kind === "kit") return loadKit(cb.kit, sel.t);
   const was = flash && flash.text;
@@ -3783,6 +3785,14 @@ function deleteClip(t, k) {                             // the slot empty again;
   send("w_clipop", t, k, 0);
   say(nm + " OF " + trackName(t) + " DELETED. UNDO BRINGS IT BACK.");
 }
+// The copied clip into slot k of t (a track, or a return or the master below 0): the slot menu's PASTE HERE and Cmd+V, one
+// code with one set of refusals (274; 287)
+function pasteClip(t, k) {
+  const sx = t < 0;
+  if (!clipboard || clipboard.kind !== "clip") return say("NO CLIP IS COPIED YET. COPY A CLIP FIRST.");
+  if ((clipboard.t < 0) !== sx) return say(sx ? "A CLIP OF A TRACK HOLDS NOTES: IT IS PASTED ONTO A TRACK. " + trackName(t) + "'S CLIPS HOLD LOCKS ONLY." : "A CLIP OF " + trackName(clipboard.t) + " HOLDS LOCKS ONLY: IT IS PASTED ONTO A RETURN OR THE MASTER.");
+  send("w_clipcopy", clipboard.t, clipboard.c, t, k); say("PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t) + (clipboard.t !== t && sx ? ". ITS LOCKS GO ONTO THE SAME KIND OF DEVICE HERE; ONE WHOSE KIND IS NOT HERE IS DROPPED" : ""));
+}
 // A return's or the master's slot (t below 0) has the same rows, on its own clip, by the same commands (274)
 function clipMenu(t, k) {
   const used = (tr(t).used | madeOf(t)) >> k & 1, on = tr(t).clip === k, sx = t < 0;
@@ -3791,10 +3801,7 @@ function clipMenu(t, k) {
     { label: "RENAME", tip: "Give this clip a name of up to eleven letters", pick: sx ? () => rename(0, Math.min((8 - 1 - t) * CW, W - 88), rowY(k) + ((ROW - HEAD) >> 1), { save: "sclip", def: sclipOf(-1 - t, k).name, ask: (n2) => send("w_clipname", t, k, n2) }) : nameClip },
     { label: on ? "STOP" : "PLAY", tip: on ? "Stop " + trackName(t) : used ? "Play this clip" : "Play this empty slot: the track falls silent", pick: () => send("w_launch", t, on ? -1 : k) },
     { label: "COPY", tip: "Remember this clip, to paste it into another slot", pick: () => copyClip(t, k) },
-    { label: "PASTE HERE", tip: clipboard && clipboard.kind === "clip" ? "Put the copied clip in this slot, replacing what is there" : "No clip is copied yet", pick: () => {
-      if (!clipboard || clipboard.kind !== "clip") return say("NO CLIP IS COPIED YET. COPY A CLIP FIRST.");
-      if ((clipboard.t < 0) !== sx) return say(sx ? "A CLIP OF A TRACK HOLDS NOTES: IT IS PASTED ONTO A TRACK. " + trackName(t) + "'S CLIPS HOLD LOCKS ONLY." : "A CLIP OF " + trackName(clipboard.t) + " HOLDS LOCKS ONLY: IT IS PASTED ONTO A RETURN OR THE MASTER.");
-      send("w_clipcopy", clipboard.t, clipboard.c, t, k); say("PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t) + (clipboard.t !== t && sx ? ". ITS LOCKS GO ONTO THE SAME KIND OF DEVICE HERE; ONE WHOSE KIND IS NOT HERE IS DROPPED" : "")); } },
+    { label: "PASTE HERE", tip: clipboard && clipboard.kind === "clip" ? "Put the copied clip in this slot, replacing what is there" : "No clip is copied yet", pick: () => pasteClip(t, k) },
     ...(used ? [{ label: "DELETE", tip: "Take this clip out: its slot is empty again. Undo brings it back. The Delete key does the same for the chosen clip", pick: () => deleteClip(t, k) }]
       : [{ label: "NEW CLIP", tip: "A new clip here, a bar long and empty. A double click on the slot does the same", pick: () => { newClip(t, k); ui.tab = 1; } }]),
     ...(tr(t).type === 3 ? [{ label: "GRAB...", tip: "The last bars of what was just heard become this clip's sound: resampling after the fact. A list asks how many bars", pick: () => { const pt = { x: mouse.x, y: mouse.y }; setTimeout(() => grabMenu(pt, t, -1, k), 0); } }] : [])]);
@@ -6612,6 +6619,24 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
           userSamples.delete(kt + ":0"); userSamples.delete(st + ":0"); ui.hear = hearWas; askBox = null;
         } else out.fxrClick = "no effects rack, kit track or synth track to test with";
         library.kits = library.kits.filter((q) => q !== k); keepLibrary(); }
+      // Cmd+C and Cmd+V with a return shown act on the return, as its menus' COPY and PASTE rows do (BETA-18-REVIEW A5, 287); the track behind
+      // it is never copied nor pasted over; a track's clip pasted on a return, and a return's on a track, refused in the slot menu's words
+      { const cmdK = (k) => key(k, { metaKey: true }), clipsWas = () => JSON.stringify(model.tracks[t0].clips) + "/" + tr(t0).used, behind = clipsWas(), bWas = sxKinds(1);
+        select(t0, sel.c); selectStrip(0); focusKind = "track"; clipboard = null; cmdK("c"); await wait(100);
+        out.ccReturn = !!clipboard && clipboard.kind === "track" && clipboard.t === A; out.ccReturnSaid = heard().slice(0, 60);
+        selectStrip(1); focusKind = "track"; cmdK("v"); await wait(600);
+        out.cvReturn = sxKinds(1) === sxKinds(0) && /RETURN B IS NOW A COPY OF RETURN A/.test(heard()) && clipsWas() === behind; out.cvReturnSaid = heard().slice(0, 60);
+        send("w_undo", 0); await wait(500); out.cvReturnBack = sxKinds(1) === bWas;
+        send("w_slock", 0, 3, 16, 1, 0.4); await wait(300); const ka = sselOf(0);
+        selectStrip(0); focusKind = "clip"; clipboard = null; cmdK("c"); await wait(100);
+        out.ccClip = !!clipboard && clipboard.kind === "clip" && clipboard.t === A && clipboard.c === ka; out.ccClipSaid = heard().slice(0, 60);
+        selectStrip(1, 5); await wait(300); focusKind = "clip"; cmdK("v"); await wait(500);
+        out.cvClip = ((model.sclips || [])[1] || []).some((q) => q.i === 5 && q.locks.length > 0) && clipsWas() === behind; out.cvClipSaid = heard().slice(0, 60);
+        send("w_undo", 0); await wait(400);
+        select(t0, 6); focusKind = "clip"; cmdK("v"); await wait(300); out.cvClipOnTrack = heard().slice(0, 70); out.cvClipOnTrackNot = clipsWas() === behind;
+        select(t0, 0); focusKind = "clip"; clipboard = null; cmdK("c"); await wait(100); selectStrip(0, 6); await wait(300); focusKind = "clip"; cmdK("v"); await wait(300);
+        out.cvTrackClipOnReturn = heard().slice(0, 70); out.cvTrackClipOnReturnNot = clipsWas() === behind && !((model.sclips || [])[0] || []).some((q) => q.i === 6 && (q.notes.length || q.locks.length));
+        selectStrip(0, ka); await wait(200); clipboard = null; select(t0, sel.c); }
       // a name asked for near the right edge (282): the hidden field stays inside the window and the page does not scroll sideways
       { saveFxRackAsk(A); await wait(100); const rb = nameIn.getBoundingClientRect(); out.nameInWindow = rb.right <= innerWidth && scrollX === 0 && document.documentElement.scrollWidth <= innerWidth; renameEnd(false); }
       // the left bar's tabs, right-clicked (283, the owner): a track's opens the bar's rack list; a return's its effects-rack list
@@ -6661,6 +6686,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       && out.colRowsA === "MUTE|STOP ITS CLIP|COPY THE TRACK|PASTE OVER IT|SAVE AS A RACK|LOAD A RACK" && out.colRowsM === "STOP ITS CLIP|LOAD A RACK"
       && out.fxSaved && out.fxOnB && out.fxUndone && out.fxTrackSave === true && out.fxTrackList && /LOAD A RACK/.test(out.fxTrackRows)
       && out.fxrRowNoKit && out.fxrMenuTitle === "YOUR EFFECTS RACK ST FXK" && out.fxrClick === true && out.fxrOnReturn && out.fxrReturnBack && out.fxrOnSynth && out.fxrSynthBack && out.fxrOnKit && out.fxrKitBack
+      && out.ccReturn && out.cvReturn && out.cvReturnBack && out.ccClip && out.cvClip && /HOLDS LOCKS ONLY/.test(out.cvClipOnTrack) && out.cvClipOnTrackNot && /HOLDS NOTES/.test(out.cvTrackClipOnReturn) && out.cvTrackClipOnReturnNot
       && out.fxMenuNoSwap && out.fxFactory && out.fxFactoryUndone && out.nameInWindow
       && /> RACK: SAVE RACK\|SAVE EFFECTS AS A RACK\|LOAD RACK\.\.\./.test(out.barTrack) && out.barReturn === "RETURN A > RACK: SAVE AS A RACK|LOAD A RACK" && out.barReturnBack === out.barReturn && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed && out.phoneStep
       && out.fnAdd === "QUANTIZE|HUMANIZE|SWING|LENGTH" && /^\[4,0,\d+\]$/.test(out.fnSwing) && out.fnRow === "TAKE IT OUT|MAKE IT QUANTIZE|MAKE IT HUMANIZE|MAKE IT SWING|MAKE IT LENGTH" && out.fnGone;
