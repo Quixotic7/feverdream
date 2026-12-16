@@ -13634,3 +13634,34 @@ Tests: `u23`, `v456` and `w34` pass with the stricter checks (`v4Words` "THE KIT
 V6's name on slot 4). Z8 of the same review (Record on: a chosen track's head on an empty clip counts as playing its row, for the scene
 lights too; a lock-only step inside a long held step lets the key go at that step) asks for nothing to be built; none of this review's tests
 showed either consequence wrong.
+
+## 349. A second kit clicked while one is heard waits for the first one's take-off (BETA-18-REVIEW-4 Z2)
+
+Z2 (CHECKED, 332 half-fixed): kit A heard on the kit track, kit B clicked: the page sent A's take-off (`kitTryUndo`) and put B on at once.
+With a change made since A went on that the page did not send (the Move's own controls, or a change on another column, as V4's rack), the
+engine refused the take-off, said "The kit stays on", and B went on over A; Escape then said "HAS ITS OWN PADS AGAIN" with A's pads on.
+
+- **The fix (the design session's answer (a)):** every take-off is one waited-for answer (`kitOff`, ended by `kitBackEnd`: the snapshot
+  when it is taken off, the engine's "The kit stays on" or the page's "not connected" when it is not; 344's `kitBack`/`kitBackAnswer`
+  reused). `kitTryOn` waits for it before B goes on. Refused: the hearing ends with A kept, the engine's words said and nothing over them;
+  B not put on; B's row stays chosen (`bsel`) but is not heard; Escape has nothing to take back. A click on B then is a new hearing, with A
+  as the track's own pads; Escape gives A back. Allowed: B is put on as before. Escape's take-off (`kitTryCancel`) is the same wait, so a
+  kit clicked straight after Escape waits for that answer too; Escape while a take-off is on its way says its answer when it comes.
+- **Same pattern searched** (`web/js/main.js`: a take-off or undo sent and acted on before its answer): `kitTryUndo`'s other callers (a
+  return shown, another track shown, an effects rack row: nothing is put on after them), `loadKit` while a kit is heard (keeps the heard
+  one, sends no take-off), UNDO/REDO from the menu and Cmd+Z (nothing follows them), `pendingKit` (waits by revision). Only `kitTryOn` put a
+  thing on before the answer.
+- **Asked of the design session, not changed:** after the refusal B's row stays chosen, so the next click on it is a second click on the
+  chosen row: on a kit of your own it also opens the name for typing over after 430 ms (the rename rule of every row; the same today after
+  a heard kit is kept by a change).
+
+Tests: `fdSelfTest.z2()` (page, `?fresh&vol=0&selftest`; each kit chosen by a click on its row in KITS, Escape as a key): two kits made
+from the kit track (each with one pad unlike its own, the change undone, put in the list for the test only). (1) A clicked: heard; B
+clicked: A off, B heard; Escape: the own pads, "KIT HAS ITS OWN PADS AGAIN." (2) A clicked: heard; a pad's source changed in the engine
+directly, as the Move's controls change it (the page sends nothing); B clicked: "THE KIT STAYS ON: SOMETHING WAS CHANGED AFTER IT WAS PUT
+ON.", nothing after it, the pads A's with the change, no kit heard, B's row chosen; Escape: the pads the same, no "HAS ITS OWN PADS AGAIN".
+(3) B clicked again (the rename timer cleared by the test): B heard over A; Escape: A's pads back, "HAS ITS OWN PADS AGAIN". The page is
+left as found (the kits taken out, the changes undone, the browser, the clock). On the tree before (the old lines put back for one run, the
+file then restored, md5 the same): (2) B put on over A and Escape changed the pads: FAIL. After: pass; `z3`, `kit305` and `v456` pass with
+it. Not installed (the owner is at the Move). Not checked on the unit: a refusal from the Move's engine reaches the page as the same
+`refused` (remote.js 83).

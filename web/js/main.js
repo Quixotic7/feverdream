@@ -1852,8 +1852,8 @@ async function run() {
         if (e.data.sound && e.data.sound.ask) { const f = soundAsks.get(e.data.sound.ask); soundAsks.delete(e.data.sound.ask); if (f) f(e.data.sound); }
         else if (e.data.sound) gotSound(e.data.sound);           // a place's sound out of the engine: what was just recorded, for this page to keep
         if (e.data.names) names = e.data.names;
-        if (e.data.refused) { if (kitBackAnswer(e.data.refused)) kitBack = null; say(String(e.data.refused).toUpperCase() + "."); }      // the engine said no, and why (a kit not taken off too: V4, 332; only the take-off's own answer ends its wait: Z3, 344)
-        else if (e.data.snapshot && kitBack) { say(trackName(kitBack.t) + " HAS ITS OWN PADS AGAIN."); kitBack = null; }     // (taken off: the project back whole)
+        if (e.data.refused) { if (kitBackAnswer(e.data.refused)) kitBackEnd(false); say(String(e.data.refused).toUpperCase() + "."); }      // the engine said no, and why (a kit not taken off too: V4, 332; only the take-off's own answer ends its wait: Z3, 344; a second kit's wait too: Z2, 349)
+        else if (e.data.snapshot && kitBack) kitBackEnd(true);     // (taken off: the project back whole)
         if (e.data.project) gotProject(e.data.project, e.data.why);
         if (e.data.loaded !== undefined) {
           const back = e.data.why === "restore";
@@ -2465,10 +2465,12 @@ function loadKit(k, t, chain = false, convert = false) {
 // step (UNDO, b 1), so an edit made meanwhile keeps it on. The rack says PREVIEW while one is heard
 let kitTry = null, kitHear = null, kitSeq = 0;         // kitTry: { key, t, name }, the kit on the track now; kitHear: { t, key, started, launched, go }, kits being heard
 const kitHearing = (t) => !!kitTry && kitTry.t === t;
-function kitTryUndo() {                                  // the kit on the track taken off, if it is still the newest step
+function kitTryUndo(words = false) {                     // the kit on the track taken off, if it is still the newest step; its answer waited for (kitOff: Z2, 349)
   const k = kitTry;
   kitTry = null;
-  if (k) { send("w_kittryback", k.t); resyncAt = performance.now() + 300; }
+  if (!k) return;
+  kitOff = new Promise((res) => { kitBack = { t: k.t, next: res, words }; });     // (marked before it is sent: Z3, 344)
+  send("w_kittryback", k.t); resyncAt = performance.now() + 300;
 }
 function kitTryEnd(keep, playOn = false) {               // kits are no longer being heard: kept, or the track put back as it was
   const h = kitHear;
@@ -2485,6 +2487,8 @@ async function kitTryOn(it) {
   if (!kitHear) kitHear = { t, started: !(S.state[0] > 0), launched: tr(t).clip < 0, go: false };
   kitHear.key = key;
   kitTryUndo();                                         // the one heard before: off, while what plays goes on
+  const off = kitBack && kitOff;
+  if (off && !(await off)) { if (kitHear && kitHear.key === key) kitHear = null; return; }      // and its answer waited for: refused, the hearing ends with it kept, the engine's words said and nothing over them; this one chosen, not heard (Z2, 349)
   const k = await it.kit();
   if (k && fxRack(k)) { kitTryEnd(false); return fxRackNotHeard(k.name); }      // an effects rack is never put on the pads to be heard (286)
   if (!k || seq !== kitSeq || !kitHear || bsel !== key || shownT() !== t || tr(t).type !== 2) return;     // something else chosen meanwhile
@@ -2500,15 +2504,24 @@ async function kitTryOn(it) {
 // comes back whole (a snapshot): "HAS ITS OWN PADS AGAIN"; refused (something was kept since, the engine's rule), its words are said
 // The wait for that answer is marked before the take-off is sent, so an answer given at once (the engine out of reach) ends it; and only the
 // take-off's own answer ends it: its refusal ("The kit stays on"), or the page's own when nothing could be sent (BETA-18-REVIEW-4 Z3, 344)
-let kitBack = null;
+// Another kit clicked while one is heard waits for that answer too (kitOff, true when taken off): refused, the second is not put on over the
+// one the engine kept (BETA-18-REVIEW-4 Z2, 349)
+let kitBack = null, kitOff = null;                     // kitBack: { t, next, words }: next ends kitOff's wait; words, "HAS ITS OWN PADS AGAIN" owed when it is taken off
 const kitBackAnswer = (why) => !!kitBack && /^The kit stays on|^The engine is not connected/.test(String(why));
+function kitBackEnd(off) {                               // the take-off's own answer: taken off (a snapshot) or refused
+  const b = kitBack;
+  kitBack = null; kitOff = null;
+  if (b && b.next) b.next(off);
+  if (off && b && b.words) say(trackName(b.t) + " HAS ITS OWN PADS AGAIN.");
+}
 function kitTryCancel(unchoose = true) {                 // the same kit clicked again, or Escape: the track as it was
   const h = kitHear, on = !!kitTry;
   if (!h) return false;
   if (unchoose) bsel = "";
-  if (on) kitBack = { t: h.t };                         // (marked before it is sent: Z3)
+  if (on) kitTryUndo(true);                             // (its answer said: taken off, or the engine's refusal)
+  else if (kitBack) kitBack.words = true;               // (a take-off already on its way, for a second kit: its answer is said)
   kitTryEnd(false);
-  if (!on) say(trackName(h.t) + " HAS ITS OWN PADS AGAIN.");     // (none put on yet: nothing to take off)
+  if (!on && !kitBack) say(trackName(h.t) + " HAS ITS OWN PADS AGAIN.");     // (none put on yet: nothing to take off)
   return true;
 }
 // The arrow keys in the browser's list (docs/M0-AUDIT.md 134), as in Live's: up and down choose the row before and
@@ -6938,6 +6951,67 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     bsel = was.bsel; ui.bopen = was.bopen; ui.bcat = was.bcat; select(was.t, was.c); frame1();
     out.ok = kt !== undefined && out.trial1 && out.outCleared && out.outSaid && out.back1 && out.trial2 && out.otherSaid && out.back2;
     window.fdSelfTest.z3Result = out; console.log("KIT TAKE-OFF WAIT page check", JSON.stringify(out));
+    return out;
+  },
+  // Z2 of BETA-18-REVIEW-4 (docs/M0-AUDIT.md 349): a second kit clicked while one is heard waits for the first one's take-off. Nothing
+  // between: the first off, the second heard, Escape gives the own pads back. A pad changed from the Move between (the engine's change the
+  // page did not send): the take-off refused, its words said, the second not put on, still chosen, Escape takes nothing back; clicked
+  // again: heard over the first, which Escape gives back. Each kit chosen by a click on its row. -> fdSelfTest.z2Result
+  z2: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, bopen: ui.bopen, bcat: ui.bcat, bsel, nk: library.kits.length, play: S.state[0] > 0, hear: ui.hear, kp: kplace, bc: bcat, bs: bscroll };
+    const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
+    out.kitTrack = kt;
+    if (kt !== undefined) {
+      if (showMaster) selectStrip(strip); select(kt, 0); ui.hear = true; frame1();
+      const pads = () => JSON.stringify(model.tracks[kt].devices.filter((d) => d.role === "pad").map(({ id, ...d }) => d)), own = pads(), clipWas = tr(kt).clip;     // (a kit put on again gives its pads new ids)
+      const made = async (name, pad, pre) => {          // a kit unlike the track's pads: one pad's source changed, kept as a kit, the change undone
+        send("w_padsrc", kt, pad, 1, pre); await wait(300);
+        const k = kitOf(model, kt, name); send("w_undo", 0); await wait(300);
+        return { name, text: k.text.replace(/"name":"[^"]*"/, '"name":"' + name + '"'), sounds: [] };
+      };
+      const A = await made("Z2KITA", 0, 3), B = await made("Z2KITB", 1, 4);
+      out.ownBack = pads() === own;
+      library.kits.push(A, B);
+      ui.bopen = true; browseTo("KITS"); kplace = 0; bsel = ""; bscroll = 0; frame1(); frame1();
+      const row = (name) => { frame1(); const h = hits.find((q) => (q.tip || "").startsWith(name + ", ")); if (h) stPress(h.x + (h.w >> 1), h.y + (h.h >> 1)); return !!h; };
+      // 1. nothing between: A off, B heard, Escape the own pads
+      out.a1 = row("Z2KITA"); await wait(700); const pa = pads();
+      out.aHeard = !!kitTry && kitTry.name === "Z2KITA" && pa !== own;
+      out.b1 = row("Z2KITB"); await wait(900); const pb = pads();
+      out.bHeard = !!kitTry && kitTry.name === "Z2KITB" && pb !== own && pb !== pa;
+      key("Escape"); await wait(800); frame1();
+      out.esc1Words = heard(); out.esc1Back = pads() === own && /HAS ITS OWN PADS AGAIN/.test(out.esc1Words);
+      // 2. A heard, a pad changed from the Move, B clicked: A kept, the engine's words, B not on, Escape changes nothing
+      out.a2 = row("Z2KITA"); await wait(700);
+      out.a2Heard = !!kitTry && kitTry.name === "Z2KITA" && pads() === pa;
+      const m = command("w_padsrc", [kt, 2, 1, 5], { lock: { t: loT(), c: loC(), step: -1 }, sel, inst: instOf, arm: false });
+      node.port.postMessage({ name: m.name, k: m.k, flags: gest.flags(m.name, m.k) }); await wait(400);     // (the engine's own change, as the Move's controls make it: the page sends nothing)
+      const pm = pads();
+      out.moveChanged = pm !== pa;
+      out.b2 = row("Z2KITB"); await wait(900); frame1();
+      out.b2Words = heard();
+      out.b2Refused = /THE KIT STAYS ON/.test(out.b2Words) && !/HEARING/.test(out.b2Words);
+      out.b2NotOn = pads() === pm && !kitTry && !kitHear;
+      out.b2Chosen = bsel === "kit" + "Z2KITB" || /Z2KITB$/.test(bsel);
+      key("Escape"); await wait(700); frame1();
+      out.esc2Same = pads() === pm && !/HAS ITS OWN PADS AGAIN/.test(heard());
+      // 3. B clicked again: a new hearing over A, which Escape gives back
+      out.b3 = row("Z2KITB"); clearTimeout(renameWait); await wait(900);      // (a second click on the chosen row would also open its name: see 349)
+      out.b3Heard = !!kitTry && kitTry.name === "Z2KITB" && pads() !== pm;
+      key("Escape"); await wait(800); frame1();
+      out.esc3Words = heard(); out.esc3Back = pads() === pm && /HAS ITS OWN PADS AGAIN/.test(out.esc3Words);
+      // the page as found: the kit kept and the Move's change undone, the kits taken out of the list, the clock and the clip as they were
+      kitTryEnd(true); send("w_play", was.play ? 1 : 0); if (clipWas < 0) send("w_launch", kt, -1); await wait(200);
+      for (let i = 0; i < 6 && pads() !== own; i++) { send("w_undo", 0); await wait(300); }
+      out.clean = pads() === own;
+      library.kits.splice(was.nk);
+    }
+    bsel = was.bsel; ui.bopen = was.bopen; ui.bcat = was.bcat; bcat = was.bc; bscroll = was.bs; kplace = was.kp; ui.hear = was.hear; select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.ok = kt !== undefined && out.ownBack && out.aHeard && out.bHeard && out.esc1Back && out.a2Heard && out.moveChanged && out.b2Refused && out.b2NotOn
+      && out.b2Chosen && out.esc2Same && out.b3Heard && out.esc3Back && out.clean;
+    window.fdSelfTest.z2Result = out; console.log("A SECOND KIT AFTER A REFUSED TAKE-OFF page check", JSON.stringify(out));
     return out;
   },
   // V4, V5, V6 of BETA-18-REVIEW-3 (docs/M0-AUDIT.md 332-334): a kit heard, an effects rack loaded on return A meanwhile, the kit clicked off:
