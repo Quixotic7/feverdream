@@ -421,6 +421,16 @@ function sendBack(f, ...a) {
   node.port.postMessage({ name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: FLAG_CONT | FLAG_BACK }, m.blob ? [m.blob.buffer] : []);
 }
 let ownTo = null;                                       // an item just made its own: the edits still aimed at its session clip go to its own (until the page's copy shows it)
+// `ownTo` kept true to the project at every change of the page's copy (docs/M0-AUDIT.md 367): let go when its item is gone, plays another
+// clip, or was seen as its own and is linked again (an undo took the making away); so an item laid again at the same bar is made its own afresh
+function ownFollow() {
+  if (!ownTo || !model || !model.tracks[ownTo.t]) return;
+  const its = model.tracks[ownTo.t].items || [];
+  let clip = -1;
+  for (let i = 0; i < its.length; i += 4) if (its[i] === ownTo.at) { clip = its[i + 2]; break; }
+  if (clip === ownTo.to) ownTo.seen = true;
+  else if (clip < 0 || ownTo.seen || clip !== ownTo.from) ownTo = null;
+}
 const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_cliphold", "w_clipput", "w_trackcopy", "w_tool", "w_fn", "w_kitload"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
 const send1 = (f, ...a) => {
   if (SQS >= 0 && SXMM.has(f) && a[0] === sel.t) a = [8 + SQS, ...a.slice(1)];     // a strip's macros, mappings and modulators (248)
@@ -1884,6 +1894,7 @@ async function run() {
       }      // the first message: only the names
       if (!model || !CAT) return;                         // the project itself, or the catalog of devices, has not arrived yet
       S = Object.assign(e.data, derive(model, sel.t, sel.c, e.data.lanes));      // the chosen clip, the session and the arrangement: from the page's own copy
+      ownFollow();
       S.state = stateOf(e.data.state, model, CAT);
       S.seq = Uint8Array.from(model.tracks, (k) => { const d = find(k.devices, "seq"), y = d && CAT.byType.get(d.type); return y ? y.kind : 0; });     // which sequencer plays each track: the project's
       if (fixPitch) { fixPitch = false; lastPitch = tr(sel.t).type === 2 ? 36 + (model.tracks[sel.t].pad | 0) : 48; }     // a project just arrived: the note a new step gets
@@ -7206,6 +7217,50 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.leftAsFound = items() === ib && owns() === ob && JSON.stringify(clipOf(model, t, 0)) === c0;
     out.ok = out.putS && out.goneS && out.itemChosen && out.ownMade && out.putI && out.chosenI && out.goneI && out.leftAsFound;
     window.fdSelfTest.p14Result = out; console.log("THE FIRST NOTE UNDER A CHOSEN ITEM page check", JSON.stringify(out));
+    return out;
+  },
+  // An undo or redo that takes away or brings back a timeline item leaves the page's `ownTo` true to the project (docs/M0-AUDIT.md 367, found
+  // in 362). Ordinary first: an item laid, chosen, a note put in under it: the item is its own, with the note. Then undone until the item is
+  // gone, the same item laid again at the same bar, a note: the item is its own again, the note in its own clip (before: the note went to the
+  // emptied own slot and the item stayed linked). Then one undo and one redo, a note: it goes into the item's own clip, no other made.
+  // The page's `ownTo` is not reset by the test. -> fdSelfTest.own367Result
+  own367: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const mid = (h) => stPress(h.x + (h.w >> 1), h.y + (h.h >> 1));
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab };
+    if (showMaster) { showMaster = false; strip = -1; }
+    const t = 1, AT = 96, items = () => arrParse()[t].length, owns = () => model.tracks[t].clips.filter((q) => q.i >= 16).length, itemAt = () => arrParse()[t].find((i) => i.at === AT);
+    const gridOf = () => { frame1(); return hits.filter((q) => q.y >= TABY && q.start && "cursor" in q && q.w > 100 && q.h > 30).sort((a, b) => b.w * b.h - a.w * a.h)[0]; };
+    const choose = async () => { ui.tab = 0; frame1(); const h = hits.filter((q) => q.menu && q.y < TABY && /Delete takes it out/.test(q.tip || "") && (q.tip || "").includes(" of " + names[t] + ",") && (q.tip || "").includes(", " + posWords(AT) + " for ")).pop(); if (h) mid(h); ui.tab = 1; await wait(500); return !!arrChosen(); };
+    const putAt = async (dx) => { const g = gridOf(); if (g) stPress(g.x + dx, g.y + 5); await wait(500); frame1(); };
+    const ownNotes = () => { const it = itemAt(); return it && it.own ? clipOf(model, t, it.clip).notes.length : -1; };
+    setArrange(false); select(t, 0); await wait(300);
+    const c0 = JSON.stringify(clipOf(model, t, 0)), n0 = clipOf(model, t, 0).notes.length;
+    setArrange(true); await wait(300);
+    const ib = items(), ob = owns();
+    // the ordinary case
+    send("w_arrlay", t, AT, 16, 0, 0); await wait(400);
+    out.chosen1 = await choose();
+    await putAt(35);
+    out.own1 = ownNotes() === n0 + 1 && owns() === ob + 1;
+    // undone until the item is gone, then laid again at the same bar
+    for (let k = 0; k < 8 && (items() !== ib || owns() !== ob); k++) { send("w_undo", 0); await wait(300); }
+    out.undone = items() === ib && owns() === ob;
+    send("w_arrlay", t, AT, 16, 0, 0); await wait(400);
+    out.chosen2 = await choose();
+    await putAt(35);
+    out.ownAgain = ownNotes() === n0 + 1 && owns() === ob + 1;
+    out.sessionSame = JSON.stringify(clipOf(model, t, 0)) === c0;
+    // one undo (the note and the item's own clip), one redo (both back): a note goes into the item's own clip
+    send("w_undo", 0); await wait(400); out.linkedAgain = !!itemAt() && !itemAt().own;
+    send("w_undo", 1); await wait(400); frame1(); out.ownBack = ownNotes() === n0 + 1;
+    await choose(); await putAt(60);
+    out.redoNote = ownNotes() === n0 + 2 && owns() === ob + 1 && JSON.stringify(clipOf(model, t, 0)) === c0;
+    for (let k = 0; k < 10 && (items() !== ib || owns() !== ob); k++) { send("w_undo", 0); await wait(300); }
+    ui.tab = was.tab; setArrange(was.arr); await wait(200); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = items() === ib && owns() === ob && JSON.stringify(clipOf(model, t, 0)) === c0;
+    out.ok = out.chosen1 && out.own1 && out.undone && out.chosen2 && out.ownAgain && out.sessionSame && out.linkedAgain && out.ownBack && out.redoNote && out.leftAsFound;
+    window.fdSelfTest.own367Result = out; console.log("OWNTO AFTER AN UNDO page check", JSON.stringify(out));
     return out;
   },
   // Item 4 of docs/PAGE-CLIPS-SPEC.md, the length (docs/M0-AUDIT.md 363): LENGTH is the clip's end. Ordinary first: a new clip made by a

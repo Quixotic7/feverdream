@@ -14152,3 +14152,26 @@ run 2 seq-test "jumps on every step and eightfold ratchets stay under the cap an
 machine"; run 3 host-test "... the audio thread's longest turn on the server's jobs: 56328 microseconds" (three lines of one cause). Load
 4.6-5.5 throughout, Draw Things and Downie busy on the Mac. No run of make check gave EXIT 0 for this audit; the design session reruns make
 check on a still tree before anything is built on it.
+
+## 367. An undo or redo that takes away or brings back a timeline item leaves `ownTo` true to the project (362's finding)
+
+Reproduced first by the self-test below on the tree before: an item of BASS laid at bar 7, chosen, a note put in under it (the item made its
+own, the note in its own clip); undone until the item was gone; the same item laid again at the same bar, chosen, a note: the item stayed
+linked and the note went into the own slot the undo had emptied (a clip no item plays).
+
+- **Cause:** `ownTo` (the page's memory of "this item's edits go to its own clip, until the page's copy shows it own") was let go only when the
+  chosen item was not at its track and bar, and only when a clip edit was sent. An item laid again at the same bar looked to it like the item
+  it was made for, still waiting to be shown own.
+- **The fix (the page only):** `ownFollow()`, run at every change of the page's copy of the project, reads the item at `ownTo`'s track and bar
+  in the project: seen playing the own clip, it is marked seen; gone, playing another clip, or linked again after it was seen own (an undo
+  took the making away), `ownTo` is let go. The first edit under an item laid again makes it its own afresh. A redo that brings the own item
+  back needs no redirect: the item plays its own clip, and edits go to the clip shown.
+- **Other page-side maps an undo does not follow (reported to the design session, not changed):** `userSamples` (the sound files this page
+  keeps for pads and samplers, by track and slot) is changed by a pad swap, copy and clear (`send1`, `w_padswap`, `w_padcopy`, `w_padclear`)
+  and by a track's copy, and nothing puts it back when the engine undoes them: after an undo of a pad swap the files are kept under the
+  swapped slots (by reading).
+
+Tests: `fdSelfTest.own367()` (page; the item chosen by a press on the timeline, notes by presses on the grid, undo and redo by the engine's
+command). Ordinary first: an item laid, chosen, a note: own, with the note. Then undone until gone, laid again, a note: own again, the
+session clip unchanged; one undo: linked; one redo: own with its note; a note: into the item's own clip, no other made. The test does not
+reset `ownTo`. Before: `ownAgain`, `linkedAgain`, `ownBack`, `redoNote` false. After: all pass, with `p14` and `p12` in the same page.
