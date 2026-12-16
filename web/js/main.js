@@ -436,7 +436,7 @@ const send1 = (f, ...a) => {
   if (f === "w_lockstep") return;                       // which step is chosen for locking is the page's own business: the lock rides in each command
   if (f === "w_mark") { gest.begin(); return; }
   if ((f === "w_pad" && a[2] > 0) || (f === "w_midiin" && (a[1] & 0xf0) === 0x90 && a[3] > 0)) zHandAt = performance.now();     // a note played by hand: ZONES' chosen zone follows it (zonesFollow)
-  const m = command(f, a, { lock: { c: sel.c, step: lockStep }, sel, inst: instOf, arm: !noRec && ui.arm !== false });        // the call as a command (js/cmds.js): what it means is all in the record
+  const m = command(f, a, { lock: { t: loT(), c: loC(), step: lockStep }, sel, inst: instOf, arm: !noRec && ui.arm !== false });     // (the chosen step's owner, the lane owner: a return's step locks only the return's values, BETA-18-REVIEW-2 R3, 306)        // the call as a command (js/cmds.js): what it means is all in the record
   if (!m) return;
   let flags = null;
   if (arrange && ui.tab === 1 && isClipEdit(m.name, m.k) && m.k.c >= 0 && m.k.c < 16) {      // the first change to a linked item's notes, opened from the timeline: it becomes its own (the arranger's notes 1), one step of undo with the change
@@ -6626,6 +6626,23 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     select(kt, 0); kitTryEnd(false); bsel = ""; send("w_play", 0); await wait(300);
     out.ok = out.noTrialOnReturn && out.saidNotKit && out.trackSame && out.trialOnTrack && out.faderNotKept && out.endedOnReturn && out.trackBack;
     window.fdSelfTest.kit305Result = out; console.log("A KIT WITH A RETURN SHOWN page check", JSON.stringify(out));
+    return out;
+  },
+  // A track's value turned with a return's step chosen (BETA-18-REVIEW-2 R3, docs/M0-AUDIT.md 306): the track's fader, pan and send are set,
+  // never locked into the hidden track's clip; a step chosen on the track still locks them there. -> fdSelfTest.lock306Result
+  lock306: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, t0 = 1, DVM = 3;
+    select(t0, 0); send("w_noteput", t0, 0, 0, 60, 100, 0); await wait(300);
+    const trk = () => JSON.stringify((clipOf(model, t0, 0).locks || [])), was = trk(), ret = () => JSON.stringify(sclipOf(0, sselOf(0)).locks || []);
+    selectStrip(0); draw(performance.now()); const rwas = ret(); lockPick(3, false); out.returnStep = lockStep === 3 && SQS === 0;
+    send("w_set", t0, DVM, 0, 0.31); send("w_set", t0, DVM, 1, 0.6); send("w_set", t0, DVM, 2, 0.4); await wait(400);     // the track's level, pan and send A, as its column sends them
+    out.trackNotLocked = trk() === was; out.returnNotLocked = ret() === rwas;
+    out.levelSet = Math.abs(tr(t0).level - 0.31) < 0.02;
+    lockNone(); select(t0, 0); draw(performance.now()); lockPick(3, false); send("w_set", t0, DVM, 0, 0.5); await wait(400);
+    out.trackStepLocks = (clipOf(model, t0, 0).locks || []).some((l) => l[0] === 3);     // (a track's own step: as before)
+    lockNone(); send("w_clipop", t0, 0, 0); send("w_set", t0, DVM, 0, 0.8); send("w_set", t0, DVM, 1, 0.5); send("w_set", t0, DVM, 2, 0); await wait(300);
+    out.ok = out.returnStep && out.trackNotLocked && out.returnNotLocked && out.levelSet && out.trackStepLocks;
+    window.fdSelfTest.lock306Result = out; console.log("A TRACK'S VALUE WITH A RETURN'S STEP CHOSEN page check", JSON.stringify(out));
     return out;
   },
   strips: async () => {

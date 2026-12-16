@@ -14,7 +14,7 @@ const DV_SEQ = 1, DV_SOUND = 2, DV_MIX = 3, LOCKABLE = new Set([2, 4, 5, 10, 11,
 let X = null;                                           // what the sender knows, while a call is being turned into a record
 
 // name the page uses: [the command, how its arguments fill the record]. x is what the page knows that the engine
-// must not be left to remember: the step chosen for locking (x.lock: { c, step }), the chosen clip (x.sel), and
+// must not be left to remember: the step chosen for locking (x.lock: { t, c, step }, t the lane owner whose step it is; 306), the chosen clip (x.sel), and
 // which device a place on a track means now (x.inst(t, dv): its instance id, from the page's copy of the project).
 export const CALLS = {
   w_play: ["PLAY", (on) => F(-1, -1, on)],
@@ -79,12 +79,13 @@ export const CALLS = {
   // locking, a value of the sound or of an effect that can be locked becomes a lock on that step; a clip's own
   // values (the sequencer's speed, feel, length, direction) name the clip they mean
   w_set: ["PARAM_SET", (t, dv, id, v) => {
-    const x = X, lock = x && x.lock && x.lock.step >= 0 && (LOCKABLE.has(dv) || (dv === DV_MIX && x.sel && x.sel.t === t)) ? x.lock : null;     // (the mixer too, of the track whose step is chosen: its level, pan and sends)
+    const x = X, L = x && x.lock, own = !!L && (L.t !== undefined ? L.t === t : dv !== DV_MIX || (!!x.sel && x.sel.t === t));     // (the lock context names its owner, the lane owner: a step chosen on a return locks only the return's values, BETA-18-REVIEW-2 R3, docs/M0-AUDIT.md 306)
+    const lock = own && L.step >= 0 && (LOCKABLE.has(dv) || dv === DV_MIX) ? L : null;     // (the mixer too, of the track whose step is chosen: its level, pan and sends)
     const c = lock ? lock.c : dv === DV_SEQ && x && x.sel && x.sel.t === t ? x.sel.c : -1;
     return F(t, c, id, lock ? lock.step : x && x.arm === false ? -2 : -1, x && x.inst ? x.inst(t, dv) | 0 : 0, v, { dv, lock: !!lock });      // -2: knob moves are not written (the top bar's third record button is off), so Record does not lock it on the playing step
   }],
   // a lock off the chosen step: one (parameter id of device inst), or with id -1 every lock on the step
-  w_unlock: ["PARAM_UNLOCK", (t, id, inst = 0) => X && X.lock && X.lock.step >= 0 ? F(t, X.lock.c, id, X.lock.step, inst) : null],
+  w_unlock: ["PARAM_UNLOCK", (t, id, inst = 0) => X && X.lock && X.lock.step >= 0 && (X.lock.t === undefined || X.lock.t === t) ? F(t, X.lock.c, id, X.lock.step, inst) : null],     // (the owner's own only: 306)
   // a lock put on a step named outright, or taken off it, on the device named by its id: the lanes of locks draw and
   // are drawn on (docs/mockups/32-seq-automation.png). It is the lock a chosen step and a turned knob make
   w_lockdel: ["PARAM_UNLOCK", (t, c, step, inst, id = -1) => F(t, c, id, step, inst)],      // a lock off a step that need not be the chosen one. id -1: every lock that device has there

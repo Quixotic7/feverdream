@@ -12827,3 +12827,27 @@ Tests: `fdSelfTest.kit305()` (page, `?fresh&vol=0&selftest`): a kit made from th
 nothing and is refused in the words above, and the kit track's devices are as they were; on the kit track it is heard; return A's fader
 moved leaves it heard; return A shown ends it, the track as it was. On the tree before: `noTrialOnReturn`, `saidNotKit`, `faderNotKept`
 failed. After: all pass; `fdSelfTest.edit304()` passes; `fdSelfTest.strips()` only `bigBtn` (the preview's size).
+
+## 306. A step chosen on a return locks only the return's values (BETA-18-REVIEW-2 R3)
+
+R3 (READ on the page, reproduced): with return A shown and its step 4 chosen, the chosen track's level, pan or send moved in its column
+(`w_set` of the track's mixer, dv 3) was written as a lock into the hidden track's clip at step 4: the lock context (`cmds.js` `X.lock`) held
+the chosen track's clip and the step chosen on the return, and `w_set` locked the mixer whenever `x.sel.t === t`.
+
+- **The shared cause:** the lock context named a clip and a step, not whose they are. It names its owner now, the lane owner: `send1`
+  hands `{ t: loT(), c: loC(), step }` (the return's clip while a return's steps are shown, the track's otherwise), and `w_set` and
+  `w_unlock` make a lock only on that owner's own values (`L.t === t`). A return's own values never reach this rule: `send1` sends them
+  as the return's lock (`w_slock`, 244) before it. A caller that names no owner (the tools' `{ c: 0, step: -1 }`) keeps the old rule.
+- **What changed besides:** a sound or effect value (`LOCKABLE`) sent for a track other than the lane owner while a step is chosen is set,
+  no longer locked into that track's clip at the chosen step (before, the mixer alone was held to the chosen track).
+- **Same pattern searched:** the page's other senders of locks. `unlockPar` (735) sends `w_unlock` for a track's value; with a return's
+  steps shown its value goes by `w_sunlock` first, and a track's value is now refused by `w_unlock` (it was the hidden track's step).
+  `w_lockput`, `w_lockdel` and `w_lockcarry` name their clip outright (lanes, pastes). The Move: `enc_turned` locks by the lane owner
+  already (258); not changed.
+
+Tests: `fdSelfTest.lock306()` (page, `?fresh&vol=0&selftest`): return A shown, its step 4 chosen; the track's level, pan and send A sent as its
+column sends them: the track's clip has no new lock, return A's clip none either, the track's level is the value sent; then on the track its
+own step 4 chosen, its level is locked there as before.
+On the tree before: `trackNotLocked` and `levelSet` failed (the level was locked at the track's step 4 instead of set). The test's first
+form chose the step before a frame was drawn (`SQS` follows a frame) and is corrected. After: all pass; `edit304`, `kit305` pass;
+`strips()` only `bigBtn`.
