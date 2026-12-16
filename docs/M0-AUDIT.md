@@ -12746,3 +12746,24 @@ the step lights (S1 under return A 003CFF; the master's S1 and the S2 under A an
 - **C10 (MAYBE):** "PART OF THE SCREEN COULD NOT BE DRAWN" when the lane owner changes with MODULATORS open. Not reproduced: with the
   side bar's MODULATORS open, ten switches between a track with a modulator, return A, return B and a track without one, a frame drawn
   after each, no frame faulted. The check stays in the self-test as a guard (`out.modsFrame`).
+
+## 303. Among the returns the chain mark survives an undo and a delete; Copy arms on a return's page (BETA-18-REVIEW C5, C13)
+
+- **C5 (MAYBE, reproduced):** inside a return's modulator's pages, Undo took the modulator away and left the mark on its gone box with
+  the pages open (`C.sxin` 2): the wheel then ran the effect branch of `sx_turn` with a place of 9 or more (`C.sxpg` is [3][4]: a write
+  past its row), and nothing it did was said; the wheel's press did nothing either. `chain_fix`, run before every event, repaired the
+  tracks' marks only. It now repairs the returns' and the master's the same way: a box gone (a modulator or an effect an undo took away)
+  puts the mark on the last box of all for a modulator, else the box before MIX, out of its pages, as a track's.
+- **C13 (a):** a return's modulator taken out with Delete + a press put the mark on MACROS: the mark's place was looked up after the
+  modulator was gone (`c_sx_pos_of` of a box no longer there). The place is taken first now; the mark stays there, on the neighbour that
+  takes it (the next modulator, or the +).
+- **C13 (c):** Copy let go after copying a step armed "the next step pastes once" only in Note Mode; on a return's page in Session Mode
+  (its steps are its clip's, 236) it never armed. It arms there too now.
+- **C13 (b)** (the FM-1's steps among the returns) is reproduced and waits on the design session's answer: with the Move among the
+  returns the FM-1's STEPS view draws the track's clip while its white keys reach the return's (white key 5 put step 5 on return A).
+- **Same pattern searched:** the Move's other places that set a strip's mark after a change (`C.sxsel[s] =`): an effect taken out (the
+  options list and Delete + a press) takes its place before the change already; an effect or modulator put in sets the mark on the new one.
+
+Tests: `tests/sxfix303.txt`: C5: return A's LFO added, its pages entered, Undo; the wheel says "Mix, 4 of 4" and its press "Mix: …";
+C13 (a): two LFOs, the second taken out with Delete + a press: a press then opens the modulators' list (the +), not MACROS; C13 (c):
+Session Mode, the mixer's RETURN A page, step 2 copied, Copy let go, step 9 pressed: "Step 9 pasted". On the tree before: 9 failures.

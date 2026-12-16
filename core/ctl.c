@@ -659,6 +659,7 @@ int c_dev_off(int t, int dv)
 }
 /* The device the wheel stood on has gone (a page took it out, or Undo did): the wheel stands on what is there now,
  * the box before MIX, which is the + or the last effect */
+static int sx_chain(int s, uint8_t *bx, int plist);
 static void chain_fix(void)
 {
     int t;
@@ -675,6 +676,21 @@ static void chain_fix(void)
         }
         if (C.page[t][DV_SOUND] < 0 && !sound_dev(t)->front)    /* the pad chosen now holds a drum synth: it has no sample to stand on */
             C.page[t][DV_SOUND] = 0;
+    }
+    for (t = 0; t < 3; t++) {                           /* a return's or the master's box gone (an undo took its modulator or effect away): as a track's, the
+                                                           last box of all for a modulator, else the box before MIX, out of its pages (BETA-18-REVIEW C5, 303) */
+        uint8_t bx[24];
+        const int n = sx_chain(t, bx, 0);
+        int i, found = 0, im;
+        for (i = 0; i < n; i++)
+            found |= bx[i] == C.sxsel[t];
+        if (found || n < 1)
+            continue;
+        for (im = n - 1; im > 0 && bx[im] != 0; im--)
+            ;
+        C.sxsel[t] = C.sxsel[t] >= SXB_MOD0 && C.sxsel[t] <= SXB_MODADD ? bx[n - 1] : bx[im > 0 ? im - 1 : 0];
+        if (C.sxin[t] == 2)
+            C.sxin[t] = 1;
     }
 }
 
@@ -7510,10 +7526,11 @@ static void sx_press(int s)
     if (sxb_mod(s, b) >= 0) {                           /* a modulator: Delete takes it out, Mute switches it, Shift its list as a track's; else into its values (248) */
         const int ms = sxb_mod(s, b);
         if (C.del.down) {
+            const int at = c_sx_pos_of(s, b);           /* (its place, before it goes: the mark stays there, on the neighbour that takes it, as a track's does: BETA-18-REVIEW C13, 303) */
             C.del.used = 1;
             if (cmd(FC_MOD, FD_NT + s, -1, 0, ms, 0, 0)) {
                 memmove(&C.sxmpg[s][ms], &C.sxmpg[s][ms + 1], (size_t)(FD_NMOD - 1 - ms)), C.sxmpg[s][FD_NMOD - 1] = 0;
-                C.sxsel[s] = (uint8_t)c_sx_box_at(s, clampi(c_sx_pos_of(s, b), 0, c_sx_boxes(s) - 1));
+                C.sxsel[s] = (uint8_t)c_sx_box_at(s, clampi(at, 0, c_sx_boxes(s) - 1));
                 msg("MODULATOR", "REMOVED");
             }
             return;
@@ -9000,7 +9017,7 @@ static void on_cc(int cc, int v)
             C.cb_hold = 0;
             say("Copy");
         } else {
-            if (C.cb_hold && C.mode == MODE_NOTE)
+            if (C.cb_hold && (C.mode == MODE_NOTE || c_sx_strip() >= 0))     /* (a return's page in Session Mode shows its clip's steps too: BETA-18-REVIEW C13, 303) */
                 C.cb_armed = 1;
             C.copy.down = 0, C.cb_hold = 0, C.tcb = 0, C.scb = 0;
         }
