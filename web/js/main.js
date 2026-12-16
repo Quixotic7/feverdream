@@ -2421,6 +2421,7 @@ function kitPut(k, t, chain = false) {                  // chain: with its effec
     rev: model.rev, seen: 0, until: now + 4000 };
 }
 function loadKit(k, t, chain = false, convert = false) {
+  if (fxRack(k)) return loadFxRack(k, t);             // an effects rack is never a kit: no CONVERT, the track's kept pad sounds stay (BETA-18-REVIEW A4, 286)
   if (tr(t).type !== 2 && !(chain && convert)) {       // a kit's rack on another kind of track: asked first, an empty one simply made a kit track (7.4)
     if (!chain) return say(trackName(t) + " IS NOT A KIT. A KIT GOES ON A KIT TRACK.");
     if (tr(t).type === 4) return loadKit(k, t, chain, true);
@@ -2455,6 +2456,7 @@ function kitTryEnd(keep, playOn = false) {               // kits are no longer b
   if (!h || keep || playOn || !h.go) return;
   if (h.started) send("w_play", 0); else if (h.launched) send("w_launch", h.t, -1);
 }
+const fxRackNotHeard = (name) => say(String(name).toUpperCase() + ", YOUR EFFECTS RACK: IT IS NOT HEARD BEFORE IT LOADS. DOUBLE-CLICK OR DRAG TO LOAD IT.");     // (286)
 async function kitTryOn(it) {
   const t = sel.t, key = it.kind + it.label, seq = ++kitSeq;
   if (tr(t).type !== 2) { kitTryEnd(false); return say(it.label + ": CHOOSE A KIT TRACK TO HEAR IT THERE. DOUBLE-CLICK OR DRAG TO LOAD IT."); }
@@ -2463,6 +2465,7 @@ async function kitTryOn(it) {
   kitHear.key = key;
   kitTryUndo();                                         // the one heard before: off, while what plays goes on
   const k = await it.kit();
+  if (k && fxRack(k)) { kitTryEnd(false); return fxRackNotHeard(k.name); }      // an effects rack is never put on the pads to be heard (286)
   if (!k || seq !== kitSeq || !kitHear || bsel !== key || sel.t !== t || tr(t).type !== 2) return;     // something else chosen meanwhile
   kitPut(k, t, !!it.chain);
   kitTry = { key, t, name: k.name, chain: !!it.chain };
@@ -4563,8 +4566,8 @@ let browList = [], bkeep = "";                          // bkeep: a row chosen b
 const browAt = new Map();                               // where each row of the list was drawn last: its key, to where its name begins
 let renameWait = 0;
 function keptRename(kind, one) {
-  const list = kind === "kit" ? library.kits : library.presets, same = (q) => q !== one && (kind === "kit" || (q.device === one.device && isChain(q) === isChain(one))), what = kind === "kit" ? "KIT" : (one.device || "") + (isChain(one) ? " RACK" : " PRESET");
-  const key = (kind === "kit" ? "your kit" : one.device + (isChain(one) ? " chain" : " preset")) + one.name;
+  const list = kind === "kit" ? library.kits : library.presets, same = (q) => q !== one && (kind === "kit" || (q.device === one.device && isChain(q) === isChain(one))), what = kind === "kit" ? (fxRack(one) ? "EFFECTS RACK" : "KIT") : (one.device || "") + (isChain(one) ? " RACK" : " PRESET");     // (an effects rack is never called a kit: 286)
+  const key = (kind === "kit" ? (fxRack(one) ? "your effects rack" : "your kit") : one.device + (isChain(one) ? " chain" : " preset")) + one.name;
   rename(sel.t, ...spotAt(key), { save: "ask", def: one.name, what, ask: (name) => {
     if (!name || name === one.name) return;
     if (list.some((q) => same(q) && sameName(q.name, name))) return say("YOU HAVE A " + what + " CALLED " + name + " ALREADY. IT KEEPS ITS NAME, AND SO DOES THIS ONE.");
@@ -4574,10 +4577,11 @@ function keptRename(kind, one) {
   } });
 }
 function keptMenu(kind, one) {
-  const list = kind === "kit" ? library.kits : library.presets, same = (q) => q !== one && (kind === "kit" || (q.device === one.device && isChain(q) === isChain(one))), what = kind === "kit" ? "KIT" : (one.device || "") + (isChain(one) ? " RACK" : " PRESET");
+  const list = kind === "kit" ? library.kits : library.presets, same = (q) => q !== one && (kind === "kit" || (q.device === one.device && isChain(q) === isChain(one))), what = kind === "kit" ? (fxRack(one) ? "EFFECTS RACK" : "KIT") : (one.device || "") + (isChain(one) ? " RACK" : " PRESET");     // (an effects rack is never called a kit: 286)
   const named = (q, name) => { q.name = name; try { const j = JSON.parse(q.text); j.name = name; q.text = JSON.stringify(j); } catch {} };
   openMenu(mouse.x, mouse.y, "YOUR " + what + " " + one.name, [
-    { label: "LOAD ON " + loName(), tip: "As a double-click does", pick: () => setTimeout(() => (kind === "kit" ? loadKit(one, sel.t, ui.bcat === "RACKS") : showMaster && strip >= 0 ? loadPresetStrip(one, strip) : loadPreset(one, sel.t)), 0) },
+    { label: "LOAD ON " + loName(), tip: "As a double-click does", pick: () => setTimeout(() => (kind === "kit" ? loadOn(fxRack(one) ? { label: one.name, fxr: one, load: (t) => loadFxRack(one, t) }      // (on the return shown, or the track: 286)
+      : { label: one.name, chain: ui.bcat === "RACKS", load: (t) => loadKit(one, t, ui.bcat === "RACKS") }, sel.t) : showMaster && strip >= 0 ? loadPresetStrip(one, strip) : loadPreset(one, sel.t)), 0) },
     { label: "RENAME", tip: "Give your " + what.toLowerCase() + " " + one.name + " another name. A second click on it in the list does the same, and so does Command or Control with R", pick: () => setTimeout(() => keptRename(kind, one), 0) },
     { label: "TAGS...", tip: "Put a tag of yours on " + one.name + ", or take one off. The browser's tag buttons then show only what carries it", pick: () => setTimeout(() => keptTagMenu(one), 0) },
     { label: "MAKE A COPY", tip: "A second one like it, under the next free name", pick: () => { const copy = JSON.parse(JSON.stringify({ ...one, sound: undefined, sounds: undefined })); if (one.sound) copy.sound = one.sound; if (one.sounds) copy.sounds = one.sounds;
@@ -4750,7 +4754,7 @@ function browserItems(cat) {
   } else if (cat === "RACKS") {                        // a kit with its effects: saved as a chain, or a kit saved before chains were that holds effects (docs/M0-AUDIT.md 138)
     const chains = library.kits.filter(kitRack), synths = library.presets.filter(isChain);
     if (!chains.length && !synths.length && !library.kits.some(fxRack)) list.push({ head: "NONE YET.", head2: "EDIT > SAVE AS A RACK" });
-    library.kits.filter(fxRack).forEach((k) => list.push({ label: k.name, kind: "your effects rack", icon: "fx", tag: "EFFECTS", utags: keptTags(k), rename: () => keptRename("kit", k), kit: () => k, fxr: k, load: (t) => loadFxRack(k, t), menu: () => keptMenu("kit", k) }));     // (281)
+    library.kits.filter(fxRack).forEach((k) => list.push({ label: k.name, kind: "your effects rack", icon: "fx", tag: "EFFECTS", utags: keptTags(k), rename: () => keptRename("kit", k), fxr: k, load: (t) => loadFxRack(k, t), menu: () => keptMenu("kit", k) }));     // (281; never a kit, so never heard on a kit track: 286)
     chains.forEach((k) => list.push({ label: k.name, kind: "your rack", icon: "fx", tag: "KIT", utags: keptTags(k), rename: () => keptRename("kit", k), kit: () => k, chain: true, load: (t) => loadKit(k, t, true), menu: () => keptMenu("kit", k) }));
     synths.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " chain", dev: f.device, tag: "INSTRUMENT", right: f.device, icon: "keys", utags: keptTags(p), rename: () => keptRename("preset", p), load: (t) => loadChain(p, t, f), menu: () => keptMenu("preset", p) }); });      // a synth's (docs/M0-AUDIT.md 139)
   }
@@ -4919,7 +4923,7 @@ function hearPlay() {
 }
 async function hearChoose(it, play) {                   // a thing chosen in the browser: its sound made ready, and played if asked
   const key = it.hear && it.hear.url ? it.hear.url : it.kind + it.label;
-  if (!it.hear) { if (hearing.key !== key) { hearStop(); hearing = { ...hearing, key, label: it.label, pcm: null, busy: false, out: null }; } if (it.kit && play && !(kitHear && kitHear.key === key)) kitTryOn(it); return; }      // a kit: heard on the kit track (docs/M0-AUDIT.md 133)
+  if (!it.hear) { if (hearing.key !== key) { hearStop(); hearing = { ...hearing, key, label: it.label, pcm: null, busy: false, out: null }; } if (it.kit && play && !(kitHear && kitHear.key === key)) kitTryOn(it); else if (it.fxr && play) fxRackNotHeard(it.label); return; }      // a kit: heard on the kit track (docs/M0-AUDIT.md 133)
   if (hearing.key !== key) { hearStop(); hearing = { ...hearing, key, label: it.label, pcm: heard.get(key) || null, busy: !heard.has(key), out: null }; }
   try { const pcm = await hearPcm(key, it.hear); if (hearing.key === key) { hearing.pcm = pcm; hearing.busy = false; hearing.out = null; if (play) hearPlay(); } }
   catch { if (hearing.key === key) { hearing.busy = false; say("THAT SOUND COULD NOT BE MADE READY TO HEAR."); } }
@@ -6584,6 +6588,30 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         trackMenu(t0); out.fxTrackRows = colRows(); if (t1 !== undefined) { trackMenu(t1); out.fxTrackSave = /SAVE EFFECTS AS A RACK/.test(colRows()); } else out.fxTrackSave = "no track with an effect";
         rackMenu(t0, 0, 0); out.fxTrackList = !!menu && menu.items.some((r) => r.label === "ST FX  EFFECTS"); menu = null;
         library.kits = library.kits.filter((q) => q !== k); keepLibrary(); }
+      // an effects rack is never a kit (BETA-18-REVIEW A3, A4; 286): a click with PREVIEW on is not heard on a kit track and leaves its
+      // kept pad sounds; LOAD ON loads it on the return shown, or on the track shown, as an effects rack; no CONVERT asked; undo each
+      { saveFxRack(A, "ST FXK"); const k = library.kits.find((q) => fxRack(q) && q.name === "ST FXK"), aKinds = sxKinds(0), hearWas = ui.hear;
+        const tK = (q) => (model.tracks[q].devices || []).filter((d) => d.role === "ins").map((d) => d.type).join(",");
+        const kt = [...Array(8).keys()].find((q) => tr(q).type === 2), st = [...Array(8).keys()].find((q) => tr(q).type === 0);
+        if (k && kt !== undefined && st !== undefined) {
+          const ktWas = tK(kt), stWas = tK(st), aWas = sxKinds(0), kept = () => userSamples.has(kt + ":0") && userSamples.has(st + ":0");
+          userSamples.set(kt + ":0", { t: kt, slot: 0, name: "ST KEPT", data: null }); userSamples.set(st + ":0", { t: st, slot: 0, name: "ST KEPT", data: null });
+          select(kt, sel.c); const row = browserItems("RACKS").find((r) => r.fxr === k); out.fxrRowNoKit = !!row && !row.kit;
+          keptMenu("kit", k); out.fxrMenuTitle = menu ? menu.title : ""; menu = null;
+          ui.hear = true; if (row) { bsel = row.kind + row.label; await hearChoose(row, true); await wait(600); }
+          out.fxrClick = !!row && !kitTry && !kitHear && tK(kt) === ktWas && kept() && /DOUBLE-CLICK OR DRAG TO LOAD IT/.test(heard()); out.fxrClickSaid = heard().slice(0, 90);
+          kitTryEnd(false);
+          const loadOnRow = async () => { keptMenu("kit", k); const lo = menu && menu.items.find((r) => /^LOAD ON/.test(r.label)), l = lo ? lo.label : ""; menu = null; askBox = null; if (lo) { lo.pick(); await wait(700); } return l; };
+          const bWas2 = sxKinds(1); selectStrip(1);
+          out.fxrLoadOnB = await loadOnRow(); out.fxrOnReturn = sxKinds(1) === aKinds && bWas2 !== aKinds && sxKinds(0) === aWas && tK(kt) === ktWas && kept() && !askBox && /ON RETURN B/.test(heard());
+          send("w_undo", 0); await wait(500); out.fxrReturnBack = sxKinds(1) === bWas2;
+          select(st, sel.c); out.fxrLoadOnSynth = await loadOnRow(); out.fxrOnSynth = tK(st) !== stWas && tr(st).type === 0 && kept() && !askBox && /EFFECTS RACK ST FXK ON/.test(heard());
+          send("w_undo", 0); await wait(500); out.fxrSynthBack = tK(st) === stWas;
+          select(kt, sel.c); out.fxrLoadOnKit = await loadOnRow(); out.fxrOnKit = tK(kt) !== ktWas && tr(kt).type === 2 && kept() && !askBox && /EFFECTS RACK ST FXK ON/.test(heard());
+          send("w_undo", 0); await wait(500); out.fxrKitBack = tK(kt) === ktWas;
+          userSamples.delete(kt + ":0"); userSamples.delete(st + ":0"); ui.hear = hearWas; askBox = null;
+        } else out.fxrClick = "no effects rack, kit track or synth track to test with";
+        library.kits = library.kits.filter((q) => q !== k); keepLibrary(); }
       // a name asked for near the right edge (282): the hidden field stays inside the window and the page does not scroll sideways
       { saveFxRackAsk(A); await wait(100); const rb = nameIn.getBoundingClientRect(); out.nameInWindow = rb.right <= innerWidth && scrollX === 0 && document.documentElement.scrollWidth <= innerWidth; renameEnd(false); }
       // the left bar's tabs, right-clicked (283, the owner): a track's opens the bar's rack list; a return's its effects-rack list
@@ -6632,6 +6660,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       && /^RENAME\|(PLAY|STOP)\|COPY\|PASTE HERE\|(DELETE|NEW CLIP)$/.test(out.slotRows) && out.pastedOnB && /HOLDS LOCKS ONLY/.test(out.noTrackPaste) && out.modeToggle && out.folNamesReturn
       && out.colRowsA === "MUTE|STOP ITS CLIP|COPY THE TRACK|PASTE OVER IT|SAVE AS A RACK|LOAD A RACK" && out.colRowsM === "STOP ITS CLIP|LOAD A RACK"
       && out.fxSaved && out.fxOnB && out.fxUndone && out.fxTrackSave === true && out.fxTrackList && /LOAD A RACK/.test(out.fxTrackRows)
+      && out.fxrRowNoKit && out.fxrMenuTitle === "YOUR EFFECTS RACK ST FXK" && out.fxrClick === true && out.fxrOnReturn && out.fxrReturnBack && out.fxrOnSynth && out.fxrSynthBack && out.fxrOnKit && out.fxrKitBack
       && out.fxMenuNoSwap && out.fxFactory && out.fxFactoryUndone && out.nameInWindow
       && /> RACK: SAVE RACK\|SAVE EFFECTS AS A RACK\|LOAD RACK\.\.\./.test(out.barTrack) && out.barReturn === "RETURN A > RACK: SAVE AS A RACK|LOAD A RACK" && out.barReturnBack === out.barReturn && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed && out.phoneStep
       && out.fnAdd === "QUANTIZE|HUMANIZE|SWING|LENGTH" && /^\[4,0,\d+\]$/.test(out.fnSwing) && out.fnRow === "TAKE IT OUT|MAKE IT QUANTIZE|MAKE IT HUMANIZE|MAKE IT SWING|MAKE IT LENGTH" && out.fnGone;

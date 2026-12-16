@@ -12400,3 +12400,33 @@ Tests:
   listed into a list of one: its first effect's data is its own (before: the fourth effect's).
 - `web/test.mjs`: 8 modulators each on return A, return B and the master from the page's calls: all 24 in a page's copy (before:
   8/5/0).
+
+## 286. An effects rack is never a kit in the page (BETA-18-REVIEW A3, A4)
+
+A3: the browser's row for an effects rack carried the kit's `kit: () => k`. With a kit track chosen and PREVIEW on, one click put it
+on the track's pads to be heard (`kitTryOn` → `kitPut`), which forgot every sound loaded into that track's pads (`userSamples`,
+`keepSamples`) while the engine replaced the track's effects: "HEARING YOUR KIT …". With a return shown the click went to the hidden
+track. A4: its right-click LOAD ON row called `loadKit(one, sel.t)`: the hidden track with a return shown, and on a synth, sampler or
+audio track a CONVERT question whose yes cleared that track's pad sounds.
+
+- **The fix, at what they share:** `loadKit` loads an effects rack as one (`loadFxRack`) whoever asks, so no path reaches `kitPut`
+  with one (the clipboard's paste, a row, a menu); `kitTryOn` refuses one in words and ends any kit being heard; the browser's row has
+  no `kit`, so a click never tries it on the pads.
+- **One click with PREVIEW on** says, the design session's rule in the kit's style: "RETURN B, YOUR EFFECTS RACK: IT IS NOT HEARD
+  BEFORE IT LOADS. DOUBLE-CLICK OR DRAG TO LOAD IT." The row's tip is now a loading row's: "Double-click or Enter to load it on KIT,
+  or drag it to a track".
+- **LOAD ON** goes as a double-click goes (`loadOn`): on the return or the master shown, else on the chosen track, as an effects rack.
+  The menu's title, RENAME's and FORGET's words call it "YOUR EFFECTS RACK" (they said "YOUR KIT").
+- **Same pattern searched:** every caller of `kitPut` (`loadKit`, `kitTryOn`) and of `loadKit` (the kit and rack rows, `keptMenu`, the
+  clipboard's paste of a kit at Cmd+V, the drop): all now go through the guard. Cmd+V with a return shown is A5's (287).
+
+Tests (`fdSelfTest.strips()`, run silently with `?fresh&vol=0&selftest`): return A's rack "ST FXK" saved; its browser row has no kit;
+the menu's title; on the kit track with PREVIEW on one click: no kit heard, the kit track's effects and both tracks' kept pad sounds
+unchanged, the words said; LOAD ON with return B shown: return B holds the rack's effects, return A and the kit track unchanged, no
+question asked; undo; LOAD ON on the synth track and on the kit track: their effects replaced, kind kept, pad sounds kept, nothing
+asked; undo each. Before the change: "HEARING YOUR KIT ST FXK ON KIT." and all three LOAD ON rows failed. All passing now (with
+`bigBtn` as in 277).
+
+Checked silently by mouse (`?fresh&vol=0`, 1400 by 1200): return B's SAVE AS A RACK; RACKS: "RETURN B  EFFECTS"; clicked with the kit
+track chosen and PREVIEW on: the words above, the pads untouched; right-click: "YOUR EFFECTS RACK RETURN B", LOAD ON KIT: "LOADED YOUR
+EFFECTS RACK RETURN B ON KIT: ITS EFFECT IN PLACE OF KIT'S. …". No error in the console.
