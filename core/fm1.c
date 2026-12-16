@@ -1929,13 +1929,25 @@ static void well_icon(int x, int y, int w, int h, const fd_target *g, uint16_t h
                 px(x + 1 + i, y + 1 + j, hue);
 }
 
+static int pic_well(int x, int y, int w, int h, uint16_t hue);
 static int dev_pic(int x, int y, int w, int h, int t, int dv, uint16_t hue)
 {
-    /* the Move's picture (128 x 64, its lines at rows 13 to 63) shrunk into the well: a dot lit where any of the
-     * dots it covers is, so a one-dot line survives */
     const int sl = DV_INS_SLOT(dv), k = sl >= 0 ? P.t[t].ins[sl] : -1;
     if ((k != IN_EQ8 && k != IN_SCOPE && k != IN_SPECTRUM) || !c_fm1_dev_pic(&icon_g, t, dv))
         return 0;
+    return pic_well(x, y, w, h, hue);
+}
+static int sx_pic(int x, int y, int w, int h, int s, uint16_t hue)     /* among the returns: the chosen box's, as the Move draws it on its page (Y7, 354) */
+{
+    const int box = C.sxsel[s], k = box >= 1 && box <= m_sx_n(&P, s) ? m_sx_kind(&P, s, box - 1) : -1;
+    if ((k != IN_EQ8 && k != IN_SCOPE && k != IN_SPECTRUM) || !c_fm1_sx_pic(&icon_g, s, box))
+        return 0;
+    return pic_well(x, y, w, h, hue);
+}
+static int pic_well(int x, int y, int w, int h, uint16_t hue)
+{
+    /* the Move's picture (128 x 64, its lines at rows 13 to 63) shrunk into the well: a dot lit where any of the
+     * dots it covers is, so a one-dot line survives */
     const int iw = w - 2, ih = h - 2;
     for (int j = 0; j < ih; j++) {
         const int y0 = 13 + j * 51 / ih, y1e = 13 + (j + 1) * 51 / ih, y1 = y1e > y0 ? y1e : y0 + 1;   /* (larger than the picture: each dot its nearest) */
@@ -2080,7 +2092,7 @@ static void draw_track(uint32_t now)
     }
     if (have) {
         char num[16], unit[8], sp[64];
-        const int pic = sx < 0 && dev_pic(4, 25, 112, 30, t, C.dev[t], hue);     /* EQ 8's whole curve, SCOPE's and SPECTRUM's picture (a track's) */
+        const int pic = sx < 0 ? dev_pic(4, 25, 112, 30, t, C.dev[t], hue) : sx_pic(4, 25, 112, 30, sx, hue);     /* EQ 8's whole curve, SCOPE's and SPECTRUM's picture (a return's too: Y7, 354) */
         if (!pic)
             well_icon(4, 25, 112, 30, &focus, hue, now);
         if (now < F.val_t) {                            /* the knob's name and value over the well only a moment after it turned, on every device (the owner, 13 December) */
@@ -2090,7 +2102,9 @@ static void draw_track(uint32_t now)
             fillr(6, 27, tw(s, F_SANS, 1) + 4, 9, WELL);
             text(8, 28, s, INK, F_SANS, 1);
         }
-    }
+    } else if (sx >= 0)                                 /* a return's EQ 8 on its first page: its knobs are the chosen band's own (the Move's e8_knob), none a
+                                                           target here; its curve is drawn all the same, as the Move draws it (Y7, 354) */
+        sx_pic(4, 25, 112, 30, sx, hue);
     if (F.keys_on) {                                    /* the notes held, green, in the well */
         static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
         s[0] = 0;

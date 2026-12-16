@@ -13788,3 +13788,29 @@ each sounds on the chosen track, changes no clip (every track's and every return
 passes on the tree before too. FM-1 behaviour is proven by `tools/fm1test.c` only: no FM-1 is linked to the unit. Not installed. make check:
 the first run failed three host timing checks (the audio thread's jobs, longest 7871 microseconds; the machine's load 3.5 to 4.0), which
 this change cannot reach; the run again: EXIT 0.
+
+## 354. A return's EQ 8 in the FM-1's TRACK draws its curve, from the picture the Move draws on its page (BETA-18-REVIEW-4 Y7)
+
+Y7 (asked by 341): among the returns the FM-1's TRACK view drew a return's or the master's EQ 8 with no curve. Two causes: the well's
+picture asked only a track's device (`dev_pic` behind `sx < 0 &&`); and on a return's EQ 8 first page no knob has a target for the FM-1
+(`c_target` answers none there: the Move's own knobs are the chosen band's, `e8_knob`, 232), so the well, drawn only for a knob with a
+target, stayed empty. The Move's own screen draws that return's curve on its page (`ui.c` `draw_strip`: `dv_basics_at` on the strip's
+place), so this is no Move gap.
+
+- **The fix:** one new function in `core/ui.c`, `c_fm1_sx_pic()`: a return's or the master's effect's picture, as the Move draws it on
+  its page (`dv_basics_at` on `FD_PT_STRIP`, the same call `draw_strip` makes): EQ 8's whole curve with its bands' dots, SCOPE's and
+  SPECTRUM's pictures. `core/fm1.c`: the shrinking into the well is one function (`pic_well`), fed by a track's device (`dev_pic`, as
+  before) or by the return's chosen box (`sx_pic`, `C.sxsel`); among the returns it is drawn with a knob's target or without one (a
+  return's EQ 8 first page). A track's well is drawn as before.
+- **Same pattern searched** (`core/fm1.c`: a picture asked by `C.trk` or only with a knob's target): the VIEW (`dev_pic_cover`,
+  `on_view`: a track's SCOPE or SPECTRUM over the whole screen; `on_view` is false among the returns: not changed, asked); FX (`draw_fx`:
+  the bus's well draws the focused knob's icon, never a picture, for a track's bus as for a return's: by design there, not changed). Not
+  changed, asked of the design session: on a return's EQ 8 first page the FM-1's K1-K4 show no names (no target: the Move's band knobs),
+  though they turn the band's values on the Move.
+
+Tests: `tools/fm1test.c` Y7: a track with a free place gets EQ 8, chosen in TRACK: its curve in the well (shot `28-track-eq8`); EQ 8 put on
+return A, its values as the track's; the returns shown, its black key chooses it: the well's dots are the same as the track's EQ 8's
+(shot `29-track-return-eq8`); the Move's knob 1 on its page to band 3, its knob 5 (that band's GAIN) up: the curve moves (shot
+`30-track-return-eq8-gain`). On the tree before (the test built against HEAD's `core/`): the return's curve and its move FAIL; the
+track's EQ 8 picture `28-track-eq8.png` is the same file, md5 for md5, before and after. FM-1 behaviour is proven by `tools/fm1test.c` only:
+no FM-1 is linked to the unit. Not installed.

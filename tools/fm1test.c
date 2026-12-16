@@ -900,6 +900,83 @@ int main(void)
         said("");
     }
 
+    /* BETA-18-REVIEW-4 Y7 (docs/M0-AUDIT.md 354): among the returns TRACK draws a return's EQ 8 as a track's: its whole curve in the well,
+     * from the picture the Move draws on that return's page; it moves when a band's gain changes. A track's EQ 8 well as before (shot
+     * 28-track-eq8, the same file as on the tree before) */
+    {
+        const int was = C.trk;
+        static uint8_t tw[110 * 28], rw[110 * 28], rw2[110 * 28];
+        int ch[NCHAIN], i, slot = -1, added = 0, t = -1;
+        for (int q = 0; q < FD_NT && t < 0; q++)                                            /* a track with a free place */
+            for (i = 0; i < FD_NINS && t < 0; i++)
+                if (P.t[q].type != TY_AUDIO && !P.t[q].ins[i])
+                    t = q;
+        if (t >= 0)
+            c_fm1_cmd(FC_TRACK_CHOOSE, -1, -1, t, 0, 0, 0), step(20);
+#define WELL_BITS(b) do { for (int y_ = 0; y_ < 28; y_++) for (int x_ = 0; x_ < 110; x_++) b[y_ * 110 + x_] = at(5 + x_, 26 + y_) != RGB(0x0b0d13); } while (0)
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* (the tracks) */
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        for (i = 0; t >= 0 && i < FD_NINS && slot < 0; i++)
+            if (!P.t[t].ins[i])
+                slot = i;
+        ok("Y7: a free place on the track for an EQ 8", slot >= 0);
+        if (slot >= 0) {
+            fd_test_cmd(FC_INSERT_ADD, t, -1, -1, IN_EQ8), step(20), added = 1;
+            const int n = c_chain(t, ch);
+            for (i = 0; i < n; i++)
+                if (DV_INS_SLOT(ch[i]) == slot)
+                    C.dev[t] = ch[i], C.indev[t] = 0;
+            step(1600);
+            shot("28-track-eq8");
+            WELL_BITS(tw);
+            int lit = 0;
+            for (i = 0; i < 110 * 28; i++)
+                lit += tw[i];
+            ok("Y7: a track's EQ 8: its curve in the well, as before", P.t[t].ins[slot] == IN_EQ8 && lit > 50);
+            const int ne0 = m_sx_n(&P, 0);
+            c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_EQ8, 0), step(20);                       /* EQ 8 on return A, its values as the track's */
+            {
+                static int16_t au[2 * 512];
+                for (i = 0; i < 100; i++)                                                   /* (its state is made by the engine's jobs, which run with the sound) */
+                    fd_audio(au, 512);
+            }
+            const int pe = m_sx_n(&P, 0) - 1;
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+            ev(FM1_EV_KEY, BLACK[pe], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[pe], 0, 0), step(40);     /* its black key: EQ 8 chosen */
+            step(1600);
+            ok("Y7: among the returns, return A's EQ 8 chosen", m_sx_n(&P, 0) == ne0 + 1 && m_sx_kind(&P, 0, pe) == IN_EQ8 && c_lo() == FD_NT && C.sxsel[0] == pe + 1);
+            shot("29-track-return-eq8");
+            WELL_BITS(rw);
+            ok("Y7: return A's EQ 8 draws its curve in the well: the same dots as the track's EQ 8 with the same values", !memcmp(tw, rw, sizeof tw));
+            for (i = 0; i < 12; i++)
+                mv(CC_KNOB1, 1), step(20);                                                     /* the Move's knob 1 on its page: BAND, to band 3 (a bell) */
+            const float gv0 = x_ins_now(FD_PT_STRIP(0), pe)[10];
+            for (i = 0; i < 4; i++)
+                mv(CC_KNOB1 + 4, 20), step(20);                                               /* its knob 5: that band's GAIN, up */
+            {
+                static int16_t au[2 * 512];
+                for (i = 0; i < 100; i++)
+                    fd_audio(au, 512);
+            }
+            step(1600);
+            printf("     Y7: band 3's gain %.3f, after the Move's knob 5 %.3f\n", gv0, x_ins_now(FD_PT_STRIP(0), pe)[10]);
+            WELL_BITS(rw2);
+            shot("30-track-return-eq8-gain");
+            ok("Y7: .. a band's gain turned: the curve moves", memcmp(rw, rw2, sizeof rw) != 0);
+            c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 1, pe, 0), step(20);                          /* (taken out again) */
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        }
+        if (added)
+            fd_test_cmd(FC_INSERT_SET, t, -1, slot, 0), step(20);
+        c_fm1_cmd(FC_TRACK_CHOOSE, -1, -1, was, 0, 0, 0), step(20);
+#undef WELL_BITS
+        said("");
+    }
+
     /* Y3 (340): B11 held + a white key, a kit behind return A: the picture shows no pads, and the press is refused in the Move's words,
      * the kit's pad as it was. A kit shown: B11 + a white key picks its pad, as before */
     {

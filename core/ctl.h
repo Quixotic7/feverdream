@@ -361,6 +361,7 @@ int c_fm1_cmd(int op, int t, int c, int a, int b, int d, float v);
 int c_fm1_param(int t, int dv, int id, float v);
 void c_fm1_macros(void);
 int c_fm1_dev_pic(gfx *s, int t, int dv);
+int c_fm1_sx_pic(gfx *s, int st, int box);       /* a return's or the master's effect's whole picture, box its box (1..its effects), as the Move draws it on its page (EQ 8, SCOPE, SPECTRUM; ui.c; Y7); 0: none */
 int c_fm1_view_pic(uint8_t *bits, int n, int t, int dv);   /* SCOPE's, SPECTRUM's picture at the FM-1's size, n by n dots of 0 and 1 (the VIEW; ui.c); 0: none */       /* a device's whole picture as the Move draws it at rest (EQ 8, SCOPE, SPECTRUM; ui.c); 0: none */
 void c_fm1_dev_paste(int dv);                   /* the device copied, pasted at device dv (core/fm1.c: F1 + a black key) */
 void c_fm1_panic(void);

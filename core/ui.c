@@ -2567,6 +2567,13 @@ int c_fm1_dev_pic(gfx *s, int t, int dv)
     g_clear(s);
     return dv_basics(s, t, dv, 0);
 }
+int c_fm1_sx_pic(gfx *s, int st, int box)
+{
+    g_clear(s);
+    if (box < 1 || box > m_sx_n(&P, st))                /* (an effect's box: a modulator, the SEQ, the MIX have none) */
+        return 0;
+    return dv_basics_at(s, FD_PT_STRIP(st), box - 1, m_sx_kind(&P, st, box - 1), 0);     /* the picture the Move draws on its first page (232) */
+}
 static void steps_row(gfx *s, int y);
 /* The page whole. steps: the sequencer's page has the steps along the bottom where another device has its knobs */
 static void dv_page(gfx *s, int t, const fd_dev *d, int steps)
