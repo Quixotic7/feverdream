@@ -5021,6 +5021,9 @@ function browserDrop(it, t, s) {
   if (lr) { seldev = "sound"; if (lr.i < 0) { if (layNew(t, lr.pad) < 0) return; } else layChoose(t, lr.pad, lr.i); }       /* let go over a layer of the chosen pad: that layer takes it; over the row past the last, it is one more layer */
   if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); loadOn(it, t, at);
 }
+// What is carried is a thing from the browser (a row of its list: it has a kind), which browserDrop takes onto a return or the master. A
+// return's effect being moved, a MIDI effect, a device or a rack carried to the browser, a pad's sound: none goes onto a return (W3, 336)
+const carryBrowsed = () => !!carry && typeof carry.kind === "string";
 function dropStrip() {                                  // a return's or the master's column under the mouse, or the lower lane while one is shown; -1 none (297)
   const x = mouse.x - (mouse.y < TABY ? TOPX : BWID);
   if (x < 0 || mouse.y < SY || mouse.y >= H - STAT) return -1;
@@ -6640,7 +6643,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.kitTrack = kt;
     if (kt === undefined) { out.ok = false; return out; }
     const base = kitOf(model, kt, "TESTKIT"), it = { kind: "kit", label: "TESTKIT", kit: async () => ({ name: "TESTKIT", text: base.text, sounds: [] }) };
-    const devs = () => JSON.stringify(model.tracks[kt].devices), key = it.kind + it.label;
+    const devs = () => JSON.stringify(model.tracks[kt].devices), key = it.kind + it.label, lvA = stripSt(0).level, bWas = { bopen: ui.bopen, bcat: ui.bcat };     // (put back after: W4, 337)
     ui.bopen = true; ui.bcat = "KITS"; bsel = key;
     select(kt, 0); await wait(300);
     const was = devs();
@@ -6656,7 +6659,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     selectStrip(0); frame1(); await wait(500);
     out.endedOnReturn = !kitTry && !kitHear; out.endWords = heard();
     out.trackBack = devs() === was;
-    select(kt, 0); kitTryEnd(false); bsel = ""; send("w_play", 0); await wait(300);
+    select(kt, 0); kitTryEnd(false); bsel = ""; send("w_play", 0); send("w_set", kt, 52, 0, lvA); ui.bopen = bWas.bopen; ui.bcat = bWas.bcat; await wait(300);
     out.ok = out.noTrialOnReturn && out.saidNotKit && out.trackSame && out.trialOnTrack && out.faderNotKept && out.endedOnReturn && out.trackBack;
     window.fdSelfTest.kit305Result = out; console.log("A KIT WITH A RETURN SHOWN page check", JSON.stringify(out));
     return out;
@@ -6733,6 +6736,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     {   // T4
       select(t0, 0); frame1(); const m0 = tmods();
       selectStrip(0); frame1();
+      const added = 8 - sm().length;                    // (undone after: these and no more, W4, 337)
       for (let i = sm().length; i < 8; i++) send("w_mod", 8, 1, -1, 1);
       await wait(600); frame1();
       out.eightOnA = sm().length === 8;
@@ -6740,7 +6744,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       if (pr) { browserDrop({ label: "T4P", kind: p.device + " preset", pre: pr, load: (t) => loadPreset(pr, t) }, t0, -1); await wait(500); }
       out.t4Words = heard(); out.t4OnTrack = tmods() === m0 + 1 && /^ADDED .* TO BASS'S MODULATORS/.test(out.t4Words);     // (the track had none: one more, said so)
       if (tmods() > m0) { send("w_undo", 0); await wait(300); }
-      selectStrip(0); frame1(); for (let i = 0; i < 8; i++) send("w_undo", 0);
+      selectStrip(0); frame1(); for (let i = 0; i < added; i++) send("w_undo", 0);
       await wait(600); select(t0, 0); frame1();
     }
     {   // T5
@@ -6855,6 +6859,50 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.v456Result = out; console.log("V4 V5 V6 page check", JSON.stringify(out));
     return out;
   },
+  // W3, W4 of BETA-18-REVIEW-3 (docs/M0-AUDIT.md 336, 337): W3 a thing carried over return A's column that cannot be dropped there (a
+  // return's effect being moved, a MIDI effect, a device carried to the browser, a track's rack, a pad's sound) draws no mark of return A;
+  // a thing from the browser still does. W4 the tests leave what they found: kit305 return A's level and the browser's tab, t456 the
+  // steps of undo from before it; and the committed row for 306's other half: return B's own REVERB, level and pan lock on its chosen
+  // step 5, the tracks' clips unchanged. -> fdSelfTest.w34Result
+  w34: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    {   // W3
+      select(1, 0); frame1();
+      const mx = TOPX + 8 * CW + 10, my = SY + 30, was = { ...mouse }, A = parseInt(String(SCOL[0]).slice(1), 16) | 0;
+      const col = (x, y) => { const d = g.getImageData(x * SS, y * SS, 1, 1).data; return (d[0] << 16) | (d[1] << 8) | d[2]; };
+      const markOf = (c) => { carry = c; drag = { moved: true, r: {} }; mouse = { x: mx, y: my }; frame1(); const m = col(mouse.x + 10, mouse.y + 8) === A; carry = null; drag = null; return m; };
+      out.w3Browser = markOf({ label: "W3", kind: "DELAY preset" });
+      out.w3NotMarked = [{ label: "W3", smove: 1 }, { label: "W3", mmove: 0 }, { label: "W3", save: true }, { label: "W3", rack: 1 }, { label: "W3", sound: { name: "W3" } }].map((c) => !markOf(c));
+      mouse = was; frame1();
+    }
+    {   // W4: the tests leave what they found
+      select(1, 0); frame1();
+      const lvl = () => stripSt(0).level, l0 = lvl(), b0 = [ui.bopen, ui.bcat].join("/");
+      await window.fdSelfTest.kit305(); await wait(300);
+      out.w4Level = Math.abs(lvl() - l0) < 1e-3; out.w4Browser = [ui.bopen, ui.bcat].join("/") === b0;
+      const bpm0 = S.state[1], nA = () => ((model && model.devices) || []).filter((d) => d.role === "smod" && (d.at >> 3) === 0).length;
+      selectStrip(0); frame1(); send("w_mod", 8, 1, -1, 1); send("w_mod", 8, 1, -1, 1); await wait(400); select(1, 0); frame1();     // return A holds two modulators already
+      send("w_bpmtap", 123); await wait(400);                    // a step of undo from before t456 (a tempo kept for undo)
+      const m0 = nA();
+      await window.fdSelfTest.t456(); await wait(500);
+      out.w4UndoKept = Math.abs(S.state[1] - 123) < 0.01 && nA() === m0; out.w4Bpm = S.state[1]; out.w4Mods = nA() + "/" + m0;
+      send("w_bpmtap", bpm0); send("w_mod", 8, 0, m0 - 1, 0); send("w_mod", 8, 0, m0 - 2, 0); await wait(400);     // (the tempo and the two modulators put back)
+      out.w4Clean = Math.abs(S.state[1] - bpm0) < 0.01 && nA() === m0 - 2;
+    }
+    {   // W4: 306's other half, committed
+      select(1, 0); frame1(); selectStrip(1); frame1();
+      const k = sselOf(1), rB = () => sclipOf(1, k).locks || [], trk = () => JSON.stringify([...Array(8).keys()].map((t) => clipOf(model, t, 0)));
+      const twas = trk(), n0 = rB().length;
+      lockPick(4, false); frame1();
+      send("w_set", sel.t, 17, 1, 0.61); send("w_set", sel.t, 53, 0, 0.42); send("w_set", sel.t, 53, 1, 0.66); await wait(500);     // its REVERB, level and pan, as its knobs send them
+      const on5 = rB().filter((l) => l[0] === 4);
+      out.w4Locks = on5.length >= 3 && [0.61, 0.42, 0.66].every((v) => on5.some((l) => Math.abs(l[3] - v) < 1e-3)); out.w4Tracks = trk() === twas;
+      lockNone(); if (n0 === 0) send("w_clipop", sxT(1), k, 0); await wait(300); select(1, 0); frame1();
+    }
+    out.ok = out.w3Browser && out.w3NotMarked.every(Boolean) && out.w4Level && out.w4Browser && out.w4UndoKept && out.w4Locks && out.w4Tracks;
+    window.fdSelfTest.w34Result = out; console.log("W3 W4 page check", JSON.stringify(out));
+    return out;
+  },
   t789: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
     {   // T7
@@ -6870,7 +6918,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     {   // T8
       select(1, 0); frame1();
       const mx = TOPX + 8 * CW + 10, my = SY + 30, was = { ...mouse };
-      carry = { label: "T8" }; drag = { moved: true, r: {} }; mouse = { x: mx, y: my };
+      carry = { label: "T8", kind: "DELAY preset" }; drag = { moved: true, r: {} }; mouse = { x: mx, y: my };     // (a row of the browser, as a person carries one: W3, 336)
       const col = (x, y) => { const d = g.getImageData(x * SS, y * SS, 1, 1).data; return (d[0] << 16) | (d[1] << 8) | d[2]; };
       frame1(); out.t8Mark = col(mouse.x + 10, mouse.y + 8) === (parseInt(String(SCOL[0]).slice(1), 16) | 0);
       carry = null; drag = null; mouse = was; frame1();
@@ -15191,7 +15239,7 @@ function drawStatus() {
   if (cv.style.cursor !== cur) cv.style.cursor = cur;
   if (carry && drag && drag.moved) {                    // a thing from the browser on its way to a track
     const overPad = carry.pad != null && padRects.some((q) => q.l !== carry.pad && mouse.x >= q.x && mouse.x < q.x + q.w && mouse.y >= q.y && mouse.y < q.y + q.h);
-    const sd = carry.pad == null && carry.move == null ? dropStrip() : -1;     // (a return's or the master's column, or its lane shown: where browserDrop puts it, BETA-18-REVIEW-2 T8, 322)
+    const sd = carryBrowsed() ? dropStrip() : -1;     // (a return's or the master's column, or its lane shown: where browserDrop puts it, 322; only for what it takes, a thing from the browser: BETA-18-REVIEW-3 W3, 336)
     const t = sd >= 0 ? -1 : carry.pad != null ? (overPad ? sel.t : -1) : carry.move != null ? (insertAt() >= 0 ? sel.t : -1) : dropTrack();
     if (sd >= 0) { if (mouse.y < TABY) box(TOPX + (8 + sd) * CW, SY, CW - 1, TABY - SY, SCOL[sd]); else box(BWID, TABY, W - BWID, H - STAT - TABY, SCOL[sd]); }
     if (t >= 0 && carry.move == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(TOPX, ARY[t], W - TOPX, ARH - 1, PAL[t]); else if (mouse.y < TABY) box(TOPX + t * CW, SY, CW - 1, TABY - SY, PAL[t]); else box(BWID, TABY, W - BWID, H - STAT - TABY, PAL[t]); }

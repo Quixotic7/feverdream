@@ -1730,6 +1730,36 @@ static void test_row_delete_wait(void)
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     play(0.2, 0);
 }
+/* a return's clip stopped in the middle of a held step: its modulators' key is let go, as at the step's end (an ENVELOPE releases)
+ * (BETA-18-REVIEW-3 W1, docs/M0-AUDIT.md 335) */
+static void test_strip_mod_key(void)
+{
+    char why[300];
+    float e0, e1, e2, e3;
+    uint8_t lv[FD_MOVIEW];
+    #define ENVL() (mods_view(FD_NT, 0, lv), (float)lv[3] / 255.0f)     /* (the envelope's level: mods_view's byte 3) */
+    fresh();
+    C(FC_MOD, FD_NT, -1, 1, -1, MO_ENV, 0);             /* return A: an ENVELOPE, run once before anything keys it */
+    play(0.05, 0);
+    C(FC_NOTE_PUT, FD_NT, 0, 0, 60, 100, 16 * FD_SUB), P.sclip[0][0].used = 1;     /* its step 1 held the whole bar */
+    C(FC_LAUNCH, FD_NT, 0, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.05, 0);
+    e0 = ENVL();
+    play(0.6, 0);
+    e1 = ENVL();                            /* held: the envelope up */
+    C(FC_LAUNCH, FD_NT, -1, 1, 0, 0, 0);                /* return A's clip stopped at once, in the middle of the held step */
+    play(0.1, 0);
+    e2 = ENVL();
+    play(2.0, 0);
+    e3 = ENVL();                            /* let go: released */
+    snprintf(why, sizeof why, "the envelope: %.3f at the start, %.3f held, %.3f just after the stop, %.3f two seconds on; return A plays %d",
+             e0, e1, e2, e3, Q.sx[0].clip + 1);
+    ok("a return's clip stopped in the middle of a held step lets its modulators' key go", e1 > 0.2f && e3 < 0.5f * e1 && Q.sx[0].clip == -1, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    play(0.2, 0);
+    #undef ENVL
+}
 static void test_row_delete(void)
 {
     char why[300];
@@ -1799,6 +1829,7 @@ int main(void)
     test_row_own();
     test_row_undo_insert();
     test_row_delete_wait();
+    test_strip_mod_key();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }

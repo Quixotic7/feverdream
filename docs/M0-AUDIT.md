@@ -13344,3 +13344,44 @@ undo; the page is `?fresh`).
 On the unit (332-334): installed (PROJECT_2, test mode, then left plainly); the page the Move serves holds `kitBack`. WEIRD_DROP's md5
 was b0e28b15cb6d435b0fd3eafb319b45da before (f1adcab1… after 331's install: changed while it ran plainly) and 851dae053ee64423e2258bd88e75d197
 after the stop, which saved it.
+
+## 335. A return's held step stopped half way lets its modulators' key go (BETA-18-REVIEW-3 W1)
+
+W1 (MAYBE, reproduced): a return's clip stopped in the middle of a held step (`sx_start`, run by every start and stop of a strip's clip)
+set `SH[s].on = 0` without `mods_key(FD_NT + s, 0, 0)`, which only the step's own end sent. Return A with an ENVELOPE, its step 1 held a
+bar, the clip stopped at once half way: the envelope stayed at its sustain (0.502 two seconds on); it released only at the next held step.
+The same in `do_step`: a ghost step's locks after a held step set `SH.on = 0` with the key left held.
+
+- **The shared cause:** three places ended a hold, one of them letting the key go. One function ends a hold (`sx_unhold`, `core/seq.c`):
+  the key let go if one was held, the hold off. `sx_start`, the hold's end in `sx_holds` and the ghost step in `do_step` call it.
+- **Same pattern searched** (`SH[` in `core/seq.c`): those three and the hold's start. A track's keys go by its notes (`midifx.c`); a
+  track stopped hushes them (`q_hush`).
+
+## 336. A drop mark over a return only for what can be dropped there (BETA-18-REVIEW-3 W3)
+
+W3 (READ, look, reproduced): 322 marked a return's column (and the shown return's lane) for every carried thing but a pad's sound and a
+device being moved, while only a row of the browser is dropped there (`browserDrop`). A return's effect being moved, a MIDI effect, a
+device or a rack carried to the browser and a pad's sound carried over return A's column were all drawn in return A's colour.
+
+- **The shared cause:** the mark guessed what goes where by what the carried thing is not. One answer now (`carryBrowsed`: a row of the
+  browser, which has a kind): the mark asks `dropStrip` only for it, as `browserDrop` is the only drop that asks `dropStrip`.
+- **Same pattern searched** (`carry.` tests in the frame's mark, `web/js/main.js`): the track's mark (`dropTrack`, `insertAt` for a
+  device moved, the pads for a sound) is each drop's own. `t789`'s T8 carried `{ label }` only; it carries a browser row now.
+
+## 337. The self-tests leave what they found; a return's own values lock on its chosen step, committed (BETA-18-REVIEW-3 W4)
+
+W4 (tests, reproduced): `kit305` left return A's level at 0.5 and the browser open on KITS; `t456` sent eight undos whatever it had added:
+with two modulators on return A already, it took one of them and the tempo set before it away (120, was 123; 1 of 2 modulators).
+
+- **The fix:** `kit305` puts return A's level and the browser's tab back; `t456` undoes the modulators it added and no more. A committed
+  row for 306's other half (checked by hand by builder 7): return B shown, its step 5 chosen, its REVERB (dv 17, id 1), level and pan (dv
+  53, ids 0, 1) sent on the chosen track's address as its knobs send them: three locks on return B's step 5, the tracks' clips unchanged.
+- **Same pattern searched** (fixed counts of `w_undo` in the self-tests): `smod313` undoes four, which it added; `edit304`, `drop309`
+  undo nothing; `v456` undoes until the pads are back.
+
+Tests: `tools/seqtest.c` `test_strip_mod_key` (W1): before "0.502 held, 0.502 two seconds on"; after "0.400 just after the stop, 0.000
+two seconds on". `fdSelfTest.w34()` (page): W3 a browser row over return A's column marked in its colour, the five other carried things not;
+W4 `kit305` leaves the level and the tab, `t456` leaves the tempo and the modulators from before it, return B's three locks on step 5.
+On the tree before: W3's five marked, W4's level, tab, tempo and modulator changed. After: all pass. (The test runs a new ENVELOPE once
+before anything keys it: a key in the block where a modulator first runs is lost to its setting up; not a fault of W1.)
+`v456`, `u23`, `edit304`, `drop309`, `kit305`, `lock306`, `smod313`, `t456`, `t789` pass; `strips()` only `bigBtn` false.

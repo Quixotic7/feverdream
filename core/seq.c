@@ -599,6 +599,14 @@ void q_launch_at(int t, int c, int when)                /* a track's play head, 
 }
 /* The strips' clips (docs/mockups/move-screen 34 E, docs/M0-AUDIT.md 230): locks only, played as a track's step clip is,
  * on the same clock and launched on the same ticks; a step that holds locks puts them on its strip until the next one */
+/* a strip's held step ends: its modulators' key is let go, wherever the hold ends (its length run out, its clip started again or stopped,
+ * a ghost step's locks after it), as a track's note-off lets a track's go (BETA-18-REVIEW-3 W1, docs/M0-AUDIT.md 335) */
+static void sx_unhold(int s)
+{
+    if (SH[s].on)
+        mods_key(FD_NT + s, 0, 0);
+    SH[s].on = 0;
+}
 static void sx_start(int s, int64_t at)
 {
     fd_play *p = &Q.sx[s];
@@ -608,7 +616,7 @@ static void sx_start(int s, int64_t at)
     p->next = at, p->t0 = at, p->started = 0;
     p->rep = p->reps = 0, p->cycle = 0, p->passed = 1;  /* (as a track's start_head: its steps are the track's code's, 242) */
     X[FD_NT + s].cur = -1, X[FD_NT + s].pre_valid = 0, X[FD_NT + s].cdir = c ? c->dir : 0, X[FD_NT + s].skip = -1;
-    memset(SE[s], 0, sizeof SE[s]), SH[s].on = 0;
+    memset(SE[s], 0, sizeof SE[s]), sx_unhold(s);
     Q.sxcur[s] = -1;
     x_slock_clear(s);
 }
@@ -680,7 +688,7 @@ static void sx_holds(int s, int64_t until)              /* a strip's holds that 
             md_strip_roll(s);                           /* .. and to its random sources: a new number each (248) */
         }
     if (SH[s].on && SH[s].until < until)               /* (ending on this chunk's edge: the next step, there, may take over first) */
-        x_slock_clear(s), SH[s].on = 0, mods_key(FD_NT + s, 0, 0);
+        x_slock_clear(s), sx_unhold(s);
 }
 void q_launch(int t, int c, int now) { q_launch_at(t, c, now ? LAT_ONCE : LAT_BAR); }
 
@@ -1050,7 +1058,7 @@ static void do_step(int t)
         if (plays) {
             ssched(t, p->clip, c, s, at, 0, !X[t].pre_valid);
             if (m_step_locks(c, s) && !m_step_notes(c, s, 0))
-                x_slocks(t - FD_NT, c, s), SH[t - FD_NT].on = 0;     /* (held till the next step that locks, as a track's ghost step) */
+                x_slocks(t - FD_NT, c, s), sx_unhold(t - FD_NT);     /* (held till the next step that locks, as a track's ghost step) */
         }
     } else if (plays) {
         sched(t, p->clip, c, s, at, 0, !X[t].pre_valid);
