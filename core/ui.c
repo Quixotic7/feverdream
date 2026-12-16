@@ -4382,6 +4382,14 @@ void ui_words(char *out, int cap)
     int hs[16];
     if (C.ov == OV_TEMPO) { snprintf(out, (size_t)cap, "Tempo: %.1f", (double)P.bpm); return; }
     if (c_sx_trig() && !C.ov) { snprintf(out, (size_t)cap, "%s, trig page", SP_SAY_STRIP(c_lo() - FD_NT)); return; }     /* a strip's, as a track's (256) */
+    if (c_lo() >= FD_NT && !C.ov && c_held_steps(hs)) { /* a return's held step, wherever its steps are shown (among the returns, a return's page of the mixer in
+                                                         * either mode, inside its chain or an effect's page): said as a track's held step is; it holds no notes,
+                                                         * so ON or EMPTY and its locks (BETA-18-REVIEW B3, 291; BETA-18-REVIEW-2 S1, docs/M0-AUDIT.md 311) */
+        const int nl = m_step_locks(c_clip(), hs[0]);
+        step_facts(c_clip(), hs[0], f, sizeof f);
+        snprintf(out, (size_t)cap, "Step %d: %s%s%.0d%s %s", hs[0] % 16 + 1, c_step_on(c_lo(), c_clip(), hs[0]) ? "ON" : "EMPTY", nl ? ", " : "", nl, nl ? (nl == 1 ? " LOCK" : " LOCKS") : "", f);
+        return;
+    }
     if (c_sx_strip() >= 0 && !C.ov && C.sxin[c_sx_strip()] == 2 && C.sxsel[c_sx_strip()] == SXB_MACS) {     /* its MACROS' page (248) */
         const int st = c_sx_strip(), pg = C.sxmacpg[st], nm = P.sxm[st].nmac;
         snprintf(out, (size_t)cap, "%s, macros %d to %d of %d. Each knob is a macro, and moves every value it holds. Shift and a press of an effect or the mix maps its values to them",
@@ -4411,12 +4419,6 @@ void ui_words(char *out, int cap)
         const fd_dev *d2 = m_sx_dev(&P, st, bx);
         const int pg = C.sxpg[st][bx] < d2->npage ? C.sxpg[st][bx] : 0;
         snprintf(out, (size_t)cap, "%s, %s, page %d of %d", d2->say, sx_kind_page(st, bx, pg) ? sx_kind_page(st, bx, pg) : d2->npage ? d2->page[pg].name : "", pg + 1, d2->npage);
-        return;
-    }
-    if (c_sview() && !C.ov && c_held_steps(hs)) {       /* a return's held step: said as a track's held step is; it holds no notes, so ON or EMPTY and its locks (BETA-18-REVIEW B3, 291) */
-        const int nl = m_step_locks(c_clip(), hs[0]);
-        step_facts(c_clip(), hs[0], f, sizeof f);
-        snprintf(out, (size_t)cap, "Step %d: %s%s%.0d%s %s", hs[0] % 16 + 1, c_step_on(c_lo(), c_clip(), hs[0]) ? "ON" : "EMPTY", nl ? ", " : "", nl, nl ? (nl == 1 ? " LOCK" : " LOCKS") : "", f);
         return;
     }
     if (c_sview() && !C.ov) {                           /* the returns and the master (34 D) */

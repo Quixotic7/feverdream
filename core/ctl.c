@@ -8274,6 +8274,12 @@ static void arrows(int d)
         edit_steps(hs, 16, 3, d * (c_shift() ? 6 : 1));
         return;
     }
+    if (C.mode == MODE_SESSION && c_cols_sx()) {        /* the columns show the returns and the master: the chosen one of them moves, said as a track's is; the hidden track
+                                                         * stays (BETA-18-REVIEW-2 S3, docs/M0-AUDIT.md 312) */
+        C.strk = clampi(C.strk + d, 0, 2);
+        sx_page_say(C.strk);
+        return;
+    }
     if (C.mode == MODE_SESSION) {
         C.trk = clampi(C.trk + d, 0, FD_NT - 1), C.bank = C.trk / 4;     /* (the tracks', whatever page is shown) */
         say("Track %d, %s", C.trk + 1, T()->name);
@@ -9426,7 +9432,7 @@ void c_tick(uint32_t now)
                 if (m_step_notes(c, s, 0))
                     set_last(c, s);
                 say_view();
-            } else if (C.mode == MODE_NOTE && !c_loop_mode())     /* a strip's held step is said as a track's is (BETA-18-REVIEW B3, 291) */
+            } else if ((C.mode == MODE_NOTE || c_lo() >= FD_NT) && !c_loop_mode())     /* a strip's held step is said as a track's is, in Session Mode on its page too (BETA-18-REVIEW B3, 291; S1, 311) */
                 say_view();
         }
     }

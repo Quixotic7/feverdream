@@ -12938,3 +12938,36 @@ row: `sxp=-1/-1/-1` after each (they stop, as the engine's scene stops them). On
 they were). After: it passes; `tests/sess289.txt`, `tests/sxpad275.txt`, `tests/sxknob258.txt` pass. Not tested: the stop mode's scene
 press among the returns (by reading: it now takes the returns' playing clips of the row too).
 On the unit (PROJECT_2, test mode): Session Mode, scene 2 then scene 1 from the track buttons: `sxp` 0/2/0 before, -1/-1/-1 after scene 2, 0/0/0 after scene 1 (PROJECT_2's returns hold clips in row 1; return B's chosen clip there is now clip 1, was 3).
+
+## 311. A return's held step is said wherever its steps are shown (BETA-18-REVIEW-2 S1)
+
+S1 (READ, reproduced): 291 said a return's held step only among the returns in Note Mode and only at its chain's level. `ui_words`
+(`core/ui.c`) asked `c_sview()` and put the held step after the returns' MACROS, modulator, SEQ and effect pages, which return first while a
+return's page is entered (`C.sxin == 2`), exactly where a value gets locked. And the hold window in `core/ctl.c` spoke only in Note Mode, so
+on Session Mode's return page of the mixer a held step said nothing.
+
+- **The shared cause:** "are the steps a return's" was asked by the view (`c_sview()`, Note Mode among the returns) and not by the lane owner,
+  which already answers it everywhere the steps are a return's (`c_lo() >= FD_NT`: among the returns, a return's page of the mixer in
+  either mode, inside its chain or one of its pages). The held step's words now come first for the lane owner, before every page's own
+  words, as a track's held step is said over its page. The hold window speaks in Session Mode too when the lane owner is a return.
+- **Same pattern searched** (`core/ui.c` and `core/ctl.c`: `c_sview()` where steps are meant): `ui.c`'s other uses are its drawing among
+  the returns (the view, rightly). In `ctl.c` the step press, its lights and the clipboard already go by `c_lo()` (256, 260, 261).
+
+Tests: `tests/sxheld311.txt`: Session Mode, the mixer's page 6 (return A): step 2 held says "Step 2: EMPTY"; into its chain and its DELAY's
+page, step 2 put on and held says "Step 2: ON" (before: "Delay, MAIN, page 1 of 1", and nothing on the page). On the tree before: 2
+failures. After: it passes; `sxheld291`, `sxheld257`, `sxheld273`, `mixlock236` pass.
+
+## 312. Session Mode among the returns: Left and Right move among them (BETA-18-REVIEW-2 S3)
+
+S3 (READ, reproduced): in Session Mode with the returns and the master on the columns, Left and Right (`arrows`, `core/ctl.c`) moved the
+chosen track (`C.trk`) and said "Track 2, BASS" under a screen of returns: the hidden track changed and nothing shown moved.
+
+- **The shared cause:** the arrows asked the mode, not what the columns show. Where the columns show the returns and the master
+  (`c_cols_sx()`, 289: among the returns, or the mixer's second bank), Left and Right now move the chosen one of them (`C.strk`), said as
+  a return is when chosen ("Return B. Delay, Mix", `sx_page_say`), as Left and Right move and say the chosen track among the tracks. The
+  hidden track stays.
+- **Same pattern searched** (`core/ctl.c`: what moves `C.trk` in Session Mode): the track buttons there launch scenes (310); a pad under a
+  column goes by its lane owner (275); the fader's touch on the second bank chooses `C.strk` (289). No other.
+
+Tests: `tests/sess312.txt`: among the returns, Session Mode: Right says "Return B.", Right again "Master.", Left "Return B.", never "Track".
+On the tree before: 3 failures ("Track 2, BASS", "Track 3, LEAD"). After: it passes; `sess289`, `scene310` pass.
