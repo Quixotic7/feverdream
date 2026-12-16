@@ -2559,6 +2559,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 p->clip = (int8_t)now;
             if (p->queued == was)
                 p->queued = (int8_t)now;
+            if (u_mv_t >= FD_NT) {                      /* .. and the chosen clip, as the move took it (Q7, docs/M0-AUDIT.md 386) */
+                if (P.ssel[u_mv_t - FD_NT] == was)
+                    P.ssel[u_mv_t - FD_NT] = (uint8_t)now;
+            } else if (P.t[u_mv_t].clip_sel == was)
+                P.t[u_mv_t].clip_sel = (uint8_t)now;
         }
         if (r->result) {
             int t2;
@@ -4392,7 +4397,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             } else {                                    /* to another: a wait dropped, the track it left stopped as a deleted clip's is */
                 if (p->queued == c)
                     p->queued = -1;
-                if (p->clip == c)
+                if (p->clip == c && p->queued == -1)    /* (only if nothing else waits on it: another clip's wait, or a stop, is kept: Q8, 387) */
                     launch_at(t, -1, q_when(t, -1));
             }
         }

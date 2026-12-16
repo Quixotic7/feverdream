@@ -2549,6 +2549,64 @@ static void test_rec_table(void)
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
 }
 
+/* ------------------------------------------------------------------ a move's undo and the chosen clip, a wait kept, the history's limit (BETA-18-REVIEW-6 Q7, Q8, Q10, docs/M0-AUDIT.md 386-388) */
+static void test_move_more(void)
+{
+    char why[600];
+    int i, sel_u, sel_r, q2, plays2, both, at0, at5, items_r, src_r, own;
+    /* Q7: a move within the track undone and redone: the chosen clip goes with the clip */
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0);
+    C(FC_LAUNCH, 1, 0, 4, 0, 0, 0);                     /* (clip 1 chosen) */
+    C(FC_CLIP_MOVE, 1, 0, 1, 5, 0, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    sel_u = P.t[1].clip_sel;
+    C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    sel_r = P.t[1].clip_sel;
+    C(FC_LAUNCH, FD_NT, 0, 4, 0, 0, 0);                 /* .. and a return's */
+    C(FC_CLIP_MOVE, FD_NT, 0, FD_NT, 3, 0, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "chosen after the undo %d (clip 1 back there), after the redo %d; return A's chosen after its undo %d", sel_u + 1, sel_r + 1, P.ssel[0] + 1);
+    ok("an undo of a move within a track puts the chosen clip back with the clip, a redo takes it again; a return's the same", sel_u == 0 && sel_r == 5 && P.ssel[0] == 0, why);
+    /* .. the redo of the timeline's items and an own clip's session clip */
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0);
+    C(FC_ARR_LAY, 1, -1, 0, 16, 0, 0), C(FC_ARR_LAY, 1, -1, 32, 16, 0, 0);
+    own = C(FC_ARR_EDIT, 1, -1, 32, 6, 0, 0);
+    C(FC_CLIP_MOVE, 1, 0, 1, 9, 0, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0), C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    items_r = P.t[1].na >= 1 && P.t[1].arr[0].clip == 9;
+    src_r = own >= FD_NC && P.t[1].clip[own].src == 9;
+    snprintf(why, sizeof why, "after the redo: the item plays clip %d, the own clip %d is made from %d", P.t[1].arr[0].clip + 1, own, own >= FD_NC ? P.t[1].clip[own].src + 1 : -1);
+    ok("a redo of a move within a track takes the timeline's items and an own clip's session clip with it again", items_r && src_r, why);
+    /* Q8: a playing clip moved to another track while another clip of its track waits: the wait is kept */
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0), C(FC_NOTE_TOGGLE, 1, 2, 0, 62, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    play(bar_s() * 0.3, 0);
+    C(FC_LAUNCH, 1, 2, 0, 0, 0, 0);
+    C(FC_CLIP_MOVE, 1, 0, 2, 4, 0, 0);
+    q2 = Q.tr[1].queued == 2;
+    play(bar_s() * 0.8, 0);
+    plays2 = Q.tr[1].clip == 2;
+    snprintf(why, sizeof why, "after the move the track waits for %d (clip 3: 2); at the bar it plays %d", Q.tr[1].queued, Q.tr[1].clip + 1);
+    ok("a playing clip moved to another track keeps another clip's wait on the track it left; that clip starts at the bar", q2 && plays2, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* Q10: a move at the history's limit: its joined steps leave the history together, never half of it */
+    fresh();
+    for (i = 0; i < 3; i++)
+        C(FC_NOTE_TOGGLE, 1, 0, i * 4, 60 + i, 0, 0);
+    C(FC_CLIP_MOVE, 1, 0, 1, 5, 0, 0);                  /* two steps, joined */
+    for (i = 0; i < 11; i++)
+        C(FC_NOTE_TOGGLE, 3, i, 0, 70, 0, 0);           /* eleven more: the history (12) overflows by one */
+    for (i = 0; i < 14; i++)
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    at0 = P.t[1].clip[0].nn, at5 = P.t[1].clip[5].nn;
+    both = at0 && at5;
+    snprintf(why, sizeof why, "after every undo: clip 1 holds %d notes, clip 6 %d", at0, at5);
+    ok("a move at the history's limit leaves it whole: every undo leaves the clip in one slot, never in both", !both && (at0 == 3) != (at5 == 3), why);
+}
+
 /* every test, or with names given only those (fd-seqtest rec_table clip_move: test_rec_table and test_clip_move) */
 static const struct { const char *name; void (*fn)(void); } TESTS[] = {
     { "arm", test_arm },
@@ -2585,6 +2643,7 @@ static const struct { const char *name; void (*fn)(void); } TESTS[] = {
     { "clip_move", test_clip_move },
     { "clip_move_undo", test_clip_move_undo },
     { "rec_table", test_rec_table },
+    { "move_more", test_move_more },
 };
 int main(int argc, char **argv)
 {

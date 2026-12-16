@@ -14559,6 +14559,9 @@ in row 1; REC_CLIP into row 5 of track 2 with the clock stopped, so its clip beg
      [kept]. Before, the cut put the loop back to page 1.
   7. RECORD 2 with several recordings: Record goes off on the last of their own bar lines, so an overdub on another track runs to it [the last
      line].
+- **The design session's answer:** all seven stand as built, and 384's RECORD 0 in a count-in and 385's undo of REC_CLIP's step with them.
+  To know: one recording ended by a launch, a stop or a command turns Record off and so ends every other recording (Record is one state for
+  the whole project); RECORD 0 in a count-in leaves the count running, as the Move's own Record does today.
 - **Unchanged:** the Move's own Record (RECORD 0 and 1, no REC_CLIP): `test_rec_move` gives the clip it gave at `3d12b29` (used, 16 steps, 1
   page, notes on steps 3, 8 and 15, no name), on the tree before and after; no new code runs where no REC_CLIP was sent (`RN` empty).
 
@@ -14606,3 +14609,39 @@ on the same slot left no step (the slot was as its last kept mark), so the secon
   (`test_rec_move`).
 
 Tests: `test_rec_table` rows 12a-d. Before: 12a, 12b, 12d FAIL. After: all pass.
+
+## 386. An undo or redo of a move within a track or a return takes the chosen clip with the clip (BETA-18-REVIEW-6 Q7)
+
+Said first by `test_move_more` on the tree before: track 2's clip 1, chosen, moved to slot 6 (the chosen clip went to 6 with it), then undone:
+the clip back in slot 1 and the chosen clip left on the emptied slot 6; redone, it stayed on 6 by chance.
+
+- **Cause:** 380 made the player and a wait follow the clip on an undo or redo of a move; the chosen clip, which the move itself had taken
+  along, was left out.
+- **The fix (`core/cmd.c`, UNDO):** with the player and the wait, the track's chosen clip (a return's or the master's: `P.ssel`) on the slot
+  the clip leaves goes to the slot it is put back in.
+- **Also checked:** the redo of a move takes the timeline's items and an own clip's session clip again (the review's "redo of items and
+  `src`"): it already did; the check is added.
+
+Tests: `tools/seqtest.c` `test_move_more` (the chosen clip after the undo and the redo, a return's after its undo; the redo of items and
+`src`). Before: the first FAIL (chosen 6 after the undo). After: all pass, with `test_clip_move` and `test_clip_move_undo`.
+
+## 387. A playing clip moved to another track keeps another clip's wait on the track it left (BETA-18-REVIEW-6 Q8)
+
+Said first by `test_move_more` on the tree before: track 2 plays clip 1, clip 3 waits for the bar; clip 1 moved to track 3: the track then
+waited for a stop (`queued` -1 after the move, nothing at the bar), clip 3's launch lost.
+
+- **The fix (`core/cmd.c`, CLIP_MOVE to another track):** the track it left stops as a deleted clip's does only if nothing else waits on it;
+  another clip's wait, or a stop already waiting, is kept. Until that wait comes the player is on the emptied slot, which plays nothing.
+
+Tests: `test_move_more` (the wait after the move, clip 3 playing after the bar). Before: FAIL. After: passes; `test_clip_move`'s case 4 (no
+other wait: the track stops) unchanged.
+
+## 388. The undo history's limit lets a move's joined steps go together (BETA-18-REVIEW-6 Q10)
+
+Said first by `test_move_more` on the tree before: a clip moved (two steps, joined), then eleven edits: the history (12 steps) let the
+move's first step go alone; undoing everything put the clip back in slot 1 while slot 6 kept it: the clip in both slots.
+
+- **The fix (`core/model.c`, `u_room`):** at the limit the oldest step leaves with the steps joined to it (a move's two or three, a Record
+  pass's clips), each let go as before (`u_gone`).
+
+Tests: `test_move_more` (after fourteen undos the clip is in one slot). Before: FAIL (3 notes in both). After: passes.

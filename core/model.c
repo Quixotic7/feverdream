@@ -2419,10 +2419,14 @@ static int u_room(const char *what, int t, int c)
     int i;
     for (i = u_n; i < u_n + u_r && i < NUNDO; i++)       /* what could be redone can be no longer */
         u_gone(i);
-    if (u_n == NUNDO) {
-        u_gone(0);
-        memmove(&U[0], &U[1], sizeof U[0] * (NUNDO - 1));
-        u_n--;
+    if (u_n == NUNDO) {                                 /* the oldest step leaves, and the steps joined to it with it: never half a move (Q10, docs/M0-AUDIT.md 388) */
+        int k = 1;
+        while (k < u_n && U[k].j)
+            k++;
+        for (i = 0; i < k; i++)
+            u_gone(i);
+        memmove(&U[0], &U[k], sizeof U[0] * (size_t)(NUNDO - k));
+        u_n -= k;
     }
     snprintf(U[u_n].what, sizeof U[u_n].what, "%s", what);
     U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c, U[u_n].j = 0, U[u_n].rp = 0, U[u_n].mt = -1;
