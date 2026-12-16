@@ -162,7 +162,8 @@ export function stepsPut(cb, t, c, at, top, locks, kit, from = -1) {
       continue;
     }
     out.push(["w_stepclear", t, c, s]);
-    for (const [p, v, l, m] of o.notes) { out.push(["w_noteput", t, c, s, p, v, l]); if (m) out.push(["w_noteedit", t, c, s, p, 3, m]); }
+    const notes = t < 0 && o.notes.length ? [[60, o.notes[0][1], o.notes[0][2], o.notes[0][3]]] : o.notes;     // (a return's or the master's step: one note at its one row, 60, as its tools put it, 278; BETA-18-REVIEW-2 T5, 319)
+    for (const [p, v, l, m] of notes) { out.push(["w_noteput", t, c, s, p, v, l]); if (m) out.push(["w_noteedit", t, c, s, p, 3, m]); }
     trig(o.notes.length > 0);       // (after the notes: the first of them gave the step the track's own. A step with no note: only what is not a new step's)
     if (!o.notes.length) [[0, o.ghost[0]], [1, o.ghost[1]], [3, o.ghost[2]]].forEach(([f, v]) => { if (v) out.push(["w_noteedit", t, c, s, -1, f, v]); });
     if (locks || from >= 0) for (const [inst, param, v] of o.locks) out.push(lk(s, inst, param, v));

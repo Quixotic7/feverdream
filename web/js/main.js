@@ -376,7 +376,7 @@ function button(x, y, w, h, label, on, o, c = INK) {
   return over;
 }
 // commands that change nothing worth keeping: playing, choosing, listening
-const KIT_HEAR_OK = new Set(["w_kitload", "w_kittryback", "w_mute", "w_solo"]);     // what may be sent to a track while a kit is heard on it and leave it only heard (docs/M0-AUDIT.md 134)
+const KIT_HEAR_OK = new Set(["w_kitload", "w_kittryback", "w_mute", "w_solo"]);     // (w_kitload: the kit being heard put on; an effects rack loaded is a change, which keeps it: BETA-18-REVIEW-2 T6, 320)     // what may be sent to a track while a kit is heard on it and leave it only heard (docs/M0-AUDIT.md 134)
 const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_press", "w_fill", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec", "w_audiorec", "w_padrec", "w_midiin", "w_tracksel", "w_devsel", "w_expr", "w_preview"]);
 // Where the engine is. A page served by an engine's own host (the Move, or a headless one on a desk) controls that
 // engine over a socket; a page served as plain files runs the engine itself, in this browser. ?local forces the latter.
@@ -451,7 +451,7 @@ const send1 = (f, ...a) => {
   const { t, c, dv, pad, a: ka, b, d, v } = m.k;
   node.port.postMessage({ name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: flags ?? gest.flags(m.name, m.k) }, m.blob ? [m.blob.buffer] : []);
   if (QUIET.has(f)) return;
-  if (kitTry && t === kitTry.t && !KIT_HEAR_OK.has(f) && !(m.name === "PARAM_SET" && [0, 1, 2].some((q) => sxDv(q, dv)))) { const k = kitTry; kitTryEnd(true); say("KIT " + k.name + " KEPT ON " + trackName(t) + ": IT WAS CHANGED. UNDO BRINGS BACK THE PADS IT HAD."); }      // a kit being heard, changed: it is kept (docs/M0-AUDIT.md 134); a return's or the master's value, sent on the chosen track's address, is not the kit track's (305)
+  if (kitTry && t === kitTry.t && !(KIT_HEAR_OK.has(f) && !(f === "w_kitload" && a[4])) && !(m.name === "PARAM_SET" && [0, 1, 2].some((q) => sxDv(q, dv)))) { const k = kitTry; kitTryEnd(true); say("KIT " + k.name + " KEPT ON " + trackName(t) + ": IT WAS CHANGED. UNDO BRINGS BACK THE PADS IT HAD."); }      // a kit being heard, changed: it is kept (docs/M0-AUDIT.md 134); a return's or the master's value, sent on the chosen track's address, is not the kit track's (305)
   dirty = true;                                         // kept in this browser a moment later
   if (f === "w_builtin" || f === "w_padsrc" || f === "w_padclear" || f === "w_padfile") dropSample(a[0], a[1]);     // the pad holds something else now: its sound file is let go
   if (f === "w_padswap" || f === "w_padcopy") {         // a pad moved or copied: the sound file this page keeps for it goes too
@@ -494,7 +494,7 @@ function select(t, c) {
   if (t !== sel.t || !S) lastPitch = kit ? 36 + (model && model.tracks[t] ? model.tracks[t].pad | 0 : 0) : 48;      // the note a new step gets: the kit's chosen pad, or C3
   if (t !== sel.t || c !== sel.c || showMaster) { lockNone(); send("w_lockstep", c, -1); }     // (and from a strip to a track: its chosen steps are the strip's, as a track's are its own, 269)
   if (t !== sel.t || showMaster) seldev = "";          // (a return's device chosen is not the track's: 297)
-  showMaster = false; strip = -1;
+  showMaster = false; strip = -1; SQS = -1;            // (the steps' and modulators' owner with it, not a frame later: BETA-18-REVIEW-2 T4, 318)
   if (t !== sel.t && kit && model && model.tracks[t]) layChoose(t, model.tracks[t].pad | 0, model.tracks[t].laysel | 0);      // the layer that track's pad shows
   sel = { t, c };
   node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.a > 0 || wz.b < 1 ? wz.b : 0, wp: wz.wp | 0 } });
@@ -3422,7 +3422,7 @@ const sclipName = (s, k) => sclipOf(s, k).name || "CLIP " + (k + 1);
 function selectStrip(s, k) {                            // the lower part becomes the strip's own
   const other = strip !== s || !showMaster;             // (another return, or from a track; the one shown chosen again keeps its chosen effect and its lane's place, as select keeps a track's: BETA-18-REVIEW-2 R6, 309)
   if (other || (k != null && k !== sselOf(s))) lockNone();     // (a track's chosen steps are not the strip's: 244; nor another clip's of the same strip, BETA-18-REVIEW C9, 297)
-  strip = s; showMaster = true;
+  strip = s; showMaster = true; SQS = s;               // (as select: T4, 318)
   if (other) seldev = "", scrollX = 0;
   if (ui.tab === 2) ui.tab = 0;
   if (k != null && k !== sselOf(s)) send("w_sclip", s, 2, k);
@@ -6696,6 +6696,50 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_undo", 0); await wait(300); send("w_undo", 0); await wait(300); send("w_undo", 0); await wait(300); select(t0, 0);
     out.ok = out.made && out.into && out.added && out.undone && out.trackSame;
     window.fdSelfTest.smod313Result = out; console.log("A MODULATOR PRESET ON A RETURN page check", JSON.stringify(out));
+    return out;
+  },
+  // T4, T5, T6 of BETA-18-REVIEW-2 (docs/M0-AUDIT.md 318-320): a modulator preset dropped on a track's column with return A shown counts the
+  // track's modulators, not return A's eight; a track's chord pasted onto a return's step is one note at its row; an effects rack loaded on
+  // the kit track while a kit is heard there keeps that kit. -> fdSelfTest.t456Result
+  t456: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const t0 = 1, sm = () => ((model && model.devices) || []).filter((d) => d.role === "smod" && (d.at >> 3) === 0), tmods = () => (model.tracks[t0].devices || []).filter((d) => d.role === "mod").length;
+    {   // T4
+      select(t0, 0); frame1(); const m0 = tmods();
+      selectStrip(0); frame1();
+      for (let i = sm().length; i < 8; i++) send("w_mod", 8, 1, -1, 1);
+      await wait(600); frame1();
+      out.eightOnA = sm().length === 8;
+      const d = sm()[0], p = d && presetOf({ tracks: [{ type: 0, devices: [{ ...d, role: "mod", at: 0 }] }] }, 0, 96, CAT, "T4P"), pr = p && { name: "T4P", kind: p.kind, device: p.device, text: p.text };
+      if (pr) { browserDrop({ label: "T4P", kind: p.device + " preset", pre: pr, load: (t) => loadPreset(pr, t) }, t0, -1); await wait(500); }
+      out.t4Words = heard(); out.t4OnTrack = tmods() === m0 + 1 && /^ADDED .* TO BASS'S MODULATORS/.test(out.t4Words);     // (the track had none: one more, said so)
+      if (tmods() > m0) { send("w_undo", 0); await wait(300); }
+      selectStrip(0); frame1(); for (let i = 0; i < 8; i++) send("w_undo", 0);
+      await wait(600); select(t0, 0); frame1();
+    }
+    {   // T5
+      select(t0, 0); frame1(); send("w_noteput", t0, 0, 0, 48, 100, 0); send("w_noteput", t0, 0, 0, 52, 100, 0); send("w_noteput", t0, 0, 0, 55, 100, 0); await wait(400);
+      copySteps(false, [0]); await wait(100);
+      selectStrip(0); frame1(); const k0 = sselOf(0), free = [...Array(16).keys()].find((q) => !(sclipOf(0, k0).notes || []).some((n) => n[0] === q)) ?? 15;
+      pasteSteps(free); await wait(500);
+      const ns = (sclipOf(0, k0).notes || []).filter((n) => n[0] === free);
+      out.t5Notes = JSON.stringify(ns); out.t5One = ns.length === 1 && ns[0][2] === 60;
+      send("w_stepclear", sxT(0), k0, free); select(t0, 0); send("w_clipop", t0, 0, 0); await wait(300); clipboard = null;
+    }
+    {   // T6
+      const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
+      if (kt !== undefined) {
+        const base = kitOf(model, kt, "T6KIT"), it = { kind: "kit", label: "T6KIT", kit: async () => ({ name: "T6KIT", text: base.text, sounds: [] }) };
+        ui.bopen = true; ui.bcat = "KITS"; bsel = it.kind + it.label; select(kt, 0); frame1(); await kitTryOn(it); await wait(500);
+        out.t6Trial = !!kitTry;
+        const c = fxChainOf(sxT(0)), r = fxRackText("T6FX", c.fx, [], {});
+        loadFxRack({ name: "T6FX", text: r.text }, kt); await wait(500);
+        out.t6Kept = !kitTry && !kitHear; out.t6Words = heard();
+        kitTryEnd(false); bsel = ""; send("w_play", 0); send("w_undo", 0); await wait(300); send("w_undo", 0); await wait(300);
+      }
+    }
+    out.ok = out.eightOnA && out.t4OnTrack && out.t5One && out.t6Trial && out.t6Kept;
+    window.fdSelfTest.t456Result = out; console.log("T4 T5 T6 page check", JSON.stringify(out));
     return out;
   },
   strips: async () => {

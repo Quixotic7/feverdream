@@ -13053,3 +13053,44 @@ Tests: `tests/view316.txt`: Note Mode, the mixer's RETURN A page, MACRO MAP (`ma
 (`bh=0/0/16/1/0`). On the tree before: `view316` failed (`mapv=3` stayed), `held317` failed (`bh=1/0/16/1/0`). After: both pass; `map293`,
 `mixlock236`, `sxheld291`, `sxheld311`, `sess289`, `sess312`, `stale284`, `sxfix303`, `lane295` pass.
 On the unit (PROJECT_2, test mode): T3's steps by its buttons: after Back `mixer=0`; the pad left track 1's clip as it was (`bh=0/0/16/1/0` before and after the pad).
+
+## 318. What is shown changes with the choice, not a frame later (BETA-18-REVIEW-2 T4)
+
+T4 (MAYBE, reproduced): the page's `SQS` (whose steps and modulators the track's code reads: a return's while one is shown) was set once a
+frame, in `draw`. Between `select()` and the next frame it still named the return: a modulator preset dropped on a track's column with
+return A shown (`browserDrop` selects the track, then `loadPreset`) counted and chose return A's modulators. Shown: return A with eight
+LFOs, its first chosen; an LFO preset dropped on BASS, which has none, was said "LOADED YOUR PRESET T4P INTO MODULATOR 1 OF BASS." (it
+went in as one more, by the engine's own rule).
+
+- **The shared cause:** `SQS` follows `showMaster` and `strip`, which only `select` and `selectStrip` set: they set `SQS` too now, so it
+  changes with the choice. The frame's own line stays (it sets the same value).
+- **Same pattern searched** (writes of `showMaster` and `strip` in `web/js/main.js`): those two only.
+
+## 319. A track's steps pasted on a return are one note at its row (BETA-18-REVIEW-2 T5)
+
+T5 (MAYBE, reproduced): `pasteSteps` onto a return sent the track's notes as they were (`stepsPut`, `web/js/view.js`): BASS's step 1, four
+notes (36, 48, 52, 55), pasted on return A's step put four notes there. A return's step plays one hold whatever its notes (`ssched` takes the
+first), and its tools and the Move put one note at its one row, 60 (278).
+
+- **The shared cause:** `stepsPut` is the one function that turns copied steps into commands; on a return or the master (t below 0) it now
+  puts one note at the row, 60, with the first note's length and nudge (what a return's step has of a note), as the tools do.
+- **Same pattern searched** (`w_noteput` senders that may name a return): the clip tools (278, already one row), the lanes' draw (locks
+  only), MIDI in (288, writes nothing with a return shown). No other.
+
+## 320. An effects rack loaded where a kit is being heard keeps that kit (BETA-18-REVIEW-2 T6)
+
+T6 (MAYBE, reproduced): `KIT_HEAR_OK` let every `w_kitload` through as "the kit being heard put on", so an effects rack loaded on the kit
+track during a trial neither kept nor ended it. A later click on the kit, or Escape, then asked the engine to take the kit off; the engine
+refused it (its newest step is "LOAD RACK", not "LOAD KIT": `cmd.c` KIT_TRY_BACK) and the page still said "KIT HAS ITS OWN PADS AGAIN".
+
+- **The shared cause:** the trial's rule "a change keeps the kit" let an effects rack count as the trial's own load. `send1` now counts an
+  effects rack (`w_kitload` with its effects flag) as a change: the kit is kept, said as any change keeps it.
+- **Same pattern searched:** the other members of `KIT_HEAR_OK` (`w_kittryback`, mute, solo) change no pads or devices; `kitPut` is the
+  trial's only `w_kitload` without the flag. The engine's `u_newest_is("LOAD KIT", t)` compares a step's `t` with the kit track's: a
+  return's steps are named "LOAD RACK", so none is taken for the kit's.
+
+Tests: `fdSelfTest.t456()` (page, `?fresh&vol=0&selftest`): T4: return A with eight LFOs; an LFO preset dropped on BASS's column: "ADDED LFO TO
+BASS'S MODULATORS WITH YOUR PRESET T4P.", one modulator on BASS. T5: BASS's step 1 copied, pasted on an empty step of return A: one note
+there, at 60. T6: a kit heard on the kit track, then an effects rack loaded on it: the trial ends as kept. On the tree before: T4's words
+"INTO MODULATOR 1 OF BASS", T5 four notes (36, 48, 52, 55), T6 the trial still running: all three failed. After: all pass; `edit304`,
+`kit305`, `lock306`, `drop309`, `smod313` pass; `strips()` only `bigBtn`.
