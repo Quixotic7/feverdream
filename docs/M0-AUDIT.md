@@ -13509,3 +13509,24 @@ again takes it out, DRIVE kept; F1 + DRIVE's key copies it; the tracks shown: th
 return A's colour. Picture: `build/fm1shots/24-track-return.png` (RETURN A, DRIVE, its four knobs, B1-B3 DELAY LOFI DRIVE). On the tree
 before: the choice, the colour, K1's name, F2's question and F1's copy FAIL. After: all pass. FM-1 behaviour is proven by `tools/fm1test.c`
 only. Not installed.
+
+## 342. The FM-1's look among the returns: no velocity bars, a refused knob leaves the picture, TRANSPORT's chip the owner's (BETA-18-REVIEW-4 Y5)
+
+Y5 (CHECKED; new with 328): among the returns STEPS still drew VEL bars (a return's step has no velocity: 328 darkens the knob, not the
+lane); NOTES' knob was refused in the Move's words but switched the picture to the pitch lane first; TRANSPORT's SWING works the lane
+owner's clip (328) under the chosen track's chip.
+
+- **The fix, at 340's function:** the lane drawn asks `lo_dark` (which asks `fm1_lo()`): a lane a return's step has none of (VEL, NOTE)
+  draws each step as a step with no value, the line at the foot, the rule a track's step with no value already has; NOTES' knob sets the
+  lane only where it is not refused; TRANSPORT's top bar is `top(fm1_lo(), ...)`, and `top()` draws a return's or the master's letter and
+  colour where a track's number is (341).
+- **Same pattern searched** (`core/fm1.c`: a picture switched or named before a refusal; a chip by `C.trk` over a lane owner's value):
+  `step_turn`'s own refusal returns before it sets the lane (338); `chord_turn` (fixed here); `draw_steps`, `draw_stepview` and `draw_track`
+  ask the owner; the MIX, SESSION, KEYS and BROWSE top bars are the tracks' views by design (340). Look note for the design session: with
+  VEL shown, a return's step on is a foot line like a step off; the white key's light still shows it on.
+
+Tests: `tools/fm1test.c` Y5: a track's step 4 with VEL shown: its bar drawn, as before; the returns shown, return A's step 4 put: a line at
+the foot, no bar; its chance chosen (TRIG's K1), then NOTES' K1: "NO NOTE", the lane's name and return A's chance bar as they were;
+TRANSPORT among the returns: return A's chip; with a track shown: the track's, as before. Picture: `build/fm1shots/25-steps-return-vel.png`.
+On the tree before (the test built against 98138ab's `fm1.c`): the three return checks FAIL. After: all pass. FM-1 behaviour is proven by
+`tools/fm1test.c` only. Not installed.

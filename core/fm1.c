@@ -977,8 +977,9 @@ static void step_turn(int k, int d)
     const int l = BANK_OF(s_bank)[k];
     if (l < 0)
         return;
-    if (bank_id(s_bank) == BK_NOTES) {                  /* the chord: the bars show its lowest notes */
-        s_lane = SL_NOTE;
+    if (bank_id(s_bank) == BK_NOTES) {                  /* the chord: the bars show its lowest notes (a refused one leaves the picture as it was: Y5, 342) */
+        if (!lo_dark(SL_NOTE))
+            s_lane = SL_NOTE;
         chord_turn(k, d);
         return;
     }
@@ -2148,7 +2149,7 @@ static void draw_steps(void)
         rect(cx, topy, 6, bot - topy, i % 4 ? WELL : OFF);
         const int kind = step_kind(t, c, s2);           /* drawn as the step view draws a step: a trig a block, with locks dimmer under a
                                                            white cap, a ghost dithered; no step a line at the foot */
-        if (kind == SK_NONE || !ln_raw(s_lane, c, s2, &v)) {
+        if (kind == SK_NONE || lo_dark(s_lane) || !ln_raw(s_lane, c, s2, &v)) {     /* (a lane a return's step has none of, VEL and NOTE: no value, as a track's with none: Y5, 342) */
             rect(cx, bot - 2, 6, 2, isheld || s2 == play ? INK : GREY);
             continue;
         }
@@ -2414,7 +2415,7 @@ static void draw_transport(void)
 {
     char s[32];
     const int64_t tk = Q.tick < 0 ? 0 : Q.tick;
-    top(C.trk, "TRANSPORT", d_meter(FD_NT));
+    top(fm1_lo(), "TRANSPORT", d_meter(FD_NT));         /* (the chip of whose clip SWING is: a return's among the returns, Y5, 342) */
     panel(0, 13, G, 107, GREY);
     well(4, 17, 112, 33, GREY);
     snprintf(s, sizeof s, "%.1f", (double)P.bpm);

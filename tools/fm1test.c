@@ -807,6 +807,74 @@ int main(void)
         said("");
     }
 
+    /* Y5 (342): among the returns STEPS draws no VEL bars (a return's step has no velocity: a line at the foot, as a track's step with no
+     * value); a refused NOTES knob leaves the lane shown as it was; TRANSPORT's chip is whose clip SWING is. A track shown: as before */
+    {
+        const int t = C.trk, ts = C.spage[t] * 16;
+        int i;
+        while (fm1_view() != FM1_V_STEPS)
+            button(FM1_B_SEQ);
+        if (P.t[t].type == TY_KIT)
+            c_fm1_cmd(FC_NOTE_PUT, t, P.t[t].clip_sel, ts + 3, 36 + (P.t[t].pad_sel & (FD_NPAD - 1)), 100, 0);
+        else
+            c_fm1_cmd(FC_NOTE_PUT, t, P.t[t].clip_sel, ts + 3, 60, 100, 0);
+        step(20);
+        ev(FM1_EV_KEY, WHITE[3], 1, 100), step(400);                                        /* the track's step 4 held: STEP's K1, velocity */
+        for (i = 0; i < 6; i++) {
+            turn(FM1_E_SELECT, 1);
+            if (said("STEP:"))
+                break;
+        }
+        turn(FM1_E_K1, -1), turn(FM1_E_K1, 1);
+        ev(FM1_EV_KEY, WHITE[3], 0, 0), step(400);
+        step(20);
+        ok("Y5: a track: its step 4's VEL bar drawn, as before", at(4 + 3 * 7 + 2, 60) != RGB(0x0b0d13));
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        const int k0 = c_lo_sel(FD_NT), b0 = C.spage[FD_NT] * 16;
+        fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 3, 0), step(20);
+        key_tap(WHITE[3]);                                                                  /* return A's step 4 */
+        step(20);
+        ok("Y5: among the returns the VEL lane draws no bar: return A's step 4 a line at the foot",
+           c_lo() == FD_NT && c_step_on(FD_NT, &P.sclip[0][k0], b0 + 3) && at(4 + 3 * 7 + 2, 60) == RGB(0x0b0d13) && at(4 + 3 * 7 + 2, 70) != RGB(0x0b0d13));
+        shot("25-steps-return-vel");
+        ev(FM1_EV_KEY, WHITE[3], 1, 100), step(400);                                        /* held: TRIG's K1, its chance, a lane it has */
+        for (i = 0; i < 6; i++) {
+            turn(FM1_E_SELECT, 1);
+            if (said("TRIG:"))
+                break;
+        }
+        turn(FM1_E_K1, -10);
+        ev(FM1_EV_KEY, WHITE[3], 0, 0), step(400);
+        step(20);
+        int lab0 = 0, lab1 = 0, x, y;
+        for (y = 15; y < 23; y++)
+            for (x = 84; x < 117; x++)
+                lab0 += at(x, y) == RGB(0x9aa1b5);
+        const int bar0 = at(4 + 3 * 7 + 2, 66) != RGB(0x0b0d13);
+        for (i = 0; i < 6; i++) {
+            turn(FM1_E_SELECT, 1);
+            if (said("NOTES"))
+                break;
+        }
+        said("");
+        turn(FM1_E_K1, 1);
+        step(20);
+        for (y = 15; y < 23; y++)
+            for (x = 84; x < 117; x++)
+                lab1 += at(x, y) == RGB(0x9aa1b5);
+        ok("Y5: NOTES' knob among the returns: refused, and the lane shown as it was (its name, return A's chance bar)",
+           said("NO NOTE") && lab0 > 0 && lab1 == lab0 && bar0 && at(4 + 3 * 7 + 2, 66) != RGB(0x0b0d13));
+        button(FM1_B_ARP);
+        step(20);
+        ok("Y5: TRANSPORT among the returns: return A's chip", fm1_view() == FM1_V_TRANSPORT && at(2, 5) == RGB(0x7aa5d8));
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        step(20);
+        ok("Y5: TRANSPORT with a track shown: the track's chip, as before", c_lo() == t && at(2, 5) != RGB(0x7aa5d8));
+        fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 3, 0), fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 3, 0), step(20);
+        button(FM1_B_HOME);
+        said("");
+    }
+
     /* the link drops with a key held: everything let go, said */
     ev(FM1_EV_KEY, WHITE[6], 1, 100), step(50);
     fd_fm1_linked(0);
