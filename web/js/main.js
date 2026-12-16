@@ -444,7 +444,7 @@ const send1 = (f, ...a) => {
   }
   if (!node) return;
   if (f === "w_lockstep") return;                       // which step is chosen for locking is the page's own business: the lock rides in each command
-  if (f === "w_mark") { gest.begin(); return; }
+  if (f === "w_mark") { if (!drag) gest.begin(); return; }
   if ((f === "w_pad" && a[2] > 0) || (f === "w_midiin" && (a[1] & 0xf0) === 0x90 && a[3] > 0)) zHandAt = performance.now();     // a note played by hand: ZONES' chosen zone follows it (zonesFollow)
   const m = command(f, a, { lock: { t: loT(), c: loC(), step: lockStep }, sel, inst: instOf, arm: !noRec && ui.arm !== false });     // (the chosen step's owner, the lane owner: a return's step locks only the return's values, BETA-18-REVIEW-2 R3, 306)        // the call as a command (js/cmds.js): what it means is all in the record
   if (!m) return;
@@ -2082,6 +2082,7 @@ function cleanSounds() {
   const gone = unusedOf(model), stale = [...userSamples.values()].filter((q) => { const T = model.tracks[q.t]; return (T.type === 0 && !smpLike(T) && !wavesLike(T)) || (T.type === 1 && q.slot > 0) || gone.some((r) => r.t === q.t && r.slot === q.slot); });
   send("w_clean");
   for (const q of stale) userSamples.delete(q.t + ":" + q.slot);
+  samplesAside.clear();                                 // (the files set aside, which no place names: let go too, BETA-18-REVIEW-6 S7)
   keepSamples(); dirty = true;
   const n = Math.max(gone.length, stale.length);
   say(n ? n + (n === 1 ? " SOUND THAT NOTHING PLAYED WAS LET GO." : " SOUNDS THAT NOTHING PLAYED WERE LET GO.") + (engine ? " THEIR STORED FILES ARE DELETED FROM THE PROJECT'S FOLDER ON " + engineName() + "." : "")
@@ -7394,14 +7395,19 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     await plus(); out.plus = span() === "0,32,2";
     await plus(); out.three = span() === "0,48,3";     // (three pages: all of them in sight at the page's narrowest, with the browser shut)
     const mark = (re) => btn(re);
-    const dragTo = async (h, x, shift = false) => { const x0 = h.x + (h.w >> 1), y = h.y + (h.h >> 1); ev("pointermove", x0, y, shift); ev("pointerdown", x0, y, shift); ev("pointermove", x0 + (x > x0 ? 3 : -3), y, shift); ev("pointermove", x, y, shift); ev("pointermove", x, y, shift); ev("pointerup", x, y, shift); await wait(400); frame1(); };
+    // shift "mid": the press begins without it and Shift goes down part-way, by its key, as a person presses it to fine-step (S3)
+    const dragTo = async (h, x, shift = false) => { const mid1 = shift === "mid", s0 = shift === true, x0 = h.x + (h.w >> 1), y = h.y + (h.h >> 1), xm = Math.round((x0 + x) / 2);
+      ev("pointermove", x0, y, s0); ev("pointerdown", x0, y, s0); ev("pointermove", x0 + (x > x0 ? 3 : -3), y, s0); if (mid1) { ev("pointermove", xm, y); key("Shift", { shiftKey: true }); ev("pointermove", xm, y, true); }
+      ev("pointermove", x, y, !!shift); ev("pointermove", x, y, !!shift); ev("pointerup", x, y, !!shift); if (mid1) dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", bubbles: true })); await wait(400); frame1(); };
     const sm = mark(/^The loop's start: page 1\./), em = mark(/^The loop's end: step 48\./);
     out.marks = !!sm && !!em && sm.w >= 9 && em.w >= 9 && sm.cursor === "ew-resize" && em.cursor === "ew-resize";
     if (sm && em) {
       const xs = (st) => Math.round(sm.x + (sm.w >> 1) + (em.x - sm.x) * st / 48);      // (the two marks 48 steps apart)
       await dragTo(em, xs(32)); out.end32 = span() === "0,32,3"; out.w32 = heard();
       key("z", { metaKey: true }); await wait(500); frame1(); out.undo = span() === "0,48,3";
-      await dragTo(mark(/^The loop's end: step 48\./), xs(28), true); out.end28 = span() === "0,28,3"; out.w28 = heard();
+      await dragTo(mark(/^The loop's end: step 48\./), xs(28), "mid"); out.end28 = span() === "0,28,3"; out.w28 = heard();
+      key("z", { metaKey: true }); await wait(500); frame1(); out.shiftOneUndo = span() === "0,48,3";      // (one press to let-go, Shift pressed part-way: one step of undo, S3)
+      key("z", { metaKey: true, shiftKey: true }); await wait(500); frame1(); out.shiftRedo = span() === "0,28,3";
       await dragTo(mark(/^The loop's start: page 1\./), xs(16)); out.start2 = span() === "1,12,3"; out.w17 = heard();
       key("z", { metaKey: true }); await wait(400); key("z", { metaKey: true }); await wait(500); frame1();
       out.undo2 = span() === "0,48,3";
@@ -7416,7 +7422,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_clipop", t, k, 0); await wait(400);     // (the test's clip taken out: more steps than the engine's twelve of undo were made)
     ui.tab = was.tab; ui.bopen = was.bopen; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.leftAsFound = used() === u0;
-    out.ok = out.plus && out.three && out.marks && out.end32 && /^LOOP: PAGES 1 TO 2\./.test(out.w32) && out.undo && out.end28 && /^LOOP: STEPS 1 TO 28\./.test(out.w28)
+    out.ok = out.plus && out.three && out.marks && out.end32 && /^LOOP: PAGES 1 TO 2\./.test(out.w32) && out.undo && out.end28 && /^LOOP: STEPS 1 TO 28\./.test(out.w28) && out.shiftOneUndo && out.shiftRedo
       && out.start2 && /^LOOP: STEPS 17 TO 28\./.test(out.w17) && out.undo2 && out.two && out.longer && /3 PAGES\./.test(out.w48) && out.leftAsFound;
     window.fdSelfTest.loop4Result = out; console.log("THE LOOP ON THE RULER page check", JSON.stringify(out));
     return out;
@@ -7464,7 +7470,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       key("z", { metaKey: true }); await wait(500); frame1();
       // the end mark held past the right edge, the last page in sight: a page each half second, the loop's end with it
       em = btn(/^The loop's end: step 48\./);
-      if (em) await hold(em, right, 1250);
+      if (em) await hold(em, right, 1250, (i) => { if (i === 8) { const y = em.y + (em.h >> 1); key("Alt", { altKey: true }); ev("pointermove", right - 1, y); ev("pointermove", right, y); } }); dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", bubbles: true }));      // (a key pressed part-way: still one step of undo, S3)
       const q = Q(); out.added = (q.pages | 0) >= 4 && (q.pages | 0) <= 6 && (q.len | 0) === (q.pages | 0) * 16 && (q.la | 0) === 0; out.wAdded = heard(); out.addedSpan = span();
       key("z", { metaKey: true }); await wait(500); frame1(); out.oneUndo = span() === "0,48,3";
       // held on to sixteen pages: the roll pans right when the last page goes out of sight; the words of sixteen once
@@ -7500,7 +7506,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   // Then the two pads swapped and the swap undone; one pad cleared and the clear undone: is each file still under the pad the project names it
   // on, so that a reload (the kept list) and EXPORT WITH ITS SOUNDS (`userSamples` by pad) carry it? -> fdSelfTest.smp382Result
   smp382: async () => {
-    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, cmdZ = () => dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, bubbles: true }));      // (an undo by the page's own route, Cmd+Z: BETA-18-REVIEW-6 tests)
     const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
     if (kt === undefined) { out.ok = false; out.noKit = true; return out; }
     const was = [0, 1].map((s) => userSamples.get(kt + ":" + s));
@@ -7517,18 +7523,41 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // (1) swapped, then undone
     send("w_padswap", kt, 0, 1); await wait(500);
     w = await where(); out.swapped = right(w) && w[0].ref === "SMPB382";
-    send("w_undo", 0); await wait(600);
+    cmdZ(); await wait(600);
     w = await where(); out.afterSwapUndo = w; out.swapUndo = right(w) && w[0].ref === "SMPA382";
     // (2) pad 1 cleared, then undone
     send("w_padclear", kt, 0); await wait(500);
-    send("w_undo", 0); await wait(600);
+    cmdZ(); await wait(600);
     w = await where(); out.afterClearUndo = w; out.clearUndo = right(w) && w[0].ref === "SMPA382";
     // put back: the two sounds undone, the page's files as found
-    for (let i = 0; i < 2; i++) { send("w_undo", 0); await wait(400); }
+    for (let i = 0; i < 2; i++) { cmdZ(); await wait(400); }
     [0, 1].forEach((s, i) => { if (was[i]) userSamples.set(kt + ":" + s, was[i]); else userSamples.delete(kt + ":" + s); }); keepSamples();
     out.leftAsFound = !/SMP[AB]382/.test(refAt(0) + refAt(1));
     out.ok = out.ordinary && out.swapped && out.swapUndo && out.clearUndo && out.leftAsFound;
     window.fdSelfTest.smp382Result = out; console.log("THE PAGE'S SOUND FILES AFTER AN UNDO page check", JSON.stringify(out));
+    return out;
+  },
+  // S7 of BETA-18-REVIEW-6 (docs/M0-AUDIT.md 417): CLEAN OUT UNUSED SOUNDS lets go of the sound files set aside too (382). Ordinary first: a pad given a
+  // sound of the page's own keeps its file; cleared, the file is set aside; CLEAN: none is set aside any longer, the pad's ordinary sound
+  // left as it was. -> fdSelfTest.clean417Result
+  clean417: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
+    const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
+    if (kt === undefined) { out.ok = false; out.noKit = true; return out; }
+    const refAt = (s) => { const r = refsOf(model).find((q) => q.t === kt && q.slot === s); return r ? r.ref : ""; }, ref0 = refAt(0), was = userSamples.get(kt + ":0");
+    const aside = () => [...samplesAside.keys()].includes("SMPC417");
+    const d = new Float32Array(4410); for (let i = 0; i < d.length; i++) d[i] = 0.4 * Math.sin(i / 7);
+    putSound(kt, 0, d, "SMPC417"); await wait(500);
+    out.kept = (userSamples.get(kt + ":0") || {}).name === "SMPC417";
+    send("w_padclear", kt, 0); await wait(500); samplesFollow();
+    out.asideAfterClear = aside();
+    cleanSounds(); await wait(500);
+    out.released = !aside();
+    for (let i = 0; i < 2; i++) { send("w_undo", 0); await wait(400); }      // (the clear and the sound undone: the pad as found)
+    if (was) userSamples.set(kt + ":0", was); else userSamples.delete(kt + ":0"); samplesAside.delete("SMPC417"); keepSamples();
+    out.leftAsFound = refAt(0) === ref0;
+    out.ok = out.kept && out.asideAfterClear && out.released && out.leftAsFound;
+    window.fdSelfTest.clean417Result = out; console.log("CLEAN LETS GO OF THE FILES SET ASIDE page check", JSON.stringify(out));
     return out;
   },
   // Item 3 of docs/PAGE-CLIPS-SPEC.md, the recording slot's button (docs/M0-AUDIT.md 365). Ordinary first: a playing clip's button stops it.
@@ -7681,8 +7710,9 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     setArrange(false); ui.tab = 0; ui.strips = true; select(1, 0); frame1();
     const t = 1, used = (q = t) => tr(q).used | madeOf(q), u0 = used(), Q = (k, q = t) => clipOf(model, q, k), notes = (k, q = t) => Q(k, q).notes.length;
     const slot = (col, k) => { frame1(); return { x: col * CW + TOPX + (CW >> 1) + 6, y: rowY(k) + (ROW >> 1) }; };
-    // a press on (col, k), moved past the drag distance and over (col2, k2) (or the point p2), then let go; esc: Escape while carried
-    const dragTo = async (col, k, col2, k2, o = {}) => { const a = slot(col, k), b = o.p2 || slot(col2, k2); ev("pointermove", a.x, a.y); ev("pointerdown", a.x, a.y); ev("pointermove", a.x + 4, a.y + 1, o.alt); ev("pointermove", b.x, b.y, o.alt); frame1(); out.tagSeen = out.tagSeen || !!(carry && carry.clip); if (o.look) o.look(); if (o.esc) { key("Escape"); frame1(); } ev("pointerup", b.x, b.y, o.alt); await wait(o.ms || 500); frame1(); };
+    // a press on (col, k), moved past the drag distance and over (col2, k2) (or the point p2), then let go; esc: Escape while carried, and the
+    // pointer moved again after it (nothing is carried again in that press, S1)
+    const dragTo = async (col, k, col2, k2, o = {}) => { const a = slot(col, k), b = o.p2 || slot(col2, k2); ev("pointermove", a.x, a.y); ev("pointerdown", a.x, a.y); ev("pointermove", a.x + 4, a.y + 1, o.alt); ev("pointermove", b.x, b.y, o.alt); frame1(); out.tagSeen = out.tagSeen || !!(carry && carry.clip); if (o.look) o.look(); if (o.esc) { key("Escape"); frame1(); ev("pointermove", b.x + 3, b.y + 1, o.alt); ev("pointermove", b.x, b.y, o.alt); frame1(); out.escCarried = !!(carry && carry.clip); } ev("pointerup", b.x, b.y, o.alt); await wait(o.ms || 500); frame1(); };
     const empties = [...Array(8).keys()].filter((q) => q > 0 && !(used() >> q & 1)), [e1, e2, e3] = empties, n0 = notes(0), c0 = JSON.stringify(Q(0));
     // the ordinary case: a press that does not move chooses the slot
     { const p = slot(t, e1); stPress(p.x, p.y); frame1(); out.chosen = sel.t === t && sel.c === e1 && used() === u0; }
@@ -7715,7 +7745,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.refusedRet = /HOLDS NOTES: IT IS PASTED ONTO A TRACK/.test(heard()) && notes(0) === n0 && !(stripSt(0).used >> e1 & 1);
     // Escape while carried, let go on itself, let go outside the slots: nothing changes
     const before = used() + ":" + JSON.stringify(Q(0));
-    await dragTo(t, 0, t, e1, { esc: true }); out.escNothing = used() + ":" + JSON.stringify(Q(0)) === before && !carry;
+    await dragTo(t, 0, t, e1, { esc: true }); out.escNothing = used() + ":" + JSON.stringify(Q(0)) === before && !carry && !out.escCarried;
     await dragTo(t, 0, t, 0, { p2: { ...slot(t, 0), x: slot(t, 0).x + 8 } }); out.selfNothing = used() + ":" + JSON.stringify(Q(0)) === before;
     await dragTo(t, 0, 0, 0, { p2: { x: TOPX + 4, y: SY + 4 } }); out.outNothing = used() + ":" + JSON.stringify(Q(0)) === before;
     // a recording slot is not carried
@@ -17175,7 +17205,7 @@ function touchEnd(e) { if (e.pointerType === "touch") fingers.delete(e.pointerId
 let lastClick = { key: "", t: 0 };
 cv.addEventListener("pointerdown", (e) => {
   cv.focus();
-  gest.begin();
+  if (!drag) gest.begin();                              // (another pointer while one is held: the same press, S3)
   lastPtr = e.pointerType || "mouse";
   infoNow = true;                                       // (a press: the Info box takes what is under it at once)
   if (touchDown(e)) return;                             // a second finger: Cmd held, or the start of a two-finger gesture
@@ -17400,10 +17430,10 @@ let kbOct = 0;                                          // how many octaves off 
 addEventListener("keydown", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; shiftHeld = e.shiftKey; }, true);
 addEventListener("keyup", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; shiftHeld = e.shiftKey; }, true);
 addEventListener("keydown", (e) => {
-  gest.begin();
+  if (!drag) gest.begin();                              // (a key while a press is held goes on with the press's step of undo: one press to let-go is one step, BETA-18-REVIEW-6 S3)
   if ((e.metaKey || e.ctrlKey) && S && view === "main") {       // Command or Control: undo, redo, save
     const k = e.key.toLowerCase();
-    if (k === "z") { e.preventDefault(); send("w_undo", e.shiftKey ? 1 : 0); resyncAt = performance.now() + 300; say(e.shiftKey ? "REDO" : "UNDO"); }
+    if (k === "z") { e.preventDefault(); gest.begin(); send("w_undo", e.shiftKey ? 1 : 0); resyncAt = performance.now() + 300; say(e.shiftKey ? "REDO" : "UNDO"); }
     else if (k === "s") { e.preventDefault(); saveProject(); }
     else if (k === "c" && !edit) { e.preventDefault(); copyChosen(); }
     else if (k === "x" && !edit) {                     // the chosen steps, or the chosen clip when the slots were what was last pressed (as Delete's rule: 366)
@@ -17431,7 +17461,7 @@ addEventListener("keydown", (e) => {
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && ((!sxOn && tr(sel.t).type === 3) || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip
   if (focusKind === "browser" && !menu && ui.bopen && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); browKey(e.key); return; }
   if (e.key === "Escape" && focusKind === "browser" && !menu && (kitHear || hearSrc)) { if (!kitTryCancel()) { hearStop(); say("STOPPED."); } return; }
-  if (e.key === "Escape" && drag && carry && carry.clip) { const q = carry.clip; carry = null; say(clipName(q.t, q.k) + " OF " + trackName(q.t) + " STAYS WHERE IT WAS."); return; }      // (a clip carried: nothing moved, 369)
+  if (e.key === "Escape" && drag && carry && carry.clip) { const q = carry.clip; carry = null; drag.dead = true; say(clipName(q.t, q.k) + " OF " + trackName(q.t) + " STAYS WHERE IT WAS."); return; }      // (a clip carried: nothing moved, 369; the press dead, so no move after it carries it again: BETA-18-REVIEW-6 S1)
   if (e.key === "Escape") { if (menu) menu = null; else if (askBox) { askBox = null; say("NOT DONE."); } else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockNone(); send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
   if ((e.key === "Delete" || e.key === "Backspace") && !arrange && gridFocus && focusKind === "clip") { e.preventDefault(); if (sxOn) deleteClip(sxT(strip), sselOf(strip)); else deleteClip(sel.t, sel.c); return; }      // the chosen clip, when the slots were what was last pressed: a return's or the master's too (BETA-18-REVIEW-3 U2, 325)
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selPt && lastPick === "point") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrPointDel(selPt.t, selPt.id, selPt.pos); return; }      // a lane's point chosen

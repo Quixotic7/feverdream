@@ -14466,3 +14466,49 @@ Tests: `fdSelfTest.smp382()` (page; the sounds put on by `putSound`, the swap, t
 list read only where the page keeps its project, as `?fresh` keeps none). Ordinary first: each file under the pad that names it; swapped: the
 files go with the pads. Then the swap undone, and the clear undone: each file under the pad the project names. Before: `swapUndo`, `clearUndo`
 false. After: all pass, with `x3`, `strips()` (only `bigBtn`, the preview's size, as before), `z2`, `p345`, `kitname`, `u23` in the same page.
+
+## 415. Escape while a clip is carried: nothing is carried again in that press (BETA-18-REVIEW-6 S1)
+
+Proven first by the changed self-test below on the tree before (3d12b29): a clip pressed, carried over another slot, Escape, then the
+pointer moved on and let go: the move after Escape carried the clip again (`clipCarry` runs on each move and `carry` was empty) and the
+let-go moved it.
+
+- **Cause:** Escape emptied `carry` and left the press alive; the slot's `drag` handler takes up an empty `carry` on the next move.
+- **The fix (`web/js/main.js`):** Escape on a carried clip also marks the press dead (`drag.dead`, as a finger's hold that opened a list
+  does): no move after it reaches the slot, and the let-go finds nothing carried. Its words unchanged.
+
+Tests: `fdSelfTest.drag1()` changed: Escape while carried is now followed by two pointer moves before the let-go, and `escCarried` asks that
+nothing is carried after them. Before: `escNothing` false (and what followed it on the moved clip: `selfNothing`, `outNothing`,
+`recNotCarried`, `leftAsFound`). After: all pass.
+
+## 416. One press to let-go is one step of undo, whatever keys or pointers go down meanwhile (BETA-18-REVIEW-6 S3)
+
+Proven first by the changed self-tests below on the tree before: the loop's end mark dragged and Shift pressed part-way (the mark's own fine
+step): one Cmd+Z took back only what came after Shift, not the whole let-go; the end mark held at the grid's right edge adding pages, a key
+(Alt) pressed part-way: one Cmd+Z left the pages added before the key.
+
+- **Cause:** the keydown handler and `pointerdown` began a new gesture (`gest.begin()`) first thing, and a `w_mark` did too; the next change
+  of the same clip then went without the "continue" flag, and the engine pushed a second step.
+- **The fix (`web/js/main.js`):** a key, another pointer's press, or a `w_mark` while a press is held (`drag`) goes on with that press's
+  gesture; a new one begins only with no press held. Cmd+Z and Cmd+Shift+Z always begin a new one (an undo in the middle of a drag must not
+  let the rest of the drag join the step before it).
+- **Mine, please check:** the undo key beginning a new gesture even mid-press (so a drag after an undo is a step of its own).
+
+Tests: `fdSelfTest.loop4()` (the Shift drag now presses Shift by its key part-way: `shiftOneUndo`, one Cmd+Z puts the loop back, and
+`shiftRedo`) and `fdSelfTest.edge368()` (Alt pressed by its key while the end mark adds pages at the edge, the pointer moved after it; the
+existing `oneUndo`). Before: `shiftOneUndo` false (and `undo2` after it); `oneUndo` false (and the rest of edge368 from that clip on). After:
+all pass.
+
+## 417. CLEAN OUT UNUSED SOUNDS lets go of the sound files set aside too (BETA-18-REVIEW-6 S7)
+
+Proven first by the self-test below on the tree before: a pad given a sound of the page's own, then cleared: its file set aside (382);
+CLEAN OUT UNUSED SOUNDS: still set aside. Only a new or opened project let go of them.
+
+- **The fix (`web/js/main.js`):** `cleanSounds` empties `samplesAside` with what it lets go. Files set aside never reached a saved project or
+  an export (they are under no place) and still do not. The words count what the project held, as before: a file only set aside is not
+  counted (mine, please check).
+- **To know:** as before 382, an undo of the clear after a clean finds no file for the pad: the clean let it go.
+
+Tests: `fdSelfTest.clean417()` (page; the sound put on by `putSound`, the clear sent as the page sends it, `cleanSounds` as the menu row
+calls it). Ordinary first: the file kept, then set aside after the clear. Before: `released` false. After: all pass. `fdSelfTest.smp382()`
+now undoes by the page's own Cmd+Z (the review's tests list): passes.
