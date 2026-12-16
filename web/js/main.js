@@ -455,7 +455,7 @@ const send1 = (f, ...a) => {
     if (ownTo && ownTo.t === m.k.t && ownTo.from === m.k.c) m.k.c = ownTo.to, flags = FLAG_CONT;
     else if (it && !it.own && it.t === m.k.t && it.clip === m.k.c) {
       const k = arrMakeOwn(it.t, it, true);
-      if (k >= 0) { ownTo = { t: it.t, at: it.at, from: it.clip, to: k }; m.k.c = k; flags = FLAG_CONT; gest.see(it.t, k); say(clipName(it.t, it.clip) + " ON THE TIMELINE IS NOW ITS OWN CLIP."); }
+      if (k >= 0) { ownTo = { t: it.t, at: it.at, from: it.clip, to: k }; m.k.c = k; flags = FLAG_CONT; gest.see(it.t, k); if (loopDrag && loopDrag.t === it.t && loopDrag.c === it.clip) loopDrag.c = k; /* (a loop mark held: its drag and its edge hold follow the item to its own clip, BETA-18-REVIEW-6 S12) */ say(clipName(it.t, it.clip) + " ON THE TIMELINE IS NOW ITS OWN CLIP."); }
     }
   }
   const { t, c, dv, pad, a: ka, b, d, v } = m.k;
@@ -2524,6 +2524,7 @@ function kitTryUndo(words = false) {                     // the kit on the track
   if (!k) return;
   const off = kitOff = new Promise((res) => { kitBack = { t: k.t, next: res, words, rev: model ? model.rev : -1, at: performance.now(), own: kitHear && kitHear.t === k.t ? kitHear.own : null }; });     // (marked before it is sent: Z3, 344)
   send("w_kittryback", k.t); resyncAt = performance.now() + 300;
+  const b = kitBack; setTimeout(() => { if (kitBack === b) kitWatch(); }, 3050);      // (the wait runs on its own clock, not only when the engine says something: BETA-18-REVIEW-6 S13)
   return off;                                           // (the wait itself, answered at once or later: an answer given inside send has already cleared kitOff, P4)
 }
 function kitTryEnd(keep, playOn = false) {               // kits are no longer being heard: kept, or the track put back as it was
@@ -2578,7 +2579,7 @@ function kitWatch() {
   const k = kitTry, h = kitHear;
   if (!k || !h || h.own == null || h.t !== k.t) return;
   if (kitSig(k.t) !== h.own) k.seen = true;
-  else if (k.seen) { kitTry = null; kitTryEnd(false); }
+  else if (k.seen) { kitTry = null; kitTryEnd(false); say(trackName(k.t) + " HAS ITS OWN PADS AGAIN: THE KIT HEARD WAS TAKEN OFF."); }      // (every end of a hearing has words: S13)
 }
 function kitBackEnd(off) {                               // the take-off's own answer: taken off (a snapshot) or refused
   const b = kitBack;
@@ -8000,6 +8001,83 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.leftAsFound = used() === u0;
     out.ok = out.ordinary && out.emptyCopied && out.recording && out.recRefused && out.audioMade && out.auPasteRefused && out.auDragRefused && out.audioUndone && out.leftAsFound;
     window.fdSelfTest.keys423Result = out; console.log("THE CLIP KEYS AND THEIR SIBLINGS page check", JSON.stringify(out));
+    return out;
+  },
+  // S12 of BETA-18-REVIEW-6 (docs/M0-AUDIT.md 424, prove first): a loop mark held at the grid's right edge on a linked timeline item's clip. Ordinary
+  // first: on a session clip of one page the end mark held there adds pages (368). Then the same clip laid as an item, the item chosen with its
+  // notes open, the end mark held there: the first change makes the item its own (362); do pages go on being added? -> fdSelfTest.loop424Result
+  loop424: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const ev = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, bopen: ui.bopen };
+    if (showMaster) { showMaster = false; strip = -1; }
+    const t = 1, used = () => tr(t).used | madeOf(t), u0 = used(), items = () => arrParse()[t], owns = () => model.tracks[t].clips.filter((q) => q.i >= 16).length, base = 1024;
+    const k = [...Array(8).keys()].find((q) => q > 0 && !(used() >> q & 1));
+    const endMark = () => { frame1(); return hits.find((h) => h.y >= TABY && /^The loop's end: step \d+\./.test(h.tip || "")); };
+    const gridOf = () => { frame1(); return hits.filter((q) => q.y >= TABY && q.start && "cursor" in q && q.w > 100 && q.h > 30).sort((a, b) => b.w * b.h - a.w * a.h)[0]; };
+    const hold = async (ms) => { const em = endMark(), g = gridOf(); if (!em || !g) return false; const x0 = em.x + (em.w >> 1), y = em.y + (em.h >> 1), x = g.x + g.w + 3;
+      ev("pointermove", x0, y); ev("pointerdown", x0, y); ev("pointermove", x0 + 3, y); ev("pointermove", x, y);
+      for (let i = 0; i < ms / 100; i++) { frame1(); await wait(100); } ev("pointerup", x, y); await wait(400); frame1(); return true; };
+    ui.bopen = false; setArrange(false); newClip(t, k); await wait(400); select(t, k); ui.tab = 1; await wait(400); frame1();
+    // the ordinary case: a session clip
+    out.held = await hold(1700); out.sessionPages = clipOf(model, t, k).pages | 0; out.ordinary = out.sessionPages >= 3;
+    send("w_clipspan", t, k, 0, 16, 1); await wait(400);
+    // a linked item's clip
+    setArrange(true); await wait(300);
+    const ib = items().length, ob = owns();
+    send("w_arrlay", t, base, 16, k, 0); await wait(400);
+    lastPick = "item"; selArr = { t, at: base }; select(t, k); ui.tab = 1; await wait(500); frame1();
+    out.linked = !!arrChosen() && !arrChosen().own;
+    out.heldItem = await hold(1700); await wait(300); frame1();
+    const it = arrChosen() || items().find((i) => i.at === base);
+    out.madeOwn = !!it && !!it.own && owns() === ob + 1;
+    out.ownPages = it ? clipOf(model, t, it.clip).pages | 0 : 0; out.followed = out.ownPages >= 3;
+    out.sessionUntouched = (clipOf(model, t, k).pages | 0) === 1;
+    send("w_arredit", t, base, 5, 0); await wait(400); ownTo = null;
+    send("w_clipop", t, k, 0); await wait(400);
+    selArr = null; ui.tab = was.tab; ui.bopen = was.bopen; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = used() === u0 && items().length === ib && owns() === ob;
+    out.ok = out.held && out.ordinary && out.linked && out.heldItem && out.madeOwn && out.followed && out.sessionUntouched && out.leftAsFound;
+    window.fdSelfTest.loop424Result = out; console.log("A LOOP MARK HELD ON A LINKED ITEM page check", JSON.stringify(out));
+    return out;
+  },
+  // S13 of BETA-18-REVIEW-6 (docs/M0-AUDIT.md 425): hearing a kit. Ordinary first: A heard, Escape: "HAS ITS OWN PADS AGAIN". (a) A heard, Cmd+Z
+  // takes it off: the hearing ends with words. (b) A heard, the engine silent (nothing comes from it), Escape: the 3-second wait ends on its own
+  // clock, in words. -> fdSelfTest.kit425Result
+  kit425: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o }));
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, bopen: ui.bopen, bcat: ui.bcat, bsel, play: S.state[0] > 0, hear: ui.hear, kp: kplace, bc: bcat, bs: bscroll, fk: focusKind, nk: library.kits.length };
+    const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
+    if (kt === undefined) { out.ok = false; out.noKit = true; return out; }
+    if (showMaster) selectStrip(strip); select(kt, 0); ui.hear = true; frame1();
+    const pads = () => JSON.stringify(model.tracks[kt].devices.filter((d) => d.role === "pad").map(({ id, ...d }) => d)), own = pads();
+    send("w_padsrc", kt, 0, 1, 3); await wait(300);
+    const A = { name: "S13KITA", text: kitOf(model, kt, "S13KITA").text.replace(/"name":"[^"]*"/, '"name":"S13KITA"'), sounds: [] };
+    send("w_undo", 0); await wait(300);
+    library.kits.push(A); ui.bopen = true; browseTo("KITS"); kplace = 0; bsel = ""; bscroll = 0; frame1(); frame1();
+    const hearIt = async () => { frame1(); const h = hits.find((q) => (q.tip || "").startsWith("S13KITA, ")); if (h) stPress(h.x + (h.w >> 1), h.y + (h.h >> 1)); out.rowFound = !!h; };
+    const offAll = async () => { if (kitTry || kitHear) { key("Escape"); await wait(900); } for (let i = 0; i < 4 && pads() !== own; i++) { send("w_undo", 0); await wait(300); } };
+    // the ordinary case
+    await hearIt(); await wait(700); out.heard = !!kitTry && pads() !== own;
+    key("Escape"); await wait(800); frame1(); out.escWords = /HAS ITS OWN PADS AGAIN/.test(heard()) && pads() === own;
+    // (a) Cmd+Z takes it off
+    await hearIt(); await wait(600);
+    key("z", { metaKey: true }); await wait(900); frame1();
+    out.undoWords = heard(); out.undoSaid = !kitTry && !kitHear && /HAS ITS OWN PADS AGAIN/.test(out.undoWords);
+    await offAll();
+    // (b) the engine silent
+    await hearIt(); await wait(600);
+    const h = node.port.onmessage; node.port.onmessage = () => {}; node.port.postMessage = () => {};
+    key("Escape"); await wait(3500);
+    out.silentEnded = kitBack === null; out.silentWords = heard(); out.silentSaid = /NOT ANSWERING/.test(out.silentWords);
+    delete node.port.postMessage; node.port.onmessage = h; await wait(600);
+    await offAll();
+    for (let i = 0; i < 4 && pads() !== own; i++) { send("w_undo", 0); await wait(300); }
+    library.kits.length = was.nk; bsel = was.bsel; ui.bopen = was.bopen; ui.bcat = was.bcat; kplace = was.kp; bcat = was.bc; bscroll = was.bs; ui.hear = was.hear; focusKind = was.fk; select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); if (!was.play && S.state[0] > 0) send("w_play", 0); frame1();
+    out.leftAsFound = pads() === own;
+    out.ok = out.heard && out.escWords && out.undoSaid && out.silentEnded && out.silentSaid && out.leftAsFound;
+    window.fdSelfTest.kit425Result = out; console.log("HEARING A KIT page check", JSON.stringify(out));
     return out;
   },
   // P3, P4 and P5 of the design session's list (docs/M0-AUDIT.md 359): the kit hearing's take-off wait. Ordinary first: A heard, B clicked, B

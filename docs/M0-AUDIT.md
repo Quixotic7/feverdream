@@ -14601,3 +14601,32 @@ audio track's clip onto a synth track: the engine's half, builder 13's).
 Tests: `fdSelfTest.keys423()` (page; Cmd+C, Cmd+V by their keys, the drag by pointer events). Ordinary first: a clip with notes copied by
 Cmd+C. Before: `emptyCopied`, `recRefused`, `auPasteRefused`, `auDragRefused` false (the audio half proven with the fix's check switched
 off). After: all pass, the audio track undone back to BELL.
+
+## 424. A loop mark held at the edge on a linked timeline item's clip follows the item to its own clip (BETA-18-REVIEW-6 S12)
+
+Proven first by the self-test below on the tree before: a one-page clip laid as an item, the item chosen with its notes open, the loop's end
+mark held at the grid's right edge for 1.7 s: the first page added made the item its own (362), and no page was added after (2 pages; a
+session clip held as long reaches 4).
+
+- **Cause:** the mark's hold (368) is drawn for `loopDrag`'s clip; the first change made the item's own clip the one drawn, and `loopDrag`
+  still named the session clip.
+- **The fix (`web/js/main.js`):** where `send1` makes an item its own for a change, a loop mark held on that item's session clip follows
+  it to the own clip, as the chosen note does (362).
+
+Tests: `fdSelfTest.loop424()` (page; the mark held by pointer events, the frames drawn by the test). Ordinary first: a session clip's end
+held: 4 pages. Before: `followed` false (`ownPages` 2). After: all pass, the session clip untouched.
+
+## 425. Hearing a kit: the take-off's wait runs on its own clock, and every end of a hearing has words (BETA-18-REVIEW-6 S13)
+
+Proven first by the self-test below on the tree before: a kit heard, Cmd+Z took it off: the hearing ended with no words ("UNDO" the last
+said); a kit heard, nothing coming from the engine, Escape: the 3-second wait never ended (it was looked at only when the engine said
+something).
+
+- **The fix (`web/js/main.js`):** the take-off sets its own timer, which looks again at 3 s ("THE ENGINE IS NOT ANSWERING. NOTHING WAS
+  CHANGED.", as before); a hearing ended by an undo says "KIT HAS ITS OWN PADS AGAIN: THE KIT HEARD WAS TAKEN OFF." (words mine).
+- **Not proven, not changed:** `kitHear.own` taken before the kit is read. A kit of the page's own library is read at once, and a slow read
+  (a kit of the Move's, fetched) could not be made in the self-test: the row's reader is made anew each frame. Left as it was.
+
+Tests: `fdSelfTest.kit425()` (page; the kit chosen by its row, Escape and Cmd+Z by their keys, the engine made silent by setting the page's
+port aside). Ordinary first: heard, Escape, "HAS ITS OWN PADS AGAIN". Before: `undoSaid`, `silentEnded`, `silentSaid` false. After: all
+pass, with `p345`.
