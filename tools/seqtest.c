@@ -1760,6 +1760,29 @@ static void test_strip_mod_key(void)
     play(0.2, 0);
     #undef ENVL
 }
+/* the transport stopped in the middle of a held step of a return's clip: its modulators' key is let go, as at a clip's stop (an ENVELOPE
+ * releases) (BETA-18-REVIEW-4 Z1, docs/M0-AUDIT.md 343). 335's test stops the clip; this one the transport */
+static void test_strip_mod_key_transport(void)
+{
+    char why[300];
+    float e1, e3;
+    uint8_t lv[FD_MOVIEW];
+    #define ENVL() (mods_view(FD_NT, 0, lv), (float)lv[3] / 255.0f)
+    fresh();
+    C(FC_MOD, FD_NT, -1, 1, -1, MO_ENV, 0);             /* return A: an ENVELOPE */
+    play(0.05, 0);
+    C(FC_NOTE_PUT, FD_NT, 0, 0, 60, 100, 16 * FD_SUB), P.sclip[0][0].used = 1;     /* its step 1 held the whole bar */
+    C(FC_LAUNCH, FD_NT, 0, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.65, 0);
+    e1 = ENVL();                                        /* held: the envelope up */
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);                     /* the transport stopped, in the middle of the held step */
+    play(2.1, 0);
+    e3 = ENVL();                                        /* let go: released */
+    snprintf(why, sizeof why, "the envelope: %.3f held, %.3f two seconds after the stop; playing %d", e1, e3, Q.playing);
+    ok("the transport stopped in the middle of a return's held step lets its modulators' key go", e1 > 0.2f && e3 < 0.5f * e1 && !Q.playing, why);
+    #undef ENVL
+}
 /* W2's known edge, left as it is (the design session's answer (c), BETA-18-REVIEW-3 W2, docs/M0-AUDIT.md 338): a return on its empty
  * chosen clip 16 when a row is put in above stops, its chosen clip stays 16 (now what was row 15's), and nothing reads past its clips */
 static void test_row_last_guard(void)
@@ -1854,6 +1877,7 @@ int main(void)
     test_row_undo_insert();
     test_row_delete_wait();
     test_strip_mod_key();
+    test_strip_mod_key_transport();
     test_row_last_guard();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

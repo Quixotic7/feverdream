@@ -13530,3 +13530,38 @@ the foot, no bar; its chance chosen (TRIG's K1), then NOTES' K1: "NO NOTE", the 
 TRANSPORT among the returns: return A's chip; with a track shown: the track's, as before. Picture: `build/fm1shots/25-steps-return-vel.png`.
 On the tree before (the test built against 98138ab's `fm1.c`): the three return checks FAIL. After: all pass. FM-1 behaviour is proven by
 `tools/fm1test.c` only. Not installed.
+
+## 343. The transport stopped in a return's held step lets its modulators' key go (BETA-18-REVIEW-4 Z1)
+
+Z1 (CHECKED; there before, 335 fixed the clip's stop only): a return's step held over a bar keys its modulators (an ENVELOPE rises); the
+transport stopped in the middle of it: `q_play(0)` let the strips' locks go (`x_slock_clear`) but never their held step (`sx_unhold`), so
+the ENVELOPE sat at its sustain until the next Play.
+
+- **The fix, at the shared place:** `q_play(0)` lets a strip's held step go with its locks: `x_slock_clear(t), sx_unhold(t)`, as
+  `sx_start` (a clip started, stopped or restarted) already does.
+- **Same pattern searched** (`core/seq.c`: a strip's play head or locks ended without its held step): `sx_start` (both), `q_stop_now`
+  (through `sx_start`), the step's own end in `sx_holds` (both), `q_launch_at` with the transport stopped (locks only; nothing can be held
+  then, the transport stop having let it go), `q_init` (at boot, nothing held). Only `q_play(0)` was missing it.
+
+Tests: `tools/seqtest.c` `test_strip_mod_key_transport`: return A with an ENVELOPE, its step 1 held the whole bar, launched, Play; 0.65 s
+on, the envelope 0.502; the transport stopped; 2.1 s on: 0.000. 335's test (the clip stopped) passes as before. On the tree before (the test
+built against HEAD's `seq.c`): 0.502 two seconds after the stop, FAIL. After: pass. Not installed; the Move runs the same engine code.
+
+## 344. A kit's take-off waits for its own answer (BETA-18-REVIEW-4 Z3)
+
+Z3 (CHECKED, rare): the page waits for the engine's answer to a kit's take-off (`kitBack`) to say "HAS ITS OWN PADS AGAIN", or the
+engine's refusal. The wait was marked after the take-off was sent, so with the engine out of reach (`remote.js` answers at once, "The engine
+is not connected. Nothing was changed") the answer came first and the wait stayed set, for a later snapshot to answer falsely; and any
+command's refusal ended it, so a refusal of another command arriving first swallowed the take-off's own answer.
+
+- **The fix, at the shared cause:** the wait is marked before the take-off is sent (`kitTryCancel`), and only the take-off's own answer
+  ends it (`kitBackAnswer`: the engine's "The kit stays on" refusal, or the page's own "not connected"). Every refusal is still said.
+- **Same pattern searched** (`web/js/main.js`: a page waiting for an engine's answer by a slot any message may fill): `kitBack` (fixed);
+  `muAsks`, `soundAsks` (by the ask's own number); `pendingKit` (by its revision and time). Z2 (`kitTryOn`'s own take-off, with no wait) is
+  a question to the design session: what the page does with the second kit when the first one's take-off is refused.
+
+Tests: `fdSelfTest.z3()` (page, `?fresh&vol=0&selftest`): a kit heard on the kit track; the engine made out of reach (every command
+answered at once, as `remote.js` does); Escape's take-off: "THE ENGINE IS NOT CONNECTED. NOTHING WAS CHANGED.", the wait ended, no "HAS ITS
+OWN PADS AGAIN"; the kit undone; heard again; another command refused ("No such strip") on its way as the take-off is sent: the take-off's
+own answer said, "KIT HAS ITS OWN PADS AGAIN."; the page left as found. On the tree before (the two lines put back for one run, the file
+then restored, md5 the same): the wait left set, and "NO SUCH STRIP." the last word: FAIL. After: pass; `v456` passes as before.

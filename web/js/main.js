@@ -1852,7 +1852,7 @@ async function run() {
         if (e.data.sound && e.data.sound.ask) { const f = soundAsks.get(e.data.sound.ask); soundAsks.delete(e.data.sound.ask); if (f) f(e.data.sound); }
         else if (e.data.sound) gotSound(e.data.sound);           // a place's sound out of the engine: what was just recorded, for this page to keep
         if (e.data.names) names = e.data.names;
-        if (e.data.refused) { kitBack = null; say(String(e.data.refused).toUpperCase() + "."); }      // the engine said no, and why (a kit not taken off too: V4, 332)
+        if (e.data.refused) { if (kitBackAnswer(e.data.refused)) kitBack = null; say(String(e.data.refused).toUpperCase() + "."); }      // the engine said no, and why (a kit not taken off too: V4, 332; only the take-off's own answer ends its wait: Z3, 344)
         else if (e.data.snapshot && kitBack) { say(trackName(kitBack.t) + " HAS ITS OWN PADS AGAIN."); kitBack = null; }     // (taken off: the project back whole)
         if (e.data.project) gotProject(e.data.project, e.data.why);
         if (e.data.loaded !== undefined) {
@@ -2498,13 +2498,17 @@ async function kitTryOn(it) {
 }
 // The kit taken off by Escape or a click again: what is said is the engine's answer (BETA-18-REVIEW-3 V4, 332). Taken off, the project
 // comes back whole (a snapshot): "HAS ITS OWN PADS AGAIN"; refused (something was kept since, the engine's rule), its words are said
+// The wait for that answer is marked before the take-off is sent, so an answer given at once (the engine out of reach) ends it; and only the
+// take-off's own answer ends it: its refusal ("The kit stays on"), or the page's own when nothing could be sent (BETA-18-REVIEW-4 Z3, 344)
 let kitBack = null;
+const kitBackAnswer = (why) => !!kitBack && /^The kit stays on|^The engine is not connected/.test(String(why));
 function kitTryCancel(unchoose = true) {                 // the same kit clicked again, or Escape: the track as it was
   const h = kitHear, on = !!kitTry;
   if (!h) return false;
   if (unchoose) bsel = "";
+  if (on) kitBack = { t: h.t };                         // (marked before it is sent: Z3)
   kitTryEnd(false);
-  if (on) kitBack = { t: h.t }; else say(trackName(h.t) + " HAS ITS OWN PADS AGAIN.");     // (none put on yet: nothing to take off)
+  if (!on) say(trackName(h.t) + " HAS ITS OWN PADS AGAIN.");     // (none put on yet: nothing to take off)
   return true;
 }
 // The arrow keys in the browser's list (docs/M0-AUDIT.md 134), as in Live's: up and down choose the row before and
@@ -6805,6 +6809,42 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_clipop", sxT(0), k0, 0); await wait(300); seldev = ""; select(1, 0); frame1();
     out.ok = out.clipUsed && out.headClicked && out.shownFx && out.presetSaves && out.slotFound && out.slotFocus && out.effectStays && out.clipGone && out.effectGone;
     window.fdSelfTest.u23Result = out; console.log("A RETURN'S EFFECT CHOSEN BY ITS TITLE page check", JSON.stringify(out));
+    return out;
+  },
+  // Z3 of BETA-18-REVIEW-4 (docs/M0-AUDIT.md 344): the wait for a kit's take-off is its own. The engine out of reach answers it at once,
+  // and nothing says "HAS ITS OWN PADS AGAIN" after; another command's refusal arriving meanwhile does not end it, so the take-off's
+  // answer is still said. The page is left as found. -> fdSelfTest.z3Result
+  z3: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const was = { t: sel.t, c: sel.c, bopen: ui.bopen, bcat: ui.bcat, bsel };
+    const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
+    out.kitTrack = kt;
+    if (kt !== undefined) {
+      const pads = () => JSON.stringify(model.tracks[kt].devices.filter((d) => d.role === "pad")), own = pads();
+      const base = kitOf(model, kt, "Z3KIT"), it = { kind: "kit", label: "Z3KIT", kit: async () => ({ name: "Z3KIT", text: base.text.replace(/"name":"[^"]*"/, '"name":"Z3KIT"'), sounds: [] }) };
+      ui.bopen = true; ui.bcat = "KITS"; select(kt, 0); bsel = it.kind + it.label; frame1();
+      await kitTryOn(it); await wait(500);
+      out.trial1 = !!kitTry;
+      const h = node.port.onmessage;                    // the engine out of reach: every command answered at once, as remote.js does
+      node.port.postMessage = (m) => { if (m && m.k) h({ data: { refused: "The engine is not connected. Nothing was changed" } }); };
+      kitTryCancel();
+      delete node.port.postMessage;
+      out.outWords = heard(); out.outCleared = kitBack === null;
+      out.outSaid = /NOT CONNECTED/.test(out.outWords) && !/HAS ITS OWN PADS AGAIN/.test(out.outWords);
+      kitBack = null; send("w_play", 0); await wait(200);
+      for (let i = 0; i < 3 && pads() !== own; i++) { send("w_undo", 0); await wait(300); }      // (the kit the engine kept, undone)
+      out.back1 = pads() === own;
+      select(kt, 0); bsel = it.kind + it.label; frame1();
+      await kitTryOn(it); await wait(500);
+      out.trial2 = !!kitTry;
+      send("w_stripfx", 5, 0, 1);                       // another command, refused ("No such strip"), its answer on the way as the take-off is sent
+      kitTryCancel(); await wait(900); frame1();
+      out.otherWords = heard(); out.otherSaid = /HAS ITS OWN PADS AGAIN/.test(out.otherWords); out.back2 = pads() === own;
+      if (!out.back2) for (let i = 0; i < 3 && pads() !== own; i++) { send("w_undo", 0); await wait(300); }
+    }
+    bsel = was.bsel; ui.bopen = was.bopen; ui.bcat = was.bcat; select(was.t, was.c); frame1();
+    out.ok = kt !== undefined && out.trial1 && out.outCleared && out.outSaid && out.back1 && out.trial2 && out.otherSaid && out.back2;
+    window.fdSelfTest.z3Result = out; console.log("KIT TAKE-OFF WAIT page check", JSON.stringify(out));
     return out;
   },
   // V4, V5, V6 of BETA-18-REVIEW-3 (docs/M0-AUDIT.md 332-334): a kit heard, an effects rack loaded on return A meanwhile, the kit clicked off:

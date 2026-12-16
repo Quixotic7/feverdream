@@ -506,6 +506,7 @@ int q_counting(void)                                    /* the beats still to co
     return g_cin_end ? (int)((g_cin_end - Q.tick + FD_STEP * 4 - 1) / (FD_STEP * 4)) : 0;
 }
 static void sx_start(int s, int64_t at);
+static void sx_unhold(int s);
 void q_play(int on)
 {
     int t;
@@ -564,7 +565,7 @@ void q_play(int on)
             else if (Q.sx[t].queued == -2)
                 Q.sx[t].clip = -1;
             Q.sx[t].queued = -1, Q.sxcur[t] = -1;
-            x_slock_clear(t);
+            x_slock_clear(t), sx_unhold(t);             /* (.. and a held step's modulators' key, as a clip stopped lets it go: BETA-18-REVIEW-4 Z1, 343) */
         }
     }
 }
