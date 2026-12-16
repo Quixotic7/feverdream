@@ -1121,12 +1121,15 @@ static int row_holds(int k)                             /* a clip, a name, or an
 /* a play head's clip and the clip waiting to start, a track's or a strip's (FD_NT + s), from row `from` on, moved by `by`: one moved past
  * the last row is no clip of the session any more (a track's sixteenth up is an own clip of the timeline, a strip's the next strip's), so
  * that play head stops and that wait ends (BETA-18-REVIEW-2 S4, docs/M0-AUDIT.md 314) */
+/* is clip c a session clip of row `from` or below? An own clip, 16 and up (the timeline's), is no row's and never moves with the rows
+ * (BETA-18-REVIEW-3 U4, docs/M0-AUDIT.md 327) */
+static int row_moves(int c, int from) { return c >= from && c < FD_NC; }
 static void row_head(int h, int from, int by)
 {
     fd_play *p = h < FD_NT ? &Q.tr[h] : &Q.sx[(h - FD_NT) % 3];
-    if (p->queued >= from)
+    if (row_moves(p->queued, from))
         p->queued = (int8_t)(p->queued + by >= 0 && p->queued + by < FD_NC ? p->queued + by : -1);
-    if (p->clip >= from) {
+    if (row_moves(p->clip, from)) {
         if (p->clip + by >= 0 && p->clip + by < FD_NC)
             p->clip = (int8_t)(p->clip + by);
         else
@@ -1137,16 +1140,16 @@ static void row_index(int t, int from, int by)          /* every reference to a 
 {
     int i;
     for (i = 0; i < P.t[t].na; i++)
-        if (P.t[t].arr[i].clip >= from && P.t[t].arr[i].clip < FD_NC)     /* (a session clip's; an own clip, 16 and up, is no row's) */
+        if (row_moves(P.t[t].arr[i].clip, from))        /* (a session clip's; an own clip, 16 and up, is no row's) */
             P.t[t].arr[i].clip = (uint8_t)(P.t[t].arr[i].clip + by);
     row_head(t, from, by);
-    if (P.t[t].clip_sel >= from && P.t[t].clip_sel + by >= 0 && P.t[t].clip_sel + by < FD_NC)
+    if (row_moves(P.t[t].clip_sel, from) && P.t[t].clip_sel + by >= 0 && P.t[t].clip_sel + by < FD_NC)
         P.t[t].clip_sel = (uint8_t)(P.t[t].clip_sel + by);
 }
 static void row_sindex(int s, int from, int by)        /* a strip's references to its clips from row `from` on move by `by`, as a track's (292) */
 {
     row_head(FD_NT + s, from, by);
-    if (P.ssel[s] >= from && P.ssel[s] + by >= 0 && P.ssel[s] + by < FD_NC)
+    if (row_moves(P.ssel[s], from) && P.ssel[s] + by >= 0 && P.ssel[s] + by < FD_NC)
         P.ssel[s] = (uint8_t)(P.ssel[s] + by);
 }
 static void row_open(int k)                             /* an empty row at k; the rows from k move down one (the last is empty) */

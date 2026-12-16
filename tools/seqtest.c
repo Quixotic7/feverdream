@@ -1632,6 +1632,49 @@ static void test_arm(void)
 /* ------------------------------------------------------------------ a scene row taken out while the transport runs (BETA-18-REVIEW-2 R4,
  * docs/M0-AUDIT.md 307): a return's clip of that row that plays stops at once, as a track's does, and does not go on as the clip that moved
  * up; a clip of that row only waiting to start, on a return or a track, waits no more, and the clip of another row that plays goes on */
+/* a scene row taken out or put in while the arrangement plays a track's own clip (16 and up, the timeline's, no row's): its play head stays
+ * on that clip and plays on (BETA-18-REVIEW-3 U4, docs/M0-AUDIT.md 327) */
+static int own_playing(void)                            /* track 2: clip 1 a note, four bars of it on the timeline made its own, the arrangement playing */
+{
+    int own;
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0);
+    settle();
+    P.t[1].na = 0;
+    C(FC_ARR_LAY, 1, -1, 0, 64, 0, 0);
+    own = C(FC_ARR_EDIT, 1, -1, 0, 6, 0, 0);
+    ladder(0);
+    return own;
+}
+static void test_row_own(void)
+{
+    char why[400];
+    int own, a0, a1, a2, b0, b1, b2, g1, ca1, cb1;
+    own = own_playing();
+    a0 = own >= FD_NC && Q.tr[1].clip == own;
+    C(FC_SCENE_OP, -1, -1, 0, 3, 0, 0);                 /* scene 1 deleted */
+    ca1 = Q.tr[1].clip, a1 = ca1 == own;
+    play(0.5, 0);
+    a2 = Q.tr[1].clip == own;
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    play(0.1, 0);
+    own = own_playing();
+    b0 = Q.tr[1].clip == own;
+    C(FC_SCENE_OP, -1, -1, 0, 2, 0, 0);                 /* a scene put in under scene 1 */
+    cb1 = Q.tr[1].clip, b1 = cb1 == own;
+    play(0.5, 0);
+    b2 = Q.tr[1].clip == own;
+    Q.tr[1].queued = (int8_t)own;                       /* (a guard: an own clip waiting, set by hand; the arrangement never makes one wait) */
+    C(FC_SCENE_OP, -1, -1, 0, 3, 0, 0);
+    g1 = Q.tr[1].queued == own;
+    Q.tr[1].queued = -1;
+    snprintf(why, sizeof why, "own clip %d playing: %d; scene 1 deleted: plays %d, still 0.5 s on: %d; again, a scene put in under scene 1: plays %d, "
+             "still 0.5 s on: %d; an own clip waiting (set by hand), a scene deleted: still waits: %d", own + 1, a0, ca1 + 1, a2, cb1 + 1, b2, g1);
+    ok("a scene row taken out or put in leaves a track's play head on its own timeline clip, and an own clip waiting", a0 && a1 && a2 && b0 && b1 && b2 && g1, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
+    play(0.1, 0);
+}
 static void test_row_delete(void)
 {
     char why[300];
@@ -1698,6 +1741,7 @@ int main(void)
     test_bake_fx();
     test_route_rec();
     test_row_delete();
+    test_row_own();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }

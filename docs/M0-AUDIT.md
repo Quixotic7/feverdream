@@ -13195,3 +13195,23 @@ OF RETURN A'S EFFECTS FIRST…" and the slot's Delete took DELAY out (the clip s
 `lock306`, `smod313`, `t456`, `t789` pass; `strips()` only `bigBtn` false (as before, the narrow preview).
 On the unit: installed (PROJECT_2, test mode, then left plainly); the page the Move serves holds `shownFx`. Not checked there: the
 page's clicks against the Move's engine (the self-test refuses a page whose engine is the Move's, 323).
+
+## 327. A scene row put in or taken out leaves a track's own timeline clip playing (BETA-18-REVIEW-3 U4)
+
+U4 (CHECKED, new with 314): `row_head` moved a play head and its wait if their clip was at or below the row, `p->clip >= from`. A track
+playing one of its own clips (16 and up, the timeline's: an arrangement item made its own) qualified: a row put in made it 17, past the
+last row, and `q_stop_now` cut it; a row taken out made it 15, a session clip, played from the middle until the next item began. A waiting
+own clip was set to -1 the same way. `row_index` had the right guard for the arrangement's items (`< FD_NC`); the head and the wait had not.
+
+- **The shared cause:** "is this a session clip of that row or below" was asked in one place and not in the next. One function answers it
+  (`row_moves(c, from)`, `core/cmd.c`): a clip at or below the row and below `FD_NC`. `row_head` (the play head and the wait),
+  `row_index` (the items and the chosen clip) and `row_sindex` (a strip's chosen clip) ask it.
+- **Same pattern searched** (`core/cmd.c`, `core/seq.c`: a play head's or an item's clip compared with a row or moved by one): `row_stop`,
+  `row_swap_in` and `row_holds` compare with one row below 16 (an own clip never equals it); `seq.c` moves no clip by rows. No other.
+
+Tests: `tools/seqtest.c` `test_row_own`: track 2's clip 1 laid on the timeline and made its own, the arrangement playing (track 2 on own
+clip 17); scene 1 deleted: it plays 17, and 0.5 s on still; again, a scene put in under scene 1: the same; an own clip waiting (set by
+hand: the arrangement never makes one wait), a scene deleted: it still waits. On the tree before: it failed ("scene 1 deleted: plays 16";
+"a scene put in: plays 0", stopped; the wait dropped). After: it passes; `cmdtest`'s 314 row (a session clip on the last row stops) passes.
+On the unit: installed (PROJECT_2, test mode, then left plainly). Not checked there: the Move's controls make no own clip (the timeline is
+the page's), so the case is the engine's alone, run by seqtest.
