@@ -400,7 +400,7 @@ function lockNone() { lockSet.clear(); lockStep = -1; }
 // Steps were what was last chosen, not a device: Cmd+C, Cmd+X and Delete mean them (docs/M0-AUDIT.md 164). A device's
 // header or body pressed after takes it back; so does Escape, which lets the steps go
 let stepsHeld = false;
-const stepsOn = () => stepsHeld && lockSet.size > 0 && ui.tab === 0 && (focusKind === "device" || !!bigKey);     // (the large view lies over the session: steps chosen in it are still the steps)
+const stepsOn = () => stepsHeld && lockSet.size > 0 && ui.tab === 0 && (focusKind === "device" || bigOver());     // (the large view lies over the session: steps chosen in it are still the steps)
 const lockWords = () => { const a = [...lockSet].sort((p, q) => p - q).map((s) => s + 1); return a.length > 1 ? "STEPS " + a.slice(0, -1).join(", ") + " AND " + a[a.length - 1] : "STEP " + (a[0] || 0); };
 const send = (f, ...a) => {
   if (f === "w_set") lastSet = { t: a[0], dv: a[1], id: a[2] };      // the last value turned: the first row of ADD A LANE
@@ -6903,6 +6903,100 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.w34Result = out; console.log("W3 W4 page check", JSON.stringify(out));
     return out;
   },
+  // X1 of BETA-18-REVIEW-4 (docs/M0-AUDIT.md 339): a press inside a large view is a press on the device lane, for a return and a track.
+  // Return A's SEQ opened large by its EXPAND, a step chosen by its number in the large view, Delete: that step is cleared, the clip
+  // stays; the same on track 1's SEQ; an effect of return A opened large and pressed inside, Delete: the clip stays. The ordinary
+  // cases: steps chosen on the lane, Delete clears them; the effect's title pressed, Delete takes it out; a slot pressed, Delete
+  // deletes its clip (a return's and a track's). Everything is chosen by a press; what was chosen before is chosen again. -> fdSelfTest.x1Result
+  x1: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })), mid = (h) => stPress(h.x + (h.w >> 1), h.y + (h.h >> 1));
+    const find = (re, inBig) => hits.find((h) => re.test(h.tip || "") && (inBig === undefined || (h.y < TABY) === inBig));
+    const num = (s, inBig) => { const h = find(/^The steps' numbers/, inBig); if (!h) return false; const cw = h.w / 16; stPress(h.x + Math.floor(s * cw + cw / 2), h.y + 5); return true; };
+    const bigOpen = () => { const h = find(/^Open the large view: every row of the steps/); if (h) mid(h); frame1(); return bigKey !== ""; };
+    const bigClose = () => { const h = find(/^Close the large view/); if (h) mid(h); frame1(); return bigKey === ""; };
+    const inView = (i) => { frame1(); const r = devRects.find((d) => d.kind === "sfx" && d.slot === i); if (r && (r.x < BWID || r.x + r.w > FW)) { scrollX = Math.max(0, r.x - BWID + scrollX - 6); frame1(); frame1(); } };     // (the lane scrolled to it, as the owner scrolls it)
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, k0: sselOf(0), tab: ui.tab, sx: scrollX };
+    const freeA = [...Array(8).keys()].find((k) => !((tr(sxT(0)).used | madeOf(sxT(0))) >> k & 1)), freeT = [...Array(8).keys()].find((k) => !((tr(1).used | madeOf(1)) >> k & 1));
+    out.free = freeA !== undefined && freeT !== undefined;
+    if (!out.free) { window.fdSelfTest.x1Result = out; return out; }
+    lockNone(); bigKey = "";
+    {   // a return: its SEQ's large view
+      selectStrip(0, freeA); ui.tab = 0; await wait(300); frame1();
+      for (const s of [2, 5, 9]) send("w_slock", 0, s, 16, 1, 0.7);
+      await wait(400); frame1();
+      const lk = () => (sclipOf(0, freeA).locks || []).map((l) => l[0]);
+      out.aLocks = lk().length === 3;
+      out.aBig = bigOpen() && bigKey === "sseq";
+      out.aChose = num(2, true) && lockSet.has(2) && lockSet.size === 1;
+      key("Delete"); await wait(500); frame1();
+      out.aWords = heard(); out.aStep = !lk().includes(2) && lk().includes(5) && lk().includes(9);
+      out.aClip = !!((tr(sxT(0)).used | madeOf(sxT(0))) >> freeA & 1) && !/DELETED/.test(out.aWords);
+      out.aClosed = bigClose();
+      // the ordinary case: a step chosen on the lane, Delete clears it
+      lockNone(); frame1();
+      out.aLane = num(9, false) && lockSet.has(9);
+      key("Delete"); await wait(500); frame1();
+      out.aLaneWords = heard(); out.aLaneCleared = !lk().includes(9) && lk().includes(5);
+      lockNone(); frame1();
+      // an effect's large view: EQ 8 put on return A, EXPAND, a press inside, Delete: the clip stays
+      const e8 = effectKinds().find(([nm]) => nm === "EQ 8"), n0 = stripPlaces(0).length;
+      if (e8) { send("w_stripfx", 0, 0, e8[1]); await wait(500); frame1(); }
+      const at = stripPlaces(0).findIndex((q) => CAT.byType.get(q.dev.type).panel === "eq8");
+      if (at >= 0) inView(at);
+      const btn = find(/^Open the large view: the graph/); if (btn) mid(btn); else if (at >= 0) bigToggle("sfx0:" + at);
+      frame1(); out.fxBigByPress = !!btn; out.fxBig = at >= 0 && bigKey === "sfx0:" + at;
+      const inside = hits.find((h) => h.drag && !h.click && !h.dbl && h.y >= SY + 16 && h.y + h.h <= TABY && h.x >= TOPX);
+      out.fxInside = !!inside; if (inside) mid(inside);
+      key("Delete"); await wait(500); frame1();
+      out.fxWords = heard(); out.fxClip = lk().includes(5) && !/DELETED/.test(out.fxWords);
+      bigKey = ""; frame1();
+      // the ordinary case: the effect's title pressed, Delete takes it out
+      const at2 = stripPlaces(0).findIndex((q) => CAT.byType.get(q.dev.type).panel === "eq8");
+      if (at2 >= 0) { inView(at2); stFxHead(0, at2); key("Delete"); await wait(500); frame1(); out.titleWords = heard(); }
+      out.titleOut = stripPlaces(0).length === n0 && lk().includes(5);
+      // the ordinary case: return A's chosen slot pressed, Delete deletes its clip
+      const slot = hits.find((h) => h.click && /of return a/.test(h.tip || "") && /chosen/.test(h.tip || ""));
+      if (slot) mid(slot);
+      out.aSlotFocus = gridFocus && focusKind === "clip";
+      if (out.aSlotFocus) { key("Delete"); await wait(500); frame1(); }
+      out.aSlotWords = heard(); out.aSlotGone = lk().length === 0 && /DELETED/.test(out.aSlotWords);
+      if (!out.aSlotGone) send("w_clipop", sxT(0), freeA, 0);
+      selectStrip(0, was.k0); scrollX = was.sx; await wait(300);
+    }
+    {   // a track: its SEQ's large view
+      select(1, freeT); ui.tab = 0; await wait(300); frame1();
+      for (const s of [2, 5, 9]) send("w_toggle", 1, freeT, s, 60);
+      await wait(400); frame1();
+      const st = () => clipOf(model, 1, freeT).notes.map((q) => q[0]);
+      out.tNotes = st().length === 3;
+      out.tBig = bigOpen() && bigKey === "seq";
+      out.tChose = num(2, true) && lockSet.has(2) && lockSet.size === 1;
+      key("Delete"); await wait(500); frame1();
+      out.tWords = heard(); out.tStep = !st().includes(2) && st().includes(5) && st().includes(9);
+      out.tClip = !!((tr(1).used | madeOf(1)) >> freeT & 1) && !/DELETED/.test(out.tWords);
+      out.tClosed = bigClose();
+      lockNone(); frame1();
+      out.tLane = num(9, false) && lockSet.has(9);
+      key("Delete"); await wait(500); frame1();
+      out.tLaneCleared = !st().includes(9) && st().includes(5);
+      lockNone(); frame1();
+      // the ordinary case: the track's chosen slot pressed, Delete deletes its clip
+      const slot = hits.find((h) => h.click && h.tip && h.tip.startsWith("Clip " + (freeT + 1) + " of ") && /chosen/.test(h.tip) && h.y < TABY && h.x >= TOPX);
+      if (slot) stPress(slot.x + slot.w - 4, slot.y + (slot.h >> 1));
+      out.tSlotFocus = gridFocus && focusKind === "clip";
+      if (out.tSlotFocus) { key("Delete"); await wait(500); frame1(); }
+      out.tSlotWords = heard(); out.tSlotGone = st().length === 0 && /DELETED/.test(out.tSlotWords);
+      if (!out.tSlotGone) send("w_clipop", 1, freeT, 0);
+    }
+    lockNone(); bigKey = ""; ui.tab = was.tab; await wait(300);
+    select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st);
+    scrollX = was.sx; frame1();
+    out.ok = out.aLocks && out.aBig && out.aChose && out.aStep && out.aClip && out.aLane && out.aLaneCleared && out.fxBig && out.fxInside && out.fxClip && out.titleOut
+      && out.aSlotFocus && out.aSlotGone && out.tNotes && out.tBig && out.tChose && out.tStep && out.tClip && out.tLane && out.tLaneCleared && out.tSlotFocus && out.tSlotGone;
+    window.fdSelfTest.x1Result = out; console.log("X1 Delete in a large view page check", JSON.stringify(out));
+    return out;
+  },
   t789: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
     {   // T7
@@ -12410,6 +12504,9 @@ let bigKey = "";                                         // the device whose lar
 const bigDev = () => { if (bigKey === "sseq" && model && showMaster && strip >= 0) { const y = [...CAT.byType.values()].find((k) => k.panel === "step"); return y ? { d: null, y, big: BIGS.step } : null; }     // a strip's SEQ (244)
   if (bigKey.startsWith("sfx") && model && showMaster) { const [s, i] = bigKey.slice(3).split(":").map(Number), P0 = strip === s ? stripPlaces(s)[i] : null, y = P0 && CAT.byType.get(P0.dev.type); return y && BIGS[y.panel] ? { d: P0.dev, y, big: BIGS[y.panel] } : null; }     // a return's or the master's effect, as a track's (277)
   if (!bigKey || !model || showMaster) return null; const d = bigKey.startsWith("mfx") ? find(model.tracks[sel.t].devices, "midi", +bigKey.slice(3)) : bigKey.startsWith("ins") ? find(model.tracks[sel.t].devices, "ins", +bigKey.slice(3)) : bigKey === "src" ? find(model.tracks[sel.t].devices, "src") : bigKey === "seq" ? devAt(sel.t, 1) : null, y = d && CAT.byType.get(d.type); return y && BIGS[y.panel] ? { d, y, big: BIGS[y.panel] } : null; };
+// A large view lies over the session (the clips, the mixer, or the arrangement): what the frame draws there, and what a press there is
+// on. A press inside it is a press on the device lane, for a track and a return alike, never on the slots it covers (BETA-18-REVIEW-4 X1)
+const bigOver = () => (elBig && isElasti(sel.t)) || !!bigDev();
 function bigToggle(key) {
   if (elBig) elClose();
   bigKey = bigKey === key ? "" : key;
@@ -15460,7 +15557,7 @@ function drawAll(ts) {
       fn();
       g.restore(); OX = BWID; W = FW - BWID; g.save(); g.translate(OX, 0);
     };
-    if (elBig && isElasti(sel.t)) wide(drawElastiBig); else if (bigDev()) wide(drawBig); else if (arrange) wide(drawArrange); else wide(drawSession);
+    if (bigOver()) wide(elBig && isElasti(sel.t) ? drawElastiBig : drawBig); else if (arrange) wide(drawArrange); else wide(drawSession);
     if (!covered) drawBottom();
     drawKeys();
     fxWatchSend();                                      // the basics' panels drawn this frame: only they are asked for
@@ -15625,8 +15722,9 @@ cv.addEventListener("pointerdown", (e) => {
   if (!r && finger) r = under(p, (q) => q.menu) || (lst && { x: lst.x, y: lst.y, w: lst.w, h: lst.h });     // a finger's press on something with only a list, or on a list's empty part: its hold opens the list, its drag scrolls
   if (!r) return;
   if (!menu) nameSpot = r;                              // (a list's own rows are not what is named: the thing the list was opened on is)
-  if (!menu && S && view === "main" && p.x >= (p.y < TABY ? TOPX : BWID) && p.y >= SY) focusKind = p.y >= TABY ? (ui.tab === 0 ? "device" : "clip") : arrange ? "track" : p.y < SY + HEAD ? "track" : p.y < MIXY ? "clip" : "track";      // what Cmd+C means now
-  gridFocus = !menu && !!S && view === "main" && p.x >= TOPX && p.y >= SY + HEAD && p.y < MIXY && !arrange;
+  const onBig = !!S && view === "main" && p.y >= SY && p.y < TABY && bigOver();     // (a large view lies over the session: a press in it is on the device lane, X1)
+  if (!menu && S && view === "main" && p.x >= (p.y < TABY ? TOPX : BWID) && p.y >= SY) focusKind = p.y >= TABY || onBig ? (ui.tab === 0 || onBig ? "device" : "clip") : arrange ? "track" : p.y < SY + HEAD ? "track" : p.y < MIXY ? "clip" : "track";      // what Cmd+C means now
+  gridFocus = !menu && !!S && view === "main" && p.x >= TOPX && p.y >= SY + HEAD && p.y < MIXY && !arrange && !onBig;
   try { cv.setPointerCapture(e.pointerId); } catch {}
   mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey; altHeld = e.altKey;
   drag = { r, p, v0: r.start ? r.start(p) : 0, moved: false, id: r.id, cx: e.clientX, cy: e.clientY, t0: performance.now(), held: false, pid: e.pointerId, finger,

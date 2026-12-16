@@ -13413,3 +13413,29 @@ empty, never made clip 16 (chosen, then the project's start), a row put in: it p
 passes before and after (a guard). `tools/fm1test.c` (328): among the returns, return A's step 4 held, a black key: "NO NOTE", the step's
 one note at 60, the track's clip unchanged; passes (by reading, before 328 it toggled a note into the track's clip).
 Not installed: the owner is at the Move (the design session's word); the unit runs 332's build.
+
+## 339. A press inside a large view is a press on the device lane: Delete clears the chosen steps (BETA-18-REVIEW-4 X1)
+
+X1 (CHECKED; new for a return with 326, a track's there before): RETURN A shown, EXPAND on its SEQ, a step chosen in the large view,
+Delete: "CLIP 1 OF RETURN A DELETED.", every lock gone. The same on a track's SEQ ("CLIP 4 OF BASS DELETED.") and after a press inside an
+effect's large view. The page's press set `gridFocus` and `focusKind` by its height alone: a press at the slots' height inside the large
+view counted as a press on the slots, and the slots' Delete rule comes before the steps'.
+
+- **The shared cause:** nothing answered "does a large view lie over the session". One function answers it now (`bigOver`, `web/js/main.js`:
+  ELASTICAT's large view or `bigDev()`), and the frame (which view it draws there), the press (`onBig`: a press inside it is a press on the
+  device lane, `focusKind` "device", `gridFocus` off, for a track and a return alike) and `stepsOn` (which asked `!!bigKey`, true too when
+  the key was left set with no large view drawn) ask it.
+- **Same pattern searched** (`web/js/main.js`: a press or the mouse placed by `TABY`, `MIXY`, `SY + HEAD` alone): the press's focus (fixed);
+  the carried thing's mark and drop, `dropStrip`, `dropTrack` and an audio sound's row at its drop (`browserDrop`): they go by the height alone
+  too, so a thing from the browser let go inside a large view lands on the column or the slot under it. Not changed here: asked of the design
+  session (whether a drop there is a drop on the device lane). The mixer's line under a drag (3755) is a look only.
+
+Tests: `fdSelfTest.x1()` (page, `?fresh&vol=0&selftest`, every choice by a press): return A on an empty slot with locks on steps 3, 6 and 10;
+EXPAND on its SEQ pressed; step 3 chosen by its number in the large view; Delete: "STEP 3 CLEARED: ITS VALUES AND LOCKS.", 6 and 10 kept,
+the clip kept; CLOSE; step 10 chosen on the lane, Delete: cleared, 6 kept; EQ 8 put on return A, the lane scrolled to it, its EXPAND
+pressed, a press inside the large view, Delete: the clip kept; its title pressed, Delete: "EQ 8 TAKEN OUT OF RETURN A."; return A's chosen
+slot pressed, Delete: "CLIP 1 OF RETURN A DELETED."; the same for track 1 (BASS): notes on steps 3, 6, 10 of an empty slot, its SEQ's large
+view, step 3 by its number, Delete: "STEP 3 CLEARED: NOTES, VALUES AND LOCKS.", the clip kept; the lane's step 10 cleared; its slot pressed,
+Delete: "CLIP 4 OF BASS DELETED.". The test then chooses again what was chosen before. On the tree before: "CLIP 1 OF RETURN A DELETED." and
+"CLIP 4 OF BASS DELETED." at the large view's Delete (the effect's case masked by the clip already gone). After: all pass (1600x1200 preview).
+Not installed (the owner is at the Move). Not checked on the unit: the page's clicks against the Move's engine (the self-test refuses it, 323).
