@@ -2263,12 +2263,14 @@ function stripKeepAsk(mk) {                              // a strip's device, na
 }
 function savePresetAsk(place = chosenEffect()) {
   if (showMaster && strip >= 0 && place >= 96) return stripModPresetAsk(strip, place - 96);     // (a return's modulator: its own, never the hidden track's: 298)
+  if (showMaster && strip >= 0) return seldev.startsWith("sfx:") ? stripPresetAsk(strip, +seldev.split(":")[1]) : say("CHOOSE ONE OF " + SNAME[strip] + "'S EFFECTS FIRST. ITS MIX IS NOT SAVED BY ITSELF.");     // (its chosen effect: BETA-18-REVIEW-2 R1, 304)
   const t = sel.t, pad = curSlot(t), p = model && presetOf(model, t, place, CAT, "", pad);      // (pad: the place of the chosen pad's chosen layer)
   if (!p) return say(tr(t).type === 3 ? "AN AUDIO TRACK'S PLAYER HAS NO PRESET TO SAVE. CHOOSE ONE OF ITS EFFECTS." : "THERE IS NOTHING THERE TO SAVE.");
   const base = p.kind === "effect" || p.kind === "midi" || p.kind === "mod" ? p.device : p.kind === "pad" ? soundName(CAT, (slotDev(t, pad) || {}).path) || p.device : devName(t) || trackName(t);
   rename(t, ...devNameAt(), { save: place, pad, def: freeName(base, library.presets.filter((q) => q.device === p.device).map((q) => q.name)), what: p.device + " PRESET" });
 }
 function saveKitAsk(chain = false) {                   // a kit: the drum rack alone; a chain: the rack and the track's effects (docs/M0-AUDIT.md 138)
+  if (showMaster && strip >= 0) return chain ? saveFxRackAsk(sxT(strip)) : say(SNAME[strip] + " HOLDS EFFECTS ONLY: IT HAS NO KIT TO SAVE.");     // (a return shown: its rack is its effects, as its bar's SAVE AS A RACK, 283; BETA-18-REVIEW-2 R1, 304)
   const t = sel.t;
   if (chain && tr(t).type === 0) return saveChainAsk(t);       // a synth's chain: its instrument with the track's effects (139)
   if (tr(t).type !== 2) return say(trackName(t) + " IS NOT A KIT. A KIT IS A DRUM RACK: ITS PADS" + (chain ? "; A RACK IS A KIT WITH THE TRACK'S EFFECTS, MIDI EFFECTS, MODULATORS AND MACROS." : "."));
@@ -2342,6 +2344,7 @@ function loadPresetStrip(p, s, pasted = false) {
 // What the browser loads while a return or the master is shown goes onto it (266): an effect added, an effect's preset loaded; anything
 // else is refused in the Move's words. Else, onto the track it was meant for
 const shownT = () => (showMaster && strip >= 0 ? sxT(strip) : sel.t);     // what a double-click, Enter or LOAD ON loads onto: the return shown, or the chosen track (297)
+const shownC = () => (showMaster && strip >= 0 ? sselOf(strip) : sel.c);     // .. and its chosen clip: what the EDIT menu, Cmd+C and Cmd+V act on (287; BETA-18-REVIEW-2 R1, 304)
 function loadOn(it, t, at) {                            // t a track, or a return or the master (below 0, sxT): never the one shown in place of the one named (BETA-18-REVIEW B12, 297)
   if (t >= 0) return it.load(t, at);
   const strip = -1 - t;
@@ -2618,6 +2621,7 @@ function deviceMenu(key, title) {
 let focusKind = "clip", gridFocus = false;               // gridFocus: the session's slots were what was last pressed, so Delete means the chosen clip
 function copyClip(t, c) { clipboard = { kind: "clip", t, c }; say("COPIED " + clipName(t, c) + " OF " + trackName(t) + ". CHOOSE A SLOT, THEN PASTE."); }
 function copyTrack(t) {
+  if (t === -3) return say("THE MASTER IS NOT COPIED WHOLE. COPY ITS CLIP FROM ITS SLOT, OR ONE OF ITS EFFECTS.");     // (287's words, from every row that copies a track: 304)
   if (t < 0) { clipboard = { kind: "track", t }; return say("COPIED " + trackName(t) + ". CHOOSE THE OTHER RETURN, THEN PASTE: IT BECOMES A COPY."); }     // (a return whole: 276)
   if (tr(t).type === 4) return say(trackName(t) + " IS EMPTY: THERE IS NOTHING ON IT TO COPY.");
   clipboard = { kind: "track", t }; say("COPIED TRACK " + trackName(t) + ". CHOOSE ANOTHER TRACK, THEN PASTE: IT BECOMES A COPY.");
@@ -2701,8 +2705,8 @@ function copyChosen() {
   if (!S || !model) return;
   if (stepsOn()) return copySteps(false);
   if (arrange && focusKind === "track" && arrChosen()) { const it = arrChosen(); return arrCopyItem(it.t, it); }      // an item chosen on the timeline: it is what is copied
-  const sx = showMaster && strip >= 0, ot = sx ? sxT(strip) : sel.t, oc = sx ? sselOf(strip) : sel.c;     // a return shown: its own, as its menus' COPY rows (BETA-18-REVIEW A5, 287)
-  if (focusKind === "track") return sx && strip > 1 ? say("THE MASTER IS NOT COPIED WHOLE. COPY ITS CLIP FROM ITS SLOT, OR ONE OF ITS EFFECTS.") : copyTrack(ot);
+  const ot = shownT(), oc = shownC();                  // a return shown: its own, as its menus' COPY rows (BETA-18-REVIEW A5, 287)
+  if (focusKind === "track") return copyTrack(ot);
   if (focusKind === "device" && seldev) return copyDevice();
   if (focusKind === "device") return say("CHOOSE A DEVICE FIRST: PRESS ITS HEADER.");
   if (!(tr(ot).used >> oc & 1)) return say("THAT SLOT HOLDS NO CLIP TO COPY.");
@@ -2714,7 +2718,7 @@ function pasteChosen() {
   const cb = clipboard;
   if (!cb) return say("NOTHING IS COPIED YET. " + CMDKEY.toUpperCase() + "+C COPIES THE CHOSEN CLIP, TRACK OR DEVICE.");
   if (cb.kind === "steps") return pasteSteps();
-  const sx = showMaster && strip >= 0, ot = sx ? sxT(strip) : sel.t, oc = sx ? sselOf(strip) : sel.c;     // a return shown: onto it, as its menus' PASTE rows (A5, 287)
+  const ot = shownT(), oc = shownC();                  // a return shown: onto it, as its menus' PASTE rows (A5, 287)
   if (cb.kind === "clip") return pasteClip(ot, oc);
   if (cb.kind === "track") return pasteTrack(ot);
   if (showMaster && strip >= 0) return cb.kind === "device" ? loadPresetStrip(cb.entry, strip, true) : say(SNAME[strip] + " HOLDS EFFECTS ONLY: WHAT IS COPIED IS NOT ONE.");      // (266)
@@ -3073,7 +3077,8 @@ function keyScaleItem(x) {
       { label: "NOTE: " + rn, pick: () => setTimeout(() => openMenu(x, 22, "THE KEY'S NOTE", NOTEN.map((nm, i) => ({ label: nm, on: i === root, pick: () => { send("w_key", i, scale); say("THE KEY'S NOTE: " + nm + "."); } }))), 0) },
       { label: "SCALE: " + sn, pick: () => setTimeout(() => openMenu(x, 22, "THE SCALE", SCALEN.map((nm, i) => ({ label: nm, on: i === scale, pick: () => { send("w_key", root, i); say("THE SCALE: " + nm + "."); } }))), 0) }]) };
 }
-function editMenu(x) {
+function editMenu(x) {                                 // every row on what is shown: a return's or the master's with one shown; what it cannot do is not listed (BETA-18-REVIEW-2 R1, 304)
+  const t = shownT(), c = shownC(), sx = t < 0;
   openMenu(x, 22, "EDIT", [
     { label: "UNDO", tip: "Take back the last change to a clip. Command Z", pick: () => { send("w_undo", 0); resyncAt = performance.now() + 300; say("UNDO"); } },
     { label: "REDO", tip: "Bring back what was undone. Shift Command Z", pick: () => { send("w_undo", 1); resyncAt = performance.now() + 300; say("REDO"); } },
@@ -3087,31 +3092,31 @@ function editMenu(x) {
     { label: "NAME A SCENE", tip: "Give a scene a name", pick: () => openMenu(x, 22, "WHICH SCENE?", Array.from({ length: ROWS }, (_, k) => ({ label: "SCENE " + (k + 1) + (snames[k] ? "  " + snames[k] : ""),
       pick: () => nameScene(k) }))) },
     { sep: true },
-    { label: "COPY THE CLIP", tip: "Remember the chosen clip, to paste it into another slot", pick: () => { copyClip(sel.t, sel.c); } },
+    { label: "COPY THE CLIP", tip: "Remember the chosen clip, to paste it into another slot", pick: () => { copyClip(t, c); } },
     { label: "PASTE INTO THIS SLOT", tip: "Put the copied clip in the chosen slot, replacing what is there", pick: () => {
       if (!clipboard || clipboard.kind !== "clip") return say("NO CLIP IS COPIED YET. CHOOSE A CLIP AND COPY IT FIRST.");
       pasteChosen(); } },
-    { label: "DUPLICATE THE CLIP", tip: "A copy of the chosen clip in the track's next empty slot", pick: () => {
-      const T = tr(sel.t); let k = -1;
-      for (let i = 1; i < 16 && k < 0; i++) if (!(T.used >> ((sel.c + i) % 16) & 1)) k = (sel.c + i) % 16;
-      if (k < 0) return say("EVERY SLOT OF " + (names[sel.t] || "") + " IS FULL.");
-      send("w_clipcopy", sel.t, sel.c, sel.t, k); say("COPIED TO CLIP " + (k + 1)); select(sel.t, k); } },
-    { label: "COPY THE TRACK", tip: "Remember " + trackName(sel.t) + " whole, to paste it over another track. " + CMDKEY + "+C copies whatever was last pressed: a track's header, a clip or a device", pick: () => copyTrack(sel.t) },
-    { label: "COPY THE DEVICE", tip: "Remember the chosen instrument or effect as it stands, to paste it on another track", pick: () => copyDevice() },
+    { label: "DUPLICATE THE CLIP", tip: "A copy of the chosen clip in " + trackName(t) + "'s next empty slot", pick: () => {
+      const T = tr(t); let k = -1;
+      for (let i = 1; i < 16 && k < 0; i++) if (!(T.used >> ((c + i) % 16) & 1)) k = (c + i) % 16;
+      if (k < 0) return say("EVERY SLOT OF " + trackName(t) + " IS FULL.");
+      send("w_clipcopy", t, c, t, k); say("COPIED TO CLIP " + (k + 1)); if (sx) selectStrip(-1 - t, k); else select(t, k); } },
+    { label: "COPY THE TRACK", tip: "Remember " + trackName(t) + " whole, to paste it over another " + (sx ? "return" : "track") + ". " + CMDKEY + "+C copies whatever was last pressed: a track's header, a clip or a device", pick: () => copyTrack(t) },
+    { label: "COPY THE DEVICE", tip: "Remember the chosen " + (sx ? "effect" : "instrument or effect") + " as it stands, to paste it on another track", pick: () => copyDevice() },
     { label: "PASTE  " + CMDKEY.toUpperCase() + "+V", tip: clipboard ? "Paste what was copied (a " + clipboard.kind + ") onto what is chosen" : "Nothing is copied yet", pick: () => pasteChosen() },
     { sep: true },
-    { label: "SAVE AS A PRESET", tip: "The settings of the chosen effect, or else of " + trackName(sel.t) + "'s instrument (its synth, its sampler, or the chosen pad of its kit), kept under a name as yours. A right-click on a device does the same", pick: () => savePresetAsk() },
-    { label: "SAVE THE KIT", tip: "A kit track's sixteen pads and each pad's routing, kept under a name as yours: in the browser for any project. Loaded, it leaves a track's effects as they are", pick: () => saveKitAsk() },
-    { label: "SAVE AS A RACK", tip: "A kit track's kit, or a synth track's instrument, with the track's effects, MIDI effects, modulators and macros, kept under a name as yours: loaded, they all come too (docs/DEVICES-PLAN.md 1.3)", pick: () => saveKitAsk(true) },
-    ...(fxCount(sel.t) ? [{ label: "SAVE EFFECTS AS A RACK", tip: trackName(sel.t) + "'s audio effects alone, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master", pick: () => saveFxRackAsk(sel.t) }] : []),
-    { label: "LOAD A RACK", tip: "One of your racks in place of " + trackName(sel.t) + "'s instrument and devices: a kit's on a kit track, an instrument's on a synth or an empty track. Undo brings back what it had", pick: () => setTimeout(() => rackMenu(sel.t, x, 22), 0) },
+    { label: "SAVE AS A PRESET", tip: sx ? "The settings of " + trackName(t) + "'s chosen effect, kept under a name as yours. A right-click on an effect does the same" : "The settings of the chosen effect, or else of " + trackName(t) + "'s instrument (its synth, its sampler, or the chosen pad of its kit), kept under a name as yours. A right-click on a device does the same", pick: () => savePresetAsk() },
+    ...(sx ? [] : [{ label: "SAVE THE KIT", tip: "A kit track's sixteen pads and each pad's routing, kept under a name as yours: in the browser for any project. Loaded, it leaves a track's effects as they are", pick: () => saveKitAsk() }]),
+    { label: "SAVE AS A RACK", tip: sx ? trackName(t) + "'s effects, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master. Its mix is not in it" : "A kit track's kit, or a synth track's instrument, with the track's effects, MIDI effects, modulators and macros, kept under a name as yours: loaded, they all come too (docs/DEVICES-PLAN.md 1.3)", pick: () => saveKitAsk(true) },
+    ...(!sx && fxCount(t) ? [{ label: "SAVE EFFECTS AS A RACK", tip: trackName(t) + "'s audio effects alone, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master", pick: () => saveFxRackAsk(t) }] : []),
+    { label: "LOAD A RACK", tip: sx ? "One of your effects racks in place of " + trackName(t) + "'s effects, macros and modulators. Undo brings back what it had" : "One of your racks in place of " + trackName(t) + "'s instrument and devices: a kit's on a kit track, an instrument's on a synth or an empty track. Undo brings back what it had", pick: () => setTimeout(() => rackMenu(t, x, 22), 0) },
     { label: "FORGET A PRESET OR KIT", tip: "Delete one of the presets or kits you saved", pick: () => forgetMenu(x) },
     { sep: true },
     { label: "STEP TOOLS", tip: "Rotate, shift, reverse, invert, thin out, fill in, or spread hits evenly: in the clip's editor, where they stay at hand", pick: () => { ui.tab = 1; ui.ctab = 1; keep(); say("THE STEP TOOLS ARE IN THE CLIP TAB, AT ITS LEFT."); } },
-    { label: "BAKE TO STEPS", tip: "What " + trackName(sel.t) + "'s sequencer plays of the chosen clip, written out as plain steps over a number of bars", pick: () => setTimeout(() => bakeMenu(x, 22), 0) },
-    { label: "KIND OF TRACK", tip: (names[sel.t] || "The chosen track") + " is " + KINDS[tr(sel.t).type][1] + ". Make it another kind: a synth, a sampler, a kit or an audio track", pick: () => setTimeout(() => kindMenu(sel.t, x, 22), 0) },
-    { label: "EMPTY THE CLIP", tip: "Take every note out of the chosen clip", pick: () => { send("w_clipop", sel.t, sel.c, 0); say("EMPTIED CLIP " + (sel.c + 1) + " OF " + (names[sel.t] || "")); } },
-    { label: "DOUBLE THE CLIP", tip: "The chosen clip's steps again after themselves", pick: () => { send("w_clipop", sel.t, sel.c, 1); say("DOUBLED CLIP " + (sel.c + 1) + " OF " + (names[sel.t] || "")); } }]);
+    ...(sx ? [] : [{ label: "BAKE TO STEPS", tip: "What " + trackName(t) + "'s sequencer plays of the chosen clip, written out as plain steps over a number of bars", pick: () => setTimeout(() => bakeMenu(x, 22), 0) },
+      { label: "KIND OF TRACK", tip: trackName(t) + " is " + KINDS[tr(t).type][1] + ". Make it another kind: a synth, a sampler, a kit or an audio track", pick: () => setTimeout(() => kindMenu(t, x, 22), 0) }]),
+    { label: "EMPTY THE CLIP", tip: sx ? "Take every step and lock out of the chosen clip" : "Take every note out of the chosen clip", pick: () => { send("w_clipop", t, c, 0); say("EMPTIED CLIP " + (c + 1) + " OF " + trackName(t)); } },
+    { label: "DOUBLE THE CLIP", tip: "The chosen clip's steps again after themselves", pick: () => { send("w_clipop", t, c, 1); say("DOUBLED CLIP " + (c + 1) + " OF " + trackName(t)); } }]);
 }
 // The step tools. On a kit they work on the chosen pad's lane; on any other track rotate, shift and reverse move
 // whole steps (their notes, trigs and locks), and the tools that need one row of notes work on the last note played.
@@ -3810,7 +3815,7 @@ function clipMenu(t, k) {
   const used = (tr(t).used | madeOf(t)) >> k & 1, on = tr(t).clip === k, sx = t < 0;
   if (sx) selectStrip(-1 - t, k); else select(t, k);
   openMenu(mouse.x, mouse.y, (sx ? clipName(t, k) : "CLIP " + (k + 1)) + " OF " + trackName(t), [
-    { label: "RENAME", tip: "Give this clip a name of up to eleven letters", pick: sx ? () => rename(0, Math.min((8 - 1 - t) * CW, W - 88), rowY(k) + ((ROW - HEAD) >> 1), { save: "sclip", def: sclipOf(-1 - t, k).name, ask: (n2) => send("w_clipname", t, k, n2) }) : nameClip },
+    { label: "RENAME", tip: "Give this clip a name of up to eleven letters", pick: nameClip },     // (the slot is chosen above: nameClip names what is shown, 304)
     { label: on ? "STOP" : "PLAY", tip: on ? "Stop " + trackName(t) : used ? "Play this clip" : "Play this empty slot: the track falls silent", pick: () => send("w_launch", t, on ? -1 : k) },
     { label: "COPY", tip: "Remember this clip, to paste it into another slot", pick: () => copyClip(t, k) },
     { label: "PASTE HERE", tip: clipboard && clipboard.kind === "clip" ? "Put the copied clip in this slot, replacing what is there" : "No clip is copied yet", pick: () => pasteClip(t, k) },
@@ -3986,7 +3991,11 @@ function renameEnd(ok) {
   cv.focus();
 }
 function nameScene(k) { if (arrange) setArrange(false); showRow(k); rename(0, Math.max(0, W - 88), rowY(k) + ((ROW - HEAD) >> 1), { scene: k }); }
-function nameClip() { const t = sel.t, c = sel.c; if (!arrange && rowShown(c)) rename(t, Math.min(t * CW, W - 88), rowY(c) + ((ROW - HEAD) >> 1), { clip: c }); else rename(t, ...spotAt(), { clip: c }); }
+function nameClip() {                                  // the shown clip: a return's or the master's by its own name, never the hidden track's (BETA-18-REVIEW-2 R1, 304)
+  const t = shownT(), c = shownC();
+  if (t < 0) return rename(0, Math.min((8 - 1 - t) * CW, W - 88), rowY(c) + ((ROW - HEAD) >> 1), { save: "sclip", def: sclipOf(-1 - t, c).name, ask: (n2) => send("w_clipname", t, c, n2) });
+  if (!arrange && rowShown(c)) rename(t, Math.min(t * CW, W - 88), rowY(c) + ((ROW - HEAD) >> 1), { clip: c }); else rename(t, ...spotAt(), { clip: c });
+}
 nameIn.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") renameEnd(true); else if (e.key === "Escape") renameEnd(false); });
 nameIn.addEventListener("keyup", (e) => e.stopPropagation());
 nameIn.addEventListener("blur", () => renameEnd(true));
@@ -4643,8 +4652,9 @@ function moveKitRows() {
   for (const dir of top.dirs) {
     const L = libList(2, dir);
     if (!L) { rows.push({ head: "READING " + dir.toUpperCase() + "..." }); continue; }
-    L.files.forEach((f) => { const rel = dir + "/" + f, label = kitLabel(f); rows.push({ label, kind: "Move kit", tag: dir.toUpperCase(), icon: "drum", kit: () => fetchMoveKit(rel, label), load: (t) => loadMoveKit(rel, label, t),
-      menu: () => openMenu(mouse.x, mouse.y, "THE MOVE'S KIT " + label, [{ label: "LOAD ON " + trackName(sel.t), tip: "As a double-click does", pick: () => setTimeout(() => loadMoveKit(rel, label, sel.t), 0) }]) }); });
+    L.files.forEach((f) => { const rel = dir + "/" + f, label = kitLabel(f), row = { label, kind: "Move kit", tag: dir.toUpperCase(), icon: "drum", kit: () => fetchMoveKit(rel, label), load: (t) => loadMoveKit(rel, label, t) };
+      row.menu = () => openMenu(mouse.x, mouse.y, "THE MOVE'S KIT " + label, [{ label: "LOAD ON " + loName(), tip: "As a double-click does", pick: () => setTimeout(() => loadOn(row, shownT()), 0) }]);     // (on what is shown, as every LOAD ON row: BETA-18-REVIEW-2 R1, 304)
+      rows.push(row); });
   }
   if (!rows.length) rows.push({ head: "NONE FOUND." });
   return rows;
@@ -6553,6 +6563,41 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   // the strips among the page's own (docs/M0-AUDIT.md 269): a step chosen on return A is let go when a track is chosen, and
   // the other way round, as from one track to another; the keys Enter, R, F2 and Cmd+R on a strip, each said, none acting on
   // the track behind; the knob unlock on a strip's chosen step takes its lock off the strip's clip
+  // EDIT among the returns (BETA-18-REVIEW-2 R1, docs/M0-AUDIT.md 304): with return A shown every row acts on return A; KIND OF TRACK, BAKE TO
+  // STEPS and SAVE THE KIT are not listed; the hidden track's clip is left as it was. -> fdSelfTest.edit304Result
+  edit304: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "";
+    const rows = () => (menu ? menu.items.filter((q) => !q.sep).map((q) => q.label) : []), pick = (l) => { const q = menu && menu.items.find((r) => r.label === l); menu = null; if (q) q.pick(); return !!q; };
+    const t0 = 1, A = sxT(0), hidden = /^(KIND OF TRACK|BAKE TO STEPS|SAVE THE KIT)$/;
+    select(t0, 0); send("w_noteput", t0, 0, 0, 60, 100, 0); send("w_noteput", t0, 0, 4, 62, 100, 0); await wait(400);
+    const trk = () => JSON.stringify(clipOf(model, t0, 0)), was = trk(), sa = (k) => sclipOf(0, k).locks || [];
+    out.trackHasNotes = (clipOf(model, t0, 0).notes || []).length >= 2;
+    editMenu(0); out.trackRows = rows().filter((l) => hidden.test(l)).length === 3; menu = null;
+    selectStrip(0); const k0 = sselOf(0);
+    send("w_slock", 0, 2, 16, 1, 0.7); await wait(400);
+    out.returnLocked = sa(k0).length > 0;
+    editMenu(0); const R = rows(); out.returnRows = R.join("|"); out.noHiddenRows = R.length > 0 && !R.some((l) => hidden.test(l));
+    pick("DUPLICATE THE CLIP"); await wait(400);
+    const k1 = sselOf(0); out.dupOnReturn = k1 !== k0 && sa(k1).length > 0; out.dupWords = heard();
+    selectStrip(0, k0); await wait(300);
+    editMenu(0); pick("COPY THE CLIP"); out.copied = !!clipboard && clipboard.kind === "clip" && clipboard.t === A && clipboard.c === k0;
+    const k2 = 5; selectStrip(0, k2); await wait(300);
+    editMenu(0); pick("PASTE INTO THIS SLOT"); await wait(400); out.pastedBack = sa(k2).length > 0; out.pasteWords = heard();
+    const len0 = sclipOf(0, k2).len; editMenu(0); pick("DOUBLE THE CLIP"); await wait(400); out.doubled = sclipOf(0, k2).len === 2 * len0; out.trackAfterDouble = trk() === was;
+    selectStrip(0, k0); await wait(300);
+    editMenu(0); pick("EMPTY THE CLIP"); await wait(400);
+    out.emptied = sa(k0).length === 0; out.emptyWords = heard(); out.trackAfterEmpty = trk() === was;
+    seldev = "sfx:0"; editMenu(0); pick("SAVE AS A PRESET"); const P0 = stripPlaces(0)[0], fp = P0 && presetOfFx(P0.dev, CAT, "");
+    out.presetWhat = edit ? String(edit.what) : ""; out.presetIsReturns = !!edit && !!fp && edit.what === fp.device + " PRESET"; renameEnd(false);
+    editMenu(0); pick("NAME THE CLIP"); out.nameIsReturns = !!edit && edit.save === "sclip"; renameEnd(false);
+    editMenu(0); pick("SAVE AS A RACK"); out.rackWhat = edit ? String(edit.what) : ""; out.rackIsFx = !!edit && edit.what === "EFFECTS RACK"; renameEnd(false);
+    out.trackSame = trk() === was;
+    send("w_clipop", A, k1, 0); send("w_clipop", A, k2, 0); send("w_clipop", A, k0, 0); select(t0, 0); send("w_clipop", t0, 0, 0); await wait(300);
+    out.ok = out.trackHasNotes && out.trackRows && out.returnLocked && out.noHiddenRows && out.dupOnReturn && out.copied && out.emptied && out.trackAfterEmpty && out.pastedBack
+      && out.doubled && out.trackAfterDouble && out.presetIsReturns && out.nameIsReturns && out.rackIsFx && out.trackSame;
+    window.fdSelfTest.edit304Result = out; console.log("EDIT AMONG THE RETURNS page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);

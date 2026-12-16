@@ -12767,3 +12767,40 @@ the step lights (S1 under return A 003CFF; the master's S1 and the S2 under A an
 Tests: `tests/sxfix303.txt`: C5: return A's LFO added, its pages entered, Undo; the wheel says "Mix, 4 of 4" and its press "Mix: …";
 C13 (a): two LFOs, the second taken out with Delete + a press: a press then opens the modulators' list (the +), not MACROS; C13 (c):
 Session Mode, the mixer's RETURN A page, step 2 copied, Copy let go, step 9 pressed: "Step 9 pasted". On the tree before: 9 failures.
+
+## 304. The EDIT menu acts on what is shown (BETA-18-REVIEW-2 R1)
+
+R1 (CHECKED): with a return shown, the page's EDIT menu read the chosen track (`sel.t`, `sel.c`) in most of its rows. EMPTY THE CLIP
+emptied the hidden track's clip ("EMPTIED CLIP 4 OF BASS"), DUPLICATE THE CLIP copied it, COPY THE CLIP then PASTE INTO THIS SLOT was
+refused ("A CLIP OF A TRACK HOLDS NOTES"), SAVE AS A PRESET with a return's effect chosen saved the hidden track's instrument ("SUB
+PRESET"), SAVE AS A RACK saved the track's ("SUB RACK"). Audit 287's search had covered the key handler only.
+
+- **The shared cause:** the page had one answer for "which owner is shown" (`shownT`, 297), but none for its chosen clip, so each row
+  read `sel.c` and most read `sel.t`. There is one now, `shownC()`, next to `shownT()`. `copyChosen` and `pasteChosen` (Cmd+C, Cmd+V)
+  use the pair instead of their own inline copy of it. `editMenu` takes `t = shownT(), c = shownC()` once, and every row acts on them.
+- **Rows a return cannot do are not listed** (the design session's answer): KIND OF TRACK, BAKE TO STEPS, SAVE THE KIT. SAVE EFFECTS AS
+  A RACK is not listed either: on a return, SAVE AS A RACK already saves its effects rack, as the return's bar menu (283) does, so a
+  second row would do the same thing (builder's choice, open for the design session).
+- **The rows that act on what is shown, by the functions every other caller uses:** NAME THE CLIP (`nameClip` names a return's clip by
+  its own rename, as the slot menu did; the slot menu's RENAME now calls `nameClip`), COPY THE CLIP, PASTE INTO THIS SLOT, DUPLICATE THE
+  CLIP (into the return's next empty slot, which is then chosen), COPY THE TRACK (`copyTrack` refuses the master in 287's words, wherever
+  it is asked from), COPY THE DEVICE, PASTE, SAVE AS A PRESET (`savePresetAsk` saves the return's chosen effect, or says "CHOOSE ONE OF
+  RETURN A'S EFFECTS FIRST. ITS MIX IS NOT SAVED BY ITSELF."), SAVE AS A RACK (`saveKitAsk`: a return's effects rack; asked for a kit, it
+  says "RETURN A HOLDS EFFECTS ONLY: IT HAS NO KIT TO SAVE."), LOAD A RACK (`rackMenu`, effects racks), EMPTY THE CLIP and DOUBLE THE
+  CLIP (said with the owner's name: "EMPTIED CLIP 1 OF RETURN A"). The tips name the return, never the hidden track.
+- **Same pattern searched** (`pick:` rows in `web/js/main.js` that read `sel.t`/`sel.c`): 2594-2615 (a track's device menu), 9043-9045,
+  9184-9186, 9804, 9818 (a track's instrument panels) and 13771 (a clip's DIRECTION in the track's own clip editor) are drawn only while
+  the track is shown. 3185-3188 and 14935 (VIEW rows) go back to the track on purpose. 3770-3771 (`trackMenu`) choose the track before
+  they act. 1126, 1143 (mapping rows) go through `send1`, which turns them into the return's (248). One more hit, fixed here: the Move's
+  kits in the browser (4656) had LOAD ON + the hidden track's name, and loaded there; the row is now `LOAD ON` + `loName()` by
+  `loadOn(row, shownT())`, as every other LOAD ON row, so a return shown refuses it in the Move's words.
+
+Tests: `fdSelfTest.edit304()` (page, `?fresh&vol=0&selftest`): track 2 holds two notes; on the track, KIND OF TRACK, BAKE TO STEPS and SAVE
+THE KIT are listed; return A shown with a lock on step 3: none of the three is listed; DUPLICATE THE CLIP puts the locks in return A's next
+slot; COPY THE CLIP remembers return A's clip; PASTE INTO THIS SLOT on return A's slot 6 puts them there; DOUBLE THE CLIP doubles its length;
+EMPTY THE CLIP empties return A's clip 1; SAVE AS A PRESET with return A's effect chosen asks a name for a DELAY PRESET; NAME THE CLIP names a
+return's clip; SAVE AS A RACK asks for an EFFECTS RACK; the track's clip stays as it was throughout. On the tree before: 8 checks failed
+(noHiddenRows, dupOnReturn, copied, emptied, doubled, presetIsReturns "SUB PRESET", nameIsReturns, rackIsFx "SUB RACK"). The test was then
+changed to paste into another slot (a clip pasted onto its own slot is no change, by the engine's rule); it was not run again on the tree
+before. After: all pass. `fdSelfTest.strips()`: only `bigBtn` false (the 1400x1200 preview, as before).
+Not verified by a test: the Move's kits' LOAD ON row (no Move library in the page's own server).
