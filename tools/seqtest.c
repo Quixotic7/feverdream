@@ -1675,6 +1675,61 @@ static void test_row_own(void)
     C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
     play(0.1, 0);
 }
+/* INSERT A SCENE undone while a track and a return play the row put in (Record on, their empty clips started): both stop, never playing the
+ * next row's clip that moves up into its place (BETA-18-REVIEW-3 V1, docs/M0-AUDIT.md 329) */
+static void test_row_undo_insert(void)
+{
+    char why[300];
+    uint32_t fb;
+    int a1, a2, ct, cs;
+    fresh();
+    fb = P.id_fx[0];
+    C(FC_PARAM_SET, FD_NT, 1, 1, 0, (int)fb, 0.7f), P.sclip[0][1].used = 1;     /* return A: a clip in row 2, a lock */
+    C(FC_NOTE_TOGGLE, 0, 1, 0, 48, 0, 0);               /* track 1: one in row 2 */
+    C(FC_SCENE_OP, -1, -1, 0, 2, 0, 0);                 /* INSERT A SCENE under scene 1: row 2 empty, theirs row 3 now */
+    C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    C(FC_LAUNCH, 0, 1, 1, 0, 0, 0), C(FC_LAUNCH, FD_NT, 1, 1, 0, 0, 0);     /* the empty slots of the new row chosen and started */
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.5, 0);
+    a1 = Q.tr[0].clip == 1 && Q.sx[0].clip == 1;
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);                     /* the scene taken out again */
+    ct = Q.tr[0].clip, cs = Q.sx[0].clip;
+    play(0.5, 0);
+    a2 = ct == -1 && cs == -1 && Q.tr[0].clip == -1 && Q.sx[0].clip == -1;
+    snprintf(why, sizeof why, "the new row's slots playing: %s; undone: track 1 plays %d, return A plays %d (0 none); 0.5 s on: %d, %d",
+             a1 ? "yes" : "NO", ct + 1, cs + 1, Q.tr[0].clip + 1, Q.sx[0].clip + 1);
+    ok("INSERT A SCENE undone stops what played the row taken out, a track's and a return's", a1 && a2, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    play(0.2, 0);
+}
+/* a row deleted under a playing clip while a clip of another row waits to start: the playing one stops, the waiting one still starts at
+ * its time, a track's and a return's (BETA-18-REVIEW-3 V2, docs/M0-AUDIT.md 330) */
+static void test_row_delete_wait(void)
+{
+    char why[300];
+    uint32_t fb;
+    int b1, b2, b3;
+    fresh();
+    fb = P.id_fx[0];
+    C(FC_PARAM_SET, FD_NT, 0, 1, 0, (int)fb, 0.3f), P.sclip[0][0].used = 1;     /* return A: clips in rows 1 and 3 */
+    C(FC_PARAM_SET, FD_NT, 2, 1, 0, (int)fb, 0.7f), P.sclip[0][2].used = 1;
+    C(FC_NOTE_TOGGLE, 0, 0, 0, 48, 0, 0), C(FC_NOTE_TOGGLE, 0, 2, 0, 50, 0, 0);     /* track 1: the same */
+    C(FC_LAUNCH, FD_NT, 2, 1, 0, 0, 0), C(FC_LAUNCH, 0, 2, 1, 0, 0, 0);     /* row 3 playing on both */
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.5, 0);
+    C(FC_LAUNCH, FD_NT, 0, 0, 0, 0, 0), C(FC_LAUNCH, 0, 0, 0, 0, 0, 0);     /* row 1 waiting for the next bar on both */
+    b1 = Q.sx[0].clip == 2 && Q.sx[0].queued == 0 && Q.tr[0].clip == 2 && Q.tr[0].queued == 0;
+    C(FC_SCENE_OP, -1, -1, 2, 3, 0, 0);                 /* DELETE row 3 */
+    b2 = Q.sx[0].clip == -1 && Q.sx[0].queued == 0 && Q.tr[0].clip == -1 && Q.tr[0].queued == 0;
+    snprintf(why, sizeof why, "row 3 playing, row 1 waiting on both: %s; row 3 deleted: return A plays %d waits %d, track 1 plays %d waits %d (0 none)",
+             b1 ? "yes" : "NO", Q.sx[0].clip + 1, Q.sx[0].queued + 1, Q.tr[0].clip + 1, Q.tr[0].queued + 1);
+    play(2.5, 0);
+    b3 = Q.sx[0].clip == 0 && Q.tr[0].clip == 0;
+    ok("a row deleted under a playing clip stops it; a clip of another row waiting still starts, a track's and a return's", b1 && b2 && b3, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    play(0.2, 0);
+}
 static void test_row_delete(void)
 {
     char why[300];
@@ -1742,6 +1797,8 @@ int main(void)
     test_route_rec();
     test_row_delete();
     test_row_own();
+    test_row_undo_insert();
+    test_row_delete_wait();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }

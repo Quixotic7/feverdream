@@ -5919,23 +5919,34 @@ static int mix_step_up(int i)                           /* 1: it was held as one
 }
 
 /* ------------------------------------------------------------------ Session Mode (8) */
+static int lo_has(int lo, int c);
+static int lo_clip(int lo);
+static int lo_plays(int lo, int c);
+/* the scene's lights ask what its button launches and stops (310): every lane owner, the returns' and the master's clips with the tracks'
+ * (BETA-18-REVIEW-3 V3, docs/M0-AUDIT.md 331). Playing: a clip of the row plays and nothing of another row does; a head on an empty clip
+ * plays nothing (324) */
 int c_scene_playing(int scene)
 {
-    int t, any = 0;
+    int lo, any = 0;
     if (!Q.playing)
         return 0;
-    for (t = 0; t < FD_NT; t++) {
-        if (Q.tr[t].clip == scene)
+    for (lo = 0; lo < FD_NT + 3; lo++) {
+        if (lo_plays(lo, scene))
             any = 1;
-        else if (Q.tr[t].clip >= 0)
+        else if (lo_plays(lo, lo_clip(lo)))
             return 0;
     }
     return any;
 }
+int c_scene_has(int scene)                              /* the row holds a clip: a track's, a return's or the master's */
+{
+    int lo;
+    for (lo = 0; lo < FD_NT + 3; lo++)
+        if (lo_has(lo, scene))
+            return 1;
+    return 0;
+}
 
-static int lo_has(int lo, int c);
-static int lo_clip(int lo);
-static int lo_plays(int lo, int c);
 static void scene_launch(int sc)                        /* every lane owner's clip of the row: the tracks', then the returns' and the master's, as the engine's scene (230; BETA-18-REVIEW-2 S5, docs/M0-AUDIT.md 310) */
 {
     int lo, any = 0;

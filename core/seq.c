@@ -623,12 +623,13 @@ void q_sx_home(void)
     }
 }
 void q_slaunch(int s, int c, int when) { q_launch_at(FD_NT + s % 3, c, when); }      /* (the track's, 274) */
-/* a play head stopped now, with nothing waiting, the transport running or not: a track's notes end, a strip's (FD_NT + s) holds and locks
- * let go. What a row taken out does to a clip of it that plays (BETA-18-REVIEW-2 R4, docs/M0-AUDIT.md 307) */
+/* a play head stopped now, the transport running or not: a track's notes end, a strip's (FD_NT + s) holds and locks let go. What a row taken
+ * out does to a clip of it that plays (BETA-18-REVIEW-2 R4, docs/M0-AUDIT.md 307). A clip of another row waiting to start still starts at
+ * its time: the caller ends a wait that is the row's own (BETA-18-REVIEW-3 V2, docs/M0-AUDIT.md 330) */
 void q_stop_now(int h)
 {
     fd_play *p = QP(h);
-    p->clip = -1, p->queued = -1;
+    p->clip = -1;
     if (h < FD_NT)
         q_hush(h);
     else

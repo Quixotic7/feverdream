@@ -13249,3 +13249,48 @@ held, TRIG's K1: return A's step's chance down, the track's clip unchanged; the 
 return's step longer; K1 (VELOCITY): refused, "NO VELOCITY", unchanged; the tracks again: 6 lit, 4 not. On the tree before: 8 of the 10
 failed. After: all pass; shots `22-steps-return`, `23-steps-return-dark`.
 On the unit: installed (PROJECT_2, test mode, then left plainly). Not checked there: no FM-1 was linked to the Move (its log names none).
+
+## 329. INSERT A SCENE undone stops what plays the row it takes out (BETA-18-REVIEW-3 V1)
+
+V1 (READ, there before): the undo of INSERT A SCENE (`u_row_swap` case 2) took the row out with `row_close` and stopped nothing. A track or
+a return that played the inserted row (its empty slot chosen, Record on so it started) was left on that clip number, which the next row's
+clip now held: it played that clip from the middle.
+
+- **The shared cause:** taking a row out stopped what played it in one caller (`row_take`, DELETE: `row_stop`) and not in the other.
+  `row_close`, the one function that takes a row out, stops what plays it now (`row_stop` on every lane owner, the tracks, the returns and
+  the master), and `row_take`'s own two calls are gone.
+- **Same pattern searched** (`row_close`, `row_open` in `core/cmd.c`): `row_close` has two callers, DELETE and INSERT A SCENE undone; both
+  go through it. `row_open` (INSERT A SCENE, DELETE undone) puts an empty row in: nothing plays it.
+
+## 330. A row deleted under a playing clip leaves another row's waiting clip to start (BETA-18-REVIEW-3 V2)
+
+V2 (READ, there before, kept by 307's shared stop): `q_stop_now` set `queued = -1`; a row deleted while its clip played (`row_stop`) also
+dropped a clip of another row waiting to start, and a head moved off row 16 (`row_head`) the same.
+
+- **The shared cause:** the stop ended every wait, where only a wait for the row going is the row's. `q_stop_now` (`core/seq.c`) stops
+  the play head and leaves the wait; `row_stop` ends a wait for its own row first, then stops a head on it. `row_head` had already moved
+  or ended the wait before its stop.
+- **Same pattern searched** (`q_stop_now` and `queued = -1` in `core/cmd.c`, `core/seq.c`): `q_stop_now`'s two callers above; the other
+  `queued = -1` are launches, the stop of all, and the start of a waiting clip, each meaning it.
+
+## 331. The scene lights know the returns' and the master's clips (BETA-18-REVIEW-3 V3)
+
+V3 (READ): the scene buttons launch and stop the returns' and the master's clips with the tracks' (310), but their lights asked the
+tracks only: `c_scene_playing` (`core/ctl.c`, every track on the row's clip, none on another), the Move's Session Mode track-button
+colours (`core/leds.c`) and the FM-1's scene row and session keys (`core/fm1.c`) with their "the row holds a clip". A scene whose only clip
+was return A's was dark while it played.
+
+- **The shared cause:** the lights asked a track where the button asks a lane owner. `c_scene_playing` goes over every lane owner with
+  `lo_plays` (324: a head on an empty clip plays nothing), and `c_scene_has` (new beside it) answers "the row holds a clip" over every lane
+  owner; the Move's track-button colours, the FM-1's scene row and its session keys ask the two.
+- **Same pattern searched** (`c_clip_has` loops over the tracks for a row, in `core/ui.c`, `core/leds.c`, `core/fm1.c`, `core/ctl.c`): the
+  others are one column's (a track's or a strip's slot, `ui.c` 1372 asks the strip's) or a track's own clips. No other.
+
+Tests: `tools/seqtest.c`: `test_row_undo_insert` (V1): a scene put in under scene 1, Record on, the empty slots of the new row started on
+track 1 and return A, the insert undone: both stop. On the tree before: "track 1 plays 2, return A plays 2" (the next row's clips). After: it
+passes. `test_row_delete_wait` (V2): row 3 playing and row 1 waiting on track 1 and return A, row 3 deleted: both stop and still wait for
+row 1, which starts. Before: "plays 0 waits 0" (the waits dropped). After: it passes. `tools/fm1test.c` (V3): a row whose only clip is
+return A's launched: `c_scene_playing` true and the FM-1's session key lit; stopped, the key dim. Before: both failed. After: they pass;
+`stop324`, `scene310`, `scenes192`, `sess289`, `cmdtest` pass.
+On the unit (329-331): installed (PROJECT_2, test mode, then left plainly); 324's stop-mode run again: the same (`sxp` -1/-1/-1, then
+0/0/0). Not checked there: the lights (the test hook reads no light) and the undo and wait cases (by the engine's tests).

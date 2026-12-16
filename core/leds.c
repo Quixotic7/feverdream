@@ -590,10 +590,7 @@ void leds_update(uint32_t now)
             v = i == 3 ? C_OFF : i == C.strk ? C_WHITE : C_GREY;
         } else if (C.mode == MODE_SESSION) {
             const int sc = C.scene_top + i;
-            int tt, any = 0;
-            for (tt = 0; tt < FD_NT; tt++)
-                any |= c_clip_has(tt, sc);
-            v = c_scene_playing(sc) ? C_GREEN : any ? C_GREY : C_OFF;
+            v = c_scene_playing(sc) ? C_GREEN : c_scene_has(sc) ? C_GREY : C_OFF;     /* (every lane owner's: V3, 331) */
         } else {
             const int bank = shift ? !C.bank : C.bank, tt = bank * 4 + i;     /* Shift held: the other bank's colours */
             if (C.trkb[i].down && !shift) v = C_WHITE;

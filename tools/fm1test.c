@@ -618,6 +618,37 @@ int main(void)
         said("");
     }
 
+    /* BETA-18-REVIEW-3 V3 (docs/M0-AUDIT.md 331): a scene whose only clip is return A's: playing, its light lit; stopped, dim (it holds a
+     * clip); the Move's scene question asks every lane owner */
+    {
+        static int16_t au[2 * 512];
+        int r = -1, i, lo;
+        for (i = FD_NC - 1; i >= 0 && r < 0; i--) {    /* a row nothing holds */
+            int any = 0;
+            for (lo = 0; lo < FD_NT; lo++)
+                any |= c_clip_has(lo, i);
+            for (lo = 0; lo < 3; lo++)
+                any |= !m_clip_empty(&P.sclip[lo][i]);
+            if (!any)
+                r = i;
+        }
+        c_fm1_cmd(FC_PARAM_SET, FD_NT, r, 1, 0, (int)P.id_fx[0], 0.7f), P.sclip[0][r].used = 1;     /* return A: a lock in row r */
+        c_fm1_cmd(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        c_fm1_cmd(FC_SCENE, -1, -1, r, 0, 0, 0);
+        for (i = 0; i < 300; i++)
+            fd_audio(au, 512);
+        while (fm1_view() != FM1_V_SESSION)
+            button(FM1_B_SEQ);
+        step(20);
+        ok("V3: return A plays the scene, the only clip of its row", Q.sx[0].clip == r);
+        ok("V3: .. the scene counts as playing, its light lit", c_scene_playing(r) && led[FM1_NB + WHITE[r]] == FM1_LED_LIT);
+        c_fm1_cmd(FC_PLAY, -1, -1, 0, 0, 0, 0), step(20);
+        ok("V3: stopped, its light dim: the row holds a clip", led[FM1_NB + WHITE[r]] == FM1_LED_DIM);
+        c_fm1_cmd(FC_CLIP_OP, FD_NT, r, 0, 0, 0, 0), step(20);
+        button(FM1_B_HOME);
+        said("");
+    }
+
     /* the link drops with a key held: everything let go, said */
     ev(FM1_EV_KEY, WHITE[6], 1, 100), step(50);
     fd_fm1_linked(0);

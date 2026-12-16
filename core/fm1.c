@@ -2099,9 +2099,7 @@ static void draw_session(void)
         rect(5 + k * 14, 24, 12, 2, k == t ? INK : PANEL);
     int playing_scene = -1;
     for (int i = 0; i < FD_NC; i++) {
-        int has = 0;
-        for (int k = 0; k < FD_NT; k++)
-            has |= c_clip_has(k, i);
+        const int has = c_scene_has(i);                 /* (the returns' and the master's clips too: V3, 331) */
         if (Q.playing && c_scene_playing(i))
             playing_scene = i;
         fillr(4 + i * 7, 86, 6, 6, i == playing_scene ? INK : has ? DIM : OFF);
@@ -2573,10 +2571,7 @@ void fm1_leds(uint8_t lv[FM1_NLED], int *green)
             } else if (v != FM1_V_BROWSE && b < ndk)    /* the devices: the chosen lit, another there dim, none off */
                 l = dk[b] == C.dev[t] ? FM1_LED_LIT : FM1_LED_DIM;
         } else if (v == FM1_V_SESSION) {
-            int has = 0;
-            for (int cl = 0; cl < FD_NT; cl++)
-                has |= c_clip_has(cl, w);
-            l = Q.playing && c_scene_playing(w) ? FM1_LED_LIT : has ? FM1_LED_DIM : FM1_LED_OFF;
+            l = Q.playing && c_scene_playing(w) ? FM1_LED_LIT : c_scene_has(w) ? FM1_LED_DIM : FM1_LED_OFF;     /* (every lane owner's: V3, 331) */
         } else if (b11 && lo_kit(lo)) {                /* B11 held on a kit: the pads; the chosen lit */
             l = (P.t[t].pad_sel & 16) + w == (P.t[t].pad_sel & (FD_NPAD - 1)) ? FM1_LED_LIT : FM1_LED_DIM;
         } else if (F.keys_on && v != FM1_V_BROWSE) {    /* the keys play the scale: the roots mid */

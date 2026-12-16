@@ -1168,9 +1168,12 @@ static void row_open(int k)                             /* an empty row at k; th
     memmove(P.scene[k + 1], P.scene[k], sizeof P.scene[0] * (size_t)(FD_NC - 1 - k));
     P.scene[k][0] = 0;
 }
+static void row_stop(int h, int k);
 static void row_close(int k)                            /* row k out (it holds nothing now); the rows below move up one */
 {
     int t;
+    for (t = 0; t < FD_NT + 3; t++)                     /* what plays it stops, whoever takes it out: DELETE, or INSERT A SCENE undone (V1, 329) */
+        row_stop(t, k);
     for (t = 0; t < FD_NT; t++) {
         memmove(&P.t[t].clip[k], &P.t[t].clip[k + 1], sizeof(fd_clip) * (size_t)(FD_NC - 1 - k));
         m_clip_init(&P.t[t].clip[FD_NC - 1]);
@@ -1206,21 +1209,19 @@ static void row_swap_in(rowsnap *q)                     /* what is kept and row 
 static void row_stop(int h, int k)
 {
     fd_play *p = h < FD_NT ? &Q.tr[h] : &Q.sx[(h - FD_NT) % 3];
+    if (p->queued == k)                                 /* a wait for the row ends; one for another row's clip still starts (V2, 330) */
+        p->queued = -1;
     if (p->clip == k)
         q_stop_now(h);
-    else if (p->queued == k)
-        p->queued = -1;
 }
 static void row_take(rowsnap *q)                        /* DELETE: the row and its items kept, the row taken out */
 {
     int t, i;
     q->ni = 0;
-    for (t = 0; t < FD_NT; t++) {
-        row_stop(t, q->k);
+    for (t = 0; t < FD_NT; t++) {                       /* (what plays the row is stopped by row_close, V1, 329) */
         q->clip[t] = P.t[t].clip[q->k];
         m_clip_init(&P.t[t].clip[q->k]);
-        if (t < 3) {                                    /* (a return's or the master's: kept and stopped as a track's, 292) */
-            row_stop(FD_NT + t, q->k);
+        if (t < 3) {                                    /* (a return's or the master's: kept as a track's, 292) */
             q->sclip[t] = P.sclip[t][q->k];
             m_clip_init(&P.sclip[t][q->k]);
         }
