@@ -279,6 +279,7 @@ static struct {
     int viewdv, viewtrk;                /* SCOPE / SPECTRUM: its VIEW page shown (one more than the device; 0 not) */
     int bus, fxhalf;                    /* FX: the bus shown (0 return A, 1 return B, 2 the master), its knobs 1-4 or 5-8 */
     int btab;                           /* BROWSE: its tab (c_fm1_browse) */
+    uint32_t kdead;                     /* keys let go by a view change while held: their release does nothing (the sixth review R5, 407) */
 } F = {.view = FM1_V_TRACK, .oct = 3, .tab = 1, .cr_root = 60};
 
 static const uint8_t WHITE[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
@@ -439,6 +440,18 @@ static void steps_let_go(void)          /* every step a white key pressed on the
             move_note(N_STEP0 + w, 0);
     F.wstep = 0;
 }
+/* a view change lets go of what the FM-1 holds (the sixth review R5, docs/M0-AUDIT.md 407): a device's key (what K4, ALGORITHM, PRESETS
+ * and SELECT do while it is held, and what its release would do), a track key held in SESSION, any key held whose press played no note and
+ * pressed no Move step; each one's later release does nothing. A note (Y4, 340) and a Move step (F3, 372) end at their own release, as before */
+static void held_let_go(void)
+{
+    for (int k = 0; k < 27; k++) {
+        const int w = white_of(k);
+        if (F.key[k] && F.key_pitch[k] < 0 && !(w >= 0 && (F.wstep >> w & 1)))
+            F.kdead |= 1u << k;
+    }
+    F.dkey = 0, F.dlist = 0, F.dagain = 0, F.dused = 0, F.held_trk = 0;
+}
 static void fx_leave(void)               /* out of FX: the Move as it was when FX was entered, whose view it was with it (F6, 375); the snapshot forgotten */
 {
     if (F.fxw.on)
@@ -449,6 +462,7 @@ static void fx_leave(void)               /* out of FX: the Move as it was when F
 static void go(int v)
 {
     if (v != F.view) {
+        held_let_go();
         if (F.view == FM1_V_FX)
             fx_leave();
         if (v == FM1_V_FX)
@@ -1095,7 +1109,7 @@ static void release_all(void)
                 move_note(N_STEP0 + w, 0);
             F.key[k] = 0, F.key_pitch[k] = -1;
         }
-    F.wstep = 0;                                        /* (each let go above: F3, 372) */
+    F.wstep = 0, F.kdead = 0;                           /* (each let go above: F3, 372) */
     static const int MOD_CC[FM1_NB] = {[FM1_B_GLO] = CC_SHIFT, [FM1_B_PLAY] = CC_PLAY, [FM1_B_REC] = CC_REC};
     for (int b = 0; b < FM1_NB; b++)
         if (F.btn[b] && MOD_CC[b])
@@ -1206,6 +1220,10 @@ static void layout_key(int l, int k, int down, int vel)
 
 static void steps_key(int w, int down, int vel)          /* a white key as the Move's step button; F1 held: Copy, F2: Delete */
 {
+    if (!down)                                          /* a step's own release went to the Move before this (F.wstep, F3, 372): a release here is of a press
+                                                         * that pressed no step (a pad picked with B11, a list's wait), so it does nothing; a release never
+                                                         * calls note_mode() (the sixth review R10, docs/M0-AUDIT.md 408) */
+        return;
     if (down && F.btn[FM1_B_OCTDN] && !F.copy_sent)
         move_cc(CC_COPY, 127), F.copy_sent = 1;
     if (down && F.btn[FM1_B_OCTUP] && !F.del_sent)
@@ -1388,6 +1406,11 @@ static void key_event(int k, int down, int vel)
     if (down == F.key[k])
         return;
     F.key[k] = (uint8_t)down;
+    if (F.kdead >> k & 1) {                             /* let go by a view change while held: its release does nothing (R5, 407) */
+        F.kdead &= ~(1u << k);
+        if (!down)
+            return;
+    }
     if (down)
         F.kt[k] = F.now, F.kused[k] = 0;
     if (!down && F.key_pitch[k] >= 0) {                 /* a key let go always ends its own note, whatever is shown at the release (Y4, 340) */
@@ -1701,6 +1724,8 @@ static void encoder_event(int e, int d)
         if (F.dlist != want || !C.ov) {
             if (C.ov)
                 move_click(CC_BACK);
+            steps_let_go();                             /* (a list opened from the FM-1 lets its held steps go first, as BROWSE does: the Move takes no
+                                                         * step's release while a list is open: the sixth review R7, docs/M0-AUDIT.md 406) */
             F.dlist = (fm1_sx() >= 0 ? c_fm1_sx_list(fm1_sx(), F.dkey - 1, want == 2) : c_fm1_dev_list(F.dkey - 1, want == 2)) ? want : 0;     /* (a return's effect's: Y2) */
             if (!F.dlist)
                 say(want == 2 ? "No presets for this device" : "Nothing can replace this device here");

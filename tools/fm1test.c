@@ -2004,6 +2004,144 @@ int main(void)
         said("");
     }
 
+    /* R7 (the sixth review, docs/M0-AUDIT.md 406, prove first): a step a white key holds, then a list opened from the FM-1 other than through
+     * BROWSE (a device's key + ALGORITHM, or + PRESETS): the white key let go while the list is open must not leave the Move's step held.
+     * Ordinary first: a step held and let go with no list: let go */
+    {
+        const int t = C.trk;
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        const int ts = C.spage[t] * 16;
+        ev(FM1_EV_KEY, WHITE[2], 1, 100), step(40);
+        const int held = c_held_steps(0) > 0;
+        ev(FM1_EV_KEY, WHITE[2], 0, 0), step(40);
+        ok("R7: a step held by a white key and let go, no list: let go", held && c_held_steps(0) == 0);
+        int bad = 0;
+        for (int e = 0; e < 1; e++) {                                                     /* (PRESETS opens its list by the same line: no device of this
+                                                                                             * track has presets to open) */
+            const int enc = FM1_E_ALGO;
+            int b, i;
+            for (b = 0; b < 10; b++) {                                                      /* a device with such a list */
+                ev(FM1_EV_KEY, WHITE[2], 1, 100), step(40);
+                ev(FM1_EV_KEY, BLACK[b], 1, 100), step(20);
+                turn(enc, 1), step(20);
+                if (C.ov)
+                    break;
+                ev(FM1_EV_KEY, BLACK[b], 0, 0), step(20), ev(FM1_EV_KEY, WHITE[2], 0, 0), step(40);
+            }
+            const int open = C.ov != 0;
+            ev(FM1_EV_KEY, WHITE[2], 0, 0), step(40);                                       /* the white key let go, the list open */
+            for (i = 0; i < 3 && C.ov; i++)
+                mv(51, 127), step(20), mv(51, 0), step(20);                                 /* the Move's Back: the list shut */
+            ev(FM1_EV_KEY, BLACK[b < 10 ? b : 0], 0, 0), step(40);
+            const int nh = c_held_steps(0);
+            printf("     R7: ALGORITHM: list open %d (device key %d); after the white key let go and the list shut, steps held %d\n", open, b, nh);
+            bad += !open || nh != 0;
+            if (nh)
+                fd_midi_in((const uint8_t[4]){0x09, 0x80, N_STEP0 + 2, 0}), step(40);     /* (the Move's step let go) */
+        }
+        ok("R7: a step held, a device's key + ALGORITHM opens its list, the white key let go: the Move holds no step", !bad);
+        fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 2, 0), step(20);
+        said("");
+    }
+
+    /* R5 (the sixth review, docs/M0-AUDIT.md 407): a device key held across a view change is let go by the change; its later release does
+     * nothing. Ordinary first: a device key held and let go in TRACK: K4 then leaves its power. Then held in TRACK, MIX (EDIT), held past a
+     * hold, let go in MIX: track 1 neither muted nor chosen; back in TRACK K4 leaves the device's power. And a track key held in SESSION, MIX,
+     * let go: nothing chosen, muted or soloed */
+    {
+        const int t = C.trk;
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        int dk = 1;                                                                         /* (an effect's key: it has a power to toggle) */
+        ev(FM1_EV_KEY, BLACK[dk], 1, 100), step(40), ev(FM1_EV_KEY, BLACK[dk], 0, 0), step(40);
+        const int dv = C.dev[t];
+        const int pw0 = c_dev_off(t, dv);
+        turn(FM1_E_K4, 1);
+        ok("R5: a device key held and let go in TRACK: K4 then leaves its power", c_dev_off(t, dv) == pw0);
+        const int m0 = P.t[0].mute, s0 = P.t[0].solo, trk0 = C.trk;
+        ev(FM1_EV_KEY, BLACK[0], 1, 100), step(40);
+        button(FM1_B_EDIT);                                                                 /* MIX */
+        step(FD_HOLD_MS + 100);
+        ev(FM1_EV_KEY, BLACK[0], 0, 0), step(40);
+        const int mix = P.t[0].mute == m0 && P.t[0].solo == s0 && C.trk == trk0;
+        button(FM1_B_HOME);
+        ev(FM1_EV_KEY, BLACK[dk], 1, 100), step(40);
+        button(FM1_B_EDIT);
+        ev(FM1_EV_KEY, BLACK[dk], 0, 0), step(40);                                         /* (let go in MIX, a tap there: track 2 chosen before) */
+        if (C.trk != t)
+            fd_test_cmd(FC_TRACK_CHOOSE, -1, -1, t, 0), step(20);
+        button(FM1_B_HOME);
+        const int pw1 = c_dev_off(t, dv);
+        turn(FM1_E_K4, 1);
+        const int k4 = c_dev_off(t, dv) == pw1;
+        printf("     R5: let go in MIX: track 1 mute %d->%d solo %d->%d, chosen %d->%d; K4 after: power %d->%d\n", m0, P.t[0].mute, s0, P.t[0].solo, trk0, C.trk,
+               pw1, c_dev_off(t, dv));
+        ok("R5: a device key held in TRACK, MIX, let go: track 1 neither muted, soloed nor chosen", mix);
+        ok("R5: a device key held in TRACK, let go in MIX, back in TRACK: K4 then leaves its power (the key no longer held)", k4);
+        if (P.t[0].mute != m0)
+            c_fm1_cmd(FC_TRACK_MUTE, 0, -1, m0, 0, 0, 0), step(20);
+        if (C.trk != trk0)
+            fd_test_cmd(FC_TRACK_CHOOSE, -1, -1, trk0, 0), step(20);
+        if (c_dev_off(t, dv) != pw0)
+            turn(FM1_E_K4, 1);
+        while (fm1_view() != FM1_V_SESSION)
+            button(FM1_B_SEQ);
+        const int other = trk0 ? 0 : 1, mo = P.t[other].mute, so = P.t[other].solo;
+        ev(FM1_EV_KEY, BLACK[other], 1, 100), step(40);
+        const int chose = C.trk == other;
+        fd_test_cmd(FC_TRACK_CHOOSE, -1, -1, trk0, 0), step(20);
+        button(FM1_B_EDIT);
+        ev(FM1_EV_KEY, BLACK[other], 0, 0), step(40);
+        ok("R5: a track key held in SESSION (it chose the track), MIX, let go: nothing chosen, muted or soloed",
+           chose && C.trk == trk0 && P.t[other].mute == mo && P.t[other].solo == so);
+        fd_test_cmd(FC_TRACK_CHOOSE, -1, -1, trk0, 0), step(20);
+        button(FM1_B_HOME);
+        said("");
+    }
+
+    /* R10 (the sixth review, docs/M0-AUDIT.md 408): a white key's release never calls note_mode(). A kit's track in Session Mode on CLIP, TRACK:
+     * B11 held, a white key picks a pad (no step, no mode change), B11 let go first, then the white key: Session Mode still. Ordinary first: the
+     * same press with B11 held at both ends: Session Mode, the pad picked */
+    {
+        int kt = 0, i;
+        const int trk0 = C.trk;
+        while (kt < FD_NT - 1 && P.t[kt].type != TY_KIT)
+            kt++;
+        fd_test_cmd(FC_TRACK_CHOOSE, -1, -1, kt, 0), step(30);
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+        if (C.mode != MODE_SESSION)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        for (i = 0; i < 12 && C.spg != SP_CLIP; i++)
+            mv(14, C.spg < SP_CLIP ? 1 : 127), step(30);
+        const int setup = P.t[kt].type == TY_KIT && C.mode == MODE_SESSION && C.spg == SP_CLIP;
+        ev(FM1_EV_KEY, 25, 1, 100), step(40);
+        ev(FM1_EV_KEY, WHITE[2], 1, 100), step(40), ev(FM1_EV_KEY, WHITE[2], 0, 0), step(40);
+        ev(FM1_EV_KEY, 25, 0, 0), step(40);
+        ok("R10: a kit in Session Mode, B11 held, a white key: the pad picked, Session Mode", setup && C.mode == MODE_SESSION && (P.t[kt].pad_sel & 15) == 2);
+        ev(FM1_EV_KEY, 25, 1, 100), step(40);
+        ev(FM1_EV_KEY, WHITE[3], 1, 100), step(40);
+        ev(FM1_EV_KEY, 25, 0, 0), step(40);                                                 /* B11 let go first */
+        ev(FM1_EV_KEY, WHITE[3], 0, 0), step(40);
+        printf("     R10: B11 let go before the white key: mode %d, steps held %d\n", C.mode, c_held_steps(0));
+        ok("R10: .. B11 let go before the white key: Session Mode still, no step held", C.mode == MODE_SESSION && c_held_steps(0) == 0);
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        fd_test_cmd(FC_TRACK_CHOOSE, -1, -1, trk0, 0), step(30);
+        said("");
+    }
+
     /* the link drops with a key held: everything let go, said */
     ev(FM1_EV_KEY, WHITE[6], 1, 100), step(50);
     fd_fm1_linked(0);

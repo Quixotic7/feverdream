@@ -14551,3 +14551,50 @@ chosen track's `C.indev` to 0.
 Tests: `tools/fm1test.c` block R9. Ordinary first: a track's device, no mixer: ALGORITHM at the chain (`C.indev` 0). Then Note Mode with the
 mixer up, and Session Mode, each on LEVEL: SELECT back ten stops on TRACK, the mode and mixer kept; SELECT on walks back to LEVEL; ALGORITHM
 keeps `C.indev`. Before: 1 FAIL (both). After: all pass.
+
+## 406. A list opened from the FM-1 by a device's key lets the held steps go first, as BROWSE does (the sixth review R7, proven first)
+
+Proven first by `tools/fm1test.c` on f36d670's files (R7 was PLAUSIBLE): a white key holding the Move's step 3, a device's black key held,
+ALGORITHM: the list of what can replace it opened; the white key let go while it was open, then the list shut: the Move still held step 3. The
+Move takes no step's release while a list is open (its own rule, `core/ctl.c`, not changed), so the FM-1's release went nowhere.
+
+- **The fix (`core/fm1.c`, the device key's ALGORITHM and PRESETS):** `steps_let_go()` before the list is opened, as 372 does for BROWSE. The
+  lists the FM-1 opens are BROWSE's tabs (372) and these two (a track's device and a return's box: one line); F1's copy and F2's delete are a
+  click at the chain, no list.
+- **PRESETS:** the same line opens its list; the test's track has no device with presets, so the test turns ALGORITHM only.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block R7. Ordinary first: a step held and let go with no list: let go. Then the case above: the Move holds no step.
+Before: 1 FAIL. After: all pass.
+
+## 407. A view change lets go of what the FM-1's keys hold; a key's later release does nothing (the sixth review R5)
+
+Reproduced first by `tools/fm1test.c` on f36d670's files: a track's device key held in TRACK, EDIT (MIX), held past a hold, let go in MIX:
+track 1 was muted (MIX's release of a long hold); a device key held in TRACK, let go in MIX, back in TRACK: K4 toggled the device's power (the
+key still counted as held); a track key held in SESSION, EDIT, let go: MIX acted on its release.
+
+- **Cause:** a key's press and its release went by the view shown at each; the device key's state (`F.dkey`) was cleared only by its release
+  in TRACK, STEPS or TRANSPORT.
+- **The fix (`core/fm1.c` `held_let_go`, called by every view change in `go()`), the design session's rule:** a view change lets go of a
+  device's key (`F.dkey` and what hangs on it: the list it opened is not loaded at the release, no next page) and of a track key held in
+  SESSION; every key held whose press played no note and pressed no Move step is marked let go (`F.kdead`), and its release does nothing. A
+  note (Y4, 340) and a Move step (F3, 372) still end at their own release, whatever is shown. Marking every such key, not only the device's,
+  is the rule read as "what the FM-1 holds" (mine, please check). The link's drop clears the mark with the rest.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block R5. Ordinary first: a device key held and let go in TRACK: K4 then leaves its power. Then the three cases
+above: track 1 neither muted, soloed nor chosen; K4 leaves the power; nothing chosen, muted or soloed. Before: 3 FAIL. After: all pass.
+
+## 408. A white key's release never calls note_mode() (the sixth review R10)
+
+Reproduced first by `tools/fm1test.c` on f36d670's files: a kit's track in Session Mode on CLIP, TRACK, B11 held, a white key (a pad picked, no
+step), B11 let go first, then the white key: its release reached `steps_key`, whose `note_mode()` put the Move in Note Mode.
+
+- **The fix (`core/fm1.c` `steps_key`):** a release that reaches it does nothing. A white key whose press went to the Move as a step is let go
+  there before (`F.wstep`, 372), so a release here is of a press that pressed no step; besides `note_mode()`, no step release is sent for a
+  step this key never pressed, which could let go one the Move's own step button holds (mine, please check). With 407, a key held across a view
+  change no longer reaches it either.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block R10. Ordinary first: B11 held at both ends: the pad picked, Session Mode. Then B11 let go first: Session Mode
+still, no step held. Before: 1 FAIL. After: all pass.
