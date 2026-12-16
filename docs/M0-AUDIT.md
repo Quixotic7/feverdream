@@ -12804,3 +12804,26 @@ return's clip; SAVE AS A RACK asks for an EFFECTS RACK; the track's clip stays a
 changed to paste into another slot (a clip pasted onto its own slot is no change, by the engine's rule); it was not run again on the tree
 before. After: all pass. `fdSelfTest.strips()`: only `bigBtn` false (the 1400x1200 preview, as before).
 Not verified by a test: the Move's kits' LOAD ON row (no Move library in the page's own server).
+
+## 305. A kit in the browser is not tried with a return shown (BETA-18-REVIEW-2 R2)
+
+R2 (READ, reproduced): with return A shown and PREVIEW on, one click on a kit in the browser put it on the hidden kit track to be heard
+("HEARING YOUR KIT TESTKIT ON KIT."): `kitPut` replaced that track's pads. A drag of return A's fader in its column then ended the trial
+as kept ("KIT TESTKIT KEPT ON KIT: IT WAS CHANGED"), since the return's MIX value is sent on the chosen track's address (dv 52 + s).
+
+- **The shared cause:** the kit trial asked `sel.t`, not what is shown. `kitTryOn` now takes `shownT()`, and a return or the master shown
+  is said as any track that is not a kit track: "TESTKIT: CHOOSE A KIT TRACK TO HEAR IT THERE. DOUBLE-CLICK OR DRAG TO LOAD IT." (the
+  design session's answer). `kitTryWatch` ends a trial when what is shown is no longer its track, so showing a return gives the kit track
+  its own pads back ("KIT HAS ITS OWN PADS AGAIN.").
+- **A return's knob is not the kit track's:** `send1`'s "changed, so kept" rule leaves out a value of a return's or the master's device
+  (`sxDv`), the one way such a value reaches the chosen track's address.
+- **Same pattern searched** (the browser's code, 4480-5240, reads of `sel.t`): two tips named the hidden track with a return shown and are
+  fixed. A kit's row says "A kit is heard on a kit track: choose one to hear it there. A double-click or a drag onto a kit track loads it".
+  SAMPLER's says "the chosen track". 4572-4574, 4714-4719, 4772 and 4825 serve a load onto a track named by the caller (`loadOn`'s
+  t >= 0). 4995-5003 is `browserDrop`'s track half. 5015 is `dropTrack`: `dropStrip` is asked first. 5193, 5194 and 5217 are colours (T8).
+  `u_newest_is("LOAD KIT", t)` in the engine (`cmd.c` KIT_TRY_BACK) compares a step's `t` with a track's: left for T6, where it belongs.
+
+Tests: `fdSelfTest.kit305()` (page, `?fresh&vol=0&selftest`): a kit made from the kit track's own kit; with return A shown a click hears
+nothing and is refused in the words above, and the kit track's devices are as they were; on the kit track it is heard; return A's fader
+moved leaves it heard; return A shown ends it, the track as it was. On the tree before: `noTrialOnReturn`, `saidNotKit`, `faderNotKept`
+failed. After: all pass; `fdSelfTest.edit304()` passes; `fdSelfTest.strips()` only `bigBtn` (the preview's size).

@@ -451,7 +451,7 @@ const send1 = (f, ...a) => {
   const { t, c, dv, pad, a: ka, b, d, v } = m.k;
   node.port.postMessage({ name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: flags ?? gest.flags(m.name, m.k) }, m.blob ? [m.blob.buffer] : []);
   if (QUIET.has(f)) return;
-  if (kitTry && t === kitTry.t && !KIT_HEAR_OK.has(f)) { const k = kitTry; kitTryEnd(true); say("KIT " + k.name + " KEPT ON " + trackName(t) + ": IT WAS CHANGED. UNDO BRINGS BACK THE PADS IT HAD."); }      // a kit being heard, changed: it is kept (docs/M0-AUDIT.md 134)
+  if (kitTry && t === kitTry.t && !KIT_HEAR_OK.has(f) && !(m.name === "PARAM_SET" && [0, 1, 2].some((q) => sxDv(q, dv)))) { const k = kitTry; kitTryEnd(true); say("KIT " + k.name + " KEPT ON " + trackName(t) + ": IT WAS CHANGED. UNDO BRINGS BACK THE PADS IT HAD."); }      // a kit being heard, changed: it is kept (docs/M0-AUDIT.md 134); a return's or the master's value, sent on the chosen track's address, is not the kit track's (305)
   dirty = true;                                         // kept in this browser a moment later
   if (f === "w_builtin" || f === "w_padsrc" || f === "w_padclear" || f === "w_padfile") dropSample(a[0], a[1]);     // the pad holds something else now: its sound file is let go
   if (f === "w_padswap" || f === "w_padcopy") {         // a pad moved or copied: the sound file this page keeps for it goes too
@@ -2473,15 +2473,15 @@ function kitTryEnd(keep, playOn = false) {               // kits are no longer b
 }
 const fxRackNotHeard = (name) => say(String(name).toUpperCase() + ", YOUR EFFECTS RACK: IT IS NOT HEARD BEFORE IT LOADS. DOUBLE-CLICK OR DRAG TO LOAD IT.");     // (286)
 async function kitTryOn(it) {
-  const t = sel.t, key = it.kind + it.label, seq = ++kitSeq;
-  if (tr(t).type !== 2) { kitTryEnd(false); return say(it.label + ": CHOOSE A KIT TRACK TO HEAR IT THERE. DOUBLE-CLICK OR DRAG TO LOAD IT."); }
+  const t = shownT(), key = it.kind + it.label, seq = ++kitSeq;     // (what is shown: a return shown is no kit track, BETA-18-REVIEW-2 R2, 305)
+  if (t < 0 || tr(t).type !== 2) { kitTryEnd(false); return say(it.label + ": CHOOSE A KIT TRACK TO HEAR IT THERE. DOUBLE-CLICK OR DRAG TO LOAD IT."); }
   if (kitHear && kitHear.t !== t) kitTryEnd(false);
   if (!kitHear) kitHear = { t, started: !(S.state[0] > 0), launched: tr(t).clip < 0, go: false };
   kitHear.key = key;
   kitTryUndo();                                         // the one heard before: off, while what plays goes on
   const k = await it.kit();
   if (k && fxRack(k)) { kitTryEnd(false); return fxRackNotHeard(k.name); }      // an effects rack is never put on the pads to be heard (286)
-  if (!k || seq !== kitSeq || !kitHear || bsel !== key || sel.t !== t || tr(t).type !== 2) return;     // something else chosen meanwhile
+  if (!k || seq !== kitSeq || !kitHear || bsel !== key || shownT() !== t || tr(t).type !== 2) return;     // something else chosen meanwhile
   kitPut(k, t, !!it.chain);
   kitTry = { key, t, name: k.name, chain: !!it.chain };
   if (!kitHear.go) {                                    // the first heard: the clip, and the clock if it was stopped
@@ -2513,7 +2513,7 @@ function browKey(key) {
   hearChoose(it, ui.hear !== false);
 }
 function kitTryWatch() {                                 // anything else chosen, the browser shut or another track chosen: the track as it was
-  if (kitHear && (bsel !== kitHear.key || !ui.bopen || (ui.bcat !== "KITS" && ui.bcat !== "RACKS") || sel.t !== kitHear.t)) kitTryCancel(false);
+  if (kitHear && (bsel !== kitHear.key || !ui.bopen || (ui.bcat !== "KITS" && ui.bcat !== "RACKS") || shownT() !== kitHear.t)) kitTryCancel(false);     // (a return shown too: 305)
 }
 // A kit's or a preset's own sounds, each into the place that names it and that the engine could not find a sound for
 async function feedSounds(f) {
@@ -4795,7 +4795,7 @@ function browserItems(cat) {
       .map(([q, f]) => ({ label: q.name, kind: f.device + " preset", dev: e, ind, tag: presetTag(q), utags: keptTags(q), icon: "keys", rename: () => keptRename("preset", q), pre: q, load: (t) => loadPreset(q, t), menu: () => keptMenu("preset", q) })) : [])];
   if (cat === "SOUNDS") ENGINES.forEach((e, ei) => list.push(...soundRows(e, ei, 0)));
   if (cat === "INSTRUMENTS") {                          // the sampler is one of them, as in Live: any of them takes the place of the track's instrument
-    const rows = [[{ label: "SAMPLER", kind: "instrument", fold: null, tip: "A sampler: one sound played across the keys. Double-click to put it on " + (names[sel.t] || "the chosen track") + " in place of its instrument, or drag it to a track", load: (t) => { putInst(t, -1); } }]];
+    const rows = [[{ label: "SAMPLER", kind: "instrument", fold: null, tip: "A sampler: one sound played across the keys. Double-click to put it on " + (shownT() < 0 ? "the chosen track" : names[sel.t] || "the chosen track") + " in place of its instrument, or drag it to a track", load: (t) => { putInst(t, -1); } }]];
     ENGINES.forEach((label, ei) => {                    // one that has sounds to choose from unfolds to show them, as a device does in Live's browser
       const kids = soundRows(label, ei, 1), open = bunf.has(label);
       rows.push([{ label, kind: "instrument", fold: kids.length > 1 ? open : null, toggle: () => { if (open) bunf.delete(label); else bunf.add(label); }, right: kids.length > 1 ? kids.length : undefined, hear: { sound: [ei, 0] }, load: (t) => {
@@ -5155,7 +5155,7 @@ function drawBrowser() {                                // returns its width
     const over = it.enter !== undefined ? hit(rx, iy, rw - 2, RH, { tip: it.label === ".." ? "Back to the folder above" : it.label + ", a folder. Click to open it" + (it.menu ? ". Right-click to rename it. A sampler's sound carried here is kept in it" : ""), click: () => { bpath[bplace] = it.enter; bscroll = 0; }, ...(it.menu ? { menu: () => it.menu() } : {}) })
       : it.act ? hit(rx, iy, rw - 2, RH, { tip: it.tip || it.label, click: () => { bsel = key; it.act(); }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}) })
       : hit(rx, iy, rw - 2, RH, { tip: it.label + ", " + it.kind + (it.tag ? ", " + it.tag.toLowerCase() : "") + (mk && mk.r ? ", " + mk.r + (mk.r > 1 ? " stars" : " star") : "") + (mk && mk.t.length ? ", tagged " + mk.t.join(", ") : "") + (it.utags && it.utags.length ? ", tagged " + it.utags.join(", ") : "")
-        + (it.fold != null ? ". The triangle " + (it.fold ? "folds its sounds away" : "unfolds its sounds") : "") + (it.kit ? ". A click hears it on " + (names[sel.t] || "") + " playing its clip" + (ui.hear === false ? ", while PREVIEW is on" : "") + "; a click again or Escape gives back the track's own pads; a double-click, Enter or a drag keeps it" : ". Double-click or Enter to load it on " + (SQS >= 0 ? SNAME[SQS] : names[sel.t] || "") + ", or drag it to a track") + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : "") + ". Up and down go through the list" + (it.menu ? ". Right-click for more" : ""),
+        + (it.fold != null ? ". The triangle " + (it.fold ? "folds its sounds away" : "unfolds its sounds") : "") + (it.kit && shownT() < 0 ? ". A kit is heard on a kit track: choose one to hear it there. A double-click or a drag onto a kit track loads it" : it.kit ? ". A click hears it on " + (names[sel.t] || "") + " playing its clip" + (ui.hear === false ? ", while PREVIEW is on" : "") + "; a click again or Escape gives back the track's own pads; a double-click, Enter or a drag keeps it" : ". Double-click or Enter to load it on " + (SQS >= 0 ? SNAME[SQS] : names[sel.t] || "") + ", or drag it to a track") + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : "") + ". Up and down go through the list" + (it.menu ? ". Right-click for more" : ""),
       click: () => { clearTimeout(renameWait); focusKind = "browser";      // the arrow keys go through the list from here (docs/M0-AUDIT.md 134)
         if (me && it.kit && kitHear && kitHear.key === key) { renameWait = setTimeout(() => { if (bsel === key && !drag) kitTryCancel(); }, 300); return; }      // the kit being heard clicked again: the track as it was, unless the click is half a double-click
         if (me && it.rename) renameWait = setTimeout(() => { if (bsel === key && !drag) it.rename(); }, 430);      // a second click on the one chosen: its name is typed over, unless a third makes it a double-click
@@ -6596,6 +6596,36 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.ok = out.trackHasNotes && out.trackRows && out.returnLocked && out.noHiddenRows && out.dupOnReturn && out.copied && out.emptied && out.trackAfterEmpty && out.pastedBack
       && out.doubled && out.trackAfterDouble && out.presetIsReturns && out.nameIsReturns && out.rackIsFx && out.trackSame;
     window.fdSelfTest.edit304Result = out; console.log("EDIT AMONG THE RETURNS page check", JSON.stringify(out));
+    return out;
+  },
+  // A kit in the browser with a return shown (BETA-18-REVIEW-2 R2, docs/M0-AUDIT.md 305): it is not tried on the hidden kit track, and
+  // said as for a track that is not a kit track; a kit tried on the kit track is not kept by a return's fader, and ends when a return is
+  // shown. -> fdSelfTest.kit305Result
+  kit305: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
+    out.kitTrack = kt;
+    if (kt === undefined) { out.ok = false; return out; }
+    const base = kitOf(model, kt, "TESTKIT"), it = { kind: "kit", label: "TESTKIT", kit: async () => ({ name: "TESTKIT", text: base.text, sounds: [] }) };
+    const devs = () => JSON.stringify(model.tracks[kt].devices), key = it.kind + it.label;
+    ui.bopen = true; ui.bcat = "KITS"; bsel = key;
+    select(kt, 0); await wait(300);
+    const was = devs();
+    selectStrip(0); await wait(200);
+    await kitTryOn(it); await wait(500);
+    out.noTrialOnReturn = !kitTry && !kitHear; out.returnWords = heard(); out.saidNotKit = /CHOOSE A KIT TRACK/.test(out.returnWords); out.trackSame = devs() === was;
+    kitTryEnd(false); await wait(400);
+    select(kt, 0); bsel = key; await wait(200);
+    await kitTryOn(it); await wait(500);
+    out.trialOnTrack = !!kitTry && kitTry.t === kt;
+    send("w_set", sel.t, 52, 0, 0.5); await wait(300);     // return A's fader, as its column's drag sends it
+    out.faderNotKept = !!kitTry && kitTry.t === kt;
+    selectStrip(0); frame1(); await wait(500);
+    out.endedOnReturn = !kitTry && !kitHear; out.endWords = heard();
+    out.trackBack = devs() === was;
+    select(kt, 0); kitTryEnd(false); bsel = ""; send("w_play", 0); await wait(300);
+    out.ok = out.noTrialOnReturn && out.saidNotKit && out.trackSame && out.trialOnTrack && out.faderNotKept && out.endedOnReturn && out.trackBack;
+    window.fdSelfTest.kit305Result = out; console.log("A KIT WITH A RETURN SHOWN page check", JSON.stringify(out));
     return out;
   },
   strips: async () => {
