@@ -817,6 +817,26 @@ int main(void)
         free(one), free(three);
     }
 
+    {   /* a clip copied to another track or return: its lanes' play modes go with its locks, onto the same kind of device there (BETA-18-REVIEW
+         * B9, docs/M0-AUDIT.md 296) */
+        char d[240];
+        uint32_t fa, fb;
+        int ok1, ok2, ok3;
+        m_project_blank(&P), u_clear();
+        C(FC_RETURN_SET, -1, -1, 1, FD_RET_INS + IN_DELAY, 0, 0);     /* return B a DELAY too: the same kind as A's */
+        fa = P.id_fx[0], fb = P.id_fx[1];
+        cmd(FC_PARAM_SET, FD_NT, 0, -1, -1, 1, 0, (int)fa, 0.2f, 0, 0, 0);
+        cmd(FC_PARAM_SET, FD_NT, 0, -1, -1, 1, 8, (int)fa, 0.8f, 0, 0, 0);
+        C(FC_LANE_MODE, FD_NT, 0, 1, LANE_GLIDE, (int)fa, 0);     /* return A's DELAY FEEDBACK lane: GLIDE */
+        ok1 = m_lmode_get(&P.sclip[0][0], fa, 1) == LANE_GLIDE;
+        C(FC_CLIP_COPY, FD_NT, 0, FD_NT + 1, 2, 0, 0);       /* .. its clip copied to return B's slot 3 */
+        ok2 = P.sclip[1][2].nl == 2 && P.sclip[1][2].l[0].inst == fb && m_lmode_get(&P.sclip[1][2], fb, 1) == LANE_GLIDE;
+        ok3 = P.sclip[1][2].nlm == 1 && P.sclip[1][2].lm[0].inst == fb;
+        snprintf(d, sizeof d, "on A %s; copied to B: %d locks on B's DELAY, its lane %s, %d play modes kept, naming %s", ok1 ? "GLIDE" : "NOT SET",
+                 P.sclip[1][2].nl, m_lmode_get(&P.sclip[1][2], fb, 1) == LANE_GLIDE ? "GLIDE" : "TRIG", P.sclip[1][2].nlm, P.sclip[1][2].nlm && P.sclip[1][2].lm[0].inst == fb ? "B's DELAY" : "A'S DELAY");
+        ok("a clip copied to another return keeps its lanes' play modes, on that return's own device", ok1 && ok2 && ok3, d);
+    }
+
     free(a);
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

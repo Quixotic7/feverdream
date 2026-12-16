@@ -12622,3 +12622,62 @@ Tests: `tests/lane295.txt`: track 1's wheel on its MACROS and its macro 1 named 
 a knob: "Lock, …", nothing of macros, one lock; return B's button held: no "2", "SYNTH" drawn; return A's DELAY TIME mapped to return
 A's macro 1: its touch "held by macro 1", a turn "Macro 1 holds that value", nothing of Tone Sweep; a return's step held on its TRIG
 page: the banner "CHANCE", not "STEP 7 CHANCE". On the tree before: 8 failures. Now all pass.
+
+## 296. A copied clip's lanes play as they did, on the device they land on (BETA-18-REVIEW B9)
+
+B9: a clip copied to another track or return (`FC_CLIP_COPY`, `core/cmd.c`) carried each lock onto the same kind of device there
+(`r_lock_carry`, 261), but its lanes' play modes (`cl->lm[]`: STEP, HOLD, GLIDE) kept the source's device ids, so on the new owner they
+named nothing and the locks played as plain step locks: a recorded glide copied from return A to return B played as steps.
+
+- **The fix:** the copy carries its play modes by the same rule as its locks; one whose device is not there goes with its locks.
+  (A return copied whole, `m_sx_copy`, and a track copied whole already re-point theirs.)
+- **Same pattern searched:** every place a clip's locks are given other ids (`core/cmd.c` 1650 a track copied, `core/model.c` 1185 a
+  return copied: both re-point `lm[]` too; `core/store.c` 1561 and 1712, two readers of old files from before lanes existed, which
+  carry no play modes).
+
+Tests (`tools/cmdtest.c`): return B given a DELAY as return A has; two locks on return A's DELAY FEEDBACK and its lane set to GLIDE;
+the clip copied to return B's slot 3: two locks on B's own DELAY, its lane GLIDE, the play mode naming B's DELAY. Before: "its lane
+TRIG, … naming A'S DELAY".
+
+## 297. In the page, a return's state never outlives its view; a column's action goes to its own track (BETA-18-REVIEW B11, B12, C9, C11, C12)
+
+- **B11:** View > DEVICES and View > ROUTES set `showMaster = false` alone: return A's chosen step and device stayed, and the next knob
+  turned locked step 5 of the track's clip. They now leave a return as choosing a track leaves it (`select`), which also forgets a
+  return's chosen device (`seldev`).
+- **C9:** another clip of the same return chosen kept the first clip's chosen steps (`selectStrip` let them go only when the return
+  changed); now also when its clip changes.
+- **C11:** among the returns the SEQ card's row ("the columns show …") was swapped into the track's `ui.seqKind`, and a save while a return
+  was shown stored the return's row as the track's; after a reload the track's card showed it. The two rows are kept apart now: the
+  track's `ui.seqKind`, the returns' `ui.sxKind`, and every reader asks `seqKindOf()`.
+- **B12:** an action on the chosen track's own column went to the return shown: the column menu's PASTE OVER IT of a device, its SAVE AS
+  A RACK and the other rows that first choose their track (`if (t !== sel.t) select(…)`, six of them), and a browser drop on the track's
+  own column (`loadOn` decided by `t === sel.t` with a return shown). Each now chooses its track when a return is shown, and `loadOn`
+  takes its target as said: a track, or a return or the master (`sxT`). A double-click, Enter and LOAD ON load on what is shown
+  (`shownT()`); a drop on a track's column loads on that track. Its MAYBE (the pads' and layers' rectangles stale while a return is
+  drawn) cannot happen any more: a drop over the lane while a return is shown is the return's and never reads them.
+- **C12:** a browser item dropped on a return's or the master's column did nothing and said nothing (`dropTrack` gave -1 there). A
+  drop there now goes to that return (`dropStrip`, `browserDrop`): an AUDIO FX loads as its menu's LOAD does; anything else is refused in
+  its words ("RETURN B HOLDS EFFECTS ONLY: … IS NOT ONE."); the return is chosen to show it.
+- **Same pattern searched:** every `showMaster =` in `web/js/main.js` (four: `select`, `selectStrip`, View > DEVICES, View > ROUTES), every
+  `if (t !== sel.t) select(` (six, all changed), and every caller of `loadOn` (five).
+
+Tests (`fdSelfTest.strips()`, `?fresh&vol=0&selftest`): View > DEVICES with return A's step chosen: no return shown, no step, no device
+chosen; another clip of return A chosen: its steps let go; the SEQ row of the track kept at its own while a return's is shown and
+after; with return A shown, PASTE OVER IT of return A's copied DELAY on the track's column: on the track, return A unchanged; undo; an AUDIO
+FX dropped on return B's column: on return B, the track's effects unchanged; on the track's own column with return A shown: on the
+track, return A unchanged; an instrument dropped on return B's column: refused "HOLDS EFFECTS ONLY"; the track's clips unchanged
+throughout. Before: all seven of these rows failed. All passing (with `bigBtn` as in 277).
+
+## 298. A return's modulator saved as a preset is the return's (BETA-18-REVIEW B13)
+
+B13: a modulator's SAVE AS A PRESET (its slot's right-click, and the modulator dragged to the browser) called `savePresetAsk(96 + i)`,
+which builds the preset from `model.tracks[sel.t]`: with a return shown, the hidden track's modulator, or "THERE IS NOTHING THERE TO SAVE".
+
+- **The fix:** with a return or the master shown, its own modulator is saved (`stripModPresetAsk`): the track's own preset code
+  (`presetOf`) on the return's device, named and kept as a return's effect is (`stripKeepAsk`, shared with `stripPresetAsk`).
+- **Same pattern searched:** the other places that save a device of the page as yours (`savePresetAsk` with an effect or the
+  instrument, `stripPresetAsk`, `saveKitAsk`, `saveFxRackAsk`): an effect of a return goes by `stripPresetAsk` already (264), racks by
+  their own (281, 283).
+
+Tests (`fdSelfTest.strips()`): return A shown, its first modulator saved as "ST MOD" by `savePresetAsk(96)`: the preset is of that
+modulator's kind and type, and the track behind holds no such first modulator. Before: "THERE IS NOTHING THERE TO SAVE." Passing.

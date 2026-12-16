@@ -493,8 +493,8 @@ function select(t, c) {
   const kit = S && tr(t).type === 2;
   if (t !== sel.t || !S) lastPitch = kit ? 36 + (model && model.tracks[t] ? model.tracks[t].pad | 0 : 0) : 48;      // the note a new step gets: the kit's chosen pad, or C3
   if (t !== sel.t || c !== sel.c || showMaster) { lockNone(); send("w_lockstep", c, -1); }     // (and from a strip to a track: its chosen steps are the strip's, as a track's are its own, 269)
+  if (t !== sel.t || showMaster) seldev = "";          // (a return's device chosen is not the track's: 297)
   showMaster = false; strip = -1;
-  if (t !== sel.t) seldev = "";
   if (t !== sel.t && kit && model && model.tracks[t]) layChoose(t, model.tracks[t].pad | 0, model.tracks[t].laysel | 0);      // the layer that track's pad shows
   sel = { t, c };
   node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.a > 0 || wz.b < 1 ? wz.b : 0, wp: wz.wp | 0 } });
@@ -2245,14 +2245,24 @@ async function gatherSound(t, slot, ref) {
 // The chosen effect's preset, else the track's instrument's: its synth, its sampler, or on a kit the chosen pad's
 // device. Its name is asked first. place: an effect's place, or -1 for the instrument
 function stripPresetAsk(s, at) {                         // a strip's effect saved as yours: the same preset as a track's effect makes (268)
-  const P0 = stripPlaces(s)[at], p = P0 && presetOfFx(P0.dev, CAT, "");
+  const P0 = stripPlaces(s)[at];
+  stripKeepAsk((name) => P0 && presetOfFx(P0.dev, CAT, name));
+}
+// a return's or the master's modulator saved as yours: the preset a track's modulator makes, by the track's own code on the return's
+// device (BETA-18-REVIEW B13, 298)
+function stripModPresetAsk(s, i) {
+  stripKeepAsk((name) => { const d = model && (model.devices || []).find((x) => x.role === "smod" && x.at === 8 * s + i); return d ? presetOf({ tracks: [{ type: 0, devices: [{ ...d, role: "mod", at: i }] }] }, 0, 96 + i, CAT, name) : null; });
+}
+function stripKeepAsk(mk) {                              // a strip's device, named and kept among your presets
+  const p = mk("");
   if (!p) return say("THERE IS NOTHING THERE TO SAVE.");
   rename(sel.t, ...devNameAt(), { save: "ask", def: freeName(p.device, library.presets.filter((q) => q.device === p.device).map((q) => q.name)), what: p.device + " PRESET",
-    ask: (name) => { const q = presetOfFx(P0.dev, CAT, name); if (!q) return say("THERE IS NOTHING THERE TO SAVE NOW."); const had = library.presets.some((z) => sameName(z.name, q.name) && z.device === q.device);
+    ask: (name) => { const q = mk(name); if (!q) return say("THERE IS NOTHING THERE TO SAVE NOW."); const had = library.presets.some((z) => sameName(z.name, q.name) && z.device === q.device);
       merge(library, { presets: [{ name: q.name, kind: q.kind, device: q.device, text: q.text }], kits: [] }); keepLibrary(); browseTo("PRESETS"); bsel = q.device + " preset" + q.name;
       say((had ? "REPLACED YOUR " : "SAVED YOUR ") + q.device + " PRESET " + q.name + ". IT IS IN THE BROWSER, UNDER YOUR PRESETS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")); } });
 }
 function savePresetAsk(place = chosenEffect()) {
+  if (showMaster && strip >= 0 && place >= 96) return stripModPresetAsk(strip, place - 96);     // (a return's modulator: its own, never the hidden track's: 298)
   const t = sel.t, pad = curSlot(t), p = model && presetOf(model, t, place, CAT, "", pad);      // (pad: the place of the chosen pad's chosen layer)
   if (!p) return say(tr(t).type === 3 ? "AN AUDIO TRACK'S PLAYER HAS NO PRESET TO SAVE. CHOOSE ONE OF ITS EFFECTS." : "THERE IS NOTHING THERE TO SAVE.");
   const base = p.kind === "effect" || p.kind === "midi" || p.kind === "mod" ? p.device : p.kind === "pad" ? soundName(CAT, (slotDev(t, pad) || {}).path) || p.device : devName(t) || trackName(t);
@@ -2331,8 +2341,10 @@ function loadPresetStrip(p, s, pasted = false) {
 }
 // What the browser loads while a return or the master is shown goes onto it (266): an effect added, an effect's preset loaded; anything
 // else is refused in the Move's words. Else, onto the track it was meant for
-function loadOn(it, t, at) {
-  if (!(showMaster && strip >= 0 && t === sel.t)) return it.load(t, at);
+const shownT = () => (showMaster && strip >= 0 ? sxT(strip) : sel.t);     // what a double-click, Enter or LOAD ON loads onto: the return shown, or the chosen track (297)
+function loadOn(it, t, at) {                            // t a track, or a return or the master (below 0, sxT): never the one shown in place of the one named (BETA-18-REVIEW B12, 297)
+  if (t >= 0) return it.load(t, at);
+  const strip = -1 - t;
   if (it.fxk) {
     if (stripPlaces(strip).length >= 4) return say(SNAME[strip] + " HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST.");
     send("w_stripfx", strip, 0, it.fxk); return say("ADDED " + it.label + " TO " + SNAME[strip] + ".");
@@ -2489,7 +2501,7 @@ function browKey(key) {
   const rows = browList.filter((it) => !it.head && it.enter === undefined && !it.act);
   if (!rows.length) return;
   const i = rows.findIndex((it) => it.kind + it.label === bsel);
-  if (key === "Enter") { if (i >= 0) loadOn(rows[i], sel.t); return; }
+  if (key === "Enter") { if (i >= 0) loadOn(rows[i], shownT()); return; }
   const j = i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + (key === "ArrowDown" ? 1 : -1)));
   if (j === i) return say(rows[i].label + " IS THE " + (key === "ArrowDown" ? "LAST" : "FIRST") + " IN THE LIST.");
   const it = rows[j];
@@ -3165,9 +3177,9 @@ function viewMenu(x) {
     { label: "MIX", on: mixView, tip: "The mixer in place of the clips: every track's fader, sends and pan the whole height", pick: setMix },
     { sep: true },
     { label: "BROWSER", on: !!ui.bopen, pick: () => { ui.bopen = !ui.bopen; keep(); } },
-    { label: "DEVICES", on: ui.tab === 0 && !showMaster, pick: () => { ui.tab = 0; showMaster = false; keep(); } },
+    { label: "DEVICES", on: ui.tab === 0 && !showMaster, pick: () => { ui.tab = 0; if (showMaster) select(sel.t, sel.c); keep(); } },     // (a return left as select leaves it: its chosen steps and device too, BETA-18-REVIEW B11, 297)
     { label: "CLIP NOTES", on: ui.tab === 1, pick: () => { ui.tab = 1; keep(); } },
-    { label: "ROUTES", on: ui.tab === 2, pick: () => { ui.tab = 2; showMaster = false; keep(); } },
+    { label: "ROUTES", on: ui.tab === 2, pick: () => { ui.tab = 2; if (showMaster) select(sel.t, sel.c); keep(); } },
     { label: "RETURNS AND MASTER", on: showMaster, pick: () => { if (showMaster) select(sel.t, sel.c); else { ui.strips = true; selectStrip(2); ui.tab = 0; } } },
     { sep: true },
     { label: "THE USUAL SIZES", tip: "Put the browser, the mixer and the lower part back to their usual sizes", pick: () => { ui.mixH = null; ui.botH = 212; ui.bw = 150; keep(); } }]);
@@ -3398,7 +3410,7 @@ function sclipOf(s, k) {
 }
 const sclipName = (s, k) => sclipOf(s, k).name || "CLIP " + (k + 1);
 function selectStrip(s, k) {                            // the lower part becomes the strip's own
-  if (strip !== s || !showMaster) lockNone();          // (a track's chosen steps are not the strip's: 244)
+  if (strip !== s || !showMaster || (k != null && k !== sselOf(s))) lockNone();     // (a track's chosen steps are not the strip's: 244; nor another clip's of the same strip, BETA-18-REVIEW C9, 297)
   strip = s; showMaster = true; seldev = ""; scrollX = 0;
   if (ui.tab === 2) ui.tab = 0;
   if (k != null && k !== sselOf(s)) send("w_sclip", s, 2, k);
@@ -3750,8 +3762,8 @@ function trackMenu(t) {
     { label: "STOP ITS CLIP", tip: "Stop " + name, pick: () => send("w_launch", t, -1) },
     { label: "COPY THE TRACK", tip: "Remember " + name + " whole, to paste it over another track: its instrument, its sounds, its effects, its mix and every clip. " + CMDKEY + "+C does the same with a track's header chosen", pick: () => copyTrack(t) },
     ...(clipboard && clipboard.kind === "track" && clipboard.t < 0 ? [] : [{ label: "PASTE OVER IT", tip: clipboard && clipboard.kind === "track" ? name + " becomes a copy of " + trackName(clipboard.t) + ". Undo brings back what it was" : clipboard && clipboard.kind === "device" ? "Put the copied " + clipboard.entry.device + " on " + name : "No track or device is copied yet",
-      pick: () => { if (!clipboard || clipboard.kind === "clip") return say("NO TRACK OR DEVICE IS COPIED YET."); if (clipboard.kind === "track") pasteTrack(t); else { if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); pasteChosen(); } } }]),
-    ...(T.type === 0 || T.type === 2 ? [{ label: "SAVE AS A RACK", tip: name + "'s " + (T.type === 2 ? "kit" : "instrument") + " with its effects, MIDI effects, modulators and macros, kept under a name as yours: the track is the rack (docs/DEVICES-PLAN.md 1.3)", pick: () => { if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); saveKitAsk(true); } }] : []),
+      pick: () => { if (!clipboard || clipboard.kind === "clip") return say("NO TRACK OR DEVICE IS COPIED YET."); if (clipboard.kind === "track") pasteTrack(t); else { if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); pasteChosen(); } } }]),
+    ...(T.type === 0 || T.type === 2 ? [{ label: "SAVE AS A RACK", tip: name + "'s " + (T.type === 2 ? "kit" : "instrument") + " with its effects, MIDI effects, modulators and macros, kept under a name as yours: the track is the rack (docs/DEVICES-PLAN.md 1.3)", pick: () => { if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); saveKitAsk(true); } }] : []),
     ...(fxCount(t) ? [{ label: "SAVE EFFECTS AS A RACK", tip: name + "'s audio effects alone, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master", pick: () => saveFxRackAsk(t) }] : []),
     { label: "LOAD A RACK", tip: "One of your racks in place of " + name + "'s " + (T.type === 1 || T.type === 3 ? "effects: an effects rack" : "instrument and devices, or an effects rack in place of its effects") + ". Undo brings back what it had", pick: () => setTimeout(() => rackMenu(t, x - BWID, y), 0) },
     { label: "ROUTES: IN AND OUT", tip: "Where " + name + "'s sound and notes go, whether its notes go out as MIDI, which keys from outside it plays, and whether it hears the input", pick: () => { select(t, tr(t).clip >= 0 ? tr(t).clip : 0); ui.tab = 2; keep(); } }]);
@@ -4219,7 +4231,7 @@ function drawArrange() {
     hit(gx, y, gw, AR - 1, { tip: writing ? WRITING_WHY : mp >= 0 ? name + ", " + posWords(afloor(mp)) + ", empty. Drag along to lay clip " + (bc + 1) + " here; double-click for four bars of it" + (arrCopy ? "; right-click to paste the copied item" : "") : "",
       start: (p) => afloor(posAt(p)), drag: (d, p0) => { if (!writing) paint(p0); }, end: () => { ghost = null; },
       drop: () => { if (ghost && !writing) { send("w_arrlay", t, ghost.at, ghost.len, ghost.clip, 0); selArr = { t, at: ghost.at }; } },
-      click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); selArr = null; if (t !== sel.t) select(t, bc); },
+      click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); selArr = null; if (t !== sel.t || showMaster) select(t, bc); },
       dbl: (p) => { if (writing) return; const b = afloor(posAt(p)), nx = Math.min(...items[t].filter((i) => i.at > b).map((i) => i.at), b + 64); send("w_arrlay", t, b, nx - b, bc, 0); selArr = { t, at: b }; },
       menu: () => { const at = afloor(mp); openMenu(mouse.x, mouse.y, (name + ", " + posWords(at)).toUpperCase(), [{ label: "PASTE HERE", tip: arrCopy ? "Lay the copied item here, trimming what it covers" + (arrCopy.t !== t ? ". It is another track's: this track gets its own copy of the clip, notes and all" : "") : "No item is copied yet", pick: () => arrPaste(t, at) }]); } });
     for (const it of items[t]) {
@@ -4529,7 +4541,7 @@ function tagMenu(it) {
 }
 function sampleMenu(it) {
   const r = markOf(it.mk).r;
-  openMenu(mouse.x, mouse.y, it.label, [{ label: "LOAD ON " + loName(), tip: "As a double-click does", pick: () => loadOn(it, sel.t) },
+  openMenu(mouse.x, mouse.y, it.label, [{ label: "LOAD ON " + loName(), tip: "As a double-click does", pick: () => loadOn(it, shownT()) },
     ...[5, 4, 3, 2, 1, 0].map((n) => ({ label: n ? n + (n > 1 ? " STARS" : " STAR") : "NO STARS", on: r === n, tip: n ? "Give " + it.label + " " + n + (n > 1 ? " stars" : " star") : "Take its stars away", pick: () => markSet(it, (m) => { m.r = n; }) })),
     { label: "TAGS...", tip: "Put your own tags on " + it.label + ", or take them off", pick: () => setTimeout(() => tagMenu(it), 0) },
     ...(it.ref && it.ref.place === 0 ? libMenu(it.ref.rel, false, it.label) : [])]);
@@ -4588,7 +4600,7 @@ function keptMenu(kind, one) {
   const named = (q, name) => { q.name = name; try { const j = JSON.parse(q.text); j.name = name; q.text = JSON.stringify(j); } catch {} };
   openMenu(mouse.x, mouse.y, "YOUR " + what + " " + one.name, [
     { label: "LOAD ON " + loName(), tip: "As a double-click does", pick: () => setTimeout(() => (kind === "kit" ? loadOn(fxRack(one) ? { label: one.name, fxr: one, load: (t) => loadFxRack(one, t) }      // (on the return shown, or the track: 286)
-      : { label: one.name, chain: ui.bcat === "RACKS", load: (t) => loadKit(one, t, ui.bcat === "RACKS") }, sel.t) : showMaster && strip >= 0 ? loadPresetStrip(one, strip) : loadPreset(one, sel.t)), 0) },
+      : { label: one.name, chain: ui.bcat === "RACKS", load: (t) => loadKit(one, t, ui.bcat === "RACKS") }, shownT()) : showMaster && strip >= 0 ? loadPresetStrip(one, strip) : loadPreset(one, sel.t)), 0) },
     { label: "RENAME", tip: "Give your " + what.toLowerCase() + " " + one.name + " another name. A second click on it in the list does the same, and so does Command or Control with R", pick: () => setTimeout(() => keptRename(kind, one), 0) },
     { label: "TAGS...", tip: "Put a tag of yours on " + one.name + ", or take one off. The browser's tag buttons then show only what carries it", pick: () => setTimeout(() => keptTagMenu(one), 0) },
     { label: "MAKE A COPY", tip: "A second one like it, under the next free name", pick: () => { const copy = JSON.parse(JSON.stringify({ ...one, sound: undefined, sounds: undefined })); if (one.sound) copy.sound = one.sound; if (one.sounds) copy.sounds = one.sounds;
@@ -4670,7 +4682,7 @@ async function loadFar(t, url, file, label) {           // a file of the Move's,
     const r = await fetch(url, { cache: "no-store" });
     if (!r.ok) throw new Error("not there");
     const ab = await r.arrayBuffer();
-    if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0);
+    if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0);
     await loadFile({ name: file, arrayBuffer: async () => ab });
   } catch { say("COULD NOT FETCH " + label + " FROM THE MOVE."); }
 }
@@ -4800,7 +4812,7 @@ function browserItems(cat) {
       const own = ownSounds();
       own.forEach((r) => { const label = soundName(CAT, r.ref), q = { t: r.t, slot: r.slot, path: r.ref, name: label, zone: r.zone };
         list.push({ label, kind: "sample", tag: "", hear: { wav: () => soundWav(q) }, tip: "Kept with this project, and played by " + trackName(r.t),
-          load: async (t) => { const w = await soundWav(q); if (!w) return say("COULD NOT GET " + label + " FROM WHERE IT IS KEPT."); if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); await loadFile({ name: label + ".wav", arrayBuffer: async () => w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength) }); } }); });
+          load: async (t) => { const w = await soundWav(q); if (!w) return say("COULD NOT GET " + label + " FROM WHERE IT IS KEPT."); if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); await loadFile({ name: label + ".wav", arrayBuffer: async () => w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength) }); } }); });
       if (!own.length) list.push({ head: "THIS PROJECT KEEPS NO SOUNDS OF ITS OWN YET." });
     }
   } else if (cat === "SAMPLES" && bplace > 0 && LIBS[bplace].has) {      // a folder of one of the host's libraries
@@ -4970,6 +4982,23 @@ function drawHear(x, y, w, h, c, it) {                  // the player: the thing
   if (at >= 0) rect(x + 2 + Math.round(at * (ww - 1)), wy, 1, wh, INK);
   hit(x + 2, wy, ww, wh, { tip: hearing.label + ": " + secs.toFixed(2) + " seconds. Click to hear it" + (ui.hear === false ? "" : "; it is also heard when it is chosen"), click: () => hearPlay() });
 }
+// A browser row let go over track t (dropTrack's; -1 nowhere) or over strip s's column or its lane (-1 none)
+function browserDrop(it, t, s) {
+  if (s >= 0) { selectStrip(s); return loadOn(it, sxT(s)); }     // a return's or the master's column, or its lane shown: onto it, as its menu's LOAD; what it cannot hold refused in words (BETA-18-REVIEW C12, B12, 297)
+  if (t < 0) return; const at = t === sel.t ? (it.kind === "midi effect" ? mfxAt() : insertAt()) : -1, pr = t === sel.t && padRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
+  if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); layChoose(t, pr.l, 0); }       /* let go over a pad of the drum rack: that pad takes it, as its first layer */
+  const padish = it.kind === "sample" || it.kind === "drum synth" || (it.tag === "PAD" && String(it.kind).endsWith(" preset"));
+  const lr = t === sel.t && !pr && padish && layRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
+  if (lr) { seldev = "sound"; if (lr.i < 0) { if (layNew(t, lr.pad) < 0) return; } else layChoose(t, lr.pad, lr.i); }       /* let go over a layer of the chosen pad: that layer takes it; over the row past the last, it is one more layer */
+  if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); loadOn(it, t, at);
+}
+function dropStrip() {                                  // a return's or the master's column under the mouse, or the lower lane while one is shown; -1 none (297)
+  const x = mouse.x - (mouse.y < TABY ? TOPX : BWID);
+  if (x < 0 || mouse.y < SY || mouse.y >= H - STAT) return -1;
+  if (mouse.y >= TABY) return showMaster && strip >= 0 ? strip : -1;
+  const col = arrange ? -1 : Math.floor(x / CW) - 8;
+  return col >= 0 && col < nStrips() ? col : -1;
+}
 function dropTrack() {                                  // the track under the mouse, for a thing being carried; -1: nowhere
   const x = mouse.x - (mouse.y < TABY ? TOPX : BWID);
   if (x < 0 || mouse.y < SY || mouse.y >= H - STAT) return -1;
@@ -5120,13 +5149,8 @@ function drawBrowser() {                                // returns its width
       click: () => { clearTimeout(renameWait); focusKind = "browser";      // the arrow keys go through the list from here (docs/M0-AUDIT.md 134)
         if (me && it.kit && kitHear && kitHear.key === key) { renameWait = setTimeout(() => { if (bsel === key && !drag) kitTryCancel(); }, 300); return; }      // the kit being heard clicked again: the track as it was, unless the click is half a double-click
         if (me && it.rename) renameWait = setTimeout(() => { if (bsel === key && !drag) it.rename(); }, 430);      // a second click on the one chosen: its name is typed over, unless a third makes it a double-click
-        bsel = key; hearChoose(it, ui.hear !== false); if (it.fold != null && mouse.x < rx + 11) it.toggle(); }, dbl: () => { clearTimeout(renameWait); bsel = key; loadOn(it, sel.t); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}),
-      drop: (t) => { if (t < 0) return; const at = t === sel.t ? (it.kind === "midi effect" ? mfxAt() : insertAt()) : -1, pr = t === sel.t && padRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
-        if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); layChoose(t, pr.l, 0); }       /* let go over a pad of the drum rack: that pad takes it, as its first layer */
-        const padish = it.kind === "sample" || it.kind === "drum synth" || (it.tag === "PAD" && String(it.kind).endsWith(" preset"));
-        const lr = t === sel.t && !pr && padish && layRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
-        if (lr) { seldev = "sound"; if (lr.i < 0) { if (layNew(t, lr.pad) < 0) return; } else layChoose(t, lr.pad, lr.i); }       /* let go over a layer of the chosen pad: that layer takes it; over the row past the last, it is one more layer */
-        if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); loadOn(it, t, at); } });
+        bsel = key; hearChoose(it, ui.hear !== false); if (it.fold != null && mouse.x < rx + 11) it.toggle(); }, dbl: () => { clearTimeout(renameWait); bsel = key; loadOn(it, shownT()); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}),
+      drop: (t) => browserDrop(it, t, dropStrip()) });
     if (over && it.enter !== undefined && it.menu) bfolderOver = it.enter;       // a folder of your own, under the pointer: where a sound carried here would be kept
     if (me) fillr(rx, iy, rw - 3, RH - 1, c); else if (over) box(rx, iy, rw - 3, RH - 1, c);
     const off = (it.fold !== undefined ? 8 : 0) + (it.ind || 0) * 16;
@@ -6645,6 +6669,41 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         out.midiOnReturn = tc() === trWas && rc() === rWas; lockNone();
         select(st, 0); lockPick(4, false); midiKey(67); await wait(400); out.midiOnTrack = tc() !== trWas; lockNone();
         send("w_undo", 0); await wait(400); out.midiOnTrackBack = tc() === trWas; select(t0, sel.c); }
+      // a return's state never outlives its view, and an action on a track's column goes to that track (BETA-18-REVIEW B11, B12, C9, C11, C12; 297)
+      { const frame2 = () => draw(performance.now()), stp = (q) => JSON.stringify(model.tracks[q].clips), st = t0, trWas = stp(st), aWas = sxKinds(0);
+        // B11: View > DEVICES with return A's step 5 chosen: a knob turned writes no lock on the track's step 5
+        select(st, 0); selectStrip(0); frame2(); lockPick(4, false); seldev = "sfx:0";
+        viewMenu(0); const dv = menu && menu.items.find((r) => r.label === "DEVICES"); menu = null; if (dv) dv.pick(); frame2();
+        out.viewLeaves = !!dv && !showMaster && lockStep < 0 && lockSet.size === 0 && seldev === "";
+        // C9: another clip of the same return chosen: the steps chosen in the first are let go
+        selectStrip(0); frame2(); lockPick(3, false); selectStrip(0, (sselOf(0) + 1) % 8); await wait(300); out.clipLetGo = lockSet.size === 0 && lockStep < 0; selectStrip(0, 0); await wait(200);
+        // C11: the SEQ row: the track's kept apart from the returns'
+        select(st, 0); frame2(); ui.seqKind = 6; selectStrip(0); frame2(); const sxRow = seqKindOf(); select(st, 0); frame2();
+        out.seqRowKept = ui.seqKind === 6 && SXK.includes(sxRow); selectStrip(0); frame2(); out.seqRowStore = ui.seqKind === 6; select(st, 0); frame2(); ui.seqKind = 0;
+        // B12: with return A shown, PASTE OVER IT on the hidden track's own column, a copied effect: onto that track, not return A
+        const fxWas = fxCount(st); selectStrip(0); seldev = "sfx:0"; await copyDevice(); selectStrip(0); frame2();
+        trackMenu(st); const po = menu && menu.items.find((r) => r.label === "PASTE OVER IT"); menu = null; if (po) po.pick(); await wait(500);
+        out.pasteOnTrack = !!po && fxCount(st) === fxWas + 1 && sxKinds(0) === aWas; send("w_undo", 0); await wait(400); clipboard = null;
+        // B12, C12: a browser drop: on the hidden track's own column, onto that track; on return B's column or the lane shown, onto that return;
+        // anything not an audio effect on a return's column refused in words
+        const fxRow = browserItems("AUDIO FX").find((r) => r.fxk), synRow = browserItems("INSTRUMENTS").find((r) => !r.head && !r.fxk && r.load);
+        out.dropRows = !!fxRow + "/" + !!synRow;
+        if (fxRow) { const bWas = sxKinds(1), d0 = fxCount(st);
+          selectStrip(0); frame2(); browserDrop(fxRow, -1, 1); await wait(500); out.dropOnB = sxKinds(1) !== bWas && fxCount(st) === d0; send("w_undo", 0); await wait(400);
+          selectStrip(0); frame2(); browserDrop(fxRow, st, -1); await wait(500); out.dropOnTrack = fxCount(st) === d0 + 1 && sxKinds(0) === aWas; send("w_undo", 0); await wait(400); }
+        if (synRow) { const bWas = sxKinds(1); selectStrip(0); frame2(); browserDrop(synRow, -1, 1); await wait(300); out.dropRefused = sxKinds(1) === bWas && /HOLDS EFFECTS ONLY/.test(heard()); }
+        out.trackSame = stp(st) === trWas; select(st, 0); }
+      // a return's modulator saved as a preset: the return's, not the hidden track's (BETA-18-REVIEW B13, 298)
+      { const st = t0; select(st, 0); const rd0 = (model.devices || []).find((x) => x.role === "smod" && x.at === 0), lfoT = (CAT.byType && [...CAT.byType.values()].find((y) => y.name === "LFO") || {}).type;
+        send("w_mod", st, 1, -1, rd0 && rd0.type === lfoT ? 3 : 1); await wait(300);      // the track behind: a modulator of another kind than return A's first
+        if (!rd0) { send("w_mod", 8, 1, -1, 3); await wait(300); }                        // return A: one, if it has none
+        selectStrip(0); draw(performance.now()); savePresetAsk(96);
+        nameIn.value = "ST MOD"; renameEnd(true); await wait(200);
+        const pr = library.presets.find((q) => q.name === "ST MOD"); out.modPreset = pr ? pr.device : "none"; out.modPresetSaid = heard().slice(0, 60);
+        const rd = (model.devices || []).find((x) => x.role === "smod" && x.at === 0), ry = rd && CAT.byType.get(rd.type);
+        out.modPresetIsReturns = !!pr && !!ry && pr.device === ry.name && JSON.parse(pr.text).device.type === rd.type;
+        const tm = (model.tracks[st].devices || []).find((x) => x.role === "mod" && x.at === 0); out.modDistinct = !tm || !rd || tm.type !== rd.type; out.modKinds = (tm ? tm.type : "-") + "/" + (rd ? rd.type : "-");
+        library.presets = library.presets.filter((q) => q !== pr); keepLibrary(); send("w_undo", 0); await wait(300); send("w_undo", 0); await wait(300); select(st, 0); }
       // a name asked for near the right edge (282): the hidden field stays inside the window and the page does not scroll sideways
       { saveFxRackAsk(A); await wait(100); const rb = nameIn.getBoundingClientRect(); out.nameInWindow = rb.right <= innerWidth && scrollX === 0 && document.documentElement.scrollWidth <= innerWidth; renameEnd(false); }
       // the left bar's tabs, right-clicked (283, the owner): a track's opens the bar's rack list; a return's its effects-rack list
@@ -6696,6 +6755,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       && out.fxrRowNoKit && out.fxrMenuTitle === "YOUR EFFECTS RACK ST FXK" && out.fxrClick === true && out.fxrOnReturn && out.fxrReturnBack && out.fxrOnSynth && out.fxrSynthBack && out.fxrOnKit && out.fxrKitBack
       && out.ccReturn && out.cvReturn && out.cvReturnBack && out.ccClip && out.cvClip && /HOLDS LOCKS ONLY/.test(out.cvClipOnTrack) && out.cvClipOnTrackNot && /HOLDS NOTES/.test(out.cvTrackClipOnReturn) && out.cvTrackClipOnReturnNot
       && out.midiOnReturn && out.midiOnTrack && out.midiOnTrackBack && out.ccMaster
+      && out.viewLeaves && out.clipLetGo && out.seqRowKept && out.seqRowStore && out.pasteOnTrack && out.dropOnB && out.dropOnTrack && out.dropRefused && out.trackSame
+      && out.modPresetIsReturns && out.modDistinct
       && out.fxMenuNoSwap && out.fxFactory && out.fxFactoryUndone && out.nameInWindow
       && /> RACK: SAVE RACK\|SAVE EFFECTS AS A RACK\|LOAD RACK\.\.\./.test(out.barTrack) && out.barReturn === "RETURN A > RACK: SAVE AS A RACK|LOAD A RACK" && out.barReturnBack === out.barReturn && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed && out.phoneStep
       && out.fnAdd === "QUANTIZE|HUMANIZE|SWING|LENGTH" && /^\[4,0,\d+\]$/.test(out.fnSwing) && out.fnRow === "TAKE IT OUT|MAKE IT QUANTIZE|MAKE IT HUMANIZE|MAKE IT SWING|MAKE IT LENGTH" && out.fnGone;
@@ -12573,7 +12634,7 @@ function seqKinds(x, y, kind) {                           // the bar over the st
   if (SQS >= 0) {                                       // a strip's: what its step has (244)
     const L = SXK.map((i) => SEQK[i]);
     segBar(x, y, L.map((l) => tw(l) + 8), L, SXK.indexOf(kind), SXK.map((i) => "The columns show " + SEQKN[i].toLowerCase() + ": drag in a column to set it. A click on a step's number puts it on or off"),
-      (j) => { ui.seqKind = SXK[j]; keep(); say("THE COLUMNS SHOW " + SEQKN[SXK[j]].toUpperCase() + "."); }, SCOL[SQS]);
+      (j) => { ui.sxKind = SXK[j]; keep(); say("THE COLUMNS SHOW " + SEQKN[SXK[j]].toUpperCase() + "."); }, SCOL[SQS]);
     return;
   }
   segBar(x, y, SEQK.map((l) => tw(l) + 8), SEQK, kind, SEQK.map((l, i) => "The columns show " + SEQKN[i].toLowerCase() + (i ? ": drag in a column to set it" : ": click a step to fill or clear it")),
@@ -12703,12 +12764,12 @@ const genIsSet = (kind, s, ns) => kind <= 2 ? ns.length > 0 : kind === 3 ? (ns.l
 let genSetAt = new Set(), genOn = false;                  // the steps set as the press began; a press on the generator is on
 function genBegin(G) {
   genSent = new Map(); genBase = new Map(); genCur = new Map(); genN = -1; genSetAt = new Set(); genOn = true;
-  const D = seqData(G.t, G.c, true), kind = sqLim(ui.seqKind | 0, 0, 7);
+  const D = seqData(G.t, G.c, true), kind = seqKindOf();
   const [s0, sn] = seqSpan(G);
   for (let s = s0; s < s0 + sn; s++) { const ns = D.get(s) || [], ps = ns.map((n) => n[2]); genBase.set(s, ps); genCur.set(s, ps.slice()); if (genIsSet(kind, s, ns)) genSetAt.add(s); }
 }
 function genWrite(G) {                                    // the shape, written to the row shown
-  const { t, c } = G, kind = sqLim(ui.seqKind | 0, 0, 7), g = genOf(), sh = genShape(kind), [p0, n] = seqSpan(G), kit = tr(t).type === 2;
+  const { t, c } = G, kind = seqKindOf(), g = genOf(), sh = genShape(kind), [p0, n] = seqSpan(G), kit = tr(t).type === 2;
   if (n < 1) return;
   const D = seqData(t, c, true), vs = genVals(g, sh, n), [lo, hi] = genRange(G, kind);
   const need = (key, v, cur) => { const was = genSent.has(key) ? genSent.get(key) : cur; genSent.set(key, v); return was !== v; };
@@ -12747,14 +12808,14 @@ function genWrite(G) {                                    // the shape, written 
 function genSay(G) {                                      // a press on the generator is over: what it wrote, in words
   genOn = false;
   if (genN < 0) return;
-  const kind = sqLim(ui.seqKind | 0, 0, 7), sh = genShape(kind), g = genOf(), [lo, hi] = genRange(G, kind), kit = tr(G.t).type === 2, pg = seqSpanW(G), only = !!ui.seqSetOnly && kind > 0;
+  const kind = seqKindOf(), sh = genShape(kind), g = genOf(), [lo, hi] = genRange(G, kind), kit = tr(G.t).type === 2, pg = seqSpanW(G), only = !!ui.seqSetOnly && kind > 0;
   if (sh === 5) say("EUCLID ON " + pg + ": " + genN + " HITS, TURNED " + g.rot % Math.max(1, seqSpan(G)[1]) + ". " + (kit ? padLabel(curPad()) : namesOf(handOf(G.t).map((q) => q[0]))) + " ON EACH.");
   else if (!genN) say(kind === 0 && kit ? "A KIT'S PAD HAS ONE NOTE: A SHAPE DOES NOT MOVE IT. EUCLID PLACES IT." : only && kind > 2 ? "NOTHING WRITTEN: " + pg + " HAS NO STEP WITH " + SEQK[kind] + " SET. SET ONLY OFF WRITES THE REST." : "NOTHING WRITTEN: " + pg + " HAS NO STEP WITH A NOTE." + (kind && !only ? " EMPTY TOO WRITES EVERY STEP." : ""));
   else say(GENSH[sh] + " WRITTEN TO " + SEQKN[kind].toUpperCase() + " OF " + genN + (only ? " SET" : "") + (genN > 1 ? " STEPS" : " STEP") + " ON " + pg + ": " + genWord(kind, lo) + " TO " + genWord(kind, hi) + ".");
   genN = -1; keep();
 }
 function seqGen(x, y, w, h, G) {
-  const { t, col } = G, kind = sqLim(ui.seqKind | 0, 0, 7), g = genOf(), sh = genShape(kind), [f0, n] = seqSpan(G), kit = tr(t).type === 2, x0 = x + 6, y0 = y + 18;
+  const { t, col } = G, kind = seqKindOf(), g = genOf(), sh = genShape(kind), [f0, n] = seqSpan(G), kit = tr(t).type === 2, x0 = x + 6, y0 = y + 18;
   const nv = (ax, ay, label, value) => { text(ax, ay, label, DIM); text(ax + tw(label) + 5, ay, value, INK); };
   const [lo, hi] = genRange(G, kind), vs = genVals(g, sh, Math.max(1, n));
   // the shapes: six pictures, the one in use lit. EUCLID is the note row's; FN takes RANDOM alone
@@ -12873,7 +12934,7 @@ function seqCard(x, y, w, h, G) {
     ["Page: Gen and Tools work on the page of steps shown" + (ui.seqScope ? "\n- Click: the page shown alone" : ""), "All: Gen and Tools work on every page of the clip" + (ui.seqScope ? "" : "\n- Click: every page") + "\n- Tools: the clip's loop"],
     (i) => { ui.seqScope = i; keep(); say(i ? "GEN AND TOOLS WORK ON EVERY PAGE OF THE CLIP." : "GEN AND TOOLS WORK ON THE PAGE SHOWN."); }, col);
   if (tab === 1) {                                        // SET ONLY, Gen's alone: it narrows the page, or every page, to the steps where the row shown has a value
-    const kd = sqLim(ui.seqKind | 0, 0, 7), bx = tx + 8 + tw("PAGE") + tw("ALL") + 20 + 4, bw = tw("SET ONLY") + 10, on = !!ui.seqSetOnly, eu = genShape(kd) === 5, what = kd <= 2 ? "there is a note" : SEQK[kd] + " has a value";
+    const kd = seqKindOf(), bx = tx + 8 + tw("PAGE") + tw("ALL") + 20 + 4, bw = tw("SET ONLY") + 10, on = !!ui.seqSetOnly, eu = genShape(kd) === 5, what = kd <= 2 ? "there is a note" : SEQK[kd] + " has a value";
     if (eu) { fillr(bx, y + 3, bw, 11, PANEL); text(bx + 5, y + 5, "SET ONLY", GREY); hit(bx, y + 3, bw, 11, { tip: "Set Only: not for EUCLID, which places notes" }); }
     else button(bx, y + 3, bw, 11, "SET ONLY", on, { tip: on ? "Set Only is on: Gen writes only the steps where " + what + ", " + (ui.seqScope ? "on every page" : "on the page shown") + "\n- A step with no note counts, if the value is set there\n- Click: off" : "Set Only: Gen writes only the steps where " + what + "\n- Of the page, or of every page: the bar beside it\n- A step with no note counts, if the value is set there",
       click: () => { ui.seqSetOnly = !on; keep(); say(!on ? "SET ONLY ON: GEN WRITES ONLY THE STEPS WHERE " + what.toUpperCase() + "." : "SET ONLY OFF: GEN WRITES " + (genOf().empty && kd ? "EVERY STEP." : "THE STEPS WITH NOTES.")); } }, col);
@@ -12980,7 +13041,7 @@ function seqCard(x, y, w, h, G) {
 const seqStepW = () => 304 + 8 + 64 + 2 + SEQBARW + (ui.seqCard ? 2 + 320 : 0) + 8;      // the steps, the notes in hand, the bar, and the card when it is open
 let seqShow = false;                                      // the card has just been opened: the rack moves along so that all of it is seen
 const SXK = [2, 3, 4, 5, 7];                             // what a strip's step has: LEN, NUDGE, CHANCE, COND, FN (part 37)
-const seqKindOf = () => { const k = sqLim(ui.seqKind | 0, 0, 7); return SQS >= 0 && !SXK.includes(k) ? 2 : k; };
+const seqKindOf = () => (SQS >= 0 ? (SXK.includes(ui.sxKind) ? ui.sxKind : 2) : sqLim(ui.seqKind | 0, 0, 7));     // what the SEQ's columns show: a strip's row, or the track's (297)
 function drawSeqStep(x, y, h) {
   if (SQS >= 0) {                                       // a strip's (244): its steps and their values, its pages and its direction; no notes in hand, no card
     const G = seqG(), H = Math.max(20, h - 68), kind = seqKindOf(), rx = x + 4;
@@ -12992,7 +13053,7 @@ function drawSeqStep(x, y, h) {
     seqDirs(x + 316, y, G);
     return;
   }
-  const G = seqG(), H = Math.max(20, h - 68), kind = sqLim(ui.seqKind | 0, 0, 7), rx = x + 4;
+  const G = seqG(), H = Math.max(20, h - 68), kind = seqKindOf(), rx = x + 4;
   if (seqShow) { seqShow = false; const past = x + 397 + 320 + 8 - W; if (past > 0) scrollX += Math.min(past, Math.max(0, x + 316 - 8)); }     // (in a rack too narrow for both, the card is what is shown: steps are chosen under the rack too)
   seqKinds(rx, y + 1, kind);
   if (kind === 0 && tr(G.t).type !== 2) { const k = seqScaleOf(G.t), nm = k.chrom ? "every note: this track is chromatic" : NOTEN[k.root] + " " + (SCALEN[k.sc] || "");
@@ -13661,7 +13722,7 @@ function drawBarIn() {
             click: stepHearFlip });
           if (on) fillr(bx, ty, 10, 10, c); else if (oh) fillr(bx, ty, 10, 10, GREY);
           const pc = on ? PAPER : oh ? INK : DIM; rect(bx + 2, ty + 4, 2, 3, pc); rect(bx + 4, ty + 3, 1, 5, pc); rect(bx + 5, ty + 2, 1, 7, pc); rect(bx + 7, ty + 4, 1, 3, pc); if (on) rect(bx + 8, ty + 3, 1, 5, pc);
-          if (S) seqDiceBtn(bx - 14, ty, c, seqG(), sqLim(ui.seqKind | 0, 0, 7));
+          if (S) seqDiceBtn(bx - 14, ty, c, seqG(), seqKindOf());
         } },
       swap: () => [...SEQ.map((nm, i) => ({ label: nm, on: st === i, pick: () => { setSeq(t, i); say(name + " IS PLAYED BY " + nm); } })).filter((it, i) => i !== 1 || T.type === 2).sort(byLabel),
         { label: "BAKE TO STEPS", tip: "What " + SEQ[st] + " plays of the chosen clip, written out as plain steps over a number of bars", pick: () => setTimeout(() => bakeMenu(Math.max(4, mouse.x - 40), mouse.y), 0) }] }));
@@ -14966,8 +15027,7 @@ function drawAll(ts) {
   now = ts;
   { const was = SQS;
     SQS = showMaster && strip >= 0 ? strip : -1;        // a strip's steps and SEQ shown: the track's step code reads its clip (244)
-    if (was < 0 && SQS >= 0) { sxKindT = ui.seqKind | 0; ui.seqKind = SXK.includes(ui.sxKind) ? ui.sxKind : 2; }     // (the row a strip shows is its own, of what its step has; the track's comes back)
-    else if (was >= 0 && SQS < 0) { ui.sxKind = ui.seqKind; ui.seqKind = sxKindT; } }
+    void was; }                                          // (a strip's SEQ row is its own, ui.sxKind; the track's ui.seqKind is never swapped for it, so a save keeps the track's: BETA-18-REVIEW C11, 297)
   holdWatch();
   hits = []; grips = [];
   const boot = view === "boot" || !S;

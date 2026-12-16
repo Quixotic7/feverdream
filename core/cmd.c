@@ -4137,6 +4137,18 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             }
             r->result = cl->nl - n2;                    /* (how many were dropped) */
             cl->nl = (uint16_t)n2;
+            for (i = n2 = 0; i < cl->nlm && i < FD_NLM; i++) {     /* .. and its lanes' play modes with them, by the same rule; one whose device is not there goes (BETA-18-REVIEW B9, 296) */
+                uint32_t in;
+                int pa;
+                if (r_lock_carry(&P, t, k->a, cl->lm[i].inst, cl->lm[i].param, &in, &pa)) {
+                    cl->lm[n2] = cl->lm[i];
+                    cl->lm[n2].inst = in, cl->lm[n2].param = (uint8_t)pa;
+                    n2++;
+                }
+            }
+            for (i = n2; i < cl->nlm && i < FD_NLM; i++)
+                memset(&cl->lm[i], 0, sizeof cl->lm[0]);
+            cl->nlm = (uint8_t)n2;
         }
         break;
     case FC_LANE_SET: {
