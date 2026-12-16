@@ -13294,3 +13294,53 @@ return A's launched: `c_scene_playing` true and the FM-1's session key lit; stop
 `stop324`, `scene310`, `scenes192`, `sess289`, `cmdtest` pass.
 On the unit (329-331): installed (PROJECT_2, test mode, then left plainly); 324's stop-mode run again: the same (`sxp` -1/-1/-1, then
 0/0/0). Not checked there: the lights (the test hook reads no light) and the undo and wait cases (by the engine's tests).
+
+## 332. A kit taken off is said as the engine answered (BETA-18-REVIEW-3 V4)
+
+V4 (READ, T6 half-fixed, reproduced): a kit heard on the kit track, an effects rack loaded on return A's column meanwhile (it does not
+touch the kit track, so the trial runs on), then the kit clicked off: the engine refused to take it off (its rule: only while the kit's
+LOAD KIT is the newest step of undo; the rack's is now) and said nothing (`FC_UNDO` with b 1 set result 0), while the page said
+"KIT HAS ITS OWN PADS AGAIN." with the kit still on.
+
+- **The shared cause:** the page spoke before the engine answered, and the engine gave no answer the page could read. The engine now
+  refuses with its words ("The kit stays on: something was changed after it was put on", builder's words), said by the page's one
+  refusal line. The page's `kitTryCancel` says nothing itself once a kit is on: it waits for the answer (`kitBack`): the project back
+  whole (the snapshot an undo sends) is "… HAS ITS OWN PADS AGAIN."; a refusal is said in the engine's words.
+- **Same pattern searched** (`w_kittryback` senders in `web/js/main.js`): `kitTryUndo` alone sends it; from `kitTryOn` (one kit for
+  another) and `kitTryEnd` nothing is said, and a refusal there is said by the same line. The Move sends no kit trial.
+
+## 333. A return's clip in a row past the tracks' is shown (BETA-18-REVIEW-3 V5)
+
+V5 (READ, reproduced): `rowsWanted` counted the tracks' used slots and `sel.c` only, and the chosen clip was brought into view by
+`sel.c`. EDIT > DUPLICATE THE CLIP on return A, whose clip sat in the last row shown, put the copy in row 9 and chose it; the grid kept
+eight rows, so neither the copy nor the chosen slot was shown.
+
+- **The shared cause:** the rows asked the tracks' clips and the track's chosen clip, where what is shown may be a return's. The rows
+  wanted count every lane owner's used slots (the tracks', the returns' and the master's) and the shown clip (`shownC`, 304); the chosen
+  clip brought into view is the shown one's.
+- **Same pattern searched** (`sel.c` in the session grid's sizing and scrolling, `web/js/main.js`): those two. The slot menu's NEW CLIP
+  and PASTE HERE act on a slot already shown.
+
+## 334. A return's slot menu > RENAME names the slot right-clicked (BETA-18-REVIEW-3 V6)
+
+V6 (MAYBE, reproduced at once, not at a person's speed): RENAME in a return's slot menu named what was shown when it was picked
+(`nameClip`: `shownC`, which is `model.ssel`, set by the engine's answer to the slot's choice). Picked before that answer, it named the
+clip chosen before: return A's clip 1 named "V6ZERO", the menu opened on slot 4 and RENAME picked at once: the box held "V6ZERO". The
+smaller half: the name box for a return was placed at its row whether or not the row was shown.
+
+- **The shared cause:** the menu named its slot by what the engine had chosen by then. `nameClip` takes the slot (`nameClip(t, k)`
+  from the slot menu; EDIT > NAME THE CLIP still names the shown clip); a return's box goes where a track's goes, at its row when the row
+  is shown, else where it can be seen (`spotAt`).
+- **Same pattern searched** (the slot menu's rows, `clipMenu`): PLAY/STOP, COPY, PASTE HERE, DELETE and NEW CLIP take `t` and `k` already.
+
+Tests: `fdSelfTest.v456()` (page, `?fresh&vol=0&selftest`): V4 a kit heard on the kit track, an effects rack loaded on return A's column,
+the kit clicked off: "THE KIT STAYS ON: SOMETHING WAS CHANGED AFTER IT WAS PUT ON." and the kit stays; then with nothing changed: "KIT HAS
+ITS OWN PADS AGAIN." and the pads as before. V5 return A's clip in the row after the tracks' last used and the eight shown, DUPLICATE THE
+CLIP: the copy lands in row 9, the grid has 9 rows and row 9 is shown. V6 as above. On the tree before: V4 said "KIT HAS ITS OWN PADS
+AGAIN." with the kit on; V5 eight rows, row 9 not shown; V6 the box held "V6ZERO". After: all pass.
+`edit304`, `u23`, `drop309`, `kit305`, `lock306`, `smod313`, `t456`, `t789` pass; `strips()` only `bigBtn` false. `web/test.mjs`'s kit trial row (133) is
+changed: the take-off after an edit is now refused with the engine's words (it was a result of 0), and the kit stays on, as before. Left by the test: its pad source change on the kit track of its fresh page (not undone by
+undo; the page is `?fresh`).
+On the unit (332-334): installed (PROJECT_2, test mode, then left plainly); the page the Move serves holds `kitBack`. WEIRD_DROP's md5
+was b0e28b15cb6d435b0fd3eafb319b45da before (f1adcab1… after 331's install: changed while it ran plainly) and 851dae053ee64423e2258bd88e75d197
+after the stop, which saved it.

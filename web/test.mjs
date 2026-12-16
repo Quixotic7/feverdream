@@ -1432,10 +1432,10 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_kittryback(3); const off = x.last.result, back = pads(3);
   x.w_kitload(3, k.text);
   x.fl = 0; x.w_toggle(3, 0, 5, 38); x.fl = undefined;  // a step put in the clip: an edit of its own
-  x.w_kittryback(3); const kept = x.last.result, stays = pads(3);
+  x.w_kittryback(3); const kept = x.last.ok ? x.last.result : 0, keptWhy = x.last.ok ? "" : x.last.err, stays = pads(3);     // (refused, with its words: BETA-18-REVIEW-3 V4, 332)
   x.w_undo(0); x.w_undo(0); const undone = pads(3);
   ok("a kit tried is taken off by its own undo, which leaves it on once something else was changed after it",
-    tried !== before && off === 1 && back === before && kept === 0 && stays === tried && undone === before, "before " + before.slice(0, 40) + "; tried " + tried.slice(0, 40) + "; taken off " + off + "; after an edit, taken off " + kept + "; two undos give back " + (undone === before ? "the pads it had" : undone.slice(0, 40)));
+    tried !== before && off === 1 && back === before && kept === 0 && /stays on/i.test(keptWhy) && stays === tried && undone === before, "before " + before.slice(0, 40) + "; tried " + tried.slice(0, 40) + "; taken off " + off + "; after an edit, taken off " + kept + " (" + keptWhy + "); two undos give back " + (undone === before ? "the pads it had" : undone.slice(0, 40)));
 }
 { // A track muted, or left out by another's solo, plays on unheard (docs/M0-AUDIT.md 135): its meter shows what it
   // would sound, and nothing of it reaches the master

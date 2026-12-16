@@ -2401,10 +2401,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_UNDO:
-        if (k->b == 1 && (k->a || !u_newest_is("LOAD KIT", t))) {      /* a kit tried: taken off only if nothing was kept since (docs/M0-AUDIT.md 133) */
-            r->result = 0;
-            break;
-        }
+        if (k->b == 1 && (k->a || !u_newest_is("LOAD KIT", t)))     /* a kit tried: taken off only if nothing was kept since (docs/M0-AUDIT.md 133); else said, so the page says what was done (BETA-18-REVIEW-3 V4, 332) */
+            return refuse(r, "The kit stays on: something was changed after it was put on");
         r->result = (k->a ? u_redo() : u_undo()) != 0;
         marks_forget();
         if (r->result) {

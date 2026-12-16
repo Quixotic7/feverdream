@@ -1852,7 +1852,8 @@ async function run() {
         if (e.data.sound && e.data.sound.ask) { const f = soundAsks.get(e.data.sound.ask); soundAsks.delete(e.data.sound.ask); if (f) f(e.data.sound); }
         else if (e.data.sound) gotSound(e.data.sound);           // a place's sound out of the engine: what was just recorded, for this page to keep
         if (e.data.names) names = e.data.names;
-        if (e.data.refused) say(String(e.data.refused).toUpperCase() + ".");       // the engine said no, and why
+        if (e.data.refused) { kitBack = null; say(String(e.data.refused).toUpperCase() + "."); }      // the engine said no, and why (a kit not taken off too: V4, 332)
+        else if (e.data.snapshot && kitBack) { say(trackName(kitBack.t) + " HAS ITS OWN PADS AGAIN."); kitBack = null; }     // (taken off: the project back whole)
         if (e.data.project) gotProject(e.data.project, e.data.why);
         if (e.data.loaded !== undefined) {
           const back = e.data.why === "restore";
@@ -2495,12 +2496,15 @@ async function kitTryOn(it) {
   }
   say("HEARING " + (k.move ? "THE MOVE'S" : "YOUR") + (it.chain ? " RACK " : " KIT ") + k.name + " ON " + trackName(t) + ".");
 }
+// The kit taken off by Escape or a click again: what is said is the engine's answer (BETA-18-REVIEW-3 V4, 332). Taken off, the project
+// comes back whole (a snapshot): "HAS ITS OWN PADS AGAIN"; refused (something was kept since, the engine's rule), its words are said
+let kitBack = null;
 function kitTryCancel(unchoose = true) {                 // the same kit clicked again, or Escape: the track as it was
-  const h = kitHear;
+  const h = kitHear, on = !!kitTry;
   if (!h) return false;
   if (unchoose) bsel = "";
   kitTryEnd(false);
-  say(trackName(h.t) + " HAS ITS OWN PADS AGAIN.");
+  if (on) kitBack = { t: h.t }; else say(trackName(h.t) + " HAS ITS OWN PADS AGAIN.");     // (none put on yet: nothing to take off)
   return true;
 }
 // The arrow keys in the browser's list (docs/M0-AUDIT.md 134), as in Live's: up and down choose the row before and
@@ -3318,9 +3322,9 @@ const HEAD = 14, NROW = 8, MAXROW = 16, NGRID = NROW + 2, TABH = 12, STRIPH = 30
 let ROWS = NROW, VIS = NROW, rowTop = 0, STOPY = 0, rowSeen = -1, rowAcc = 0;
 const rowY = (k) => SY + HEAD + (k - rowTop) * ROW;
 const rowShown = (k) => k >= rowTop && k < rowTop + VIS;
-function rowsWanted() {
-  let n = Math.max(NROW, ui.rows | 0, sel.c + 1);
-  if (S) for (let t = 0; t < 8; t++) { const u = tr(t).used; if (u) n = Math.max(n, 32 - Math.clz32(u)); }
+function rowsWanted() {                                  // every row a track, a return or the master uses, and the shown clip's (BETA-18-REVIEW-3 V5, 333)
+  let n = Math.max(NROW, ui.rows | 0, sel.c + 1, shownC() + 1);
+  if (S) for (let t = -3; t < 8; t++) { const u = tr(t).used; if (u) n = Math.max(n, 32 - Math.clz32(u)); }
   return Math.min(MAXROW, n);
 }
 function showRow(k) { if (k < rowTop) rowTop = k; else if (k >= rowTop + VIS) rowTop = k - VIS + 1; rowTop = Math.max(0, rowTop); }
@@ -3345,7 +3349,7 @@ function layout() {
   MIXY = TABY - MIXH;
   STOPY = MIXY - IOH - ROW;                             // the stop row: the last thing above the In/Out section and the meters
   VIS = Math.max(1, Math.floor((STOPY - top) / ROW));
-  if (rowSeen !== sel.t * 16 + sel.c) { rowSeen = sel.t * 16 + sel.c; showRow(sel.c); }      // the chosen clip is brought into view once, when it is chosen
+  if (rowSeen !== (shownT() + 3) * 16 + shownC()) { rowSeen = (shownT() + 3) * 16 + shownC(); showRow(shownC()); }      // the chosen clip is brought into view once, when it is chosen: the shown return's too (V5, 333)
   rowTop = Math.max(0, Math.min(Math.max(0, slots - VIS), rowTop));
   if (mixView) { MIXH = Math.max(44, area); MIXY = TABY - MIXH; STOPY = MIXY - IOH - ROW; VIS = 0; }     // MIX: no clips, the mixer from the headers down (the In/Out section above it)
   const TW = FW - TOPX;                                  // (the upper part's width: the clips' columns are sized by it)
@@ -3825,7 +3829,7 @@ function clipMenu(t, k) {
   const used = (tr(t).used | madeOf(t)) >> k & 1, on = tr(t).clip === k, sx = t < 0;
   if (sx) selectStrip(-1 - t, k); else select(t, k);
   openMenu(mouse.x, mouse.y, (sx ? clipName(t, k) : "CLIP " + (k + 1)) + " OF " + trackName(t), [
-    { label: "RENAME", tip: "Give this clip a name of up to eleven letters", pick: nameClip },     // (the slot is chosen above: nameClip names what is shown, 304)
+    { label: "RENAME", tip: "Give this clip a name of up to eleven letters", pick: () => nameClip(t, k) },     // (this slot, whatever the engine has chosen by the pick: V6, 334)
     { label: on ? "STOP" : "PLAY", tip: on ? "Stop " + trackName(t) : used ? "Play this clip" : "Play this empty slot: the track falls silent", pick: () => send("w_launch", t, on ? -1 : k) },
     { label: "COPY", tip: "Remember this clip, to paste it into another slot", pick: () => copyClip(t, k) },
     { label: "PASTE HERE", tip: clipboard && clipboard.kind === "clip" ? "Put the copied clip in this slot, replacing what is there" : "No clip is copied yet", pick: () => pasteClip(t, k) },
@@ -4001,9 +4005,10 @@ function renameEnd(ok) {
   cv.focus();
 }
 function nameScene(k) { if (arrange) setArrange(false); showRow(k); rename(0, Math.max(0, W - 88), rowY(k) + ((ROW - HEAD) >> 1), { scene: k }); }
-function nameClip() {                                  // the shown clip: a return's or the master's by its own name, never the hidden track's (BETA-18-REVIEW-2 R1, 304)
-  const t = shownT(), c = shownC();
-  if (t < 0) return rename(0, Math.min((8 - 1 - t) * CW, W - 88), rowY(c) + ((ROW - HEAD) >> 1), { save: "sclip", def: sclipOf(-1 - t, c).name, ask: (n2) => send("w_clipname", t, c, n2) });
+// the shown clip: a return's or the master's by its own name, never the hidden track's (BETA-18-REVIEW-2 R1, 304); or the slot a menu was
+// opened on, named by the menu, never by what the engine has chosen by then (BETA-18-REVIEW-3 V6, 334). Off the rows shown: where it can be seen
+function nameClip(t = shownT(), c = shownC()) {
+  if (t < 0) return rename(0, ...(!arrange && rowShown(c) ? [Math.min((8 - 1 - t) * CW, W - 88), rowY(c) + ((ROW - HEAD) >> 1)] : spotAt()), { save: "sclip", def: sclipOf(-1 - t, c).name, ask: (n2) => send("w_clipname", t, c, n2) });
   if (!arrange && rowShown(c)) rename(t, Math.min(t * CW, W - 88), rowY(c) + ((ROW - HEAD) >> 1), { clip: c }); else rename(t, ...spotAt(), { clip: c });
 }
 nameIn.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") renameEnd(true); else if (e.key === "Escape") renameEnd(false); });
@@ -6796,6 +6801,58 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_clipop", sxT(0), k0, 0); await wait(300); seldev = ""; select(1, 0); frame1();
     out.ok = out.clipUsed && out.headClicked && out.shownFx && out.presetSaves && out.slotFound && out.slotFocus && out.effectStays && out.clipGone && out.effectGone;
     window.fdSelfTest.u23Result = out; console.log("A RETURN'S EFFECT CHOSEN BY ITS TITLE page check", JSON.stringify(out));
+    return out;
+  },
+  // V4, V5, V6 of BETA-18-REVIEW-3 (docs/M0-AUDIT.md 332-334): a kit heard, an effects rack loaded on return A meanwhile, the kit clicked off:
+  // the page says what the engine answered (the kit stays), never "HAS ITS OWN PADS AGAIN"; DUPLICATE THE CLIP on a return past the rows the
+  // tracks use: the grid shows the row it lands in; a return's slot menu > RENAME names the slot right-clicked. -> fdSelfTest.v456Result
+  v456: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const pick = (l) => { const q = menu && menu.items.find((r) => r.label === l); menu = null; if (q) q.pick(); return !!q; };
+    {   // V4
+      const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
+      if (kt !== undefined) {
+        const pads = () => JSON.stringify(model.tracks[kt].devices.filter((d) => d.role === "pad")), was = pads();
+        const base = kitOf(model, kt, "V4KIT"), it = { kind: "kit", label: "V4KIT", kit: async () => ({ name: "V4KIT", text: base.text.replace(/"name":"[^"]*"/, '"name":"V4KIT"'), sounds: [] }) };
+        ui.bopen = true; ui.bcat = "KITS"; bsel = it.kind + it.label; select(kt, 0); frame1();
+        send("w_padsrc", kt, 0, 1, 3); await wait(300);                 // (the kit track's pads made unlike the kit tried)
+        const own = pads();
+        await kitTryOn(it); await wait(500);
+        out.v4Trial = !!kitTry && pads() !== own;
+        const c = fxChainOf(sxT(0)), r = fxRackText("V4FX", c.fx, [], {});
+        loadFxRack({ name: "V4FX", text: r.text }, sxT(0)); await wait(500);     // on return A's column, the trial running
+        out.v4StillHeard = !!kitHear;
+        kitTryCancel(); await wait(700); frame1();
+        out.v4Words = heard(); out.v4KitStays = pads() !== own;
+        out.v4Said = out.v4KitStays ? !/HAS ITS OWN PADS AGAIN/.test(out.v4Words) : /HAS ITS OWN PADS AGAIN/.test(out.v4Words);
+        bsel = ""; send("w_play", 0); for (let i = 0; i < 6 && pads() !== own; i++) { send("w_undo", 0); await wait(250); }     // (the rack and the kit undone)
+        out.v4Back = pads() === own;
+        select(kt, 0); bsel = it.kind + it.label; await kitTryOn(it); await wait(500); kitTryCancel(); await wait(700);     // nothing changed meanwhile: taken off, said so
+        out.v4OffWords = heard(); out.v4Off = pads() === own && /HAS ITS OWN PADS AGAIN/.test(out.v4OffWords); bsel = "";
+        for (let i = 0; i < 3 && pads() !== was; i++) { send("w_undo", 0); await wait(300); }
+        out.v4Clean = pads() === was;                                   // (the pads' own change undone)
+      }
+    }
+    {   // V5
+      select(1, 0); frame1(); selectStrip(0); frame1();
+      const used = () => { let u = 0; for (let t = 0; t < 8; t++) u |= tr(t).used; return u; }, top = 31 - Math.clz32(used() | 1);
+      const k0 = Math.min(15, Math.max(NROW, top + 1));                 // past every row the tracks use, and past the eight always shown
+      send("w_sclip", 0, 2, k0 - 1); await wait(300);
+      send("w_slock", 0, 2, 16, 1, 0.6); await wait(400); frame1();
+      editMenu(0); pick("DUPLICATE THE CLIP"); await wait(500); frame1();
+      const k1 = sselOf(0);
+      out.v5Landed = k1; out.v5Rows = ROWS; out.v5Shown = k1 > k0 - 1 && ROWS > k1 && rowShown(k1);
+      send("w_clipop", sxT(0), k1, 0); send("w_clipop", sxT(0), k0 - 1, 0); await wait(300); send("w_sclip", 0, 2, 0); await wait(300); frame1();
+    }
+    {   // V6
+      selectStrip(0, 0); await wait(300); send("w_clipname", sxT(0), 0, "V6ZERO"); await wait(300); frame1();
+      clipMenu(sxT(0), 3); pick("RENAME");                            // picked at once, before the engine's answer to the slot's choice
+      out.v6NamesSlot = !!edit && edit.save === "sclip" && String(edit.def) !== "V6ZERO";
+      out.v6Edit = edit ? JSON.stringify({ save: edit.save, c: edit.c, def: edit.def }) : "none"; renameEnd(false); await wait(300);
+      selectStrip(0, 0); await wait(300); send("w_clipname", sxT(0), 0, ""); await wait(200); select(1, 0); frame1();
+    }
+    out.ok = !!out.v4Trial && !!out.v4Said && out.v4Off !== false && out.v5Shown && out.v6NamesSlot;
+    window.fdSelfTest.v456Result = out; console.log("V4 V5 V6 page check", JSON.stringify(out));
     return out;
   },
   t789: async () => {
