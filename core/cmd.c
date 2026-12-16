@@ -1110,27 +1110,34 @@ static int row_holds(int k)                             /* a clip, a name, or an
     }
     return 0;
 }
+/* a play head's clip and the clip waiting to start, a track's or a strip's (FD_NT + s), from row `from` on, moved by `by`: one moved past
+ * the last row is no clip of the session any more (a track's sixteenth up is an own clip of the timeline, a strip's the next strip's), so
+ * that play head stops and that wait ends (BETA-18-REVIEW-2 S4, docs/M0-AUDIT.md 314) */
+static void row_head(int h, int from, int by)
+{
+    fd_play *p = h < FD_NT ? &Q.tr[h] : &Q.sx[(h - FD_NT) % 3];
+    if (p->queued >= from)
+        p->queued = (int8_t)(p->queued + by >= 0 && p->queued + by < FD_NC ? p->queued + by : -1);
+    if (p->clip >= from) {
+        if (p->clip + by >= 0 && p->clip + by < FD_NC)
+            p->clip = (int8_t)(p->clip + by);
+        else
+            q_stop_now(h);
+    }
+}
 static void row_index(int t, int from, int by)          /* every reference to a clip of track t from row `from` on moves by `by` */
 {
-    fd_play *p = &Q.tr[t];
     int i;
     for (i = 0; i < P.t[t].na; i++)
-        if (P.t[t].arr[i].clip >= from)
+        if (P.t[t].arr[i].clip >= from && P.t[t].arr[i].clip < FD_NC)     /* (a session clip's; an own clip, 16 and up, is no row's) */
             P.t[t].arr[i].clip = (uint8_t)(P.t[t].arr[i].clip + by);
-    if (p->clip >= from)
-        p->clip = (int8_t)(p->clip + by);
-    if (p->queued >= from)
-        p->queued = (int8_t)(p->queued + by);
+    row_head(t, from, by);
     if (P.t[t].clip_sel >= from && P.t[t].clip_sel + by >= 0 && P.t[t].clip_sel + by < FD_NC)
         P.t[t].clip_sel = (uint8_t)(P.t[t].clip_sel + by);
 }
 static void row_sindex(int s, int from, int by)        /* a strip's references to its clips from row `from` on move by `by`, as a track's (292) */
 {
-    fd_play *p = &Q.sx[s];
-    if (p->clip >= from)
-        p->clip = (int8_t)(p->clip + by);
-    if (p->queued >= from)
-        p->queued = (int8_t)(p->queued + by);
+    row_head(FD_NT + s, from, by);
     if (P.ssel[s] >= from && P.ssel[s] + by >= 0 && P.ssel[s] + by < FD_NC)
         P.ssel[s] = (uint8_t)(P.ssel[s] + by);
 }
@@ -1801,6 +1808,29 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             r->result = ty->kind;
             break;
         }
+        if (ty->category == CAT_MOD && (SXT(t) || (t >= 0 && t < FD_NT))) {     /* a modulator's (docs/DEVICES-PLAN.md 1.2): into slot a less FD_PLACE_MOD, or added; a
+                                                         * track's, or a return's and the master's by the same code (m_mm: 248), as on a track (BETA-18-REVIEW-2 S2, docs/M0-AUDIT.md 313) */
+            fd_mm *mm = m_mm(&P, t);
+            const int n = mm_mod_n(mm);
+            a -= FD_PLACE_MOD;
+            if ((a < 0 || a >= n) && n >= FD_NMOD)
+                return refuse(r, SXT(t) ? "Eight modulators already, which is all it holds" : "That track has eight modulators, which is all it holds");
+            t < FD_NT ? u_push_chain("PRESET", t) : u_push_strips("PRESET", t - FD_NT);
+            if (a < 0 || a >= n)
+                a = mm_mod_add(mm, -1, ty->kind);
+            else if (mm->mod[a] != ty->kind) {
+                const int was = a;
+                mm_mod_del(mm, a), a = mm_mod_add(mm, was, ty->kind);
+            }
+            for (i = 0; i < ty->dev->npar; i++)
+                if (par[i].id < FD_INSP)
+                    mm->modp[a][par[i].id] = g_prep->pvals[par[i].id];
+            m_ids_fix(&P);
+            m_mac_apply(&P, t, -1);                     /* what the macros hold stays where they hold it (review A4) */
+            t < FD_NT ? touch_track(t) : touch_project();
+            r->result = FD_PLACE_MOD + a;
+            break;
+        }
         if (SXT(t)) {                                   /* a return's or the master's place (264): an effect only, as a track's effect goes in */
             const int s = t - FD_NT, n0 = m_sx_n(&P, s);
             float *v;
@@ -1808,7 +1838,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (ty->category != CAT_FX)
                 return refuse(r, ty->category == CAT_INSTRUMENT ? "A return or the master has no instrument: its chain is effects"
                                  : ty->category == CAT_MIDI ? "A return or the master takes no notes, so no MIDI effect"
-                                 : ty->category == CAT_MOD ? "Its modulators are added from its own list" : "A return or the master holds effects only");
+                                 : "A return or the master holds effects and modulators only");
             if ((a < 0 || a >= n0) && n0 >= FD_NINS)
                 return refuse(r, "Four effects already: take one out first");
             if (!room(cls(ty) - (a >= 0 && a < n0 ? cls(r_type_ins(m_sx_kind(&P, s, a))) : 0)))
@@ -1974,27 +2004,6 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             m_mac_apply(&P, t, -1);                     /* what the track's macros hold stays where they hold it (review A4) */
             touch_track(t);
             r->result = -1;
-            break;
-        }
-        if (ty->category == CAT_MOD) {                 /* a modulator's (docs/DEVICES-PLAN.md 1.2): into slot a less FD_PLACE_MOD, or added */
-            fd_track *tr = &P.t[t];
-            const int n = m_mod_n(tr);
-            a -= FD_PLACE_MOD;
-            if ((a < 0 || a >= n) && n >= FD_NMOD)
-                return refuse(r, "That track has eight modulators, which is all it holds");
-            u_push_chain("PRESET", t);
-            if (a < 0 || a >= n)
-                a = m_mod_add(tr, -1, ty->kind);
-            else if (tr->mod[a] != ty->kind) {
-                const int was = a;
-                m_mod_del(tr, a), a = m_mod_add(tr, was, ty->kind);
-            }
-            for (i = 0; i < ty->dev->npar; i++)
-                if (par[i].id < FD_INSP)
-                    tr->modp[a][par[i].id] = g_prep->pvals[par[i].id];
-            m_mac_apply(&P, t, -1);                     /* what the track's macros hold stays where they hold it (review A4) */
-            touch_track(t);
-            r->result = FD_PLACE_MOD + a;
             break;
         }
         if (ty->category == CAT_MIDI) {                /* a MIDI effect's (docs/DEVICES-PLAN.md 1.1): into the zone at place a less FD_PLACE_MFX, or added */

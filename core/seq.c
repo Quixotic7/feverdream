@@ -602,7 +602,7 @@ void q_launch_at(int t, int c, int when)                /* a track's play head, 
 static void sx_start(int s, int64_t at)
 {
     fd_play *p = &Q.sx[s];
-    const fd_clip *c = p->clip >= 0 ? &P.sclip[s][p->clip] : 0;
+    const fd_clip *c = p->clip >= 0 ? QC(FD_NT + s, p->clip) : 0;     /* (bounded, as every read of a strip's clip: S4, 314) */
     p->dir = c && c->dir == DIR_REV ? -1 : 1;
     p->pos = p->dir < 0 && c ? c->len - 1 : 0;
     p->next = at, p->t0 = at, p->started = 0;

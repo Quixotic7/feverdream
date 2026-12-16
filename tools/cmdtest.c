@@ -860,6 +860,21 @@ int main(void)
         ok("a track's change of kind leaves a return's, the tempo's, LAUNCH AT's and a scene row's steps of undo whole", u1 && u2 && u3 && u4 && u5, d);
     }
 
+    {   /* a play head on the last row when a row is put in above it: it stops, never past the last row, a track's (whose sixteenth up is an own clip
+         * of the timeline) and a strip's (whose is the next strip's); a clip waiting there waits no more (BETA-18-REVIEW-2 S4, docs/M0-AUDIT.md 314) */
+        char d[240];
+        int r1, ok1;
+        m_project_blank(&P), u_clear();
+        Q.sx[0].clip = 15, Q.sx[0].queued = -1, Q.tr[0].clip = 15, Q.tr[0].queued = -1;     /* (left on their unused clip 16: the review's MAYBE, set by hand) */
+        Q.sx[1].clip = 3, Q.sx[1].queued = 15;
+        r1 = C(FC_SCENE_OP, -1, -1, 1, 2, 0, 0);            /* a row put in under row 2 */
+        ok1 = r1 && Q.sx[0].clip == -1 && Q.tr[0].clip == -1 && Q.sx[1].clip == 4 && Q.sx[1].queued == -1;
+        snprintf(d, sizeof d, "put in: %s; return A plays %d, track 1 plays %d, return B plays %d and waits for %d", r1 ? "yes" : "REFUSED", Q.sx[0].clip, Q.tr[0].clip,
+                 Q.sx[1].clip, Q.sx[1].queued);
+        ok("a row put in moves no play head past the last row: one there stops, a wait there ends", ok1, d);
+        Q.sx[0].clip = Q.sx[1].clip = Q.tr[0].clip = -1, Q.sx[1].queued = -1;
+    }
+
     free(a);
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

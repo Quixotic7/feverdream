@@ -12971,3 +12971,45 @@ chosen track (`C.trk`) and said "Track 2, BASS" under a screen of returns: the h
 
 Tests: `tests/sess312.txt`: among the returns, Session Mode: Right says "Return B.", Right again "Master.", Left "Return B.", never "Track".
 On the tree before: 3 failures ("Track 2, BASS", "Track 3, LEAD"). After: it passes; `sess289`, `scene310` pass.
+
+## 313. A modulator's preset loads on a return as on a track (BETA-18-REVIEW-2 S2)
+
+S2 (READ, reproduced): 298 made a return's modulator saved as a preset the return's own, but the preset could not be loaded back on a
+return: `loadPresetStrip` (page) refused it ("RETURN A HOLDS EFFECTS ONLY: LFO IS NOT ONE"), and so did the engine (`FC_PRESET_LOAD` on a
+strip's address: "Its modulators are added from its own list"). A return has held modulators since 248.
+
+- **The shared cause:** the modulator branch of `FC_PRESET_LOAD` (`core/cmd.c`) was written on a track (`fd_track`), where every other
+  modulator change (`FC_MOD`) goes by `m_mm` and serves a track and a strip alike (248). It now goes by `m_mm` too, before the strip's
+  effect branch: into the slot named when it is that kind, else one more; refused at eight; one step of undo (a track's chain, a strip's
+  `-13`); its macros re-applied. In the page, the track's modulator branch of `loadPreset` became `loadModPreset(p, f, t)`, used by a
+  track and by `loadPresetStrip` alike, on the engine's address (`engT`): into the chosen modulator of the preset's kind, else one more
+  (the design session's answer), said as on a track ("LOADED YOUR PRESET S2P INTO MODULATOR 1 OF RETURN A.", "ADDED LFO TO RETURN A'S
+  MODULATORS WITH YOUR PRESET S2P.").
+- **The refusals name what a return really cannot hold:** "HOLDS EFFECTS ONLY" was untrue in five places (`loadPresetStrip`, `loadOn`
+  twice, `pasteChosen`, and 304's `saveKitAsk`); they say "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: … IS NEITHER." The engine says "A
+  return or the master holds effects and modulators only". The self-test's 297 row reads the new words.
+- **Same pattern searched** (`core/cmd.c` handlers on `fd_track` for what `fd_mm` holds: modulators, macros, mappings): `FC_MOD`, `FC_MAP`,
+  `FC_MACRO` already go by `m_mm`. No other.
+
+Tests: `fdSelfTest.smod313()` (page, `?fresh&vol=0&selftest`, the page's engine rebuilt): return A given an LFO, a preset made of it; with
+that LFO chosen the preset goes into it (no modulator more); with an ENVELOPE chosen it is added as one more LFO; one undo takes it away;
+the track behind keeps its modulators. On the tree before: `into`, `added`, `undone` failed ("RETURN A HOLDS EFFECTS ONLY: LFO IS NOT
+ONE."). After: all pass; `drop309`, `edit304` pass; `strips()` only `bigBtn` (its 297 drop row with the new words).
+
+## 314. No play head is moved past the last row (BETA-18-REVIEW-2 S4)
+
+S4 (MAYBE, reproduced with play heads set by hand on the unused clip 16): a row put in (`row_open`) moves every play head from that row on
+down one (`row_index`, `row_sindex`). One on the last row became 16: for a strip `core/seq.c` 605 then read `P.sclip[s][16]` unmasked, the
+next strip's clip 1 (past the array for the master); for a track, clip 16 is the timeline's first own clip. A clip waiting there the same.
+Whether a play head can be left on an unused clip 16 by the controls was not found; it is bounded whether or not.
+
+- **The shared cause:** the two row functions moved a play head with no bound. One function moves a play head and its wait, a track's or a
+  strip's (`row_head`): one moved past the last row stops (`q_stop_now`, 307), a wait there ends. An arrangement item's clip is moved only
+  if it is a session clip (an own clip, 16 and up, is no row's). `sx_start` reads the strip's clip through `QC`, which bounds it, as every
+  other read of a strip's clip in `core/seq.c` does.
+- **Same pattern searched** (`core/seq.c` and `core/cmd.c`: `P.sclip[…][…clip]` unmasked): `seq.c` 1314 is bounded already; `QC` and
+  `SXCL` mask. No other.
+
+Tests: `tools/cmdtest.c`: return A and track 1 left on clip 16, return B on clip 4 waiting for clip 16; a row put in under row 2: return A
+and track 1 stop, return B plays 5 and waits no more. On the tree before: "return A plays 16, track 1 plays 16, return B plays 4 and waits
+for 16". After: it passes.

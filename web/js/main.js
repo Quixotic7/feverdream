@@ -2270,7 +2270,7 @@ function savePresetAsk(place = chosenEffect()) {
   rename(t, ...devNameAt(), { save: place, pad, def: freeName(base, library.presets.filter((q) => q.device === p.device).map((q) => q.name)), what: p.device + " PRESET" });
 }
 function saveKitAsk(chain = false) {                   // a kit: the drum rack alone; a chain: the rack and the track's effects (docs/M0-AUDIT.md 138)
-  if (showMaster && strip >= 0) return chain ? saveFxRackAsk(sxT(strip)) : say(SNAME[strip] + " HOLDS EFFECTS ONLY: IT HAS NO KIT TO SAVE.");     // (a return shown: its rack is its effects, as its bar's SAVE AS A RACK, 283; BETA-18-REVIEW-2 R1, 304)
+  if (showMaster && strip >= 0) return chain ? saveFxRackAsk(sxT(strip)) : say(SNAME[strip] + " HOLDS EFFECTS AND MODULATORS ONLY: IT HAS NO KIT TO SAVE.");     // (a return shown: its rack is its effects, as its bar's SAVE AS A RACK, 283; BETA-18-REVIEW-2 R1, 304)
   const t = sel.t;
   if (chain && tr(t).type === 0) return saveChainAsk(t);       // a synth's chain: its instrument with the track's effects (139)
   if (tr(t).type !== 2) return say(trackName(t) + " IS NOT A KIT. A KIT IS A DRUM RACK: ITS PADS" + (chain ? "; A RACK IS A KIT WITH THE TRACK'S EFFECTS, MIDI EFFECTS, MODULATORS AND MACROS." : "."));
@@ -2334,7 +2334,8 @@ const presetPool = (p) => { try { const j = JSON.parse(p.text); return Array.isA
 function loadPresetStrip(p, s, pasted = false) {
   const f = presetFor(p), L = stripPlaces(s);
   if (!f.here) return say("YOUR PRESET " + p.name + " IS FOR " + String(f.device).toUpperCase() + ", A DEVICE THAT IS NOT INSTALLED HERE.");
-  if (f.kind !== "effect") return say(SNAME[s] + " HOLDS EFFECTS ONLY: " + String(f.device).toUpperCase() + " IS NOT ONE.");
+  if (f.kind === "mod") return loadModPreset(p, f, sxT(s));     // (a modulator's: as on a track, S2, 313)
+  if (f.kind !== "effect") return say(SNAME[s] + " HOLDS EFFECTS AND MODULATORS ONLY: " + String(f.device).toUpperCase() + " IS NEITHER.");
   let at = -1;
   if (seldev.startsWith("sfx") && strip === s) { const P0 = L[+seldev.split(":")[1]], y = P0 && CAT.byType.get(P0.dev.type); if (y && y.name === f.device) at = +seldev.split(":")[1]; }
   if (at < 0 && L.length >= 4) return say(SNAME[s] + " HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST, OR CHOOSE ITS " + f.device + ".");
@@ -2354,21 +2355,25 @@ function loadOn(it, t, at) {                            // t a track, or a retur
   }
   if (it.pre) return loadPresetStrip(it.pre, strip);
   if (it.fxr) return loadFxRack(it.fxr, sxT(strip));      // an effects rack (281)
-  if (it.chain || it.dev && /chain$/.test(it.kind || "")) return say(SNAME[strip] + " HOLDS EFFECTS ONLY: YOUR RACK " + String(it.label).toUpperCase() + " HAS AN INSTRUMENT. AN EFFECTS RACK LOADS HERE.");
-  say(SNAME[strip] + " HOLDS EFFECTS ONLY: " + String(it.label).toUpperCase() + " IS NOT ONE.");
+  if (it.chain || it.dev && /chain$/.test(it.kind || "")) return say(SNAME[strip] + " HOLDS EFFECTS AND MODULATORS ONLY: YOUR RACK " + String(it.label).toUpperCase() + " HAS AN INSTRUMENT. AN EFFECTS RACK LOADS HERE.");
+  say(SNAME[strip] + " HOLDS EFFECTS AND MODULATORS ONLY: " + String(it.label).toUpperCase() + " IS NEITHER.");
 }
 const loName = () => (showMaster && strip >= 0 ? SNAME[strip] : trackName(sel.t));
+// A modulator's preset (9.3) onto t, a track or a return or the master (below 0): into the chosen modulator if it is that kind, else one more at
+// the end; a return's and the master's as a track's (BETA-18-REVIEW-2 S2, docs/M0-AUDIT.md 313)
+function loadModPreset(p, f, t) {
+  if (t >= 0 && tr(t).type === 3) return say(trackName(t) + " IS AN AUDIO TRACK: IT HAS NO MODULATORS.");
+  const shown = t === shownT(), n = t < 0 ? ((model && model.devices) || []).filter((d) => d.role === "smod" && (d.at >> 3) === -1 - t).length : modN(t);
+  const i = shown ? modSel() : -1, at = i >= 0 && i < n && MOK[modKind(i)] && f.device.toUpperCase().includes(MOK[modKind(i)]) ? i : -1;     // (modSel, modKind: the shown owner's, 248)
+  if (at < 0 && n >= NMOD) return say(trackName(t) + " HAS EIGHT MODULATORS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST.");
+  send("w_presetload", engT(t), at < 0 ? -1 : 96 + at, p.text);
+  return say(at >= 0 ? "LOADED YOUR PRESET " + p.name + " INTO MODULATOR " + (at + 1) + " OF " + trackName(t) + "." : "ADDED " + f.device + " TO " + trackName(t) + "'S MODULATORS WITH YOUR PRESET " + p.name + ".");
+}
 function loadPreset(p, t) {
   const T = tr(t), f = presetFor(p);
   if (!f.here) return say("YOUR " + (isChain(p) ? "RACK " : "PRESET ") + p.name + " IS FOR " + String(f.device).toUpperCase() + ", A DEVICE THAT IS NOT INSTALLED HERE.");
   if (f.kind === "chain") return loadChain(p, t, f);
-  if (f.kind === "mod") {                               // a modulator's (9.3): into the slot shown if it is that kind; else one more at the end
-    if (T.type === 3) return say(trackName(t) + " IS AN AUDIO TRACK: IT HAS NO MODULATORS.");
-    const n = modN(), i = t === sel.t ? modSel() : -1, at = i >= 0 && i < n && MOK[modKind(i)] && f.device.toUpperCase().includes(MOK[modKind(i)]) ? i : -1;
-    if (at < 0 && n >= NMOD) return say(trackName(t) + " HAS EIGHT MODULATORS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST.");
-    send("w_presetload", t, at < 0 ? -1 : 96 + at, p.text);
-    return say(at >= 0 ? "LOADED YOUR PRESET " + p.name + " INTO MODULATOR " + (at + 1) + " OF " + trackName(t) + "." : "ADDED " + f.device + " TO " + trackName(t) + "'S MODULATORS WITH YOUR PRESET " + p.name + ".");
-  }
+  if (f.kind === "mod") return loadModPreset(p, f, t);
   if (f.kind === "midi") {                              // a MIDI effect's: into the chosen one if it is that kind; else one more at the end of the zone
     if (T.type === 3) return say(trackName(t) + " IS AN AUDIO TRACK: IT HAS NO NOTES FOR A MIDI EFFECT.");
     let at = -1;
@@ -2721,7 +2726,7 @@ function pasteChosen() {
   const ot = shownT(), oc = shownC();                  // a return shown: onto it, as its menus' PASTE rows (A5, 287)
   if (cb.kind === "clip") return pasteClip(ot, oc);
   if (cb.kind === "track") return pasteTrack(ot);
-  if (showMaster && strip >= 0) return cb.kind === "device" ? loadPresetStrip(cb.entry, strip, true) : say(SNAME[strip] + " HOLDS EFFECTS ONLY: WHAT IS COPIED IS NOT ONE.");      // (266)
+  if (showMaster && strip >= 0) return cb.kind === "device" ? loadPresetStrip(cb.entry, strip, true) : say(SNAME[strip] + " HOLDS EFFECTS AND MODULATORS ONLY: WHAT IS COPIED IS NOT ONE.");      // (266)
   if (cb.kind === "kit") return loadKit(cb.kit, sel.t);
   const was = flash && flash.text;
   loadPreset(cb.entry, sel.t);
@@ -6666,6 +6671,33 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.drop309Result = out; console.log("A PRESET DROPPED ON THE SHOWN RETURN page check", JSON.stringify(out));
     return out;
   },
+  // A modulator's preset on a return (BETA-18-REVIEW-2 S2, docs/M0-AUDIT.md 313): it loads as on a track, into the chosen modulator of its kind,
+  // else as one more; the track behind keeps its own. -> fdSelfTest.smod313Result
+  smod313: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const t0 = 1, sm = () => ((model && model.devices) || []).filter((d) => d.role === "smod" && (d.at >> 3) === 0).sort((a, b) => a.at - b.at);
+    const tm = () => JSON.stringify((model.tracks[t0].devices || []).filter((d) => d.role === "mod"));
+    select(t0, 0); const twas = tm(); selectStrip(0); frame1();
+    const n0 = sm().length;
+    send("w_mod", 8, 1, -1, 1); await wait(400); frame1();       // return A: one more modulator of the first kind
+    const d = sm()[n0], p = d && presetOf({ tracks: [{ type: 0, devices: [{ ...d, role: "mod", at: 0 }] }] }, 0, 96, CAT, "S2P");
+    out.made = !!p;
+    if (!p) { out.ok = false; return out; }
+    const pr = { name: "S2P", kind: p.kind, device: p.device, text: p.text };
+    ui.modSel = n0; frame1();
+    loadPresetStrip(pr, 0); await wait(400); frame1();
+    out.intoWords = heard(); out.into = /INTO MODULATOR/.test(out.intoWords) && sm().length === n0 + 1;
+    send("w_mod", 8, 1, -1, 3); await wait(400); ui.modSel = n0 + 1; frame1();     // one of another kind, chosen: the preset goes in as one more
+    loadPresetStrip(pr, 0); await wait(400); frame1();
+    out.addWords = heard(); out.added = /ADDED/.test(out.addWords) && sm().length === n0 + 3 && sm()[n0 + 2].type === d.type;
+    send("w_undo", 0); await wait(300);
+    out.undone = sm().length === n0 + 2;
+    out.trackSame = tm() === twas;
+    send("w_undo", 0); await wait(300); send("w_undo", 0); await wait(300); send("w_undo", 0); await wait(300); select(t0, 0);
+    out.ok = out.made && out.into && out.added && out.undone && out.trackSame;
+    window.fdSelfTest.smod313Result = out; console.log("A MODULATOR PRESET ON A RETURN page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -6804,7 +6836,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         if (fxRow) { const bWas = sxKinds(1), d0 = fxCount(st);
           selectStrip(0); frame2(); browserDrop(fxRow, -1, 1); await wait(500); out.dropOnB = sxKinds(1) !== bWas && fxCount(st) === d0; send("w_undo", 0); await wait(400);
           selectStrip(0); frame2(); browserDrop(fxRow, st, -1); await wait(500); out.dropOnTrack = fxCount(st) === d0 + 1 && sxKinds(0) === aWas; send("w_undo", 0); await wait(400); }
-        if (synRow) { const bWas = sxKinds(1); selectStrip(0); frame2(); browserDrop(synRow, -1, 1); await wait(300); out.dropRefused = sxKinds(1) === bWas && /HOLDS EFFECTS ONLY/.test(heard()); }
+        if (synRow) { const bWas = sxKinds(1); selectStrip(0); frame2(); browserDrop(synRow, -1, 1); await wait(300); out.dropRefused = sxKinds(1) === bWas && /HOLDS EFFECTS AND MODULATORS ONLY/.test(heard()); }
         out.trackSame = stp(st) === trWas; select(st, 0); }
       // a return's modulator saved as a preset: the return's, not the hidden track's (BETA-18-REVIEW B13, 298)
       { const st = t0; select(st, 0); const rd0 = (model.devices || []).find((x) => x.role === "smod" && x.at === 0), lfoT = (CAT.byType && [...CAT.byType.values()].find((y) => y.name === "LFO") || {}).type;
