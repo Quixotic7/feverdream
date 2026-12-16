@@ -58,6 +58,7 @@ static int inks(int x0, int y0, int w, int h)   /* the page's ink (its words' co
             n += at(x, y) == RGB(0xeae6d4);
     return n;
 }
+static int track_knob_peek(int k, fd_target *g) { return c_target(k, g); }      /* what the Move's knob k turns now (the FM-1's K1-K4, its first four) */
 static int said(const char *what)               /* the words since last asked hold this */
 {
     char w[512];
@@ -1160,6 +1161,459 @@ int main(void)
         ok("Y5: TRANSPORT with a track shown: the track's chip, as before", c_lo() == t && at(2, 5) != RGB(0x7aa5d8));
         fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 3, 0), fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 3, 0), step(20);
         button(FM1_B_HOME);
+        said("");
+    }
+
+    /* F1 (the fifth read, docs/M0-AUDIT.md 370; narrowed by the design session): a turn of K1-K8 changes a value and never changes the Move's mode,
+     * page, bank or mixer; ALGORITHM and SELECT keep walking (on a tracks' mixer page ALGORITHM is the Move's wheel, its pages; SELECT the two
+     * halves, then the next page by the wheel), but no turn shuts the mixer, changes the mode or flips the bank. Ordinary first: a track shown in
+     * Note Mode, no mixer: K2 turns the device's knob 2. Then the mixer up on LEVEL in Note Mode: K2 lowers track 2's level, the mixer stays up;
+     * ALGORITHM one click: PAN, and K2 then turns track 2's pan; SELECT: the halves, then the next page; ALGORITHM walked to each end of the
+     * mixer's pages and back, as the Move's own wheel walks them; Session Mode on LEVEL in each bank: K2 the value it shows */
+    {
+        const uint8_t step12[4] = {0x09, 0x90, N_STEP0 + 11, 100}, step12u[4] = {0x09, 0x80, N_STEP0 + 11, 0};
+        int i, bank;
+        fd_target g;
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* (the tracks) */
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        step(20);
+        {
+            const int has = track_knob_peek(1, &g);
+            const float v0 = has && g.p ? dev_get(g.track, g.dv, g.p->id) : 0;
+            turn(FM1_E_K1 + 1, 3), step(20);
+            const float v1 = has && g.p ? dev_get(g.track, g.dv, g.p->id) : 0;
+            ok("F1: a track shown, Note Mode, no mixer: K2 turns the device's knob 2, the Move stays in Note Mode", has && g.dv != DV_MIX && v1 != v0 && C.mode == MODE_NOTE && !C.mixer);
+        }
+#define F1_MIX() (mv(49, 127), step(20), fd_midi_in(step12), step(30), fd_midi_in(step12u), step(30), mv(49, 0), step(30))
+        F1_MIX();                                                                           /* Shift + step 12: the mixer */
+        {
+            const int up = C.mode == MODE_NOTE && C.mixer && C.spg == SP_LEVEL && C.mixbank == 0;
+            const float l0 = dev_get(1, DV_MIX, MX_LEVEL);
+            turn(FM1_E_K1 + 1, -3), step(20);
+            const float l1 = dev_get(1, DV_MIX, MX_LEVEL);
+            ok("F1: set-up: Note Mode, the mixer up on LEVEL", up);
+            ok("F1: .. K2 turns track 2's level; the mixer stays up, the bank and the mode kept", l1 < l0 && C.mixer && C.mode == MODE_NOTE && C.spg == SP_LEVEL && C.mixbank == 0);
+            turn(FM1_E_ALGO, 1), step(20);
+            const float p0 = dev_get(1, DV_MIX, MX_PAN);
+            turn(FM1_E_K1 + 1, 3), step(20);
+            ok("F1: .. ALGORITHM one click: PAN, the mixer up, the mode and bank kept; K2 then turns track 2's pan",
+               C.spg == SP_PAN && C.mixer && C.mode == MODE_NOTE && C.mixbank == 0 && dev_get(1, DV_MIX, MX_PAN) != p0);
+            turn(FM1_E_ALGO, -1), step(20);                                                 /* (LEVEL again) */
+            said("");
+            int pgs[4];
+            for (i = 0; i < 4; i++)
+                turn(FM1_E_SELECT, 1), step(20), pgs[i] = C.spg;
+            for (i = 0; i < 4; i++)
+                turn(FM1_E_SELECT, -1), step(20);
+            ok("F1: .. SELECT walks LEVEL's halves, then the next page by the wheel; and back; the mixer up, the mode and bank kept",
+               pgs[0] == SP_LEVEL && pgs[1] == SP_PAN && C.spg == SP_LEVEL && C.mixer && C.mode == MODE_NOTE && C.mixbank == 0);
+            /* each end of the mixer's pages: the Move's own wheel first, then ALGORITHM, from LEVEL the same number of clicks each way */
+            int mv_end[2], fm_end[2], fm_ok = 1;
+            for (int e = 0; e < 2; e++) {
+                for (i = 0; i < 12; i++)
+                    mv(14, e ? 127 : 1), step(30);
+                mv_end[e] = C.spg + 100 * C.mixer + 1000 * C.mode + 10000 * C.mixbank;
+                for (i = 0; i < 12 && C.spg != SP_LEVEL; i++)
+                    mv(14, C.spg < SP_LEVEL ? 1 : 127), step(30);
+                for (i = 0; i < 12; i++) {
+                    turn(FM1_E_ALGO, e ? -1 : 1), step(30);
+                    fm_ok &= C.mixer && C.mode == MODE_NOTE && C.mixbank == 0;
+                }
+                fm_end[e] = C.spg + 100 * C.mixer + 1000 * C.mode + 10000 * C.mixbank;
+                for (i = 0; i < 12 && C.spg != SP_LEVEL; i++)
+                    mv(14, C.spg < SP_LEVEL ? 1 : 127), step(30);
+            }
+            printf("     F1: the ends, twelve clicks each way from LEVEL: the Move's wheel %d / %d, ALGORITHM %d / %d (page + 100 mixer + 1000 mode + 10000 bank;\n"
+                   "         from RETURN A's page on, ALGORITHM walks the return's chain, Y2's rule among the returns: reported, not changed)\n", mv_end[0], mv_end[1], fm_end[0], fm_end[1]);
+            ok("F1: .. ALGORITHM walked to each end of the mixer's pages: never the mixer shut, the mode or the bank changed; the back end where the Move's wheel ends",
+               fm_ok && mv_end[1] == fm_end[1]);
+            F1_MIX();                                                                       /* the mixer shut again */
+        }
+        int bad = 0;
+        for (bank = 0; bank < 2; bank++) {
+            mv(50, 127), step(30), mv(50, 0), step(30);                                     /* Session Mode .. */
+            for (i = 0; i < 12 && C.spg != SP_LEVEL; i++)
+                mv(14, C.spg < SP_LEVEL ? 1 : 127), step(30);                               /* .. on LEVEL */
+            if (bank)
+                mv(50, 127), step(30), mv(50, 0), step(30);                                 /* the returns' bank */
+            const int setup = C.mode == MODE_SESSION && C.spg == SP_LEVEL && C.mixbank == bank, has = track_knob_peek(1, &g);
+            const float l0 = has && g.p ? dev_get(g.track, g.dv, g.p->id) : 0;
+            turn(FM1_E_K1 + 1, -3), step(20);
+            const float l1 = has && g.p ? dev_get(g.track, g.dv, g.p->id) : 0;
+            const int kept = C.mode == MODE_SESSION && C.spg == SP_LEVEL && C.mixbank == bank;
+            turn(FM1_E_ALGO, 1), turn(FM1_E_SELECT, 1), turn(FM1_E_SELECT, 1), step(20);
+            if (!setup || !has || (g.dv != DV_MIX && (g.dv < DV_SMIX0 || g.dv > DV_SMIX0 + 2)) || l1 == l0 || !kept || C.mode != MODE_SESSION || C.mixbank != bank)
+                bad++, printf("     F1: Session Mode, LEVEL, bank %d: set up %d, K2 on %d %d, %.3f to %.3f, kept %d, after the walks mode %d bank %d\n", bank, setup, has ? g.track : -1, has ? g.dv : -1, (double)l0, (double)l1, kept, C.mode, C.mixbank);
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        }
+        ok("F1: Session Mode on LEVEL, either bank: K2 turns the mixer value it shows, the page kept; ALGORITHM and SELECT keep the mode and the bank", !bad);
+#undef F1_MIX
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        said("");
+    }
+
+    /* F2 (the fifth read, docs/M0-AUDIT.md 371): a key let go always clears what its press set, though key + SELECT moved its device along
+     * the chain. Ordinary first: a key held, K4: its power; let go, K4 is a knob again. Then among the returns: return A's LOFI's key held,
+     * SELECT moves it after DRIVE, the key let go: K4 then leaves its power alone. The same on a track: its effect's key held, SELECT, let go */
+    {
+        const int t = C.trk, ne0 = m_sx_n(&P, 0);
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        fd_test_cmd(FC_INSERT_ADD, t, -1, -1, 1), fd_test_cmd(FC_INSERT_ADD, t, -1, -1, 2), step(20);
+        int k1 = -1, kn = 0;
+        for (int b = 0; b < 10; b++)
+            if (led[FM1_NB + BLACK[b]] == FM1_LED_LIT || led[FM1_NB + BLACK[b]] == FM1_LED_DIM)
+                kn = b + 1;
+        k1 = kn >= 3 ? kn - 2 : -1;                                                        /* the first of the two effects put on (the last two keys) */
+        ev(FM1_EV_KEY, BLACK[k1], 1, 100), step(20);
+        const int dva = C.dev[t], offa = c_dev_off(t, dva);
+        turn(FM1_E_K4, 1);
+        const int toggled = c_dev_off(t, dva) != offa;
+        turn(FM1_E_K4, 1);
+        ev(FM1_EV_KEY, BLACK[k1], 0, 0), step(40);
+        turn(FM1_E_K4, 1), step(20);
+        ok("F2: a track's effect key held: K4 its power; let go, K4 leaves its power alone", k1 >= 0 && toggled && c_dev_off(t, dva) == offa);
+        ev(FM1_EV_KEY, BLACK[k1], 1, 100), step(20);
+        turn(FM1_E_SELECT, 1), step(20);                                                    /* .. moved along the chain while held */
+        if (C.dev[t] == dva)
+            turn(FM1_E_SELECT, -1), step(20);                                               /* (the last in its chain: the other way) */
+        const int dvm = C.dev[t], offm = c_dev_off(t, dvm);
+        ev(FM1_EV_KEY, BLACK[k1], 0, 0), step(40);
+        turn(FM1_E_K4, 1), step(20);
+        ok("F2: a track's effect moved by its key + SELECT, the key let go: K4 leaves its power alone", dvm != dva && c_dev_off(t, dvm) == offm);
+        c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_LOFI, 0), c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_DRIVE, 0), step(20);
+        const int ne = m_sx_n(&P, 0), pa = ne - 2, pb = ne - 1;
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        ev(FM1_EV_KEY, BLACK[pa], 1, 100), step(20);
+        turn(FM1_E_SELECT, 1), step(20);                                                    /* LOFI moved after DRIVE while its key is held */
+        const int moved = m_sx_kind(&P, 0, pb) == IN_LOFI, off0 = m_sx_off(&P, 0, pb);
+        ev(FM1_EV_KEY, BLACK[pa], 0, 0), step(40);
+        turn(FM1_E_K4, 1), step(20);
+        ok("F2: among the returns, LOFI moved by its key + SELECT, the key let go: K4 leaves its power alone", c_lo() == FD_NT && moved && m_sx_off(&P, 0, pb) == off0);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        while (m_sx_n(&P, 0) > ne0)
+            c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 1, m_sx_n(&P, 0) - 1, 0), step(10);
+        said("");
+    }
+
+    /* F3 (the fifth read, docs/M0-AUDIT.md 372): a white key that sent a step's press always sends that step's release, whatever is shown at
+     * the release. Ordinary first: held and let go in TRACK: the Move's step let go. Then held in TRACK, the view changed (HOME to KEYS; SAVE to
+     * BROWSE) and let go: the Move holds no step. (B11 clicked with a step held resets that step's locks and does not flip the keys: no case) */
+    {
+        const int t = C.trk;
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        const int ts = C.spage[t] * 16;
+        int held, bad = 0;
+        ev(FM1_EV_KEY, WHITE[4], 1, 100), step(100);
+        held = c_held_steps(0);
+        ev(FM1_EV_KEY, WHITE[4], 0, 0), step(100);
+        ok("F3: a white key held in TRACK: the Move's step held; let go there: let go", held == 1 && c_held_steps(0) == 0);
+        for (int v = 0; v < 2; v++) {
+            while (fm1_view() != FM1_V_TRACK)
+                button(FM1_B_HOME);
+            step(400);
+            ev(FM1_EV_KEY, WHITE[4], 1, 100), step(100);
+            held = c_held_steps(0);
+            if (v == 0)
+                button(FM1_B_HOME);                                                         /* TRACK to KEYS */
+            else
+                button(FM1_B_SAVE);                                                         /* to BROWSE */
+            ev(FM1_EV_KEY, WHITE[4], 0, 0), step(100);
+            if (held != 1 || c_held_steps(0) != 0)
+                bad++, printf("     F3: view change %d: held %d, after the release %d held\n", v, held, c_held_steps(0));
+            if (C.ov)
+                mv(51, 127), step(20), mv(51, 0), step(20);                                 /* (Back: the list shut) */
+        }
+        ok("F3: held in TRACK, the view changed (KEYS, BROWSE), let go: the Move holds no step", !bad);
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 4, 0), step(20);
+        said("");
+    }
+
+    /* F4 (the fifth read, docs/M0-AUDIT.md 373): a return's effect key pressed while the Move only marks it (C.sxin 1) goes into its pages, as a
+     * first press does; only a press when already inside (2) steps to its next page. Ordinary first: the key of an effect not chosen: inside,
+     * its page kept. Then the effect moved by its key + SELECT, and one marked by ALGORITHM (each C.sxin 1): its key: inside at the page it had */
+    {
+        const int ne0 = m_sx_n(&P, 0);
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_LOFI, 0), c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_DRIVE, 0), step(20);
+        const int ne = m_sx_n(&P, 0), pa = ne - 2, pb = ne - 1;
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        const int other = C.sxsel[0] == pb + 1 ? pa : pb;
+        ev(FM1_EV_KEY, BLACK[other], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[other], 0, 0), step(40);
+        ok("F4: a return's effect key, the effect not chosen: inside its pages (C.sxin 2)", C.sxsel[0] == other + 1 && C.sxin[0] == 2);
+        int bad = 0;
+        for (int v = 0; v < 2; v++) {
+            if (v)
+                turn(FM1_E_ALGO, C.sxsel[0] == pb + 1 ? -1 : 1), step(20);                  /* the Move's wheel at the chain: the other marked */
+            else {                                                                          /* its key + SELECT: moved along the chain, marked */
+                const int kk = C.sxsel[0] - 1;
+                ev(FM1_EV_KEY, BLACK[kk], 1, 100), step(20), turn(FM1_E_SELECT, kk == pb ? -1 : 1), step(20), ev(FM1_EV_KEY, BLACK[kk], 0, 0), step(40);
+            }
+            const int box = C.sxsel[0], marked = box >= pa + 1 && box <= pb + 1 && C.sxin[0] == 1, pg0 = marked ? C.sxpg[0][box - 1] : -1;
+            said("");
+            if (marked)
+                ev(FM1_EV_KEY, BLACK[box - 1], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[box - 1], 0, 0), step(40);
+            if (!marked || C.sxsel[0] != box || C.sxin[0] != 2 || C.sxpg[0][box - 1] != pg0 || !said(m_sx_dev(&P, 0, box - 1)->say))
+                bad++, printf("     F4: %s: box %d marked %d; after its key box %d in %d, page %d (had %d)\n", v ? "marked by ALGORITHM" : "moved by its key + SELECT", box, marked, C.sxsel[0], C.sxin[0], marked ? C.sxpg[0][box - 1] : -1, pg0);
+        }
+        ok("F4: the effect marked by its key + SELECT, and by ALGORITHM: its key goes inside at the page it had, said by its name", !bad);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        while (m_sx_n(&P, 0) > ne0)
+            c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 1, m_sx_n(&P, 0) - 1, 0), step(10);
+        said("");
+    }
+
+    /* F5 (the fifth read, docs/M0-AUDIT.md 374): among the returns ENV shows the return's own macros and LFO its own modulators (the first, or
+     * their +), as a track's; the hidden track's chosen device is never touched. Ordinary first: a track shown: ENV its macros, LFO its first
+     * modulator or the + */
+    {
+        const int t = C.trk;
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        button(FM1_B_ENV);
+        const int macs = C.dev[t] == DV_MACS;
+        button(FM1_B_LFO);
+        ok("F5: a track shown: ENV its macros, LFO its first modulator or their +", macs && (DV_MOD_SLOT(C.dev[t]) >= 0 || C.dev[t] == DV_MODADD));
+        ev(FM1_EV_KEY, BLACK[0], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[0], 0, 0), step(40);     /* (the track's first device chosen again) */
+        const int d0 = C.dev[t];
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        said("");
+        button(FM1_B_ENV);
+        const int envok = c_lo() == FD_NT && C.sxsel[0] == SXB_MACS && C.sxin[0] == 2 && C.dev[t] == d0;
+        button(FM1_B_LFO);
+        const int nm = mm_mod_n(&P.sxm[0]);
+        const int lfook = c_lo() == FD_NT && C.sxsel[0] == (nm ? SXB_MOD0 : SXB_MODADD) && C.dev[t] == d0;
+        ok("F5: among the returns ENV shows return A's macros (inside their page), the hidden track's device untouched", envok);
+        ok("F5: .. LFO return A's first modulator or their +, the hidden track's device untouched", lfook);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        said("");
+    }
+
+    /* F6 (the fifth read, docs/M0-AUDIT.md 375): leaving FX puts the Move back as it was when FX was entered (mode, page, mixer, the returns'
+     * view), and a press after that keeps whose view it was. Ordinary first: Note Mode, a track shown: FX, then HOME: Note Mode, no mixer, the
+     * page as it was. Then Session Mode among the returns on CLIP: FX, then HOME: still among the returns */
+    {
+        int i;
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        const int spg0 = C.spg;
+        button(FM1_B_FX);
+        const int infx = fm1_view() == FM1_V_FX && C.mixer;
+        button(FM1_B_HOME);
+        ok("F6: Note Mode, a track shown: FX, then HOME: Note Mode, no mixer, the page as it was", infx && fm1_view() == FM1_V_TRACK && C.mode == MODE_NOTE && !C.mixer && C.spg == spg0 && c_lo() == C.trk);
+        mv(50, 127), step(30), mv(50, 0), step(30);                                         /* Session Mode .. */
+        for (i = 0; i < 12 && C.spg != SP_CLIP; i++)
+            mv(14, C.spg < SP_CLIP ? 1 : 127), step(30);                                    /* .. on CLIP .. */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* .. among the returns */
+        const int setup = C.mode == MODE_SESSION && C.sview && C.spg == SP_CLIP && c_lo() >= FD_NT, lo0 = c_lo();
+        button(FM1_B_FX);
+        button(FM1_B_HOME);
+        ok("F6: set-up: Session Mode among the returns, on CLIP", setup);
+        ok("F6: .. FX, then HOME: still among the returns, the same one shown", C.sview && c_lo() == lo0 && fm1_view() == FM1_V_TRACK);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        said("");
+    }
+
+    /* F7 (the fifth read, docs/M0-AUDIT.md 376): the FM-1's Note Mode with no click (Y6) forgets that the mixer was opened from Session Mode, as
+     * the Move's own closing of it does. Ordinary first: Note Mode, the mixer opened and closed by Shift + step 12: Note Mode. Then the mixer
+     * opened from Session Mode, a white key on the FM-1 (Note Mode, the mixer closed); the mixer opened and closed again: Note Mode still */
+    {
+        const uint8_t step12[4] = {0x09, 0x90, N_STEP0 + 11, 100}, step12u[4] = {0x09, 0x80, N_STEP0 + 11, 0};
+        const int t = C.trk;
+        while (fm1_view() != FM1_V_STEPS)
+            button(FM1_B_SEQ);
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        const int ts = C.spage[t] * 16;
+#define F7_MIX() (mv(49, 127), step(20), fd_midi_in(step12), step(30), fd_midi_in(step12u), step(30), mv(49, 0), step(30))
+        F7_MIX();
+        const int up = C.mixer;
+        F7_MIX();
+        ok("F7: Note Mode, the mixer opened and shut by Shift + step 12: Note Mode", up && !C.mixer && C.mode == MODE_NOTE);
+        mv(50, 127), step(30), mv(50, 0), step(30);                                         /* Session Mode */
+        F7_MIX();                                                                           /* the mixer, from Session Mode */
+        const int from = C.mixer && C.mode == MODE_NOTE;
+        key_tap(WHITE[2]);                                                                  /* the FM-1's step: Note Mode, the mixer closed (Y6) */
+        const int y6 = !C.mixer && C.mode == MODE_NOTE;
+        F7_MIX(), F7_MIX();
+        ok("F7: set-up: the mixer opened from Session Mode, then the FM-1's step: Note Mode, the mixer shut", from && y6);
+        ok("F7: .. the mixer opened and shut again from Note Mode: Note Mode, not Session Mode", !C.mixer && C.mode == MODE_NOTE);
+#undef F7_MIX
+        fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 2, 0), step(20);
+        said("");
+    }
+
+    /* F8 (the fifth read, docs/M0-AUDIT.md 377): the FM-1 never reaches Note Mode by a simulated click (with Shift held it would be Shift + Note,
+     * which flips the returns' view): it sets Note Mode itself, whose view it is kept. Ordinary first: Session Mode on CLIP, a track shown, a
+     * white key: Note Mode, the tracks. Then with GLO held; with the Move's Shift latched; and among the returns with GLO held, a black key:
+     * Note Mode, still among the returns, return A's effect chosen */
+    {
+        const int t = C.trk, ne0 = m_sx_n(&P, 0);
+        int i;
+        while (fm1_view() != FM1_V_STEPS)
+            button(FM1_B_SEQ);
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+        if (C.mode != MODE_NOTE)
+            mv(50, 127), step(30), mv(50, 0), step(30);
+        const int ts = C.spage[t] * 16;
+#define F8_CLIP() do { mv(50, 127), step(30), mv(50, 0), step(30); for (i = 0; i < 12 && C.spg != SP_CLIP; i++) mv(14, C.spg < SP_CLIP ? 1 : 127), step(30); } while (0)
+#define F8_BACK() do { for (i = 0; i < 3 && C.ov; i++) mv(51, 127), step(20), mv(51, 0), step(20); fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 2, 0), step(20); } while (0)
+        F8_CLIP();
+        key_tap(WHITE[2]);
+        ok("F8: Session Mode on CLIP, a track shown, a white key: Note Mode, the tracks", C.mode == MODE_NOTE && !C.sview && c_lo() == t);
+        F8_BACK();
+        F8_CLIP();
+        const int s0 = C.mode == MODE_SESSION && !C.sview;
+        ev(FM1_EV_BUTTON, FM1_B_GLO, 1, 0), step(20);
+        key_tap(WHITE[2]);
+        ev(FM1_EV_BUTTON, FM1_B_GLO, 0, 0), step(20);
+        ok("F8: .. the same with GLO held: Note Mode, the tracks (no Shift + Note)", s0 && C.mode == MODE_NOTE && !C.sview && c_lo() == t);
+        F8_BACK();
+        F8_CLIP();
+        C.shift_latch = 1;
+        key_tap(WHITE[2]);
+        const int latched = C.mode == MODE_NOTE && !C.sview && c_lo() == t;
+        C.shift_latch = 0;
+        ok("F8: .. the same with the Move's Shift latched: Note Mode, the tracks", latched);
+        F8_BACK();
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_LOFI, 0), step(20);
+        const int pa = m_sx_n(&P, 0) - 1;
+        F8_CLIP();
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Session Mode among the returns */
+        const int sx = C.mode == MODE_SESSION && C.sview;
+        ev(FM1_EV_BUTTON, FM1_B_GLO, 1, 0), step(20);
+        ev(FM1_EV_KEY, BLACK[pa], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[pa], 0, 0), step(40);
+        ev(FM1_EV_BUTTON, FM1_B_GLO, 0, 0), step(20);
+        ok("F8: Session Mode among the returns, GLO held, return A's effect key: Note Mode, still among the returns, that effect chosen",
+           sx && C.mode == MODE_NOTE && C.sview && c_lo() == FD_NT && C.sxsel[0] == pa + 1);
+        F8_BACK();
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        while (m_sx_n(&P, 0) > ne0)
+            c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 1, m_sx_n(&P, 0) - 1, 0), step(10);
+#undef F8_CLIP
+#undef F8_BACK
+        said("");
+    }
+
+    /* The fifth read's first to prove (docs/M0-AUDIT.md 378): among the returns BROWSE's FX tab acts on the return shown, never on the hidden
+     * track. Ordinary first: a track shown: FX's list, OK: one more effect on the track. Then among the returns: FX's list, OK: one more on
+     * return A, the hidden track's chain as it was */
+    {
+        const int t = C.trk, ne0 = m_sx_n(&P, 0);
+        int i;
+#define NINS(n) do { n = 0; for (i = 0; i < FD_NINS; i++) n += P.t[t].ins[i] != 0; } while (0)
+#define FX_OK() do { button(FM1_B_SAVE); said(""); for (i = 0; i < 5 && !said("Effects"); i++) turn(FM1_E_PRESETS, 1); \
+                     turn(FM1_E_SELECT, 1), step(20); ev(FM1_EV_BUTTON, FM1_B_OCTUP, 1, 0), step(20), ev(FM1_EV_BUTTON, FM1_B_OCTUP, 0, 0), step(60); \
+                     if (C.ov) mv(51, 127), step(20), mv(51, 0), step(20); button(FM1_B_HOME); } while (0)
+        while (P.t[t].ins[0])
+            fd_test_cmd(FC_INSERT_SET, t, -1, 0, 0), step(10);                             /* (the hidden track's chain with room) */
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        int n0, n1, n2;
+        NINS(n0);
+        FX_OK();
+        NINS(n1);
+        ok("BROWSE's FX tab, a track shown: OK puts one more effect on the track", n1 == n0 + 1 && m_sx_n(&P, 0) == ne0);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        FX_OK();
+        NINS(n2);
+        ok("BROWSE's FX tab among the returns: OK puts one more effect on return A, the hidden track's chain as it was",
+           c_lo() == FD_NT && m_sx_n(&P, 0) == ne0 + 1 && n2 == n1);
+        /* the other tabs among the returns: each refused in words, no list; after OK or a refusal on every tab the hidden track whole as before */
+        {
+            static const char *const TABN[5] = {"Synths", "Kits", "Effects", "MIDI effects", "Presets"},
+                              *const NEITHER[5] = {"A SYNTH IS NEITHER", "A KIT IS NEITHER", "", "A MIDI EFFECT IS NEITHER", "A TRACK'S PRESET IS NEITHER"};
+            static fd_track tk0;
+            int words = 0, lists = 0;
+            tk0 = P.t[t];
+            for (int k = 0; k < 5; k++) {
+                if (k == 2)
+                    continue;
+                button(FM1_B_SAVE), said("");
+                for (i = 0; i < 6; i++) {
+                    turn(FM1_E_PRESETS, 1);
+                    char w2[512];
+                    int hit = 0, neither = 0;
+                    while (fd_say_take(w2, sizeof w2)) {
+                        if (!strcmp(w2, TABN[k]) || strstr(w2, TABN[k]) == w2)
+                            hit = 1;
+                        if (strstr(w2, NEITHER[k]) && strstr(w2, "RETURN A HOLDS EFFECTS AND MODULATORS ONLY"))
+                            neither = 1;
+                    }
+                    if (hit) {
+                        words += neither;
+                        lists += C.ov != 0;
+                        break;
+                    }
+                }
+                ev(FM1_EV_BUTTON, FM1_B_OCTUP, 1, 0), step(20), ev(FM1_EV_BUTTON, FM1_B_OCTUP, 0, 0), step(60);
+                if (C.ov)
+                    mv(51, 127), step(20), mv(51, 0), step(20);
+                button(FM1_B_HOME);
+            }
+            ok("BROWSE among the returns: SYNTHS, KITS, MIDI FX and PRESETS each refused in words, no list opened", words == 4 && lists == 0);
+            ok("BROWSE among the returns: after OK or a refusal on every tab, the hidden track as it was (its instrument, kit, MIDI effects, effects, preset)",
+               !memcmp(&tk0, &P.t[t], sizeof tk0));
+        }
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        while (m_sx_n(&P, 0) > ne0)
+            c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 1, m_sx_n(&P, 0) - 1, 0), step(10);
+        while (P.t[t].ins[0])
+            fd_test_cmd(FC_INSERT_SET, t, -1, 0, 0), step(10);
+#undef NINS
+#undef FX_OK
+        said("");
+    }
+
+    /* The fifth read's second to prove (docs/M0-AUDIT.md 379): PRESETS among the returns changed the hidden track's choice (C.trk) and said
+     * "Track 4" with return A shown. Now it walks RETURN A, RETURN B, the MASTER, as the Move's own track buttons choose them there, said by
+     * name; at an end nothing, as at the tracks' ends; C.trk never changed. Ordinary first: a track shown: PRESETS the next track */
+    {
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        const int t0 = C.trk;
+        said("");
+        turn(FM1_E_PRESETS, t0 < FD_NT - 1 ? 1 : -1), step(20);
+        const int t1 = C.trk;
+        ok("PRESETS, a track shown: the next track, said", t1 != t0 && said("Track"));
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        if (c_lo() != FD_NT)
+            mv(43, 127), step(20), mv(43, 0), step(20);                                    /* (return A's button) */
+        const int setup = c_lo() == FD_NT;
+        said("");
+        turn(FM1_E_PRESETS, 1), step(20);
+        const int b = c_lo() == FD_NT + 1 && said("Return B") && C.trk == t1;
+        turn(FM1_E_PRESETS, 1), step(20);
+        const int m = c_lo() == FD_NT + 2 && said("Master") && C.trk == t1;
+        turn(FM1_E_PRESETS, 1), step(20);
+        const int end = c_lo() == FD_NT + 2 && C.trk == t1;
+        turn(FM1_E_PRESETS, -1), step(20), turn(FM1_E_PRESETS, -1), step(20);
+        ok("PRESETS among the returns: return B, the master, nothing past it, return A again, each said; the hidden track's choice kept",
+           setup && b && m && end && c_lo() == FD_NT && C.trk == t1);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        turn(FM1_E_PRESETS, t0 < t1 ? -1 : 1), step(20);                                    /* (the track as it was) */
         said("");
     }
 

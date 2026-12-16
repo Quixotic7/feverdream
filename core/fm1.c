@@ -264,6 +264,9 @@ static struct {
     uint32_t del_t;
     uint32_t tap_t[8];                  /* MIX: a track key's last tap (a second within 300 ms solos) */
     int dkey;                           /* a device's black key held: one more than its dv */
+    struct { int on, mode, spg, mixer, tset, sview, bank; } fxw;       /* the Move as it was when FX was entered: put back on leaving it (F6, 375) */
+    uint16_t wstep;                     /* the white keys whose press went to the Move as a step's: their release goes there too, whatever is shown (F3, 372) */
+    int dkb;                            /* .. and which black key it is: its release clears what its press set, wherever key + SELECT moved the device (F2, 371) */
     int dagain, dused;                  /* .. it was the chosen one already (its next page, on the release); something done while held */
     int dlist;                          /* .. and a list opened from it: 1 what can replace it (ALGORITHM), 2 its presets (PRESETS) */
     int layout[FD_NT], lay_on[FD_NT];   /* each track's layout, and whether it is on */
@@ -319,16 +322,23 @@ static void move_turn(int cc, int d)    /* a relative turn: 1..63 one way, 65..1
 }
 static void move_click(int cc) { move_cc(cc, 127), move_cc(cc, 0); }
 
+/* the Move on a tracks' mixer page: Session Mode, or Note Mode with the mixer up, on TRACK .. SEND B, a track shown. Only a key that needs
+ * steps or a device shown (a white key as a step, a black key as a device) leaves it; a knob or an encoder turn, or a view's button, never
+ * changes the Move's mode, page, bank or mixer (the fifth read F1, docs/M0-AUDIT.md 370) */
+static int tracks_mixer(void)
+{
+    return fm1_sx() < 0 && ((C.mode == MODE_NOTE && C.mixer) || C.mode == MODE_SESSION) && C.spg >= SP_TRACK && C.spg <= SP_SB;
+}
 static void note_mode(void)             /* the step keys are steps only in Note Mode: there, as a quick click on Note/Session puts it */
 {
     /* never when the click would change whose view it is (Y1, 340): on a return's mixer page, in Session Mode or from FX, its
      * steps and knobs are already its own, and the Move stays where it is; Session Mode among the returns (their clips' columns)
      * goes to Note Mode still among them; a track's page as before */
-    if (fm1_sx() < 0 && ((C.mode == MODE_NOTE && C.mixer) || C.mode == MODE_SESSION) && C.spg >= SP_TRACK && C.spg <= SP_SB)
-        c_fm1_note_mode();                              /* a tracks' mixer page: the click there flips the bank (and in Note Mode the mixer's
+    if (tracks_mixer())
+        c_fm1_note_mode(0);                              /* a tracks' mixer page: the click there flips the bank (and in Note Mode the mixer's
                                                          * steps are S1, S2): the chosen track's Note Mode, with no click (Y6, 349) */
     else if (C.mode != MODE_NOTE && fm1_lo() == (C.sview ? FD_NT + C.strk : C.trk) && (fm1_sx() < 0 || c_ssview()))
-        move_click(CC_MODE);
+        c_fm1_note_mode(1);                             /* (set, never a simulated click: with Shift held or latched that is Shift + Note, F8, 377) */
 }
 
 /* TRACK among the returns (Y2, docs/M0-AUDIT.md 341): the return's or the master's own chain, as a track's: its effects, then its
@@ -422,18 +432,32 @@ static void bus_show(void)              /* FX: the Move's mixer, on the bus show
 {
     C.mixer = 1, C.tset = 0, C.spg = SP_RA + F.bus;
 }
+static void steps_let_go(void)          /* every step a white key pressed on the Move, let go there (F3, 372) */
+{
+    for (int w = 0; w < 16; w++)
+        if (F.wstep >> w & 1)
+            move_note(N_STEP0 + w, 0);
+    F.wstep = 0;
+}
 static void go(int v)
 {
     if (v != F.view) {
-        if (F.view == FM1_V_FX)                         /* out of FX: the Move's mixer closed again */
+        if (F.view == FM1_V_FX && F.fxw.on)            /* out of FX: the Move as it was when FX was entered, whose view it was with it (F6, 375) */
+            C.mode = F.fxw.mode, C.spg = F.fxw.spg, C.mixer = F.fxw.mixer, C.tset = F.fxw.tset, C.sview = F.fxw.sview, C.mixbank = F.fxw.bank, F.fxw.on = 0;
+        else if (F.view == FM1_V_FX)
             C.mixer = 0, C.spg = SP_LEVEL;
+        if (v == FM1_V_FX)
+            F.fxw.on = 1, F.fxw.mode = C.mode, F.fxw.spg = C.spg, F.fxw.mixer = C.mixer, F.fxw.tset = C.tset, F.fxw.sview = C.sview, F.fxw.bank = C.mixbank;
         F.view = v;
         if (v == FM1_V_FX)
             bus_show(), F.fxhalf = 0;
-        if (v == FM1_V_BROWSE && !C.ov)                 /* BROWSE: its tab's list */
-            c_fm1_browse(F.btab);
-        if (v == FM1_V_TRACK || v == FM1_V_STEPS || v == FM1_V_KEYS)
-            note_mode();
+        if (v == FM1_V_BROWSE && !C.ov) {               /* BROWSE: its tab's list. A step a white key holds is let go first: the Move takes no step's
+                                                         * release while a list is open (F3, 372) */
+            steps_let_go();
+            c_fm1_browse(F.btab, fm1_sx());
+        }
+        if ((v == FM1_V_TRACK || v == FM1_V_STEPS || v == FM1_V_KEYS) && !tracks_mixer())
+            note_mode();                                /* (a view's button never leaves a tracks' mixer page: F1, 370) */
     }
     fm1_say_view();
 }
@@ -570,8 +594,7 @@ static void sx_walk(int s, int d)
 {
     int before, after;
     const int box0 = C.sxsel[s];
-    note_mode();
-    sx_pages(s, &before);
+    sx_pages(s, &before);                               /* (an encoder's turn: the Move's mode left as it is, F1, 370) */
     while (d) {
         const int step = d > 0 ? 1 : -1, box = C.sxsel[s], h = F.half + step, cur = sx_pg_at(s);
         const fd_dev *dv = sx_box_dev(s, box);
@@ -621,6 +644,20 @@ static void page_walk(int d)            /* SELECT: the pages of the chosen devic
 {
     if (fm1_sx() >= 0) {                                /* (among the returns: the return's chain, Y2) */
         sx_walk(fm1_sx(), d);
+        return;
+    }
+    if (tracks_mixer()) {                               /* a tracks' mixer page: its two halves, then on into the next mixer page by the Move's wheel, as it walks
+                                                         * on into the next device elsewhere; never the mixer shut, the mode or the bank (the design session, F1, 370) */
+        while (d) {
+            const int step = d > 0 ? 1 : -1, h = F.half + step;
+            if (h >= 0 && h < half_count())
+                algo_turn(step);
+            else {
+                move_turn(CC_JOG, step);
+                F.half = step > 0 ? 0 : half_count() - 1;
+            }
+            d -= step;
+        }
         return;
     }
     const int t = C.trk;
@@ -1050,6 +1087,7 @@ static void release_all(void)
                 move_note(N_STEP0 + w, 0);
             F.key[k] = 0, F.key_pitch[k] = -1;
         }
+    F.wstep = 0;                                        /* (each let go above: F3, 372) */
     static const int MOD_CC[FM1_NB] = {[FM1_B_GLO] = CC_SHIFT, [FM1_B_PLAY] = CC_PLAY, [FM1_B_REC] = CC_REC};
     for (int b = 0; b < FM1_NB; b++)
         if (F.btn[b] && MOD_CC[b])
@@ -1166,6 +1204,7 @@ static void steps_key(int w, int down, int vel)          /* a white key as the M
         F.bused[F.btn[FM1_B_OCTDN] ? FM1_B_OCTDN : FM1_B_OCTUP] = 1;
     note_mode();
     move_note(N_STEP0 + w, down ? (vel ? vel : 100) : 0);
+    F.wstep = (uint16_t)(down ? F.wstep | 1u << w : F.wstep & ~(1u << w));
 }
 
 static void sx_device_key(int s, int b, int down)      /* among the returns (Y2, 341): a black key is the return's effect or modulator, as a track's device */
@@ -1173,7 +1212,7 @@ static void sx_device_key(int s, int b, int down)      /* among the returns (Y2,
     int dk[10];
     const int n = sx_keys(s, dk);
     if (!down) {
-        if (F.dkey && b < n && F.dkey == dk[b] + 1) {
+        if (F.dkey && b == F.dkb) {                     /* (the key that set it, not the box it names now: F2, 371) */
             if (F.dlist && C.ov)
                 move_click(CC_JOG_CLICK);
             else if (F.dagain && !F.dused)
@@ -1213,13 +1252,23 @@ static void sx_device_key(int s, int b, int down)      /* among the returns (Y2,
         move_click(CC_JOG_CLICK);
         return;
     }
-    F.dkey = box + 1, F.dused = 0, F.dagain = box == C.sxsel[s] && C.sxin[s];
+    F.dkey = box + 1, F.dkb = b, F.dused = 0, F.dagain = box == C.sxsel[s] && C.sxin[s] == 2;     /* (again only when already inside its pages; marked, 1, it goes in: F4, 373) */
     if (F.dagain)
         return;
     C.sxsel[s] = (uint8_t)box, C.sxin[s] = 2, F.half = 0;    /* (in its pages, so the Move's knobs are its own on a mixer page too) */
     say("%s%s", d ? d->say : "", sx_box_off(s, box) ? ", off" : "");
 }
 
+/* among the returns, a box of the return's own chain shown as a track's device is by ENV and LFO: its macros' or a modulator's page, or the
+ * modulators' + marked; the hidden track's chosen device left alone (F5, 374) */
+static void sx_box_show(int s, int box)
+{
+    const fd_dev *d = sx_box_dev(s, box);
+    C.sxsel[s] = box, C.sxin[s] = box == SXB_MODADD ? 1 : 2, F.half = 0;
+    if (box != SXB_MODADD)
+        *sxb_pg(s, box) = 0;
+    say("%s", d ? d->say : "Add a modulator");
+}
 static void device_key(int b, int down)                 /* a black key in TRACK, STEPS, TRANSPORT: a device */
 {
     if (fm1_sx() >= 0) {                                /* (among the returns: the return's own, Y2) */
@@ -1230,7 +1279,7 @@ static void device_key(int b, int down)                 /* a black key in TRACK,
     int dk[10];
     const int n = dev_keys(t, dk, 0);
     if (!down) {
-        if (F.dkey && b < n && F.dkey == dk[b] + 1) {
+        if (F.dkey && b == F.dkb) {                     /* (the key that set it, not the box it names now: F2, 371) */
             if (F.dlist && C.ov)                        /* a list opened while it was held: what it points at, loaded */
                 move_click(CC_JOG_CLICK);
             else if (F.dagain && !F.dused)              /* the chosen one's key clicked again: its next page (on the release, as Fizz's) */
@@ -1269,7 +1318,7 @@ static void device_key(int b, int down)                 /* a black key in TRACK,
         move_click(CC_JOG_CLICK);                       /* Delete and a press at the chain: taken out */
         return;
     }
-    F.dkey = dv + 1, F.dused = 0, F.dagain = dv == C.dev[t];
+    F.dkey = dv + 1, F.dkb = b, F.dused = 0, F.dagain = dv == C.dev[t];
     if (F.dagain)
         return;
     C.dev[t] = dv, C.indev[t] = 0, F.half = 0;
@@ -1333,6 +1382,11 @@ static void key_event(int k, int down, int vel)
         F.kt[k] = F.now, F.kused[k] = 0;
     if (!down && F.key_pitch[k] >= 0) {                 /* a key let go always ends its own note, whatever is shown at the release (Y4, 340) */
         pad_off(k);
+        return;
+    }
+    if (!down && w >= 0 && (F.wstep >> w & 1)) {        /* .. and a white key that pressed a step lets that step go, whatever is shown now (F3, 372) */
+        F.wstep &= (uint16_t)~(1u << w);
+        move_note(N_STEP0 + w, 0);
         return;
     }
     if (F.btn[FM1_B_SEL] && down && F.now - F.bt[FM1_B_SEL] >= FD_HOLD_MS)
@@ -1554,11 +1608,19 @@ static void button_event(int b, int down)
         } else
             go(FM1_V_BROWSE);
         break;
-    case FM1_B_ENV:                                     /* the track's macros */
+    case FM1_B_ENV:                                     /* the track's macros; among the returns the return's own (F5, 374) */
         go(FM1_V_TRACK);
-        c_fm1_macros();
+        if (fm1_sx() >= 0)
+            sx_box_show(fm1_sx(), SXB_MACS);
+        else
+            c_fm1_macros();
         break;
-    case FM1_B_LFO: {                                   /* its modulators: the first, or their + */
+    case FM1_B_LFO: {                                   /* its modulators: the first, or their +; among the returns the return's own (F5, 374) */
+        if (fm1_sx() >= 0) {
+            go(FM1_V_TRACK);
+            sx_box_show(fm1_sx(), mm_mod_n(&P.sxm[fm1_sx()]) ? SXB_MOD0 : SXB_MODADD);
+            break;
+        }
         int ch[NCHAIN];
         const int n = c_chain(C.trk, ch);
         for (int i = 0; i < n; i++)
@@ -1582,8 +1644,17 @@ static int swing_at(void)               /* the chosen clip's SWING function: its
             return i;
     return -1;
 }
-static void track_by(int d)                             /* PRESETS: the track (round 2) */
+static void track_by(int d)                             /* PRESETS: the track (round 2); among the returns the return or the master (379) */
 {
+    if (fm1_sx() >= 0) {
+        const int s = fm1_sx() + (d > 0 ? 1 : -1);
+        if (s < 0 || s > 2)                             /* (at an end: nothing, as at the tracks' ends) */
+            return;
+        release_all();
+        c_fm1_sx_choose(s);
+        F.half = 0;
+        return;
+    }
     const int to = C.trk + (d > 0 ? 1 : -1);
     if (to < 0 || to >= FD_NT)
         return;
@@ -1705,13 +1776,12 @@ static void encoder_event(int e, int d)
         return;
     }
     if (e == FM1_E_ALGO) {
-        if (F.view == FM1_V_TRACK && fm1_sx() >= 0) {  /* among the returns: the return's chain, its wheel at the chain (Y2) */
-            note_mode();
+        if (F.view == FM1_V_TRACK && fm1_sx() >= 0) {  /* among the returns: the return's chain, its wheel at the chain (Y2); the Move's mode left as it is (F1, 370) */
             if (!C.ov && !c_held_steps(0) && c_sx_strip() >= 0)
                 C.sxin[c_sx_strip()] = 1;
             move_turn(CC_JOG, d);
             F.half = 0;
-        } else if (F.view == FM1_V_TRACK) {             /* ALGORITHM walks the chain, as the wheel does at the chain */
+        } else if (F.view == FM1_V_TRACK) {             /* ALGORITHM walks the chain, as the wheel does at the chain (on a tracks' mixer page the Move's wheel: its pages, F1, 370) */
             if (!C.ov && !c_held_steps(0))
                 C.indev[t] = 0;
             move_turn(CC_JOG, d);
@@ -1725,7 +1795,7 @@ static void encoder_event(int e, int d)
         else {
             static const char *const TABS[5] = {"Synths", "Kits", "Effects", "MIDI effects", "Presets"};
             F.btab = (F.btab + (d > 0 ? 1 : 4)) % 5;
-            c_fm1_browse(F.btab);
+            c_fm1_browse(F.btab, fm1_sx());
             say("%s", TABS[F.btab]);
         }
         return;
@@ -1742,8 +1812,7 @@ static void encoder_event(int e, int d)
     switch (F.view) {
     case FM1_V_TRACK: {
         fd_target g;
-        if (track_knob(k, &g)) {
-            note_mode();
+        if (track_knob(k, &g)) {                        /* (what its cell shows; the Move's mode, page, bank and mixer left as they are: F1, 370) */
             move_turn(CC_KNOB1 + F.half * 4 + k, clicks(g.p, d));
             F.last_knob = k, F.banner_t = on_view() ? F.now + 1200 : 0, F.val_t = F.now + 1500;
             if (on_view()) {                            /* the VIEW: the value said over the picture for a moment */

@@ -14247,3 +14247,155 @@ Alt, onto a full slot, onto the kit with "1 LOCK DID NOT FIT", onto a return ref
 not carried, a return's clip within return A and to return B. Before: `tagSeen`, `moved`, `underPointer`, `followed`, `copied`, `plusTag`,
 `replaced`, `lockCounted`, `kitHas`, `refusedRet`, `retMoved`, `retAcross` false. After: all pass, with `cut2` and `p13` in the same page
 (`strips()` there: only `bigBtn`, the preview's size, as before).
+
+## 370. An FM-1 value knob's turn never changes the Move's mode, page, bank or mixer (the fifth read F1, a regression from 350)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files (core, plat, tools from `git archive HEAD`, the new test put in): the Move's mixer up on
+LEVEL in Note Mode (Shift + step 12), the FM-1's K2 turned: the mixer closed and K2 turned a device knob, not track 2's level; ALGORITHM and
+SELECT there closed it too; in Session Mode on LEVEL a K2 turn clicked the mode (the set-up itself thrown).
+
+- **Cause:** `note_mode()` was called on every knob turn, on ALGORITHM among the returns and on SELECT's walk among the returns; since 350 it
+  closes a tracks' mixer page (`c_fm1_note_mode`), and in Session Mode its click flipped the bank.
+- **The fix (`core/fm1.c`), the rule as the design session narrowed it:** K1-K8 change a value and never the Move's mode, page, bank or mixer.
+  ALGORITHM and SELECT are the walking controls: on a tracks' mixer page (`tracks_mixer()`: Session Mode, or Note Mode with the mixer up, TRACK ..
+  SEND B, a track shown) ALGORITHM is the Move's wheel and walks the mixer's pages as it does; SELECT walks the page's two halves and then on
+  into the next mixer page by the wheel, as it walks on into the next device elsewhere. No turn shuts the mixer, changes the mode, flips the
+  bank or calls `note_mode()`. The callers of `note_mode()`, sorted: the knob turn, ALGORITHM among the returns, SELECT's walk among the
+  returns: removed (turns); `go()` (a view's button): kept except on a tracks' mixer page; a white key as a step, a black key as a device (a
+  track's and a return's): kept, they may leave a tracks' mixer page (350).
+- **Known difference from the Move's wheel (the design session: left as it is):** twelve clicks each way from LEVEL with the mixer up in Note
+  Mode: the Move's wheel ends on MASTER's page going on and on RETURN A's going back; ALGORITHM ends on RETURN A's page going on, because from
+  a return's mixer page it walks that return's chain (Y2's rule among the returns), and where the wheel does going back. Nothing is out of
+  reach: PRESETS walks on to RETURN B and the MASTER from there (379). Neither shuts the mixer, changes the mode or flips the bank at either end.
+
+Tests: `tools/fm1test.c` block F1. Ordinary first: a track shown, Note Mode, no mixer: K2 turns the device's knob 2, Note Mode kept. Then the
+mixer up on LEVEL in Note Mode: K2 lowers track 2's level, the mixer stays up, the bank and mode kept; ALGORITHM one click: PAN, the mixer up,
+and K2 then turns track 2's pan; SELECT walks LEVEL's halves, then PAN, and back; ALGORITHM to each end and back: never the mixer shut, the
+mode or the bank changed; Session Mode on LEVEL in each bank: K2 turns the value it shows (track 2's level; in the returns' bank return B's),
+the page kept, and ALGORITHM and SELECT keep the mode and the bank. Before: 5 FAIL. After: all pass, with every earlier block (Y1, Y2, Y6).
+
+## 371. A device key let go always clears what its press set, though key + SELECT moved the device (the fifth read F2)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files: a track's effect key held, SELECT (the effect moved along the chain), the key let go,
+K4 turned: the effect's power toggled (the key still counted as held); among the returns the same with return A's LOFI.
+
+- **Cause:** a black key's release matched `F.dkey` against the box the key names now; key + SELECT had moved the device and `F.dkey` with it,
+  so the release did not match and `F.dkey` stayed set (K4 its power, ALGORITHM and PRESETS its lists).
+- **The fix (`core/fm1.c`):** the press keeps which key it was (`F.dkb`); the release of that key clears what the press set, in
+  `device_key` and `sx_device_key` alike; the ten-key window shifting is the same case (the key, not the box).
+
+Tests: `tools/fm1test.c` block F2. Ordinary first: a track's effect key held, K4 its power; let go, K4 leaves it. Then the track's effect moved
+by key + SELECT and let go, and return A's LOFI the same: K4 leaves its power alone. Before: 2 FAIL. After: all pass.
+
+## 372. A white key that pressed a Move step always lets that step go, whatever the FM-1 shows at the release (the fifth read F3)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files: a white key held in TRACK (the Move's step held), HOME (to KEYS) or SAVE (to BROWSE),
+the key let go: the Move still held the step.
+
+- **Cause:** the release went by the view shown at the release (KEYS plays, BROWSE ignores the keys), so no step release was sent.
+- **The fix (`core/fm1.c`):** `F.wstep` keeps the white keys whose press went to the Move as a step; their release goes there whatever is
+  shown (beside Y4's note release). The Move takes no step release while a list is open (`core/ctl.c`, its own rule, not changed), so going
+  to BROWSE lets the FM-1's held steps go first (`steps_let_go`, mine, please check). The link's drop clears it with the rest.
+- **Not a case:** B11 clicked with a step held resets that step's locks and does not flip the keys, so no B11 flip happens under a held step.
+
+Tests: `tools/fm1test.c` block F3. Ordinary first: held and let go in TRACK: let go. Then held, HOME, let go; held, SAVE, let go: the Move
+holds no step. Before: 1 FAIL (both cases). After: all pass.
+
+## 373. A return's effect key pressed while the Move only marks it goes into its pages (the fifth read F4)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files: among the returns, return A's effect marked (C.sxin 1) by its key + SELECT, and by
+ALGORITHM; its key pressed: it stayed marked (C.sxin 1), the press counted as "again" and its release stepped a page instead.
+
+- **The fix (`core/fm1.c`):** `F.dagain` among the returns only when the effect is already inside its pages (C.sxin 2); marked (1), the press
+  goes in as a first press does, its page as it was, said by its name. The same for every way of marking (ALGORITHM, F1's copy, key + SELECT,
+  the list's, entering the returns, a strip's mixer page, a modulator reached by ALGORITHM): one line.
+
+Tests: `tools/fm1test.c` block F4. Ordinary first: an effect not chosen: inside. Then marked by key + SELECT, and by ALGORITHM: its key goes
+inside at the page it had, said by its name. Before: 1 FAIL (both). After: all pass.
+
+## 374. Among the returns ENV shows the return's macros and LFO its modulators; the hidden track's device untouched (the fifth read F5)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files: among the returns, ENV set the hidden track's chosen device to its macros and LFO to
+its modulator (`C.dev[C.trk]`), return A's chain not shown.
+
+- **The fix (`core/fm1.c`):** among the returns ENV chooses the return's own MACROS box and LFO its first modulator, or the modulators' + when
+  it has none (`sx_box_show`): inside their page (C.sxin 2), the + marked, its page from the first, said by the Move's names ("Add a
+  modulator" for the +). The hidden track's chosen device is not touched. A track shown: as before.
+
+Tests: `tools/fm1test.c` block F5. Ordinary first: a track shown: ENV its macros, LFO its modulator or +. Then among the returns: ENV return
+A's macros, LFO its first modulator or +, the hidden track's device unchanged. Before: 2 FAIL. After: all pass.
+
+## 375. Leaving the FM-1's FX puts the Move back as it was when FX was entered (the fifth read F6)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files: Session Mode among the returns on CLIP, FX, then HOME: the returns' view was let go.
+
+- **Cause:** leaving FX set the Move's mixer off and its page to LEVEL; a tracks' mixer page in Session Mode, so the next press (350's rule)
+  let the returns' view go.
+- **The fix (`core/fm1.c`):** entering FX keeps the Move's mode, page, mixer, its second-page flag, the returns' view and the bank
+  (`F.fxw`); leaving FX puts them back, so a press after keeps whose view it was.
+
+Tests: `tools/fm1test.c` block F6. Ordinary first: Note Mode, a track: FX, HOME: Note Mode, no mixer, the page as it was. Then Session Mode
+among the returns on CLIP: FX, HOME: still among the returns, the same one. Before: 1 FAIL. After: all pass.
+
+## 376. The FM-1's Note Mode forgets that the mixer was opened from Session Mode (the fifth read F7)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files: the mixer opened from Session Mode (Shift + step 12), the FM-1's white key (Note Mode,
+the mixer shut: 350), the mixer opened and shut again from Note Mode: the Move dropped into Session Mode.
+
+- **The fix (`core/ctl.c`, `c_fm1_note_mode`):** `C.mix_from` cleared as it shuts the mixer, as the Move's own closings (Back, Shift + step
+  12) clear it.
+- **Found, not changed (the Move's own button):** the Move's quick Note/Session click with the mixer up from Session Mode also shuts it and
+  leaves `C.mix_from` set (`case CC_MODE`); the Move's buttons stay as they are unless an item says otherwise.
+
+Tests: `tools/fm1test.c` block F7. Ordinary first: Note Mode, the mixer opened and shut: Note Mode. Then the case above: Note Mode. Before:
+1 FAIL. After: all pass.
+
+## 377. The FM-1 reaches Note Mode by setting it, never by a simulated click (the fifth read F8)
+
+Reproduced first by `tools/fm1test.c` on HEAD's files: Session Mode on CLIP, a track shown, GLO held, a white key: the simulated mode click was
+Shift + Note and flipped the returns' view; among the returns with GLO held, a return's effect key: the returns' view let go and the key went on
+with the return it had read.
+
+- **The fix (`core/fm1.c`, `core/ctl.c`):** `note_mode()`'s click is replaced by `c_fm1_note_mode(1)`: Note Mode as a quick click puts it
+  (the bank, `view_reset`, the mixer shut), whose view it is kept; `c_fm1_note_mode(0)` is 350's (the track's, from a tracks' mixer page).
+  No simulated mode click is left in the FM-1.
+
+Tests: `tools/fm1test.c` block F8. Ordinary first: Session Mode on CLIP, a white key: Note Mode, the tracks. Then with GLO held; with the Move's
+Shift latched (passed before too: a guard); among the returns with GLO held, a black key: Note Mode, still among the returns, that effect
+chosen. Before: 2 FAIL. After: all pass.
+
+## 378. Among the returns, BROWSE's FX tab adds to the return shown, its other tabs are refused (the fifth read's first to prove)
+
+Proven first by `tools/fm1test.c` on HEAD's files: among the returns, BROWSE, the FX tab, OK: the effect went onto the hidden track (its chain
+0 to 1), return A unchanged. A fault.
+
+- **The fix (`core/ctl.c`, `c_fm1_browse`, given whose view it is by `core/fm1.c`):** among the returns the FX tab opens the return's own
+  effects list, as its + at the end of its chain does on the Move (`C.fx_at = -2 - s`); a return with no room: "NO ROOM FOR EFFECTS", as a
+  track's. A track shown: as before.
+
+- **The other tabs among the returns (found with it, the same pattern; the design session's answer):** SYNTHS, KITS, MIDI FX and PRESETS each
+  opened the hidden track's list, so OK changed its instrument, kit, MIDI effects or preset. Each is now refused, no list opened, in the
+  design session's words: "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: A SYNTH IS NEITHER." / "... A KIT IS NEITHER." / "... A MIDI EFFECT IS
+  NEITHER." / "... A TRACK'S PRESET IS NEITHER." (RETURN B, MASTER by name). The screen shows the FM-1's refusal form of today
+  (`lo_refuse`'s two lines): "NO SYNTH" / "NO KIT" / "NO MIDI FX" / "NO PRESET" over "ON A RETURN" or "ON THE MASTER" (the short words are
+  mine, please check).
+- **Effect racks:** the Move's own add list on a return (OV_FX) holds the kinds of effect only; a return's saved effects racks are its own
+  list's LOAD RACK (281), so the FX tab offers what the return's + offers, no racks (by reading the OV_FX rows in `core/ctl.c`: every kind of effect, nothing else).
+
+Tests: `tools/fm1test.c` block "BROWSE's FX tab". Ordinary first: a track shown: OK puts one more effect on the track. Then among the returns:
+one more on return A, the hidden track's chain as it was; SYNTHS, KITS, MIDI FX and PRESETS each refused in those words with no list; after OK or
+a refusal on every tab the hidden track's whole state (`P.t[t]`) as before. Before: 3 FAIL. After: all pass.
+
+## 379. Among the returns PRESETS walks RETURN A, RETURN B and the MASTER, never the hidden track's choice (the fifth read's second to prove)
+
+Proven first by `tools/fm1test.c`: among the returns, return A shown, PRESETS one click: the project's chosen track (the hidden one) went from 3
+to 4 and "Track 4" was said, return A still shown. A fault (the design session's answer).
+
+- **The fix (`core/fm1.c` `track_by`, `core/ctl.c` `c_fm1_sx_choose`):** among the returns PRESETS walks RETURN A, RETURN B, the MASTER as the
+  Move's own track buttons choose them there (the chosen return, its first box marked the first time, said as the button says it: "Return B.
+  Delay, ..., Mix"); on a strip's mixer page the next strip's page. At an end nothing, as at the tracks' ends. `C.trk` is never changed by it.
+- Each turn event is one place, as among the tracks.
+
+Tests: `tools/fm1test.c` block "PRESETS". Ordinary first: a track shown: the next track, said. Then among the returns: return B, the master,
+nothing past it, back to return A, each said, the hidden track's choice kept. Before: FAIL (and on HEAD the ordinary case failed too: the
+BROWSE block before it had changed the hidden track there). After: all pass.

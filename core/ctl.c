@@ -9594,17 +9594,32 @@ void c_fm1_panic(void)
 }
 void c_fm1_cr_key(int t, int sl, int i, int down) { cr_key(t, sl, i, down); }
 void c_fm1_dev_power(int dv) { device_power(dv); }
-/* the FM-1's white key with the Move on a tracks' mixer page (TRACK, LEVEL, PAN, SEND A, SEND B, either bank; Session Mode, or Note Mode with
- * the mixer up: BETA-18-REVIEW-4 Y6, docs/M0-AUDIT.md 349): the step is the chosen track's, as the FM-1 shows it. Note Mode on it as a
- * quick click on Note/Session puts it, with no click: there the click flips the mixer's bank and the key would be the mixer's S1 or S2.
- * The returns' view let go too, so Note Mode is the track's */
-void c_fm1_note_mode(void)
+/* the FM-1's PRESETS among the returns (the fifth read, docs/M0-AUDIT.md 379): RETURN A, RETURN B, the MASTER chosen as the Move's own track buttons
+ * choose them there, said as they say it; on a strip's mixer page, that strip's page. The hidden track's choice (C.trk) is never changed */
+void c_fm1_sx_choose(int s)
+{
+    s = clampi(s, 0, 2);
+    if ((C.mode == MODE_SESSION || C.mixer) && C.spg >= SP_RA && C.spg <= SP_MASTER)     /* (a strip's mixer page: the next strip's page) */
+        C.spg = SP_RA + s;
+    else
+        C.strk = s;
+    if (!C.sxin[s])
+        C.sxin[s] = 1, C.sxsel[s] = (uint8_t)c_sx_box_at(s, c_sx_first(s));     /* (first in, on its first box, as the button's) */
+    sx_page_say(s);
+}
+/* The FM-1's one way to Note Mode, as a quick click on Note/Session puts it, with no click (with Shift held or latched a click is Shift + Note,
+ * which flips the returns' view: the fifth read F8, docs/M0-AUDIT.md 377). keep 1: whose view it is kept (the returns' view as it is); 0:
+ * the FM-1's white key with the Move on a tracks' mixer page (TRACK, LEVEL, PAN, SEND A, SEND B, either bank; Session Mode, or Note Mode with
+ * the mixer up: BETA-18-REVIEW-4 Y6, docs/M0-AUDIT.md 349): the step is the chosen track's, as the FM-1 shows it, so the returns' view is let
+ * go and Note Mode is the track's (there the click flips the mixer's bank and the key would be the mixer's S1 or S2) */
+void c_fm1_note_mode(int keep)
 {
     C.mixbank = 0;
     view_reset();
-    C.sview = 0;
+    if (!keep)
+        C.sview = 0;
     C.mode = MODE_NOTE;
-    C.mixer = 0;
+    C.mixer = 0, C.mix_from = 0;                        /* (the mixer shut here is not to send the Move back to Session Mode later, as Back's closing forgets it: F7, 376) */
     say_view();
 }
 /* the FM-1's TRACK among the returns (BETA-18-REVIEW-4 Y2, docs/M0-AUDIT.md 341): a return's or the master's box, as a track's device:
@@ -9631,7 +9646,7 @@ int c_fm1_sx_list(int s, int box, int presets)
         C.fx_sx = 0;
     return C.ov != OV_NONE;
 }
-int c_fm1_browse(int tab)
+int c_fm1_browse(int tab, int s)
 {
     /* the FM-1's BROWSE, its tabs (the mock-up's): 0 SYNTHS, what the track's instrument can be; 1 KITS; 2 FX, one
      * more effect at the end of the chain; 3 MIDI FX, one more MIDI effect; 4 PRESETS, the instrument's (the Move's
@@ -9640,6 +9655,23 @@ int c_fm1_browse(int tab)
     if (C.ov)
         C.ov = OV_NONE;
     trk_lists();                                        /* (the track's lists, 284) */
+    if (s >= 0 && s < 3 && tab == 2) {                  /* among the returns (s): the return's own effects list, its + at the end of its chain, never the
+                                                         * hidden track's (the fifth read, docs/M0-AUDIT.md 378) */
+        if (m_sx_n(&P, s) >= FD_NINS) {
+            msg("NO ROOM", "FOR EFFECTS");
+            return 0;
+        }
+        C.fx_at = -2 - s;
+        ov_open(OV_FX);
+        return C.ov != OV_NONE;
+    }
+    if (s >= 0 && s < 3) {                              /* the other tabs among the returns: refused, no list, nothing reaches the hidden track (the design session's words, 378) */
+        static const char *const SHORT[5] = {"NO SYNTH", "NO KIT", "", "NO MIDI FX", "NO PRESET"}, *const WHAT[5] = {"A SYNTH", "A KIT", "", "A MIDI EFFECT", "A TRACK'S PRESET"};
+        const int k = tab < 0 || tab > 4 ? 0 : tab;
+        toast(SHORT[k], c_lo_on());
+        say("%s HOLDS EFFECTS AND MODULATORS ONLY: %s IS NEITHER.", s == 0 ? "RETURN A" : s == 1 ? "RETURN B" : "MASTER", WHAT[k]);
+        return 0;
+    }
     switch (tab) {
     case 0: if (ty == TY_SYNTH) ov_open(OV_ENGINE); else ov_open(OV_TYPE); break;
     case 1: lib_open(1, -1); break;
