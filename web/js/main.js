@@ -2736,7 +2736,7 @@ function forgetMenu(x) {
   const ask = (what, name, go) => () => openMenu(x, 22, "FORGET " + name + "?", [{ label: "YES. THIS CANNOT BE UNDONE", tip: "Your " + what + " " + name + " is deleted from this browser. Projects that used it keep what they took from it",
     pick: () => { go(); keepLibrary(); say("FORGOT YOUR " + what.toUpperCase() + " " + name + "."); } }, { label: "NO, KEEP IT", pick: () => {} }]);
   const items = [...library.presets.map((p) => ({ label: p.name + "  " + (p.device || "PRESET"), tip: "Your preset " + p.name + ", for " + (p.device || "a device"), pick: ask("preset", p.name, () => { library.presets = library.presets.filter((q) => q !== p); }) })),
-    ...library.kits.map((k) => ({ label: k.name + (kitKind(k.text).chain ? "  RACK" : "  KIT"), tip: (kitKind(k.text).chain ? "Your rack " : "Your kit ") + k.name, pick: ask("kit", k.name, () => { library.kits = library.kits.filter((q) => q !== k); }) }))];
+    ...library.kits.map((k) => ({ label: k.name + "  " + kitWord(k), tip: "Your " + kitWord(k).toLowerCase() + " " + k.name, pick: ask(kitWord(k).toLowerCase(), k.name, () => { library.kits = library.kits.filter((q) => q !== k); }) }))];     // (its own kind, 321)
   if (!items.length) return say("YOU HAVE NO PRESETS OR KITS YET. EDIT > SAVE AS A PRESET MAKES ONE.");
   openMenu(x, 22, "FORGET WHICH?", items.slice(0, 24));
 }
@@ -4600,19 +4600,23 @@ function freeName(base, taken) {
 let browList = [], bkeep = "";                          // bkeep: a row chosen by the keys, brought into view as little as will do                                      // the rows of the browser's list as last drawn, for the arrow keys
 const browAt = new Map();                               // where each row of the list was drawn last: its key, to where its name begins
 let renameWait = 0;
+// What a kit of yours is, said one way everywhere (the browser's rows, a rename, FORGET): an effects rack, a rack (a kit with its effects:
+// the RACKS list), or a kit (BETA-18-REVIEW-2 T7, docs/M0-AUDIT.md 321)
+const kitWord = (k, inRacks = kitKind(k.text).chain) => (fxRack(k) ? "EFFECTS RACK" : inRacks ? "RACK" : "KIT");
+const kitRowKind = (k, inRacks) => "your " + kitWord(k, inRacks).toLowerCase();
 function keptRename(kind, one) {
-  const list = kind === "kit" ? library.kits : library.presets, same = (q) => q !== one && (kind === "kit" || (q.device === one.device && isChain(q) === isChain(one))), what = kind === "kit" ? (fxRack(one) ? "EFFECTS RACK" : "KIT") : (one.device || "") + (isChain(one) ? " RACK" : " PRESET");     // (an effects rack is never called a kit: 286)
-  const key = (kind === "kit" ? (fxRack(one) ? "your effects rack" : "your kit") : one.device + (isChain(one) ? " chain" : " preset")) + one.name;
+  const list = kind === "kit" ? library.kits : library.presets, same = (q) => q !== one && (kind === "kit" || (q.device === one.device && isChain(q) === isChain(one))), what = kind === "kit" ? kitWord(one, ui.bcat === "RACKS") : (one.device || "") + (isChain(one) ? " RACK" : " PRESET");     // (an effects rack is never called a kit: 286)
+  const rowKey = (nm) => (kind === "kit" ? kitRowKind(one, ui.bcat === "RACKS") : one.device + (isChain(one) ? " chain" : " preset")) + nm, key = rowKey(one.name);     // (the row's own key, as its list makes it: 321)
   rename(sel.t, ...spotAt(key), { save: "ask", def: one.name, what, ask: (name) => {
     if (!name || name === one.name) return;
     if (list.some((q) => same(q) && sameName(q.name, name))) return say("YOU HAVE A " + what + " CALLED " + name + " ALREADY. IT KEEPS ITS NAME, AND SO DOES THIS ONE.");
     const was = one.name; one.name = name; try { const j = JSON.parse(one.text); j.name = name; one.text = JSON.stringify(j); } catch {}
-    keepLibrary(); bsel = (kind === "kit" ? "your kit" : one.device + (isChain(one) ? " chain" : " preset")) + name;
+    keepLibrary(); bsel = rowKey(name);
     say("YOUR " + what + " " + was + " IS NOW " + name + ".");
   } });
 }
 function keptMenu(kind, one) {
-  const list = kind === "kit" ? library.kits : library.presets, same = (q) => q !== one && (kind === "kit" || (q.device === one.device && isChain(q) === isChain(one))), what = kind === "kit" ? (fxRack(one) ? "EFFECTS RACK" : "KIT") : (one.device || "") + (isChain(one) ? " RACK" : " PRESET");     // (an effects rack is never called a kit: 286)
+  const list = kind === "kit" ? library.kits : library.presets, same = (q) => q !== one && (kind === "kit" || (q.device === one.device && isChain(q) === isChain(one))), what = kind === "kit" ? kitWord(one, ui.bcat === "RACKS") : (one.device || "") + (isChain(one) ? " RACK" : " PRESET");     // (an effects rack is never called a kit: 286)
   const named = (q, name) => { q.name = name; try { const j = JSON.parse(q.text); j.name = name; q.text = JSON.stringify(j); } catch {} };
   openMenu(mouse.x, mouse.y, "YOUR " + what + " " + one.name, [
     { label: "LOAD ON " + loName(), tip: "As a double-click does", pick: () => setTimeout(() => (kind === "kit" ? loadOn(fxRack(one) ? { label: one.name, fxr: one, load: (t) => loadFxRack(one, t) }      // (on the return shown, or the track: 286)
@@ -4786,12 +4790,12 @@ function browserItems(cat) {
   else if (cat === "KITS") {
     const kits = library.kits.filter((k) => !kitKind(k.text).chain);
     if (!kits.length) list.push({ head: "NONE YET.", head2: "EDIT > SAVE THE KIT" });
-    kits.forEach((k) => list.push({ label: k.name, kind: "your kit", icon: "drum", utags: keptTags(k), rename: () => keptRename("kit", k), kit: () => k, load: (t) => loadKit(k, t), menu: () => keptMenu("kit", k) }));
+    kits.forEach((k) => list.push({ label: k.name, kind: kitRowKind(k, false), icon: "drum", utags: keptTags(k), rename: () => keptRename("kit", k), kit: () => k, load: (t) => loadKit(k, t), menu: () => keptMenu("kit", k) }));
   } else if (cat === "RACKS") {                        // a kit with its effects: saved as a chain, or a kit saved before chains were that holds effects (docs/M0-AUDIT.md 138)
     const chains = library.kits.filter(kitRack), synths = library.presets.filter(isChain);
     if (!chains.length && !synths.length && !library.kits.some(fxRack)) list.push({ head: "NONE YET.", head2: "EDIT > SAVE AS A RACK" });
-    library.kits.filter(fxRack).forEach((k) => list.push({ label: k.name, kind: "your effects rack", icon: "fx", tag: "EFFECTS", utags: keptTags(k), rename: () => keptRename("kit", k), fxr: k, load: (t) => loadFxRack(k, t), menu: () => keptMenu("kit", k) }));     // (281; never a kit, so never heard on a kit track: 286)
-    chains.forEach((k) => list.push({ label: k.name, kind: "your rack", icon: "fx", tag: "KIT", utags: keptTags(k), rename: () => keptRename("kit", k), kit: () => k, chain: true, load: (t) => loadKit(k, t, true), menu: () => keptMenu("kit", k) }));
+    library.kits.filter(fxRack).forEach((k) => list.push({ label: k.name, kind: kitRowKind(k, true), icon: "fx", tag: "EFFECTS", utags: keptTags(k), rename: () => keptRename("kit", k), fxr: k, load: (t) => loadFxRack(k, t), menu: () => keptMenu("kit", k) }));     // (281; never a kit, so never heard on a kit track: 286)
+    chains.forEach((k) => list.push({ label: k.name, kind: kitRowKind(k, true), icon: "fx", tag: "KIT", utags: keptTags(k), rename: () => keptRename("kit", k), kit: () => k, chain: true, load: (t) => loadKit(k, t, true), menu: () => keptMenu("kit", k) }));
     synths.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " chain", dev: f.device, tag: "INSTRUMENT", right: f.device, icon: "keys", utags: keptTags(p), rename: () => keptRename("preset", p), load: (t) => loadChain(p, t, f), menu: () => keptMenu("preset", p) }); });      // a synth's (docs/M0-AUDIT.md 139)
   }
   // an instrument's sounds: the ones it comes with, then your own presets for it
@@ -6742,6 +6746,39 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.t456Result = out; console.log("T4 T5 T6 page check", JSON.stringify(out));
     return out;
   },
+  // T7, T8, T9 of BETA-18-REVIEW-2 (docs/M0-AUDIT.md 321-323): an effects rack renamed stays the chosen row; FORGET lists and says it as an
+  // effects rack; a thing carried over return A's column is marked there in return A's colour; the self-test refuses on a page whose engine
+  // is the Move's or the desk host's. -> fdSelfTest.t789Result
+  t789: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    {   // T7
+      const c = fxChainOf(sxT(0)), r = fxRackText("T7FX", c.fx, [], {}), k = { name: "T7FX", text: r.text, sounds: [] };
+      merge(library, { presets: [], kits: [k] }); ui.bopen = true; ui.bcat = "RACKS"; frame1();
+      const one = library.kits.find((q) => q.name === "T7FX");
+      keptRename("kit", one); nameIn.value = "T7FY"; renameEnd(true); frame1();
+      out.t7Row = bsel; out.t7Chosen = bsel === "your effects rack" + "T7FY";     // (the key the RACKS list gives that row: its kind and its name)
+      forgetMenu(0); const row = menu && menu.items.find((q) => /^T7FY/.test(q.label)); out.t7Label = row ? row.label : ""; menu = null;
+      if (row) { row.pick(); const yes = menu && menu.items.find((q) => /^YES/.test(q.label)); menu = null; if (yes) yes.pick(); }
+      out.t7Words = heard(); out.t7Forget = /EFFECTS RACK/.test(out.t7Label) && /FORGOT YOUR EFFECTS RACK T7FY/.test(out.t7Words);
+    }
+    {   // T8
+      select(1, 0); frame1();
+      const mx = TOPX + 8 * CW + 10, my = SY + 30, was = { ...mouse };
+      carry = { label: "T8" }; drag = { moved: true, r: {} }; mouse = { x: mx, y: my };
+      const col = (x, y) => { const d = g.getImageData(x * SS, y * SS, 1, 1).data; return (d[0] << 16) | (d[1] << 8) | d[2]; };
+      frame1(); out.t8Mark = col(mouse.x + 10, mouse.y + 8) === (parseInt(String(SCOL[0]).slice(1), 16) | 0);
+      carry = null; drag = null; mouse = was; frame1();
+    }
+    {   // T9
+      const was = engine; let r = null;
+      engine = { host: "move" };
+      try { r = await window.fdSelfTest.edit304(); } finally { engine = was; }
+      out.t9Words = r && r.refused ? r.refused : ""; out.t9Refused = /THE MOVE'S PROJECT/.test(out.t9Words);
+    }
+    out.ok = out.t7Chosen && out.t7Forget && out.t8Mark && out.t9Refused;
+    window.fdSelfTest.t789Result = out; console.log("T7 T8 T9 page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -7638,8 +7675,12 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 // The self-tests change the project and the library of this browser as they go: in a page opened with ?fresh nothing of
 // them is kept; without it each refuses, in words, before it touches anything (BETA-18-REVIEW C14, 300)
 const selfTestRefusal = "THE SELF-TEST CHANGES THE PROJECT AND YOUR LIBRARY: OPEN THE PAGE WITH ?fresh TO RUN IT. NOTHING WAS CHANGED.";
-if (window.fdSelfTest && !FRESH)
-  for (const k of Object.keys(window.fdSelfTest)) if (typeof window.fdSelfTest[k] === "function") window.fdSelfTest[k] = async () => { say(selfTestRefusal); return { pass: false, refused: selfTestRefusal }; };
+const selfTestHost = () => "THE SELF-TEST CHANGES THE PROJECT: THIS PAGE PLAYS " + engineName() + "'S PROJECT, WHICH ?fresh DOES NOT KEEP APART. RUN IT IN A PAGE WITH ITS OWN ENGINE. NOTHING WAS CHANGED.";
+if (window.fdSelfTest)                                  // (asked when it is called: the page knows its engine only once it has reached it; BETA-18-REVIEW-2 T9, 323)
+  for (const k of Object.keys(window.fdSelfTest)) if (typeof window.fdSelfTest[k] === "function") {
+    const run = window.fdSelfTest[k];
+    window.fdSelfTest[k] = (...a) => { const why = !FRESH ? selfTestRefusal : engine ? selfTestHost() : ""; if (why) { say(why); return Promise.resolve({ pass: false, refused: why }); } return run(...a); };
+  }
 // The patch side, in the chain (FLIP), as mock-up 10b draws it (11.10): a module a titled box in its colour, its rows'
 // names by its columns' heads (PM's names), a socket where a row meets a column, an output's name on a filled chip;
 // ATTENUATORS a row each with its AMT knob, IN, CV, OUT; the dotted lines for what is joined inside; the cables ropes
@@ -15044,10 +15085,12 @@ function drawStatus() {
   if (cv.style.cursor !== cur) cv.style.cursor = cur;
   if (carry && drag && drag.moved) {                    // a thing from the browser on its way to a track
     const overPad = carry.pad != null && padRects.some((q) => q.l !== carry.pad && mouse.x >= q.x && mouse.x < q.x + q.w && mouse.y >= q.y && mouse.y < q.y + q.h);
-    const t = carry.pad != null ? (overPad ? sel.t : -1) : carry.move != null ? (insertAt() >= 0 ? sel.t : -1) : dropTrack();
+    const sd = carry.pad == null && carry.move == null ? dropStrip() : -1;     // (a return's or the master's column, or its lane shown: where browserDrop puts it, BETA-18-REVIEW-2 T8, 322)
+    const t = sd >= 0 ? -1 : carry.pad != null ? (overPad ? sel.t : -1) : carry.move != null ? (insertAt() >= 0 ? sel.t : -1) : dropTrack();
+    if (sd >= 0) { if (mouse.y < TABY) box(TOPX + (8 + sd) * CW, SY, CW - 1, TABY - SY, SCOL[sd]); else box(BWID, TABY, W - BWID, H - STAT - TABY, SCOL[sd]); }
     if (t >= 0 && carry.move == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(TOPX, ARY[t], W - TOPX, ARH - 1, PAL[t]); else if (mouse.y < TABY) box(TOPX + t * CW, SY, CW - 1, TABY - SY, PAL[t]); else box(BWID, TABY, W - BWID, H - STAT - TABY, PAL[t]); }
     const tag = (carry.pad != null && cmdHeld ? "+ LAYER " : carry.pad != null && altHeld ? "+ " : "") + carry.label;      // (a copy, while Alt is held; more layers for the pad under it, while Cmd or Ctrl is)
-    rect(mouse.x + 8, mouse.y + 6, tw(tag) + 8, 11, t >= 0 ? PAL[t] : INK);
+    rect(mouse.x + 8, mouse.y + 6, tw(tag) + 8, 11, sd >= 0 ? SCOL[sd] : t >= 0 ? PAL[t] : INK);
     text(mouse.x + 12, mouse.y + 8, tag, PAPER);
   }
 }

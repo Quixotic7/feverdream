@@ -13094,3 +13094,42 @@ BASS'S MODULATORS WITH YOUR PRESET T4P.", one modulator on BASS. T5: BASS's step
 there, at 60. T6: a kit heard on the kit track, then an effects rack loaded on it: the trial ends as kept. On the tree before: T4's words
 "INTO MODULATOR 1 OF BASS", T5 four notes (36, 48, 52, 55), T6 the trial still running: all three failed. After: all pass; `edit304`,
 `kit305`, `lock306`, `drop309`, `smod313` pass; `strips()` only `bigBtn`.
+
+## 321. A kit of yours is named by its kind everywhere (BETA-18-REVIEW-2 T7)
+
+T7 (READ, words, reproduced): an effects rack renamed in the browser chose "your kit" + its name, while its row's key is "your effects rack"
++ its name, so the renamed row was no longer the chosen one (kit racks the same, older: "your kit" for a row keyed "your rack"). FORGET
+listed an effects rack as "T7FY  RACK" and said "FORGOT YOUR KIT T7FY.".
+
+- **The shared cause:** each place named a kit of yours by its own test. One answer now (`kitWord`: EFFECTS RACK, RACK in the RACKS list or
+  for a kit with its effects, KIT; `kitRowKind` its row's kind): the browser's rows, the rename's words and the row it chooses after,
+  the kit's own menu (`keptMenu`), FORGET's rows and words.
+- **Same pattern searched** ("your kit", "your rack", "your effects rack" in `web/js/main.js`): the save paths (`saveKit`, `saveFxRack`) set
+  their row as their list keys it; left as they are.
+
+## 322. A thing carried over a return is marked there, in its colour (BETA-18-REVIEW-2 T8)
+
+T8 (READ, look, reproduced): a thing from the browser carried over a return's or the master's column drew no drop mark, and over the shown
+return's lane the mark and the tag took the hidden track's colour (`dropTrack` answers the chosen track for the lower part).
+
+- **The shared cause:** the mark asked `dropTrack`, while the drop itself asks `dropStrip` first (297). The mark asks `dropStrip` first
+  too: over a return's or the master's column, or the shown one's lane, the box and the tag are drawn in its colour (`SCOL`).
+
+## 323. The self-test refuses a page whose engine is the Move's or the desk host's (BETA-18-REVIEW-2 T9)
+
+T9 (MAYBE, reproduced by the guard's own logic): 300's guard asked only for `?fresh`; a page served by the Move or the desk host with
+`?fresh&selftest` would have sent every test's commands to that host's live project (`?fresh` keeps the browser's data apart, not the
+host's project).
+
+- **The fix:** the guard is asked when a test is called (the page knows its engine only once it has reached it): without `?fresh`, 300's
+  words; with an engine on the Move or the desk host, "THE SELF-TEST CHANGES THE PROJECT: THIS PAGE PLAYS THE MOVE'S PROJECT, WHICH ?fresh
+  DOES NOT KEEP APART. RUN IT IN A PAGE WITH ITS OWN ENGINE. NOTHING WAS CHANGED." (builder's words). An allowed call runs as before,
+  returning what the test returns.
+
+Tests: `fdSelfTest.t789()` (page, `?fresh&vol=0&selftest`): T7 an effects rack made of return A's effects, renamed: the chosen row is "your
+effects rack" + its new name; FORGET lists "T7FY  EFFECTS RACK" and says "FORGOT YOUR EFFECTS RACK T7FY."; T8 a thing carried over return
+A's column: the tag is drawn in return A's colour (its pixel read back); T9 with the page's engine set to the Move's for the call, `edit304`
+refuses in the words above. On the tree before: all three failed ("your kitT7FY", "T7FY  RACK", "FORGOT YOUR KIT T7FY.", no mark, no
+refusal). After: all pass (the T7 check's first form looked for the row in the list before the list was drawn again, and was corrected to
+the row's key); `edit304`, `kit305`, `lock306`, `drop309`, `smod313`, `t456` pass; `strips()` only `bigBtn`; a page without `?fresh` still
+refuses in 300's words. Not tested: a page served by the Move (by reading only, as the test sets the engine by hand).
