@@ -12304,3 +12304,29 @@ Tests:
 - `fdSelfTest.strips()`: a name asked for at return A's SAVE AS A RACK keeps the hidden field inside the window and the page unscrolled;
   return A's effect menu has no SWAP row; CAT DELAY applied from it changes ECHO's values and says so; undone.
   All passing (with `bigBtn` as in 277).
+
+## 283. The left side bar's right-click: save as a rack, on a track, a return and the master
+
+The owner, in their words: "Right clicking left side bar should include option to save as a rack." and "There is no empty space SAVE
+RACK I can find"; then, of the returns: "Still unable to click on the left side and save a rack for FX on the Buses. It works on
+Tracks, not on buses." (that was the page as installed, before this change).
+
+- **A track's left bar** (MACROS, MODULATORS, EXPRESSION, RANDOMIZER): a right-click on any of its tabs opens the bar's rack list,
+  which until now only the bar under the tabs opened, and the tabs cover it (`sideTab` takes a right-click list; `macBar`). The list
+  gains SAVE EFFECTS AS A RACK under SAVE RACK when the track has an audio effect (`rackBarMenu`). No tab had a right-click list of its
+  own, so nothing was replaced and no divider was needed (the design session's rule).
+- **A return's and the master's left bar** (MACROS, MODULATORS, RANDOMIZER): a right-click on a tab or on the bar opens "RETURN A >
+  RACK": SAVE AS A RACK (its effects as an effects rack, shown when it has one) and LOAD A RACK (its effects racks), the same list
+  everywhere on the bar (`stripRackBarMenu`).
+- **Words (the design session's):** the SEQ card over a return's or the master's empty step: "No lock there: draw, and the step keeps
+  it" (and its ghost step "a ghost step: no lock there"; the tip's own line "No lock there: the step keeps it"); a return effect's
+  SAVE AS A PRESET ends ", UNTIL THIS PAGE IS CLOSED." in a fresh page, as a track's does.
+
+Tests:
+- `fdSelfTest.strips()`: a track with an effect, its modulators tab right-clicked: "KEYS > RACK: SAVE RACK|SAVE EFFECTS AS A RACK|LOAD
+  RACK...|RENAME"; return A's modulators tab and its bar: "RETURN A > RACK: SAVE AS A RACK|LOAD A RACK". All passing (with `bigBtn` as
+  in 277).
+- Checked silently in the page (`?fresh&vol=0`): track 1's modulators tab right-clicked: KIT > RACK, SAVE RACK, Enter: "SAVED YOUR RACK
+  KIT, WITH NO EFFECTS. ... UNTIL THIS PAGE IS CLOSED."; return A's modulators tab right-clicked: RETURN A > RACK with its two rows; the
+  SEQ card over return A's empty step 6: "Length of step 6: No lock there: draw, and the step keeps it. ..."; return A's DELAY, SAVE AS A
+  PRESET: "SAVED YOUR DELAY PRESET DELAY. IT IS IN THE BROWSER, UNDER YOUR PRESETS, UNTIL THIS PAGE IS CLOSED." The page not scrolled.

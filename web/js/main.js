@@ -996,8 +996,8 @@ const TABI = {
   lay: ["....#....", "..#####..", "#########", "..#####..", "#...#...#", ".##...##.", "#..###..#", ".##...##.", "...###..."],      // layers: a sheet with two more under it
   mod: [".........", ".##......", "#..#.....", "#..#.....", "#...#...#", ".....#..#", ".....#..#", "......##.", "........."],      // modulators: a wave
 };
-function sideTab(x, y, key, hue, on, live, tip, click) {
-  const over = hit(x, y, SBW - 4, 19, { tip, click });
+function sideTab(x, y, key, hue, on, live, tip, click, menu) {      // menu: its right-click list (the bar's rack list, 283)
+  const over = hit(x, y, SBW - 4, 19, menu ? { tip, click, menu } : { tip, click });
   fillr(x, y, SBW - 4, 19, on ? hue : OFF);
   if (over) box(x, y, SBW - 4, 19, INK);
   TABI[key].forEach((row, r) => { for (let i = 0; i < 9; i++) if (row[i] === "#") rect(x + 2 + i, y + 5 + r, 1, 1, on ? PAPER : hue); });
@@ -1292,7 +1292,7 @@ function macBar(x, y, h, glue) {
   sideTab(x + 2, y + 2, "mac", MACC, open, live, "The track's macros. A macro is one knob that moves any number of knobs of the track, each between a MIN and a MAX of its own: the instrument's" + (isKit ? ", a pad's, its routing's and sends" : "") + ", every effect's, every MIDI effect's, the modulators' and the mix's" + (open ? ". Click to put them away" + (live ? ": they go on working" : "") : live ? ". Put away, and working. Click to open them" : ". Click to open them"), () => {
     trackOpen("mac");
     say(open ? "THE TRACK'S MACROS ARE PUT AWAY" + (live ? ": THEY GO ON WORKING." : ".") : "THE TRACK'S MACROS ARE OPEN: " + n + " OF 16.");
-  });
+  }, () => rackBarMenu(t));                             // (a right-click on any tab: the bar's rack list; the tabs cover the bar, 283)
   if (tr(t).type !== 3) {                               // (an audio track: its macros alone, as before: nothing else of these reaches a sound player)
     const inst = instOf(t, 2);
     [["mod", ML_MOD, MOC[1], "The track's modulators", "Eight slots of LFOs, random lines and envelopes, each a number that moves by itself; map one to any knob of any device of the track for how far it moves it", "THE TRACK'S MODULATORS"],
@@ -1302,7 +1302,7 @@ function macBar(x, y, h, glue) {
       sideTab(x + 2, y + 24 + i * 22, key, hue, on, liveS, name + ". " + what + (on ? ". Click to put it away" + (liveS ? ": what it does goes on" : "") : liveS ? ". Put away, and working. Click to open it" : ". Click to open it"), () => {
         trackOpen(key);
         say(on ? loud + (key === "mod" ? " ARE PUT AWAY" + (liveS ? ": WHAT THEY DO GOES ON." : ".") : " IS PUT AWAY" + (liveS ? ": WHAT IT DOES GOES ON." : ".")) : key === "mod" ? modWords().replace(/^THE /, "THE TRACK'S ") : loud + " IS OPEN.");
-      });
+      }, () => rackBarMenu(t));
       void inst;
     });
   }
@@ -1327,6 +1327,7 @@ function rackBarMenu(t) {
   const loads = rackLoads(t), ty = tr(t).type;
   openMenu(mouse.x, mouse.y, trackName(t) + " > RACK", [
     { label: "SAVE RACK", tip: "The whole track, its instrument or kit with its effects, MIDI effects, modulators and macros, kept under a name as yours: in the browser for any project", pick: () => rackSave(t) },
+    ...(fxCount(t) ? [{ label: "SAVE EFFECTS AS A RACK", tip: trackName(t) + "'s audio effects alone, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master", pick: () => saveFxRackAsk(t) }] : []),     // (283)
     { label: "LOAD RACK...", tip: loads.length ? "One of your " + loads.length + " racks in place of what the track holds" : "You have no rack saved yet. SAVE RACK keeps this one", pick: () => setTimeout(() => loads.length ? openMenu(mouse.x, mouse.y, "LOAD RACK ONTO " + trackName(t), loads) : say("YOU HAVE NO RACK SAVED YET. SAVE RACK KEEPS THIS ONE."), 0) },
     ...(ty === 0 || ty === 2 ? [{ label: "RENAME", tip: "Give this rack a name of its own: it is kept with the project, and is the name it is saved under", pick: () => devRename(t, "RACK") }] : [])]);
 }
@@ -2249,7 +2250,7 @@ function stripPresetAsk(s, at) {                         // a strip's effect sav
   rename(sel.t, ...devNameAt(), { save: "ask", def: freeName(p.device, library.presets.filter((q) => q.device === p.device).map((q) => q.name)), what: p.device + " PRESET",
     ask: (name) => { const q = presetOfFx(P0.dev, CAT, name); if (!q) return say("THERE IS NOTHING THERE TO SAVE NOW."); const had = library.presets.some((z) => sameName(z.name, q.name) && z.device === q.device);
       merge(library, { presets: [{ name: q.name, kind: q.kind, device: q.device, text: q.text }], kits: [] }); keepLibrary(); browseTo("PRESETS"); bsel = q.device + " preset" + q.name;
-      say((had ? "REPLACED YOUR " : "SAVED YOUR ") + q.device + " PRESET " + q.name + ". IT IS IN THE BROWSER, UNDER YOUR PRESETS."); } });
+      say((had ? "REPLACED YOUR " : "SAVED YOUR ") + q.device + " PRESET " + q.name + ". IT IS IN THE BROWSER, UNDER YOUR PRESETS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")); } });
 }
 function savePresetAsk(place = chosenEffect()) {
   const t = sel.t, pad = curSlot(t), p = model && presetOf(model, t, place, CAT, "", pad);      // (pad: the place of the chosen pad's chosen layer)
@@ -3488,19 +3489,20 @@ function drawStripBar(cx) {
   {                                                     // its macros and modulators first, as a track's bar at the chain's far left (part 37; 248): MACROS and MODULATORS (no expression: nothing plays a strip)
     const side = ui.mac ? "mac" : ui.side === "mod" ? "mod" : ui.side === "rnd" ? "rnd" : "";
     fits(SBW - 1 + (side === "mac" ? macW(nmacOf()) - 1 : side === "mod" ? MDW - 1 : side === "rnd" ? rnW() - 1 : 0));
-    const bx = cx.x(), by = y();
+    const bx = cx.x(), by = y(), rk = () => stripRackBarMenu(s);
     gluedPanel(bx, by, SBW, h, GREY, side ? 2 : 0);
+    hit(bx, by, SBW, h, { tip: who + "'s bar: its macros, modulators and randomizer. Right-click to save its effects as a rack or load one", menu: rk });     // (under its tabs; their right-click is the same list, 283)
     const liveM = mapsOf().some((m) => m[2] === ML_MAC && !(m[4] & 1)), liveO = mapsOf().some((m) => m[2] === ML_MOD && !(m[4] & 1));
     sideTab(bx + 2, by + 2, "mac", MACC, side === "mac", liveM, who + "'s macros. A macro is one knob that moves any number of " + who.toLowerCase() + "'s values, each between a MIN and a MAX of its own: its effects', its MIX's and its modulators'" + (side === "mac" ? ". Click to put them away" : ". Click to open them"), () => {
       trackOpen("mac"); say(side === "mac" ? who + "'S MACROS ARE PUT AWAY" + (liveM ? ": THEY GO ON WORKING." : ".") : who + "'S MACROS ARE OPEN: " + nmacOf() + " OF 16.");
-    });
+    }, rk);
     sideTab(bx + 2, by + 24, "mod", MOC[1], side === "mod", liveO, who + "'s modulators. Eight slots of LFOs, random lines and envelopes, each a number that moves by itself; map one to any value of its effects, its MIX or a modulator below it. Its on steps are its notes" + (side === "mod" ? ". Click to put them away" : ". Click to open them"), () => {
       trackOpen("mod"); say(side === "mod" ? who + "'S MODULATORS ARE PUT AWAY" + (liveO ? ": WHAT THEY DO GOES ON." : ".") : modWords().replace(/^THE /, who + "'S "));
-    });
+    }, rk);
     { const liveR = mapsOf().some((m) => m[2] === ML_RND && !(m[4] & 1));
       sideTab(bx + 2, by + 46, "rnd", SRCC[0], side === "rnd", liveR, who + "'s randomizer. Four random sources, each given a new number by every on step of its clip; map one to any value of its effects, its MIX or its modulators and that value lands somewhere new each step" + (side === "rnd" ? ". Click to put it away" : ". Click to open it"), () => {
         trackOpen("rnd"); say(side === "rnd" ? who + "'S RANDOMIZER IS PUT AWAY" + (liveR ? ": WHAT IT DOES GOES ON." : ".") : who + "'S RANDOMIZER IS OPEN: FOUR SOURCES, A NEW NUMBER EACH ON STEP.");
-      }); }
+      }, rk); }
     cx.skip(SBW - 1);
     if (side === "rnd") { rndStrip(cx.x(), by, h, stripPlaces(s)[0] ? stripPlaces(s)[0].dev.id : (0xFFFFFF00 + s) >>> 0, 1); cx.skip(rnW() - 1 + 4); }
     else if (side === "mac") { macStrip(cx.x(), by, h, 1); cx.skip(macW(nmacOf()) - 1 + 4); }
@@ -3856,6 +3858,13 @@ function fxChainOf(t) {                                 // t a track, or a retur
 const fxCount = (t) => fxChainOf(t).fx.length;
 function fxRackRows(t) {
   return library.kits.filter(fxRack).map((k) => ({ label: k.name + "  EFFECTS", tip: "Your effects rack " + k.name + ": its effects in place of " + fxName(t) + "'s" + (t < 0 ? ", with its macros and modulators" : "; the track keeps its instrument, MIDI effects, macros and modulators") + ". Undo brings these back", pick: () => setTimeout(() => loadFxRack(k, t), 0) }));
+}
+function stripRackBarMenu(s) {                          // a return's or the master's left bar, right-clicked: its effects as a rack (283)
+  devMenuAt = { x: mouse.x, y: mouse.y };
+  const t = sxT(s);
+  openMenu(mouse.x, mouse.y, SNAME[s] + " > RACK", [
+    ...(fxCount(t) ? [{ label: "SAVE AS A RACK", tip: SNAME[s] + "'s effects, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master. Its mix is not in it", pick: () => saveFxRackAsk(t) }] : []),
+    { label: "LOAD A RACK", tip: "One of your effects racks in place of " + SNAME[s] + "'s effects, macros and modulators. Undo brings back what it had", pick: () => setTimeout(() => fxRackMenu(t, mouse.x, mouse.y), 0) }]);
 }
 function fxRackMenu(t, x, y) {                          // a return's or the master's LOAD A RACK: effects racks only
   const rows = fxRackRows(t);
@@ -6577,6 +6586,10 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         library.kits = library.kits.filter((q) => q !== k); keepLibrary(); }
       // a name asked for near the right edge (282): the hidden field stays inside the window and the page does not scroll sideways
       { saveFxRackAsk(A); await wait(100); const rb = nameIn.getBoundingClientRect(); out.nameInWindow = rb.right <= innerWidth && scrollX === 0 && document.documentElement.scrollWidth <= innerWidth; renameEnd(false); }
+      // the left bar's tabs, right-clicked (283, the owner): a track's opens the bar's rack list; a return's its effects-rack list
+      { const t1 = [...Array(8).keys()].find((q) => fxCount(q) > 0) ?? t0, tabRows = (re) => { const h = hits.find((q) => re.test(q.tip || "") && q.menu); menu = null; if (h) h.menu(); const r = menu ? menu.title + ": " + menu.items.map((q) => q.label).join("|") : ""; menu = null; return r; };
+        select(t1, sel.c); ui.tab = 0; frame1(); out.barTrack = tabRows(/^The track's (macros|modulators)/);
+        selectStrip(0); ui.tab = 0; frame1(); out.barReturn = tabRows(/^RETURN A's modulators/); out.barReturnBack = tabRows(/^RETURN A's bar/); }
       // a return's effect's right-click (282): no SWAP FOR rows (the owner: the device's swap button does that); a factory preset
       // applied by its row (it threw before: the values are an object by id)
       { const ek = effectKinds().find(([nm]) => nm === "ECHO"), wasK = stripPlaces(0)[0] && stripPlaces(0)[0].dev.type;
@@ -6619,7 +6632,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       && /^RENAME\|(PLAY|STOP)\|COPY\|PASTE HERE\|(DELETE|NEW CLIP)$/.test(out.slotRows) && out.pastedOnB && /HOLDS LOCKS ONLY/.test(out.noTrackPaste) && out.modeToggle && out.folNamesReturn
       && out.colRowsA === "MUTE|STOP ITS CLIP|COPY THE TRACK|PASTE OVER IT|SAVE AS A RACK|LOAD A RACK" && out.colRowsM === "STOP ITS CLIP|LOAD A RACK"
       && out.fxSaved && out.fxOnB && out.fxUndone && out.fxTrackSave === true && out.fxTrackList && /LOAD A RACK/.test(out.fxTrackRows)
-      && out.fxMenuNoSwap && out.fxFactory && out.fxFactoryUndone && out.nameInWindow && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed && out.phoneStep
+      && out.fxMenuNoSwap && out.fxFactory && out.fxFactoryUndone && out.nameInWindow
+      && /> RACK: SAVE RACK\|SAVE EFFECTS AS A RACK\|LOAD RACK\.\.\./.test(out.barTrack) && out.barReturn === "RETURN A > RACK: SAVE AS A RACK|LOAD A RACK" && out.barReturnBack === out.barReturn && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed && out.phoneStep
       && out.fnAdd === "QUANTIZE|HUMANIZE|SWING|LENGTH" && /^\[4,0,\d+\]$/.test(out.fnSwing) && out.fnRow === "TAKE IT OUT|MAKE IT QUANTIZE|MAKE IT HUMANIZE|MAKE IT SWING|MAKE IT LENGTH" && out.fnGone;
     console.log("STRIPS page check", JSON.stringify(out));
     return out;
@@ -12385,7 +12399,7 @@ function seqRow(x, y, kind, cw, H, G) {
   const live = hs >= 0 && hs < len, hn = live ? D.get(hs) || [] : [], hq = live ? trigAt(hs) : null;
   if (kind >= 1 && kind <= 4) {                           // bars: painted with the pointer
     const hg = live ? ghostAt(hs) : [0, 0, 0], hv = kind === 4 ? (live ? hq[0] : 0) : hn.length ? hn[0][[0, 3, 4, 1][kind]] : hg[kind - 1];
-    const cur = !live ? "" : hn.length ? seqWord(kind, hv).toLowerCase() : (kind === 4 ? hv !== 100 : hv) ? seqWord(kind, hv).toLowerCase() + ", a ghost step: no note there" : "no note there: draw, and the step keeps it";
+    const cur = !live ? "" : hn.length ? seqWord(kind, hv).toLowerCase() : (kind === 4 ? hv !== 100 : hv) ? seqWord(kind, hv).toLowerCase() + (SQS >= 0 ? ", a ghost step: no lock there" : ", a ghost step: no note there") : SQS >= 0 ? "No lock there: draw, and the step keeps it" : "no note there: draw, and the step keeps it";     // (a return's step: the design session's words, 283)
     const paint = () => {
       const s = p0 + kAt(mouse.x), f = sqLim((base - mouse.y) / span, 0, 1);
       if (s >= len) return 0;                              // (no note there: the value is the step's own, a ghost step)
@@ -12402,7 +12416,7 @@ function seqRow(x, y, kind, cw, H, G) {
       seqSet(G, kind, s, v); seqLiveSet(s, SEQK[kind], seqShort(kind, v));
       return 0;
     };
-    hit(x, y, 16 * cw, H, { tip: SEQKN[kind] + (live ? " of step " + (hs + 1) + ": " + cur : "") + "\n- Drag in a column: sets it\n- Drag across: paints\n- Double-click, or a drag out below: clears it\n- Right-click: the step's list\n- No note there: the step keeps it" + (kind === 3 ? "\n- Up: late. Down: early" : kind === 2 ? "\n- A quarter of a step to 32 steps\n- By quarters to four, then whole steps" : ""),
+    hit(x, y, 16 * cw, H, { tip: SEQKN[kind] + (live ? " of step " + (hs + 1) + ": " + cur : "") + "\n- Drag in a column: sets it\n- Drag across: paints\n- Double-click, or a drag out below: clears it\n- Right-click: the step's list\n- " + (SQS >= 0 ? "No lock there" : "No note there") + ": the step keeps it" + (kind === 3 ? "\n- Up: late. Down: early" : kind === 2 ? "\n- A quarter of a step to 32 steps\n- By quarters to four, then whole steps" : ""),
       start: () => { seqTapAt(kind, p0 + kAt(mouse.x)); return paint(); }, drag: paint, menu: () => { const s = p0 + kAt(mouse.x); if (s < len) stepMenu(s, kind); },
       dbl: (p) => { const s = p0 + kAt(p.x); if (s >= len || !seqTap.same) return; seqPaint = { kind: -1, set: new Set(), last: null }; seqClear(G, kind, s); seqClearSay(kind, s); },
       end: () => { const p = seqPaint; seqPaint = { kind: -1, set: new Set(), last: null }; if (p.last && p.kind === kind) say(SEQKN[kind].toUpperCase() + " OF " + (p.set.size > 1 ? p.set.size + " STEPS PAINTED. THE LAST, STEP " + (p.last[0] + 1) + ": " : "STEP " + (p.last[0] + 1) + ": ") + (p.last[1] === null ? "CLEARED, THE TRACK'S OWN AGAIN" : seqWord(kind, p.last[1])) + "."); } });
