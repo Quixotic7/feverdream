@@ -242,8 +242,8 @@ static void write_clip(FILE *f, const fd_clip *q, int c);
 static void write_maps(FILE *f, const fd_project *p, int t, int kit);
 static void write_head(FILE *f, const fd_project *p)
 {
-    fd_inst in[16];                                     /* the returns' first places, the master, and the strips' further places (docs/M0-AUDIT.md 227) */
-    const int n = r_list((fd_project *)p, -1, in, 16);
+    fd_inst in[FD_NPINST];                              /* the returns' first places, the master, the strips' further places (227) and their modulators (285) */
+    const int n = r_list((fd_project *)p, -1, in, FD_NPINST);
     int i;
     fprintf(f, "\"feverdream\":4,\"name\":");
     wstr(f, p->name);

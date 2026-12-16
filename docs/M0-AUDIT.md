@@ -12368,3 +12368,35 @@ Tests:
 - `tools/fm1test.c`: return A's options list left with Back, the tracks; the FM-1's ALGORITHM on the track's effect replaces the
   track's, return A's as it was; return A's modulators' list left with Back; ALGORITHM on the track's modulator replaces the
   track's, return A gains none. Before: four failures; now passing.
+
+## 285. A save keeps every return's and the master's device and modulator (BETA-18-REVIEW A2, C4)
+
+A2: the project file's writer listed the project's own devices into a list of 16 (`write_head`, `core/store.c`). The project
+holds up to 39 now (both returns' first places, the master, the strips' further places, their 24 modulators); `put()` drops what
+is past the list's end, in the order returns, master, further places, modulators: the master's modulators went first, then return
+B's. The same writer makes the page's copy and the deltas, so a page never saw them either.
+
+- **The fix:** one named maximum, `FD_NPINST` (`core/core.h`: 3 + 3 × FD_NINS + 3 × FD_NMOD = 39), the writer's list sized by it;
+  `core/registry.c` checks at compile time that it holds everything `r_list` puts in the project's list and that `FD_NINST` (every
+  other caller's size) is at least as large. The further places' loop counts by `FD_NINS` rather than 12.
+- **C4:** in a strip's own list (`r_list` with FD_NT + s) an effect's data was set on the last entry even when `put()` had added
+  nothing (the list full): the entry before took the later effect's data. It is now set only where that effect was put, as the
+  project's branch already did. C4's second part (`static smix[2]` filled in two statements, read by two threads) was not
+  reproduced: no test reaches the race; left as it is and reported.
+- **Same pattern searched:** every `fd_inst x[N]` and `r_list(…, N)` in `core/`, `plat/` and `tools/`: the engine's other lists are
+  `FD_NINST`; only tests ask for short lists on purpose.
+
+Owed from 282, measured on the unit then: GATE from return A's pad, held: `sxp` 0; let go: -1; from playing and from stopped, on
+PROJECT_2.
+
+Measured at 284's install (the unit, PROJECT_2, test mode, both returns' clips with locks and the master's clip playing, 23 s): the
+middle block 8.8 % of a block, the 99th of a hundred 12.5 %, the worst ten seconds 14.6 % (31.0 % in the ten seconds where Play
+started, also the worst since launch), none over 70 %, the reckoned cost 85 of 700. Not confirmed: that the master's clip held a
+lock in that run.
+
+Tests:
+- `tools/cmdtest.c`: every place of both returns and the master filled (4/4/4) and all 24 modulators, each with a value of its own;
+  saved and read back: places, kinds, modulators, ids and values as they were. Before: "3 modulators kept". C4: return A's devices
+  listed into a list of one: its first effect's data is its own (before: the fourth effect's).
+- `web/test.mjs`: 8 modulators each on return A, return B and the master from the page's calls: all 24 in a page's copy (before:
+  8/5/0).

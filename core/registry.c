@@ -23,6 +23,8 @@ _Static_assert(offsetof(fd_track, pan) == offsetof(fd_track, level) + sizeof(flo
 _Static_assert(offsetof(fd_track, send) == offsetof(fd_track, level) + 2 * sizeof(float), "the mix's values are not side by side");
 _Static_assert(MX_NP == 4, "the mix is level, pan and two sends");
 
+_Static_assert(FD_NPINST >= 2 + 1 + 3 * FD_NINS + 3 * FD_NMOD, "the project's list has room for every device r_list puts in it");
+_Static_assert(FD_NPINST <= FD_NINST, "a list of FD_NINST holds the project's devices");
 static int put(fd_inst *o, int n, int max, uint32_t id, const fd_devtype *ty, int role, int at, int on, float *p, int np)
 {
     if (n >= max || !ty)
@@ -51,11 +53,11 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
             else
                 n = put(o, n, max, p->id_fx[i], r_type(DT_DELAY + p->ret[i] % 3), RL_FX, i, !(p->xoff >> (i * 4) & 1), p->fx, FX_NP);
         n = put(o, n, max, p->id_fx[3], r_type(DT_MASTER), RL_FX, 3, 1, p->fx, FX_NP);
-        for (i = 0; i < 12; i++)                        /* the strips' further places: a return's second to fourth, the master's four (docs/M0-AUDIT.md 227) */
-            if (p->xk[i / 4][i % 4]) {
-                n = put(o, n, max, p->xid[i / 4][i % 4], r_type_ins(p->xk[i / 4][i % 4]), RL_SFX, i, !(p->xoff >> i & 1), p->xp[i / 4][i % 4], FD_INSP);
-                if (n && o[n - 1].id == p->xid[i / 4][i % 4])
-                    o[n - 1].blob = p->xblob[i / 4][i % 4];
+        for (i = 0; i < 3 * FD_NINS; i++)               /* the strips' further places: a return's second to fourth, the master's four (docs/M0-AUDIT.md 227) */
+            if (p->xk[i / FD_NINS][i % FD_NINS]) {
+                n = put(o, n, max, p->xid[i / FD_NINS][i % FD_NINS], r_type_ins(p->xk[i / FD_NINS][i % FD_NINS]), RL_SFX, i, !(p->xoff >> i & 1), p->xp[i / FD_NINS][i % FD_NINS], FD_INSP);
+                if (n && o[n - 1].id == p->xid[i / FD_NINS][i % FD_NINS])
+                    o[n - 1].blob = p->xblob[i / FD_NINS][i % FD_NINS];
             }
         for (i = 0; i < 3 * FD_NMOD; i++)               /* the strips' modulators, at 8 s + slot (part 37; 248) */
             if (p->sxm[i / FD_NMOD].mod[i % FD_NMOD] != MO_NONE)
@@ -71,8 +73,9 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
         const fd_mm *mm = &p->sxm[s];
         for (i = 0; i < m_sx_n(p, s); i++) {
             const int first = s < 2 && i == 0;
-            n = put(o, n, max, first ? p->id_fx[s] : p->xid[s][i], r_type_ins(m_sx_kind(p, s, i)), first ? RL_FX : RL_SFX, first ? s : s * 4 + i, !(p->xoff >> (s * 4 + i) & 1), first ? p->retp[s] : p->xp[s][i], FD_INSP);
-            if (n)
+            const uint32_t id = first ? p->id_fx[s] : p->xid[s][i];
+            n = put(o, n, max, id, r_type_ins(m_sx_kind(p, s, i)), first ? RL_FX : RL_SFX, first ? s : s * 4 + i, !(p->xoff >> (s * 4 + i) & 1), first ? p->retp[s] : p->xp[s][i], FD_INSP);
+            if (n && o[n - 1].id == id)                 /* (only where this one was put: a list too short keeps the one before as it was, BETA-18-REVIEW C4) */
                 o[n - 1].blob = p->xblob[s][i];
         }
         if (!smix[s == 2].dev)

@@ -997,6 +997,9 @@ int fd_devices_load(const char *dir, void (*log)(const char *line));
 enum { RL_SEQ, RL_SRC, RL_PAD, RL_INS, RL_MIX, RL_FX, RL_STRIP, RL_LAY, RL_MFX, RL_MOD, RL_SFX, RL_SMIX, RL_SMOD };     /* RL_SMIX, RL_SMOD: a strip's MIX (at the strip; its values are not one row: p is 0, dev_get/dev_set reach them) and its modulators (at 8 s + slot): listed as a strip's own, r_list(p, FD_NT + s) (248) */      /* RL_SFX: a strip's further place, at s * 4 + place (docs/M0-AUDIT.md 227) */      /* RL_MFX: a MIDI effect, at its place in the zone */
 typedef struct { uint32_t id; const fd_devtype *ty; uint8_t role, at, on; float *p; int np; int16_t *blob; } fd_inst;      /* blob: its numbers beside its values, ty->blob of them; 0: none */
 #define FD_NINST (16 + 2 * FD_NPAD + FD_NXL + FD_NINS + FD_NMFX + FD_NMOD)
+/* the project's own devices at most (r_list with t -1): both returns' first places and the master, the strips' further
+ * places (all three strips' four), and the strips' modulators. The file's writer lists them all (BETA-18-REVIEW A2, 285) */
+#define FD_NPINST (3 + 3 * FD_NINS + 3 * FD_NMOD)
 int r_list(fd_project *p, int t, fd_inst *out, int max);        /* a track's, in the order the sound passes them; t -1: the returns and the master */
 int r_lock_carry(fd_project *p, int from, int to, uint32_t inst, int param, uint32_t *oi, int *op);    /* a lock carried to another track or strip: the same kind's nth, the MIX's same value; 0 dropped (261) */
 int r_find(fd_project *p, int t, uint32_t id, fd_inst *out);    /* 1: found on that track (t -1: among the project's) */

@@ -695,6 +695,48 @@ int main(void)
         ok("a mute lock is refused, a track's and a return's, however it is asked for", !r1 && !r2 && !r3, d);
     }
 
+    {   /* every place of both returns and the master and all their modulators, saved and read back (BETA-18-REVIEW A2, docs/M0-AUDIT.md 285) */
+        static fd_project back;
+        static const int KIND[4] = { IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP };
+        char d[300], *t2;
+        size_t n2 = 0;
+        int s, i, added = 0, mods = 0, same = 1, kept = 0, r1;
+        m_project_blank(&P);
+        for (s = 0; s < 3; s++) {
+            for (i = m_sx_n(&P, s); i < FD_NINS; i++)
+                added += C(FC_STRIP_FX, -1, -1, s, 0, KIND[i], 0);
+            for (i = 0; i < FD_NMOD; i++)
+                mods += C(FC_MOD, FD_NT + s, -1, 1, -1, 1 + i % (MO_N - 1), 0);
+        }
+        for (s = 0; s < 3; s++)
+            for (i = 0; i < FD_NMOD; i++)
+                P.sxm[s].modp[i][0] = 0.1f + 0.01f * (float)(s * FD_NMOD + i);     /* a value of its own each, to be read back */
+        t2 = st_to_text(&P, &n2);
+        memset(&back, 0, sizeof back);
+        r1 = t2 && st_from_text(&back, t2, n2);
+        for (s = 0; s < 3; s++) {
+            same &= m_sx_n(&back, s) == m_sx_n(&P, s);
+            for (i = 0; i < m_sx_n(&P, s); i++)
+                same &= m_sx_kind(&back, s, i) == m_sx_kind(&P, s, i);
+            for (i = 0; i < FD_NMOD; i++) {
+                kept += back.sxm[s].mod[i] != MO_NONE;
+                same &= back.sxm[s].mod[i] == P.sxm[s].mod[i] && back.sxm[s].id_mod[i] == P.sxm[s].id_mod[i] && fabsf(back.sxm[s].modp[i][0] - P.sxm[s].modp[i][0]) < 1e-4f;
+            }
+        }
+        snprintf(d, sizeof d, "places %d/%d/%d (%d added), modulators %d/%d/%d (%d added); read back: places %d/%d/%d, %d modulators kept",
+                 m_sx_n(&P, 0), m_sx_n(&P, 1), m_sx_n(&P, 2), added, mm_mod_n(&P.sxm[0]), mm_mod_n(&P.sxm[1]), mm_mod_n(&P.sxm[2]), mods,
+                 m_sx_n(&back, 0), m_sx_n(&back, 1), m_sx_n(&back, 2), kept);
+        ok("every place of the returns and the master and their 24 modulators are saved and read back, each as it was", r1 && m_sx_n(&P, 0) == FD_NINS && m_sx_n(&P, 1) == FD_NINS && m_sx_n(&P, 2) == FD_NINS
+           && mods == 3 * FD_NMOD && kept == 3 * FD_NMOD && same, d);
+        free(t2);
+        {                                                   /* C4: a list too short for a strip's second effect leaves the first one's data its own */
+            fd_inst one[1];
+            const int n1 = r_list(&P, FD_NT, one, 1);
+            snprintf(d, sizeof d, "%d listed, its data %s", n1, n1 == 1 && one[0].blob == P.xblob[0][0] ? "its own" : one[0].blob == P.xblob[0][1] ? "the second effect's" : "another's");
+            ok("a return's devices listed into too short a list: each one's data is its own (BETA-18-REVIEW C4)", n1 == 1 && one[0].blob == P.xblob[0][0], d);
+        }
+    }
+
     free(a);
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

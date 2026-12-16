@@ -570,6 +570,15 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("a strip's macro reaches its MIX and its effect, and a modulator goes on it, from the page", r1.ok && maps.length === 2 && Math.abs((mm.mac || [])[0] - 1) < 1e-4 && mod,
     [r1.ok ? "level mapped" : "level refused: " + r1.err, maps.length + " maps", "macro " + ((mm.mac || [])[0]), mod ? "LFO there" : "no LFO"].join(", "));
 }
+{ // the returns' and the master's 24 modulators all reach a page's copy (BETA-18-REVIEW A2, docs/M0-AUDIT.md 285)
+  const x = engine();
+  x.w_new(); x.fl = 0;
+  let took = 0;
+  for (const t of [8, 9, 10]) for (let i = 0; i < 8; i++) { x.w_mod(t, 1, -1, 1 + (i % 3)); took += x.last.ok ? 1 : 0; }
+  const smods = (x.model().devices || []).filter((d) => d.role === "smod");
+  const each = [0, 1, 2].map((s) => smods.filter((d) => d.at >= 8 * s && d.at < 8 * s + 8).length);
+  ok("all 24 modulators of both returns and the master are in a page's copy of the project", took === 24 && smods.length === 24 && each.every((n) => n === 8), took + " added; the page has " + each.join("/"));
+}
 { // the last of a strip's clips that held anything deleted: a client's copy holds none, as the file does (review 10)
   const x = engine();
   x.w_new();
