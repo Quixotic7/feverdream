@@ -3249,6 +3249,111 @@ static void test_rec_reader2(void)
            !bad461 && span_same && ended, why);
         C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     }
+    /* 466: a value that cannot be locked, sent with the recording clip and a step (as the page sends every value while a step is chosen): taken, the
+     * device's own value set, the clip untouched; a value that can be locked: refused */
+    rt_setup();
+    w_insadd(1, -1, IN_DRIVE);
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    play(bar_s() * 1.5, 0);
+    {
+        static fd_clip cl466;
+        const float auto0 = dev_get(1, DV_INS1, 5);
+        cl466 = P.t[1].clip[4];
+        a = lock_at(1, 4, DV_INS1, 5, 3, auto0 > 0.5f ? 0.0f : 1.0f);
+        b = !memcmp(&P.t[1].clip[4], &cl466, sizeof cl466) && fabsf(dev_get(1, DV_INS1, 5) - auto0) > 0.5f;
+        c0 = lock_at(1, 4, DV_INS1, 0, 3, 0.5f);
+        snprintf(why, sizeof why, "AUTO (no lock) with a step: taken %d, its value set and the clip untouched %d; DRIVE (a lock) with a step: taken %d; recording %d", a, b, c0, q_rec_slot(1, 0) == 4);
+        ok("466: with the recording clip and a step, a value that cannot be locked is set as ever; only a real lock into it is refused", a && b && !c0 && q_rec_slot(1, 0) == 4 && Q.rec, why);
+    }
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* 467: a command on the recording clip that would change nothing does nothing: no step kept, the redo kept; one whose cast changes it refused */
+    rt_setup();
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    play(bar_s() * 1.5, 0);
+    C(FC_NOTE_TOGGLE, 3, 2, 0, 70, 0, 0), C(FC_UNDO, -1, -1, 0, 0, 0, 0);       /* (a redo waiting) */
+    {
+        static fd_clip cl467;
+        const int dep = u_depth(), rdo = u_redo_depth();
+        const fd_clip *cl = &P.t[1].clip[4];
+        int taken = 0, still;
+        cl467 = *cl;
+        taken += C(FC_CLIP_SPAN, 1, 4, cl->la, cl->len, cl->pages, 0) != -1000;
+        taken += C(FC_CLIP_LEN, 1, 4, cl->len, 0, 0, 0) != -1000;
+        taken += set(1, 4, DV_SEQ, CL_SPEED, cl->speed), taken += set(1, 4, DV_SEQ, CL_FEEL, cl->feel);
+        taken += set(1, 4, DV_SEQ, CL_LEN, cl->len), taken += set(1, 4, DV_SEQ, CL_DIR, cl->dir);
+        still = !memcmp(cl, &cl467, sizeof cl467) && u_depth() == dep && u_redo_depth() == rdo;
+        a = C(FC_CLIP_SPAN, 1, 4, -1, 65552, -1, 0), b = C(FC_CLIP_SPAN, 1, 4, -1, 65536, -1, 0);
+        snprintf(why, sizeof why, "six commands to its own values: %d taken; clip, undo depth (%d) and redo (%d) unchanged %d; CLIP_SPAN b 65552: %d, b 65536: %d",
+                 taken, dep, rdo, still, a, b);
+        ok("467: a command to the recording clip's own shape or values does nothing (no step, the redo kept); a length that casts to another is refused",
+           taken == 6 && still && a == -1000 && b == -1000 && q_rec_slot(1, 0) == 4, why);
+    }
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* 468: an audio take saved with its loop from page 9 and a stretch of 256 (possible at 3d12b29) loads with its whole stretch, its loop's page down */
+    {
+        size_t n;
+        char *text;
+        fresh();
+        C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);
+        P.t[3].clip[2].used = 1, P.t[3].clip[2].au = 1, P.t[3].clip[2].as = 0.1f, P.t[3].clip[2].ae = 0.9f;
+        P.t[3].clip[2].la = 8, P.t[3].clip[2].len = 256, P.t[3].clip[2].pages = 16;
+        text = st_to_text(&P, &n);
+        fresh();
+        {
+            const fd_cmd k = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+            fd_reply rr;
+            a = fd_cmd_apply(&k, text, (int)n, &rr);
+        }
+        snprintf(why, sizeof why, "loaded %d: la %d len %d au %d, its sound %.1f to %.1f", a, P.t[3].clip[2].la, P.t[3].clip[2].len, P.t[3].clip[2].au, (double)P.t[3].clip[2].as, (double)P.t[3].clip[2].ae);
+        ok("468: an audio clip read from a file keeps its stretch (256), its loop's page brought down", a && P.t[3].clip[2].au == 1 && P.t[3].clip[2].len == 256 && P.t[3].clip[2].la == 0, why);
+        free(text);
+    }
+    /* 469: with a note played and a knob's lock recorded in the clip, each edit addressed to them is refused, the Move's form (FD_CF_CONT) too, and
+     * the clip's bytes stay; TUMBLE refused; LANE_SET b 4 (its pad's pitch, the track's) taken; CAPTURE of notes held from a stopped clock refused;
+     * the note and the lock land */
+    {
+        static fd_clip cl469;
+        int st, pi, ls, bad = 0, n = 0, lane4, capn, capr;
+        char list[300] = "";
+        rt_setup();
+        w_insadd(1, -1, IN_DRIVE);
+        C(FC_PAD, 1, -1, 72, 100, 0, 0), play(0.1, 0), C(FC_PAD, 1, -1, 72, 0, 0, 0);     /* (played with the clock stopped: kept for CAPTURE) */
+        capn = q_capture_n(1);
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        play(0.25, 0), note(1, 60, 0.2), set(1, -1, DV_INS1, 0, 0.3f), play(bar_s() * 1.5 - 0.45, 0);
+        st = P.t[1].clip[4].nn ? P.t[1].clip[4].n[0].step : 0, pi = P.t[1].clip[4].nn ? P.t[1].clip[4].n[0].pitch : 60;
+        ls = P.t[1].clip[4].nl ? P.t[1].clip[4].l[0].step : 0;
+        for (int fl = 0; fl < 2; fl++) {
+            const struct { int op, a, b, d; float v; const char *name; } R[] = {
+                { FC_NOTE_MOVE, st, pi, (st + 2) * 24, 0, "NOTE_MOVE" }, { FC_NOTE_DEL, st, pi, 0, 0, "NOTE_DEL" }, { FC_NOTE_SET, st, pi, 30, -1, "NOTE_SET" },
+                { FC_STEP_CLEAR, st, 0, 0, 0, "STEP_CLEAR" }, { FC_STEP_UNSET, st, 7, 0, 0, "STEP_UNSET" }, { FC_NOTE_EDIT, st, pi, 0, 33, "NOTE_EDIT" },
+                { FC_TRIG_SET, st, 0, 0, 40, "TRIG_SET" }, { FC_PARAM_UNLOCK, 0, ls, (int)P.t[1].id_ins[0], 0, "PARAM_UNLOCK" }, { FC_TUMBLE, 0, 64, 0, 0, "TUMBLE" },
+                { FC_NOTE_TOGGLE, st, pi, 0, 0, "NOTE_TOGGLE" }, { FC_NOTE_PUT, st, pi, 20, 0, "NOTE_PUT" },
+            };
+            for (size_t i = 0; i < sizeof R / sizeof R[0]; i++) {
+                const fd_cmd k = { (uint16_t)R[i].op, (uint16_t)(fl ? FD_CF_CONT : 0), 0, 1, 4, -1, -1, R[i].a, R[i].b, R[i].d, R[i].v };
+                fd_reply rr;
+                int res;
+                cl469 = P.t[1].clip[4];
+                res = fd_cmd_apply(&k, 0, 0, &rr) ? rr.result : -1000;
+                n++;
+                if (res != -1000 || memcmp(&P.t[1].clip[4], &cl469, sizeof cl469)) {
+                    bad++;
+                    snprintf(list + strlen(list), sizeof list - strlen(list), " %s%s", R[i].name, fl ? "(cont)" : "");
+                }
+            }
+        }
+        lane4 = C(FC_LANE_SET, 1, 4, 0, 4, 62, 0);
+        capr = C(FC_CAPTURE, 1, 4, 0, 0, 0, 0);
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+        play(0.05, 0);
+        snprintf(why, sizeof why, "a note on step %d and a lock on step %d; %d edits of them, %d not refused or changed it:%s; LANE_SET b 4 %d; CAPTURE of %d held notes %d; then notes %d locks %d len %d",
+                 st, ls, n, bad, list, lane4, capn, capr, P.t[1].clip[4].nn, P.t[1].clip[4].nl, P.t[1].clip[4].len);
+        ok("469: edits of a played note and a recorded lock, plain and the Move's form, are refused and leave the clip's bytes; TUMBLE and CAPTURE refused; LANE_SET b 4 taken; the note and lock land",
+           P.t[1].clip[4].nn == 1 && P.t[1].clip[4].nl >= 1 && !bad && lane4 != -1000 && capn > 0 && capr == -1000 && P.t[1].clip[4].len == 32, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        C(FC_CAPTURE, 1, 0, 1, 0, 0, 0);                 /* (what was held for CAPTURE forgotten: the next check starts with none) */
+    }
     /* 461: the Move's plain Record, no REC_CLIP: a step toggled, LENGTH, SPEED and Capture on the playing clip as at 3d12b29 */
     {
         int tg, ln, sp, cp;

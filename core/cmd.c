@@ -383,6 +383,36 @@ static int rec_seq_changes(int t, int c, int id, float v)      /* PARAM_SET of t
     default: return 0;
     }
 }
+/* CLIP_SPAN's and CLIP_LEN's change of a clip's shape: the commands' own code, and the judgement of 461 on a copy (the same casts, 467) */
+static void span_do(fd_clip *cl, const fd_cmd *k)
+{
+    int top;
+    if (k->a >= 0)
+        cl->la = (uint16_t)(k->a >= FD_NPAGE ? FD_NPAGE - 1 : k->a);
+    top = (FD_NPAGE - cl->la) * 16;
+    if (k->b >= 0)
+        cl->len = (uint16_t)(k->b < 1 ? 1 : k->b);
+    if (cl->len > top)
+        cl->len = (uint16_t)top;
+    if (k->d >= 0)
+        cl->pages = (uint16_t)(k->d < 1 ? 1 : k->d > FD_NPAGE ? FD_NPAGE : k->d);
+    cl->used = 1;
+    m_clip_bound(cl);                                   /* (the one guard: 395) */
+}
+static void len_do(fd_clip *cl, const fd_cmd *k)
+{
+    cl->len = (uint16_t)(k->a < 1 ? 1 : k->a > FD_NS ? FD_NS : k->a);
+    cl->used = 1;
+    m_clip_bound(cl);                                   /* (within its loop's room: a loop from page 9 holds 128 steps, 455) */
+}
+static int shape_same(const fd_clip *cl, void (*f)(fd_clip *, const fd_cmd *), const fd_cmd *k)
+{
+    static fd_clip tmp;                                 /* (a clip is large: the file's own temporary, 391) */
+    tmp = *cl;
+    f(&tmp, k);
+    return tmp.la == cl->la && tmp.len == cl->len && tmp.pages == cl->pages;
+}
+/* 1: refused; 2: it would change nothing, so it does nothing, an OK reply and no step kept (467); 0: neither */
 static int rec_busy(const fd_cmd *k)
 {
     const int t = k->t, c = k->c;
@@ -391,23 +421,17 @@ static int rec_busy(const fd_cmd *k)
         return 0;
     cl = &P.t[t].clip[c];
     switch (k->op) {
-    case FC_NOTE_TOGGLE: case FC_NOTE_SET: case FC_TRIG_SET: case FC_LANE_SET: case FC_TUMBLE: case FC_STEP_TOOL: case FC_NOTE_PUT: case FC_NOTE_DEL:
+    case FC_LANE_SET:
+        return k->b != 4;                               /* (b 4 is its pad's pitch: the track's, not the clip's: 469) */
+    case FC_NOTE_TOGGLE: case FC_NOTE_SET: case FC_TRIG_SET: case FC_TUMBLE: case FC_STEP_TOOL: case FC_NOTE_PUT: case FC_NOTE_DEL:
     case FC_NOTE_EDIT: case FC_STEP_CLEAR: case FC_FN: case FC_NOTE_MOVE: case FC_LANE_MODE: case FC_STEP_UNSET: case FC_PARAM_UNLOCK:
         return 1;
     case FC_CAPTURE:
         return k->a != 1;                               /* (a 1 only forgets what was played: no clip changes) */
-    case FC_CLIP_SPAN: {                                /* the shape it would give, against the shape it has */
-        const int la = k->a >= 0 ? (k->a >= FD_NPAGE ? FD_NPAGE - 1 : k->a) : cl->la, top = (FD_NPAGE - la) * 16;
-        int len = k->b >= 0 ? (k->b < 1 ? 1 : k->b) : cl->len;
-        const int pages = k->d >= 0 ? (k->d < 1 ? 1 : k->d > FD_NPAGE ? FD_NPAGE : k->d) : cl->pages;
-        len = len > top ? top : len;
-        return la != cl->la || len != cl->len || (pages != cl->pages && pages > (la * 16 + len + 15) / 16);
-    }
-    case FC_CLIP_LEN: {
-        int len = k->a < 1 ? 1 : k->a > FD_NS ? FD_NS : k->a;
-        len = len > (FD_NPAGE - cl->la) * 16 ? (FD_NPAGE - cl->la) * 16 : len;
-        return len != cl->len;
-    }
+    case FC_CLIP_SPAN:                                  /* the shape it would give, by its own code on a copy, against the shape it has: refused, or nothing to do (467) */
+        return shape_same(cl, span_do, k) ? 2 : 1;
+    case FC_CLIP_LEN:
+        return shape_same(cl, len_do, k) ? 2 : 1;
     default:
         return 0;
     }
@@ -1536,8 +1560,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 {
     const int t = k->t, c = k->c;
     int i;
-    if (rec_busy(k))
-        return refuse(r, REC_BUSY);
+    {
+        const int rb = rec_busy(k);
+        if (rb == 1)
+            return refuse(r, REC_BUSY);
+        if (rb == 2)
+            return 1;
+    }
     switch (k->op) {
     case FC_NOP:
         break;
@@ -3273,8 +3302,6 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         const int lc = rs >= 0 && rs < FD_NS ? Q.tr[t].clip : c, ls = rs >= 0 && rs < FD_NS ? rs : k->b, live = lc != c;
         int dv = k->dv, pad = k->pad, lay = pad >= 0 ? 0 : tr->lay_sel, ok = 1;     /* lay: which of the pad's layers it means: a pad said by its number means its first; with none said, the one shown */
         float v = k->v;
-        if (!live && ls >= 0 && ls < FD_NS && lc >= 0 && lc == q_rec_clip(t))
-            return refuse(r, REC_BUSY);                 /* a lock put on a step of the clip being recorded into by hand; a knob turned and recorded is the recording's own (461) */
         {                                               /* a value one of the track's macros holds is the macro's to turn (docs/M0-AUDIT.md 80) */
             const uint32_t hid = inst ? inst : dv == DV_SOUND ? m_src_inst(tr, pad >= 0 ? pad & (FD_NPAD - 1) : m_cur_slot(tr))
                 : DV_INS_SLOT(dv) >= 0 ? tr->id_ins[DV_INS_SLOT(dv)] : DV_MFX_SLOT(dv) >= 0 ? tr->id_mfx[DV_MFX_SLOT(dv)] : DV_MOD_SLOT(dv) >= 0 ? tr->id_mod[DV_MOD_SLOT(dv)] : dv == DV_MIX ? tr->id_mix : 0;
@@ -3306,6 +3333,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     return refuse(r, "That is not a number");
                 v = q->kind == K_CONT ? (v < 0 ? 0 : v > 1 ? 1 : v) : (float)(int)((v < q->min ? q->min : v > q->max ? q->max : v) + 0.5f);
                 if (lc >= 0 && lc < FD_NCA && ls >= 0 && ls < FD_NS && (q->flags & PF_LOCK) && in.ty->lock) {       /* a lock on that step: how a pad's layers share that step's hit (docs/M0-AUDIT.md 82) */
+                    if (!live && lc == q_rec_clip(t)) { /* a lock put by hand on a step of the clip being recorded into: refused (461), where a lock would really be written (466) */
+                        tr->pad_sel = pad0, tr->clip_sel = clip0, tr->lay_sel = lay0;
+                        return refuse(r, REC_BUSY);
+                    }
                     edit(k, t, lc);
                     tr->clip[lc].used = 1;
                     if (!m_lock_set(&tr->clip[lc], ls, inst, k->a, v))
@@ -3342,6 +3373,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 v = v < p->min ? p->min : v > p->max ? p->max : v;
             if (lc >= 0 && lc < FD_NCA && ls >= 0 && ls < FD_NS && (p->flags & PF_LOCK) && (dv == DV_SOUND || DV_INS_SLOT(dv) >= 0 || DV_MFX_SLOT(dv) >= 0 || dv == DV_MIX)
                 && !(dv == DV_MIX && live && Q.arec && !Q.arr)) {      /* (the mixer, while the session is written into the arrangement: onto the timeline, below, not into the clip) */
+                if (!live && lc == q_rec_clip(t)) {     /* a lock put by hand on a step of the clip being recorded into: refused, here where a lock would be written; a value
+                                                           that cannot be locked sets the device's own value as ever; a knob turned and recorded is the recording's own (461, 466) */
+                    tr->pad_sel = pad0, tr->clip_sel = clip0, tr->lay_sel = lay0;
+                    return refuse(r, REC_BUSY);
+                }
                 if (!inst)                              /* a lock on that step, not the device's own value */
                     inst = dv == DV_SOUND ? m_src_inst(tr, m_cur_slot(tr)) : dv == DV_MIX ? tr->id_mix : DV_MFX_SLOT(dv) >= 0 ? tr->id_mfx[DV_MFX_SLOT(dv)] : tr->id_ins[DV_INS_SLOT(dv)];
                 edit(k, t, lc);
@@ -3357,9 +3393,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     r->result = 2;
                 }
             } else {
-                if (dv == DV_SEQ && k->a >= CL_SPEED && k->a <= CL_DIR && rec_seq_changes(t, c >= 0 && c < FD_NC ? c : tr->clip_sel, k->a, v)) {
+                if (dv == DV_SEQ && k->a >= CL_SPEED && k->a <= CL_DIR && q_rec_clip(t) == (c >= 0 && c < FD_NC ? c : tr->clip_sel)) {
                     tr->pad_sel = pad0, tr->clip_sel = clip0, tr->lay_sel = lay0;
-                    return refuse(r, REC_BUSY);         /* (its SPEED, FEEL, LENGTH or DIRECTION: 461) */
+                    if (rec_seq_changes(t, q_rec_clip(t), k->a, v))
+                        return refuse(r, REC_BUSY);     /* (its SPEED, FEEL, LENGTH or DIRECTION: 461) */
+                    break;                              /* (to the value it has: nothing is done, no step kept, 467) */
                 }
                 if (c >= 0 && c < FD_NC)                /* which clip it means */
                     tr->clip_sel = (uint8_t)c;
@@ -4209,19 +4247,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_CLIP_SPAN: {
         fd_clip *cl = SXCL(t, c);                       /* (a strip's too, 255) */
-        int top;
         edit(k, t, c);
-        if (k->a >= 0)
-            cl->la = (uint16_t)(k->a >= FD_NPAGE ? FD_NPAGE - 1 : k->a);
-        top = (FD_NPAGE - cl->la) * 16;
-        if (k->b >= 0)
-            cl->len = (uint16_t)(k->b < 1 ? 1 : k->b);
-        if (cl->len > top)
-            cl->len = (uint16_t)top;
-        if (k->d >= 0)
-            cl->pages = (uint16_t)(k->d < 1 ? 1 : k->d > FD_NPAGE ? FD_NPAGE : k->d);
-        cl->used = 1;
-        m_clip_bound(cl);                               /* (the one guard: 395) */
+        span_do(cl, k);
         break;
     }
     case FC_BAKE: {                                     /* (docs/M0-AUDIT.md 52) */
@@ -4290,9 +4317,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_CLIP_LEN: {
         fd_clip *cl = SXCL(t, c);                       /* (a strip's too, 274) */
         edit(k, t, c);
-        cl->len = (uint16_t)(k->a < 1 ? 1 : k->a > FD_NS ? FD_NS : k->a);
-        cl->used = 1;
-        m_clip_bound(cl);                               /* (within its loop's room: a loop from page 9 holds 128 steps, 455) */
+        len_do(cl, k);
         break;
     }
     case FC_AUDIO_CLIP: {

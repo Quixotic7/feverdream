@@ -1728,11 +1728,19 @@ static void read_clip(const jn *x, fd_clip *c, int fmt)
         c->fol = (uint8_t)(fo >= 0 && fo < CF_N ? fo : CF_NONE), c->after = (uint8_t)(af < 1 ? 1 : af > 64 ? 64 : af);
         c->src = (uint8_t)((int)jnum(x, "src", 0) % FD_NC);
     }
+    {                                           /* (its sound first: an audio clip's length is its stretch, kept whole, its loop's page brought down: 468) */
+        double av[3];
+        if (jarr(jget(x, "au"), av, 3) == 3) {
+            c->au = (uint8_t)(av[0] < 0 || av[0] > 16 ? 0 : av[0]);
+            c->as = (float)(av[1] < 0 ? 0 : av[1] > 0.999 ? 0.999 : av[1]);
+            c->ae = (float)(av[2] <= c->as ? 1 : av[2] > 1 ? 1 : av[2]);
+        }
+    }
     c->pages = (uint16_t)jnum(x, "pages", 1), c->la = (uint16_t)jnum(x, "la", 0), c->len = (uint16_t)jnum(x, "len", 16);
     if (c->la >= FD_NPAGE) c->la = 0;
-    if (c->len < 1 || c->len > (FD_NPAGE - c->la) * 16) c->len = 16;
+    if (c->len < 1 || c->len > (c->au ? FD_NS : (FD_NPAGE - c->la) * 16)) c->len = 16;     /* (a valid clip is within either way: only one past the bound reads otherwise) */
     if (c->pages < 1 || c->pages > FD_NPAGE) c->pages = 1;
-    m_clip_bound(c);                            /* (the lines above keep it within already; the one guard all the same: 395) */
+    m_clip_bound(c);                            /* (the one guard: for an audio clip its loop's page comes down, 462) */
     {
         double lv[FD_NLANE * 3];
         const int ln = jarr(jget(x, "lanes"), lv, FD_NLANE * 3);
@@ -1742,14 +1750,6 @@ static void read_clip(const jn *x, fd_clip *c, int fmt)
             q->len = (uint8_t)(lv[li] < 0 || lv[li] > FD_LANE_MAX ? 0 : lv[li]);
             q->speed = (uint8_t)(lv[li + 1] < 0 || lv[li + 1] > FD_NSPEED ? 0 : lv[li + 1]);
             q->dir = (uint8_t)(lv[li + 2] < 0 || lv[li + 2] > DIR_N ? 0 : lv[li + 2]);
-        }
-    }
-    {
-        double av[3];
-        if (jarr(jget(x, "au"), av, 3) == 3) {
-            c->au = (uint8_t)(av[0] < 0 || av[0] > 16 ? 0 : av[0]);
-            c->as = (float)(av[1] < 0 ? 0 : av[1] > 0.999 ? 0.999 : av[1]);
-            c->ae = (float)(av[2] <= c->as ? 1 : av[2] > 1 ? 1 : av[2]);
         }
     }
     {

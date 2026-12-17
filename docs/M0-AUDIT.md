@@ -15061,3 +15061,58 @@ page shows that clip; each is refused there in 461's words, which the page's wor
 here: which of them the page already greys out while a slot records.
 
 `make check` for 461-464: EXIT 0, 2222 ok rows. One commit holds the four: 461 and 462 share `core/cmd.c`'s and `core/model.c`'s lines with 463.
+
+## 466. Only a lock really written into the recording clip is refused; a value that cannot be locked is set as ever (the fifth reader)
+
+Said first by `test_rec_reader2` on `d53ed28`: FAIL. 461's hand-lock line tested only that the command was no recorded turn, named a step and
+named the recording clip, before the value's `PF_LOCK` and the device's kind were looked at. The page puts the chosen clip and step on every
+`w_set` of a lockable device while a step is chosen (`web/js/cmds.js` 82-87), so a value that cannot be locked (DRIVE's AUTO), which at
+`6ce19a1` set the device's own value and touched no clip, was refused.
+
+- **The fix (`core/cmd.c` PARAM_SET):** the refusal is moved to the two places where a lock is written (a device that keeps its own values,
+  and the instrument, effects, MIDI effects and mixer), after `PF_LOCK` and the kinds are tested; the pad, chosen clip and layer the command
+  chose are put back as at its end. Everything else on that path is as at `6ce19a1`.
+
+Tests: `test_rec_reader2` 466 (the recording slot, step 4: DRIVE's AUTO taken, its value set, the clip's bytes unchanged; DRIVE's DRIVE
+refused). Before: FAIL. After: pass.
+
+## 467. A command to the recording clip that would change nothing does nothing; the judgement is the command's own arithmetic
+
+Said first by `test_rec_reader2` on `d53ed28`: FAIL. A same-shape CLIP_SPAN or CLIP_LEN, or a same-value SPEED, FEEL, LENGTH or DIRECTION, went
+on to `edit` and `mark` and kept an "EDIT" step (`g_markh` differed, REC_CLIP having set it before the slot was named) and emptied the redo:
+an undo press that changed nothing, or took back only the notes played after it. And `rec_busy`'s arithmetic for CLIP_SPAN clamped in `int`
+where the command casts to `uint16_t` first.
+
+- **The fix (`core/cmd.c`):** CLIP_SPAN's and CLIP_LEN's change of the shape is one function each (`span_do`, `len_do`), run by the command and,
+  on a copy, by the judgement (`shape_same`): the same casts, the same guard. `rec_busy` answers refused, nothing to do (an OK reply, no step,
+  the redo kept, nothing run) or go on. PARAM_SET of the four values to the recording clip: a change refused, the same value nothing done.
+
+Tests: `test_rec_reader2` 467 (a redo waiting; CLIP_SPAN to its own shape, CLIP_LEN to its length and the four values to their own: all taken,
+the clip's bytes, the undo depth and the redo count unchanged; CLIP_SPAN `b` 65552 and 65536: refused). Before: FAIL (steps kept, the redo
+gone). After: pass.
+
+## 468. An audio clip read from a project file keeps its stretch
+
+Said first by `test_rec_reader2` on `d53ed28`: FAIL. `read_clip` reset an over-long `len` to 16 and called the guard before it had read `au`, so
+a take saved with its loop from page 9 and a stretch of 256 (possible at `3d12b29`: `rec_land` had no guard) loaded with a 16-step stretch.
+
+- **The fix (`core/store.c` `read_clip`):** `au` is read before the length is checked; an audio clip's `len` is kept up to 256 and the guard
+  brings its loop's page down (462); a step clip as before. No valid project loads otherwise: a clip within its bound (`la * 16 + len <= 256`)
+  passes both the old test and the new one unchanged, and the guard is a no-op on it (457); only a clip past the bound reads differently.
+- **To know (the reader's):** `m_track_type` never clears `au`, so a step clip on a track that was audio takes the guard's sound branch;
+  within bounds either way.
+
+Tests: `test_rec_reader2` 468 (a project written with such a take, read: `la` 0, `len` 256, its sound's span kept). Before: `la` 8, `len` 16.
+
+## 469. 461's checks made to see: real notes and locks addressed, the Move's form, CAPTURE with something to capture, LANE_SET's pad pitch
+
+Said first by `test_rec_reader2` on `d53ed28`: FAIL (LANE_SET `b` 4 refused). In one recording: a note played and a knob's lock recorded;
+then NOTE_MOVE, NOTE_DEL, NOTE_SET, STEP_CLEAR, STEP_UNSET, NOTE_EDIT, TRIG_SET, PARAM_UNLOCK (that lock), TUMBLE, NOTE_TOGGLE and NOTE_PUT
+addressed to that note's step, each plain and with `FD_CF_CONT` (the Move's form): all refused and the clip's bytes unchanged (22). CAPTURE
+of a note held from a stopped clock, onto the recording clip: refused (the fault 461 names: it would have rewritten its shape). LANE_SET `b`
+4 (its pad's pitch, the track's, not the clip's): taken; **the fix (`core/cmd.c` `rec_busy`):** it is no longer refused. The note and the
+lock landed; RECORD 0 gave 32 steps.
+
+Tests: `test_rec_reader2` 469. After: all pass.
+
+`make check` for 466-469: EXIT 0, 2226 ok rows. One commit holds the four (they share `rec_busy` and PARAM_SET's lines); 465, the Move's words, is its own.
