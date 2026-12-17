@@ -1457,11 +1457,12 @@ int q_capture_n(int t);                                 /* how many are kept for
 void q_capture_clear(void);                             /* all of them forgotten */
 int q_armed(int t);                                     /* track t is armed: the chosen one, or one armed as well (docs/mockups/arm/NOTES.md) */
 void q_rec_pass(void);                                  /* Record goes on: a new pass, one step of undo for every clip it writes into */
-void q_rec_new(int t, int c, int sel0);                 /* clip c of track t is a new clip being recorded: it grows, and is cut when Record ends (REC_CLIP, docs/M0-AUDIT.md 365); sel0 the chosen clip before */
+void q_rec_new(int t, int c, int sel0, int was);        /* clip c of track t is a new clip being recorded: it grows, and is cut when Record ends (REC_CLIP, docs/M0-AUDIT.md 365); sel0 the chosen clip before, was the clip its player held */
 int q_rec_clip(int t);                                  /* the new clip track t is recording, -1 none (383) */
 int q_rec_sel0(int t);                                  /* .. and the track's chosen clip before it */
 void q_rec_cut(int t, int off);                         /* track t's ends at once, cut to the bars begun (empty if none began); off 1: Record goes off with it, and every other (383) */
 void q_rec_shift(int t, int from, int by);              /* a row moved: the recording on track t of row from or below follows its clip by `by` rows (383) */
+int q_count_on(void);                                   /* a count-in is under way, its end perhaps reached and the clock not yet started (G, 392) */
 int q_rec_ending(void);                                 /* RECORD 2's end waits for its bar line (384) */
 void q_rec_forget(void);                                /* a project made or opened: every recording forgotten (384) */
 void q_rec_end(int at_bar);                             /* Record ends: at once (0), or at the coming bar line (1, RECORD a 2) */

@@ -14693,3 +14693,75 @@ Tests: `test_held_more` (the place a new recording takes). Before: FAIL (place 1
 
 Tests: `test_held_more`'s last check (the clients' count after the growth and after the cut at the line). Before: FAIL (27, 27, 27, 27).
 After: passes. d and e have no check: a frame size and a time, written here.
+
+## 392. The reader's findings on 383-385: the Move's plain Record, a launch or restart of the clip being recorded, an undo's length, a bake, the clip before, a triplet feel, a count-in's end (A to I)
+
+The design session's rules, built. Said first by `test_rec_reader` and two checks added to `test_rec_move` and `test_rec_table`, on the tree
+before (`b8d9f62`): 16 FAIL. On `3d12b29` the two checks of the Move's own behaviour pass, as they do after.
+
+- **A, a fault of 383 (`core/cmd.c`):** CLIP_COPY's and CLIP_PUT's new refusals asked `q_rec_slot`, which answers the playing clip of an
+  armed track under the Move's plain Record: with Record on and the clock running the Move's Copy + pad from or onto the playing clip was
+  refused, where `3d12b29` copied. They ask `q_rec_clip` now: only a REC_CLIP recording's slot. CLIP_MOVE keeps exactly `3d12b29`'s
+  refusal (`q_rec_slot`: a slot recorded into, plain Record's playing clip too). Check (`test_rec_move`, no REC_CLIP sent, RECORD 1,
+  playing): copy from it 0, copy onto it 0, paste onto it 0, move from it refused: as `3d12b29`. Before: the three refused.
+- **B1 (`core/seq.c` `q_launch_at`, `core/cmd.c` LAUNCH, SCENE):** a launch of the clip being recorded into (its own slot at once or at its
+  LAUNCH AT, its row's scene) changes nothing while it records: no restart, no wait. Its row's scene never stops it, with or without a note
+  in it yet (a slot being recorded into is a clip of its row; the scene leaves that track alone). A choose-only LAUNCH (a 4) still chooses.
+  The default 2 of 383 is replaced by this rule. Check: both cases, the step goes on (18 -> on), nothing waits, 4 bars at RECORD 0. Before:
+  a wait queued and the playhead restarted (the clip with nothing in it was stopped at the bar).
+- **B2 (`core/seq.c` `rn_began`, `core/cmd.c` `track_keep`, SEQ_TYPE):** anything else that starts its playhead again ends the recording
+  first, cut, Record off: PLAY a 2 and any `q_restart` (the playhead's own start says so, `rn_began`); and every command that keeps the whole
+  track for undo (`track_keep`: KIT_LOAD, a chain or a rack loaded, TRACK_TYPE, TRACK_CLEAR, TRACK_COPY over it) ends it before the track is
+  kept, so its undo gives back the clip as cut. SEQ_TYPE ends it before its step. Checks: PLAY a 2, SEQ_TYPE, KIT_LOAD, a synth's chain onto a
+  kit track (converted), an effects rack: each ended at 48, Record off, and after the undo still 48. The kit browser's try (KIT_LOAD, UNDO
+  b 1) under the Move's plain Record: tried and taken off, Record on, the playing clip as it was: as `3d12b29`. Before: the recording went
+  on and grew (64), and the undo of a load gave the clip back uncut.
+- **C (`core/cmd.c` UNDO):** an undo or redo that reaches a recording leaves the clip at the length the recording's end gave it (the bars
+  begun), not at what it had grown to when its step was kept; the redo brings the notes back at that length. Check: a note in bar 1, UNDO in
+  bar 1: 16 steps and no note; REDO: 16 and the note. Before: 32 after the undo.
+- **D (`core/cmd.c` BAKE, `core/seq.c` `rn_began`):** BAKE ends or calls off a recording on its track before anything else, a refusal too;
+  the bake's own run of the clip (`q_bake`) is never taken as the recording's start. Checks: BAKE on the slot waiting to be recorded: called
+  off, the slot empty two bars later; on the slot being recorded: 48, Record off. Before: the waiting one was given a start of tick 0 and
+  grew; the begun one went on recording.
+- **E (`core/seq.c` `q_rec_shift`, `rn_end_at`):** the clip the player held and the chosen clip before REC_CLIP follow their clips when rows
+  move, whatever row the recording is on; the player's own row taken out: it stops, as the row's delete stops a player; the chosen clip's
+  row taken out: it stays where a row's delete leaves a chosen clip (on the clip that moved up, marked a clip). The chosen clip is put back
+  even where that slot holds nothing, marked used, as `row_chosen` does. Checks: in a count-in, a row put in above (player and chosen on
+  row 7); its own row taken out (player stopped, chosen 6); running, a row put in (plays on in row 7, chosen 7). Before: left on the old
+  rows (the chosen clip on the emptied recording slot).
+- **F (`core/seq.c` `rn_barlen`):** a bar of the recording is one page of its clip as it plays: its live steps (12 with a triplet feel) by
+  its step's length. Check: triplet feel, two and a half bars: 48 steps (3 begun). Before: 32. **Measured and reported, not changed:** the
+  feel set part way through gives the right count (48), since a triplet page lasts a bar too; the speed changed part way (5 to 4 at 1.5 bars,
+  RECORD 0 at 2.5) counts all the time since the start at the new speed: 32 where 3 pages were begun. Not the same line (it would want the
+  pages summed speed by speed); the design session decides.
+- **G (`core/seq.c` `q_count_on`, `core/cmd.c` RECORD 2):** RECORD 2 with the clock stopped calls a count-in off whenever one is under way,
+  also in the stretch where its end is reached and the clock not yet started (`q_counting` is 0 there). Check: the stretch found by tempo
+  (the fifth tried), RECORD 2 there: the clock does not start, Record off, the slot empty. Before: the clock started.
+- **H:** row 1 now checks the chosen clip (the other clip; rows 2-4 likewise), row 21 that the track kept for undo holds the clip cut (its undo
+  gives 48), row 25 that it has exactly 4 pages.
+- **I, to know:** a PROJECT_LOAD refused no longer stops the clock or anything (383, the review's Q11 c: "a refused load changes nothing").
+  `plat/net/serve.c` sends PROJECT_LOAD as well: a client's bad file is refused there the same way, with nothing stopped. Intended.
+
+Tests: `tools/seqtest.c` `test_rec_reader`, `test_rec_move`, `test_rec_table`. Before (`b8d9f62`): 16 FAIL. After: all pass. The Move's own
+Record: `test_rec_move`'s recorded clip and its plain-Record copy, and the kit's try, are as at `3d12b29`.
+
+The design session's three questions on 389-391, each answered "yes, as it should be"; no code changed for them:
+1. `fd_touch_clip` outside a command is reached from `q_process` (a recording's growth and its cut), which on the Move runs on the audio
+   thread inside `g_mu` (`core/app.c` 405-408, the same lock commands are applied under). With `g_busy` set around it, `st_mark` sets the
+   store's flag and nothing more: no allocation, no file, no lock (`core/store.c` 94-101; `m_ids_fix` and `fd_touch_all` are skipped). The
+   marking is done by the control thread's idle turn (`st_dirty`, `core/app.c` 1118), which saves from a copy taken under the lock. `g_rev++`
+   is a counter. (The notes Record writes already called `st_mark` there, unguarded, so with `m_ids_fix` and `fd_touch_all`: older, not
+   this change.)
+2. The two `static fd_clip src` of CLIP_COPY and CLIP_MOVE: between `src = *SXCL(t, c)` and its last use (`clip_into`) only `mark`, `u_push`,
+   `sx_keep`, `u_join_last`, `u_push_arr`, `u_mark_move`, `touch_clip` and `r_lock_carry` run; none applies a command. `apply` re-enters
+   itself only through `rl_end`, which neither command reaches (they refuse a slot being recorded into and end no recording).
+3. `g_held_kl`, `g_held_km` hold `const fd_devtype *` into the registry's tables, which are static and filled once at start (`core/load.c`
+   before the project is read; `r_register` appends to static arrays; a library is never unloaded after it registered). They are only
+   compared, never followed. They are filled with `g_held` at CLIP_HOLD and read only while `g_held_t >= 0`; `halt` (PROJECT_NEW, DEMO, a
+   PROJECT_LOAD taken) forgets both together; a refused PROJECT_LOAD forgets neither and changes no device.
+
+To know (391's e, the design session's decision): a move with the history full costs, at the Move's reckoned x15, a mean of 19 % of a block
+and at most 41 %: under the 70 % line, and a rare command. No change in this beta.
+
+`make check`: the first run failed only `voice-test`'s "stopping ends the speech program" (a process stopped and looked for at once; load
+5.5, three builders on this Mac); `make voice-test` alone passed; the whole check again: EXIT 0, 2190 ok rows.
