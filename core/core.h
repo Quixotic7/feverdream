@@ -718,6 +718,7 @@ int m_map_find(const fd_track *t, uint32_t inst, int param, int layer);     /* i
 int m_map_find_mod(const fd_track *t, uint32_t inst, int param, int src);
 int m_map_stays(const fd_track *t, uint32_t inst);   /* 1: a mapping on that device survives a kit or a chain loaded (the mix, a MIDI effect, a modulator) */   /* the same for a modulator's (ML_MOD), which is one a slot */
 const char *m_map_why(fd_project *p, int t, uint32_t inst, int param, int layer, int src);     /* 0: that value may follow that source; or why not, in words */
+extern const char *const M_MAP_MAC_REACH;               /* m_map_why's "A macro reaches ...": the same pointer, so a caller tells it apart without its words (496) */
 int m_map_put(fd_project *p, int t, uint32_t inst, int param, int layer, int src);       /* its place, made if it was not there; -1: no room */
 void m_map_del(fd_track *t, int i);
 void m_map_prune(fd_project *p, int t);                 /* the ones whose device or macro is gone are let go */

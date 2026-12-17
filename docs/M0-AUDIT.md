@@ -16760,3 +16760,34 @@ among them): 47 passed, among them `answer1`, `land445`, `land431`, `land427`, `
 sight at 1024 wide (`marks`); `loop4` passes at 1600 wide. `keys423` (here its `recRefused`) failed on `eae3c0b` too. `kitname` failed in both full runs (its
 take-off, `offTaken`) and passed when run alone and three times running after `p345` to `x3`, the take-off cleared each time; it is
 left as a timing check to watch. `strips()` passed run by itself.
+
+## 496. The Move tells "held by a macro", "no room" and "nothing to capture" by code, not by words: codes 6, 7 and 8 (refactor phase 1, Builder E)
+
+The first reading of the combined branch found six places where the Move's `core/ctl.c` still told refusals apart by
+their words (`strncmp` on `R.err` or on the words `c_lib_done` is given), which "Done when" rules out. The spec's
+codes table gains three rows (17 December 2026); every word stays as it was.
+
+- `core/cmd.h`: `FD_E_HELD_BY_MACRO` 6, `FD_E_NO_ROOM` 7, `FD_E_NOTHING_CAPTURED` 8.
+- `core/cmd.c`: code 6 on PARAM_SET's two "A macro holds that value: turn the macro" (a track's macro, a strip's);
+  code 7 on every refusal with `NO_ROOM` ("More than the Move can play at once: take a device out first"), 14 sites:
+  TRACK_COPY (2), PRESET_LOAD (3), STRIP_FX (2), RETURN_SET, ENGINE, INSERT_SET, INSERT_ADD, DEVICE_POWER,
+  PAD_SOURCE and TRACK_TYPE; code 8 on CAPTURE's "Nothing was played to capture".
+- `core/ctl.c`: `refused_say`'s three tests (the macro that holds the value named, "TOO MUCH", "HELD BY / A MACRO"),
+  the two knob turns that say a macro's hold, and CAPTURE's "NOTHING / PLAYED YET" read `R.code`. `c_lib_done` is
+  given the code as a fourth argument and shows "TOO MUCH" by code 7.
+- `core/app.c`: `lib_step` passes the refused PRESET_LOAD's or KIT_LOAD's code, or 0 where nothing refused it (a file
+  not read or written, no room for another name). What the Move shows and says is as it was: each test matched
+  exactly the refusals that now carry its code (no other refusal's words begin "More than" or "Nothing was played").
+  One more refusal began "A macro": `m_map_why`'s "A macro reaches the instrument, ..." (a MAP refused), which the Move
+  showed as "HELD BY / A MACRO". It answers code 6 too (the design session's answer, 17 December 2026), so the Move
+  shows it as it did: `core/model.c` keeps its words in `M_MAP_MAC_REACH`, and `cmd.c` gives code 6 when `m_map_why`
+  returns that pointer, without reading the words. **Open question for the owner:** should a MAP refused for a
+  macro's reach show "HELD BY / A MACRO", or "NOT DONE" and its words? Unchanged in phase 1.
+- `tools/cmdtest.c`: seventeen commands, each refused at its own site with its code and its words: the two macro holds,
+  thirteen of the fourteen NO_ROOM sites, CAPTURE with nothing played, and PAD_SOURCE refused with code 1 (its NO_ROOM
+  site needs an instrument from outside on a pad, which the test has none of). Each coded site was set back to code 1
+  by hand in turn: the check failed for every one it reaches, 16 of the 17.
+  A further check: a macro mapped onto the sequencer answers code 6 with its words; given code 1 by hand, it fails.
+
+Tests: `cmd-test` all passed; `make check` as in 489 (the page's tests wait for Builder P's reader); `make golden`
+matches.
