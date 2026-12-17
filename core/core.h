@@ -798,7 +798,12 @@ void u_push_mix(const char *what, int t, int id);      /* one value of track t's
 void u_push_launch(const char *what);                   /* the project's LAUNCH AT kept, as one step of undo */
 void u_push_row(const char *what, int rs);              /* a scene's row as cmd.c keeps it (rs), as one step of undo */
 void u_join_last(void);
-void u_mark_move(int t, int from, int to);              /* the newest step (and those joined to it): clip from of track or strip t moved to slot to (380) */
+void u_mark_move(int t, int from, int to, int sel);     /* the newest step (and those joined to it): clip from of track or strip t moved to slot to (380); sel the chosen clip before (398) */
+extern int u_mv_sel;
+void u_push_rec_as(int t, int c, int pass, const fd_clip *as);      /* a Record pass's step, the clip kept as `as` (395) */
+void u_mark_rec(int sel0);                              /* the newest step is REC_CLIP's own; sel0 the chosen clip before it (395) */
+extern int u_rc_t, u_rc_c, u_rc_sel;                    /* the last undo or redo took back REC_CLIP's own step: its track, slot, the chosen clip before; u_rc_t -1 none */
+void m_clip_bound(fd_clip *c);                          /* its loop within its 256 steps, its pages reaching the loop's end (395) */
 int u_reaches(int redo, int t, int c);                  /* would the next undo (redo 1: redo) change clip c of track t, or the whole track? (BETA-18-REVIEW-6 Q6, 385) */
 extern int u_mv_t, u_mv_from, u_mv_to;                  /* the last undo or redo was of such a move: its track or strip, -1 none (380) */                                 /* the newest step joined to the one before it: one step for undo and redo */
 void u_push_arr(const char *what, int t);               /* track t's timeline, its items and its lanes' points, as one step of undo */
@@ -1009,7 +1014,7 @@ int r_list(fd_project *p, int t, fd_inst *out, int max);        /* a track's, in
  * kind (ty), the nth of that kind along the chain; 3 none (its device had gone already). Placed on a track or strip when pasted (389) */
 typedef struct { const fd_devtype *ty; int8_t how, nth, sem; } fd_lkind;
 void r_lock_kind(fd_project *p, int from, uint32_t inst, int param, fd_lkind *k);
-int r_lock_place(fd_project *p, int to, const fd_lkind *k, uint32_t inst, int param, uint32_t *oi, int *op);      /* 0: it does not fit there */
+int r_lock_place(fd_project *p, int from, int to, const fd_lkind *k, uint32_t inst, int param, uint32_t *oi, int *op);      /* 0: it does not fit there */
 int r_lock_carry(fd_project *p, int from, int to, uint32_t inst, int param, uint32_t *oi, int *op);    /* a lock carried to another track or strip: the same kind's nth, the MIX's same value; 0 dropped (261) */
 int r_find(fd_project *p, int t, uint32_t id, fd_inst *out);    /* 1: found on that track (t -1: among the project's) */
 int r_dv(const fd_inst *in);                                    /* the DV_* that answers for it */

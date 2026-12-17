@@ -594,8 +594,12 @@ void q_retrigger(void)
 void q_launch_at(int t, int c, int when)                /* a track's play head, or a strip's at FD_NT + s (274) */
 {
     fd_play *p = QP(t);
-    if (t >= 0 && t < FD_NT && c >= 0 && q_rec_clip(t) == c)
-        return;                                         /* the clip being recorded into launched again: nothing changes while it records (B1, 392) */
+    if (t >= 0 && t < FD_NT && c >= 0 && q_rec_clip(t) == c) {     /* the clip being recorded into launched again: no restart, and a wait on its track for
+                                                                     * another clip or a stop withdrawn, so it records on; its own first launch's wait stays (B1, 392, 396) */
+        if (p->queued != c)
+            p->queued = -1;
+        return;
+    }
     if (!Q.playing) {
         p->clip = (int8_t)c, p->queued = -1;
         if (t >= FD_NT && c < 0)                        /* (a strip stopped: its locks let go) */
@@ -1890,7 +1894,16 @@ static void rec_take(int t, int pitch, int vel)
     int k;
     if (p->clip >= 0 && p->clip < FD_NCA && !(g_rkept[t][p->clip >> 6] >> (p->clip & 63) & 1)) {
         g_rkept[t][p->clip >> 6] |= 1ull << (p->clip & 63);
-        u_push_rec(t, p->clip, g_rpass);
+        if (RN[t].c1 == p->clip + 1 && RN[t].t0 >= 0) { /* a new clip being recorded: kept as cut to its bars begun now, not as far as it has grown ahead (395) */
+            static fd_clip as;
+            int bars;
+            as = P.t[t].clip[p->clip];
+            bars = rn_bars(t, Q.tick + 1);
+            bars = bars < 1 ? 1 : bars > FD_NPAGE - as.la ? FD_NPAGE - as.la : bars;
+            as.len = (uint16_t)(bars * 16), as.pages = (uint16_t)(as.la + bars);
+            u_push_rec_as(t, p->clip, g_rpass, &as);
+        } else
+            u_push_rec(t, p->clip, g_rpass);
     }
     {
             fd_clip *c = &P.t[t].clip[p->clip];

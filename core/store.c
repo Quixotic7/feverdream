@@ -1732,7 +1732,7 @@ static void read_clip(const jn *x, fd_clip *c, int fmt)
     if (c->la >= FD_NPAGE) c->la = 0;
     if (c->len < 1 || c->len > (FD_NPAGE - c->la) * 16) c->len = 16;
     if (c->pages < 1 || c->pages > FD_NPAGE) c->pages = 1;
-    m_clip_fit(c);
+    m_clip_bound(c);                            /* (the lines above keep it within already; the one guard all the same: 395) */
     {
         double lv[FD_NLANE * 3];
         const int ln = jarr(jget(x, "lanes"), lv, FD_NLANE * 3);

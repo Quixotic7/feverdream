@@ -218,7 +218,7 @@ void r_lock_kind(fd_project *p, int from, uint32_t inst, int param, fd_lkind *k)
 }
 /* .. and placed on track or strip `to` as it is now: its own device still there, as it is; else the same kind's nth, the MIX's same value; 0: it does
  * not fit (a lock naming a device `to` does not hold is never pasted) */
-int r_lock_place(fd_project *p, int to, const fd_lkind *k, uint32_t inst, int param, uint32_t *oi, int *op)
+int r_lock_place(fd_project *p, int from, int to, const fd_lkind *k, uint32_t inst, int param, uint32_t *oi, int *op)
 {
     fd_inst b[FD_NINST];
     int nb, at, n = k->nth;
@@ -229,6 +229,8 @@ int r_lock_place(fd_project *p, int to, const fd_lkind *k, uint32_t inst, int pa
         return 1;
     if (k->how == 0)
         return r_find(p, -1, inst, 0);
+    if (to == from)                                     /* onto the track it was held from: its own device gone, it is not pasted, never moved to another (397) */
+        return 0;
     if (k->how == 1) {
         const int tp = mix_param(to, k->sem);
         if (tp < 0)
