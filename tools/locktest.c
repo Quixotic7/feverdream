@@ -85,6 +85,18 @@ static void midi(int status, int d1, int d2)
     const uint8_t p[4] = { (uint8_t)(status >> 4), (uint8_t)status, (uint8_t)d1, (uint8_t)d2 };
     fd_midi_in(p);
 }
+/* the host's log, as the lock meter writes to it (docs/M0-AUDIT.md 482): its lines kept here */
+static char g_log[4096];
+void fd_host_log(const char *line)
+{
+    if (strlen(g_log) + strlen(line) + 2 < sizeof g_log)
+        strcat(g_log, line), strcat(g_log, "\n");
+}
+static unsigned field(const char *line, const char *name)       /* "draw=" in "lock step=.. draw=..": its number */
+{
+    const char *p = strstr(line, name);
+    return p ? (unsigned)strtoul(p + strlen(name), 0, 10) : 0xFFFFFFFFu;
+}
 static void ok(const char *name, int pass, const char *detail)
 {
     printf("%s %s  %s\n", pass ? "ok  " : "FAIL", name, detail);
@@ -476,6 +488,44 @@ int main(int argc, char **argv)
                      "the other step pasted %d, Copy still armed %d", m3, m1, m2, full_ref, full_past, other_ok, full_arm);
             ok("with the Move alone every refusal that is not REC_BUSY is said and followed as at 0b0cdfc (470)", m3 == 3 && m1 >= 1 && m2 >= 1 && full_ref >= 1 && full_past == 1 && other_ok && !full_arm, d470);
         }
+    }
+
+    /* The lock meter (docs/M0-AUDIT.md 482): a screen drawn that holds the lock 8 ms longer than it would shows up in the
+     * last whole second's draw= and in lockmax's; the second after it, drawn as usual, does not; the log has the two
+     * lines once a minute, and only when a value changed. The clock the seconds are counted by is the one fd_ui_step is
+     * given: here a later one, so that a minute passes at once */
+    {
+        enum { WAIT = 8000 };
+        char l[96], m[96], d482[400];
+        static uint8_t scr[1024];
+        uint32_t t = (us_now() / 1000u / 1000u + 100u) * 1000u;   /* (the start of a second well after any the checks above used) */
+        unsigned draw1, max1, draw2, step2, other2, late2, logged1, logged2, logged3;
+        int same;
+        fd_ui_step(t), fd_ui_step(t + 1000u);               /* (a whole second begun) */
+        fd_test_draw_wait(WAIT), fd_frame(scr, t + 1100u);
+        fd_ui_step(t + 1500u), fd_ui_step(t + 2000u);       /* .. and ended */
+        fd_lock_lines(l, sizeof l, m, sizeof m);
+        draw1 = field(l, " draw="), max1 = field(m, " draw=");
+        fd_frame(scr, t + 2100u), fd_ui_step(t + 3000u);    /* a second with a screen drawn as usual */
+        fd_lock_lines(l, sizeof l, 0, 0);
+        draw2 = field(l, " draw="), step2 = field(l, "step="), other2 = field(l, " other="), late2 = field(l, " late=");
+        g_log[0] = 0;
+        fd_ui_step(t + 50000u), logged1 = (unsigned)count_of(g_log, "lock");               /* (under a minute since the first: nothing) */
+        fd_ui_step(t + 62000u), logged2 = (unsigned)count_of(g_log, "lock");               /* a minute: the two lines */
+        {   /* another minute: the lines again only if a value in them changed (the last second's holds are this machine's, so either may be) */
+            char before[200], l3[96], m3[96];
+            snprintf(before, sizeof before, "%s", g_log);
+            fd_ui_step(t + 123000u), logged3 = (unsigned)count_of(g_log, "lock");
+            fd_lock_lines(l3, sizeof l3, m3, sizeof m3);
+            same = strstr(before, l3) && strstr(before, m3);
+        }
+        snprintf(d482, sizeof d482, "a draw held %u us longer: draw=%u that second, lockmax draw=%u; the next second draw=%u step=%u other=%u late=%u; the log's lock lines: %u, then %u, then %u (its values %s)",
+                 (unsigned)WAIT, draw1, max1, draw2, step2, other2, late2, logged1, logged2, logged3, same ? "the same" : "changed");
+        printf("     %s\n     %s\n", l, m);
+        ok("the lock meter: a draw that takes a known time shows up in draw, for its second and since launch (482)",
+           draw1 >= WAIT && draw1 < WAIT + 20000 && max1 >= draw1 && draw2 < WAIT && step2 != 0xFFFFFFFFu && other2 != 0xFFFFFFFFu && late2 == 0
+           && field(m, " other=") != 0xFFFFFFFFu, d482);
+        ok("the lock meter: the log has its two lines once a minute (482)", logged1 == 0 && logged2 == 2 && !strncmp(g_log, "lock step=", 10) && strstr(g_log, "\nlockmax step=") && logged3 == logged2 + (same ? 0u : 2u), d482);
     }
 
     g_stop = 1;

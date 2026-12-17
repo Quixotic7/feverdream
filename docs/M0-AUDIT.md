@@ -16318,3 +16318,66 @@ shell is `bash -e` (GitHub's default): `a || { b; c; }` does not stop at `a`'s f
 
 Not known yet: whether every one of `make check`'s tests passes on `ubuntu-latest`. They have run on this computer (macOS) until now.
 The first run of the workflow (a push that changes `release.yml` builds without publishing) will show it.
+
+## 482. The lock meter: how long the control thread holds the lock the sound is made under (refactor phase 0.3, Builder M)
+
+Built to REFACTOR-SPEC 0.3 as the design session settled it on 16 December 2026: four kinds, `other` included; a file of
+its own, `/dev/shm/fd-lock`; `"lockmax"` in SAVE REPORT as numbers; late blocks counted as they come.
+
+- **`core/app.c`.** Each hold of `g_mu` by the control thread is timed with `CLOCK_MONOTONIC`, from just after it is taken to just
+  before it is given back. The kinds:
+  - `step`: `fd_ui_step`'s main hold;
+  - `draw`: `fd_frame`'s two holds, before and after the pictures are worked out;
+  - `fm1`: `fd_fm1`'s hold;
+  - `other`: every other taking by the control thread. These are `app_lock`'s and `cmd_lock`'s: toasts, a recording's or a grab's
+    apply, the save copy, a project switch, SAVE REPORT's copy, the library's, `load_slot`'s, `dsp.c`'s and `multi.c`'s own.
+  
+  Those takings now go through `app_lock` and `app_unlock`. They time a hold only on the thread `fd_init` ran on, and only when
+  no hold is being timed already: a taking again inside a timed hold (the mutex is recursive) is part of that hold. A hold given
+  back in the middle is two holds: `fd_ctl_cmd`'s heavy path, `cmd_lock`'s wait for a page's pictures, and `fd_frame`'s pictures.
+  The audio thread's takings (`fd_audio`, `fd_midi_out_take`) and `fd_midi_page_take` stay plain `pthread_mutex_lock`: nothing is
+  timed or written there.
+- **What is kept, all by the control thread:**
+  - the longest hold of each kind in the current second;
+  - the last whole second's, taken at the first `fd_ui_step` of a new second by the `now_ms` it is given;
+  - the longest since launch;
+  - the late blocks in the last whole second: the difference of the host's total, which it hands over before each step
+    (`fd_lock_late`).
+- **`plat/move/plat_move.c`.** The audio thread adds each late block to `g_late` as it comes (single writer), not every 10 s. The
+  10 s log line is as it was, and fd-state's `late=` is now current. With the test hook on, `/dev/shm/fd-lock` is written whenever
+  fd-state is (four times a second), through a `.tmp` and a rename:
+  `lock step=<µs> draw=<µs> fm1=<µs> other=<µs> late=<n>` for the last whole second, then
+  `lockmax step=<µs> draw=<µs> fm1=<µs> other=<µs>` since launch. fd-state is unchanged.
+- **The log.** The same two lines once a minute, from the control thread outside the lock, only when either changed since they
+  were last written.
+- **SAVE REPORT.** `"lockmax": {"step": <µs>, "draw": <µs>, "fm1": <µs>, "other": <µs>}`, right after `"host"`.
+- **`scripts/deploy.sh --leave`** also removes `/dev/shm/fd-lock`.
+- **For the checks:** `fd_test_draw_wait(us)` makes the next `fd_frame` hold the lock that much longer (0 otherwise; nothing calls
+  it but `tools/locktest.c`).
+
+fd-host (`tools/host.c`) has its own `app_lock` and does not link `core/app.c`, so it has no meter and nothing changes there.
+fd-sim and the page build as before.
+
+Tests: `tools/locktest.c` (`make lock-test`), last:
+- a screen drawn with the lock held 8 ms longer shows as `draw=` that second and in `lockmax`;
+- the next second, drawn as usual, shows a small `draw=`;
+- `step=` and `other=` are there and `late=0`;
+- the log has nothing before a minute, the two lines at a minute, and two more a minute later only if a value changed.
+
+Measured on this Mac (M-series, the sim's build):
+- `lock-test`, after its other checks: `lockmax step=62 draw=8026 fm1=0 other=2790` (in `make check`: `step=433 draw=8054 fm1=0 other=2096`). That is the 8 ms draw made for the test,
+  and `other` from the project copies of its earlier cases.
+- `fd-sim` playing `tests/report8.txt` (`make report-test`), from its SAVE REPORT: `{"step": 48, "draw": 133, "fm1": 0,
+  "other": 732}`.
+
+The Move's are several times longer; they are what the run below is for.
+
+**The run on the Move: to do after the merge**, once the owner has merged this branch and installed it:
+1. Check what runs on the Move, back up, and use PROJECT_2. Then `scripts/deploy.sh --test 0`.
+2. Play `tests/smoke.txt` through `scripts/unit.sh`, then 60 seconds idle, then 60 seconds of knob turns on a device page,
+   then the same with the FM-1 linked. The owner turns the FM-1 on: ask, and wait.
+3. Read `/dev/shm/fd-lock` in each phase and write the numbers here.
+4. `scripts/deploy.sh --leave`, and check the log shows no "test hook: on".
+
+Gates: `make check` EXIT 0; `make golden` as recorded; `make bench` no block over 70 % (a first run during another builder's
+`make check` had 16 in `v1`; run again, none. The bench does not link `core/app.c`).
