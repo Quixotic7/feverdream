@@ -2363,5 +2363,74 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_toggle(0, 0, 7, 36); const kept = JSON.parse(at(0, 7));
   ok("another pad's lock on the step is not taken by a pad toggled off: that pad's ghost step stays, with the step's values", !kept[0].length && kept[1][0] === 70 && JSON.stringify(kept[3]) === JSON.stringify([B.id]), JSON.stringify(kept));
 }
+{ // every command through the audio thread's path (js/worklet.js) has one answer, by the id the page gave it, which rides in the record's seq and
+  // comes back in the engine's reply; a refusal has its code: REC_BUSY's is 2 (docs/REFACTOR-SPEC.md, phase 1)
+  const got = [];
+  let Proc = null;
+  globalThis.AudioWorkletProcessor = class { constructor() { this.port = { postMessage: (m) => got.push(m) }; } };
+  globalThis.registerProcessor = (n, c) => { Proc = c; };
+  globalThis.currentTime = 0;
+  await import("./js/worklet.js");
+  const w = new Proc({ processorOptions: { wasm: readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fd.wasm")), devices: [] } });
+  const seqOf = () => new DataView(w.x.memory.buffer).getUint32(w.x.w_reply(), true);
+  const post = (id, f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); got.length = 0; w.port.onmessage({ data: { id, name: m.name, k: m.k, blob: m.blob, flags: 1 } }); return { answers: got.filter((q) => q.answer).map((q) => q.answer), seq: seqOf() }; };
+  const cases = [
+    ["a note put", 7, "w_toggle", 1, 0, 3, 60],
+    ["track 6 made an audio track", 6, "w_tracktype", 5, 3],
+    ["an audio track armed: refused", 8, "w_arm", 5, 1],
+    ["REC_CLIP into an empty slot", 9, "w_recclip", 1, 4],
+    ["a note onto the clip being recorded into", 10, "w_toggle", 1, 4, 2, 60],
+    ["an id at the counter's top", 0xffffffff, "w_mute", 2, 1],
+  ];
+  const seen = cases.map(([what, id, f, ...a]) => ({ what, id, ...post(id, f, ...a) }));
+  const one = seen.every((q) => q.answers.length === 1 && q.answers[0].id === q.id && q.seq === q.id);
+  const [put, , bad, rc, busy, top] = seen.map((q) => q.answers[0] || {});
+  ok("the audio thread answers every command once, by its id (the record's seq, given back by the engine)", one && put.ok && put.code === 0 && rc.ok && top.ok && !bad.ok && bad.code === 1 && bad.words.length > 0,
+    seen.map((q) => q.what + ": " + q.answers.length + " answer(s), id " + (q.answers[0] || {}).id + " of " + q.id + ", seq " + q.seq + (q.answers[0] && !q.answers[0].ok ? ", refused " + q.answers[0].code + " \"" + q.answers[0].words + "\"" : "")).join("; "));
+  ok("REC_BUSY's answer has code 2, with its words", !busy.ok && busy.code === 2 && /being recorded/.test(busy.words), "code " + busy.code + ", \"" + busy.words + "\"");
+  got.length = 0; w.port.onmessage({ data: { want: "snapshot" } });
+  const snap = got.find((q) => q.snapshot);
+  ok("a snapshot from the audio thread carries the project's epoch and its revision", !!snap && snap.epoch >= 1 && snap.rev === w.x.w_rev() >>> 0, snap ? "epoch " + snap.epoch + ", rev " + snap.rev : "none");
+}
+{ // js/remote.js over a socket stood in for: message 142 and 130 read at the spec's offsets; a host of another protocol is sent nothing and every
+  // command is answered with code 4 and the approved words; commands sent and not answered when the link closes are answered with code 4
+  const { RemotePort, PROTO } = await import("./js/remote.js");
+  const socks = [];
+  globalThis.WebSocket = class { constructor(url) { this.url = url; this.readyState = 1; this.sent = []; socks.push(this); } send(b) { this.sent.push(b); } close() {} };
+  const realTimeout = globalThis.setTimeout; globalThis.setTimeout = () => 0;      // (no reconnecting in a test)
+  const hello = (proto) => { const j = new TextEncoder().encode(JSON.stringify({ feverdream: 1, proto, host: "desk", run: 1, epoch: 7, cmds: "1|NOTE_TOGGLE\n2|MUTE" })); const b = new Uint8Array(1 + j.length); b[0] = 129; b.set(j, 1); return b; };
+  const cmd = (id) => ({ id, name: "MUTE", k: { t: 0, c: -1, dv: -1, pad: -1, a: 1, b: 0, d: 0, v: 0 }, flags: 1 });
+  // a host of this protocol
+  const P = new RemotePort("ws://x/ws"), got = []; P.onmessage = ({ data }) => got.push(data);
+  P.got(hello(PROTO));
+  P.postMessage(cmd(41)); P.postMessage(cmd(42));
+  const sentSeq = socks[0].sent.filter((b) => b[0] === 1).map((b) => new DataView(b.buffer, b.byteOffset).getUint32(5, true));
+  const a142 = new Uint8Array(1 + 14 + 5), v = new DataView(a142.buffer); a142[0] = 142; v.setUint32(1, 41, true); v.setUint16(5, 2, true); v.setInt32(7, -1, true); v.setUint32(11, 99, true); a142.set(new TextEncoder().encode("busy!"), 15);
+  P.got(a142);
+  const s130 = new Uint8Array(1 + 8 + 2), w = new DataView(s130.buffer); s130[0] = 130; w.setUint32(1, 99, true); w.setUint32(5, 8, true); s130.set([123, 125], 9);
+  P.got(s130);
+  const ans = got.filter((q) => q.answer).map((q) => q.answer), snap = got.find((q) => q.snapshot), up = got.find((q) => q.link === "up");
+  ok("remote.js: the page's ids go out as seq; 142 is read as seq, code, result, rev, words; 130 as revision, epoch, text; the hello's epoch is passed on",
+    PROTO === 4 && sentSeq.join() === "41,42" && ans.length === 1 && ans[0].id === 41 && ans[0].code === 2 && !ans[0].ok && ans[0].result === -1 && ans[0].rev === 99 && ans[0].words === "busy!"
+      && !!snap && snap.epoch === 8 && snap.rev === 99 && new TextDecoder().decode(snap.snapshot) === "{}" && !!up && up.epoch === 7, JSON.stringify({ sentSeq, ans, snap: snap && { epoch: snap.epoch, rev: snap.rev } }));
+  got.length = 0; socks[0].onclose();
+  const closed = got.filter((q) => q.answer).map((q) => q.answer);
+  ok("remote.js: a command sent and never answered is answered with code 4 when the link closes; one already answered is not answered again",
+    closed.length === 1 && closed[0].id === 42 && closed[0].code === 4 && closed[0].words === "The engine is not connected. Nothing was changed" && got.some((q) => q.link === "lost"), JSON.stringify(closed));
+  got.length = 0; P.postMessage(cmd(43));
+  const down = got.filter((q) => q.answer).map((q) => q.answer);
+  ok("remote.js: a command while the link is down is answered at once, code 4, the same words", down.length === 1 && down[0].id === 43 && down[0].code === 4 && /not connected/.test(down[0].words), JSON.stringify(down));
+  // a host of another protocol
+  const Q = new RemotePort("ws://x/ws"), got2 = []; Q.onmessage = ({ data }) => got2.push(data);
+  const sq = socks[socks.length - 1];
+  Q.postMessage(cmd(7));                                // asked before the hello: waits, then is answered, not sent
+  Q.got(hello(PROTO - 1));
+  Q.postMessage(cmd(8)); Q.postMessage({ sel: { t: 1, c: 0 } }); Q.postMessage({ want: "snapshot" });
+  const old = got2.filter((q) => q.answer).map((q) => q.answer);
+  ok("remote.js: a host of another protocol is sent nothing; the page is told (link old) and every command is answered with code 4 and the approved words",
+    sq.sent.length === 0 && got2.some((q) => q.link === "old") && !got2.some((q) => q.link === "up") && old.length === 2 && old.map((q) => q.id).join() === "7,8"
+      && old.every((q) => q.code === 4 && q.words === "This page is older than the engine it found. Reload the page"), "sent " + sq.sent.length + "; " + JSON.stringify(old));
+  globalThis.setTimeout = realTimeout;
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

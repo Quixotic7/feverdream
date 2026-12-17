@@ -43,6 +43,7 @@ typedef struct fd_job {
     int full;                   /* 1: copy everything, whatever changed */
     fd_dirty dirty;             /* what had changed */
     uint32_t rev;               /* the revision the copy stands at */
+    uint32_t epoch;             /* .. and the project's epoch (core/cmd.h fd_epoch) */
     int any;                    /* 0: nothing had changed, and nothing was copied */
     struct { uint32_t off, len; } rng[FD_NRNG];
     int nrng, at, begun;

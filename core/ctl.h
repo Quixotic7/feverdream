@@ -231,7 +231,8 @@ int c_samp_clip(int pad);                       /* Sampling Mode: the clip a pad
 int c_rec_busy(void);                           /* a recording is waiting for its bar, under way, or ending at the coming bar */
 void c_rec_asked(int ok, const char *err);      /* app.c: the recording asked for was begun, or refused in those words */
 void c_proj_done(int what, int ok, const char *text);   /* app.c: what was asked of the projects is done (text: the folder), or was not (text: why) */
-void c_lib_done(int what, int ok, const char *text);    /* app.c: what was asked of the library is done (text: its name), or was not (text: why) */
+void c_lib_done(int what, int ok, const char *text, int code);     /* app.c: what was asked of the library is done (text: its name), or was not (text: why; code: the refused
+                                                                   command's, core/cmd.h FD_E_*, or 0 when no command failed: a file not read or written) */
 void c_report_done(int ok, const char *name);           /* app.c: SAVE REPORT's file was written under that name, or not */
 int c_pad_page(int t);                          /* is the page shown the chosen kit pad's own, PAD? */
 const char *c_pad_name(int t, int pad);         /* what a kit's pad holds, by name: its sample, or its drum synth's sound */

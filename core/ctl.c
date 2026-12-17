@@ -876,7 +876,7 @@ static void refused(void)
 {
     if (g_hush)                                         /* (a REC_BUSY refusal said already in this event: 465) */
         return;
-    if (!fd_cmd_rec_busy(&R)) {                         /* any other refusal: as it was (470) */
+    if (R.code != FD_E_REC_BUSY) {                      /* any other refusal: as it was (470); told by its code, not its words (488) */
         refused_say();
         return;
     }
@@ -894,7 +894,7 @@ static void refused(void)
 }
 static void refused_say(void)
 {
-    if (g_heldby >= 0 && !strncmp(R.err, "A macro", 7)) {      /* (named: docs/mockups/move-screen 14) */
+    if (g_heldby >= 0 && R.code == FD_E_HELD_BY_MACRO) {      /* (named: docs/mockups/move-screen 14) */
         char mb[12], w[32];
         toast("HELD BY", mm_mac_name(m_mm(&P, g_heldby_t), g_heldby, mb));     /* (a return's macro by its own name, never the hidden track's: BETA-18-REVIEW B8, 295) */
         c_mac_said(g_heldby_t, g_heldby, w, sizeof w);
@@ -902,8 +902,8 @@ static void refused_say(void)
         say("%s holds that value: turn the macro", w);
         return;
     }
-    if (!strncmp(R.err, "More than", 9)) toast("TOO MUCH", "TAKE ONE OUT");
-    else if (!strncmp(R.err, "A macro", 7)) toast("HELD BY", "A MACRO");     /* one of the kit's macros holds the value (docs/M0-AUDIT.md 80) */
+    if (R.code == FD_E_NO_ROOM) toast("TOO MUCH", "TAKE ONE OUT");     /* (by its code, not its words: 496) */
+    else if (R.code == FD_E_HELD_BY_MACRO) toast("HELD BY", "A MACRO");     /* one of the kit's macros holds the value (docs/M0-AUDIT.md 80) */
     else toast("NOT DONE", "");
     say("%s", R.err);
 }
@@ -3807,7 +3807,7 @@ void c_proj_done(int what, int ok, const char *text)
     proj_show(text, b, sizeof b);
     msg(DONE[what % 9], b);
 }
-void c_lib_done(int what, int ok, const char *text)
+void c_lib_done(int what, int ok, const char *text, int code)
 {
     static const char *const DONE[] = { "", "SAVED", "LOADED", "KIT SAVED", "KIT LOADED", "FORGOTTEN", "FORGOTTEN" };
     if (ok && what == LIB_LOAD_KIT && C.lib_prev) {     /* the kit under the wheel is on the pads: played before it is kept (docs/M0-AUDIT.md 99) */
@@ -3838,7 +3838,7 @@ void c_lib_done(int what, int ok, const char *text)
             C.page[C.lib_t & (FD_NT - 1)][DV_SOUND] = 0;
         return;
     }
-    if (!strncmp(text, "More than", 9)) toast("TOO MUCH", "TAKE ONE OUT");
+    if (code == FD_E_NO_ROOM) toast("TOO MUCH", "TAKE ONE OUT");      /* (by the refused command's code: 496) */
     else toast("NOT DONE", "");
     say("%s", text && text[0] ? text : "That could not be done");
 }
@@ -7040,7 +7040,7 @@ static void enc_turned(int i, int d)
                         refused();
                         return;
                     }
-                    if (!strncmp(R.err, "A macro", 7)) refused();
+                    if (R.code == FD_E_HELD_BY_MACRO) refused();
                     else msg("NO ROOM", "FOR LOCKS");
                 } else if (g_keep) {                    /* (one step of undo for the turn, as param keeps a track's) */
                     if (g_keep_once)
@@ -7053,7 +7053,7 @@ static void enc_turned(int i, int d)
                     refused();
                     return;
                 }
-                if (!strncmp(R.err, "A macro", 7)) refused();
+                if (R.code == FD_E_HELD_BY_MACRO) refused();
                 else msg("NO ROOM", "FOR LOCKS");
             }
         }
@@ -8907,7 +8907,7 @@ static void capture_now(void)                          /* what was just played, 
         say("Captured %d note%s into clip %d", (int)R.result, R.result == 1 ? "" : "s", T()->clip_sel + 1);
         if (C.spage[C.trk] >= c_clip()->pages)
             C.spage[C.trk] = c_clip()->la;
-    } else if (!strncmp(R.err, "Nothing", 7)) {
+    } else if (R.code == FD_E_NOTHING_CAPTURED) {
         toast("NOTHING", "PLAYED YET");
         say("Nothing was played to capture");
     } else

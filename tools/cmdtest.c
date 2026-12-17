@@ -905,6 +905,144 @@ int main(void)
         #undef SXL
     }
 
+    {   /* every refusal of a kind a program tells apart answers its code (core/cmd.h FD_E_*; refactor phase 1, docs/M0-AUDIT.md 488, 491): REC_BUSY's four
+         * sites, the recorded-slot refusals of copy, paste and move (code 2, inventory question 2), and the kit's (code 3). Each keeps its own words */
+        static const char *const NAME[8] = { "NOTE_TOGGLE", "a pad's routing locked by id", "a sound's value locked", "the clip's SPEED", "CLIP_COPY onto it",
+                                             "CLIP_PUT onto it", "CLIP_MOVE onto it", "UNDO of a kit tried" };
+        char d[900];
+        int i, kt = -1, at = 0, good = 0, code[8], res[8];
+        char words[8][64];
+        fd_reply rr;
+        C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
+        for (i = 0; i < FD_NT && kt < 0; i++)
+            if (P.t[i].type == TY_KIT)
+                kt = i;
+        C(FC_NOTE_TOGGLE, kt, 0, 0, 36, 0, 0);             /* a clip of its own on slot 1, to copy, hold and move */
+        C(FC_CLIP_HOLD, kt, 0, 0, 0, 0, 0);
+        C(FC_REC_CLIP, kt, 12, 0, 0, 0, 0);                 /* slot 13: a page's new clip, waiting to begin */
+        for (i = 0; i < 8; i++) {
+            memset(&rr, 0, sizeof rr);
+            switch (i) {
+            case 0: cmd(FC_NOTE_TOGGLE, kt, 12, -1, -1, 2, 36, 0, 0, 0, 0, &rr); break;
+            case 1: cmd(FC_PARAM_SET, kt, 12, -1, -1, PS_MORPH, 0, (int)P.t[kt].slot[0].sid, 0.5f, 0, 0, &rr); break;
+            case 2: cmd(FC_PARAM_SET, kt, 12, DV_SOUND, 0, SM_CUT, 0, 0, 0.3f, 0, 0, &rr); break;
+            case 3: cmd(FC_PARAM_SET, kt, 12, DV_SEQ, -1, CL_SPEED, -1, 0, (float)(P.t[kt].clip[12].speed ? 0 : 1), 0, 0, &rr); break;
+            case 4: cmd(FC_CLIP_COPY, kt, 0, -1, -1, kt, 12, 0, 0, 0, 0, &rr); break;
+            case 5: cmd(FC_CLIP_PUT, kt, 12, -1, -1, 0, 0, 0, 0, 0, 0, &rr); break;
+            case 6: cmd(FC_CLIP_MOVE, kt, 0, -1, -1, kt, 12, 0, 0, 0, 0, &rr); break;
+            default: cmd(FC_UNDO, kt, -1, -1, -1, 0, 1, 0, 0, 0, 0, &rr); break;
+            }
+            code[i] = rr.code, res[i] = rr.result;
+            snprintf(words[i], sizeof words[i], "%s", rr.err);
+            good += rr.result == -1 && rr.code == (i == 7 ? FD_E_KIT_STAYS : FD_E_REC_BUSY) && rr.err[0] && fd_cmd_rec_busy(&rr) == (i != 7);
+        }
+        for (i = 0; i < 8 && at < (int)sizeof d - 1; i++)
+            at += snprintf(d + at, sizeof d - (size_t)at, "%s%s: %d code %d \"%s\"", i ? "; " : "", NAME[i], res[i], code[i], words[i]);
+        ok("each REC_BUSY site and each recorded-slot refusal answers code 2, the kit's code 3, each with its own words", kt >= 0 && good == 8, d);
+        {
+            int c1, c0;
+            char w1[64];
+            memset(&rr, 0, sizeof rr);
+            cmd(FC_NOTE_TOGGLE, 99, 0, -1, -1, 0, 60, 0, 0, 0, 0, &rr);
+            c1 = rr.code, snprintf(w1, sizeof w1, "%s", rr.err);
+            cmd(FC_TEMPO, -1, -1, -1, -1, 0, 0, 0, 121, 0, 0, &rr);
+            c0 = rr.code;
+            snprintf(d, sizeof d, "a track that is not there: code %d \"%s\"; a command done: code %d", c1, w1, c0);
+            ok("any other refusal answers code 1, and a command done code 0", c1 == FD_E_REFUSED && w1[0] && c0 == FD_OK, d);
+        }
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+
+    {   /* the codes the Move's controls tell apart where they once read the words (refactor phase 1, docs/M0-AUDIT.md 496): a value a macro holds, a
+         * track's (6) or a strip's (6); no room for one more device (7), at the commands a person reaches it by most; nothing played to capture (8) */
+        char d[1200];
+        int i, at = 0, good = 0, st = -1, kt = -1, et = -1, fx, heavy = -1, he = -1, e0;
+        char *ftext, *stext;
+        size_t fn = 0, sn = 0;
+        fd_reply rr;
+        static const char *const NAME[17] = { "a track's macro holds it", "a strip's macro holds it", "INSERT_SET", "INSERT_ADD", "RETURN_SET", "ENGINE",
+                                              "STRIP_FX", "TRACK_TYPE", "DEVICE_POWER", "PAD_SOURCE", "CAPTURE with nothing played", "TRACK_COPY of a return",
+                                              "TRACK_COPY of a track", "STRIP_FX swapped", "PRESET_LOAD of an effect on a return",
+                                              "PRESET_LOAD of a synth", "PRESET_LOAD of an effect on a track" };     /* (PAD_SOURCE: an instrument from
+                                                                                                                         outside on a pad, which this test has none of: its other refusal) */
+        static const int WANT[17] = { FD_E_HELD_BY_MACRO, FD_E_HELD_BY_MACRO, FD_E_NO_ROOM, FD_E_NO_ROOM, FD_E_NO_ROOM, FD_E_NO_ROOM, FD_E_NO_ROOM,
+                                      FD_E_NO_ROOM, FD_E_NO_ROOM, FD_E_REFUSED, FD_E_NOTHING_CAPTURED,
+                                      FD_E_NO_ROOM, FD_E_NO_ROOM, FD_E_NO_ROOM, FD_E_NO_ROOM, FD_E_NO_ROOM, FD_E_NO_ROOM };
+        C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
+        for (i = 0; i < FD_NT && st < 0; i++)
+            if (P.t[i].type == TY_SYNTH)
+                st = i;
+        for (i = 0; i < FD_NT && kt < 0; i++)
+            if (P.t[i].type == TY_KIT)
+                kt = i;
+        for (i = 0; i < r_type_n(); i++)                    /* the effect that costs most, and an instrument a pad can be */
+            if (r_type_at(i)->category == CAT_FX && (heavy < 0 || rm_class_cost(r_type_at(i)->cost, 0) > rm_class_cost(r_type_ins(heavy)->cost, 0)))
+                heavy = r_type_at(i)->kind;
+        C(FC_INSERT_SET, st, -1, 0, IN_DRIVE, 0, 0);       /* an effect on the synth track, its first value held by macro 1 */
+        C(FC_MACRO, st, -1, 0, 1, 2, 0);
+        C(FC_MAP, st, -1, 0, ML_MAC, (int)P.t[st].id_ins[0], 0.5f);
+        fx = (int)P.id_fx[0];                               /* return A's effect, its first value held by the return's macro 1 */
+        C(FC_MACRO, FD_NT, -1, 0, 1, 2, 0);
+        C(FC_MAP, FD_NT, -1, 0, ML_MAC, fx, 0.5f);
+        C(FC_INSERT_SET, st, -1, 1, IN_DRIVE, 0, 0);       /* a second effect, switched off before the budget is set: switched on again, it costs */
+        C(FC_DEVICE_POWER, st, -1, 3, 0, 0, 0);
+        C(FC_CAPTURE, st, 0, 1, 0, 0, 0);                   /* (nothing played kept: what was is forgotten) */
+        C(FC_RETURN_SET, -1, -1, 1, FD_RET_INS + IN_CRUSH, 0, 0);      /* return B: one that costs little, which the dearest effect would take the place of */
+        C(FC_STRIP_FX, -1, -1, 0, 0, IN_DRIVE, 0);         /* return A: two effects, more than B's one: A copied over B costs more */
+        for (i = 0; i < FD_NT && et < 0; i++)               /* a track made empty, which a copy of the synth track would cost more than */
+            if (i != st && i != kt)
+                et = i;
+        C(FC_TRACK_TYPE, et, -1, TY_EMPTY, 0, 0, 0);
+        C(FC_INSERT_SET, st, -1, 2, heavy, 0, 0);           /* the dearest effect's preset, and an instrument's dearer than the synth's: written, then taken back */
+        ftext = st_preset_text(&P, st, 2, 0, "HEAVY", &fn);
+        C(FC_INSERT_SET, st, -1, 2, IN_NONE, 0, 0);
+        e0 = P.t[st].engine;
+        for (i = 0; i < EN_N; i++)
+            if (rm_class_cost(r_type_engine(i)->cost, 0) > rm_class_cost(r_type_engine(he < 0 ? e0 : he)->cost, 0))
+                he = i;
+        C(FC_ENGINE, st, -1, he < 0 ? e0 : he, 0, 0, 0);
+        stext = st_preset_text(&P, st, -1, 0, "BIG", &sn);
+        C(FC_ENGINE, st, -1, e0, 0, 0, 0);
+        for (i = 0; i < 17; i++) {
+            memset(&rr, 0, sizeof rr);
+            if (i == 2)
+                rm_budget(rm_cost(&P));                     /* no room for anything more */
+            if (i == 10)
+                rm_budget(0);
+            if (i == 11)
+                rm_budget(rm_cost(&P));
+            switch (i) {
+            case 0: cmd(FC_PARAM_SET, st, -1, -1, -1, 0, -1, (int)P.t[st].id_ins[0], 0.2f, 0, 0, &rr); break;
+            case 1: cmd(FC_PARAM_SET, st, -1, -1, -1, 0, -1, fx, 0.2f, 0, 0, &rr); break;
+            case 2: cmd(FC_INSERT_SET, st, -1, -1, -1, 2, IN_REVERB, 0, 0, 0, 0, &rr); break;
+            case 3: cmd(FC_INSERT_ADD, st, -1, -1, -1, -1, IN_REVERB, 0, 0, 0, 0, &rr); break;
+            case 4: cmd(FC_RETURN_SET, -1, -1, -1, -1, 1, FD_RET_INS + heavy, 0, 0, 0, 0, &rr); break;
+            case 5: cmd(FC_ENGINE, st, -1, -1, -1, P.t[st].engine == EN_WAVES ? EN_EVIL : EN_WAVES, 0, 0, 0, 0, 0, &rr); break;
+            case 6: cmd(FC_STRIP_FX, -1, -1, -1, -1, 2, 0, IN_REVERB, 0, 0, 0, &rr); break;
+            case 7: cmd(FC_TRACK_TYPE, st, -1, -1, -1, TY_SYNTH, 1 + (P.t[st].engine == EN_WAVES ? EN_EVIL : EN_WAVES), 0, 0, 0, 0, &rr); break;
+            case 8: cmd(FC_DEVICE_POWER, st, -1, -1, -1, 3, 1, 0, 0, 0, 0, &rr); break;
+            case 9: cmd(FC_PAD_SOURCE, kt, -1, -1, -1, 0, SRC_EXT, EN_WAVES, 0, 0, 0, &rr); break;
+            case 10: cmd(FC_CAPTURE, st, 0, -1, -1, 0, 0, 0, 0, 0, 0, &rr); break;
+            case 11: cmd(FC_TRACK_COPY, FD_NT + 1, -1, -1, -1, FD_NT, 0, 0, 0, 0, 0, &rr); break;
+            case 12: cmd(FC_TRACK_COPY, et, -1, -1, -1, st, 0, 0, 0, 0, 0, &rr); break;
+            case 13: cmd(FC_STRIP_FX, -1, -1, -1, -1, 1, 5, 0, (float)heavy, 0, 0, &rr); break;
+            case 14: cmd(FC_PRESET_LOAD, FD_NT + 1, -1, -1, -1, -1, 0, 0, 0, ftext, (int)fn, &rr); break;
+            case 15: cmd(FC_PRESET_LOAD, st, -1, -1, -1, -1, 0, 0, 0, stext, (int)sn, &rr); break;
+            default: cmd(FC_PRESET_LOAD, st, -1, -1, -1, -1, 0, 0, 0, ftext, (int)fn, &rr); break;
+            }
+            good += rr.result == -1 && rr.code == WANT[i] && rr.err[0];
+            if (at < (int)sizeof d - 1)
+                at += snprintf(d + at, sizeof d - (size_t)at, "%s%s: code %d \"%s\"", i ? "; " : "", NAME[i], rr.code, rr.err);
+        }
+        rm_budget(0);
+        ok("a value a macro holds answers code 6, no room code 7, nothing to capture code 8, each with its words", st >= 0 && kt >= 0 && et >= 0 && heavy > 0 && he >= 0 && ftext && stext && good == 17, d);
+        free(ftext), free(stext);
+        memset(&rr, 0, sizeof rr);                          /* a macro mapped onto the sequencer, which no macro reaches: code 6 too, so the Move shows it as it did */
+        cmd(FC_MAP, st, -1, -1, -1, 0, ML_MAC, (int)P.t[st].id_seq, 0.5f, 0, 0, &rr);
+        snprintf(d, sizeof d, "a macro onto the sequencer: code %d \"%s\"", rr.code, rr.err);
+        ok("a macro's reach refused answers code 6, as a macro's hold", rr.result == -1 && rr.code == FD_E_HELD_BY_MACRO && !strncmp(rr.err, "A macro reaches", 15), d);
+    }
+
     free(a);
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

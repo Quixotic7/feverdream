@@ -43,6 +43,7 @@ function client() {
     if (d.state) c.tele = d;
     if (d.catalog) c.cat = catalogFrom(d.catalog);
     if (d.refused) c.refused.push(d.refused);
+    if (d.answer && !d.answer.ok) c.refused.push(d.answer.words);      // (the answer every command gets since protocol 4: a refused one's words, docs/M0-AUDIT.md 491)
     if (d.project || d.loaded !== undefined) c.got.push(d);
   };
   c.send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 1 }); };
@@ -282,6 +283,36 @@ try {
       "the whole begins at " + whole[0] + " of 255 and is " + whole[64] + " at its middle; the stretch from its middle begins at " + part[0]);
   }
   C.close();
+  // ---- the epoch (refactor phase 1, docs/M0-AUDIT.md 489, 491): one page opens a project while another is connected; the other is sent the whole
+  // project with a higher epoch. Read from the wire itself: the hello's "epoch", and 130's revision, epoch, then the text from byte 8. The page that
+  // asked is answered by 142, its seq and code 0; the other is not
+  {
+    const raw = () => {
+      const r = { ws: new WebSocket("ws://127.0.0.1:" + PORT + "/ws"), hello: null, snaps: [], answers: [] };
+      r.ws.binaryType = "arraybuffer";
+      r.ws.onmessage = ({ data }) => {
+        if (typeof data === "string") return;
+        const b = new Uint8Array(data), dv = new DataView(data);
+        if (b[0] === 129) r.hello = JSON.parse(utf8.decode(b.subarray(1)));
+        if (b[0] === 130) r.snaps.push({ rev: dv.getUint32(1, true), epoch: dv.getUint32(5, true), text: utf8.decode(b.subarray(9, 9 + 16)) });
+        if (b[0] === 142) r.answers.push({ seq: dv.getUint32(1, true), code: dv.getUint16(5, true), result: dv.getInt32(7, true), rev: dv.getUint32(11, true), words: utf8.decode(b.subarray(15)) });
+      };
+      return r;
+    };
+    const PA = raw(), PB = raw();
+    const up = await until(() => PA.hello && PB.hello && PA.snaps.length && PB.snaps.length, 4000), e0 = PB.hello ? PB.hello.epoch : -1;
+    const rec = new Uint8Array(33), k = new DataView(rec.buffer);
+    rec[0] = 1;                                             // a command: PROJECT_NEW (22), seq 4242, every place -1
+    k.setUint16(1, 22, true), k.setUint16(3, 1, true), k.setUint32(5, 4242, true);
+    for (let i = 0; i < 4; i++) k.setInt16(9 + i * 2, -1, true);
+    PA.ws.send(rec);
+    const came = await until(() => PB.snaps.some((s) => s.epoch > e0) && PA.answers.length, 4000);
+    const s = PB.snaps.find((q) => q.epoch > e0) || {}, a = PA.answers[0] || {};
+    ok("a project made new by one page reaches another whole, with a higher epoch; the page that asked is answered by its seq",
+      up && PB.hello.proto === 4 && e0 >= 1 && PB.snaps[0].epoch === e0 && came && s.text.startsWith("{") && a.seq === 4242 && a.code === 0 && a.words === "" && !PB.answers.length,
+      "proto " + (PB.hello && PB.hello.proto) + "; epoch " + e0 + " then " + s.epoch + "; the answer: seq " + a.seq + ", code " + a.code + ", rev " + a.rev + "; the other page's answers " + PB.answers.length);
+    PA.ws.close(), PB.ws.close();
+  }
 } catch (e) { ok("the checks ran to the end", false, String(e && e.stack || e)); }
 async function findEngineAt() { const r = await fetch(base + "/engine"); return (await r.json()).host; }
 void findEngine;
