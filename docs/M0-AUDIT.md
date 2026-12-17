@@ -16322,3 +16322,33 @@ the page's self-tests with `?fresh&vol=0&selftest` (below). No behaviour changed
 Self-tests (one page, `?fresh&vol=0&selftest`, after a first click had started the engine): every numbered test (`edit304` to `x1`, 51 of
 them) and `strips()` passed. `eq8`, a device check to be run by hand after `ins(["EQ 8"])` with the rack showing it, found no EQ 8 on
 screen in this run and is not counted.
+
+## 480. The clip operations written down and pinned: docs/CLIP-OPS-INVENTORY.md and `make clip-test` (refactor phase 0.4, Builder E)
+
+docs/REFACTOR-SPEC.md 0.4. No engine code changed.
+
+- **`docs/CLIP-OPS-INVENTORY.md`** (new): for `CLIP_MOVE`, `CLIP_COPY`, `CLIP_HOLD` with `CLIP_PUT`, a clip's delete (`CLIP_OP` 0) and
+  `SCENE_OP`: what each writes (the clip's fields, the slots, the timeline's items, the players and waiting launches in `Q`, `RN[]`,
+  `clip_sel`, the journal `U[]`, the dirty marks), each refusal with its words and its condition in the order they are tested, what undo
+  and redo give back; the journal's limit; and every other place in `core/` that writes a clip's shape, its locks, a whole clip, a chosen
+  clip or the new-clip recording, from the greps the spec names.
+- **`tools/cliptest.c`, `make clip-test`** (new, in `make check` after `cmd-test`): 71 checks on the unchanged engine. Move, copy and paste
+  each within a track, across tracks, onto a full slot, onto (and from) a slot `REC_CLIP` records into, an audio clip across tracks and a
+  note clip onto an audio track (refused), a synth's clip with two sound locks onto a kit (2 dropped) and onto another synth (none). Each
+  taken case is followed by undo and then redo, the project's text compared with its text before and after: all exact. Each refusal leaves
+  the text and the journal's depth as they were. The move's chosen clip, player and timeline item, within a track and across, through undo
+  and redo; delete; insert, delete, copy and paste of a scene; the journal's limit of 12 with a joined move at its edge (two cases, and a
+  move with an item: three joined steps leaving together).
+- **Questions for the design session** (the inventory's "Questions", each pinned by a check named with its number; none changed):
+  1. a move refuses the clip the transport's Record writes into (`q_rec_slot`); a copy and a paste do not (`q_rec_clip`);
+  2. the move's, copy's and paste's refusals on a recorded slot are not REC_BUSY: phase 1's code 2 would not reach them;
+  3. a move to another track and a delete leave the track's chosen clip on the emptied, unused slot;
+  4. a delete of the clip that plays leaves its player on the emptied slot (a move to another track stops it);
+  5. a scene put in or taken out does not move an own clip's `src` (LINK IT TO ITS CLIP AGAIN's target);
+  6. a move to another track leaves the timeline's items and own clips of the clip on the emptied slot;
+  7. three refusals are longer than a reply's 63 characters and arrive cut mid-word;
+  8. a copied scene outlives its project (`g_rowcb` is not cleared by a new or opened project; a held clip is).
+
+Checked: `make clip-test` all passed; `make check` exited 0 (its first run stopped on `seq-test`'s timing line, a block of 3,147 µs
+on a busy machine, not a check of this change; run again, no FAIL line); `make golden` "the sound is as recorded". Self-tests: not run again, as nothing
+the page loads changed (479's run stands).
