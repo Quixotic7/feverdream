@@ -16646,3 +16646,20 @@ speaks any refusal.
 
 Tests: `make clip-test` all passed; `make check` as in 489 (the page's three tests wait for Builder P's reader);
 `make golden` matches.
+
+## 491. Tests: each code-2 and code-3 site answers its code; a page sees the epoch rise when another opens a project (refactor phase 1, Builder E)
+
+- `tools/cmdtest.c`: on a kit track whose slot 13 a REC_CLIP waits to record into, eight commands, each refused at its
+  own site: NOTE_TOGGLE (`apply`'s REC_BUSY), a lock on a pad's routing by its id, a lock on a pad's sound, the clip's
+  SPEED (PARAM_SET's three), CLIP_COPY, CLIP_PUT and CLIP_MOVE onto it, and UNDO of a kit tried with something else
+  newest. The first seven answer code 2, the last code 3, each with its own words, and `fd_cmd_rec_busy` says yes to the
+  seven only. A further check: any other refusal answers code 1 ("No such track"), and a command done code 0. Each of
+  REC_BUSY's four sites was given code 1 in turn by hand: the check failed each time.
+- `web/host-test.mjs` (taken by Builder E for this, the design session told): two pages on raw WebSockets. The hello says
+  `proto` 4 and an epoch; the first 130 carries the same. One page sends PROJECT_NEW (seq 4242); the other is sent the
+  whole project with a higher epoch, its text from byte 8; the one that asked is answered by 142, seq 4242, code 0, no
+  words; the other is sent no answer. `client()` also counts an `{answer}` refused as a refusal, beside `{refused}`,
+  so its refusal check holds before and after the page's reader changes.
+
+Tests: `cmd-test` all passed. `host-test` all passed (the epoch case: epoch 4 then 5) with `remote.js` patched by hand
+as in 489, the patch not kept. `make check` otherwise as in 489; `make golden` matches.

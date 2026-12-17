@@ -905,6 +905,54 @@ int main(void)
         #undef SXL
     }
 
+    {   /* every refusal of a kind a program tells apart answers its code (core/cmd.h FD_E_*; refactor phase 1, docs/M0-AUDIT.md 488, 491): REC_BUSY's four
+         * sites, the recorded-slot refusals of copy, paste and move (code 2, inventory question 2), and the kit's (code 3). Each keeps its own words */
+        static const char *const NAME[8] = { "NOTE_TOGGLE", "a pad's routing locked by id", "a sound's value locked", "the clip's SPEED", "CLIP_COPY onto it",
+                                             "CLIP_PUT onto it", "CLIP_MOVE onto it", "UNDO of a kit tried" };
+        char d[900];
+        int i, kt = -1, at = 0, good = 0, code[8], res[8];
+        char words[8][64];
+        fd_reply rr;
+        C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
+        for (i = 0; i < FD_NT && kt < 0; i++)
+            if (P.t[i].type == TY_KIT)
+                kt = i;
+        C(FC_NOTE_TOGGLE, kt, 0, 0, 36, 0, 0);             /* a clip of its own on slot 1, to copy, hold and move */
+        C(FC_CLIP_HOLD, kt, 0, 0, 0, 0, 0);
+        C(FC_REC_CLIP, kt, 12, 0, 0, 0, 0);                 /* slot 13: a page's new clip, waiting to begin */
+        for (i = 0; i < 8; i++) {
+            memset(&rr, 0, sizeof rr);
+            switch (i) {
+            case 0: cmd(FC_NOTE_TOGGLE, kt, 12, -1, -1, 2, 36, 0, 0, 0, 0, &rr); break;
+            case 1: cmd(FC_PARAM_SET, kt, 12, -1, -1, PS_MORPH, 0, (int)P.t[kt].slot[0].sid, 0.5f, 0, 0, &rr); break;
+            case 2: cmd(FC_PARAM_SET, kt, 12, DV_SOUND, 0, SM_CUT, 0, 0, 0.3f, 0, 0, &rr); break;
+            case 3: cmd(FC_PARAM_SET, kt, 12, DV_SEQ, -1, CL_SPEED, -1, 0, (float)(P.t[kt].clip[12].speed ? 0 : 1), 0, 0, &rr); break;
+            case 4: cmd(FC_CLIP_COPY, kt, 0, -1, -1, kt, 12, 0, 0, 0, 0, &rr); break;
+            case 5: cmd(FC_CLIP_PUT, kt, 12, -1, -1, 0, 0, 0, 0, 0, 0, &rr); break;
+            case 6: cmd(FC_CLIP_MOVE, kt, 0, -1, -1, kt, 12, 0, 0, 0, 0, &rr); break;
+            default: cmd(FC_UNDO, kt, -1, -1, -1, 0, 1, 0, 0, 0, 0, &rr); break;
+            }
+            code[i] = rr.code, res[i] = rr.result;
+            snprintf(words[i], sizeof words[i], "%s", rr.err);
+            good += rr.result == -1 && rr.code == (i == 7 ? FD_E_KIT_STAYS : FD_E_REC_BUSY) && rr.err[0] && fd_cmd_rec_busy(&rr) == (i != 7);
+        }
+        for (i = 0; i < 8 && at < (int)sizeof d - 1; i++)
+            at += snprintf(d + at, sizeof d - (size_t)at, "%s%s: %d code %d \"%s\"", i ? "; " : "", NAME[i], res[i], code[i], words[i]);
+        ok("each REC_BUSY site and each recorded-slot refusal answers code 2, the kit's code 3, each with its own words", kt >= 0 && good == 8, d);
+        {
+            int c1, c0;
+            char w1[64];
+            memset(&rr, 0, sizeof rr);
+            cmd(FC_NOTE_TOGGLE, 99, 0, -1, -1, 0, 60, 0, 0, 0, 0, &rr);
+            c1 = rr.code, snprintf(w1, sizeof w1, "%s", rr.err);
+            cmd(FC_TEMPO, -1, -1, -1, -1, 0, 0, 0, 121, 0, 0, &rr);
+            c0 = rr.code;
+            snprintf(d, sizeof d, "a track that is not there: code %d \"%s\"; a command done: code %d", c1, w1, c0);
+            ok("any other refusal answers code 1, and a command done code 0", c1 == FD_E_REFUSED && w1[0] && c0 == FD_OK, d);
+        }
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+
     free(a);
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
