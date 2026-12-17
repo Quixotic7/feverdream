@@ -35,17 +35,17 @@ await new Promise((r) => host.stdout.once("data", r));
 
 // a page's worth of client: the port, its copy of the project, the newest of everything else
 function client() {
-  const c = { port: new RemotePort("ws://127.0.0.1:" + PORT + "/ws"), model: null, tele: null, refused: [], got: [], link: "" };
+  const c = { port: new RemotePort("ws://127.0.0.1:" + PORT + "/ws"), model: null, tele: null, refused: [], got: [], link: "", answers: [], epochs: [], id: 0 };
   c.port.onmessage = ({ data: d }) => {
     if (d.link) { c.link = d.link; c.host = d.host || c.host; }
-    if (d.snapshot) { c.model = fromSnapshot(utf8.decode(d.snapshot)); c.snaps = (c.snaps || 0) + 1; }
+    if (d.snapshot) { c.epochs.push(d.epoch); c.model = fromSnapshot(utf8.decode(d.snapshot)); c.snaps = (c.snaps || 0) + 1; }
     if (d.delta && c.model) { c.deltas = (c.deltas || 0) + 1; if (!applyDelta(c.model, JSON.parse(utf8.decode(d.delta)))) c.port.postMessage({ want: "snapshot" }); }
     if (d.state) c.tele = d;
     if (d.catalog) c.cat = catalogFrom(d.catalog);
-    if (d.refused) c.refused.push(d.refused);
+    if (d.answer) { c.answers.push(d.answer); if (!d.answer.ok) c.refused.push(d.answer.words); }      // (every command's answer, by its id: js/remote.js)
     if (d.project || d.loaded !== undefined) c.got.push(d);
   };
-  c.send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 1 }); };
+  c.send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ id: ++c.id, name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 1 }); return c.id; };
   c.close = () => { c.port.ws.onclose = null; c.port.ws.close(); };
   return c;
 }
@@ -72,8 +72,13 @@ try {
   await until(() => A.model.tracks[3].name === "SHARED" && B.model.tracks[5].mute === 1 && A.model.bpm === 137);
   ok("and the other way, piece by piece", A.model.tracks[3].name === "SHARED" && A.model.bpm === 137 && B.model.tracks[5].mute === 1 && canon(A.model) === canon(B.model));
 
-  A.send("w_toggle", 0, 0, 9999, 60);
+  const na = A.answers.length, idNo = A.send("w_toggle", 0, 0, 9999, 60);
   ok("a refusal goes to the one who asked, with its reason", await until(() => A.refused.length === 1) && /step/i.test(A.refused[0]) && B.refused.length === 0, A.refused[0]);
+  const aNo = A.answers.find((q) => q.id === idNo);
+  ok("every command is answered once, by its id, to the one who sent it (142): done with code 0, refused with its code and words",
+    A.answers.length - na === 1 && !!aNo && !aNo.ok && aNo.code === 1 && A.answers.slice(0, na).every((q) => q.ok && q.code === 0) && new Set(A.answers.map((q) => q.id)).size === A.answers.length
+      && A.answers.length === A.id && B.answers.length === B.id && B.answers.every((q) => q.ok),
+    "A sent " + A.id + ", answered " + A.answers.length + "; B sent " + B.id + ", answered " + B.answers.length + "; the refusal: " + JSON.stringify(aNo));
 
   A.port.postMessage({ sel: { t: 1, c: 0 } });
   await sleep(120);
@@ -132,8 +137,16 @@ try {
   ok("the project comes back as a file when asked for", C.got[0] && C.got[0].why === "file" && JSON.parse(file || "{}").feverdream === 4 && canon(JSON.parse(file)) === canon(C.model), file.length + " bytes");
 
   const changed = new TextEncoder().encode(file.replace('"SHARED"', '"OPENED"'));
+  const E = client();                                   // another page, connected while C opens a project: it is sent the project whole, of a new epoch
+  await until(() => E.model && E.epochs.length >= 1);
+  const e0 = E.epochs[E.epochs.length - 1], c0 = C.epochs[C.epochs.length - 1];
   C.port.postMessage({ load: changed, name: "song.json", why: "file" });
   await until(() => C.got.length === 2 && C.model.tracks[3].name === "OPENED");
+  await until(() => E.model && E.model.tracks[3].name === "OPENED");
+  const e1 = E.epochs[E.epochs.length - 1];
+  ok("a project opened by one page reaches another as a snapshot of a higher epoch",
+    e0 >= 1 && c0 === e0 && e1 > e0 && E.model.tracks[3].name === "OPENED", "epoch " + e0 + " then " + e1 + " (" + E.epochs.join(", ") + ")");
+  E.close();
   ok("a project is opened from a file, and everyone is sent it whole", C.got[1] && C.got[1].loaded === true && C.got[1].name === "song.json" && C.model.tracks[3].name === "OPENED" && C.snaps >= 2);
   C.port.postMessage({ load: new TextEncoder().encode("{}"), name: "bad.json", why: "file" });
   await until(() => C.got.length === 3);

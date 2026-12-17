@@ -276,7 +276,7 @@ export function pack(view, at, op, flags, seq, k) {
 }
 
 // A sender over one engine's exports (the audio thread's, or a check's): send(name, k, blob, flags) gives the
-// reply { ok, result, rev, err }.
+// reply { ok, result, rev, err, code, seq } (plat/web/web.c w_reply: seq +0, rev +4, result +8, code +12, the words +16).
 export function sender(x) {
   const ops = opsFrom(cstr(x, x.w_cmds()));
   let seq = 0;
@@ -285,8 +285,8 @@ export function sender(x) {
     if (n) new Uint8Array(x.memory.buffer, bp, n).set(blob);
     const at = x.w_cmdbuf();
     pack(new DataView(x.memory.buffer), at, ops[name], flags, ++seq, k);
-    const ok = x.w_cmd(at, bp, n) === 1, r = new DataView(x.memory.buffer, x.w_reply(), 76);
-    return { ok, rev: r.getUint32(4, true), result: r.getInt32(8, true), err: ok ? "" : cstr(x, x.w_reply() + 12) };
+    const ok = x.w_cmd(at, bp, n) === 1, r = new DataView(x.memory.buffer, x.w_reply(), 88);
+    return { ok, seq: r.getUint32(0, true), rev: r.getUint32(4, true), result: r.getInt32(8, true), code: r.getInt32(12, true), err: ok ? "" : cstr(x, x.w_reply() + 16) };
   };
 }
 function cstr(x, p) { const u = new Uint8Array(x.memory.buffer); let s = ""; for (let i = p; u[i]; i++) s += String.fromCharCode(u[i]); return s; }

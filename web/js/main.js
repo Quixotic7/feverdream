@@ -380,11 +380,19 @@ const KIT_HEAR_OK = new Set(["w_kitload", "w_kittryback", "w_mute", "w_solo"]); 
 const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_press", "w_fill", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec", "w_audiorec", "w_padrec", "w_midiin", "w_tracksel", "w_devsel", "w_expr", "w_preview"]);
 // Where the engine is. A page served by an engine's own host (the Move, or a headless one on a desk) controls that
 // engine over a socket; a page served as plain files runs the engine itself, in this browser. ?local forces the latter.
+let epochSeen = null;                                    // the project's epoch last seen on a snapshot (docs/REFACTOR-SPEC.md, phase 1)
 let engine = null, link = "";                           // { host: "move" | "desk" } once the server has said so; "up" or "lost"
 if (!new URLSearchParams(location.search).has("local")) findEngine().then((e) => { engine = e; libProbe(!e); });
 const engineName = () => engine ? (engine.host === "move" ? "THE MOVE" : "THE DESK HOST") : "THIS BROWSER";
 let model = null;                                       // the page's own copy of the project (js/model.js)
 const utf8 = new TextDecoder();
+// Every command the page posts has an id, a counter from 1 that wraps at 2^32, which the engine gives back in the command's answer
+// ({ answer: { id, ok, code, result, rev, words } }, js/worklet.js and js/remote.js). `pending` holds what was sent under each id
+// until its answer comes (docs/REFACTOR-SPEC.md, phase 1)
+let cmdSeq = 0, sentId = 0;                             // sentId: the id of the newest command posted
+const pending = new Map();                              // id -> { name, k, f }
+const nextId = () => (cmdSeq = (cmdSeq + 1) >>> 0) || (cmdSeq = 1);
+const FD_OK = 0, FD_E_REFUSED = 1, FD_E_REC_BUSY = 2, FD_E_KIT_STAYS = 3, FD_E_NO_ENGINE = 4, FD_E_NOT_ANSWERING = 5;      // core/cmd.h's codes
 const gest = gesture();                                 // which clips the press or key in hand has already changed: the first change of each is a step for undo
 // The steps chosen for locks (docs/M0-AUDIT.md 92). One is chosen by holding a step or by its tab; a click with Shift,
 // Cmd or Ctrl adds another, or takes one out. A value turned is locked on every one of them: lockStep is the last
@@ -417,8 +425,9 @@ const send = (f, ...a) => {
 function sendBack(f, ...a) {
   const m = node && command(f, a, { sel, inst: instOf });
   if (!m) return;
-  const { t, c, dv, pad, a: ka, b, d, v } = m.k;
-  node.port.postMessage({ name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: FLAG_CONT | FLAG_BACK }, m.blob ? [m.blob.buffer] : []);
+  const { t, c, dv, pad, a: ka, b, d, v } = m.k, id = nextId();
+  pending.set(id, { name: m.name, k: m.k, f });
+  node.port.postMessage({ id, name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: FLAG_CONT | FLAG_BACK }, m.blob ? [m.blob.buffer] : []);
 }
 let ownTo = null;                                       // an item just made its own: the edits still aimed at its session clip go to its own (until the page's copy shows it)
 // `ownTo` kept true to the project at every change of the page's copy (docs/M0-AUDIT.md 367): let go when its item is gone, plays another
@@ -459,8 +468,9 @@ const send1 = (f, ...a) => {
       if (k >= 0) { ownTo = { t: it.t, at: it.at, from: it.clip, to: k }; m.k.c = k; flags = FLAG_CONT; gest.see(it.t, k); if (loopDrag && loopDrag.t === it.t && loopDrag.c === it.clip) loopDrag.c = k; /* (a loop mark held: its drag and its edge hold follow the item to its own clip, BETA-18-REVIEW-6 S12) */ say(clipName(it.t, it.clip) + " ON THE TIMELINE IS NOW ITS OWN CLIP."); }
     }
   }
-  const { t, c, dv, pad, a: ka, b, d, v } = m.k;
-  node.port.postMessage({ name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: flags ?? gest.flags(m.name, m.k) }, m.blob ? [m.blob.buffer] : []);
+  const { t, c, dv, pad, a: ka, b, d, v } = m.k, id = sentId = nextId();
+  pending.set(id, { name: m.name, k: m.k, f });
+  node.port.postMessage({ id, name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: flags ?? gest.flags(m.name, m.k) }, m.blob ? [m.blob.buffer] : []);
   if (QUIET.has(f)) return;
   if (kitTry && t === kitTry.t && !(KIT_HEAR_OK.has(f) && !(f === "w_kitload" && a[4])) && !(m.name === "PARAM_SET" && [0, 1, 2].some((q) => sxDv(q, dv)))) { const k = kitTry; kitTryEnd(true); say("KIT " + k.name + " KEPT ON " + trackName(t) + ": IT WAS CHANGED. UNDO BRINGS BACK THE PADS IT HAD."); }      // a kit being heard, changed: it is kept (docs/M0-AUDIT.md 134); a return's or the master's value, sent on the chosen track's address, is not the kit track's (305)
   dirty = true;                                         // kept in this browser a moment later
@@ -1861,14 +1871,19 @@ async function run() {
       if (!e.data.state) {
         if (e.data.hostProjects !== undefined) hostProj = e.data.hostProjects;
         if (e.data.projects) projGot(e.data.projects);
-        if (e.data.link) {                              // the engine over the socket: found, or out of reach (it plays on by itself)
+        if (e.data.link === "old") { link = "old"; say("THIS PAGE IS OLDER THAN THE ENGINE IT FOUND. RELOAD THE PAGE."); }      // a host of another protocol: nothing is sent to it (js/remote.js)
+        else if (e.data.link) {                         // the engine over the socket: found, or out of reach (it plays on by itself)
           link = e.data.link;
           let anew = false;                             // found again: it is told again that this page listens, unless it was launched again since: then it has its own sound, until LISTEN is clicked (docs/M0-AUDIT.md 213)
           if (link === "up") { anew = lis.want && lis.run !== e.data.run; lis.host = e.data.run; if (anew) listenStop("quiet"); else if (lis.want) listenTell(); }
           say(link === "up" ? "CONNECTED TO THE ENGINE ON " + engineName() + ". THIS PAGE CONTROLS IT." + (anew ? " IT WAS STARTED AGAIN AND HAS ITS OWN SOUND. CLICK LISTEN TO HEAR IT HERE." : "") : "LOST THE ENGINE ON " + engineName() + ". IT PLAYS ON BY ITSELF. LOOKING FOR IT.");
         }
         // the project: whole, as its file's text, then the pieces that change. The page changes it only by sending commands
-        if (e.data.snapshot) model = fromSnapshot(utf8.decode(e.data.snapshot));
+        if (e.data.snapshot) {                          // the project whole; another epoch is another project (opened, made new, the demo, a file loaded, wherever): what waited on the one before is forgotten (449)
+          if (e.data.epoch !== undefined) { if (epochSeen != null && e.data.epoch !== epochSeen) projectGone(); epochSeen = e.data.epoch; }
+          model = fromSnapshot(utf8.decode(e.data.snapshot));
+          if (e.data.rev !== undefined) model.rev = e.data.rev;     // (the revision it stands at: a command's answer is shown once the copy reaches its own)
+        }
         if (e.data.delta && model && !applyDelta(model, JSON.parse(utf8.decode(e.data.delta)))) node.port.postMessage({ want: "snapshot" });
         if (e.data.catalog) gotCatalog(e.data.catalog);     // every kind of device there is: once, and again when a device from outside is added
         if (e.data.devices) {                               // devices from outside: what was loaded beside the engine, and what was refused and why
@@ -1884,14 +1899,7 @@ async function run() {
         if (e.data.sound && e.data.sound.ask) { const f = soundAsks.get(e.data.sound.ask); soundAsks.delete(e.data.sound.ask); if (f) f(e.data.sound); }
         else if (e.data.sound) gotSound(e.data.sound);           // a place's sound out of the engine: what was just recorded, for this page to keep
         if (e.data.names) names = e.data.names;
-        const busyNo = !!e.data.refused && /^That clip is being recorded\b/.test(String(e.data.refused));     // (the engine's REC_BUSY, by its own words: no paste's, move's or kit's answer, whoever sent it, 475)
-        if (e.data.refused && !busyNo) landRefused(e.data.cmd || "");      // (a paste's or a move's entry taken away; the Move's refusal names no command: 445)
-        if (e.data.refused) {      // the engine said no, and why. While a kit's take-off waits, a refusal of it (an UNDO's, or one that names no command: the Move's link) is its answer: not taken off,
-          // unless the kit is in fact off the track already (an undo took it off: P3), when nothing is said of it (the design session's P3, P5: docs/M0-AUDIT.md 359)
-          const b = kitBack && !busyNo && (!e.data.cmd || e.data.cmd === "UNDO") ? kitBack : null, gone = !!b && kitGone(b) && /^The kit stays on/.test(String(e.data.refused));
-          if (b) kitBackEnd(gone);
-          if (!gone) say(String(e.data.refused).toUpperCase() + ".");
-        }
+        if (e.data.answer) answered(e.data.answer);
         if (e.data.project) gotProject(e.data.project, e.data.why);
         if (e.data.loaded !== undefined) {
           if (clipboard && clipboard.kind === "clip") clipboard = null;      // (the engine forgets the clip it held with the project: 366)
@@ -2601,8 +2609,7 @@ function kitTryUndo(words = false) {                     // the kit on the track
   kitTry = null;
   if (!k) return;
   const off = kitOff = new Promise((res) => { kitBack = { t: k.t, next: res, words, rev: model ? model.rev : -1, at: performance.now(), own: kitHear && kitHear.t === k.t ? kitHear.own : null }; });     // (marked before it is sent: Z3, 344)
-  send("w_kittryback", k.t); resyncAt = performance.now() + 300;
-  const b = kitBack; setTimeout(() => { if (kitBack === b) kitWatch(); }, 3050);      // (the wait runs on its own clock, not only when the engine says something: BETA-18-REVIEW-6 S13)
+  const kb = kitBack; send("w_kittryback", k.t); if (kitBack === kb && kb) kb.id = sentId; resyncAt = performance.now() + 300;      // (its id: only its own answer is the take-off's; one given inside send is known by its command)
   return off;                                           // (the wait itself, answered at once or later: an answer given inside send has already cleared kitOff, P4)
 }
 function kitTryEnd(keep, playOn = false) {               // kits are no longer being heard: kept, or the track put back as it was
@@ -2643,15 +2650,15 @@ let kitBack = null, kitOff = null;                     // kitBack: { t, next, wo
 // pads from a kit on them (the design session's P3, P5: docs/M0-AUDIT.md 359)
 const kitSig = (t) => (model && model.tracks[t] ? JSON.stringify([model.tracks[t].type, (model.tracks[t].devices || []).filter((d) => d.role === "pad" || d.role === "layer").map(({ id, ...d }) => d), model.tracks[t].sounds || []]) : "");
 const kitGone = (b) => b.own != null && kitSig(b.t) === b.own;      // the heard kit is off: the track holds its own pads again
-// Each look at the engine: the take-off is answered by the project itself, changed since it was sent and holding the track's own pads again (a
-// snapshot or a change of another cause is no answer); no answer in 3 seconds ends the wait, nothing put on. With no take-off waiting, a kit heard
+// Each look at the engine: the take-off is decided by its own answer (answered), never by a clock (docs/REFACTOR-SPEC.md, phase 1). Done, it
+// ends once the page's copy has reached the answer's revision: taken off when the track holds its own pads again (a snapshot or a change of
+// another cause is no answer); refused, in answered: code 3 the kit stays on, any other its words said. With no take-off waiting, a kit heard
 // that the project showed on the track and now shows off (an undo took it off) ends the hearing: the clock and the clip as they were (P3)
 function kitWatch() {
   if (!model) return;
   const b = kitBack;
   if (b) {
-    if (model.rev !== b.rev && kitGone(b)) kitBackEnd(true);
-    else if (performance.now() - b.at > 3000) { kitBackEnd(false); say("THE ENGINE IS NOT ANSWERING. NOTHING WAS CHANGED."); }
+    if (b.ans && revAt(b.ans.rev)) kitBackEnd(kitGone(b));
     return;
   }
   const k = kitTry, h = kitHear;
@@ -2815,29 +2822,58 @@ function cutClip(t, c) {                                // held, then the slot e
   say(nm + " OF " + trackName(t) + " CUT. CHOOSE A SLOT, THEN PASTE. UNDO PUTS IT BACK.");
 }
 // the words of a paste or a move onto another track: how many of its locks did not fit there, counted from its own destination slot (366;
-// BETA-18-REVIEW-6 S9, 427; the readers' 431, 445). Every CLIP_PUT, CLIP_COPY and CLIP_MOVE the page sends has its entry, in the order sent, one
-// on its own track too (said at once, with nothing later: `quiet`). An entry whose slot has changed is said with its count from the slot as it is;
-// one whose slot has not changed after its second is said without a count; in the order sent, none held longer than its own second. A refusal
-// takes away the oldest entry not yet said of its command, or of all when it names none (the Move's), and nothing more is said for it; a project
-// opened, made new or replaced forgets them all (projectGone)
-let landWaits = [];                                     // [{ t, k, nl, words, cmd, quiet, at, was, said }]
-const landClip = (t, k) => { try { return JSON.stringify(clipOf(model, t, k)); } catch { return ""; } };
-function landSay(t, k, nl, words, cmd = "", quiet = false) { landWaits.push({ t, k, nl, words, cmd, quiet, at: performance.now(), was: model ? landClip(t, k) : "", said: null }); setTimeout(landWatch, 1050); }
+// BETA-18-REVIEW-6 S9, 427; the readers' 431, 445). Every CLIP_PUT, CLIP_COPY and CLIP_MOVE the page sends has its entry, by the command's id, in
+// the order sent, one on its own track too (said at once, with nothing later: `quiet`). An entry is said when its answer has come, done, and the
+// page's copy has reached the answer's revision: with its count from the slot as it is then. A refused answer takes away its own entry, and nothing
+// more is said for it; a project opened, made new or replaced forgets them all (projectGone). No clock decides (docs/REFACTOR-SPEC.md, phase 1)
+let landWaits = [];                                     // [{ id, t, k, nl, words, quiet, ans, said }]
+const revAt = (rev) => !!model && model.rev != null && ((model.rev >>> 0) - (rev >>> 0) | 0) >= 0;     // the page's copy has reached this revision
+function landSay(id, t, k, nl, words, quiet = false) { if (id) landWaits.push({ id, t, k, nl, words, quiet, ans: null, said: null }); }      // (id 0: nothing was sent)
 function landWatch() {
   if (!landWaits.length || !model) return;
-  const now2 = performance.now(), out = [];
-  for (const q of landWaits) if (q.said == null) {
-    if (landClip(q.t, q.k) !== q.was) { const lost = Math.max(0, q.nl - (clipOf(model, q.t, q.k).locks || []).length); q.said = q.quiet ? "" : q.words + (lost ? ", " + lost + (lost > 1 ? " LOCKS DID NOT FIT" : " LOCK DID NOT FIT") : "") + "."; }
-    else if (now2 - q.at >= 1000) q.said = q.quiet ? "" : q.words + ".";      // (not landed in its second: said as it is, no count)
+  const out = [];
+  for (const q of landWaits) if (q.said == null && q.ans && revAt(q.ans.rev)) {
+    const lost = Math.max(0, q.nl - (clipOf(model, q.t, q.k).locks || []).length);
+    q.said = q.quiet ? "" : q.words + (lost ? ", " + lost + (lost > 1 ? " LOCKS DID NOT FIT" : " LOCK DID NOT FIT") : "") + ".";
   }
   while (landWaits.length && landWaits[0].said != null) { const w = landWaits.shift().said; if (w) out.push(w); }
   if (out.length) say(out.join(" "));
 }
-function landRefused(cmd) { const i = landWaits.findIndex((q) => (!cmd || q.cmd === cmd) && q.said == null); if (i >= 0) landWaits.splice(i, 1); landWatch(); }
+// A command's answer (js/worklet.js, js/remote.js): done, a paste's or a move's entry has it; refused, its words are said (upper case, a full
+// stop), its own entry taken away. REC_BUSY is code 2 and the kit kept on is code 3, never their words. While a kit's take-off waits, the
+// take-off's own refusal is its answer: not taken off, unless the kit is in fact off the track already (an undo took it off: P3), when nothing is
+// said of it (the design session's P3, P5: docs/M0-AUDIT.md 359). An answer whose id is 0 or matches no command waiting is no command's
+// answer (the host's own, as message 4's "The engine is not answering. The project could not be read"): refused, its words are said as
+// any refusal's, and nothing waiting is touched
+function answered(a) {
+  const p = a.id ? pending.get(a.id) : undefined;
+  if (!p) { if (!a.ok && a.words) say(String(a.words).toUpperCase() + "."); return; }
+  const i = landWaits.findIndex((q) => q.id === a.id);
+  pending.delete(a.id);
+  const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
+  if (bk) { if (a.ok) bk.ans = a; else baked = null; }
+  if (a.ok) { if (i >= 0) landWaits[i].ans = a; if (bk) bakeWatch(); if (kitBack && p.f === "w_kittryback" && (kitBack.id == null || kitBack.id === a.id)) { kitBack.ans = a; kitWatch(); } landWatch(); return; }
+  if (i >= 0) landWaits.splice(i, 1);
+  const b = kitBack && a.code !== FD_E_REC_BUSY && p && p.f === "w_kittryback" && (kitBack.id == null || kitBack.id === a.id) ? kitBack : null;
+  const gone = !!b && kitGone(b) && a.code === FD_E_KIT_STAYS;
+  if (b) kitBackEnd(gone);
+  if (!gone && a.words && !(link === "old" && a.code === FD_E_NO_ENGINE)) say(String(a.words).toUpperCase() + ".");      // (a host of another protocol: its words were said once, with the link)
+  landWatch();
+}
 // FILE > NEW PROJECT and THE DEMO: the project replaced, and everything this page kept of the one before forgotten (449)
 function projectReplaced(cmd, words) { send(cmd); node.port.postMessage({ fresh: true }); projectGone(); dropSamples(); select(0, 0); fixPitch = true; say(words); }
 // a project opened, made new or replaced: what waited on the one before is forgotten, nothing said of it (431, 432)
-function projectGone() { landWaits = []; recNews = []; }
+// a refusal as an engine answers it, for the self-tests that stand in for one: the command posted, its code, its words
+const fakeNo = (m, code, words) => ({ data: { answer: { id: (m && m.id) >>> 0, ok: false, code, result: -1, rev: 0, words } } });
+// (and, as one opened at the Move reaches the page by its epoch: the commands waiting for answers, a kit's take-off and the kit heard,
+// silently, and a drag in progress, dropped with its end not sent; the next edit is a step of undo of its own. Notes held on keys stay)
+function projectGone() {
+  landWaits = []; recNews = []; pending.clear();
+  const b = kitBack; kitBack = null; kitOff = null; kitTry = null;
+  if (b && b.next) b.next(false);                       // (its waiter told: not taken off, nothing said)
+  drag = null; loopDrag = null;
+  gest.begin();
+}
 function copyTrack(t) {
   if (t === -3) return say("THE MASTER IS NOT COPIED WHOLE. COPY ITS CLIP FROM ITS SLOT, OR ONE OF ITS EFFECTS.");     // (287's words, from every row that copies a track: 304)
   if (t < 0) { clipboard = { kind: "track", t }; return say("COPIED " + trackName(t) + ". CHOOSE THE OTHER RETURN, THEN PASTE: IT BECOMES A COPY."); }     // (a return whole: 276)
@@ -3369,7 +3405,7 @@ function drawTools(t, c, ya, yb) {
 // Baking (docs/M0-AUDIT.md 52): what the track's sequencer plays of the chosen clip over a number of bars, written into
 // the clip as plain steps. TUMBLE's polygon, a kit's lanes that drift against each other, a step's chance, its
 // ratchets and conditions, the clip's live functions: all played once, without sound, and kept as notes.
-let baked = null;                                       // { t, c, bars, was, rev, at }: a bake sent, to be told of
+let baked = null;                                       // { t, c, bars, was, fx, id, ans }: a bake sent, to be told of when its answer has come (no clock: docs/REFACTOR-SPEC.md, phase 1)
 function bakeMenu(x, y) {
   const t = sel.t, c = sel.c, T = tr(t), sq = SEQ[S.seq[t]] || "STEP";
   if (T.type === 3) return say(trackName(t) + " IS AN AUDIO TRACK: ITS CLIPS ARE SOUND. THERE ARE NO NOTES TO BAKE.");
@@ -3379,13 +3415,12 @@ function bakeMenu(x, y) {
     ...[1, 2, 4, 8, 16].map((bars) => ({ label: bars + (bars === 1 ? " BAR" : " BARS"),
       tip: (after() ? "What leaves the MIDI effects of clip " + (c + 1) : "What " + sq + " plays of clip " + (c + 1)) + " over " + bars + (bars === 1 ? " bar" : " bars") + " at this tempo becomes the clip's own notes, " + bars * 16 + " steps long"
         + (after() ? ". The MIDI effects are then switched off, kept; one undo takes back the notes and switches them on again" : S.seq[t] === 2 ? ". " + trackName(t) + "'s sequencer becomes STEP, which plays them; the polygon is kept, and undo twice takes it all back" : ". Chance, ratchets, conditions and live functions are played into the notes and taken off the clip"),
-      pick: () => { const fx = after(); baked = { t, c, bars, was: S.seq[t], rev: model.rev, at: performance.now(), fx: fx ? fxOn() : null }; send("w_bake", t, c, bars, fx ? 1 : 0); } }))];
+      pick: () => { const fx = after(); baked = { t, c, bars, was: S.seq[t], fx: fx ? fxOn() : null }; const q = baked, s0 = sentId; send("w_bake", t, c, bars, fx ? 1 : 0); if (baked === q) { if (sentId !== s0) q.id = sentId; else baked = null; } } }))];
   openMenu(x, y, "BAKE CLIP " + (c + 1) + " OF " + trackName(t), rows());
 }
-function bakeWatch() {                                  // the bake has arrived, or was refused (the engine's own words are said then)
+function bakeWatch() {                                  // the bake has arrived: its answer done and the page's copy at its revision (refused: answered drops it, the engine's words said)
   const q = baked;
-  if (!q || !model) return;
-  if (model.rev === q.rev) { if (performance.now() - q.at > 3000) baked = null; return; }
+  if (!q || !model || !q.ans || !revAt(q.ans.rev)) return;
   baked = null;
   const cl = clipOf(model, q.t, q.c), n = cl.notes.length;
   if (cl.len !== q.bars * 16) return;
@@ -4053,9 +4088,9 @@ function pasteClip(t, k) {
   if ((clipboard.t < 0) !== sx) return say(sx ? "A CLIP OF A TRACK HOLDS NOTES: IT IS PASTED ONTO A TRACK. " + trackName(t) + "'S CLIPS HOLD LOCKS ONLY." : "A CLIP OF " + trackName(clipboard.t) + " HOLDS LOCKS ONLY: IT IS PASTED ONTO A RETURN OR THE MASTER.");
   if (t >= 0 && recSlot(t, k)) return say("SLOT " + (k + 1) + " OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PASTED ONTO IT.");      // (as a drop onto it is refused: BETA-18-REVIEW-6 S10)
   { const why = auWhy(clipboard.t, t, !!clipboard.au); if (why) return say(why); }      // (the clip as it was copied: 436)
-  send("w_clipput", t, k);
-  const words = "PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t);
-  if (clipboard.t !== t) landSay(t, k, clipboard.nl | 0, words, "CLIP_PUT"); else { landSay(t, k, 0, words, "CLIP_PUT", true); say(words + "."); }
+  const s0 = sentId; send("w_clipput", t, k);
+  const id = sentId !== s0 ? sentId : 0, words = "PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t);
+  if (clipboard.t !== t) landSay(id, t, k, clipboard.nl | 0, words); else { landSay(id, t, k, 0, words, true); say(words + "."); }
 }
 // A clip dragged to another slot (docs/PAGE-CLIPS-SPEC.md 1, docs/M0-AUDIT.md 369): the slot under the pointer, a track's or (t below 0) a
 // return's or the master's; null outside the session's slots
@@ -4077,10 +4112,11 @@ function clipDrop() {
   if (auWhy(q.t, to.t)) return say(auWhy(q.t, to.t));      // (S10)
   const copy = altHeld, nm = carry.label, nl = (clipOf(model, q.t, q.k).locks || []).length;
   const chosen = q.t < 0 ? showMaster && strip === -1 - q.t && sselOf(-1 - q.t) === q.k : !showMaster && sel.t === q.t && sel.c === q.k;
-  send(copy ? "w_clipcopy" : "w_clipmove", q.t, q.k, to.t, to.k);
+  const s0 = sentId; send(copy ? "w_clipcopy" : "w_clipmove", q.t, q.k, to.t, to.k);
+  const id = sentId !== s0 ? sentId : 0;
   if (!copy && chosen) { if (to.t < 0) selectStrip(-1 - to.t, to.k); else select(to.t, to.k); }
   const words = nm + " OF " + trackName(q.t) + (copy ? " COPIED TO SLOT " : " MOVED TO SLOT ") + (to.k + 1) + (to.t !== q.t ? " OF " + trackName(to.t) : "");
-  if (to.t !== q.t) landSay(to.t, to.k, nl, words, copy ? "CLIP_COPY" : "CLIP_MOVE"); else { landSay(to.t, to.k, 0, words, copy ? "CLIP_COPY" : "CLIP_MOVE", true); say(words + "."); }
+  if (to.t !== q.t) landSay(id, to.t, to.k, nl, words); else { landSay(id, to.t, to.k, 0, words, true); say(words + "."); }
 }
 // A return's or the master's slot (t below 0) has the same rows, on its own clip, by the same commands (274)
 function clipMenu(t, k) {
@@ -7378,7 +7414,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       await kitTryOn(it); await wait(500);
       out.trial1 = !!kitTry;
       const h = node.port.onmessage;                    // the engine out of reach: every command answered at once, as remote.js does
-      node.port.postMessage = (m) => { if (m && m.k) h({ data: { refused: "The engine is not connected. Nothing was changed" } }); };
+      node.port.postMessage = (m) => { if (m && m.k) h(fakeNo(m, FD_E_NO_ENGINE, "The engine is not connected. Nothing was changed")); };
       kitTryCancel();
       delete node.port.postMessage;
       out.outWords = heard(); out.outCleared = kitBack === null;
@@ -8130,8 +8166,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     return out;
   },
   // 431 and 432 of docs/M0-AUDIT.md (the reader on 427 and 421): the words of a paste across tracks. Ordinary first: one paste onto the kit,
-  // said with its count. (a) A clip pasted onto a slot that already holds the same clip (nothing differs): said within its second. (b) A paste
-  // the engine refuses (its refusal stood in for), then one that lands: the second said within its second, the first without words of its
+  // said with its count. (a) A clip pasted onto a slot that already holds the same clip (nothing differs): said from its answer. (b) A paste
+  // the engine refuses (its answer stood in for, by its id), then one that lands: the second said, the first without words of its
   // own. (c) A project opened, made new or replaced (`projectGone`, as the `loaded` handler calls it): a wait and a recording of the project
   // before are forgotten, nothing said of them. -> fdSelfTest.land431Result
   land431: async () => {
@@ -8153,14 +8189,14 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.sameSaid = said(l0).length === 1;
     // (b) a paste refused (the engine's refusal stood in for), then one that lands
     const h = node.port.onmessage, pm = node.port.postMessage; let swallowed = 0;
-    node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT" && !swallowed) { swallowed++; setTimeout(() => h({ data: { refused: "Nothing is pasted there", cmd: "CLIP_PUT" } }), 30); return; } return pm.call(this, m, x); };
+    node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT" && !swallowed) { swallowed++; setTimeout(() => h(fakeNo(m, FD_E_REFUSED, "Nothing is pasted there")), 30); return; } return pm.call(this, m, x); };
     l0 = PAGE_LOG.length; try { press(kt, kb); cmdK("v"); await wait(100); } finally { node.port.postMessage = pm; }      // (451)
     press(kt, kb); cmdK("v"); await wait(1300);
     out.refusedThenSaid = said(l0).length === 1;
     // (c) the project gone: nothing said of what waited
     const l1 = PAGE_LOG.length, realWaits = landWaits, realRecs = recNews;      // (the real ones put back after: 451)
     landWaits = []; recNews = [];
-    landSay(kt, kb, 3, "LAND431 SHOULD NOT BE SAID"); recNews.push({ t: 2, c: 7, seen: true, step: 4, at: performance.now() - 5000, live: true });
+    landSay(nextId(), kt, kb, 3, "LAND431 SHOULD NOT BE SAID"); recNews.push({ t: 2, c: 7, seen: true, step: 4, at: performance.now() - 5000, live: true });
     if (typeof projectGone === "function") projectGone();
     await wait(1500); frame1();
     out.goneQuiet = !PAGE_LOG.slice(l1).some((l) => /LAND431|CLIP 8 OF/.test(l)) && !landWaits.length && !recNews.length;
@@ -8369,12 +8405,13 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     return out;
   },
   // 445 and 449 of docs/M0-AUDIT.md (the second reader). 445: BASS's clip with a lock on its instrument pasted onto the kit. Ordinary first:
-  // said with "1 LOCK DID NOT FIT". (a) Refused by an engine that names no command (the Move's refusal: `{ refused }` alone, stood in for):
-  // nothing said of it. (b) A paste whose slot has not changed after its second (the link slow: the command held back): said without a
-  // count. (c) A paste across tracks, then one on its own track refused, in the engine's order: the first said with its count, the second's
+  // said with "1 LOCK DID NOT FIT". (a) Refused (its answer stood in for, by its id): nothing said of it. (b) A paste held back (the link
+  // slow): nothing said while it has no answer, however long; said with its count once its answer comes (no clock decides, docs/REFACTOR-SPEC.md
+  // phase 1). (c) A paste across tracks, then one on its own track refused, in the engine's order: the first said with its count, the second's
   // own entry taken by the refusal.
   // 449: a project made new or the demo (`projectReplaced`, as FILE > NEW PROJECT and THE DEMO call it, its commands withheld): a wait and a
-  // recording of the project before are forgotten. -> fdSelfTest.land445Result
+  // recording of the project before are forgotten. And one opened or made new at the Move (a snapshot of another epoch, stood in for): the
+  // same. -> fdSelfTest.land445Result
   land445: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
     const cmdK = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: true, bubbles: true }));
@@ -8392,42 +8429,96 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // the ordinary case
     let l0 = PAGE_LOG.length; press(kt, ka); cmdK("v"); await wait(1300);
     out.ordinary = said(l0).length === 1 && /1 LOCK DID NOT FIT/.test(said(l0)[0]);
-    // (a) refused with no command named
+    // (a) refused
     l0 = PAGE_LOG.length;
-    try { node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT") { setTimeout(() => h({ data: { refused: "Nothing is pasted there" } }), 30); return; } return pm.call(this, m, x); };
+    try { node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT") { setTimeout(() => h(fakeNo(m, FD_E_REFUSED, "Nothing is pasted there")), 30); return; } return pm.call(this, m, x); };
       press(kt, kb); cmdK("v"); await wait(200); } finally { node.port.postMessage = pm; }
     await wait(1300); out.refusedQuiet = said(l0).length === 0;
-    // (b) held back past its second: said without a count
+    // (b) held back: nothing said while it waits; said with its count when its answer comes
     l0 = PAGE_LOG.length; let held = null;
     try { node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT" && !held) { held = [m, x]; return; } return pm.call(this, m, x); };
       press(kt, kb); cmdK("v"); await wait(1300); } finally { node.port.postMessage = pm; }
-    out.wSlow = said(l0).join(" | "); out.slowNoCount = said(l0).length === 1 && !/DID NOT FIT/.test(out.wSlow);
+    out.slowWaits = said(l0).length === 0;
     if (held) { pm.call(node.port, held[0], held[1]); await wait(500); }
+    out.wSlow = said(l0).join(" | "); out.slowSaid = said(l0).length === 1 && /, 1 LOCK DID NOT FIT\./.test(out.wSlow);
     // (c) a paste across tracks, then a paste on its own track refused, in the order the engine answers them (the first landed before the
     // refusal comes): the first said with its count; the second has an entry of its own, which the refusal takes, nothing said for it
     l0 = PAGE_LOG.length; let n = 0, yEntry = false;
-    try { node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT" && ++n === 2) { setTimeout(() => { yEntry = landWaits.some((q) => q.quiet && q.said == null); }, 0); setTimeout(() => h({ data: { refused: "Nothing is pasted there", cmd: "CLIP_PUT" } }), 30); return; } return pm.call(this, m, x); };
+    try { node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT" && ++n === 2) { setTimeout(() => { yEntry = landWaits.some((q) => q.quiet && q.said == null); }, 0); setTimeout(() => h(fakeNo(m, FD_E_REFUSED, "Nothing is pasted there")), 30); return; } return pm.call(this, m, x); };
       press(kt, kc); cmdK("v"); await wait(400); press(t, e2); cmdK("v"); await wait(1500); } finally { node.port.postMessage = pm; }
     out.wFirst = said(l0).join(" | "); out.firstKept = said(l0).some((w) => /OF KIT, 1 LOCK DID NOT FIT/.test(w));
     out.ownEntry = yEntry; out.noneLeft = !landWaits.some((q) => q.said == null);
     // 449: a project made new or the demo
     const realWaits = landWaits, realRecs = recNews, wasU = new Map(userSamples), wasA = new Map(samplesAside), l1 = PAGE_LOG.length;
     landWaits = []; recNews = [];
-    landSay(kt, kd, 3, "LAND449 SHOULD NOT BE SAID", "CLIP_PUT"); recNews.push({ t: 2, c: 7, seen: true, step: 4, at: performance.now() - 5000, live: true });
+    landSay(nextId(), kt, kd, 3, "LAND449 SHOULD NOT BE SAID"); recNews.push({ t: 2, c: 7, seen: true, step: 4, at: performance.now() - 5000, live: true });
     keepHeld = true;
     try { node.port.postMessage = function (m, x) { if (m && (m.fresh || m.name === "PROJECT_NEW" || m.name === "PROJECT_DEMO")) return; return pm.call(this, m, x); };
       if (typeof projectReplaced === "function") projectReplaced("w_newempty", "A NEW PROJECT"); }
     finally { node.port.postMessage = pm; userSamples.clear(); for (const [k, q] of wasU) userSamples.set(k, q); samplesAside.clear(); for (const [k, q] of wasA) samplesAside.set(k, q); keepHeld = false; keepSamples(); }
     await wait(1500);
     out.newQuiet = typeof projectReplaced === "function" && !PAGE_LOG.slice(l1).some((l) => /LAND449|CLIP 8 OF/.test(l)) && !landWaits.length && !recNews.length;
+    // 449 at the Move: a snapshot of another epoch, as the host sends when a project is opened or made new there; then one of the same epoch
+    const l2 = PAGE_LOG.length, ep0 = epochSeen;
+    landSay(nextId(), kt, kd, 3, "LAND449M SHOULD NOT BE SAID"); recNews.push({ t: 2, c: 7, seen: true, step: 4, at: performance.now() - 5000, live: true });
+    const text = new TextEncoder().encode(JSON.stringify(model)), rv = model.rev;
+    h({ data: { snapshot: text.slice(), epoch: (ep0 + 1) >>> 0, rev: rv } });
+    out.moveGone = !landWaits.length && !recNews.length;
+    landSay(nextId(), kt, kd, 3, "LAND449S"); h({ data: { snapshot: text.slice(), epoch: (ep0 + 1) >>> 0, rev: rv } });
+    out.sameKept = landWaits.length === 1; landWaits = [];
+    epochSeen = ep0; node.port.postMessage({ want: "snapshot" }); await wait(1300);      // (the page's own copy again, of the engine's epoch)
+    out.moveQuiet = !PAGE_LOG.slice(l2).some((l) => /LAND449|CLIP 8 OF/.test(l)) && epochSeen === ep0;
     landWaits = realWaits; recNews = realRecs;
     for (const k of [ka, kb, kc, kd]) if (U(kt) >> k & 1 && !(k0 >> k & 1)) { send("w_clipop", kt, k, 0); await wait(200); }
     for (const k of [e1, e2]) if (U(t) >> k & 1 && !(u0 >> k & 1)) { send("w_clipop", t, k, 0); await wait(200); }
     clipboard = was.cb && was.cb.kind === "clip" ? null : was.cb; out.leaves = "the engine's held clip is the test's own (CLIP_HOLD keeps one, outside the undo)";
     ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.leftAsFound = U(t) === u0 && U(kt) === k0 && sel.t === was.t && sel.c === was.c && showMaster === was.sm;
-    out.ok = out.ordinary && out.refusedQuiet && out.slowNoCount && out.firstKept && out.ownEntry && out.noneLeft && out.newQuiet && out.leftAsFound;
+    out.ok = out.ordinary && out.refusedQuiet && out.slowWaits && out.slowSaid && out.firstKept && out.ownEntry && out.noneLeft && out.newQuiet && out.moveGone && out.sameKept && out.moveQuiet && out.leftAsFound;
     window.fdSelfTest.land445Result = out; console.log("A PASTE'S WORDS AND ITS REFUSAL; A PROJECT MADE NEW page check", JSON.stringify(out));
+    return out;
+  },
+  // Every command has its answer, by its id (docs/REFACTOR-SPEC.md, phase 1). Ordinary first: a clip pasted across tracks, said with its
+  // count, its id answered and gone from `pending`. Then two pastes onto the kit sent together, the first refused by a faked answer that comes
+  // after the second was sent: the second's words still said, nothing said for the first but its refusal, `pending` holding neither.
+  // -> fdSelfTest.answer1Result
+  answer1: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const cmdK = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: true, bubbles: true }));
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, cb: clipboard };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); ui.tab = 0; select(1, 0); frame1();
+    const t = 1, kt = [...Array(8).keys()].find((q) => tr(q).type === 2), U = (q) => tr(q).used | madeOf(q), u0 = U(t), k0 = U(kt);
+    const press = (q, k) => { frame1(); stPress(q * CW + TOPX + (CW >> 1) + 6, rowY(k) + (ROW >> 1)); };
+    const src = (model.tracks[t].devices || []).find((d) => d.role === "src"), e1 = [...Array(8).keys()].find((q) => q > 0 && !(U(t) >> q & 1));
+    const [ka, kb, kc] = [...Array(8).keys()].filter((q) => q > 0 && !(U(kt) >> q & 1));
+    const said = (l0) => PAGE_LOG.slice(l0).flatMap((l) => l.match(/PASTED INTO CLIP \d+ OF [^.]*\./g) || []);
+    send("w_toggle", t, e1, 0, 60); send("w_lockput", t, e1, 0, src.id, 0, 0.3); await wait(400);
+    press(t, e1); cmdK("c"); await wait(200);
+    const h = node.port.onmessage, pm = node.port.postMessage;
+    // the ordinary case
+    let l0 = PAGE_LOG.length; press(kt, ka); cmdK("v"); const id0 = sentId; await wait(600);
+    out.ordinary = said(l0).length === 1 && /, 1 LOCK DID NOT FIT\./.test(said(l0)[0]) && !pending.has(id0);
+    // two together, the first refused after the second is sent
+    l0 = PAGE_LOG.length; let first = null, ids = [];
+    try {
+      node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT") { ids.push(m.id); if (!first) { first = m; setTimeout(() => h(fakeNo(m, FD_E_REFUSED, "Nothing is pasted there")), 60); return; } } return pm.call(this, m, x); };
+      press(kt, kb); cmdK("v"); press(kt, kc); cmdK("v"); await wait(30);
+      out.bothWait = landWaits.filter((q) => ids.includes(q.id)).length === 2;
+      await wait(600);
+    } finally { node.port.postMessage = pm; }
+    const w = said(l0);
+    out.wTwo = w.join(" | "); out.secondSaid = w.length === 1 && w[0].startsWith("PASTED INTO CLIP " + (kc + 1) + " OF") && /, 1 LOCK DID NOT FIT\./.test(w[0]);
+    out.refusalSaid = PAGE_LOG.slice(l0).some((l) => /NOTHING IS PASTED THERE\./.test(l));
+    out.idsDiffer = ids.length === 2 && ids[0] !== ids[1] && ids.every((i) => i > 0);
+    out.noneLeft = !ids.some((i) => pending.has(i)) && !landWaits.some((q) => ids.includes(q.id));
+    for (const k of [ka, kb, kc]) if (U(kt) >> k & 1 && !(k0 >> k & 1)) { send("w_clipop", kt, k, 0); await wait(200); }
+    send("w_clipop", t, e1, 0); await wait(400);
+    clipboard = was.cb && was.cb.kind === "clip" ? null : was.cb; out.leaves = "the engine's held clip is the test's own (CLIP_HOLD keeps one, outside the undo)";
+    ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = U(t) === u0 && U(kt) === k0 && sel.t === was.t && sel.c === was.c && showMaster === was.sm;
+    out.ok = out.ordinary && out.bothWait && out.secondSaid && out.refusalSaid && out.idsDiffer && out.noneLeft && out.leftAsFound;
+    window.fdSelfTest.answer1Result = out; console.log("EVERY COMMAND ANSWERED BY ITS ID page check", JSON.stringify(out));
     return out;
   },
   // Item 1 of docs/PAGE-CLIPS-SPEC.md, a clip dragged to another slot (docs/M0-AUDIT.md 369). Ordinary first: a press on a clip's slot that does not
@@ -8756,10 +8847,12 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     key("z", { metaKey: true }); await wait(900); frame1();
     out.undoWords = heard(); out.undoSaid = !kitTry && !kitHear && /HAS ITS OWN PADS AGAIN/.test(out.undoWords);
     await offAll();
-    // (b) the engine silent
+    // (b) the engine silent: no clock ends the wait; its answer does (the host's "not answering", code 5, stood in for)
     await hearIt(); await wait(600);
-    const h = node.port.onmessage; node.port.onmessage = () => {}; node.port.postMessage = () => {};
+    const h = node.port.onmessage; let held = null; node.port.onmessage = () => {}; node.port.postMessage = (m) => { if (m && m.k && !held) held = m; };
     try { key("Escape"); await wait(3500);
+      out.silentWaits = kitBack !== null;
+      h(fakeNo(held, FD_E_NOT_ANSWERING, "The engine is not answering. Nothing was changed"));
       out.silentEnded = kitBack === null; out.silentWords = heard(); out.silentSaid = /NOT ANSWERING/.test(out.silentWords);
     } finally { delete node.port.postMessage; node.port.onmessage = h; }      // (451)
     await wait(600);
@@ -8768,7 +8861,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     library.kits.length = was.nk; bsel = was.bsel; ui.bopen = was.bopen; ui.bcat = was.bcat; kplace = was.kp; bcat = was.bc; bscroll = was.bs; ui.hear = was.hear; focusKind = was.fk; select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); if (!was.play && S.state[0] > 0) send("w_play", 0); if (tr(kt).clip !== was.kc) send("w_launch", kt, was.kc < 0 ? -1 : was.kc); await wait(300); frame1();      // (a hearing's launched clip let go: nothing left launched, 438)
     out.clipAsFound = tr(kt).clip === was.kc || S.state[0] === 0;
     out.leftAsFound = pads() === own;
-    out.ok = out.heard && out.escWords && out.undoSaid && out.silentEnded && out.silentSaid && out.clipAsFound && out.leftAsFound;
+    out.ok = out.heard && out.escWords && out.undoSaid && out.silentWaits && out.silentEnded && out.silentSaid && out.clipAsFound && out.leftAsFound;
     window.fdSelfTest.kit425Result = out; console.log("HEARING A KIT page check", JSON.stringify(out));
     return out;
   },
@@ -8816,7 +8909,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       row("P3KITA"); await wait(700);
       out.a4Heard = !!kitTry && kitTry.name === "P3KITA";
       const h = node.port.onmessage;
-      node.port.postMessage = (m) => { if (m && m.k) h({ data: { refused: "The engine is not connected. Nothing was changed" } }); };
+      node.port.postMessage = (m) => { if (m && m.k) h(fakeNo(m, FD_E_NO_ENGINE, "The engine is not connected. Nothing was changed")); };
       row("P3KITB"); await wait(300);
       delete node.port.postMessage;
       out.b4Words = heard(); out.b4NotHearing = !/HEARING/.test(out.b4Words) && /NOT CONNECTED/.test(out.b4Words) && !(kitTry && kitTry.name === "P3KITB") && pads() !== own;
@@ -8824,7 +8917,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       // P5 a: a refusal the page did not know, from the Move's host
       row("P3KITA"); await wait(700);
       out.a5Heard = !!kitTry && kitTry.name === "P3KITA";
-      node.port.postMessage = (m) => { if (m && m.k) setTimeout(() => h({ data: { refused: "The engine is not answering. Nothing was changed" } }), 50); };
+      node.port.postMessage = (m) => { if (m && m.k) setTimeout(() => h(fakeNo(m, FD_E_NOT_ANSWERING, "The engine is not answering. Nothing was changed")), 50); };
       row("P3KITB"); await wait(400);
       delete node.port.postMessage;
       out.b5Words = heard(); out.b5Ended = kitBack === null && !/HEARING/.test(out.b5Words) && /NOT ANSWERING/.test(out.b5Words) && pads() !== own;
@@ -8832,13 +8925,14 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       // P5 b: no answer at all, and a snapshot of another cause meanwhile
       row("P3KITA"); await wait(700);
       out.a6Heard = !!kitTry && kitTry.name === "P3KITA";
-      node.port.postMessage = (m) => {};
+      let held6 = null; node.port.postMessage = (m) => { if (m && m.k && !held6) held6 = m; };
       row("P3KITB"); await wait(200);
       delete node.port.postMessage;
       node.port.postMessage({ want: "snapshot" }); await wait(600);
       out.snapNoAnswer = kitBack !== null && !(kitTry && kitTry.name === "P3KITB");
-      await wait(3000); frame1();
-      out.b6Words = heard(); out.b6Ended = kitBack === null && /THE ENGINE IS NOT ANSWERING\. NOTHING WAS CHANGED/.test(out.b6Words) && !(kitTry && kitTry.name === "P3KITB") && pads() !== own;
+      await wait(3000); frame1(); out.noClock = kitBack !== null;      // (no clock ends it: its answer does, the host's "not answering" stood in for)
+      h(fakeNo(held6, FD_E_NOT_ANSWERING, "The engine is not answering. Nothing was changed")); await wait(100); frame1();
+      out.b6Words = heard(); out.b6Ended = out.noClock && kitBack === null && /THE ENGINE IS NOT ANSWERING\. NOTHING WAS CHANGED/.test(out.b6Words) && !(kitTry && kitTry.name === "P3KITB") && pads() !== own;
       await offAll(); out.back6 = pads() === own;
       // the page as found
       kitTryEnd(true); send("w_play", was.play ? 1 : 0); if (clipWas < 0) send("w_launch", kt, -1); await wait(200);

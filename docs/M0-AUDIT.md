@@ -16646,3 +16646,101 @@ speaks any refusal.
 
 Tests: `make clip-test` all passed; `make check` as in 489 (the page's three tests wait for Builder P's reader);
 `make golden` matches.
+
+## 492. The audio thread and the WebSocket answer every command the page posts, by its id (refactor phase 1, Builder P)
+
+docs/REFACTOR-SPEC.md, phase 1, "The answer" and "Builder P (page)". The page could not pair a refusal with the command that caused
+it: the audio thread posted `{refused, cmd}` (a name), the WebSocket's 133 only words. Now both give back one answer per command.
+
+- **`web/js/worklet.js`:** the message's `id` goes into the record's `seq` (bytes 4 to 7) in place of the thread's own counter. After
+  every `w_cmd` it posts `{answer: {id, ok, code, result, rev, words}}`, read from `w_reply` (plat/web/web.c, 488: seq +0, rev +4, result
+  +8, code +12, the words +16). `{refused}` is no longer posted. A blob with no room is answered refused, code 1, no words (it said
+  nothing before either). The one command the thread runs itself, `PROJECT_LOAD` for `{load}`, posts no answer: `{loaded}` answers it, as
+  message 5's 135 does (the design session). Each `{snapshot}` carries `epoch: w_epoch()` and `rev: w_rev()` (494).
+- **`web/js/remote.js`:** the page's `id` goes out as the record's `seq` (`this.seq` is gone); a message with no id goes out with seq 0.
+  Message 142 (489: seq u32, code u16, result i32, rev u32, then the words from byte 14) becomes the same `{answer}`; the handler for 133
+  is gone. An answer with id 0 is passed on as id 0 (the host's own refusal, which answers no command). A command while the link is down
+  is answered at once, code 4, "The engine is not connected. Nothing was changed" (the words of before). Commands sent and not yet
+  answered when the socket closes are each answered so (code 4): with no clock on the page, nothing waits for ever (the design session's
+  gap 3).
+- **`web/js/cmds.js` `sender()`** (the checks' sender, `web/test.mjs`): the reply read as 88 bytes, the words at +16; it also gives `code`
+  and `seq`.
+- **The clients of `remote.js` that read `{refused}`:** `web/host-test.mjs`, `web/sounds-test.mjs`, `web/move-check.mjs`,
+  `web/move-lofi.mjs`, `web/move-soak.mjs` take a refused `{answer}`'s words instead; every check reads as it did. (host-test.mjs is
+  Builder P's, by the design session's answer to gap 2.)
+
+Combined with 493: the audio thread's `{answer}` and the page's handler of it cannot land apart (the page would hear no refusal at all
+in between). One commit carries 492 to 495; the tests are 495's.
+
+## 493. The page waits for each command's answer, by its id; no clock decides whether a command landed (refactor phase 1, Builder P)
+
+- **`send1` and `sendBack`** give each command an id, a counter from 1 that wraps at 2^32 and is never 0, and keep
+  `pending.set(id, {name, k, f})` until its answer comes.
+- **`answered()`**, the answer handler: an answer whose id is 0, or matches no pending command, is no command's answer (the host's
+  "The engine is not answering. The project could not be read"): refused, its words are said as any refusal's, and nothing waiting is
+  touched. Otherwise the entry is taken from `pending`; refused, the words are said as before (upper case, a full stop), and REC_BUSY is
+  known by code 2 and "the kit stays on" by code 3 (the two regular expressions on the engine's words are gone).
+- **`landSay(id, ...)` / `landWatch`:** a paste's or a move's entry is keyed by its command's id. It is said when its answer is done
+  and `model.rev` has reached the answer's `rev`, its lock count worked out from the model as before. A refused answer takes away its
+  own entry and no other (445). The 1,050 ms timer, the clip-comparing `landClip` and the "not landed in its second" branch are gone.
+- **The kit's take-off** (`kitBack`) keeps its command's id; only that command's answer decides it: done, it ends once the copy reaches
+  the answer's revision (taken off when `kitGone`, as before); refused with code 3, the kit stays on, as before; refused otherwise (4,
+  5, ...), its words are said and the wait ends. kitWatch's 3-second "THE ENGINE IS NOT ANSWERING" and its `setTimeout(3050)` are gone
+  (the design session's gap 9).
+- **The bake** (`baked`, `bakeWatch`) likewise: its 3-second wait is gone; done and the copy at its revision, it is checked as before;
+  refused, its words are said and the wait dropped (the design session, on the other timers). `layFor`, `pendingKit` and `pendingFit`
+  keep their clocks: they wait for what the engine reports after a command, not for whether it landed (phase 2).
+- **The words:** no new words. A command while the link is down is answered with today's words, said as today.
+
+What changes for a player: a paste's or a move's words come as soon as the engine has answered and the page shows the result, not after
+about a second; a refused paste no longer silences another paste's words.
+
+## 494. A project replaced at the Move clears what the page waited on; a page older than its engine says so and sends nothing (refactor phase 1, Builder P)
+
+- **Epoch.** `remote.js` reads the epoch from the hello (`"epoch":N`) and from 130 (the revision at +0, the epoch at +4, the file's
+  text from +8; 489), and passes on both the epoch and the revision with each `{snapshot}`; the audio thread puts `w_epoch()` and
+  `w_rev()` on its own. `main.js` sets `model.rev` from a snapshot's revision (a snapshot's text has none, so `landWatch` could not see
+  a copy reach an answer's revision before the next delta: the design session's gap 8). A snapshot whose epoch differs from the last
+  one seen runs `projectGone`; one with the same epoch is handled as before (449).
+- **`projectGone`** (the design session's gap 7) forgets the pending commands, the waiting words (`landWaits`), the recording notices
+  (`recNews`), the kit's take-off and the kit heard (silently: the take-off's waiter is told "not off"), and a drag in progress (`drag`,
+  `loopDrag`, dropped, its end not sent), and calls `gest.begin()`, so the next edit is a step of undo of its own. Notes held on keys
+  are left alone.
+- **PROTO 4.** `remote.js` speaks protocol 4 (`PROTO`). A hello of another protocol: nothing more is sent to that host (no command,
+  focus, pictures or listening), the page is told `{link: "old"}` (never "up"), and `main.js` says, in place of CONNECTED, the words the
+  owner approved on 16 December 2026: "THIS PAGE IS OLDER THAN THE ENGINE IT FOUND. RELOAD THE PAGE." Every command, also one asked
+  before the hello, is answered with code 4 and the same words in sentence case; those answers are not said again.
+
+What changes for a player: a project opened or made new at the Move clears what the page was waiting on, as one opened in the page
+already did; a page left open across an update asks to be reloaded.
+
+## 495. The tests of phase 1's page: every command answered by its id, 445 and 449 (refactor phase 1, Builder P)
+
+- **`web/test.mjs`** (`make web-test`), new: the audio thread's own code (`js/worklet.js`, its `AudioWorkletProcessor` stood in for)
+  answers five commands once each, the answer's id the page's, equal to the `seq` the engine gives back in `w_reply`, up to 2^32 - 1;
+  done with code 0, a refusal with code 1 and its words, REC_BUSY (a note onto the clip `REC_CLIP` records into) with code 2; a snapshot
+  carries the epoch and its revision. `js/remote.js` over a socket stood in for: the page's ids go out as seq; 142 is read at its
+  offsets, 130 as revision, epoch, text, the hello's epoch passed on; a command sent and not answered is answered with code 4 when the
+  link closes, one already answered is not; a command while the link is down is answered at once; a host of another protocol is sent
+  nothing at all, the page is told `link: "old"`, and every command (one asked before the hello too) is answered with code 4 and the
+  approved words. All fail on `eae3c0b` (no answers, no epoch, no protocol check); all pass.
+- **`web/host-test.mjs`** (`make host-test`), new: every command a client sends is answered once, by its id, to that client only (A
+  three, B two; the refusal "No such step" code 1). And the epoch's case: page C opens a project at the server (message 5) while page E
+  is connected; E is sent a snapshot of a higher epoch (1, then 2). Both fail before (no 142, no epoch read); both pass.
+- **Self-tests** (`?fresh&vol=0&selftest`): the tests that stood in for `{refused}` stand in for `{answer}` instead, by the command's id
+  (`fakeNo`): `land431` (b), `land445` (a) and (c), `z3`, `p345` P4 and P5 a. `land445` (b), the held paste, now checks that nothing is
+  said while it has no answer (1.3 s) and that it is said, with its count, once its answer comes. `land445` also checks 449 at the Move:
+  a snapshot of another epoch forgets the waiting words and the recording notices, one of the same epoch does not. `kit425` (b) and
+  `p345` P5 b check that no clock ends the kit's take-off (nothing after 3.5 s) and that its answer, "not answering" (code 5), does.
+  New **`answer1`**: a paste across tracks, said with its count, its id gone from `pending`; then two pastes onto the kit sent together,
+  the first refused by a faked answer that comes after the second was sent: the second's words are said with its count, the first's
+  refusal is said, neither id is left waiting.
+
+Checked (one commit, 492 to 495, on Builder E's 488 to 490 merged: `1da1461`, `78ff4d6`, `2c664f2`): `make web`; `make check` exited 0
+(no FAIL line); `make golden` "the sound is as recorded"; `make web-test` all passed (287); `make host-test` all passed.
+Self-tests in one page (`?fresh&vol=0&selftest`, the browser pane's 1024 by 768): the 51 numbered tests (`edit304` to `x1`, `answer1`
+among them): 47 passed, among them `answer1`, `land445`, `land431`, `land427`, `z3`, `kit425` and `p345`. `loop4`, `edge368` and
+`keys423` failed in the same way on `eae3c0b` (the same page, the same size, tried for comparison): a three-page loop is not all in
+sight at 1024 wide (`marks`); `loop4` passes at 1600 wide. `keys423` (here its `recRefused`) failed on `eae3c0b` too. `kitname` failed in both full runs (its
+take-off, `offTaken`) and passed when run alone and three times running after `p345` to `x3`, the take-off cleared each time; it is
+left as a timing check to watch. `strips()` passed run by itself.

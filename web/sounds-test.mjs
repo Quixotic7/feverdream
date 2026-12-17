@@ -141,7 +141,7 @@ function client() {
     if (d.snapshot) c.model = fromSnapshot(utf8.decode(d.snapshot));
     if (d.delta && c.model && !applyDelta(c.model, JSON.parse(utf8.decode(d.delta)))) c.port.postMessage({ want: "snapshot" });
     if (d.state) c.tele = d;
-    if (d.refused) c.refused.push(d.refused);
+    if (d.answer && !d.answer.ok) c.refused.push(d.answer.words);      // (a refusal: its answer, js/remote.js)
     if (d.project || d.loaded !== undefined) c.got.push(d);
   };
   c.send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 }, inst: () => 0 }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 1 }); };
