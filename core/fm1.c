@@ -264,7 +264,7 @@ static struct {
     uint32_t del_t;
     uint32_t tap_t[8];                  /* MIX: a track key's last tap (a second within 300 ms solos) */
     int dkey;                           /* a device's black key held: one more than its dv */
-    struct { int on, mode, spg, mixer, tset, sview, bank; } fxw;       /* the Move as it was when FX was entered: put back on leaving it (F6, 375) */
+    struct { int on, mode, spg, mixer, tset, sview, bank, from; } fxw;   /* (from: where the mixer was opened from, with it: 414) */       /* the Move as it was when FX was entered: put back on leaving it (F6, 375) */
     uint16_t wstep;                     /* the white keys whose press went to the Move as a step's: their release goes there too, whatever is shown (F3, 372) */
     int dkb;                            /* .. and which black key it is: its release clears what its press set, wherever key + SELECT moved the device (F2, 371) */
     int dagain, dused;                  /* .. it was the chosen one already (its next page, on the release); something done while held */
@@ -458,19 +458,21 @@ static void held_let_go(void)
 static void fx_leave(void)               /* out of FX: the Move as it was when FX was entered, whose view it was with it (F6, 375); the snapshot forgotten */
 {
     if (F.fxw.on)
-        C.mode = F.fxw.mode, C.spg = F.fxw.spg, C.mixer = F.fxw.mixer, C.tset = F.fxw.tset, C.sview = F.fxw.sview, C.mixbank = F.fxw.bank, F.fxw.on = 0;
+        C.mode = F.fxw.mode, C.spg = F.fxw.spg, C.mixer = F.fxw.mixer, C.tset = F.fxw.tset, C.sview = F.fxw.sview, C.mixbank = F.fxw.bank,
+        C.mix_from = F.fxw.from, F.fxw.on = 0;
     else                                                /* (not reached: FX is entered only by go(), which takes the snapshot; kept as a guard, and the
                                                          * mixer shut here forgets where it was opened from, as 381's rule: 405) */
         C.mixer = 0, C.spg = SP_LEVEL, C.mix_from = 0;
 }
-static void go(int v)
+static void go_to(int v, int speak)    /* speak 0: the view not said here, a caller says it once when it has chosen what it shows (414) */
 {
     if (v != F.view) {
         held_let_go();
         if (F.view == FM1_V_FX)
             fx_leave();
         if (v == FM1_V_FX)
-            F.fxw.on = 1, F.fxw.mode = C.mode, F.fxw.spg = C.spg, F.fxw.mixer = C.mixer, F.fxw.tset = C.tset, F.fxw.sview = C.sview, F.fxw.bank = C.mixbank;
+            F.fxw.on = 1, F.fxw.mode = C.mode, F.fxw.spg = C.spg, F.fxw.mixer = C.mixer, F.fxw.tset = C.tset, F.fxw.sview = C.sview, F.fxw.bank = C.mixbank,
+            F.fxw.from = C.mix_from;
         F.view = v;
         if (v == FM1_V_FX)
             bus_show(), F.fxhalf = 0;
@@ -483,8 +485,10 @@ static void go(int v)
         if ((v == FM1_V_TRACK || v == FM1_V_STEPS || v == FM1_V_KEYS) && !tracks_mixer())
             note_mode();                                /* (a view's button never leaves a tracks' mixer page: F1, 370) */
     }
-    fm1_say_view();
+    if (speak)
+        fm1_say_view();
 }
+static void go(int v) { go_to(v, 1); }
 
 /* ------------------------------------------------------------------ what the FM-1's knobs are */
 static int track_knob(int k, fd_target *g) { return c_target(F.half * 4 + k, g); }
@@ -676,9 +680,10 @@ static void page_walk(int d)            /* SELECT: the pages of the chosen devic
             const int step = d > 0 ? 1 : -1, h = F.half + step;
             if (h >= 0 && h < half_count())
                 algo_turn(step);
-            else if (step < 0 && C.spg <= SP_TRACK)
-                break;                                  /* (the first half of the first tracks' mixer page: no further, never the clips' page, which
-                                                         * is no tracks' mixer page to walk back from: the sixth review R9, docs/M0-AUDIT.md 404) */
+            else if ((step < 0 && C.spg <= SP_TRACK) || (step > 0 && C.spg >= SP_SB))
+                break;                                  /* (the first half of the first tracks' mixer page, or the last half of the last: no further,
+                                                         * never the clips' page or RETURN A's, from which SELECT is not the mixer's to walk back:
+                                                         * the sixth review R9, docs/M0-AUDIT.md 404; its other end, 414) */
             else {
                 move_turn(CC_JOG, step);
                 F.half = step > 0 ? 0 : half_count() - 1;
@@ -1669,8 +1674,9 @@ static void button_event(int b, int down)
         break;
     case FM1_B_LFO: {                                   /* its modulators: the first, or their +; among the returns the return's own (F5, 374) */
         if (F.view == FM1_V_FX)                         /* out of FX first: inside it the Move's mixer is on a return's page, so whose view it is
-                                                         * is asked after leaving it, as ENV does (the sixth review R1, docs/M0-AUDIT.md 400) */
-            go(FM1_V_TRACK);
+                                                         * is asked after leaving it, as ENV does (the sixth review R1, docs/M0-AUDIT.md 400); the
+                                                         * view said once below, with what LFO chose (414) */
+            go_to(FM1_V_TRACK, 0);
         if (fm1_sx() >= 0) {
             go(FM1_V_TRACK);
             sx_box_show(fm1_sx(), mm_mod_n(&P.sxm[fm1_sx()]) ? SXB_MOD0 : SXB_MODADD);
@@ -1842,7 +1848,8 @@ static void encoder_event(int e, int d)
             move_turn(CC_JOG, d);
             F.half = 0;
         } else if (F.view == FM1_V_TRACK) {             /* ALGORITHM walks the chain, as the wheel does at the chain (on a tracks' mixer page the Move's wheel: its pages, F1, 370) */
-            if (!C.ov && !c_held_steps(0) && !tracks_mixer())     /* (a mixer page leaves C.indev alone: R9, 404) */
+            if (!C.ov && !c_held_steps(0) && !tracks_mixer() && !C.mixer)     /* (a mixer page leaves C.indev alone, and any page while the mixer is
+                                                                                 * up, the clips' page too: R9, 404; 414) */
                 C.indev[t] = 0;
             move_turn(CC_JOG, d);
             F.half = 0;

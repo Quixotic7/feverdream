@@ -14724,3 +14724,37 @@ the Move's own opens its track settings page.
 
 Tests: `tools/fm1test.c` blocks F8 (413's check) and R6 (`glo_is_shift`, which now also requires no step and no Shift held after each run,
 414). Before: 1 FAIL (six of eight runs differed). After: all pass.
+
+## 414. SELECT stops at the last tracks' mixer page; LFO from FX is said once; FX keeps where the mixer was opened from; the checks made exact (the reader of 400-410)
+
+- **(a) R9's other end.** Reproduced first by `tools/fm1test.c` block 414 (a): Note Mode with the mixer up, and Session Mode, on LEVEL, SELECT
+  on sixteen times walked onto RETURN A's page (6), from where SELECT is `sx_walk` and never walked back. Fix (`core/fm1.c` `page_walk`):
+  SELECT going on stops at the last half of the last tracks' mixer page (SEND B), as it stops at TRACK going back. ALGORITHM walks as the
+  Move's wheel does, onto the clips' page too (by design). While the Move's mixer is up it leaves `C.indev` alone on any page, the clips'
+  page included: on CLIP it was reset there. Each part fails alone without its line.
+- **(b) LFO from FX on a track said the view twice**, the first time with the device chosen before FX. Fix (`core/fm1.c`): `go_to(v, speak)`.
+  LFO leaves FX with the view unsaid, then says it once, with the modulator. Every other caller is `go()`, which says it as before.
+- **(c) Proven first, then fixed.** FX entered with the mixer opened from Session Mode; GLO + white key 12 in FX (the Move's Shift + step 12)
+  shut it and cleared `C.mix_from`; HOME put the mixer back up with `mix_from` 0, so shutting it later stayed in Note Mode instead of going back
+  to the clips. Fix (`core/fm1.c`): `F.fxw` keeps `C.mix_from` with the mixer, and leaving FX puts it back.
+- **(d) The checks made exact:**
+  - The FX guard's locks must go 0, 1, 0, where only the last was asserted.
+  - R4 asserts the FM-1 is on TRACK after the drop.
+  - R5 no longer runs a cleanup command before a check: the second let-go in MIX must choose nothing. R5 also checks a list left open by a
+    device key (MIX, the key let go there: nothing loaded, the list still open; the device the key named is the chosen one, as its list
+    chose it). It checks that a track key held across a view change is forgotten (`F.held_trk`): back in SESSION a white key is scene 16,
+    not that track's clip.
+  - `glo_is_shift` also requires no step and no Shift held after each run.
+  - The pokes of `C.mix_from` and `C.mixbank` in `sm_home` and R9 are removed. The Move's quick click from CLIP puts both, and every block
+    passes without them.
+- **R1's returns case (973a9f7's line 1840):** it cannot fail on 3d12b29. There LFO among the returns asked `fm1_sx()` again after `go()`, which
+  is right, so R1's fault was only the track case. Built against 3d12b29's `core/fm1.c` in scratch, the current test fails R1's two track cases
+  by themselves and passes the returns case. The returns case is kept and made stronger as a guard that FX's bus never decides which return
+  LFO and ENV act on: it now has its own clean set-up, return A's macros chosen first, and FX switched to the master's bus before LFO and ENV
+  (sent to the design session as a question with this default).
+- **To know, no work:** among the returns, each PRESETS detent in BROWSE adds the tab's name and the refusal to what the Move's voice will
+  say (401), so quick turns give one long utterance.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` blocks 414 (a), 414 (b), 414 (c); the FX guard, R1, R4, R5, `glo_is_shift`, `sm_home` and R9 as above. Before: (a) 1 FAIL,
+(b) 1 FAIL, (c) 1 FAIL. After: all pass.
