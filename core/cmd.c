@@ -3129,8 +3129,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (what == 0 && !(v > -0.01f && v < 0.01f)) {  /* how far: made if it was not there */
             const char *why = m_map_why(&P, t, inst, k->a, layer, src);
             const float a = v < -1 ? -1 : v > 1 ? 1 : v;
-            if (why)
-                return refuse(r, why);
+            if (why)                                    /* (a macro's reach: code 6, as a macro's hold, so the Move shows it as it did: 496) */
+                return refuse_code(r, why == M_MAP_MAC_REACH ? FD_E_HELD_BY_MACRO : FD_E_REFUSED, why);
             if (layer == ML_MAC && at >= 0 && !(tr->map[at].flags & MF_OFF))
                 m_mac_let(t, at);                      /* (it may be going to another macro: it starts again from its MIN) */
             if ((at = m_map_put(&P, t, inst, k->a, layer, src)) < 0)

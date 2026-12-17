@@ -1037,6 +1037,10 @@ int main(void)
         rm_budget(0);
         ok("a value a macro holds answers code 6, no room code 7, nothing to capture code 8, each with its words", st >= 0 && kt >= 0 && et >= 0 && heavy > 0 && he >= 0 && ftext && stext && good == 17, d);
         free(ftext), free(stext);
+        memset(&rr, 0, sizeof rr);                          /* a macro mapped onto the sequencer, which no macro reaches: code 6 too, so the Move shows it as it did */
+        cmd(FC_MAP, st, -1, -1, -1, 0, ML_MAC, (int)P.t[st].id_seq, 0.5f, 0, 0, &rr);
+        snprintf(d, sizeof d, "a macro onto the sequencer: code %d \"%s\"", rr.code, rr.err);
+        ok("a macro's reach refused answers code 6, as a macro's hold", rr.result == -1 && rr.code == FD_E_HELD_BY_MACRO && !strncmp(rr.err, "A macro reaches", 15), d);
     }
 
     free(a);

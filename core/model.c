@@ -1495,6 +1495,7 @@ int m_map_far(const fd_track *k, uint32_t inst)
 }
 /* a track's or a strip's mappings, macros and modulators: t 0..7 a track, FD_NT + s a strip (part 37; docs/M0-AUDIT.md 248) */
 fd_mm *m_mm(fd_project *p, int t) { return t >= FD_NT ? &p->sxm[(t - FD_NT) % 3] : &p->t[t < 0 ? 0 : t].mm; }
+const char *const M_MAP_MAC_REACH = "A macro reaches the instrument, its pads, the effects, the MIDI effects, the mix and the modulators";
 const char *m_map_why(fd_project *p, int t, uint32_t inst, int param, int layer, int src)
 {
     const fd_track *k = t < FD_NT ? &p->t[t] : 0;      /* (a strip has no track: what is a track's alone is not asked of it) */
@@ -1525,7 +1526,7 @@ const char *m_map_why(fd_project *p, int t, uint32_t inst, int param, int layer,
         if (k && k->type == TY_EMPTY)
             return "An empty track has no macros";
         if ((!in.p && in.role != RL_SMIX) || in.role == RL_SEQ)
-            return "A macro reaches the instrument, its pads, the effects, the MIDI effects, the mix and the modulators";
+            return M_MAP_MAC_REACH;
     } else if (!k) {                                    /* a strip's RANDOM: its effects, its MIX, its modulators (248) */
         if (param == MP_VEL || param == MP_TIME)
             return "How hard and how late are a note's: a return and the master play none";

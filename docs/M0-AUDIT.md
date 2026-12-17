@@ -16682,12 +16682,16 @@ codes table gains three rows (17 December 2026); every word stays as it was.
 - `core/app.c`: `lib_step` passes the refused PRESET_LOAD's or KIT_LOAD's code, or 0 where nothing refused it (a file
   not read or written, no room for another name). What the Move shows and says is as it was: each test matched
   exactly the refusals that now carry its code (no other refusal's words begin "More than" or "Nothing was played").
-  One exception is put to the design session: `m_map_why`'s "A macro reaches the instrument, ..." (a MAP refused)
-  also began "A macro", and so was shown as "HELD BY / A MACRO"; it keeps code 1 until the design session says.
+  One more refusal began "A macro": `m_map_why`'s "A macro reaches the instrument, ..." (a MAP refused), which the Move
+  showed as "HELD BY / A MACRO". It answers code 6 too (the design session's answer, 17 December 2026), so the Move
+  shows it as it did: `core/model.c` keeps its words in `M_MAP_MAC_REACH`, and `cmd.c` gives code 6 when `m_map_why`
+  returns that pointer, without reading the words. **Open question for the owner:** should a MAP refused for a
+  macro's reach show "HELD BY / A MACRO", or "NOT DONE" and its words? Unchanged in phase 1.
 - `tools/cmdtest.c`: seventeen commands, each refused at its own site with its code and its words: the two macro holds,
   thirteen of the fourteen NO_ROOM sites, CAPTURE with nothing played, and PAD_SOURCE refused with code 1 (its NO_ROOM
   site needs an instrument from outside on a pad, which the test has none of). Each coded site was set back to code 1
   by hand in turn: the check failed for every one it reaches, 16 of the 17.
+  A further check: a macro mapped onto the sequencer answers code 6 with its words; given code 1 by hand, it fails.
 
 Tests: `cmd-test` all passed; `make check` as in 489 (the page's tests wait for Builder P's reader); `make golden`
 matches.
