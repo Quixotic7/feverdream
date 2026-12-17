@@ -23,6 +23,10 @@
 #include "fm1_silk.h"
 #include "gfx.h"
 
+/* A gesture of the FM-1 whose command the engine refuses as REC_BUSY (a page's REC_CLIP recording into the clip) says that once and nothing
+ * of success, as the Move's own (465, 470): after it, the rest of the event's words are held back (c_fm1_ev, c_fm1_hush; docs/M0-AUDIT.md 477) */
+#define say(...) (c_fm1_hush() ? (void)0 : (say)(__VA_ARGS__))
+
 #define G 120                           /* the page's dots across and down */
 
 /* ------------------------------------------------------------------ the page's colours (web/js/main.js) */
@@ -941,7 +945,7 @@ static void chord_turn(int j, int d)                    /* NOTES: j 0 the lowest
     if (j == 0) {                                       /* the whole chord up or down */
         if (p[0] + d < 0 || p[n - 1] + d > 127)
             return;
-        for (int i = d > 0 ? n - 1 : 0; d > 0 ? i >= 0 : i < n; i += d > 0 ? -1 : 1)
+        for (int i = d > 0 ? n - 1 : 0; (d > 0 ? i >= 0 : i < n) && !c_fm1_hush(); i += d > 0 ? -1 : 1)     /* (stopped at a REC_BUSY refusal: 477) */
             c_fm1_cmd(FC_NOTE_EDIT, t, cl, s, p[i], 2, (float)(p[i] + d));
         say("Lowest note: %s%d", NN[(p[0] + d) % 12], (p[0] + d) / 12 - 2);
         return;
@@ -1520,7 +1524,7 @@ static void key_event(int k, int down, int vel)
                 int hs[16];
                 const int nh = c_held_steps(hs);
                 if (nh) {
-                    for (int i = 0; i < nh; i++)
+                    for (int i = 0; i < nh && !c_fm1_hush(); i++)       /* (stopped at a REC_BUSY refusal: 477) */
                         c_fm1_cmd(FC_NOTE_TOGGLE, t, P.t[t].clip_sel, hs[i], p, 0, 0);
                     say("%s%d on step %d", FD_NOTE_NAME[p % 12], p / 12 - 2, hs[0] % 16 + 1);
                 } else
@@ -1960,6 +1964,7 @@ void fm1_event(const fm1_ev *e)
     if (F.btn[FM1_B_GLO] && ((e->kind == FM1_EV_KEY && e->down) || (e->kind == FM1_EV_BUTTON && e->down && e->id != FM1_B_GLO) ||
                              (e->kind == FM1_EV_ENCODER && e->value)))
         F.bused[FM1_B_GLO] = 1;                         /* (GLO used: something pressed or turned while it is held, 443) */
+    c_fm1_ev(1, e->kind == FM1_EV_ENCODER ? e->id : -1);       /* (one gesture: a REC_BUSY refusal in it said once, nothing after it: 477) */
     switch (e->kind) {
     case FM1_EV_KEY:
         if (e->id < 27)
@@ -1978,6 +1983,7 @@ void fm1_event(const fm1_ev *e)
         break;
     default: break;
     }
+    c_fm1_ev(0, -1);
 }
 
 /* ------------------------------------------------------------------ drawing */

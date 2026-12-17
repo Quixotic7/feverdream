@@ -358,6 +358,8 @@ void fd_icon_env(int part, float v);            /* before an envelope's icon is 
 
 /* core/fm1.c, the FM-1 control surface: a command and a device's value as the controls give them, and the macros */
 int c_fm1_cmd(int op, int t, int c, int a, int b, int d, float v);
+void c_fm1_ev(int on, int knob);                /* an FM-1 event begun (1, knob its knob or -1) and ended (0): one gesture, as one of c_midi (477) */
+int c_fm1_hush(void);                           /* 1: a REC_BUSY refusal said in this event, the rest of its words held back (477) */
 int c_fm1_param(int t, int dv, int id, float v);
 void c_fm1_macros(void);
 int c_fm1_dev_pic(gfx *s, int t, int dv);
