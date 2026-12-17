@@ -246,13 +246,12 @@ static void *audio_main(void *arg)
         spi_pump();
         memset(g_map + OFF_OUT_MIDI, 0, MIDI_OUT_MAX * 4);
         t = now_us();
-        if (last && t - last > 2902u + 400u)            /* a block is 2902 us */
-            late++, g_late_blk = g_nblk, g_late_gap = (unsigned)(t - last);
+        if (last && t - last > 2902u + 400u)            /* a block is 2902 us. Counted at once: the lock meter reads it a second at a time (core/app.c) */
+            late++, g_late++, g_late_blk = g_nblk, g_late_gap = (unsigned)(t - last);
         last = t;
         if (t - report > 10000000u) {
             if (late)
                 logf_("audio: %d late transfer(s) in the last 10 s", late);
-            g_late += late;
             late = 0, report = t;
         }
         {
@@ -425,6 +424,13 @@ static void test_poll(uint32_t ms, int late)
             fclose(f);
             rename("/dev/shm/fd-state.tmp", "/dev/shm/fd-state");
         }
+        if ((f = fopen("/dev/shm/fd-lock.tmp", "w"))) {   /* the lock meter (docs/M0-AUDIT.md 482), a file of its own: fd-state's readers split it into one map */
+            char lk[128], lkmax[128];
+            fd_lock_lines(lk, sizeof lk, lkmax, sizeof lkmax);
+            fprintf(f, "%s\n%s\n", lk, lkmax);
+            fclose(f);
+            rename("/dev/shm/fd-lock.tmp", "/dev/shm/fd-lock");
+        }
     }
 }
 
@@ -553,6 +559,7 @@ int main(int argc, char **argv)
     while (!g_stop) {
         const uint64_t t = now_us();
         const uint32_t ms = (uint32_t)((t - t0) / 1000u);
+        fd_lock_late((unsigned)g_late);                 /* (the lock meter's late blocks: the audio thread's own count) */
         if ((how = fd_ui_step(ms)))
             break;
         fm1link_poll(ms);                               /* (never blocks: its sockets are non-blocking) */

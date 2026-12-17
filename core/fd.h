@@ -41,6 +41,9 @@ void fd_describe(char *out, int cap);                   /* the state as a line o
 int fd_test_cmd(int op, int t, int c, int a, int b);     /* for the checks: a command as another client would give it */
 int ui_test_loop_fit(void);                              /* for the checks: lengths whose Loop-screen text meets the corner's mark (254) */
 void fd_test_speech(int mode);                          /* for the checks: 0 off, 1 on, 2 jog */
+void fd_lock_late(unsigned total);                      /* the control thread, before fd_ui_step: the audio blocks that came late since launch (the lock meter) */
+void fd_lock_lines(char *lock, int lcap, char *lockmax, int mcap);  /* the lock meter (docs/M0-AUDIT.md 482): the last whole second's line, and the one since launch */
+void fd_test_draw_wait(unsigned us);                    /* for the checks: the next fd_frame holds the lock that many microseconds longer */
 int fd_led(int is_cc, int n);                           /* the colour last sent to a control, for the checks */
 
 #endif

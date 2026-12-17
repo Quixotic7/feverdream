@@ -49,8 +49,12 @@ static int ring_pop(ring_t *r, uint8_t p[4])
     return 1;
 }
 
-void app_lock(void) { pthread_mutex_lock(&g_mu); }
-void app_unlock(void) { pthread_mutex_unlock(&g_mu); }
+static void lk_take(void);
+static void lk_give(void);
+/* the lock, taken and given back: by the control thread, a hold of the lock meter's "other" kind unless it is inside one
+ * already timed (below, docs/M0-AUDIT.md 482). Never the audio thread's way to it */
+void app_lock(void) { pthread_mutex_lock(&g_mu); lk_take(); }
+void app_unlock(void) { lk_give(); pthread_mutex_unlock(&g_mu); }
 
 void led_reset(void)
 {
@@ -146,14 +150,105 @@ static void pics_wait(void)                             /* with the lock not hel
 /* The lock, taken to apply a command that did not come through fd_ctl_cmd: not while those pictures are worked out */
 static void cmd_lock(void)
 {
-    pthread_mutex_lock(&g_mu);
+    app_lock();
     while (fd_cross_pics()) {
         fd_cross_hold(1);
-        pthread_mutex_unlock(&g_mu);
+        app_unlock();
         pics_wait();
-        pthread_mutex_lock(&g_mu);
+        app_lock();
         fd_cross_hold(-1);
     }
+}
+/* The lock meter (docs/M0-AUDIT.md 482): how long the control thread holds g_mu, in four kinds (fd_ui_step's, fd_frame's,
+ * fd_fm1's, and every other taking: app_lock's), each hold timed with CLOCK_MONOTONIC from its taking to its giving back. A hold given back in the middle (a heavy command, a page's
+ * pictures) is two holds. Kept: the longest of each kind in the current second, the last whole second's, and the
+ * longest since launch; and the audio blocks that came late, a second at a time, from the host's own count (the audio
+ * thread does nothing for this but count them, as it did). All of it is the control thread's: nothing here is
+ * touched by another */
+enum { LKM_STEP, LKM_DRAW, LKM_FM1, LKM_OTHER, LKM_N };
+static unsigned g_lk_now[LKM_N], g_lk_last[LKM_N], g_lk_max[LKM_N];
+static unsigned g_lk_late_total, g_lk_late_seen, g_lk_late_last;
+static uint32_t g_lk_sec;
+static int g_lk_kind = -1;
+static uint64_t g_lk_t0;
+static unsigned g_lk_wait_us;                           /* for the checks: the next screen drawn holds the lock this much longer */
+static char g_lk_logged[2][128];
+static uint32_t g_lk_log_at;
+static int g_lk_log_started;
+static pthread_t g_lk_ctl;                              /* the control thread: the one fd_init runs on */
+static int g_lk_ctl_set, g_lk_nest;                     /* .. and how deep app_lock is taken again inside a hold already timed */
+static uint64_t lk_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+static void lk_begin(int kind) { g_lk_kind = kind, g_lk_t0 = lk_us(); }       /* just after the lock is taken */
+static int lk_end(void)                                 /* just before it is given back: the kind that was timed, or -1 */
+{
+    const int k = g_lk_kind;
+    if (k >= 0) {
+        const uint64_t d = lk_us() - g_lk_t0;
+        const unsigned us = d > 0xFFFFFFFFu ? 0xFFFFFFFFu : (unsigned)d;
+        if (us > g_lk_now[k])
+            g_lk_now[k] = us;
+        if (us > g_lk_max[k])
+            g_lk_max[k] = us;
+        g_lk_kind = -1;
+    }
+    return k;
+}
+static void lk_second(uint32_t now_ms)                  /* at each fd_ui_step, before its hold: a second that has ended becomes the last whole second */
+{
+    const uint32_t sec = now_ms / 1000u;
+    if (sec == g_lk_sec)
+        return;
+    memcpy(g_lk_last, g_lk_now, sizeof g_lk_last), memset(g_lk_now, 0, sizeof g_lk_now);
+    g_lk_late_last = g_lk_late_total - g_lk_late_seen, g_lk_late_seen = g_lk_late_total;
+    g_lk_sec = sec;
+}
+static int lk_mine(void) { return g_lk_ctl_set && pthread_equal(pthread_self(), g_lk_ctl); }
+static void lk_take(void)                               /* app_lock, the lock just taken */
+{
+    if (!lk_mine())
+        return;
+    if (g_lk_kind >= 0)
+        g_lk_nest++;
+    else
+        lk_begin(LKM_OTHER);
+}
+static void lk_give(void)                               /* app_unlock, the lock about to be given back */
+{
+    if (!lk_mine())
+        return;
+    if (g_lk_nest)
+        g_lk_nest--;
+    else
+        lk_end();
+}
+void fd_lock_late(unsigned total) { g_lk_late_total = total; }
+void fd_lock_lines(char *lock, int lcap, char *lockmax, int mcap)
+{
+    if (lock && lcap > 0)
+        snprintf(lock, (size_t)lcap, "lock step=%u draw=%u fm1=%u other=%u late=%u", g_lk_last[LKM_STEP], g_lk_last[LKM_DRAW], g_lk_last[LKM_FM1], g_lk_last[LKM_OTHER], g_lk_late_last);
+    if (lockmax && mcap > 0)
+        snprintf(lockmax, (size_t)mcap, "lockmax step=%u draw=%u fm1=%u other=%u", g_lk_max[LKM_STEP], g_lk_max[LKM_DRAW], g_lk_max[LKM_FM1], g_lk_max[LKM_OTHER]);
+}
+void fd_test_draw_wait(unsigned us) { g_lk_wait_us = us; }
+static void lk_log(uint32_t now_ms)                     /* once a minute, outside the lock: the two lines, when any value changed since they were last written */
+{
+    char l[2][128];
+    if (!g_lk_log_started)
+        g_lk_log_started = 1, g_lk_log_at = now_ms;
+    if (now_ms - g_lk_log_at < 60000u)
+        return;
+    g_lk_log_at = now_ms;
+    fd_lock_lines(l[0], sizeof l[0], l[1], sizeof l[1]);
+    if (!strcmp(l[0], g_lk_logged[0]) && !strcmp(l[1], g_lk_logged[1]))
+        return;
+    memcpy(g_lk_logged, l, sizeof l);
+    fd_host_log(l[0]);
+    fd_host_log(l[1]);
 }
 #define NDONE 8
 static fd_prep g_done[NDONE];
@@ -165,12 +260,15 @@ int fd_ctl_cmd(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     int ok;
     const int heavy = fd_cmd_heavy(k);
     if (g_in_step && (heavy || (fd_cross_pics() && !fd_cmd_plays(k)))) {     /* (a note, the clock, a value turned: at once, they change no device) */
+        const int kind = lk_end();                      /* (the lock given back: the hold timed so far is one hold) */
         fd_cross_hold(1);
         pthread_mutex_unlock(&g_mu);
         if (heavy)
             fd_cmd_prepare(k, blob, nblob, &p);
         pics_wait();                                    /* (.. and a page's pictures, being worked out from the devices as they stand, are done first: core/cross.h) */
         pthread_mutex_lock(&g_mu);
+        if (kind >= 0)
+            lk_begin(kind);
         fd_cross_hold(-1);
         if (!heavy)
             fd_cmd_prepare(k, blob, nblob, &p);
@@ -245,6 +343,7 @@ void fd_init(const char *data_dir)
      * 29 November 2026, the first time a sound was sent up from a page. */
     pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
     pthread_mutex_init(&g_mu, &a);
+    g_lk_ctl = pthread_self(), g_lk_ctl_set = 1;      /* (the lock meter: the control thread is the one that starts the app) */
     st_set_dir(data_dir);
     if (data_dir && data_dir[0]) {                      /* devices from outside: every library in the data folder's devices/, before the project is read */
         char dir[400];
@@ -528,11 +627,11 @@ static void proj_step(void)
             else {
                 int busy;
                 pthread_mutex_lock(&g_wmu);
-                pthread_mutex_lock(&g_mu);
+                app_lock();
                 busy = rc_get()->state != RC_IDLE;
                 if (!busy)
                     g_shadow = P;
-                pthread_mutex_unlock(&g_mu);
+                app_unlock();
                 if (busy)
                     snprintf(why, sizeof why, "A recording is under way: end it first");
                 else if (!st_save(&g_shadow))
@@ -545,7 +644,7 @@ static void proj_step(void)
                     cmd_lock();
                     ok = fd_cmd_apply2(&k, text, (int)n, &p, &r);
                     g_hold_rev = fd_rev();
-                    pthread_mutex_unlock(&g_mu);
+                    app_unlock();
                     if (!ok) {                          /* (the engine takes a project it has read; but if it did not, nothing has moved) */
                         st_project_open(was, 1);
                         g_hold = 0;
@@ -560,11 +659,11 @@ static void proj_step(void)
         /* saved now, under its own name; or kept under another, which is then the open one (docs/M0-AUDIT.md 92) */
         int busy;
         pthread_mutex_lock(&g_wmu);
-        pthread_mutex_lock(&g_mu);
+        app_lock();
         busy = rc_get()->state != RC_IDLE;
         if (!busy)
             g_shadow = P;
-        pthread_mutex_unlock(&g_mu);
+        app_unlock();
         ok = !busy && st_save(&g_shadow);
         if (ok)
             g_save_want = 0;
@@ -578,11 +677,11 @@ static void proj_step(void)
     } else if (!why[0] && what == PROJ_COPY) {
         int busy;
         pthread_mutex_lock(&g_wmu);
-        pthread_mutex_lock(&g_mu);
+        app_lock();
         busy = rc_get()->state != RC_IDLE;
         if (!busy)
             g_shadow = P;
-        pthread_mutex_unlock(&g_mu);
+        app_unlock();
         ok = !busy && st_save(&g_shadow) && st_project_copy(name);
         pthread_mutex_unlock(&g_wmu);
         if (!ok)
@@ -595,11 +694,11 @@ static void proj_step(void)
             snprintf(why, sizeof why, !strcmp(name, was) ? "The open project cannot be forgotten" : "It could not be taken away");
     }
     free(text);
-    pthread_mutex_lock(&g_mu);
+    app_lock();
     C.proj_ask = PROJ_NONE;
     c_proj_done(what, ok, ok ? name : why);
     g_pj.ok = ok, g_pj.what = what, snprintf(g_pj.msg, sizeof g_pj.msg, "%s", ok ? name : why), g_pj.seq++;
-    pthread_mutex_unlock(&g_mu);
+    app_unlock();
 }
 
 /* The page's projects on the Move (the owner, 7 December 2026: name, save and open projects kept on the Move from the
@@ -610,15 +709,17 @@ static void proj_step(void)
 int fd_proj_page(int what, const char *name, char *out, int cap)
 {
     if (what == 0) {
-        static char names[64][160];
+        char names[64][160], open_name[160];            /* (its own, not static: filled with the lock not held) */
         int n, i, at;
-        pthread_mutex_lock(&g_mu);
-        n = st_project_list(names, 64);
-        at = snprintf(out, (size_t)cap, "{\"open\":\"%s\",\"seq\":%u,\"ok\":%d,\"what\":%d,\"busy\":%d,\"msg\":\"", st_project_name(), g_pj.seq, g_pj.ok, g_pj.what, C.proj_ask != PROJ_NONE);
+        app_lock();                                     /* only what the control thread changes is copied under the lock: the folder is read after,
+                                                           with it given back, as the audio thread must never wait on a disk (docs/M0-AUDIT.md 483) */
+        snprintf(open_name, sizeof open_name, "%s", st_project_name());
+        at = snprintf(out, (size_t)cap, "{\"open\":\"%s\",\"seq\":%u,\"ok\":%d,\"what\":%d,\"busy\":%d,\"msg\":\"", open_name, g_pj.seq, g_pj.ok, g_pj.what, C.proj_ask != PROJ_NONE);
         for (i = 0; g_pj.msg[i] && at < cap - 8; i++)
             if (g_pj.msg[i] != '"' && g_pj.msg[i] != '\\' && (unsigned char)g_pj.msg[i] >= 32)
                 out[at++] = g_pj.msg[i];
-        pthread_mutex_unlock(&g_mu);
+        app_unlock();
+        n = st_project_list_of(names, 64, open_name);
         at += snprintf(out + at, (size_t)(cap - at), "\",\"list\":[");
         for (i = 0; i < n && at < cap - 64; i++)
             at += snprintf(out + at, (size_t)(cap - at), "%s\"%s\"", i ? "," : "", names[i]);
@@ -633,14 +734,48 @@ int fd_proj_page(int what, const char *name, char *out, int cap)
         for (i = 0; name && name[i] && i < 63; i++)
             nm[i] = name[i] == ' ' ? '_' : name[i];
         nm[i] = 0;
-        pthread_mutex_lock(&g_mu);
+        app_lock();
         if (C.proj_ask == PROJ_NONE) {
             snprintf(C.proj_name, sizeof C.proj_name, "%s", what == PROJ_NEW || what == PROJ_COPY || what == PROJ_SAVE || what == PROJ_INCR ? "" : nm);
             C.proj_ask = what, ok = 1;
         }
-        pthread_mutex_unlock(&g_mu);
+        app_unlock();
         return ok;
     }
+}
+
+/* The Move's own Projects list (core/ctl.c, ov_open): the projects folder, and each project's colour from its file, read
+ * with the lock given back (docs/M0-AUDIT.md 484). It is asked for under the lock, from inside fd_ui_step's hold (or
+ * fd_fm1's): the lock is given back as a heavy command gives it back (fd_ctl_cmd), with no page's command applied
+ * meanwhile, and taken again before the list is handed over; so what came after in the same step is done after, as
+ * before. Only the open project's name is read of the control thread's state, copied first */
+int app_proj_list(char names[][160], uint8_t *cols, int max)
+{
+    static char got[NBROWSE][160];                      /* (the control thread's own) */
+    static uint8_t col[NBROWSE];
+    char open_name[160];
+    const int give = g_in_step;
+    int n, i, kind = -1;
+    if (max > NBROWSE)
+        max = NBROWSE;
+    snprintf(open_name, sizeof open_name, "%s", st_project_name());
+    if (give) {
+        kind = lk_end();
+        fd_cross_hold(1);
+        pthread_mutex_unlock(&g_mu);
+    }
+    n = st_project_list_of(got, max, open_name);
+    for (i = 0; i < n; i++)
+        col[i] = (uint8_t)st_project_colour_file(got[i]);
+    if (give) {
+        pthread_mutex_lock(&g_mu);
+        if (kind >= 0)
+            lk_begin(kind);
+        fd_cross_hold(-1);
+    }
+    memcpy(names, got, (size_t)n * sizeof got[0]);
+    memcpy(cols, col, (size_t)n);
+    return n;
 }
 
 /* SAVE REPORT (docs/DEVICES-PLAN.md 8): one file to attach to a report of a fault. What this build is, the open
@@ -674,9 +809,9 @@ static void report_step(void)
     if (!C.rep_ask)
         return;
     if ((cp = malloc(sizeof *cp))) {
-        pthread_mutex_lock(&g_mu);
+        app_lock();
         *cp = P;
-        pthread_mutex_unlock(&g_mu);
+        app_unlock();
         proj = st_to_text(cp, &pn);
         free(cp);
     }
@@ -695,8 +830,10 @@ static void report_step(void)
     strftime(made, sizeof made, "%Y-%m-%d %H:%M:%S", &tm);
     snprintf(pname, sizeof pname, "%s", st_project_name());
     if (proj && (f = open_memstream(&text, &tn))) {
-        fprintf(f, "{\"feverdream-report\": 1,\n\"version\": \"%s\",\n\"commit\": \"%s\",\n\"made\": \"%s\",\n\"host\": \"%s\",\n\"project-name\": ",
+        fprintf(f, "{\"feverdream-report\": 1,\n\"version\": \"%s\",\n\"commit\": \"%s\",\n\"made\": \"%s\",\n\"host\": \"%s\",\n",
                 fd_version(), fd_commit(), made, lp ? "move" : "desk");
+        fprintf(f, "\"lockmax\": {\"step\": %u, \"draw\": %u, \"fm1\": %u, \"other\": %u},\n\"project-name\": ",    /* the lock meter since launch, in microseconds (docs/M0-AUDIT.md 482) */
+                g_lk_max[LKM_STEP], g_lk_max[LKM_DRAW], g_lk_max[LKM_FM1], g_lk_max[LKM_OTHER]);
         json_str(f, pname, strlen(pname));
         fputs(",\n\"project\": ", f);
         fwrite(proj, 1, pn, f);
@@ -708,10 +845,10 @@ static void report_step(void)
             ok = st_report_write(text, tn, name, sizeof name);
     }
     free(proj), free(log), free(text);
-    pthread_mutex_lock(&g_mu);
+    app_lock();
     C.rep_ask = 0;
     c_report_done(ok, name);
-    pthread_mutex_unlock(&g_mu);
+    app_unlock();
 }
 
 /* What the controls asked of the person's own presets and kits (core/ctl.c, C.lib_ask). Files are read and written
@@ -749,7 +886,7 @@ static void lib_step(void)
         if (!ok)
             break;
         rk = kit && fxr && t >= FD_NT ? st_fx_rack_prep() : 0;     /* a return's effects rack: its scratch project made ready before the lock (BETA-18-REVIEW B4, 294) */
-        pthread_mutex_lock(&g_mu);
+        app_lock();
         if (rk)
             st_fx_rack_take(rk, &P, t - FD_NT);          /* (the strip copied: a few kilobytes, under the lock) */
         else
@@ -757,7 +894,7 @@ static void lib_step(void)
         for (i = 0; i < FD_NSLOT && kit && !fxr; i++)   /* the sounds the project stores for this kit's pads and their layers */
             if (P.t[t].slot[i].src == SRC_SAMPLE && !strncmp(P.t[t].slot[i].path, "proj:", 5) && strlen(P.t[t].slot[i].path) < 64)
                 snprintf(refs[nrefs++], 64, "%s", P.t[t].slot[i].path);
-        pthread_mutex_unlock(&g_mu);
+        app_unlock();
         if (rk)
             text = st_fx_rack_from(rk, name, &n), rk = 0;     /* (its text written after, the sound not waiting) */
         ok = text && st_lib_write(kit ? ksub : sub, kit ? "kit" : name, text, n);
@@ -790,7 +927,7 @@ static void lib_step(void)
             fd_cmd_prepare(&k, text, (int)n, &p);
             cmd_lock();
             ok = fd_cmd_apply2(&k, text, (int)n, &p, &r);
-            pthread_mutex_unlock(&g_mu);
+            app_unlock();
             fd_cmd_finish(&p);
             if (!ok)
                 snprintf(why, sizeof why, "%s", r.err);
@@ -803,10 +940,10 @@ static void lib_step(void)
         break;
     }
     free(text);
-    pthread_mutex_lock(&g_mu);
+    app_lock();
     C.lib_ask = LIB_NONE;
     c_lib_done(what, ok, ok ? name : why);
-    pthread_mutex_unlock(&g_mu);
+    app_unlock();
 }
 
 /* A kit is heard from the kits' list before it is kept (docs/M0-AUDIT.md 99), and its pads answer once their files
@@ -823,13 +960,13 @@ static void warm_list(int row)                          /* the files of the kit 
     char name[48], rel[160], *text = 0;
     size_t n = 0;
     char sub[48];
-    pthread_mutex_lock(&g_mu);
+    app_lock();
     snprintf(sub, sizeof sub, "%s", fxr ? "fx-chains" : other ? C.lib_osub : C.lib_sub);     /* kits, chains or a synth's chains (docs/M0-AUDIT.md 139); the other kind's racks (7.4) */
     c_ov_item(row, name, sizeof name);
     snprintf(rel, sizeof rel, "%s", moves ? C.browse[row % NBROWSE] : "");
     if (!moves)
         snprintf(name, sizeof name, "%.47s", C.browse[row % NBROWSE]);
-    pthread_mutex_unlock(&g_mu);
+    app_unlock();
     if (moves) {
         char called[24];
         fd_project *k = malloc(sizeof *k);
@@ -916,10 +1053,10 @@ int fd_intro_file(const char *path)
         free(b);
         return 0;
     }
-    pthread_mutex_lock(&g_mu);
+    app_lock();
     free(g_intro);
     g_intro = b, g_intro_n = n, g_intro_ms = ms, g_intro_on = 1;
-    pthread_mutex_unlock(&g_mu);
+    app_unlock();
     return n;
 }
 int fd_intro_showing(void) { return g_intro_on; }
@@ -1014,7 +1151,9 @@ static volatile int g_leave_ask;                        /* the page asked to lea
 int fd_ui_step(uint32_t now_ms)
 {
     uint8_t p[4];
+    lk_second(now_ms);
     pthread_mutex_lock(&g_mu);
+    lk_begin(LKM_STEP);
     g_in_step = 1;
     x_view_freeze(1);                                   /* (a picture the controls read, SPECTRUM's marker: the one last worked out) */
     C.now = now_ms;
@@ -1029,7 +1168,9 @@ int fd_ui_step(uint32_t now_ms)
     mu_follow();
     x_view_freeze(0);
     g_in_step = 0;
+    lk_end();
     pthread_mutex_unlock(&g_mu);
+    lk_log(now_ms);
     if (!g_mu_thread)                                   /* a host with one thread to spare for it: MULTI's files are read here */
         mu_service();
     if (!g_intro_on && g_intro)                         /* its frames are let go of, outside the lock */
@@ -1048,11 +1189,11 @@ int fd_ui_step(uint32_t now_ms)
             const uint64_t w = __atomic_exchange_n(&g_want[t], 0, __ATOMIC_ACQUIRE);
             for (s = 0; s < FD_NSLOT && w; s++)
                 if (w >> s & 1 && !load_slot(t, s)) {   /* a sound a command named that cannot be read: said, here on the unit too */
-                    pthread_mutex_lock(&g_mu);
+                    app_lock();
                     snprintf(C.toast[0], sizeof C.toast[0], "CANNOT READ");
                     snprintf(C.toast[1], sizeof C.toast[1], "SAMPLE");
                     C.toast_until = now_ms + 1200u;
-                    pthread_mutex_unlock(&g_mu);
+                    app_unlock();
                     say("Cannot read sample");
                 }
         }
@@ -1071,7 +1212,7 @@ int fd_ui_step(uint32_t now_ms)
         ok = fd_cmd_apply2(&k, 0, 0, &p, &r);
         C.rec_ask = 0;
         c_rec_asked(ok, r.err);
-        pthread_mutex_unlock(&g_mu);
+        app_unlock();
         fd_cmd_finish(&p);
     }
     if (C.grab_ask) {                                   /* a Grab asked for (docs/M0-AUDIT.md 99): the bars are copied out of the ring and stored here, outside the lock */
@@ -1087,7 +1228,7 @@ int fd_ui_step(uint32_t now_ms)
         ok = fd_cmd_apply2(&k, 0, 0, &p, &r);
         C.grab_ask = 0;
         c_grab_done(ok, r.result, r.err);
-        pthread_mutex_unlock(&g_mu);
+        app_unlock();
         fd_cmd_finish(&p);
     }
     lib_step();
@@ -1103,9 +1244,9 @@ int fd_ui_step(uint32_t now_ms)
         g_speech_kept = mode;
     }
     if (!g_save_else && (fd_rec_waiting() || fd_bake_waiting())) {             /* with no server beside it (the simulator), a recording that has ended is put away here */
-        pthread_mutex_lock(&g_mu);
+        app_lock();
         fd_rec_settle();
-        pthread_mutex_unlock(&g_mu);
+        app_unlock();
     }
     if (C.load_all) {
         const int t = C.load_all - 1;
@@ -1119,9 +1260,9 @@ int fd_ui_step(uint32_t now_ms)
         if (g_save_else)
             g_save_want = 1;                            /* another thread writes it, from its own copy: nothing is copied here */
         else {
-            pthread_mutex_lock(&g_mu);
+            app_lock();
             g_shadow = P;
-            pthread_mutex_unlock(&g_mu);
+            app_unlock();
             pthread_mutex_lock(&g_wmu);
             st_save(&g_shadow);
             pthread_mutex_unlock(&g_wmu);
@@ -1135,6 +1276,7 @@ int fd_fm1(const fm1_ev *ev, int n, uint16_t *rgb565, uint8_t leds[FM1_NLED], in
 {
     int i;
     pthread_mutex_lock(&g_mu);
+    lk_begin(LKM_FM1);
     g_in_step = 1;
     C.now = now_ms;
     for (i = 0; i < n; i++)
@@ -1147,6 +1289,7 @@ int fd_fm1(const fm1_ev *ev, int n, uint16_t *rgb565, uint8_t leds[FM1_NLED], in
     if (leds)
         fm1_leds(leds, play_green);
     g_in_step = 0;
+    lk_end();
     pthread_mutex_unlock(&g_mu);
     if (rgb565)                                         /* (the 240 x 240 copy outside the lock: the audio thread takes it each block) */
         fm1_expand(rgb565);
@@ -1154,9 +1297,9 @@ int fd_fm1(const fm1_ev *ev, int n, uint16_t *rgb565, uint8_t leds[FM1_NLED], in
 }
 void fd_fm1_linked(int on)
 {
-    pthread_mutex_lock(&g_mu);
+    app_lock();
     fm1_linked(on);
-    pthread_mutex_unlock(&g_mu);
+    app_unlock();
 }
 int fd_fm1_wanted(void) { return fd_host_fm1; }
 /* what came into the FM-1's MIDI jack (RemoteFM1's MIDI_IN: whole messages, each with its status byte): the notes and
@@ -1164,7 +1307,7 @@ int fd_fm1_wanted(void) { return fd_host_fm1; }
 void fd_fm1_midi_in(const uint8_t *b, int n)
 {
     int i = 0;
-    pthread_mutex_lock(&g_mu);
+    app_lock();
     g_in_step = 1;
     while (i < n) {
         const int st = b[i], hi = st & 0xF0, len = st >= 0xF0 ? 1 : hi == 0xC0 || hi == 0xD0 ? 2 : 3;
@@ -1179,7 +1322,7 @@ void fd_fm1_midi_in(const uint8_t *b, int n)
         i += len;
     }
     g_in_step = 0;
-    pthread_mutex_unlock(&g_mu);
+    app_unlock();
 }
 
 /* The page's EXIT TO MOVE (plat/net/serve.c, message 7). The server's thread never touches the engine or the control
@@ -1195,13 +1338,16 @@ int fd_frame(uint8_t packed[1024], uint32_t now_ms)
      * Meanwhile no page's command is applied, the devices are the project's as it stands, and nothing given back is
      * freed, so no device is taken away under it. Where one of those does not hold, the last pictures stay a frame. */
     pthread_mutex_lock(&g_mu);
+    lk_begin(LKM_DRAW);
     prime = x_view_wants() && x_plan_current();
     if (prime) {
         fd_cross_hold(1);
+        lk_end();
         pthread_mutex_unlock(&g_mu);
         if (d_trash_hold())
             x_view_prime(), d_trash_release();
         pthread_mutex_lock(&g_mu);
+        lk_begin(LKM_DRAW);
         fd_cross_hold(-1);
     }
     x_view_wants_clear();
@@ -1212,6 +1358,13 @@ int fd_frame(uint8_t packed[1024], uint32_t now_ms)
         intro_draw(&g_scr, now_ms);
     leds_update(now_ms);
     x_view_freeze(0);
+    if (g_lk_wait_us) {                                 /* (for the checks: a draw that takes a known time) */
+        const uint64_t until = lk_us() + g_lk_wait_us;
+        g_lk_wait_us = 0;
+        while (lk_us() < until)
+            ;
+    }
+    lk_end();
     pthread_mutex_unlock(&g_mu);
     g_pack(&g_scr, packed);
     changed = !g_have_prev || memcmp(packed, g_prev, 1024) != 0;
@@ -1231,7 +1384,7 @@ int fd_test_cmd(int op, int t, int c, int a, int b)
     k.op = (uint16_t)op, k.t = (int16_t)t, k.c = (int16_t)c, k.dv = -1, k.pad = -1, k.a = a, k.b = b;
     cmd_lock();
     ok = fd_cmd_apply(&k, 0, 0, &r);
-    pthread_mutex_unlock(&g_mu);
+    app_unlock();
     return ok;
 }
 
@@ -1240,7 +1393,7 @@ int fd_speech_open(void) { return say_open(); }
 
 void fd_describe(char *out, int cap)
 {
-    pthread_mutex_lock(&g_mu);
+    app_lock();
     c_describe(out, cap);
-    pthread_mutex_unlock(&g_mu);
+    app_unlock();
 }

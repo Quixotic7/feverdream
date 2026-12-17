@@ -197,6 +197,7 @@ typedef struct {
     uint32_t rec_pad_t, howl_until;     /* when that pad went down; until when a second press lets the input be heard beside the speaker */
     char browse[NBROWSE][160];
     int nbrowse;
+    uint8_t proj_col[NBROWSE];          /* in the projects' list: each row's colour as its file had it when the list was read (docs/M0-AUDIT.md 484) */
     /* the sound browser (docs/M0-AUDIT.md 62). Where it is: place -1 the top, 0 the starter sounds, 1 the person's own
      * samples, 2 the Move's library, and rel the folder inside that; what kind each row is (BR_*); the pad or sampler
      * it loads onto (slot -1: an audio track, loaded only by a press) and what that held when the browser opened;

@@ -3115,7 +3115,19 @@ int st_settings_keep(int mode, int pads, int more)
  * calls them sees that nothing is being saved meanwhile (core/app.c). */
 /* the folders that hold a project, and the open one whether it has been saved yet or not, in order */
 /* a project's colour (docs/M0-AUDIT.md 99), read from the head of its file: 0 when it has none or cannot be read */
-int st_project_colour(const char *name)
+int st_project_colour(const char *name) { return st_project_colour_kept(name, st_project_colour_file(name)); }
+/* .. given the colour its file has, read before (the Move's Projects list reads every row's with the lock not held,
+ * docs/M0-AUDIT.md 484): the open one's is the project's own, as it is now. Under the lock */
+int st_project_colour_kept(const char *name, int file_col)
+{
+    if (!g_dir[0] || !name || !st_project_named(name))
+        return 0;
+    if (!strcmp(name, g_open))
+        return P.col & 15;
+    return file_col;
+}
+/* .. and what its file says, whatever project is open: reads the file and nothing the control thread changes, so any thread */
+int st_project_colour_file(const char *name)
 {
     char p[600], head[700];
     const char *q;
@@ -3123,8 +3135,6 @@ int st_project_colour(const char *name)
     size_t n;
     if (!g_dir[0] || !name || !st_project_named(name))
         return 0;
-    if (!strcmp(name, g_open))
-        return P.col & 15;
     snprintf(p, sizeof p, "%s/projects/%.40s/project.json", g_dir, name);
     if (!(f = fopen(p, "r")))
         return 0;
@@ -3132,7 +3142,10 @@ int st_project_colour(const char *name)
     fclose(f);
     return (q = strstr(head, "\"col\":")) ? atoi(q + 6) & 15 : 0;
 }
-int st_project_list(char names[][160], int max)
+int st_project_list(char names[][160], int max) { return st_project_list_of(names, max, g_open); }
+/* .. with the open project's name given: copied by whoever asks, under the lock, so that the folder is read with the
+ * lock not held (docs/M0-AUDIT.md 483). The data folder is set once, at the start */
+int st_project_list_of(char names[][160], int max, const char *open_name)
 {
     char dir[340], p[600];
     DIR *d;
@@ -3147,16 +3160,16 @@ int st_project_list(char names[][160], int max)
             if (!st_project_named(e->d_name))
                 continue;
             snprintf(p, sizeof p, "%s/%.40s/project.json", dir, e->d_name);     /* (a name a project can have is at most forty long) */
-            if (stat(p, &st) != 0 && strcmp(e->d_name, g_open))
+            if (stat(p, &st) != 0 && strcmp(e->d_name, open_name))
                 continue;
             snprintf(names[n++], 160, "%.40s", e->d_name);
         }
         closedir(d);
     }
     for (i = 0; i < n; i++)
-        open |= !strcmp(names[i], g_open);
+        open |= !strcmp(names[i], open_name);
     if (!open && n < max)
-        snprintf(names[n++], 160, "%s", g_open);
+        snprintf(names[n++], 160, "%s", open_name);
     qsort(names, (size_t)n, 160, cmp_nocase);
     return n;
 }

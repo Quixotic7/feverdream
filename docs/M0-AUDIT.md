@@ -16352,3 +16352,166 @@ docs/REFACTOR-SPEC.md 0.4. No engine code changed.
 Checked: `make clip-test` all passed; `make check` exited 0 (its first run stopped on `seq-test`'s timing line, a block of 3,147 µs
 on a busy machine, not a check of this change; run again, no FAIL line); `make golden` "the sound is as recorded". Self-tests: not run again, as nothing
 the page loads changed (479's run stands).
+
+## 481. No release is packaged that fails its checks (refactor phase 0.2, Builder M)
+
+`.github/workflows/release.yml`, job `build`: a new step "The checks (make check)" after "The page (make web)" and before "The Move's
+programs and the module (make package)". It takes the same Emscripten (`emsdk_env.sh`), since `web-test` and `host-test` need the page's
+engine, and runs `make check`. A failure is said as a warning and `make check` runs once more; a second failure fails the step, and so
+the job: no module is built or published (the `release` job `needs: build`).
+
+Checked by reading, as the spec allows: no tag was pushed and `act` is not on this computer. The steps run in the order they are written,
+each in a fresh shell, so the step runs after the page is built (its `fd.wasm` is what `web-test` loads) and before `make package`. The
+shell is `bash -e` (GitHub's default): `a || { b; c; }` does not stop at `a`'s failure, and the block's status is `c`'s, the second run.
+
+Not known yet: whether every one of `make check`'s tests passes on `ubuntu-latest`. They have run on this computer (macOS) until now.
+The first run of the workflow (a push that changes `release.yml` builds without publishing) will show it.
+
+## 482. The lock meter: how long the control thread holds the lock the sound is made under (refactor phase 0.3, Builder M)
+
+Built to REFACTOR-SPEC 0.3 as the design session settled it on 16 December 2026: four kinds, `other` included; a file of
+its own, `/dev/shm/fd-lock`; `"lockmax"` in SAVE REPORT as numbers; late blocks counted as they come.
+
+- **`core/app.c`.** Each hold of `g_mu` by the control thread is timed with `CLOCK_MONOTONIC`, from just after it is taken to just
+  before it is given back. The kinds:
+  - `step`: `fd_ui_step`'s main hold;
+  - `draw`: `fd_frame`'s two holds, before and after the pictures are worked out;
+  - `fm1`: `fd_fm1`'s hold;
+  - `other`: every other taking by the control thread. These are `app_lock`'s and `cmd_lock`'s: toasts, a recording's or a grab's
+    apply, the save copy, a project switch, SAVE REPORT's copy, the library's, `load_slot`'s, `dsp.c`'s and `multi.c`'s own.
+  
+  Those takings now go through `app_lock` and `app_unlock`. They time a hold only on the thread `fd_init` ran on, and only when
+  no hold is being timed already: a taking again inside a timed hold (the mutex is recursive) is part of that hold. A hold given
+  back in the middle is two holds: `fd_ctl_cmd`'s heavy path, `cmd_lock`'s wait for a page's pictures, and `fd_frame`'s pictures.
+  The audio thread's takings (`fd_audio`, `fd_midi_out_take`) and `fd_midi_page_take` stay plain `pthread_mutex_lock`: nothing is
+  timed or written there.
+- **What is kept, all by the control thread:**
+  - the longest hold of each kind in the current second;
+  - the last whole second's, taken at the first `fd_ui_step` of a new second by the `now_ms` it is given;
+  - the longest since launch;
+  - the late blocks in the last whole second: the difference of the host's total, which it hands over before each step
+    (`fd_lock_late`).
+- **`plat/move/plat_move.c`.** The audio thread adds each late block to `g_late` as it comes (single writer), not every 10 s. The
+  10 s log line is as it was, and fd-state's `late=` is now current. With the test hook on, `/dev/shm/fd-lock` is written whenever
+  fd-state is (four times a second), through a `.tmp` and a rename:
+  `lock step=<µs> draw=<µs> fm1=<µs> other=<µs> late=<n>` for the last whole second, then
+  `lockmax step=<µs> draw=<µs> fm1=<µs> other=<µs>` since launch. fd-state is unchanged.
+- **The log.** The same two lines once a minute, from the control thread outside the lock, only when either changed since they
+  were last written.
+- **SAVE REPORT.** `"lockmax": {"step": <µs>, "draw": <µs>, "fm1": <µs>, "other": <µs>}`, right after `"host"`.
+- **`scripts/deploy.sh --leave`** also removes `/dev/shm/fd-lock`.
+- **For the checks:** `fd_test_draw_wait(us)` makes the next `fd_frame` hold the lock that much longer (0 otherwise; nothing calls
+  it but `tools/locktest.c`).
+
+fd-host (`tools/host.c`) has its own `app_lock` and does not link `core/app.c`, so it has no meter and nothing changes there.
+fd-sim and the page build as before.
+
+Tests: `tools/locktest.c` (`make lock-test`), last:
+- a screen drawn with the lock held 8 ms longer shows as `draw=` that second and in `lockmax`;
+- the next second, drawn as usual, shows a small `draw=`;
+- `step=` and `other=` are there and `late=0`;
+- the log has nothing before a minute, the two lines at a minute, and two more a minute later only if a value changed.
+
+Measured on this Mac (M-series, the sim's build):
+- `lock-test`, after its other checks: `lockmax step=62 draw=8026 fm1=0 other=2790` (in `make check`: `step=433 draw=8054 fm1=0 other=2096`). That is the 8 ms draw made for the test,
+  and `other` from the project copies of its earlier cases.
+- `fd-sim` playing `tests/report8.txt` (`make report-test`), from its SAVE REPORT: `{"step": 48, "draw": 133, "fm1": 0,
+  "other": 732}`.
+
+The Move's are several times longer; they are what the run below is for.
+
+**The run on the Move: to do after the merge**, once the owner has merged this branch and installed it:
+1. Check what runs on the Move, back up, and use PROJECT_2. Then `scripts/deploy.sh --test 0`.
+2. Play `tests/smoke.txt` through `scripts/unit.sh`, then 60 seconds idle, then 60 seconds of knob turns on a device page,
+   then the same with the FM-1 linked. The owner turns the FM-1 on: ask, and wait.
+3. Read `/dev/shm/fd-lock` in each phase and write the numbers here.
+4. `scripts/deploy.sh --leave`, and check the log shows no "test hook: on".
+
+Gates: `make check` EXIT 0; `make golden` as recorded; `make bench` no block over 70 % (a first run during another builder's
+`make check` had 16 in `v1`; run again, none. The bench does not link `core/app.c`).
+
+## 483. A page's list of the Move's projects is read from the disk with the lock not held (refactor phase 0.5, Builder M)
+
+The owner's word of 17 December 2026 ("Yes, fix it"); REFACTOR-SPEC 0.5. A behaviour fix: the audio thread no longer waits for
+a disk read.
+
+- **Before.** `fd_proj_page(0, ...)` (`core/app.c`) is the server thread's answer to a page asking for the Move's projects
+  (`plat/net/serve.c` message 139). It held `g_mu` while `st_project_list` read the projects folder: `opendir`, then a `readdir`
+  and a `stat` for each project. All that time the audio thread could not take the lock for its next block.
+- **After.** Under the lock, only what the control thread changes is copied:
+  - the open project's name (`st_project_name()`, `store.c`'s `g_open`);
+  - `g_pj`'s `seq`, `ok`, `what` and `msg`;
+  - `C.proj_ask`.
+
+  The first half of the JSON is written from them there, as before. The lock is then given back, and the folder is read by
+  the new `st_project_list_of(names, max, open_name)`, given the name copied. `st_project_list` is now that with `g_open`, for
+  its other caller (`core/ctl.c`, on the control thread), unchanged. The only other thing the list reads is the data folder
+  (`g_dir`), which is set once at the start. The open name in `"open"` and the one the list adds when its folder has no file are
+  the same copy, so the two cannot disagree.
+- **`names`** is now `fd_proj_page`'s own (10 KB on the server thread's stack), not static: it is filled with the lock not held.
+- **The JSON.** It is built by the same code in the same order. For the same folder and state it is the same byte for byte:
+  `lock-test`'s case printed it (`FD_LOCKTEST_PROJ=1`) before and after the change, and the two are identical,
+  `{"open":"default","seq":0,"ok":0,"what":0,"busy":0,"msg":"","list":["alpha","Beta_2","default","Gamma-1"]}`.
+
+Test: `tools/locktest.c`, "a page's list of the Move's projects is read from the disk with the lock not held (483)". The test
+defines its own `opendir`. While the check runs, each folder opened asks another thread to take `g_mu` (`fd_describe`) and
+waits up to 300 ms for it; the folder is then opened with `fdopendir`. The case puts three projects beside the open one, a folder
+with no `project.json` and one with a name no project may have. It asks `fd_proj_page(0)` and wants:
+- the folder read with the lock free and never with it held;
+- the list `alpha, Beta_2, default, Gamma-1`.
+
+Before: FAIL, "the folder read 0 time(s) with the lock free, 1 with it held". After: ok, "1 with the lock free, 0 with it held".
+
+Not changed, for the design session to weigh: the Move's own Projects screen lists the folder on the control thread with the
+lock held. `core/ctl.c` calls `st_project_list(C.browse, ...)` from inside `fd_ui_step`'s hold. Spec 0.5 names only the page's
+list; this one is the same disk read under the same lock.
+
+Gates: `make check` EXIT 0; `make golden` as recorded; `make bench` no block over 70 %.
+
+## 484. The Move's own Projects list is read from the disk with the lock not held, with each project's colour (refactor phase 0.6, Builder M)
+
+The owner's word of 17 December 2026 ("Yes, approve all"); REFACTOR-SPEC 0.6, with the colour-file read added by the design
+session the same day. The same fix as 483, for the Move's own screen. A behaviour fix: the audio thread no longer waits on
+the disk when the list is opened or its wheel turned.
+
+- **Before.**
+  - Menu, LOAD (`core/ctl.c` `ov_press`, then `ov_open(OV_PROJ)`) called `st_project_list` inside `fd_ui_step`'s hold, so the
+    folder was read with `g_mu` held: `opendir`, then a `readdir` and a `stat` for each project.
+  - Each turn of the wheel in the list (`ov_say`) called `st_project_colour`, which opens and reads the project's
+    `project.json`, also under the hold.
+- **After.**
+  - `ov_open(OV_PROJ)` asks `app_proj_list(C.browse, C.proj_col, NBROWSE - 2)` (`core/app.c`). It copies the open project's
+    name, then gives the lock back as `fd_ctl_cmd`'s heavy path does: the lock meter's hold ends; `fd_cross_hold(1)`, so no
+    page's command is applied meanwhile; the mutex is given back. It then reads the folder (`st_project_list_of`, from 483)
+    and each row's colour from its file (`st_project_colour_file`, new: the file only, no state of the control thread).
+  - It takes the lock again and hands both over. The rest of `ov_open`, `ov_press` and of the same step (the events after it
+    in the ring, `c_tick`) runs after that, in the same order as before.
+  - The colours are kept with their rows in `C.proj_col[]`. The wheel (`ov_say`) asks `st_project_colour_kept(name, kept)`:
+    0 where `st_project_colour` gave 0, the project's own `P.col` for the open one as before, and otherwise the kept colour
+    in place of the file. `st_project_colour` is now `st_project_colour_kept(name, st_project_colour_file(name))`, so it
+    gives the same as before.
+  - The screen's rows (`c_ov_item`), the cursors, the words said and the pads' colour (`leds.c`, from `C.ov_col`) read the
+    same values as before.
+- **One difference, by design.** A project other than the open one whose file's colour changes while the list is open shows
+  the colour its file had when the list was opened. Before, it showed the new one at the next turn of the wheel. Nothing on
+  the Move writes another project's file while this list is open; a page can, only by opening that project, which changes
+  the open one.
+- **Cost.** All the rows' files are read once when the list opens (at most 398), not one per turn of the wheel. Those reads
+  happen with the lock not held.
+
+Test: `tools/locktest.c`, "the Move's Projects list is read from the disk with the lock not held, its rows and colours as
+before (484)". It uses 483's projects, now with colours in their files: alpha 3, Gamma-1 5, Beta_2 none. The open project's own
+colour is set to 7. The test opens the project menu on LOAD and presses, then turns the wheel: Gamma-1, back to the open one,
+then alpha. The test's `opendir` and its `fopen` of a project's `project.json` each ask another thread to take `g_mu`. It wants:
+- the list open, `alpha,Beta_2,default,Gamma-1`, on row 2 (the open one);
+- colours 5, 7 and 3;
+- every read with the lock free.
+
+Before: FAIL, "0 time(s) with the lock free, 4 with it held (3 colour files)", the rows and the colours already as wanted.
+After: ok, "5 time(s) with the lock free, 0 with it held (4 colour files)". Run three times: ok each time. (On the code
+before the fix, one run also failed one other case: the lock was then held over a second by this case's own waits.)
+
+Gates: `make check` EXIT 0; `make golden` as recorded; `make bench` no block over 70 %. A first `make check` on a busy machine
+(load average near 6) failed one older timing case of `lock-test`, "pictures, a page's commands and the Move's own changes of
+the same device, all at once": one block of 191 ms. Run alternately eight times each, the build before phase 0 (`43157ba`) and
+this one both passed every time, with the same longest blocks (0.4 to 3.1 ms and 0.4 to 1.9 ms). Run again: EXIT 0.
