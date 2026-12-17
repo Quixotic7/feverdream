@@ -443,17 +443,55 @@ static void test_delete(void)
     snprintf(why, sizeof why, "depth %d to %d; undo %s; redo %s; used %d, chosen %d", o.d0, o.d1, o.undo_ok ? "exact" : "DIFFERS", o.redo_ok ? "exact" : "DIFFERS", used(1, 3),
              P.t[1].clip_sel);
     ok("delete: one step; undo and redo exact", o.d1 == o.d0 + 1 && o.undo_ok && o.redo_ok && !used(1, 3) && nn(1, 3) == 0, why);
-    ok("Q3: delete leaves the track's chosen clip on the slot it emptied, not used", P.t[1].clip_sel == 3 && !used(1, 3), why);
+    ok("Q3: delete of the chosen clip: the nearest clip above is chosen (the starter clip on slot 1); undo gives it back", P.t[1].clip_sel == 0 && !used(1, 3), why);
     done(&o);
-    /* the clip that plays, deleted: its player is left on the slot */
+    /* .. none above: the nearest below; none at all: its slot, marked as a clip (the owner's answer 3, 499) */
+    {
+        int k, sel[2], u2;
+        for (k = 0; k < 2; k++) {
+            fresh();
+            notes(1, 3, 3);
+            if (k == 0)
+                notes(1, 8, 1), notes(1, 12, 1);
+            C(FC_LAUNCH, 1, 3, 4, 0, 0, 0);
+            C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);            /* (the starter clip on slot 1 out) */
+            C(FC_CLIP_OP, 1, 3, 0, 0, 0, 0);
+            sel[k] = P.t[1].clip_sel;
+        }
+        u2 = used(1, 3);
+        snprintf(why, sizeof why, "below at 9 and 13: chosen %d; no other clip: chosen %d, used %d, %d notes", sel[0] + 1, sel[1] + 1, u2, nn(1, 3));
+        ok("Q3: delete of the chosen clip with none above: the nearest below is chosen; with no other clip its slot stays chosen, an empty clip", sel[0] == 8
+           && sel[1] == 3 && u2 && nn(1, 3) == 0, why);
+    }
+    /* the clip that plays, deleted: its track stops at its launch time, as a move to another track stops it (the owner's answer 4, 499) */
     fresh();
-    notes(1, 0, 3);
+    notes(1, 0, 3), notes(1, 5, 1);
     C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
     C(FC_PLAY, -1, -1, 1, 0, 0, 0);
     play(0.01);
-    C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);
-    snprintf(why, sizeof why, "playing %d, waiting %d", Q.tr[1].clip, Q.tr[1].queued);
-    ok("Q4: delete of the clip that plays leaves its player on the emptied slot", Q.tr[1].clip == 0 && Q.tr[1].queued == -1, why);
+    {
+        int q1, pl2;
+        C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);
+        q1 = Q.tr[1].queued;
+        play(2.5);
+        pl2 = Q.tr[1].clip;
+        snprintf(why, sizeof why, "after the delete: waiting %d; at its launch time: playing %d", q1, pl2);
+        ok("Q4: delete of the clip that plays: its track stops at its launch time", q1 == -2 && pl2 == -1, why);
+    }
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* .. and a launch waiting on the clip deleted is dropped */
+    fresh();
+    notes(1, 0, 3), notes(1, 5, 1);
+    C(FC_LAUNCH, 1, 5, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.01);
+    C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+    {
+        const int q0 = Q.tr[1].queued;
+        C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);
+        snprintf(why, sizeof why, "waiting %d before, %d after; playing %d", q0, Q.tr[1].queued, Q.tr[1].clip);
+        ok("Q4: delete of a clip waiting to start: the wait is dropped, the clip that plays plays on", q0 == 0 && Q.tr[1].queued == -1 && Q.tr[1].clip == 5, why);
+    }
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     /* the slot being recorded into: not refused; the recording ends first and Record goes off */
     fresh();
@@ -465,13 +503,51 @@ static void test_delete(void)
         ok("delete of the slot being recorded into is taken: the recording ends first, Record off", r == 0 && q_rec_clip(1) == -1 && !Q.rec && !used(1, 4), why);
     }
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
-    /* a timeline item of the slot: left pointing at it */
+    /* a timeline item of the slot: it plays one new own clip holding the notes, one undo (the owner's answer 6, 499) */
+    fresh();
+    notes(1, 0, 3), notes(1, 4, 1);
+    C(FC_LAUNCH, 1, 4, 4, 0, 0, 0);
+    C(FC_ARR_PUT, 1, -1, 0, 1, 0, 0);
+    o = round_trip(FC_CLIP_OP, 1, 0, 0, 0);
+    {
+        const int it = P.t[1].na ? P.t[1].arr[0].clip : -1;
+        snprintf(why, sizeof why, "undo %s; redo %s; depth %d to %d; items %d, the first plays clip %d (%d notes, from %d)", o.undo_ok ? "exact" : "DIFFERS",
+                 o.redo_ok ? "exact" : "DIFFERS", o.d0, o.d1, P.t[1].na, it, it >= FD_NC ? nn(1, it) : -1, it >= FD_NC ? P.t[1].clip[it].src : -1);
+        ok("Q6: delete of a clip items play: they play one new own clip with its notes, from no session clip (255); three steps, one undo", o.undo_ok && o.redo_ok
+           && o.d1 == o.d0 + 3 && it >= FD_NC && nn(1, it) == 3 && P.t[1].clip[it].src == 255 && !used(1, 0), why);
+    }
+    done(&o);
+    /* .. with no own slot free: refused, nothing changed */
     fresh();
     notes(1, 0, 3);
     C(FC_ARR_PUT, 1, -1, 0, 1, 0, 0);
-    C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);
-    snprintf(why, sizeof why, "items %d, the first plays clip %d", P.t[1].na, P.t[1].na ? P.t[1].arr[0].clip : -1);
-    ok("delete leaves a timeline item of the slot in place, on the emptied slot", P.t[1].na >= 1 && P.t[1].arr[0].clip == 0, why);
+    {
+        int i;
+        for (i = FD_NC; i < FD_NCA; i++)
+            P.t[1].clip[i].used = 1;
+        ok("Q6: delete of a clip items play, with no own slot free: refused, nothing changed",
+           refused(FC_CLIP_OP, 1, 0, 0, 0, "No room on the timeline for its copy: take an own clip out", why, sizeof why), why);
+    }
+    /* an own clip (16 and up) items play, deleted: its notes emptied, it stays a clip they play; one that no item plays: deleted as it was (the owner's
+     * choice b, 17 December 2026, 499) */
+    fresh();
+    notes(1, 0, 3);
+    C(FC_ARR_PUT, 1, -1, 0, 1, 0, 0);
+    {
+        const int own = C(FC_ARR_EDIT, 1, -1, 0, 6, 0, 0);
+        int r2;
+        o = round_trip(FC_CLIP_OP, 1, own, 0, 0);
+        snprintf(why, sizeof why, "own clip %d: used %d, %d notes, the item plays %d; depth %d to %d; undo %s; redo %s", own, own >= FD_NC ? used(1, own) : -1,
+                 own >= FD_NC ? nn(1, own) : -1, P.t[1].arr[0].clip, o.d0, o.d1, o.undo_ok ? "exact" : "DIFFERS", o.redo_ok ? "exact" : "DIFFERS");
+        ok("Q6: delete of an own clip items play: its notes emptied, it stays a clip (used) they play; one step", own >= FD_NC && used(1, own) && nn(1, own) == 0
+           && P.t[1].arr[0].clip == own && o.d1 == o.d0 + 1 && o.undo_ok && o.redo_ok, why);
+        done(&o);
+        C(FC_ARR_DEL, 1, -1, 0, 0, 0, 0);               /* (no item plays it now) */
+        notes(1, own, 2);
+        r2 = C(FC_CLIP_OP, 1, own, 0, 0, 0, 0);
+        snprintf(why, sizeof why, "result %d; used %d, %d notes", r2, used(1, own), nn(1, own));
+        ok("delete of an own clip no item plays: emptied and no longer a clip, as it was", r2 == 0 && !used(1, own) && nn(1, own) == 0, why);
+    }
 }
 
 /* ------------------------------------------------------------------ the scene row commands (SCENE_OP) */

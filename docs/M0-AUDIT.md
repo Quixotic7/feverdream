@@ -16889,3 +16889,41 @@ other does not start it, its items stay, a wait is dropped" became "... its item
 a wait is dropped".
 
 Tests: `clip-test`, `seq-test` all passed; `make check` exited 0 (no FAIL line; seq-test's ratchet timing check failed once at high load and passed when run again); `make golden` "the sound is as recorded".
+
+## 499. `CLIP_COPY`, `CLIP_HOLD`/`CLIP_PUT` and `CLIP_OP` in `core/cmd_clip.c`; a delete gets the owner's answers 3, 4 and 6 (refactor phase 2.3, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.3, with the design session's answers B and D and the owner's choice (b) for an own
+clip (17 December 2026).
+
+- `core/cmd_clip.c`: `clip_copy`, `clip_hold`, `clip_put` and `clip_op` (every `a`), which `apply()` calls; each checks
+  every refusal first (in the order it did), then pushes its steps as one group, then writes, then answers. The held
+  clip (`g_held` and the rest) moved here with them; `cmd.c` asks `clip_held_forget()` (a project replaced),
+  `clip_held_plays()` (SOUNDS_CLEAN) and `clip_held_au()` (AUDIO_REC's free place). `AUDIO_STAYS` moved here.
+- Copy, hold and paste do what they did (2.1's rule included): one step if the slot changed since it was kept.
+- `CLIP_OP` a 1, 2 and 3 do what they did. A recording into the clip ends first, for every `a`, as it did (`RC_ENDS`).
+- A delete (`a` 0) of a track's session clip (tracks only: answer D; a return's or the master's as it was):
+  - answer 6: items that play it play one new own clip of its notes (`src` 255; made after the recording, if any, was
+    cut); own clips made from it keep their notes, `src` 255; with items and no free own slot it is refused before
+    anything changes, "No room on the timeline for its copy: take an own clip out". This refusal is tested before the
+    recording is ended, so a refused delete leaves the recording as it was.
+  - answer 4: a launch waiting on it is dropped; if it plays and nothing else waits, its track stops at its launch time.
+  - answer 3: if it was the chosen clip, the nearest clip above, else below, is chosen; with none, its slot stays
+    chosen, an empty clip (`used` 1). Undo gives back the chosen clip, redo the one the delete chose (`u_mark_sel`).
+  - its steps: the clip, and the timeline and the own clip when items or own clips name it (at most three). Where
+    the delete does more than empty the clip (answer 3 or 6), the clip is pushed as a step of its own, whatever its
+    mark, so the steps joined to it have it to join; otherwise `mark` as it was.
+- A delete of an own clip (16 and up) that timeline items play: its notes emptied and kept a clip (`used` 1, as `a` 3
+  does), the items playing an empty clip; one step (the owner's choice b). An own clip no item plays: as it was.
+
+`cliptest` pins changed (old to new):
+- "Q3: delete leaves the track's chosen clip on the slot it emptied, not used" became "Q3: delete of the chosen clip:
+  the nearest clip above is chosen (the starter clip on slot 1); undo gives it back", and new: "Q3: delete of the
+  chosen clip with none above: the nearest below is chosen; with no other clip its slot stays chosen, an empty clip".
+- "Q4: delete of the clip that plays leaves its player on the emptied slot" became "Q4: delete of the clip that plays:
+  its track stops at its launch time", and new: "Q4: delete of a clip waiting to start: the wait is dropped, the clip
+  that plays plays on".
+- "delete leaves a timeline item of the slot in place, on the emptied slot" (answer 6's case for a delete, not named
+  Q6 in 480) became "Q6: delete of a clip items play: they play one new own clip with its notes, from no session clip
+  (255); three steps, one undo", and new: "Q6: delete of a clip items play, with no own slot free: refused, nothing
+  changed"; "Q6: delete of an own clip items play: its notes emptied, it stays a clip (used) they play; one step";
+  "delete of an own clip no item plays: emptied and no longer a clip, as it was".
