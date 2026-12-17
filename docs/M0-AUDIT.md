@@ -15635,3 +15635,521 @@ Before: 1 FAIL. After: all pass.
 - 413 runs once more among the returns (Note Mode, return A shown, latched, white keys 3 and 12, by `glo_is_shift`'s fifth state). It passes
   on 973a9f7 too, since there the Move is already in Note Mode and `note_mode()` does nothing. It stays as a guard.
 - PULSE GATE's `g_pg_dn`, with no check: as 414's addendum says.
+## 415. Escape while a clip is carried: nothing is carried again in that press (BETA-18-REVIEW-6 S1)
+
+Proven first by the changed self-test below on the tree before (3d12b29): a clip pressed, carried over another slot, Escape, then the
+pointer moved on and let go: the move after Escape carried the clip again (`clipCarry` runs on each move and `carry` was empty) and the
+let-go moved it.
+
+- **Cause:** Escape emptied `carry` and left the press alive; the slot's `drag` handler takes up an empty `carry` on the next move.
+- **The fix (`web/js/main.js`):** Escape on a carried clip also marks the press dead (`drag.dead`, as a finger's hold that opened a list
+  does): no move after it reaches the slot, and the let-go finds nothing carried. Its words unchanged.
+
+Tests: `fdSelfTest.drag1()` changed: Escape while carried is now followed by two pointer moves before the let-go, and `escCarried` asks that
+nothing is carried after them. Before: `escNothing` false (and what followed it on the moved clip: `selfNothing`, `outNothing`,
+`recNotCarried`, `leftAsFound`). After: all pass.
+
+## 416. One press to let-go is one step of undo, whatever keys or pointers go down meanwhile (BETA-18-REVIEW-6 S3)
+
+Proven first by the changed self-tests below on the tree before: the loop's end mark dragged and Shift pressed part-way (the mark's own fine
+step): one Cmd+Z took back only what came after Shift, not the whole let-go; the end mark held at the grid's right edge adding pages, a key
+(Alt) pressed part-way: one Cmd+Z left the pages added before the key.
+
+- **Cause:** the keydown handler and `pointerdown` began a new gesture (`gest.begin()`) first thing, and a `w_mark` did too; the next change
+  of the same clip then went without the "continue" flag, and the engine pushed a second step.
+- **The fix (`web/js/main.js`):** a key, another pointer's press, or a `w_mark` while a press is held (`drag`) goes on with that press's
+  gesture; a new one begins only with no press held. Cmd+Z and Cmd+Shift+Z always begin a new one (an undo in the middle of a drag must not
+  let the rest of the drag join the step before it).
+- **Mine, please check:** the undo key beginning a new gesture even mid-press (so a drag after an undo is a step of its own).
+
+Tests: `fdSelfTest.loop4()` (the Shift drag now presses Shift by its key part-way: `shiftOneUndo`, one Cmd+Z puts the loop back, and
+`shiftRedo`) and `fdSelfTest.edge368()` (Alt pressed by its key while the end mark adds pages at the edge, the pointer moved after it; the
+existing `oneUndo`). Before: `shiftOneUndo` false (and `undo2` after it); `oneUndo` false (and the rest of edge368 from that clip on). After:
+all pass.
+
+## 417. CLEAN OUT UNUSED SOUNDS lets go of the sound files set aside too (BETA-18-REVIEW-6 S7)
+
+Proven first by the self-test below on the tree before: a pad given a sound of the page's own, then cleared: its file set aside (382);
+CLEAN OUT UNUSED SOUNDS: still set aside. Only a new or opened project let go of them.
+
+- **The fix (`web/js/main.js`):** `cleanSounds` empties `samplesAside` with what it lets go. Files set aside never reached a saved project or
+  an export (they are under no place) and still do not. The words count what the project held, as before: a file only set aside is not
+  counted (mine, please check).
+- **To know:** as before 382, an undo of the clear after a clean finds no file for the pad: the clean let it go.
+
+Tests: `fdSelfTest.clean417()` (page; the sound put on by `putSound`, the clear sent as the page sends it, `cleanSounds` as the menu row
+calls it). Ordinary first: the file kept, then set aside after the clear. Before: `released` false. After: all pass. `fdSelfTest.smp382()`
+now undoes by the page's own Cmd+Z (the review's tests list): passes.
+
+## 418. With a return shown, a change of the hidden track's chosen clip never changes what is shown (BETA-18-REVIEW-6 S5)
+
+Proven first by the self-test below on the tree before: return A shown, BASS's chosen clip (hidden behind it) dragged to an empty slot of
+BASS: the clip moved, and return A was closed, BASS shown in its place.
+
+- **Cause:** the engine's chosen clip follows a clip moved within its track (369); `selSync` took the new choice up by `select`, which shows
+  the track.
+- **The fix (`web/js/main.js`):** with a return or the master shown, `selSync` takes a new choice of the hidden track's clip up out of sight
+  (`selHidden`: `sel.c` and the engine told, nothing of what is shown touched). With a track shown, as before.
+
+Tests: `fdSelfTest.drag418()` (page; the clip dragged by pointer events). Ordinary first: with BASS shown, its chosen clip dragged is chosen
+where it lands, one Cmd+Z puts it back. Then with return A shown. Before: `returnStays`, `returnStaysUndo` false. After: all pass.
+
+## 419. Delete takes only the timeline's item or point drawn as chosen; the mark is dropped when its thing is gone (BETA-18-REVIEW-6 S4)
+
+Proven first by the self-test below on the tree before: an item moved from one place to sixteen steps on and chosen there, Cmd+Z put it back
+(over the chosen place, not drawn as chosen): Delete took it out (the engine's ARR_EDIT finds the item over a place). A lane's point moved
+and chosen, Cmd+Z: Delete said "THE LEVEL POINT ... IS TAKEN OUT." of a point that was not there, and made a step of undo.
+
+- **The fix (`web/js/main.js`):** `pickFollow()`, at each change of the page's copy of the project beside `ownFollow`: an item or point
+  chosen whose thing is no longer at that very place is dropped (a mark just made, before the engine has answered with its thing, is
+  dropped only if not seen in 0.4 s). Delete with the timeline last pressed and its chosen thing gone takes nothing, here or elsewhere:
+  "NOTHING IS CHOSEN ON THE TIMELINE." (mine, please check). `lastPick` stays: without that, the first try of this fix let Delete fall
+  through to the chosen device and take BASS's instrument out (seen in the test).
+
+Tests: `fdSelfTest.del419()` (page; the items laid and moved by the commands the timeline's drags send; Delete and Cmd+Z by their keys).
+Ordinary first: an item chosen, Delete takes it. Before: `itemMarkDropped`, `itemKept`, `ptMarkDropped`, `ptNoFalseWords` false. After: all
+pass, the track's devices untouched (`devsKept`), with `z5` and `p13` in the same page.
+
+## 420. Cmd+V of a copied timeline item with a return shown lays nothing on the hidden track (BETA-18-REVIEW-6 S11)
+
+Proven first by the self-test below on the tree before: an item copied by its list's COPY, return A shown, Cmd+V: the item was pasted on
+BASS (hidden behind return A), "SUB 1 IS PASTED AT BAR 129."
+
+- **The fix (`web/js/main.js`):** `pasteChosen`'s item paste is refused while a return or the master is shown: "RETURN A HAS NO ITEMS ON THE
+  TIMELINE: CHOOSE A TRACK, THEN PASTE THE ITEM." (the words mine, please check). An item's list's PASTE HERE names its own track, as before.
+
+Tests: `fdSelfTest.paste420()` (page). Ordinary first: Cmd+V with BASS shown lays the item at the playhead. Before: `hiddenUnchanged`,
+`refused` false. After: all pass.
+
+## 421. What the page says of a recording comes from the engine's own state of each slot (BETA-18-REVIEW-6 S6)
+
+Proven first by the changed self-test below on the tree before: BASS's empty slot recorded by its button, then KEYS's empty slot recorded
+while BASS's still recorded: the page said at once "NOTHING WAS PLAYED: CLIP 6 OF BASS IS KEPT, 1 BAR OF SILENCE. IT PLAYS ON." though
+BASS went on recording (the engine still showed its slot recording); when both did end, only KEYS's end was said.
+
+- **Cause:** `recNew` remembered one recording, and a second `recordClip` ended the first in words (`recordEnd`) without asking the engine.
+- **The fix (`web/js/main.js`):** `recNews`, the recordings this page began; `newWatch` looks at each against the engine's own state of its
+  slot (`recSlot`, the view's bits 4, 8 and 16 x slot of each track: core/view.c `rec_bits`) and says each end when the engine shows it
+  ended; ends seen in the same look are said together. A second recording on the same track is said ended when the engine shows the first
+  slot no longer recording ("ANOTHER CLIP PLAYS NOW." when its track plays another clip), whatever the engine's own rule for it (Q1, the
+  engine's, built by builder 13 at the same time); a REC_CLIP the engine refuses is said in its own words and, never shown recording, ends
+  after 1.5 s as "THE RECORDING IN SLOT n OF X NEVER BEGAN." (the slot named: mine, please check).
+- **What the engine does not give the page:** why a slot stopped recording (the bar line, a second REC_CLIP's cut, the clock stopped): the
+  page tells these apart by what it sees (the clock, the clip playing), not by the engine's word. And RECORD 2's "end waits" bit is the
+  engine's one end for every track at once.
+
+Tests: `fdSelfTest.rec3()` gains a fourth case (the review's tests list: "rec3 records on two tracks"): BASS's slot by its button, KEYS's by
+the route its button takes, every word said meanwhile read from the page's log (not only the last). Before: `noFalseEnd`, `bothSaid` false.
+After: all pass.
+
+## 422. EDIT > CUT THE CLIP is not offered with a timeline item's own clip chosen (BETA-18-REVIEW-6 S8)
+
+Proven first by the self-test below on the tree before: an item laid and made its own, its own clip chosen: EDIT listed CUT THE CLIP, and
+picking it emptied the own clip under its item (the item then plays nothing).
+
+- **The fix (`web/js/main.js`):** `editMenu` lists CUT THE CLIP for a session clip (or a return's or the master's) only. COPY THE CLIP and
+  PASTE INTO THIS SLOT unchanged (the rule names CUT alone).
+
+Tests: `fdSelfTest.cut422()` (page). Ordinary first: a session clip chosen, the row is listed. Before: `ownRow` true (and `ownEmptied`).
+After: not listed; all pass.
+
+## 423. The clip keys agree with their sibling routes (BETA-18-REVIEW-6 S10, the page's half)
+
+Proven first by the self-test below on the tree before: a named empty clip (NEW CLIP) and Cmd+C: "THAT SLOT HOLDS NO CLIP TO COPY." (Cmd+X
+cuts it); a clip pasted by Cmd+V onto a slot being recorded into: "PASTED INTO CLIP 5 OF BASS." (a drop there is refused); BELL made an
+audio track with a sound in its first clip, the clip copied and pasted onto LEAD: pasted, and dragged onto LEAD: moved, LEAD's clip then
+naming a sound place of LEAD's own that holds nothing (proven also by the commands alone: CLIP_PUT, CLIP_COPY and CLIP_MOVE each take an
+audio track's clip onto a synth track: the engine's half, builder 13's).
+
+- **The fix (`web/js/main.js`):** Cmd+C copies what `copyClip` takes (a named empty clip too, as CUT does); `pasteClip` refuses a slot
+  being recorded into ("SLOT n OF X IS BEING RECORDED INTO: NOTHING IS PASTED ONTO IT.", the drop's words with its verb); `auWhy`, one
+  refusal for the drop and the paste of a clip from or onto an audio track across tracks: "AUDIO'S CLIPS ARE SOUND: THEY ARE MOVED AND
+  PASTED WITHIN AUDIO ONLY." (words mine, please check). The engine's own refusals, when builder 13 adds them, reach the page as any.
+
+Tests: `fdSelfTest.keys423()` (page; Cmd+C, Cmd+V by their keys, the drag by pointer events). Ordinary first: a clip with notes copied by
+Cmd+C. Before: `emptyCopied`, `recRefused`, `auPasteRefused`, `auDragRefused` false (the audio half proven with the fix's check switched
+off). After: all pass, the audio track undone back to BELL.
+
+## 424. A loop mark held at the edge on a linked timeline item's clip follows the item to its own clip (BETA-18-REVIEW-6 S12)
+
+Proven first by the self-test below on the tree before: a one-page clip laid as an item, the item chosen with its notes open, the loop's end
+mark held at the grid's right edge for 1.7 s: the first page added made the item its own (362), and no page was added after (2 pages; a
+session clip held as long reaches 4).
+
+- **Cause:** the mark's hold (368) is drawn for `loopDrag`'s clip; the first change made the item's own clip the one drawn, and `loopDrag`
+  still named the session clip.
+- **The fix (`web/js/main.js`):** where `send1` makes an item its own for a change, a loop mark held on that item's session clip follows
+  it to the own clip, as the chosen note does (362).
+
+Tests: `fdSelfTest.loop424()` (page; the mark held by pointer events, the frames drawn by the test). Ordinary first: a session clip's end
+held: 4 pages. Before: `followed` false (`ownPages` 2). After: all pass, the session clip untouched.
+
+## 425. Hearing a kit: the take-off's wait runs on its own clock, and every end of a hearing has words (BETA-18-REVIEW-6 S13)
+
+Proven first by the self-test below on the tree before: a kit heard, Cmd+Z took it off: the hearing ended with no words ("UNDO" the last
+said); a kit heard, nothing coming from the engine, Escape: the 3-second wait never ended (it was looked at only when the engine said
+something).
+
+- **The fix (`web/js/main.js`):** the take-off sets its own timer, which looks again at 3 s ("THE ENGINE IS NOT ANSWERING. NOTHING WAS
+  CHANGED.", as before); a hearing ended by an undo says "KIT HAS ITS OWN PADS AGAIN: THE KIT HEARD WAS TAKEN OFF." (words mine).
+- **Not proven, not changed:** `kitHear.own` taken before the kit is read. A kit of the page's own library is read at once, and a slow read
+  (a kit of the Move's, fetched) could not be made in the self-test: the row's reader is made anew each frame. Left as it was.
+
+Tests: `fdSelfTest.kit425()` (page; the kit chosen by its row, Escape and Cmd+Z by their keys, the engine made silent by setting the page's
+port aside). Ordinary first: heard, Escape, "HAS ITS OWN PADS AGAIN". Before: `undoSaid`, `silentEnded`, `silentSaid` false. After: all
+pass, with `p345`.
+
+## 426. A kept sound file goes to a place only when it is that file (BETA-18-REVIEW-6 S2)
+
+Proven first, by reading and by the self-test below on the tree before. What a kept file carries: `{ t, slot, name, data, ch }`, its name the
+bare name it was loaded under; the page's own engine names a page sound `"page:" + name` (core/dsp.c `d_sample_set2`, `d_sample_lend`), so
+two different KICK.wav give two places the same reference: the project itself cannot tell them apart. Only a stored sound (a host's,
+`proj:NAME-hhhhhhhh.wav`) carries a mark of what it holds. On the tree before (382's `samplesFollow`, by bare name, from wherever kept):
+pad 1 naming KICK426 with no file kept here, a different KICK426 put on pad 5: pad 1 was given pad 5's file (a reload or EXPORT WITH ITS
+SOUNDS would carry pad 5's sound as pad 1's); two different KICK426 on pads 3 and 4, both cleared, pad 4's clear undone as an undo from the
+Move arrives: pad 4 was given one of the two by guess.
+
+- **The rule (the design session's, the beta frozen: no new reference format, nothing new written into projects):** a place whose kept
+  file has the name its reference asks for keeps it. A place with none is given one only from the FREE files: set aside, or kept under a
+  place that no longer names them; a file a place still names is never handed to another (a pad copy or swap made by the page still moves
+  the map in `send1`, as before). Among the free files of its name: one sound (one file, or several holding the same frames) is given;
+  different sounds, none, and the page says once, naming the place and the name: "TWO DIFFERENT SOUNDS ARE NAMED KICK426: PAD 4 OF KIT HAS
+  NO FILE KEPT HERE. LOAD IT AGAIN." (words mine, please check). A reference that carries a mark is given only a free file of that mark.
+  A file that becomes unnamed is set aside (382); CLEAN releases those (417).
+- **The mark:** `fileFor` (web/js/bundle.js) and the host's `fd_host_keep2` (core/sounds.c) are the same function by reading: FNV-1a 32 over
+  the frames' float bytes, the left's then the right's (the page holds a sound of two channels as its left frames then its right), shown as
+  8 hex digits; so a page file and a stored reference are compared by that mark (`sampMark`). The set-aside list is now by name and mark,
+  so two different files of one name are both kept aside.
+- **With the page's own Cmd+Z in the page's own engine,** `padsResync` fetches each page sound back from the engine after the undo: the
+  right file comes back whatever this function did (seen in the test).
+- **For the owner, after beta 18:** a mark in a page sound's own reference (`page:NAME-hhhhhhhh`) would make every case exact; not built.
+- **To know, not built:** two different sounds of one name on two pads, swapped and the swap undone from the Move (not the page's Cmd+Z):
+  each pad names the same reference, so which file is whose cannot be told without a mark in the reference.
+
+Tests: `fdSelfTest.smp426()` (page; sounds by `putSound`, clears as the page sends them, undos by Cmd+Z and, for the Move's route, by
+`w_undo` alone). Ordinary first: the file kept under its pad. Before (the test on 382's code): `reviewCase`, `moveNone`, `moveTold` false.
+After: all pass; the same sound twice free is handed out; `smp382` (a swap and a clear undone, different names, by Cmd+Z), `clean417`, `x3`,
+`z2`, `kitname`, `u23` pass in the same page, and `strips()` (only `bigBtn`, the preview's size, as before).
+
+## 427. Two pastes or moves onto other tracks in a second: both said, in order (BETA-18-REVIEW-6 S9)
+
+Proven first by the self-test below on the tree before: BASS's clip with a lock on its instrument pasted onto the kit by Cmd+V twice, one
+straight after the other: only the second's words were said ("PASTED INTO CLIP 6 OF KIT, 1 LOCK DID NOT FIT."), the first's lost (one
+`landWait`). Not shown: a count taken at the wrong moment while the project changes elsewhere (a step of KEYS toggled every 15 ms during the
+paste): the count was right.
+
+- **The fix (`web/js/main.js`, the page only: no new answer from the engine in the frozen beta):** each paste or move across tracks waits
+  on its own destination slot (`landWaits`), lands when that slot has changed, takes the count of locks that did not fit from the slot as it
+  is then, and is said in order (two that land in one look said together); one that never lands is dropped after 3 s without words of its
+  own (a refusal has its own). Before, one that had not landed in a second was said without its count.
+
+Tests: `fdSelfTest.land427()` (page; Cmd+C and Cmd+V by their keys, slots pressed). Ordinary first: one paste, "1 LOCK DID NOT FIT". Before:
+`bothSaid` false. After: all pass.
+
+Also in this commit: `fdSelfTest.drag1()` asks that a press made dead by Escape (415) does nothing at its let-go (`escNoClick`: nothing
+chosen, launched or opened). It passes: a press carried before Escape has moved, and a moved press is let go as a drop, never a click.
+
+After the three branches are merged (builder 13's engine, 8977293): `rec3`'s two-track case ends both by RECORD 2, each at its own bar line;
+the page reads each slot's state, so it should pass unchanged, but it has run only against this worktree's engine (3d12b29). The engine's
+own refusals (REC_CLIP's, CLIP_COPY's, CLIP_PUT's) reach the page as any refusal and are said in its capitals; with the page refusing the
+same cases first (423), `keys423` passes before and after the merge alike.
+
+## 428. `make check` fails on a new use of `sel.t` / `sel.c` in one of the page's actions (BETA-18-REVIEW-6 step 6)
+
+While a return or the master is shown, `sel.t` and `sel.c` still name the hidden track; an action means what is shown (`shownT()`,
+`shownC()`, `loT()`, `loC()`). Faults of that kind came back review after review (S11 in this one). A test tool, no product code.
+
+- **The check (`web/selcheck.mjs`, `make sel-test`, run by `make check`):** in `web/js/main.js`, the page's self-tests left out, it counts
+  `sel.t` and `sel.c` on each line that begins an action (a `click:`, `pick:`, `drop:`, `dbl:`, `drag:`, `start:`, `hold:`, `menu:`,
+  `sweep:` or `end:` arrow) under the function it stands in, and in the keydown handler's body, against `web/selcheck-baseline.json`
+  (today: 139 uses in 25 places, 55 of them in the keydown body; none marked, the baseline holds them). More than its baseline in a place
+  fails, naming the place, its lines and what to do: use `shownT()` / `shownC()` (or `loT()` / `loC()`), or end the line with a comment
+  `hidden-track: meant` and the reason, which is not counted. `node web/selcheck.mjs --write` writes the baseline anew (when a use is taken
+  out, or with the design session's yes for a new one).
+- **Its limit (in its header too):** it reads text. A helper called from an action is not followed; an action's arrow that runs on over
+  further lines is counted on its first line only; a use guarded by an earlier return still counts. It catches a new direct use, not
+  every way the hidden track can be reached.
+
+Proof: a scratch copy of `main.js` with EDIT's COPY THE CLIP row made to copy `sel.t, sel.c`: "FAIL sel.t / sel.c in an action of editMenu:
+2 uses, 0 allowed; its lines ...: 3249 ...", exit 1; the same line with `// hidden-track: meant (...)`: ok, exit 0; the tree as committed:
+ok, 139 uses, 139 in the baseline.
+
+To know for 427 (S9) after the merge: builder 13's b8d9f62 places a pasted held clip's locks by their devices as they were when held, and
+on its own track drops and counts a lock whose device is gone. The page counts "did not fit" from the destination slot (the locks given
+less the locks there), so across tracks its count agrees with the engine's; a paste onto its own track is said with no count, as before
+(366), so a lock dropped there is not said. Only after the merge can `land427` be run against that engine; it has run against 3d12b29's.
+
+## 429. A kept sound file under the right name but the wrong sound: its own file is the name and, where the reference has one, the mark (the reader on 426)
+
+Found by the reader on 426, proven first by the self-test below on the tree before (c643b2e/2f33b5c): a place whose reference carries a mark
+(`proj:KICK429-hhhhhhhh.wav`, as a host engine names a stored sound) and whose kept file has the right name but another sound (B loaded
+over A and undone; A and B on two pads swapped and undone) kept B: 426 asked the mark only of a place with no file. With a host engine
+`padsResync` does nothing, so EXPORT WITH ITS SOUNDS and a copied device or kit carried B as A. And `putSound` over a kept file overwrote it,
+so the undo had nothing to find.
+
+- **The fix (`web/js/main.js`):** a place's own file is the name its reference asks for and, where the reference carries a mark, that mark;
+  a file under a place whose mark it has not got is free (set aside) and the place is filled by 426's rule. A reference without a mark: the
+  name, as before. `putSound` sets the file it replaces aside. A place left with two different free sounds of its name now also gives its
+  wrong one up (set aside), as the rule says.
+- **The mark made when a sound is put (the reader's "to know", done as it was three lines):** `putSound` marks the sound as it keeps it, and
+  `keepSamples` keeps the mark with it, so the first change after a page load no longer hashes every kept sound on the main thread. Files
+  kept by other routes (a file loaded onto an audio track, a sound recorded) are still marked at their first look.
+- **To know, not built:** a stereo file on an audio track with a host engine is marked by the page from its two channels and by the host
+  from the mono fold it stores, so it is never handed back after a delete and an undo; EXPORT WITH ITS SOUNDS asks the host for it there.
+
+Tests: `fdSelfTest.smp429()` (page; the page's own engine names page sounds without a mark, so the project as a host has it, the pad's
+reference `proj:KICK429-<A's mark>.wav`, is put in the page's copy for one synchronous run of the follow, then put back). Ordinary first:
+A under it, kept. Before: `markRight`, `overAside` false. After: all pass; a reference without a mark keeps by name (`nameOnly`).
+
+## 434. "… HAS NO FILE KEPT HERE" waits for the resync that would bring the file; a new case is said again (the reader on 426)
+
+Proven first by the changed `smp426` on the tree before: on the page's own engine, pad 2's clear undone by Cmd+Z: the words were said about
+300 ms before `padsResync` brought pad 2's own sound back. And `sampTold` never forgot, so `smp426` run twice in one page did not say its
+second case.
+
+- **The fix (`web/js/main.js`):** where a resync is due (the page's own engine, `resyncAt` set), the words wait for it and are said only if
+  the place still has no file then; `sampTold` forgets a place that gets its file or whose reference names another sound.
+
+Tests: `fdSelfTest.smp426()` case (2) now asks no words when the resync brought the file back (`twoTold`); before: false. After: passes,
+and `smp426` passes twice in one page.
+
+## 438. The self-tests leave the project, the undo and the page as they found them (the reader on 415-427)
+
+- `clean417` called the real `cleanSounds()`: SOUNDS_CLEAN empties the engine's whole undo journal (core/cmd.c), so its two undos undid
+  nothing, the first kit's pad 1 stayed emptied, the history before the test was gone, and with a host engine stored files would be deleted;
+  its `leftAsFound` compared a reference that is "" before and after for a built-in sound. Now no self-test sends CLEAN: `clean417` runs
+  `cleanSounds` with its SOUNDS_CLEAN withheld (`withheld`), puts the page's kept and set-aside files back, and compares the whole pad from
+  the project.
+- `paste420` puts the playhead (`w_arrseek`), `lastPick` and `focusKind` back. `keys423` clears the words before its drag, so a drag that
+  never began fails. `kit425` lets go of a clip a hearing launched (`clipAsFound`).
+- `land427`, `cut422`, `keys423`: the engine's held clip (CLIP_HOLD) cannot be held again as it was (holding the same slot now holds what is
+  there now), so it is left the test's: each says so in its result (`leaves`), and the page's clipboard, when it held a clip, is left empty
+  rather than claiming a clip the engine no longer holds (mine, please check).
+
+## 431. A paste's or a move's words across tracks: each in its own second (the reader on 427; the design session's rule changed)
+
+Proven first by the self-test below on the tree before: (a) a clip pasted onto a slot already holding the same clip (nothing differs) was
+never said (427 dropped it silently after 3 s; before 427 it was said after 1 s); (b) a paste the engine refused (its refusal stood in for)
+held the next paste's words up to 3 s; (c) a project opened, made new or replaced did not forget the waits, though 427's comment said so.
+
+- **The rule (the design session's):** each wait is said when its destination has changed or one second after it was sent, whichever comes
+  first, with the count from the destination as it is then; in the order sent, none held longer than its own second (a timer of its own
+  looks again at the second); a refusal heard for its command (`{ refused, cmd }`: CLIP_PUT for a paste, CLIP_COPY or CLIP_MOVE for a drop)
+  takes the oldest wait of that command away without words (the refusal has its own); a project opened, made new or replaced clears the
+  list (`projectGone`, called by the `loaded` handler). An unlanded wait is said with its count when its slot changes for any other reason:
+  the rule takes that as its landing.
+
+Tests: `fdSelfTest.land431()` (page; Cmd+C and Cmd+V by their keys; the refusal stood in for by withholding the first CLIP_PUT and answering
+it as the engine does; (c) by `projectGone` as the handler calls it, since a self-test does not open a project). Ordinary first: one paste
+said. Before: `sameSaid`, `refusedThenSaid`, `goneQuiet` false. After: all pass, with `land427`.
+
+## 432. A project opened or made new forgets the recordings of the one before (the reader on 421)
+
+`recNews` was not cleared with the project: a recording of the project before could be said ended in the new one. Now `projectGone` clears it
+too. Test: `land431` (c), a recording of the project before planted, nothing said of it after `projectGone`; before: `goneQuiet` false.
+
+## 435. Cmd+V pastes what was copied last (the reader on 420)
+
+Proven first by the self-test below on the tree before: a timeline item copied, then return A's clip copied by Cmd+C, return B shown in the
+arrangement: Cmd+V gave S11's refusal ("RETURN B HAS NO ITEMS ON THE TIMELINE ...") and nothing was pasted (`arrCopy` is never cleared).
+
+- **The fix (`web/js/main.js`):** an item copied remembers what the clipboard held then; Cmd+V pastes the item (or gives S11's refusal) only
+  when nothing was copied after it, else what was copied last.
+
+Tests: `fdSelfTest.keys435()` (page). Ordinary first: an item copied, Cmd+V lays it. Before: `clipPasted` false. After: passes.
+
+## 436. A clip's kind is the one it had when copied; Cmd+X and CUT refuse a slot being recorded into (the reader on 423)
+
+Proven first by the self-test below on the tree before: (a) `auWhy` asked the kind of the clipboard's track at paste time: a note clip copied
+from BELL, BELL then made an audio track: refused onto LEAD ("A CLIP OF ... " words of another refusal on the way); an audio clip copied from
+BELL, BELL made a synth again: pasted onto LEAD. (b) A slot being recorded into is not carried by a drag, but Cmd+X cut it ("CLIP 4 OF BASS
+CUT.").
+
+- **The fix (`web/js/main.js`):** COPY and CUT remember whether the clip is sound (`clipboard.au`), and a paste asks that; a drag asks the
+  clip as it is. Cmd+X and the list's CUT on a slot being recorded into: "SLOT n OF X IS BEING RECORDED INTO: IT IS NOT CUT." (the drag has
+  no words of its own here: these are the drop's form, mine, please check). Delete stays (the engine ends the recording first).
+
+Tests: `fdSelfTest.keys435()` (page; BELL made an audio track and back, all undone). Before: `notesPasted`, `audioRefused`, `cutRefused`
+false. After: all pass, with `keys423`, `cut2` and `drag1` in the same page.
+
+## 430. With a return shown, an undo or redo never closes it (the reader on 418)
+
+Proven first by the self-test below on the tree before: return A shown, BASS's chosen clip (hidden behind it) an item's own clip, an undo of
+an unrelated change: return A closed, BASS shown. Every undo or redo sends the project whole; `selSync` then makes its record anew
+(`first: true`), and that branch took the project's choice up by `select`, which 418 had not reached.
+
+- **The fix (`web/js/main.js`):** that branch too takes the hidden track's choice up out of sight (`selHidden`) while a return is shown.
+- **Not this case, left as it is:** a project opened or made new closes the return: the `loaded` handler chooses track 1, clip 1
+  (`select(0, 0)`), before anything of the new project is taken up.
+
+Tests: `fdSelfTest.sel430()` (page; the undo by Cmd+Z). Ordinary first: an undo with BASS shown. Before: `returnStays` false. After: passes.
+
+## 433. Escape during a clip carry ends it whatever keys are held (the reader on 415)
+
+Proven first by the self-test below on the tree before: an Alt copy-drag (whose own words offer Escape), Escape pressed with Alt held: the
+keydown handler returned on the held modifier before the carry's Escape, and the let-go copied the clip.
+
+- **The fix (`web/js/main.js`):** the carry's Escape is the keydown handler's first check after the gesture's, before any modifier's
+  return (Cmd or Ctrl held too); the line it replaces is taken out.
+
+Tests: `fdSelfTest.sel430()`. Ordinary first: an Alt-drag let go copies. Before: `escAlt` false. After: passes.
+
+## 437. A timeline mark made before its item is in the project waits for the project's next revision, not a fixed time (the reader on 419)
+
+Proven first by the self-test below on the tree before: an item chosen 800 ms before the engine laid it (as a loaded link to the Move can
+be), the project's states coming meanwhile unchanged: the mark was dropped 400 ms after its first look, so the item, once laid, was not drawn
+chosen (and a first note edit would have gone into its session clip instead of making it its own).
+
+- **The fix (`web/js/main.js`):** the 0.4 s grace runs from the first project state of a new revision after the mark's first look; with no
+  such state at all it ends after 3 s (a timer of its own looks again).
+
+Tests: `fdSelfTest.sel430()`. Before: `stillChosen`, `chosenLanded` false. After: pass, with `del419` in the same page.
+
+## 447. The kept files follow every whole project that arrives, not only changes by delta (the second reader; older, under 382, 429, 434)
+
+Proven first by the self-test below on the tree before (d325795): a whole project (a snapshot, as an undo from the Move arrives) carries no
+`rev`, so `model.rev` is `undefined` after it and equals `sampRev` at the next: of two undos in a row arriving whole, the second, which
+brought pad 1's sound back, was skipped and its file not kept under it again.
+
+- **The fix (`web/js/main.js`):** `samplesFollow` runs when the project's copy is another object or its `rev` changed (`sampOf`); the `rev`
+  short cut holds for deltas only. 437's grace took a new revision the same way and now does too.
+
+Tests: `fdSelfTest.two447()` (page; the page's own engine answers an undo by a delta, so its deltas are turned into asks for the whole
+project while the case runs, in `try/finally`). Ordinary first: one undo. Before: `twoUndos` false (`revAfter` "undefined"). After: passes.
+
+## 450. On its own track, a pasted clip's kind as copied against the track's kind now (the second reader on 436)
+
+Proven first by `two447` on the tree before: `auWhy` returned "" for a clip pasted on its own track before its kind was looked at: a note
+clip copied from BELL, BELL made an audio track, pasted onto BELL: "PASTED INTO CLIP 3 OF AUDIO."; an audio clip copied from BELL, BELL made
+a synth again: pasted.
+
+- **The fix (`web/js/main.js`):** on its own track the clip's kind as copied must be the track's kind now: "THE CLIP COPIED IS SOUND, AND
+  BELL NOW HOLDS NOTES: IT IS NOT PASTED." / "THE CLIP COPIED HOLDS NOTES, AND BELL IS NOW AN AUDIO TRACK: IT IS NOT PASTED." (words mine,
+  please check). Builder 13 builds the engine's side of the same rule (its audit 397).
+
+Tests: `fdSelfTest.two447()`. Ordinary first: a note clip pasted on its own synth track. Before: `notesRefused`, `audioRefused` false.
+After: pass, BELL put back.
+
+## 451. The self-tests restore what they change, even on a throw, and never write the kept sounds' store while the owner's are out of it
+
+- (a) `land427`, `cut422`, `keys423`: the restore after `out.leaves = "…";` stood inside the comment `// (438)` (my edit put the code on
+  the comment's line): the view, the arrangement, the chosen track and clip, the shown return, `selArr` and the clock were not put back.
+  Proven first by each test's `leftAsFound`, which now also compares the lower tab, the arrangement, the chosen track and clip and the shown
+  return: false in all three. The code is on its own line again; all three pass.
+- (b) `land431`: its CLIP_PUT filter is put back in `try/finally`; its part (c) works on lists of its own and puts the real `landWaits` and
+  `recNews` back. `kit425`'s silenced port is put back in `try/finally` too.
+- (c) `smp429` cleared `userSamples` and `samplesAside` and wrote the store through `putSound` for about 1.7 s: a throw or a closed tab then
+  lost the owner's kept sounds. Now `keepHeld` withholds the store's writing while a test has the owner's files out of the maps; the maps
+  are put back and the store written in `finally`. Its `finally` also no longer puts back a copy of the project taken at its start (`run()`
+  puts the copy back synchronously; a project arrived since is newer).
+- Checked for the same three things in every self-test added in 429-438 and here: `smp429` (fixed above), `land431` (fixed), `keys435` (no
+  filter; nothing emptied; restores on its own lines), `sel430` (no filter; nothing emptied; restores on its own lines), `two447` (its delta
+  filter in `try/finally`; its maps put back before the store is written), `clean417` (its SOUNDS_CLEAN filter in `try/finally` since 438;
+  the maps put back before the store is written), `smp426` (the maps put back before the store is written; nothing filtered).
+
+## 445. Every clip paste or move has its entry; a refusal takes one away even when the engine names no command (the second reader on 431)
+
+Proven first by the self-test below on the tree before (3eb0968): BASS's clip with a lock on its instrument pasted onto the kit. (a) Refused
+by an engine that names no command (the Move's `{ refused }`, from `web/js/remote.js`, stood in for): announced as pasted a second later.
+(b) Held back past its second (a slow link): said with ", 1 LOCK DID NOT FIT" from a slot that had not changed. (c) A paste on its own track
+had no entry, so its refusal could take an earlier cross-track paste's.
+
+- **The rule (the design session's, changed again):** every CLIP_PUT, CLIP_COPY and CLIP_MOVE the page sends has its entry, in the order
+  sent; one on its own track too (its words said at once, as before, nothing later: `quiet`). A refusal takes away the oldest entry not yet
+  said of its command, or of all when the message names none, and nothing more is said for it. An entry whose slot has changed is said with
+  its count from the slot as it is; one whose slot has not changed after its second is said without a count (as before 427). `remote.js`
+  and `worklet.js` untouched.
+- **To know (asked of the design session):** an accepted command sends the page nothing. If a later command's refusal reaches the page
+  before an earlier accepted one's landing (the worklet posts a refusal at once and the project's change at its next block; the Move's link
+  in either order), the refusal takes the earlier entry: its words are lost. Only an answer for every clip command would tell them apart.
+  The test's case (c) is built in the order the engine and the worklet give (the first landed before the refusal).
+
+Tests: `fdSelfTest.land445()` (page; the refusals stood in for by withholding the command and answering as the engine does; the slow link
+by holding the command back past its second). Ordinary first: said with its count. Before: `refusedQuiet`, `slowNoCount`, `ownEntry` false.
+After: all pass, with `land431` and `land427`.
+
+## 446. A kept file's mark decides only where the page makes the same mark as the host (the second reader on 429; the rule narrowed)
+
+Proven first by the self-test below on the tree before: a two-channel file on an audio track, its reference as a host gives it: the host
+folds two channels to one before it marks the file (`core/cmd.c`, `fd_cmd_prepare`, PAD_SAMPLE on a TY_AUDIO track), the page marks the
+left then the right, so `named()` was false, the file was set aside and taken out of `userSamples` at the first project change: EXPORT AS A
+WAV FILE, which has no host fallback, rendered without it.
+
+- **The fix (`web/js/main.js`):** where the page cannot make the host's mark the name alone decides, as before 429: a file of two channels
+  on an audio track. The other folds looked for in the host's keeping of a sound (`fd_cmd_prepare`): none else applies to a file this page
+  keeps under a host engine. PAD_SAMPLE keeps the frames as sent otherwise (the page cuts a sound to 60 s before it sends it, as the host
+  would refuse it longer); recordings, sample edits, slices, bakes and GRAB are kept by the page only when it runs the engine itself, which
+  names them `page:`, with no mark.
+
+Tests: `fdSelfTest.smp446()` (page; the project as a host has it put in the page's copy for synchronous runs of the follow, twice: a change
+and an undo). Ordinary first: a one-channel file with its own mark kept. Before: `stereoKept` false. After: passes.
+
+## 448. One function keeps a file under a place; at most twelve set aside (the second reader on 429)
+
+Proven first by `smp446` on the tree before: a file loaded by the page's own load (`loadFile`) and another loaded over it: the first was not
+set aside (only `putSound`, which every real caller calls with `back` set, did it); fourteen put over one pad: all set aside, without end.
+
+- **The fix (`web/js/main.js`):** `keepFile` puts a kept file under a place, for every load (`putSound`, `loadFile`'s three routes, a sound
+  let go on a pad `soundDrop`, a recording fetched); the file it replaces is set aside (unless it is the same sound) and the new one's mark
+  made as it is kept. `asideSet` keeps at most twelve set aside (the undo history's length), the oldest leaving first. CLEAN releases all,
+  as 417.
+
+Tests: `fdSelfTest.smp446()` (its commands withheld, so nothing reaches the project; the maps worked on with the store withheld and put
+back in `finally`). Before: `loadAside`, `capped` false. After: pass, with `smp429`, `smp426`, `smp382`, `clean417`.
+
+## 449. A project made new or the demo forgets what waited on the one before (the second reader on 432)
+
+FILE > NEW PROJECT and THE DEMO send their command and `{ fresh }`; the worklet posts `loaded` only for a project opened, so `projectGone`
+never ran for them: a recording this page began was reported against the new project's slot. Now both rows call `projectReplaced`, which
+sends, forgets (`projectGone`), lets the kept files go, and chooses the first track, as they did.
+
+- **At the Move, to know, not built:** a project opened or made new at the Move reaches this page as a whole project only, as an undo
+  does: the host's frame 135 (`plat/net/serve.c`) answers a load this page asked for, to this page alone. So the page cannot tell it from an
+  undo, and nothing is changed for it.
+
+Tests: `fdSelfTest.land445()`, `projectReplaced` called as the row calls it, its commands withheld, the kept files put back in `finally`.
+Before: `newQuiet` false (no such function). After: passes.
+
+## 452. Prove and report only: an undo with an item's own clip chosen (the second reader)
+
+Proven by a scratch self-test, not committed: in the arrangement, an item laid and made its own (`sel.c` 16), its notes open. An undo of an
+unrelated change (a step of KEYS, Cmd+Z): `sel.c` became 0, the session clip, while `selArr` still marked the item (`arrChosen()`: clip 16,
+its own). The clip editor below then shows SUB 1, the session clip, under the timeline's mark of the item. A note drawn there (the page's
+`w_toggle` on `sel.c`) went into SUB 1 (+1 note), not the item's own clip (+0): `send1` makes an item its own only for a linked item, and this
+one is its own already, so the edit is sent to the session clip as it stands. With return A shown the same, out of sight (`selHidden`); once
+BASS is shown again the editor shows SUB 1 and an edit goes into it. What a user sees: the item chosen on the timeline, the session clip's
+notes under it, and an edit that changes the session clip (and every linked item and the session that play it), not the item. Nothing
+changed; the design session decides.
+
+Also in this commit, found by running every self-test in one page with the project's clips looked at after each: `two447` undid one step
+more than it made (its first clear was undone already), which brought back a clip `land445` had taken out before it; and `smp429`'s two
+loads, with no key or press between, joined one step of undo, so its second undo reached before the test (KEYS's slot 4). Both now leave the
+project's clips as found and say so in `leftAsFound`. The older `edit304` (BETA-18-REVIEW-2, not this branch's) leaves BASS's clip 1 empty:
+reported, not changed.
+
+## 459. An undo or redo never moves the choice off a timeline item's own clip still in the project (452, made a fault by the design session)
+
+Proven first by the changed `sel430` on the tree before (4239fbf), by the real Cmd+Z: an item made its own, its own clip chosen and its notes
+open, a note drawn; an unrelated step of KEYS undone: the choice went to the session clip (SUB 1) while the timeline's mark stayed on the item,
+and the next note went into SUB 1 (`stayOwn`, `noteOwn` false); undone past the making and redone: the choice stayed on SUB 1 (`mirror`
+false). The same with return A shown. The cause: every undo or redo arrives as the whole project, `selSync` makes its record anew, and its
+first look took the project's chosen session clip.
+
+- **The rule (the design session's):** an undo or redo never moves the choice off an item's own clip that is still in the project: the
+  choice, the editor and where a note goes stay on it, with or without a return shown (out of sight there, as 430). If the undo took back
+  what made the item its own, the choice goes to the clip the item now plays, the mark staying on the item; a redo, the mirror, back to its
+  own clip. If the item is gone too, the mark is dropped (`pickFollow`) and the choice is the project's. A project opened, made new or the
+  demo: as before (`select(0, 0)`).
+- **The fix (`web/js/main.js`):** `keepChoice`, asked by `selSync`'s first look at a project come whole: the clip the chosen item plays when
+  the choice was that item's clip at the last look (`selArrClip`, kept at each look), else an own clip still there, else the project's.
+
+Tests: `fdSelfTest.sel430()` gains `own459` (BASS shown) and `ownRet459` (return A shown): a note drawn, KEYS's step undone by Cmd+Z, the
+next note, Cmd+Z back past the making (`linked`: the choice the linked clip, the mark on the item), Cmd+Shift+Z (`mirror`), Cmd+Z and a
+note that makes the item its own anew (`madeAgain`, `send1`); all undone after. Before: `stayOwn`, `noteOwn`, `mirror` false in both.
+After: all pass.
+
+## 460. `edit304` leaves BASS's clip 1 as it found it (test only)
+
+The older `edit304` (BETA-18-REVIEW-2) wrote two notes into BASS's clip 1 and ended by emptying the whole slot (`w_clipop`): seen by looking
+at every track's clips after each self-test (BASS "1.2" after it). Now it takes out the two notes it put and puts back any note it wrote
+over, and its `leftAsFound` compares the clip with the one it found. Before: the slot empty; after: `leftAsFound` true.
