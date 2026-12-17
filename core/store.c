@@ -438,7 +438,7 @@ static void write_clip(FILE *f, const fd_clip *q, int c)
                 fprintf(f, "%s\"i\":%d,\"speed\":%d,\"feel\":%d,\"dir\":%d,\"pages\":%d,\"la\":%d,\"len\":%d,", ",",
                         c, q->speed, q->feel, q->dir, q->pages, q->la, q->len);
                 fprintf(f, "\"mode\":%d,\"lat\":%d,\"fol\":%d,\"after\":%d,", q->mode, q->lat, q->fol, q->after);
-                if (c >= FD_NC)                         /* an own clip: the session clip it was made from */
+                if (c >= FD_NC)                         /* an own clip: the session clip it was made from, 255 none (500) */
                     fprintf(f, "\"src\":%d,", q->src);      /* how it launches: always written, since a file without it is read as TOGGLE */
                 for (i = 0; i < FD_NLANE; i++)
                     if (q->lane[i].len || q->lane[i].speed || q->lane[i].dir)
@@ -1726,7 +1726,10 @@ static void read_clip(const jn *x, fd_clip *c, int fmt)
         const int mo = (int)jnum(x, "mode", CM_TOGGLE), la = (int)jnum(x, "lat", CL_PROJ), fo = (int)jnum(x, "fol", CF_NONE), af = (int)jnum(x, "after", 1);
         c->mode = (uint8_t)(mo >= 0 && mo < CM_N ? mo : CM_TOGGLE), c->lat = (uint8_t)(la >= 0 && la < CL_N ? la : CL_PROJ);
         c->fol = (uint8_t)(fo >= 0 && fo < CF_N ? fo : CF_NONE), c->after = (uint8_t)(af < 1 ? 1 : af > 64 ? 64 : af);
-        c->src = (uint8_t)((int)jnum(x, "src", 0) % FD_NC);
+        {                                       /* the session clip an own clip was made from; 255 none (its session clip gone: 500) */
+            const int sr = (int)jnum(x, "src", 0);
+            c->src = (uint8_t)(sr == 255 ? 255 : (sr < 0 ? 0 : sr) % FD_NC);
+        }
     }
     {                                           /* (its sound first: an audio clip's length is its stretch, kept whole, its loop's page brought down: 468) */
         double av[3];

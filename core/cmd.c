@@ -431,6 +431,7 @@ static int clip_blank(const fd_clip *cl)
         return same;
     }
 }
+void rows_forget(void);
 static void halt(void)
 {
     int t;
@@ -442,6 +443,7 @@ static void halt(void)
     memset(g_rl, 0, sizeof g_rl);                       /* (values held for a knob being recorded were the other project's) */
     rc_drop();                                          /* a recording under way is not this project's any more */
     clip_held_forget();                                 /* (a clip held is the other project's: forgotten, docs/M0-AUDIT.md 366) */
+    rows_forget();                                      /* (and a copied scene: the owner's answer 8, 500) */
 }
 
 static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);
@@ -1248,10 +1250,26 @@ void fd_rec_off(void) { rl_end(); }
  * clip that moves with its row plays on; the arrangement's items, the clip a track has chosen and what it plays or
  * waits to play follow their clips */
 typedef struct { uint8_t t; fd_arr a; } rowitem;
-typedef struct { int used, op, k; fd_clip clip[FD_NT], sclip[3]; char name[12]; int ni; rowitem item[FD_NT * FD_NARR]; } rowsnap;     /* (sclip: the returns' and the master's clips in the row, as the tracks': BETA-18-REVIEW B2, 292) */
+typedef struct { int used, op, k; fd_clip clip[FD_NT], sclip[3]; char name[12]; int ni; rowitem item[FD_NT * FD_NARR]; uint8_t sb[FD_NT][FD_NCO], sa[FD_NT][FD_NCO]; } rowsnap;     /* (sclip: the returns' and the master's clips in the row, as the tracks': BETA-18-REVIEW B2, 292) */
 #define NRSN 13                                         /* (one more than the journal holds: a slot is free whenever one is wanted) */
 static rowsnap RSN[NRSN];
 static struct { int has; fd_clip clip[FD_NT], sclip[3]; char name[12]; } g_rowcb;
+void rows_forget(void) { g_rowcb.has = 0; }             /* a copied scene is forgotten with its project, as a held clip is (the owner's answer 8, 500) */
+/* every own clip's session clip (src), every track's: kept before and after a row put in or taken out, which an undo and a redo give back (500) */
+static void row_src_take(uint8_t (*o)[FD_NCO])
+{
+    int t, i;
+    for (t = 0; t < FD_NT; t++)
+        for (i = 0; i < FD_NCO; i++)
+            o[t][i] = P.t[t].clip[FD_NC + i].src;
+}
+static void row_src_put(uint8_t (*o)[FD_NCO])
+{
+    int t, i;
+    for (t = 0; t < FD_NT; t++)
+        for (i = 0; i < FD_NCO; i++)
+            P.t[t].clip[FD_NC + i].src = o[t][i];
+}
 static int row_holds(int k)                             /* a clip, a name, or an item of the arrangement in row k */
 {
     int t, i;
@@ -1295,6 +1313,10 @@ static void row_index(int t, int from, int by)          /* every reference to a 
     for (i = 0; i < P.t[t].na; i++)
         if (row_moves(P.t[t].arr[i].clip, from))        /* (a session clip's; an own clip, 16 and up, is no row's) */
             P.t[t].arr[i].clip = (uint8_t)(P.t[t].arr[i].clip + by);
+    for (i = FD_NC; i < FD_NCA; i++)                    /* an own clip's session clip moves with its row; one pushed off the session is none (the owner's answer 5,
+                                                           500) */
+        if (row_moves(P.t[t].clip[i].src, from))
+            P.t[t].clip[i].src = (uint8_t)(P.t[t].clip[i].src + by >= 0 && P.t[t].clip[i].src + by < FD_NC ? P.t[t].clip[i].src + by : 255);
     row_head(t, from, by);
     if (row_moves(P.t[t].clip_sel, from) && P.t[t].clip_sel + by >= 0 && P.t[t].clip_sel + by < FD_NC)
         P.t[t].clip_sel = (uint8_t)(P.t[t].clip_sel + by);
@@ -1334,6 +1356,12 @@ static void row_close(int k)                            /* row k out (it holds n
     row_rec_end(k);
     for (t = 0; t < FD_NT + 3; t++)                     /* what plays it stops, whoever takes it out: DELETE, or INSERT A SCENE undone (V1, 329) */
         row_stop(t, k);
+    for (t = 0; t < FD_NT; t++) {                       /* an own clip made from a clip of the row: its session clip none (500) */
+        int i;
+        for (i = FD_NC; i < FD_NCA; i++)
+            if (P.t[t].clip[i].src == k)
+                P.t[t].clip[i].src = 255;
+    }
     for (t = 0; t < FD_NT; t++) {
         memmove(&P.t[t].clip[k], &P.t[t].clip[k + 1], sizeof(fd_clip) * (size_t)(FD_NC - 1 - k));
         m_clip_init(&P.t[t].clip[FD_NC - 1]);
@@ -1430,8 +1458,8 @@ void u_row_swap(int rs)                                 /* an undo or a redo of 
     q = &RSN[rs];
     switch (q->op) {
     case 1: row_swap_in(q); break;
-    case 2: if (q->used == 1) row_close(q->k), q->used = 2; else row_open(q->k), q->used = 1; break;
-    case 3: if (q->used == 1) row_give(q), q->used = 2; else row_take(q), q->used = 1; break;
+    case 2: if (q->used == 1) row_close(q->k), row_src_put(q->sb), q->used = 2; else row_open(q->k), row_src_put(q->sa), q->used = 1; break;
+    case 3: if (q->used == 1) row_give(q), row_src_put(q->sb), q->used = 2; else row_take(q), row_src_put(q->sa), q->used = 1; break;
     }
     row_chosen();
     marks_forget();
@@ -1460,6 +1488,8 @@ static int arr_edit(int t, int pos, int op, int d, fd_reply *r)
     a = k->arr[i], end = (int)a.at + a.len;
     if ((op == 6 && a.clip >= FD_NC) || (op == 7 && a.clip < FD_NC))
         return refuse(r, op == 6 ? "That item plays a clip of its own already" : "That item plays its session clip already");
+    if (op == 7 && k->clip[a.clip].src >= FD_NC)        /* its session clip moved to another track, deleted or its row taken out (src 255: 500) */
+        return refuse(r, "Its session clip is gone: there is nothing to link it to");
     if (op == 6 || ((op == 3 || op == 4) && a.clip >= FD_NC)) {        /* a clip of its own: for the item, or for the second piece of an own one */
         if ((own = m_own_copy(k, a.clip)) < 0)
             return refuse(r, "No room for another clip of its own: a track has 64");
@@ -1522,10 +1552,21 @@ static int scene_op(int k, int op, fd_reply *r)
             q->sclip[t] = g_rowcb.sclip[t];
         memcpy(q->name, g_rowcb.name, sizeof q->name);
         row_swap_in(q);
-    } else if (op == 2)
-        row_open(q->k);
-    else
-        row_take(q);
+        for (t = 0; t < FD_NT; t++)                     /* a slot the paste left empty that items play stays a clip, empty: they play an empty clip (F1, 500) */
+            if (!P.t[t].clip[k].used) {
+                int i;
+                for (i = 0; i < P.t[t].na; i++)
+                    if (P.t[t].arr[i].clip == k)
+                        P.t[t].clip[k].used = 1, i = P.t[t].na;
+            }
+    } else {
+        row_src_take(q->sb);
+        if (op == 2)
+            row_open(q->k);
+        else
+            row_take(q);
+        row_src_take(q->sa);
+    }
     u_push_row(op == 1 ? "PASTE SCENE" : op == 2 ? "INSERT SCENE" : "DELETE SCENE", rs);
     row_chosen();
     marks_forget();

@@ -588,13 +588,10 @@ static void test_rows(void)
              nn(1, 5), nn(2, 5));
     ok("paste a scene over another: row 6 holds row 3's clips; undo and redo exact", o.d1 == o.d0 + 1 && o.undo_ok && o.redo_ok && nn(1, 5) == 3 && nn(2, 5) == 0, why);
     done(&o);
-    /* a copied scene outlives its project, as a held clip does not */
+    /* a copied scene is forgotten with its project, as a held clip is (the owner's answer 8, 500) */
     C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
-    {
-        const int r = C(FC_SCENE_OP, -1, -1, 5, 1, 0, 0);
-        snprintf(why, sizeof why, "paste after a new project: result %d \"%s\"; row 6 track 2: %d notes", r, R.err, nn(1, 5));
-        ok("Q8: a scene copied is pasted into the next project (a held clip is forgotten with its project)", r == 0 && nn(1, 5) == 3, why);
-    }
+    ok("Q8: a scene copied is forgotten when a project is made: a paste is refused, nothing changed",
+       refused(FC_SCENE_OP, -1, -1, 5, 1, "No scene is copied yet", why, sizeof why), why);
     /* refusals */
     fresh();
     ok("insert a scene at the sixteenth is refused", refused(FC_SCENE_OP, -1, -1, FD_NC - 1, 2, "Scene 16 is not empty: there is no room to put a scene in", why, sizeof why), why);
@@ -616,9 +613,46 @@ static void test_rows(void)
             src1 = P.t[1].clip[own].src;
         item1 = P.t[1].na ? P.t[1].arr[0].clip : -1;
         snprintf(why, sizeof why, "own clip %d, made from clip %d; after a scene put in above: from %d (the session clip is now clip %d), the item plays %d", own, src0, src1, 5, item1);
-        ok("Q5: a scene put in above leaves an own clip's session clip (src) where it was, while the session clip moved down", own >= FD_NC && src0 == 4 && src1 == 4
+        ok("Q5: a scene put in above moves an own clip's session clip (src) with its row, as the session clip moved down", own >= FD_NC && src0 == 4 && src1 == 5
            && nn(1, 5) == 3, why);
+        UNDO();
+        snprintf(why, sizeof why, "after the undo: from %d", own >= FD_NC ? P.t[1].clip[own].src : -1);
+        ok("Q5: undo of the scene put in gives the own clip's session clip back", own >= FD_NC && P.t[1].clip[own].src == 4, why);
+        REDO();
+        C(FC_SCENE_OP, -1, -1, 1, 3, 0, 0);             /* the scene put in taken out again: it moves back up */
+        src1 = own >= FD_NC ? P.t[1].clip[own].src : -1;
+        o = round_trip(FC_SCENE_OP, -1, -1, 4, 3);      /* its own row taken out: none */
+        snprintf(why, sizeof why, "a scene taken out above: from %d; its own row taken out: from %d; undo %s; redo %s", src1, own >= FD_NC ? P.t[1].clip[own].src : -1,
+                 o.undo_ok ? "exact" : "DIFFERS", o.redo_ok ? "exact" : "DIFFERS");
+        ok("Q5: a scene taken out above moves it up; its own row taken out leaves it none (255); undo and redo exact", src1 == 4 && own >= FD_NC
+           && P.t[1].clip[own].src == 255 && o.undo_ok && o.redo_ok, why);
+        done(&o);
+        {
+            const int lk = refused(FC_ARR_EDIT, 1, -1, 0, 7, "Its session clip is gone: there is nothing to link it to", why, sizeof why);     /* (the item at sixteenth 0) */
+            ok("LINK IT TO ITS CLIP AGAIN on an own clip with no session clip (255) is refused, code 1, nothing changed", lk && R.code == FD_E_REFUSED, why);
+        }
+        {   /* .. and a session clip of none is saved as 255 and read back as 255 */
+            size_t n;
+            char *x = st_to_text(&P, &n);
+            fd_cmd k = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+            int ld;
+            ld = fd_cmd_apply(&k, x, (int)n, &R);
+            snprintf(why, sizeof why, "loaded %d; own clip %d from %d", ld, own, own >= FD_NC ? P.t[1].clip[own].src : -1);
+            ok("an own clip's session clip of none (255) is saved and read back as none", ld && own >= FD_NC && P.t[1].clip[own].src == 255, why);
+            free(x);
+        }
     }
+    /* a scene pasted over a row whose slot items play, the copied row's slot empty: the slot stays a clip, empty (F1, 500) */
+    fresh();
+    notes(1, 1, 3);
+    C(FC_ARR_PUT, 1, -1, 0, 1, 1, 0);
+    C(FC_SCENE_OP, -1, -1, 5, 0, 0, 0);                 /* (an empty row copied) */
+    o = round_trip(FC_SCENE_OP, -1, -1, 1, 1);
+    snprintf(why, sizeof why, "undo %s; redo %s; track 2 slot 2: used %d, %d notes; the item plays %d", o.undo_ok ? "exact" : "DIFFERS", o.redo_ok ? "exact" : "DIFFERS",
+             used(1, 1), nn(1, 1), P.t[1].na ? P.t[1].arr[0].clip : -1);
+    ok("F1: a scene pasted over a slot items play, empty in the copied row: it stays a clip, empty, they play; undo and redo exact", o.undo_ok && o.redo_ok
+       && used(1, 1) && nn(1, 1) == 0 && P.t[1].arr[0].clip == 1, why);
+    done(&o);
     /* move across tracks: the items of the clip on the track it left play one new own clip holding its notes; an own clip made from it keeps its notes, its
      * session clip none (the owner's answer 6, 498) */
     fresh();

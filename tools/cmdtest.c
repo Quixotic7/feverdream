@@ -372,7 +372,9 @@ int main(void)
     for (i = 0; i < nl; i++) {
         char *before, *after, *again;
         size_t n0 = 0, n1 = 0, n2 = 0;
-        if (L[i].k.op == FC_UNDO || L[i].k.op == FC_UNDO_MARK || L[i].k.op == FC_CLIP_PUT)     /* (CLIP_PUT pastes the clip CLIP_HOLD keeps outside the project, by design: docs/PAGE-CLIPS-SPEC.md 2, 366) */
+        if (L[i].k.op == FC_UNDO || L[i].k.op == FC_UNDO_MARK || L[i].k.op == FC_CLIP_PUT     /* (CLIP_PUT pastes the clip CLIP_HOLD keeps outside the project, by design: docs/PAGE-CLIPS-SPEC.md 2, 366) */
+            || (L[i].k.op == FC_SCENE_OP && L[i].k.b == 1))     /* (.. and a scene's paste the row its copy keeps outside, which a project opened forgets as it forgets a held clip: the owner's
+                                                                   answer 8, 500) */
             continue;
         before = text(&n0);
         fd_cmd_apply(&L[i].k, L[i].blob, L[i].n, 0);

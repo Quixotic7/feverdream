@@ -16927,3 +16927,43 @@ clip (17 December 2026).
   (255); three steps, one undo", and new: "Q6: delete of a clip items play, with no own slot free: refused, nothing
   changed"; "Q6: delete of an own clip items play: its notes emptied, it stays a clip (used) they play; one step";
   "delete of an own clip no item plays: emptied and no longer a clip, as it was".
+
+## 500. The rows move an own clip's session clip; a copied scene forgotten with its project; LINK guarded; `src` 255 saved; a paste keeps a slot items play (refactor phase 2.4, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.4, with clip-fuzz's F1 (Builder T, 17 December 2026).
+
+- The owner's answer 5 (`core/cmd.c`): `row_index` moves every own clip's `src` from the row on with its row, as it
+  moves the items, the players and the chosen clip; one pushed off the session becomes 255. `row_close` gives 255 to
+  every own clip made from the row it takes out. So a scene put in (`SCENE_OP` 2) or taken out (3) moves them, and so
+  do their undo and redo. A row snapshot (`rowsnap`) keeps every track's own clips' `src` before and after the
+  command (`sb`, `sa`), and `u_row_swap` puts the one it reaches back, so undo and redo give the 255s back exactly.
+- The owner's answer 8: `halt` forgets the copied scene (`rows_forget`, `g_rowcb.has` 0), as it forgets a held clip:
+  a project made or opened has no scene to paste.
+- LINK IT TO ITS CLIP AGAIN (`ARR_EDIT` b 7) on an own clip whose `src` is 255 is refused before anything changes,
+  code 1, "Its session clip is gone: there is nothing to link it to" (56). It linked to slot 16 (`src % FD_NC`).
+- `core/store.c`: an own clip's `src` is written as it is (255 among them) and read back as 255; any other value as
+  before (`% FD_NC`).
+- F1: a scene pasted over a row (`SCENE_OP` 1) whose slot the timeline's items play, where the copied row's slot is
+  empty, keeps that slot a clip, empty (`used` 1): the items play an empty clip, as the owner's choice (b) for an own
+  clip. A slot the paste fills with another clip is as before: the items play that clip. Undo and redo exact (the row
+  snapshot keeps the slot as the paste left it).
+- `tools/cmdtest.c`: "no command leans on anything outside the project" replays each command on the project reloaded
+  from its text. A scene's paste is now left out of that replay, as CLIP_PUT was: the row it pastes is kept outside the
+  project, and reloading the project forgets it (answer 8).
+
+`cliptest` pins changed (old to new):
+- "Q8: a scene copied is pasted into the next project (a held clip is forgotten with its project)" became "Q8: a scene
+  copied is forgotten when a project is made: a paste is refused, nothing changed".
+- "Q5: a scene put in above leaves an own clip's session clip (src) where it was, while the session clip moved down"
+  became "Q5: a scene put in above moves an own clip's session clip (src) with its row, as the session clip moved
+  down", and new: "Q5: undo of the scene put in gives the own clip's session clip back"; "Q5: a scene taken out above
+  moves it up; its own row taken out leaves it none (255); undo and redo exact".
+- New: "LINK IT TO ITS CLIP AGAIN on an own clip with no session clip (255) is refused, code 1, nothing changed"; "an
+  own clip's session clip of none (255) is saved and read back as none" (fails with the old reader alone); "F1: a scene
+  pasted over a slot items play, empty in the copied row: it stays a clip, empty, they play; undo and redo exact".
+  Each new pin fails on `c8d83bd` (2.3) but "Q5: undo ... gives back", which passes on both.
+
+Tests (499 and 500): on 2.3 alone, `make check` passed every target but host-test, which hung twice in its relaunch case:
+port 7742, which that case starts its second host on, was held by another session's page server (`web/server.mjs`).
+With the port free again, `make check` on 2.3 and 2.4 together exited 0 (no FAIL line); `make golden` "the sound is as
+recorded".
