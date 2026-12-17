@@ -543,7 +543,7 @@ function selSync() {
   const t = sel.t, T = model.tracks[t];
   // each track's chosen clip, the same way: the one the Move shows, and whose steps the sequencer shows here
   { const mc = T.clip | 0;
-    if (syn.first) { syn.first = false; syn.c[t] = mc; if (sel.c !== mc) select(t, mc); }      // a project come anew: its choice is taken up
+    if (syn.first) { syn.first = false; syn.c[t] = mc; if (sel.c !== mc) { if (showMaster && strip >= 0) selHidden(t, mc); else select(t, mc); } }      // a project come anew (every undo or redo sends it whole): its choice is taken up; a return shown stays shown (430)
     else if (sel.c >= 0 && sel.c < 16 && sel.c !== syn.c[t]) { send("w_clipsel", t, sel.c);      // (an own clip is in no session slot: the chosen one stays)
       syn.c[t] = sel.c; syn.cw[t] = at + 1500; }
     else if (mc === syn.c[t]) syn.cw[t] = 0;
@@ -4296,12 +4296,16 @@ function arrLane(t, id, y, h, gx, gw, x0, pw, from = 0, to = 1e9, writing = null
 // very place, is dropped, so Delete never takes an item or point that is not drawn as chosen (BETA-18-REVIEW-6 S4). lastPick stays: the
 // timeline is still what was last pressed, and Delete then takes nothing at all
 // (a mark just made names a thing the engine has not answered with yet: it is dropped only once seen there and then gone, or never seen in 0.4 s: a look or two of the engine's)
+// (437: the grace runs from the first project state of a new revision after the mark was made, so a slow link to the Move does not drop it;
+// with no such state at all it ends after 3 s)
 const pickLook = new WeakMap();
 function pickGone(m, here) {
-  if (here) { pickLook.set(m, -1); return false; }
-  const t0 = pickLook.get(m);
-  if (t0 === undefined) { pickLook.set(m, performance.now()); return false; }
-  return t0 < 0 || performance.now() - t0 > 400;
+  if (here) { pickLook.set(m, { seen: true }); return false; }
+  const now2 = performance.now(), l = pickLook.get(m), rev = model ? model.rev : -1;
+  if (!l) { pickLook.set(m, { rev, at: now2, from: 0 }); setTimeout(pickFollow, 3100); return false; }
+  if (l.seen) return true;
+  if (!l.from && rev !== l.rev) l.from = now2;
+  return l.from ? now2 - l.from > 400 : now2 - l.at > 3000;
 }
 function pickFollow() {
   if (!model || !S) return;
@@ -8013,6 +8017,54 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.leftAsFound = items().length === n0;
     out.ok = out.ordinary && out.clipPasted && out.notesPasted && out.audioRefused && out.bellBack && out.cutRefused && out.leftAsFound;
     window.fdSelfTest.keys435Result = out; console.log("WHAT WAS COPIED LAST, AND THE CLIP AS COPIED page check", JSON.stringify(out));
+    return out;
+  },
+  // 430, 433 and 437 of docs/M0-AUDIT.md (the reader on 418, 415 and 419). 430: with return A shown and BASS's chosen clip an item's own clip
+  // (hidden behind it), an undo (the whole project sent anew): return A stays shown. 433: Escape during an Alt copy-drag (Alt held on the key
+  // too): nothing copied. 437: a timeline item chosen before the engine has laid it, the engine slow (the lay sent 800 ms later, the project's
+  // states coming meanwhile unchanged): still chosen, and chosen when it lands. Ordinary first: an undo with a track shown keeps its choice; an
+  // Alt-drag let go copies. -> fdSelfTest.sel430Result
+  sel430: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), cmdZ = () => key("z", { metaKey: true });
+    const ev = (type, x, y, alt = false) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, altKey: alt })); };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, lp: lastPick, fk: focusKind };
+    if (showMaster) { showMaster = false; strip = -1; }
+    const t = 1, base = 1024, items = () => arrParse()[t], owns = () => model.tracks[t].clips.filter((q) => q.i >= 16).length, U = () => tr(t).used | madeOf(t), u0 = U();
+    const settle = async (n = 8) => { for (let i = 0; i < n; i++) { await wait(100); frame1(); } };
+    // 430, the ordinary case: an undo with BASS shown
+    select(t, 0); setArrange(true); await settle(3);
+    const n0 = items().length, o0 = owns();
+    send("w_toggle", 2, 0, 15, 90); await wait(300); cmdZ(); await settle();
+    out.ordinary = !showMaster && sel.t === t;
+    // BASS's chosen clip an item's own clip, return A shown, an undo
+    send("w_arrlay", t, base, 16, 0, 0); await settle(4);
+    const it = items().find((i) => i.at === base); select(t, 0); const k = it ? arrMakeOwn(t, it, true) : -1; await settle(5);
+    out.ownChosen = k >= 16 && sel.c === k;
+    selectStrip(0); await settle(3);
+    send("w_toggle", 2, 0, 15, 90); await wait(300); cmdZ(); await settle(10);
+    out.returnStays = showMaster && strip === 0; out.hiddenKept = sel.t === t;
+    select(t, 0); send("w_arredit", t, base, 5, 0); await settle(4);
+    // 437: a mark made before the engine has laid its item
+    lastPick = "item"; selArr = { t, at: base + 64 }; focusKind = "track";
+    await settle(8);      // (800 ms: the project's states come, unchanged)
+    out.stillChosen = !!selArr;
+    send("w_arrlay", t, base + 64, 16, 0, 0); await settle(6);
+    out.chosenLanded = !!selArr && !!arrChosen();
+    send("w_arredit", t, base + 64, 5, 0); await settle(4); selArr = null; setArrange(false); await settle(2);
+    // 433: Escape during an Alt copy-drag; the ordinary case first, an Alt-drag let go copies
+    const slot = (k2) => { frame1(); return { x: t * CW + TOPX + (CW >> 1) + 6, y: rowY(k2) + (ROW >> 1) }; };
+    const [e1, e2] = [...Array(8).keys()].filter((q) => q > 0 && !(U() >> q & 1));
+    const altDrag = async (to, esc) => { const a = slot(0), b = slot(to); ev("pointermove", a.x, a.y, true); ev("pointerdown", a.x, a.y, true); ev("pointermove", a.x + 4, a.y + 1, true); ev("pointermove", b.x, b.y, true); frame1();
+      if (esc) { key("Escape", { altKey: true }); ev("pointermove", b.x + 2, b.y, true); } ev("pointerup", b.x, b.y, true); await settle(5); };
+    select(t, 0); await altDrag(e1, false); out.altCopied = !!(U() >> e1 & 1);
+    await altDrag(e2, true); out.escAlt = !(U() >> e2 & 1) && !carry;
+    for (const q of [e1, e2]) if (U() >> q & 1 && !(u0 >> q & 1)) { send("w_clipop", t, q, 0); await wait(200); }
+    dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", bubbles: true }));
+    lastPick = was.lp; focusKind = was.fk; ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = U() === u0 && items().length === n0 && owns() === o0;
+    out.ok = out.ordinary && out.ownChosen && out.returnStays && out.hiddenKept && out.stillChosen && out.chosenLanded && out.altCopied && out.escAlt && out.leftAsFound;
+    window.fdSelfTest.sel430Result = out; console.log("A RETURN THROUGH AN UNDO, ESCAPE WITH ALT, A MARK BEFORE ITS ITEM page check", JSON.stringify(out));
     return out;
   },
   // Item 1 of docs/PAGE-CLIPS-SPEC.md, a clip dragged to another slot (docs/M0-AUDIT.md 369). Ordinary first: a press on a clip's slot that does not
@@ -18019,6 +18071,7 @@ addEventListener("keydown", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || 
 addEventListener("keyup", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; shiftHeld = e.shiftKey; }, true);
 addEventListener("keydown", (e) => {
   if (!drag) gest.begin();                              // (a key while a press is held goes on with the press's step of undo: one press to let-go is one step, BETA-18-REVIEW-6 S3)
+  if (e.key === "Escape" && drag && carry && carry.clip) { const q = carry.clip; carry = null; drag.dead = true; say(clipName(q.t, q.k) + " OF " + trackName(q.t) + " STAYS WHERE IT WAS."); return; }      // (a clip carried: nothing moved, 369; the press dead, S1; whatever keys are held, an Alt copy-drag's too, 433)
   if ((e.metaKey || e.ctrlKey) && S && view === "main") {       // Command or Control: undo, redo, save
     const k = e.key.toLowerCase();
     if (k === "z") { e.preventDefault(); gest.begin(); send("w_undo", e.shiftKey ? 1 : 0); resyncAt = performance.now() + 300; say(e.shiftKey ? "REDO" : "UNDO"); }
@@ -18049,7 +18102,6 @@ addEventListener("keydown", (e) => {
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && ((!sxOn && tr(sel.t).type === 3) || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip
   if (focusKind === "browser" && !menu && ui.bopen && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); browKey(e.key); return; }
   if (e.key === "Escape" && focusKind === "browser" && !menu && (kitHear || hearSrc)) { if (!kitTryCancel()) { hearStop(); say("STOPPED."); } return; }
-  if (e.key === "Escape" && drag && carry && carry.clip) { const q = carry.clip; carry = null; drag.dead = true; say(clipName(q.t, q.k) + " OF " + trackName(q.t) + " STAYS WHERE IT WAS."); return; }      // (a clip carried: nothing moved, 369; the press dead, so no move after it carries it again: BETA-18-REVIEW-6 S1)
   if (e.key === "Escape") { if (menu) menu = null; else if (askBox) { askBox = null; say("NOT DONE."); } else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockNone(); send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
   if ((e.key === "Delete" || e.key === "Backspace") && !arrange && gridFocus && focusKind === "clip") { e.preventDefault(); if (sxOn) deleteClip(sxT(strip), sselOf(strip)); else deleteClip(sel.t, sel.c); return; }      // the chosen clip, when the slots were what was last pressed: a return's or the master's too (BETA-18-REVIEW-3 U2, 325)
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && ((lastPick === "point" && !(selPt && lanePts(selPt.t, selPt.id).some((q) => q[0] === selPt.pos))) || (lastPick === "item" && !arrChosen()))) {      // the timeline last pressed, its chosen thing gone since (an undo): nothing taken, neither on the timeline nor elsewhere (BETA-18-REVIEW-6 S4)

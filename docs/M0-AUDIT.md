@@ -14803,3 +14803,36 @@ CUT.").
 
 Tests: `fdSelfTest.keys435()` (page; BELL made an audio track and back, all undone). Before: `notesPasted`, `audioRefused`, `cutRefused`
 false. After: all pass, with `keys423`, `cut2` and `drag1` in the same page.
+
+## 430. With a return shown, an undo or redo never closes it (the reader on 418)
+
+Proven first by the self-test below on the tree before: return A shown, BASS's chosen clip (hidden behind it) an item's own clip, an undo of
+an unrelated change: return A closed, BASS shown. Every undo or redo sends the project whole; `selSync` then makes its record anew
+(`first: true`), and that branch took the project's choice up by `select`, which 418 had not reached.
+
+- **The fix (`web/js/main.js`):** that branch too takes the hidden track's choice up out of sight (`selHidden`) while a return is shown.
+- **Not this case, left as it is:** a project opened or made new closes the return: the `loaded` handler chooses track 1, clip 1
+  (`select(0, 0)`), before anything of the new project is taken up.
+
+Tests: `fdSelfTest.sel430()` (page; the undo by Cmd+Z). Ordinary first: an undo with BASS shown. Before: `returnStays` false. After: passes.
+
+## 433. Escape during a clip carry ends it whatever keys are held (the reader on 415)
+
+Proven first by the self-test below on the tree before: an Alt copy-drag (whose own words offer Escape), Escape pressed with Alt held: the
+keydown handler returned on the held modifier before the carry's Escape, and the let-go copied the clip.
+
+- **The fix (`web/js/main.js`):** the carry's Escape is the keydown handler's first check after the gesture's, before any modifier's
+  return (Cmd or Ctrl held too); the line it replaces is taken out.
+
+Tests: `fdSelfTest.sel430()`. Ordinary first: an Alt-drag let go copies. Before: `escAlt` false. After: passes.
+
+## 437. A timeline mark made before its item is in the project waits for the project's next revision, not a fixed time (the reader on 419)
+
+Proven first by the self-test below on the tree before: an item chosen 800 ms before the engine laid it (as a loaded link to the Move can
+be), the project's states coming meanwhile unchanged: the mark was dropped 400 ms after its first look, so the item, once laid, was not drawn
+chosen (and a first note edit would have gone into its session clip instead of making it its own).
+
+- **The fix (`web/js/main.js`):** the 0.4 s grace runs from the first project state of a new revision after the mark's first look; with no
+  such state at all it ends after 3 s (a timer of its own looks again).
+
+Tests: `fdSelfTest.sel430()`. Before: `stillChosen`, `chosenLanded` false. After: pass, with `del419` in the same page.
