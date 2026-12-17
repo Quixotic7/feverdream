@@ -14992,3 +14992,72 @@ Tests: `test_rec_reader2` 457. They pass on `1a4d335` (the code they check was t
 Before (`1a4d335`), this round's checks: 11 FAIL. After: all pass. One commit holds 453-457: they share lines of `core/model.c` (`u_room`,
 `u_mark_move`), `core/core.h` and `core/cmd.c`.
 `make check` for 453-457: EXIT 0, 2218 ok rows.
+
+## 461. While REC_CLIP records into a clip, only the recording changes it: every other edit of that clip is refused (the fourth reader; replaces 394's and 453 (b)'s "end it first")
+
+Said first by `test_rec_reader2` and rows 25, F and F2 on the tree before (`6ce19a1`): 7 FAIL. "A shape command ends the recording first, then
+goes on" is where the faults were: PARAM_SET of LENGTH (or SPEED) on a clip still waiting for its bar called it off, which put `clip_sel` back,
+and the lines after wrote the LENGTH and the undo step onto the older clip; a shape command sent with `FD_CF_CONT` (the Move's `grow()` after a
+NOTE_PUT, `page_copy`) ended the recording and kept no step, so its change rode in an `rshape` step and could not be undone; CAPTURE rewrote
+`la`, `len` and `pages` under the running playhead; a step toggled during the wait, undone, left a used empty clip.
+
+- **The rule (the design session's):** while a clip is being recorded into by REC_CLIP (waiting to begin, or begun) it changes only by what
+  the recording writes: the notes played and the knob turns recorded as locks. Every other command addressed to that clip that would change
+  its content or shape is refused before anything changes, the recording going on untouched. One that would change nothing is taken.
+- **The fix (`core/cmd.c` `rec_busy`, `rec_seq_changes`, PARAM_SET):** refused, in the words "That clip is being recorded into, and is edited
+  when the recording has ended" (no colon: the Move speaks them; mine, please check): NOTE_TOGGLE, NOTE_PUT, NOTE_DEL, NOTE_SET, NOTE_EDIT,
+  NOTE_MOVE, STEP_CLEAR, TRIG_SET, STEP_UNSET, STEP_TOOL (euclid, rotate, shift, reverse, invert, density), FN, LANE_SET, LANE_MODE,
+  PARAM_UNLOCK, TUMBLE (no REC_CLIP is ever on a TUMBLE track), CAPTURE (but its a 1, which only forgets what was played), CLIP_SPAN and
+  CLIP_LEN where they would change the shape; PARAM_SET of the clip's own sequencer values `DV_SEQ` SPEED, FEEL, LENGTH and DIRECTION where
+  they would change them (the only per-clip values of `DV_SEQ`; the rest, TG_*, are the track's defaults); PARAM_SET of a lock put on a step
+  of it by hand (a LOCK_CARRY becomes one). A knob turned with Record on is the recording's own lock: taken. Not refused, as the rule says:
+  CLIP_NAME and CLIP_LAUNCH (name and launch settings, not content or shape), AUDITION, UNDO_MARK (change nothing), CLIP_OP (left as 383 has
+  it), the whole-track commands that end it first (B2), COPY/PUT/MOVE's own refusals, launches, RECORD, STOP, undo and redo.
+  - 394's and 453 (b)'s `rec_end_on` calls in PARAM_SET (SPEED, LENGTH), CLIP_SPAN and CLIP_LEN are taken out. 394's guard for a speed
+    changed by no command stays (`rn_t.speed`): no such route is known, and with this rule none can be made by a command.
+- **What it changes in the checks:** row 25 (the loop moved while it records): refused, it records on, 48 steps from page 1. F (triplet
+  feel): FEEL can no longer be set on a clip being recorded, and REC_CLIP takes only a blank clip, so a recording with a triplet feel cannot be
+  made by commands any more; the check sets the feel on the clip's data to keep `rn_barlen`'s count checked, and checks FEEL's refusal. F2:
+  SPEED refused, it records on at its speed. 453's toggled step and 453 (b): refusals.
+- **The Move's plain Record:** with no REC_CLIP `q_rec_clip` is -1 and nothing here runs: a step toggled, LENGTH, SPEED and CAPTURE on the
+  playing clip with Record on give what `3d12b29` gives (checked on both).
+
+Tests: `test_rec_reader2` 461 (waiting to begin, and at 1.5 bars: each of 22 commands refused and the clip, the older clip 1, the chosen
+clip, Record, the recording and the journal's count as they were; CLIP_SPAN to its own shape taken; RECORD 0 then 16 steps, and 48), the
+plain-Record check, 461's LENGTH and CLIP_LEN; rows 25, F, F2. Before (`6ce19a1`): 7 FAIL (20 of the 22 taken). After: all pass.
+
+## 462. The guard never cuts an audio clip's length: its loop's first page comes down (replaces 455 for sound)
+
+Said first by `test_rec_reader2` on `6ce19a1`: 2 FAIL. 455's guard cut an audio landing's `len` (with `la` 8, 256 to 128), while `rec_land`
+had set `as`/`ae` for the whole take: in REPITCH and WARP the take played at double speed, in FREE its second half was never reached
+(`core/dsp.c` 1376-1389). An audio clip's `len` is its stretch, and `audio_advance` never reads `t[]`.
+
+- **The fix (`core/model.c` `m_clip_bound`):** a clip with a sound (`au`) keeps its `len` (at most 256); where `la * 16 + len` is past 256
+  its `la` comes down until it fits (the sound does not use it); then `pages` as for any clip. A step clip is cut as built (there it is a
+  real repair: at `3d12b29` `do_step` read `t[a + pos]` up to step 383).
+- **To know:** CLIP_SPAN's own clamp (a loop moved to page 9 cuts `len` to the loop's room) applies to an audio clip too, as at `3d12b29`:
+  a loop moved on an audio clip by hand changes its stretch. Not the guard; not changed.
+
+Tests: `test_rec_reader2` 455 again (an audio take of 20 bars landed in a slot looped from page 9: `len` 256, `la` 0, its sound's span
+untouched) and 462 (the guard on an audio clip as an undo would put one back: `la` 8 -> 0, `len` 256 kept, `as`/`ae` kept). Before: FAIL
+(`len` 128). After: pass.
+
+## 463. Checks the fourth reader found blind, made to see
+
+- A live undo where the step's clip had grown further than the cut: a first note in bar 2, UNDO at 1.6 bars while it records: 32 steps (the
+  step held 48), no note, in phase; redone with the note, in phase. With `u_swap`'s `rshape` line taken out (a scratch copy) it FAILs; row
+  12a's bar-1 case passes there, as the reader said.
+- 456's check now asserts REC_CLIP was taken (and recording) before it compares the slot.
+- The comment at UNDO in `core/cmd.c` (395's wording, "a clip whole, as kept") now says what 453 does.
+
+## 464. For the page's builder: which of 461's refused commands the page sends today
+
+From `web/js/main.js` and `web/js/view.js` (read only; `send("w_...")` sites): `w_toggle` (NOTE_TOGGLE, 21 sites: the step row, the note
+grid), `w_noteput` (11), `w_notedel` (10), `w_noteedit` (14), `w_notemove` (1), `w_stepclear` (7), `w_stepunset` (2), `w_trig` (8),
+`w_tool` (10: the step tools), `w_fn` (7), `w_lane` (8), `w_lanemode` (3), `w_lockput` / `w_lockdel` / `w_unlock` / `w_lockcarry` (locks
+on steps), `w_clipspan` (14: the loop marks, LENGTH and pages), `w_cliplen` (11: an audio clip's fit among them), and `w_set` of SEQ's
+SPEED, FEEL, LENGTH and DIRECTION (the clip's rate and direction, `main.js` 3516). Any of them can reach a clip being recorded into when the
+page shows that clip; each is refused there in 461's words, which the page's words on the merged tree should be checked against. Not read
+here: which of them the page already greys out while a slot records.
+
+`make check` for 461-464: EXIT 0, 2222 ok rows. One commit holds the four: 461 and 462 share `core/cmd.c`'s and `core/model.c`'s lines with 463.

@@ -2170,7 +2170,13 @@ void m_clip_bound(fd_clip *c)
         c->la = FD_NPAGE - 1;
     if (c->len < 1)
         c->len = 1;
-    if (c->la * 16 + c->len > FD_NS)
+    if (c->au) {                                        /* an audio clip: its len is its sound's stretch, which it plays whole: never cut; its loop's first page, which
+                                                           the sound does not use, comes down until it fits (462) */
+        if (c->len > FD_NS)
+            c->len = FD_NS;
+        while (c->la > 0 && c->la * 16 + c->len > FD_NS)
+            c->la--;
+    } else if (c->la * 16 + c->len > FD_NS)
         c->len = (uint16_t)(FD_NS - c->la * 16);
     end = (c->la * 16 + c->len + 15) / 16;
     if (c->pages < end)
@@ -2469,6 +2475,7 @@ void u_push_rec(int t, int c, int pass)
 /* the newest step is REC_CLIP's own: its undo stops what plays the slot and gives back the chosen clip sel0 (395) */
 void u_mark_rec(int sel0) { if (u_n && !u_r) U[u_n - 1].rcsel = (int8_t)sel0; }
 int u_rc_t = -1, u_rc_c, u_rc_sel;
+int u_depth(void) { return u_n; }                      /* the steps that can be undone (461's checks) */
 void u_clear(void)
 {
     int i;
