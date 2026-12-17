@@ -17145,3 +17145,13 @@ Tests: `make web`; `make check` exit 0 (`clip-fuzz` 0 failing, 7.5 s; `web-test`
 recorded". Self-tests in one page (`?fresh&vol=0&selftest`, 1600 by 1000) on 2.5 merged, the 52 in order (`edit304` to
 `x1`, `link504` after `answer1`): 51 passed, `link504`, `sel430` and `keys423` among them; `kitname` failed (its take-off,
 `offTaken`), as on the baseline. H1 and H2 come off the list with Builder E's next commit.
+
+504, continued: the list emptied, on Builder E's H1 and H2 (`2ca7659`, which holds `f89179c`; more of 501). H1, H2 (both
+names) and G2 left `clip-fuzz`, and with them every line of code that let a failure pass: the list, the causes, the
+per-track and per-slot memory, and the undo rule's allowance for an empty chosen slot's mark. What stays is the undo
+rule's own exception by design (G3: the chosen clips left out of the comparison where a LAUNCH came after the step
+undone). 200 seeds, 0 failing, about 8 s, nothing let pass: seed 179 (H2's launch and chosen clip, and the row put in
+after it) passes on `chosen` and on `undo`; seeds 152, 188 and 196 pass.
+
+Tests: `make web`; `make check` exit 0; `make golden` "the sound is as recorded". `web/js/main.js` is unchanged since the
+self-tests above.

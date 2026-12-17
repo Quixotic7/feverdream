@@ -29,12 +29,9 @@
  *             by the test beside the journal, from its depths (a push onto a full journal is taken to be any clip
  *             command, REC_CLIP or row command that took, or time that made a step)
  *
- * Expected failures, by name, while the engine work they wait on is not in (docs/M0-AUDIT.md 502, 504): this test's
- * findings H1 and H2, Builder E's next step. Q3, Q4, Q6, the own-clip delete, F1, F3, F4 and H3 left the list as
- * Builder E's 2.2 to 2.5 came in. A failure is let pass only on the track its named cause shows, only for as long as it
- * stays broken; or broken again by a later command on a track and slot where it was let pass before in the same run
- * (finding G2; through the undo rule, only the used mark of such an empty slot). When the list is empty nothing is let
- * pass. */
+ * Nothing is let pass. While Builder E's phase 2 was being merged, the rules today's engine broke on purpose (the owner's
+ * answers 3, 4 and 6, the own-clip delete) and this test's findings (F1, F3, F4, H1 to H3) were let pass by name; each
+ * left the list as its fix came in (docs/M0-AUDIT.md 502 to 504). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,21 +54,6 @@ typedef struct { uint8_t kind; int8_t t, c, a, b; int16_t n; } step;
 
 enum { R_PLAYER, R_CHOSEN, R_ITEM, R_SRC, R_RECSLOT, R_REFUSAL, R_UNDO, R_N };
 static const char *const R_NAME[R_N] = { "player", "chosen", "item", "src", "recslot", "refusal", "undo" };
-
-/* ------------------------------------------------------------------ expected failures (removed by 2.8) */
-/* how a failure's cause is told: the step ended the track's REC_CLIP recording (H1); an UNDO, with the track's player
- * waiting on a slot that is not a clip (H2); an UNDO or REDO that emptied the track's chosen slot (H2 too) */
-enum { C_REC_ENDED, C_UNDO_WAIT, C_UNDO_CHOSEN };
-typedef struct { const char *name; int rule; int cause; } expect;
-static const expect EXPECTED[] = {
-    /* Q3, Q4, Q6, the own-clip delete and F1 left this list with Builder E's 2.2 to 2.4, F3 and F4 (and H3, part of F4)
-     * with 2.5 (docs/M0-AUDIT.md 504). Still here until Builder E's next commit: clip-fuzz's findings H1 and H2 */
-    { "H1: a recording ended before it began puts its track back on an emptied slot, its stop lost", R_PLAYER, C_REC_ENDED },
-    { "H2: UNDO of a copy empties a slot that a launch waits on", R_PLAYER, C_UNDO_WAIT },
-    { "H2: UNDO or REDO empties the track's chosen slot, and the choice stays on it", R_CHOSEN, C_UNDO_CHOSEN },
-};
-#define NEXPECT ((int)(sizeof EXPECTED / sizeof EXPECTED[0]))
-static int expect_used[NEXPECT + 1];
 
 /* ------------------------------------------------------------------ the engine */
 static fd_reply R;
@@ -181,16 +163,13 @@ static void broken(unsigned out[R_N])
 }
 
 /* one run of a sequence on a fresh engine. Returns the index of the step after which a rule failed, or -1; *rule the
- * rule, why its detail. A failure let pass as expected is counted in expect_used */
-static int run(const step *seq, int n, int *rule, char *why, size_t nwhy, int count_expected)
+ * rule, why its detail. Nothing is let pass */
+static int run(const step *seq, int n, int *rule, char *why, size_t nwhy)
 {
-    unsigned tol[R_N], was[R_N], now[R_N];
-    static uint8_t ever[R_N][FD_NT][FD_NCA];            /* the slots a failure was let pass on, track by track */
-    int rc0[FD_NT], sel0[FD_NT], sel0u[FD_NT];          /* each track's REC_CLIP recording before the step; its chosen clip, and whether that was a clip */
+    unsigned was[R_N], now[R_N];
     int ust[64], nu = 0, rst[64], nr = 0, chose = -1;   /* the step each journal step was made by (undo, redo); the last LAUNCH */
     int i, r;
     setup();
-    memset(tol, 0, sizeof tol), memset(ever, 0, sizeof ever);
     nu = u_depth(), nr = u_redo_depth();
     for (r = 0; r < nu; r++)
         ust[r] = -1;
@@ -208,8 +187,6 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy, int co
         if (s->kind != S_TIME)
             before = text(), rec_take(&r0);
         d0 = u_depth(), rd0 = u_redo_depth();
-        for (t = 0; t < FD_NT; t++)
-            rc0[t] = q_rec_clip(t), sel0[t] = P.t[t].clip_sel, sel0u[t] = used(t, sel0[t]);
         took = apply(s);
         {   /* the journal's mirror: which step made each of its steps */
             const int d1 = u_depth(), rd1 = u_redo_depth();
@@ -250,72 +227,24 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy, int co
             free(after);
         }
         free(before);
-        /* the state's rules, the expected failures let pass */
+        /* the state's rules */
         broken(now);
-        for (r = 0; r < R_N; r++) {
-            unsigned fresh = now[r] & ~was[r], bad;
-            int e, tt;
-            tol[r] &= now[r];                           /* a failure let pass stays let pass only while it lasts */
-            for (e = 0; e < NEXPECT; e++)
-                for (tt = 0; tt < FD_NT; tt++) {
-                    const fd_play *p = &Q.tr[tt];
-                    int hit = 0;
-                    if (!(fresh & (1u << tt)) || EXPECTED[e].rule != r)
-                        continue;
-                    if (EXPECTED[e].cause == C_REC_ENDED)
-                        hit = rc0[tt] >= 0 && q_rec_clip(tt) < 0 && p->clip >= 0 && !used(tt, p->clip) && p->queued == -1;
-                    else if (EXPECTED[e].cause == C_UNDO_WAIT)
-                        hit = took && s->kind == S_UNDO && p->queued >= 0 && !used(tt, p->queued);
-                    else if (EXPECTED[e].cause == C_UNDO_CHOSEN)
-                        hit = took && (s->kind == S_UNDO || s->kind == S_REDO) && P.t[tt].clip_sel == sel0[tt] && sel0u[tt] && !used(tt, sel0[tt]);
-                    if (hit) {
-                        tol[r] |= 1u << tt;
-                        if (count_expected)
-                            expect_used[e]++;
-                    }
-                }
-            /* G2: broken again by a later command on a track and slot where it was let pass before */
-            {
-                int tt, c;
-                for (tt = 0; tt < FD_NT; tt++)
-                    if ((fresh & ~tol[r] & (1u << tt))) {
-                        int all = 1;
-                        for (c = 0; c < FD_NCA; c++)
-                            all &= !g_slot[r][tt][c] || ever[r][tt][c];
-                        if (all) {
-                            tol[r] |= 1u << tt;
-                            if (count_expected)
-                                expect_used[NEXPECT]++;
-                        }
-                    }
-                for (tt = 0; tt < FD_NT; tt++)          /* the slots let pass remembered, also as they move with rows */
-                    if (tol[r] & now[r] & (1u << tt))
-                        for (c = 0; c < FD_NCA; c++)
-                            ever[r][tt][c] |= g_slot[r][tt][c];
-            }
-            bad = now[r] & ~tol[r];
-            if (bad) {
+        for (r = 0; r < R_N; r++)
+            if (now[r]) {
                 int tt;
-                for (tt = 0; tt < FD_NT - 1 && !(bad & (1u << tt)); tt++)
+                for (tt = 0; tt < FD_NT - 1 && !(now[r] & (1u << tt)); tt++)
                     ;
                 *rule = r, snprintf(why, nwhy, "%s", g_why[r][tt]);
                 return i;
             }
-            was[r] = now[r];
-        }
         /* an UNDO then a REDO gives the text back exactly, while no REC_CLIP recording runs */
         for (t = 0; t < FD_NT; t++)
             recording |= q_rec_clip(t) >= 0;
         if (!recording) {
             char *a = text(), *b;
             int sel[FD_NT];
-            uint8_t used0[FD_NT][FD_NC];
-            for (t = 0; t < FD_NT; t++) {
-                int c;
+            for (t = 0; t < FD_NT; t++)
                 sel[t] = P.t[t].clip_sel;
-                for (c = 0; c < FD_NC; c++)
-                    used0[t][c] = P.t[t].clip[c].used;
-            }
             C(FC_UNDO, -1, -1, 0, 0, 0, 0);
             C(FC_UNDO, -1, -1, 1, 0, 0, 0);
             b = text();
@@ -328,29 +257,11 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy, int co
                         P.t[t].clip_sel = (uint8_t)sel[t], moved = 1;
                 if (moved && same(a, c2 = text()))
                     free(b), b = c2;
-                else if (moved) {                       /* more than the chosen clips differ: as it was, for F4 below */
+                else if (moved) {                       /* more than the chosen clips differ: as it was */
                     free(c2);
                     for (t = 0; t < FD_NT; t++)
                         P.t[t].clip_sel = (uint8_t)now[t];
                 }
-            }
-            if (!same(a, b)) {
-                /* G2 through this rule: an empty slot where the chosen clip was let pass (H2) marked a clip, or not, by the
-                 * undo and redo (a chosen slot is marked a clip by the rows' code); that mark put back as it was, and only it */
-                int c, moved = 0;
-                char *c2;
-                for (t = 0; t < FD_NT; t++)
-                    for (c = 0; c < FD_NC; c++)
-                        if (ever[R_CHOSEN][t][c] && !P.t[t].clip[c].nn && P.t[t].clip[c].used != used0[t][c])
-                            P.t[t].clip[c].used = used0[t][c], moved = 1;
-                if (moved && same(a, c2 = text())) {
-                    if (count_expected)
-                        expect_used[NEXPECT]++;
-                    free(c2), free(a), free(b);
-                    continue;
-                }
-                if (moved)
-                    free(c2);
             }
             if (!same(a, b)) {
                 const char *dump = getenv("CLIPFUZZ_DUMP");      /* a folder: the two texts written there, to be compared */
@@ -434,7 +345,7 @@ static int fails_as(const step *seq, int n, int rule, int *at)
 {
     int r;
     char why[600];
-    *at = run(seq, n, &r, why, sizeof why, 0);
+    *at = run(seq, n, &r, why, sizeof why);
     return *at >= 0 && r == rule;
 }
 static int shrink(step *seq, int n, int rule)
@@ -471,18 +382,18 @@ int main(int argc, char **argv)
     static step seq[NSTEP];
     const int nseed = argc > 1 ? atoi(argv[1]) : NSEED, first = argc > 2 ? atoi(argv[2]) : 1;     /* how many seeds, from which */
     const clock_t c0 = clock();
-    int seed, fails = 0, e;
+    int seed, fails = 0;
     for (seed = first; seed < first + nseed; seed++) {
         int rule, k, n, i;
         char why[600];
         make(seed, seq, NSTEP);
-        k = run(seq, NSTEP, &rule, why, sizeof why, 1);
+        k = run(seq, NSTEP, &rule, why, sizeof why);
         if (k < 0)
             continue;
         fails++;
         printf("FAIL seed %d: rule %s after step %d (%s)\n", seed, R_NAME[rule], k + 1, why);
         n = shrink(seq, k + 1, rule);
-        k = run(seq, n, &rule, why, sizeof why, 0);
+        k = run(seq, n, &rule, why, sizeof why);
         printf("  shortest sequence (%d steps), on the demo project with the test's items, Play on:\n", n);
         for (i = 0; i < n; i++)
             printf("   %2d. ", i + 1), show(&seq[i]), printf("\n");
@@ -490,9 +401,6 @@ int main(int argc, char **argv)
         if (fails >= 200)
             break;
     }
-    for (e = 0; e < NEXPECT; e++)
-        printf("expected failure, let pass %d times: %s\n", expect_used[e], EXPECTED[e].name);
-    printf("expected failure, let pass %d times: any of them broken again by a later command on a track and slot where it was let pass (G2)\n", expect_used[NEXPECT]);
     printf("%s clip-fuzz: %d seeds of %d steps, %d failing, %.1f s\n", fails ? "FAIL" : "ok  ", seed - first, NSTEP, fails,
            (double)(clock() - c0) / CLOCKS_PER_SEC);
     return fails ? 1 : 0;
