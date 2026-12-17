@@ -16535,3 +16535,21 @@ relative folder FAIL ("and plays as it did", 0 Hz, as on GitHub); absolute folde
 `make check` was run there as well: all pass but those that need node, python3, pgrep or the git history (the image has
 none of them; GitHub's has), and `basicstest` and `newfxtest`, which do not compile there because gcc 12 itself crashes
 (an internal compiler error in its vectoriser, `basicstest.c:82`); GitHub's Ubuntu has a later gcc.
+
+## 486. `voice-test` passes on Linux: the speech program looked for by its name, not by any command line that holds it (refactor phase 0.2's second run)
+
+GitHub's second release build (run by hand on `e81733e`) passed `multi-test` (485) and failed `voice-test` twice:
+"stopping ends the speech program ... after stopping: the program is STILL THERE". The program was gone: `voice_stop`
+(`plat/move/voice.c`) sends SIGTERM, waits and reaps it, and SIGKILLs it if it stays. The check asked
+`system("pgrep -f fd-faketts")`, and `-f` matches whole command lines: on Linux the `sh -c` that `system()` starts to
+run pgrep holds "fd-faketts" in its own, and so does the test's (`fd-voicetest build/tools/fd-faketts`). A Mac's sh runs
+pgrep in its place, so nothing matched there.
+
+- `tools/voicetest.c`: both places ask `pgrep -x fd-faketts`, the program's own name exactly. A speech program left
+  running is still found; a shell or the test is not.
+
+Tests: in the Move's build image with procps added, on the container's own disk. Before: FAIL, as on GitHub, and
+`sh -c "pgrep -fa fd-faketts"` with no such program running lists itself. After: ok ("the program has gone"),
+`all passed`; on the Mac too. Every check after `voice-test` in `make check` was run there as well: all pass, but
+`web` (no Emscripten in the image), `fm1-test` (no zlib; with zlib1g-dev added it passes) and `fm1-relay-test` (the
+image's Node 18 does not load the page's `.js` modules; GitHub's Node runs `web-test`, which does).
