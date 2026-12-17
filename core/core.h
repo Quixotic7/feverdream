@@ -1569,6 +1569,8 @@ int so_copy_wavs(const char *fromdir, const char *todir);
 int st_setting_speech(void);                            /* the host's own speech mode as it is kept, 0 to 2; -1: not kept yet */
 int st_setting_pads(void);                              /* how the pads answer the hand, packed (ctl.h, c_padfn_pack); -1: not kept yet */
 int st_project_colour(const char *name);                /* a project's colour, 0 to 15, from its file; 0: none */
+int st_project_colour_kept(const char *name, int file_col);     /* .. given the colour its file had: the open one's is the project's own (under the lock) */
+int st_project_colour_file(const char *name);           /* .. what its file says, whichever is open (any thread: no lock needed) */
 int st_setting_more(void);                              /* the host's further settings, packed (ctl.h, c_more_pack); -1: not kept yet */
 int st_settings_keep(int mode, int pads, int more);     /* all written, whole */
 /* the projects (core/store.c): a folder each under the data folder's projects/, by the folder's name */
@@ -1601,6 +1603,8 @@ const char *so_dir(void);
 void fd_host_log(const char *line);                     /* a line for the host's log; the core's own does nothing */
 const char *fd_host_log_path(void);                     /* where the host keeps its log, for SAVE REPORT; the core's own: none (0) */
 
+int app_proj_list(char names[][160], uint8_t *cols, int max);  /* the Move's Projects list: the projects there are, sorted, and each one's colour from its file,
+                                                           read with the lock given back (core/app.c, docs/M0-AUDIT.md 484) */
 void app_lock(void);
 void app_unlock(void);
 

@@ -15,6 +15,7 @@
  *
  * The times are this machine's: the Move's are several times longer. A block held up for more than 20 ms here fails. */
 #include <dirent.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <pthread.h>
@@ -87,41 +88,64 @@ static void midi(int status, int d1, int d2)
     const uint8_t p[4] = { (uint8_t)(status >> 4), (uint8_t)status, (uint8_t)d1, (uint8_t)d2 };
     fd_midi_in(p);
 }
-/* A folder read while the lock the sound is made under is held (docs/M0-AUDIT.md 483). While g_dirwatch is on, each
- * opendir here asks another thread to take that lock (fd_describe takes it) and waits up to 300 ms for it: had this
- * thread held it, the other could not. The folder is then opened as it would have been, by fdopendir */
-static volatile int g_dirwatch, g_dirheld, g_dirfree, g_dirtook;
+/* A folder or a file read while the lock the sound is made under is held (docs/M0-AUDIT.md 483, 484). While g_dirwatch
+ * is on, each opendir here, and each fopen of a project's project.json for reading, asks another thread to take that
+ * lock (fd_describe takes it) and waits up to 300 ms for it: had this thread held it, the other could not. The folder
+ * or the file is then opened as it would have been */
+static volatile int g_dirwatch, g_dirheld, g_dirfree, g_files, g_takers;
 static void *dir_taker(void *arg)
 {
     char d[1100];
-    (void)arg;
+    volatile int *took = arg;
     fd_describe(d, sizeof d);
-    g_dirtook = 1;
+    *took = 1;
+    __atomic_fetch_sub(&g_takers, 1, __ATOMIC_ACQ_REL);
     return 0;
+}
+static void lock_check(void)
+{
+    static volatile int took[64];
+    static int nt;
+    volatile int *t = &took[nt++ & 63];
+    pthread_t th;
+    unsigned waited = 0;
+    *t = 0;
+    __atomic_fetch_add(&g_takers, 1, __ATOMIC_ACQ_REL);
+    pthread_create(&th, 0, dir_taker, (void *)t);
+    pthread_detach(th);                                 /* (it ends once the lock is given back: the case waits for that, after) */
+    while (!*t && waited < 300000u)
+        usleep(1000), waited += 1000u;
+    if (*t)
+        g_dirfree++;
+    else
+        g_dirheld++;
+}
+static void takers_done(void)                           /* every taker done: the lock is free again */
+{
+    for (int w = 0; __atomic_load_n(&g_takers, __ATOMIC_ACQUIRE) && w < 5000; w++)
+        usleep(1000);
 }
 DIR *opendir(const char *name)
 {
     const int fd = open(name, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     DIR *d;
-    if (g_dirwatch) {
-        pthread_t th;
-        unsigned waited = 0;
-        g_dirtook = 0;
-        pthread_create(&th, 0, dir_taker, 0);
-        while (!g_dirtook && waited < 300000u)
-            usleep(1000), waited += 1000u;
-        if (g_dirtook)
-            g_dirfree++;
-        else
-            g_dirheld++;
-        pthread_detach(th);                             /* (it ends once the lock is given back: the check waits for that, after) */
-        g_dirwatch = 0;                                 /* (one read watched: the taker may still be waiting) */
-    }
+    if (g_dirwatch)
+        lock_check();
     if (fd < 0)
         return 0;
     if (!(d = fdopendir(fd)))
         close(fd);
     return d;
+}
+FILE *fopen(const char *path, const char *mode)
+{
+    static FILE *(*real)(const char *, const char *);
+    const size_t n = strlen(path);
+    if (!real)
+        real = (FILE * (*)(const char *, const char *))dlsym(RTLD_NEXT, "fopen");
+    if (g_dirwatch && mode[0] == 'r' && strstr(path, "/projects/") && n > 13 && !strcmp(path + n - 13, "/project.json"))
+        g_files++, lock_check();
+    return real(path, mode);
 }
 /* the host's log, as the lock meter writes to it (docs/M0-AUDIT.md 482): its lines kept here */
 static char g_log[4096];
@@ -536,13 +560,14 @@ int main(int argc, char **argv)
         int n;
         {   /* projects beside the open one: three with their file, one folder with none, one with a name no project may have */
             static const char *const has[] = { "Beta_2", "alpha", "Gamma-1" }, *const bare[] = { "nofile", "bad name" };
+            static const char *const body[] = { "{\"name\":\"Beta_2\"}\n", "{\"col\":3}\n", "{\"col\":5}\n" };   /* (colours for 484: alpha 3, Gamma-1 5, Beta_2 none) */
             char pth[600];
             FILE *pf;
             for (int q = 0; q < 3; q++) {
                 snprintf(pth, sizeof pth, "%s/projects/%s", argv[1], has[q]), mkdir(pth, 0755);
                 snprintf(pth, sizeof pth, "%s/projects/%s/project.json", argv[1], has[q]);
                 if ((pf = fopen(pth, "w")))
-                    fputs("{}\n", pf), fclose(pf);
+                    fputs(body[q], pf), fclose(pf);
             }
             for (int q = 0; q < 2; q++)
                 snprintf(pth, sizeof pth, "%s/projects/%s", argv[1], bare[q]), mkdir(pth, 0755);
@@ -550,8 +575,7 @@ int main(int argc, char **argv)
         g_dirheld = g_dirfree = 0, g_dirwatch = 1;
         n = fd_proj_page(0, 0, js, (int)sizeof js);
         g_dirwatch = 0;
-        for (int w = 0; !g_dirtook && w < 2000; w++)       /* (the taker, done once the lock is free) */
-            usleep(1000);
+        takers_done();
         if (getenv("FD_LOCKTEST_PROJ"))
             printf("%s\n", js);
         snprintf(d483, sizeof d483, "the folder read %d time(s) with the lock free, %d with it held; the answer %d bytes: %.80s",
@@ -559,6 +583,32 @@ int main(int argc, char **argv)
         ok("a page's list of the Move's projects is read from the disk with the lock not held (483)",
            g_dirfree >= 1 && !g_dirheld && n > 0 && !strncmp(js, "{\"open\":\"", 9)
            && strstr(js, "\"list\":[\"alpha\",\"Beta_2\",\"default\",\"Gamma-1\"]}"), d483);
+    }
+
+    /* The Move's own Projects list (Menu, LOAD): the projects folder and each project's colour are read with the lock
+     * not held; the list, its order, the row it opens on and the colour under the wheel are as before (docs/M0-AUDIT.md 484) */
+    {
+        char d484[500];
+        int open_ov, nb, sel, colg, cold, cola;
+        char order[200] = "";
+        C.mode = MODE_NOTE, C.ov = OV_PMENU, C.ov_sel = 6, C.ov_n = 9, C.ov_step = -1;
+        P.col = 7;                                      /* (the open project's own colour: not what any file says) */
+        ui(20);
+        g_dirheld = g_dirfree = g_files = 0, g_dirwatch = 1;
+        midi(0xB0, 3, 127), ui(30), midi(0xB0, 3, 0), ui(30);           /* a press on LOAD */
+        open_ov = C.ov == OV_PROJ, nb = C.nbrowse, sel = C.ov_sel;
+        for (int q = 0; q < nb && q < 8; q++)
+            strcat(order, C.browse[q]), strcat(order, q + 1 < nb ? "," : "");
+        midi(0xB0, 14, 1), ui(40), colg = C.ov_col;                     /* the wheel: Gamma-1 */
+        midi(0xB0, 14, 127), ui(40), cold = C.ov_col;                   /* .. back: the open one, its colour the project's own */
+        midi(0xB0, 14, 127), ui(40), midi(0xB0, 14, 127), ui(40), cola = C.ov_col;     /* .. alpha */
+        g_dirwatch = 0;
+        takers_done();
+        snprintf(d484, sizeof d484, "the list open: %s, %d rows (%s), on row %d; the folder and the colour files read %d time(s) with the lock free, %d with it held (%d colour files); colours: Gamma-1 %d, the open one %d (its own %d), alpha %d",
+                 open_ov ? "yes" : "NO", nb, order, sel, g_dirfree, g_dirheld, g_files, colg, cold, P.col & 15, cola);
+        ok("the Move's Projects list is read from the disk with the lock not held, its rows and colours as before (484)",
+           open_ov && nb == 4 && !strcmp(order, "alpha,Beta_2,default,Gamma-1") && sel == 2 && g_dirfree >= 1 && !g_dirheld && colg == 5 && cold == 7 && cola == 3, d484);
+        midi(0xB0, 51, 127), ui(30), midi(0xB0, 51, 0), ui(100);       /* Back */
     }
 
     /* The lock meter (docs/M0-AUDIT.md 482): a screen drawn that holds the lock 8 ms longer than it would shows up in the

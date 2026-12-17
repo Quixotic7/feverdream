@@ -16419,3 +16419,51 @@ lock held. `core/ctl.c` calls `st_project_list(C.browse, ...)` from inside `fd_u
 list; this one is the same disk read under the same lock.
 
 Gates: `make check` EXIT 0; `make golden` as recorded; `make bench` no block over 70 %.
+
+## 484. The Move's own Projects list is read from the disk with the lock not held, with each project's colour (refactor phase 0.6, Builder M)
+
+The owner's word of 17 December 2026 ("Yes, approve all"); REFACTOR-SPEC 0.6, with the colour-file read added by the design
+session the same day. The same fix as 483, for the Move's own screen. A behaviour fix: the audio thread no longer waits on
+the disk when the list is opened or its wheel turned.
+
+- **Before.**
+  - Menu, LOAD (`core/ctl.c` `ov_press`, then `ov_open(OV_PROJ)`) called `st_project_list` inside `fd_ui_step`'s hold, so the
+    folder was read with `g_mu` held: `opendir`, then a `readdir` and a `stat` for each project.
+  - Each turn of the wheel in the list (`ov_say`) called `st_project_colour`, which opens and reads the project's
+    `project.json`, also under the hold.
+- **After.**
+  - `ov_open(OV_PROJ)` asks `app_proj_list(C.browse, C.proj_col, NBROWSE - 2)` (`core/app.c`). It copies the open project's
+    name, then gives the lock back as `fd_ctl_cmd`'s heavy path does: the lock meter's hold ends; `fd_cross_hold(1)`, so no
+    page's command is applied meanwhile; the mutex is given back. It then reads the folder (`st_project_list_of`, from 483)
+    and each row's colour from its file (`st_project_colour_file`, new: the file only, no state of the control thread).
+  - It takes the lock again and hands both over. The rest of `ov_open`, `ov_press` and of the same step (the events after it
+    in the ring, `c_tick`) runs after that, in the same order as before.
+  - The colours are kept with their rows in `C.proj_col[]`. The wheel (`ov_say`) asks `st_project_colour_kept(name, kept)`:
+    0 where `st_project_colour` gave 0, the project's own `P.col` for the open one as before, and otherwise the kept colour
+    in place of the file. `st_project_colour` is now `st_project_colour_kept(name, st_project_colour_file(name))`, so it
+    gives the same as before.
+  - The screen's rows (`c_ov_item`), the cursors, the words said and the pads' colour (`leds.c`, from `C.ov_col`) read the
+    same values as before.
+- **One difference, by design.** A project other than the open one whose file's colour changes while the list is open shows
+  the colour its file had when the list was opened. Before, it showed the new one at the next turn of the wheel. Nothing on
+  the Move writes another project's file while this list is open; a page can, only by opening that project, which changes
+  the open one.
+- **Cost.** All the rows' files are read once when the list opens (at most 398), not one per turn of the wheel. Those reads
+  happen with the lock not held.
+
+Test: `tools/locktest.c`, "the Move's Projects list is read from the disk with the lock not held, its rows and colours as
+before (484)". It uses 483's projects, now with colours in their files: alpha 3, Gamma-1 5, Beta_2 none. The open project's own
+colour is set to 7. The test opens the project menu on LOAD and presses, then turns the wheel: Gamma-1, back to the open one,
+then alpha. The test's `opendir` and its `fopen` of a project's `project.json` each ask another thread to take `g_mu`. It wants:
+- the list open, `alpha,Beta_2,default,Gamma-1`, on row 2 (the open one);
+- colours 5, 7 and 3;
+- every read with the lock free.
+
+Before: FAIL, "0 time(s) with the lock free, 4 with it held (3 colour files)", the rows and the colours already as wanted.
+After: ok, "5 time(s) with the lock free, 0 with it held (4 colour files)". Run three times: ok each time. (On the code
+before the fix, one run also failed one other case: the lock was then held over a second by this case's own waits.)
+
+Gates: `make check` EXIT 0; `make golden` as recorded; `make bench` no block over 70 %. A first `make check` on a busy machine
+(load average near 6) failed one older timing case of `lock-test`, "pictures, a page's commands and the Move's own changes of
+the same device, all at once": one block of 191 ms. Run alternately eight times each, the build before phase 0 (`43157ba`) and
+this one both passed every time, with the same longest blocks (0.4 to 3.1 ms and 0.4 to 1.9 ms). Run again: EXIT 0.

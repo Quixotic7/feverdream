@@ -2774,7 +2774,7 @@ static void ov_say(void)
     char b[48];
     c_ov_item(C.ov_sel, b, sizeof b);
     if (C.ov == OV_PROJ)                                /* the colour of the project under the wheel, for the pads */
-        C.ov_col = C.ov_sel < C.nbrowse ? st_project_colour(C.browse[C.ov_sel % NBROWSE]) : 0;
+        C.ov_col = C.ov_sel < C.nbrowse ? st_project_colour_kept(C.browse[C.ov_sel % NBROWSE], C.proj_col[C.ov_sel % NBROWSE]) : 0;
     if (C.ov == OV_BROWSE)
         br_say();
     else if (C.ov == OV_LIB && C.lib_kit == 1 && C.ov_sel >= C.lib_mine)
@@ -3230,7 +3230,7 @@ static void ov_open(int ov)
     case OV_PMENU: C.ov_n = 9; break;
     case OV_NAME: C.ov_n = 1; break;
     case OV_PROJ:                                       /* the projects there are, to load one. It opens on the open one */
-        C.nbrowse = st_project_list(C.browse, NBROWSE - 2);
+        C.nbrowse = app_proj_list(C.browse, C.proj_col, NBROWSE - 2);   /* (the folder and the colours read with the lock given back: docs/M0-AUDIT.md 484) */
         C.ov_n = C.nbrowse, C.sure = 0;
         for (C.ov_sel = 0; C.ov_sel < C.nbrowse - 1 && strcmp(C.browse[C.ov_sel], st_project_name()); C.ov_sel++)
             ;

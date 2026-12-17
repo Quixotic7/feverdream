@@ -744,6 +744,40 @@ int fd_proj_page(int what, const char *name, char *out, int cap)
     }
 }
 
+/* The Move's own Projects list (core/ctl.c, ov_open): the projects folder, and each project's colour from its file, read
+ * with the lock given back (docs/M0-AUDIT.md 484). It is asked for under the lock, from inside fd_ui_step's hold (or
+ * fd_fm1's): the lock is given back as a heavy command gives it back (fd_ctl_cmd), with no page's command applied
+ * meanwhile, and taken again before the list is handed over; so what came after in the same step is done after, as
+ * before. Only the open project's name is read of the control thread's state, copied first */
+int app_proj_list(char names[][160], uint8_t *cols, int max)
+{
+    static char got[NBROWSE][160];                      /* (the control thread's own) */
+    static uint8_t col[NBROWSE];
+    char open_name[160];
+    const int give = g_in_step;
+    int n, i, kind = -1;
+    if (max > NBROWSE)
+        max = NBROWSE;
+    snprintf(open_name, sizeof open_name, "%s", st_project_name());
+    if (give) {
+        kind = lk_end();
+        fd_cross_hold(1);
+        pthread_mutex_unlock(&g_mu);
+    }
+    n = st_project_list_of(got, max, open_name);
+    for (i = 0; i < n; i++)
+        col[i] = (uint8_t)st_project_colour_file(got[i]);
+    if (give) {
+        pthread_mutex_lock(&g_mu);
+        if (kind >= 0)
+            lk_begin(kind);
+        fd_cross_hold(-1);
+    }
+    memcpy(names, got, (size_t)n * sizeof got[0]);
+    memcpy(cols, col, (size_t)n);
+    return n;
+}
+
 /* SAVE REPORT (docs/DEVICES-PLAN.md 8): one file to attach to a report of a fault. What this build is, the open
  * project whole, as its own file has it, and the end of the host's log, in one JSON file in the data folder's
  * reports/. The project is copied under the lock and written out here, outside it, as a save is. */

@@ -3115,7 +3115,19 @@ int st_settings_keep(int mode, int pads, int more)
  * calls them sees that nothing is being saved meanwhile (core/app.c). */
 /* the folders that hold a project, and the open one whether it has been saved yet or not, in order */
 /* a project's colour (docs/M0-AUDIT.md 99), read from the head of its file: 0 when it has none or cannot be read */
-int st_project_colour(const char *name)
+int st_project_colour(const char *name) { return st_project_colour_kept(name, st_project_colour_file(name)); }
+/* .. given the colour its file has, read before (the Move's Projects list reads every row's with the lock not held,
+ * docs/M0-AUDIT.md 484): the open one's is the project's own, as it is now. Under the lock */
+int st_project_colour_kept(const char *name, int file_col)
+{
+    if (!g_dir[0] || !name || !st_project_named(name))
+        return 0;
+    if (!strcmp(name, g_open))
+        return P.col & 15;
+    return file_col;
+}
+/* .. and what its file says, whatever project is open: reads the file and nothing the control thread changes, so any thread */
+int st_project_colour_file(const char *name)
 {
     char p[600], head[700];
     const char *q;
@@ -3123,8 +3135,6 @@ int st_project_colour(const char *name)
     size_t n;
     if (!g_dir[0] || !name || !st_project_named(name))
         return 0;
-    if (!strcmp(name, g_open))
-        return P.col & 15;
     snprintf(p, sizeof p, "%s/projects/%.40s/project.json", g_dir, name);
     if (!(f = fopen(p, "r")))
         return 0;
