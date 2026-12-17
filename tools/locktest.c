@@ -15,6 +15,8 @@
  *
  * The times are this machine's: the Move's are several times longer. A block held up for more than 20 ms here fails. */
 #include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,6 +86,42 @@ static void midi(int status, int d1, int d2)
 {
     const uint8_t p[4] = { (uint8_t)(status >> 4), (uint8_t)status, (uint8_t)d1, (uint8_t)d2 };
     fd_midi_in(p);
+}
+/* A folder read while the lock the sound is made under is held (docs/M0-AUDIT.md 483). While g_dirwatch is on, each
+ * opendir here asks another thread to take that lock (fd_describe takes it) and waits up to 300 ms for it: had this
+ * thread held it, the other could not. The folder is then opened as it would have been, by fdopendir */
+static volatile int g_dirwatch, g_dirheld, g_dirfree, g_dirtook;
+static void *dir_taker(void *arg)
+{
+    char d[1100];
+    (void)arg;
+    fd_describe(d, sizeof d);
+    g_dirtook = 1;
+    return 0;
+}
+DIR *opendir(const char *name)
+{
+    const int fd = open(name, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    DIR *d;
+    if (g_dirwatch) {
+        pthread_t th;
+        unsigned waited = 0;
+        g_dirtook = 0;
+        pthread_create(&th, 0, dir_taker, 0);
+        while (!g_dirtook && waited < 300000u)
+            usleep(1000), waited += 1000u;
+        if (g_dirtook)
+            g_dirfree++;
+        else
+            g_dirheld++;
+        pthread_detach(th);                             /* (it ends once the lock is given back: the check waits for that, after) */
+        g_dirwatch = 0;                                 /* (one read watched: the taker may still be waiting) */
+    }
+    if (fd < 0)
+        return 0;
+    if (!(d = fdopendir(fd)))
+        close(fd);
+    return d;
 }
 /* the host's log, as the lock meter writes to it (docs/M0-AUDIT.md 482): its lines kept here */
 static char g_log[4096];
@@ -488,6 +526,39 @@ int main(int argc, char **argv)
                      "the other step pasted %d, Copy still armed %d", m3, m1, m2, full_ref, full_past, other_ok, full_arm);
             ok("with the Move alone every refusal that is not REC_BUSY is said and followed as at 0b0cdfc (470)", m3 == 3 && m1 >= 1 && m2 >= 1 && full_ref >= 1 && full_past == 1 && other_ok && !full_arm, d470);
         }
+    }
+
+    /* The Move's projects as a page asks for them (plat/net/serve.c message 139, fd_proj_page 0): the projects folder is
+     * read with the lock the sound is made under not held, so another thread may take it meanwhile (docs/M0-AUDIT.md 483) */
+    {
+        static char js[20000];
+        char d483[300];
+        int n;
+        {   /* projects beside the open one: three with their file, one folder with none, one with a name no project may have */
+            static const char *const has[] = { "Beta_2", "alpha", "Gamma-1" }, *const bare[] = { "nofile", "bad name" };
+            char pth[600];
+            FILE *pf;
+            for (int q = 0; q < 3; q++) {
+                snprintf(pth, sizeof pth, "%s/projects/%s", argv[1], has[q]), mkdir(pth, 0755);
+                snprintf(pth, sizeof pth, "%s/projects/%s/project.json", argv[1], has[q]);
+                if ((pf = fopen(pth, "w")))
+                    fputs("{}\n", pf), fclose(pf);
+            }
+            for (int q = 0; q < 2; q++)
+                snprintf(pth, sizeof pth, "%s/projects/%s", argv[1], bare[q]), mkdir(pth, 0755);
+        }
+        g_dirheld = g_dirfree = 0, g_dirwatch = 1;
+        n = fd_proj_page(0, 0, js, (int)sizeof js);
+        g_dirwatch = 0;
+        for (int w = 0; !g_dirtook && w < 2000; w++)       /* (the taker, done once the lock is free) */
+            usleep(1000);
+        if (getenv("FD_LOCKTEST_PROJ"))
+            printf("%s\n", js);
+        snprintf(d483, sizeof d483, "the folder read %d time(s) with the lock free, %d with it held; the answer %d bytes: %.80s",
+                 g_dirfree, g_dirheld, n, js);
+        ok("a page's list of the Move's projects is read from the disk with the lock not held (483)",
+           g_dirfree >= 1 && !g_dirheld && n > 0 && !strncmp(js, "{\"open\":\"", 9)
+           && strstr(js, "\"list\":[\"alpha\",\"Beta_2\",\"default\",\"Gamma-1\"]}"), d483);
     }
 
     /* The lock meter (docs/M0-AUDIT.md 482): a screen drawn that holds the lock 8 ms longer than it would shows up in the

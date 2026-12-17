@@ -16381,3 +16381,41 @@ The Move's are several times longer; they are what the run below is for.
 
 Gates: `make check` EXIT 0; `make golden` as recorded; `make bench` no block over 70 % (a first run during another builder's
 `make check` had 16 in `v1`; run again, none. The bench does not link `core/app.c`).
+
+## 483. A page's list of the Move's projects is read from the disk with the lock not held (refactor phase 0.5, Builder M)
+
+The owner's word of 17 December 2026 ("Yes, fix it"); REFACTOR-SPEC 0.5. A behaviour fix: the audio thread no longer waits for
+a disk read.
+
+- **Before.** `fd_proj_page(0, ...)` (`core/app.c`) is the server thread's answer to a page asking for the Move's projects
+  (`plat/net/serve.c` message 139). It held `g_mu` while `st_project_list` read the projects folder: `opendir`, then a `readdir`
+  and a `stat` for each project. All that time the audio thread could not take the lock for its next block.
+- **After.** Under the lock, only what the control thread changes is copied:
+  - the open project's name (`st_project_name()`, `store.c`'s `g_open`);
+  - `g_pj`'s `seq`, `ok`, `what` and `msg`;
+  - `C.proj_ask`.
+
+  The first half of the JSON is written from them there, as before. The lock is then given back, and the folder is read by
+  the new `st_project_list_of(names, max, open_name)`, given the name copied. `st_project_list` is now that with `g_open`, for
+  its other caller (`core/ctl.c`, on the control thread), unchanged. The only other thing the list reads is the data folder
+  (`g_dir`), which is set once at the start. The open name in `"open"` and the one the list adds when its folder has no file are
+  the same copy, so the two cannot disagree.
+- **`names`** is now `fd_proj_page`'s own (10 KB on the server thread's stack), not static: it is filled with the lock not held.
+- **The JSON.** It is built by the same code in the same order. For the same folder and state it is the same byte for byte:
+  `lock-test`'s case printed it (`FD_LOCKTEST_PROJ=1`) before and after the change, and the two are identical,
+  `{"open":"default","seq":0,"ok":0,"what":0,"busy":0,"msg":"","list":["alpha","Beta_2","default","Gamma-1"]}`.
+
+Test: `tools/locktest.c`, "a page's list of the Move's projects is read from the disk with the lock not held (483)". The test
+defines its own `opendir`. While the check runs, each folder opened asks another thread to take `g_mu` (`fd_describe`) and
+waits up to 300 ms for it; the folder is then opened with `fdopendir`. The case puts three projects beside the open one, a folder
+with no `project.json` and one with a name no project may have. It asks `fd_proj_page(0)` and wants:
+- the folder read with the lock free and never with it held;
+- the list `alpha, Beta_2, default, Gamma-1`.
+
+Before: FAIL, "the folder read 0 time(s) with the lock free, 1 with it held". After: ok, "1 with the lock free, 0 with it held".
+
+Not changed, for the design session to weigh: the Move's own Projects screen lists the folder on the control thread with the
+lock held. `core/ctl.c` calls `st_project_list(C.browse, ...)` from inside `fd_ui_step`'s hold. Spec 0.5 names only the page's
+list; this one is the same disk read under the same lock.
+
+Gates: `make check` EXIT 0; `make golden` as recorded; `make bench` no block over 70 %.

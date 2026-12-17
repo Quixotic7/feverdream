@@ -709,15 +709,17 @@ static void proj_step(void)
 int fd_proj_page(int what, const char *name, char *out, int cap)
 {
     if (what == 0) {
-        static char names[64][160];
+        char names[64][160], open_name[160];            /* (its own, not static: filled with the lock not held) */
         int n, i, at;
-        app_lock();
-        n = st_project_list(names, 64);
-        at = snprintf(out, (size_t)cap, "{\"open\":\"%s\",\"seq\":%u,\"ok\":%d,\"what\":%d,\"busy\":%d,\"msg\":\"", st_project_name(), g_pj.seq, g_pj.ok, g_pj.what, C.proj_ask != PROJ_NONE);
+        app_lock();                                     /* only what the control thread changes is copied under the lock: the folder is read after,
+                                                           with it given back, as the audio thread must never wait on a disk (docs/M0-AUDIT.md 483) */
+        snprintf(open_name, sizeof open_name, "%s", st_project_name());
+        at = snprintf(out, (size_t)cap, "{\"open\":\"%s\",\"seq\":%u,\"ok\":%d,\"what\":%d,\"busy\":%d,\"msg\":\"", open_name, g_pj.seq, g_pj.ok, g_pj.what, C.proj_ask != PROJ_NONE);
         for (i = 0; g_pj.msg[i] && at < cap - 8; i++)
             if (g_pj.msg[i] != '"' && g_pj.msg[i] != '\\' && (unsigned char)g_pj.msg[i] >= 32)
                 out[at++] = g_pj.msg[i];
         app_unlock();
+        n = st_project_list_of(names, 64, open_name);
         at += snprintf(out + at, (size_t)(cap - at), "\",\"list\":[");
         for (i = 0; i < n && at < cap - 64; i++)
             at += snprintf(out + at, (size_t)(cap - at), "%s\"%s\"", i ? "," : "", names[i]);

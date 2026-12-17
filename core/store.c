@@ -3132,7 +3132,10 @@ int st_project_colour(const char *name)
     fclose(f);
     return (q = strstr(head, "\"col\":")) ? atoi(q + 6) & 15 : 0;
 }
-int st_project_list(char names[][160], int max)
+int st_project_list(char names[][160], int max) { return st_project_list_of(names, max, g_open); }
+/* .. with the open project's name given: copied by whoever asks, under the lock, so that the folder is read with the
+ * lock not held (docs/M0-AUDIT.md 483). The data folder is set once, at the start */
+int st_project_list_of(char names[][160], int max, const char *open_name)
 {
     char dir[340], p[600];
     DIR *d;
@@ -3147,16 +3150,16 @@ int st_project_list(char names[][160], int max)
             if (!st_project_named(e->d_name))
                 continue;
             snprintf(p, sizeof p, "%s/%.40s/project.json", dir, e->d_name);     /* (a name a project can have is at most forty long) */
-            if (stat(p, &st) != 0 && strcmp(e->d_name, g_open))
+            if (stat(p, &st) != 0 && strcmp(e->d_name, open_name))
                 continue;
             snprintf(names[n++], 160, "%.40s", e->d_name);
         }
         closedir(d);
     }
     for (i = 0; i < n; i++)
-        open |= !strcmp(names[i], g_open);
+        open |= !strcmp(names[i], open_name);
     if (!open && n < max)
-        snprintf(names[n++], 160, "%s", g_open);
+        snprintf(names[n++], 160, "%s", open_name);
     qsort(names, (size_t)n, 160, cmp_nocase);
     return n;
 }

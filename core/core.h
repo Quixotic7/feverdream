@@ -1575,6 +1575,7 @@ int st_settings_keep(int mode, int pads, int more);     /* all written, whole */
 const char *st_project_name(void);                      /* the open one's */
 int st_project_named(const char *name);                 /* 1: that is a name a project's folder can have */
 int st_project_list(char names[][160], int max);
+int st_project_list_of(char names[][160], int max, const char *open_name);     /* .. with the open project's name given: no state of the control thread read (docs/M0-AUDIT.md 483) */
 int st_project_free(const char *base, char *out, int cap);
 int st_project_open(const char *name, int whole);
 char *st_project_text(const char *name, size_t *n);
