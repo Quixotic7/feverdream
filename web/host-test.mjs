@@ -12,6 +12,14 @@ import { command } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 import { RemotePort, findEngine } from "./js/remote.js";
 import { catalogFrom, find, params } from "./js/devices.js";
+// Every reply is read whole as it comes (docs/M0-AUDIT.md 487). The host ends each reply by closing its connection, and
+// Node 24's own fetch fails an assertion inside it ("assert(!this.paused)") when a connection closes under a reply left
+// unread; a check that wants only the status, or only a header, would leave one. Node 26 does not; GitHub's does
+const fetchRaw = globalThis.fetch;
+globalThis.fetch = async (u, o) => {
+  const r = await fetchRaw(u, o), b = await r.arrayBuffer();
+  return new Response(r.status === 204 || r.status === 304 ? null : b, { status: r.status, statusText: r.statusText, headers: r.headers });
+};
 
 const web = dirname(fileURLToPath(import.meta.url)), PORT = 7741, base = "http://127.0.0.1:" + PORT;
 let failed = 0;

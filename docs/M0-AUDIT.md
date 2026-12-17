@@ -16553,3 +16553,20 @@ Tests: in the Move's build image with procps added, on the container's own disk.
 `all passed`; on the Mac too. Every check after `voice-test` in `make check` was run there as well: all pass, but
 `web` (no Emscripten in the image), `fm1-test` (no zlib; with zlib1g-dev added it passes) and `fm1-relay-test` (the
 image's Node 18 does not load the page's `.js` modules; GitHub's Node runs `web-test`, which does).
+
+## 487. `sounds-test` passes on Node 24: every reply from the host read whole as it comes (refactor phase 0.2's third run)
+
+GitHub's third release build (on `8a564a7`) passed `voice-test` (486) and stopped twice in `sounds-test`, right after "a
+project that points at a file elsewhere": not a check failing but Node itself, `AssertionError: assert(!this.paused)` in
+its own fetch (`undici`, `Parser.finish` from `onHttpSocketEnd`), Node v24.22.3. The host ends every reply by closing its
+connection (`plat/net/net.c`: `Content-Length` and `Connection: close`, as it should). The test asks for some replies
+only for their status or a header and never reads them (`/sound/0/2`, `/sound/0/0`, the four refused ones, the
+`Origin` checks, the `/engine` wait); Node 24's fetch asserts when the connection closes under such a reply. The Mac's
+Node 26 does not.
+
+- `web/sounds-test.mjs` and `web/host-test.mjs`: `fetch` is wrapped once at the top: each reply is read whole as it
+  arrives and given back as the same status, headers and body. Every check is as it was.
+
+Tests: on the Mac, `sounds-test` all passed; `host-test` all passed twice running (a first run at a load average near 7
+failed three of its timing checks, 85 ms on the server's jobs before one block, and passed when run again, as the
+hand-over notes of those checks say). Not reproduced on Node 24 here: GitHub's next run is the check.
