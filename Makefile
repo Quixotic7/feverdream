@@ -96,7 +96,8 @@ web-test: web
 
 # ---- the safety net (docs/M0-AUDIT.md, M0b): the engine as the page runs it, built for this machine and played
 # through the page's own calls. No browser, no sound card.
-ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c core/mod.c core/devices.c core/registry.c core/dsp.c core/synths.c core/fx.c core/pool.c core/multi.c core/june.c core/quartet.c core/waves.c core/strum.c core/evil.c core/tone.c core/tone_voice.c core/tone_pool.c core/elasti.c core/elasti_eng.c core/elasti_fx.c core/seq.c core/midifx.c core/modz.c core/tumble.c core/store.c core/rec.c core/meter.c
+# the engine's files, one a line: the same list web/build.mjs builds fd.wasm from
+ENGINE_SRC := $(shell cat core/engine.list)
 # -ffp-contract=off: no fused multiply-adds, so the same arithmetic gives the same numbers however the compiler
 # arranges the code round it. Without it a change that only moved code could shift a recorded render by a hair.
 TOOL_CC = $(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore -Itools

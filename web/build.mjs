@@ -9,7 +9,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const web = dirname(fileURLToPath(import.meta.url)), root = join(web, "..");
-const src = ["plat/web/web.c", "core/cmd.c", "core/view.c", "core/demo.c", "core/model.c", "core/mod.c", "core/devices.c", "core/registry.c", "core/dsp.c", "core/synths.c", "core/fx.c", "core/pool.c", "core/multi.c", "core/june.c", "core/quartet.c", "core/waves.c", "core/strum.c", "core/evil.c", "core/tone.c", "core/tone_voice.c", "core/tone_pool.c", "core/elasti.c", "core/elasti_fx.c", "core/elasti_eng.c", "core/seq.c", "core/midifx.c", "core/modz.c", "core/tumble.c", "core/store.c", "core/rec.c", "core/meter.c"];
+// the engine's files, one a line: the same list the Makefile's ENGINE_SRC reads
+const src = readFileSync(join(root, "core/engine.list"), "utf8").split("\n").map(s => s.trim()).filter(Boolean);
 execFileSync("emcc", ["-O2", "--no-entry", "-sSTANDALONE_WASM=1", "-sINITIAL_MEMORY=201326592", "-DFD_NO_FS", "-Icore", ...src, "-o", "web/fd.wasm"],
   { cwd: root, stdio: "inherit" });
 

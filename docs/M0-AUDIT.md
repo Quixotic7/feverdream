@@ -16304,3 +16304,21 @@ or a kit's refusal never begins with those words.
   and the test chose it by setting `selPt` (its `ok` did not ask `pointShown`). The page is right (a hidden lane draws nothing to press).
   Now the test shows the lane first, as the lanes' list does (`w_arrview`, no step of undo), hides it again after, and `ok` asks
   `pointShown`. Before: `pointShown` false; after: true.
+
+## 479. One list of the engine's files: `core/engine.list` (refactor phase 0.1, Builder E)
+
+docs/REFACTOR-SPEC.md 0.1. The engine's 31 files were listed twice: `ENGINE_SRC` in the `Makefile` (the desk's test programs) and `src` in
+`web/build.mjs` (`fd.wasm`). A file added to one and not the other built one engine on the desk and another in the page.
+
+- **`core/engine.list`** (new): the 31 paths of `ENGINE_SRC`, one a line, in its order.
+- **`Makefile`:** `ENGINE_SRC := $(shell cat core/engine.list)`. Every target that named `$(ENGINE_SRC)` builds from the same files as before.
+- **`web/build.mjs`:** `src` is read from `core/engine.list` (each line trimmed, empty lines left out) instead of its own list.
+- **The one difference:** the two lists had `core/elasti_eng.c` and `core/elasti_fx.c` in opposite orders. The file takes the `Makefile`'s
+  order (the spec's "today's order"), so `fd.wasm` now links `elasti_eng.c` before `elasti_fx.c`. Only the order of two files in the link
+  changes; no source changes.
+
+Checked: `make web` builds; `make web-test` all passed; `make check` exited 0 (no FAIL line); `make golden` "the sound is as recorded";
+the page's self-tests with `?fresh&vol=0&selftest` (below). No behaviour changed, so there is no test that fails before and passes after.
+Self-tests (one page, `?fresh&vol=0&selftest`, after a first click had started the engine): every numbered test (`edit304` to `x1`, 51 of
+them) and `strips()` passed. `eq8`, a device check to be run by hand after `ins(["EQ 8"])` with the rack showing it, found no EQ 8 on
+screen in this run and is not counted.
