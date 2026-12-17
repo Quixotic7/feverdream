@@ -530,6 +530,18 @@ function devKey(t, code) {
   if (code >= 7 && code <= 10) return T.devices.some((d) => d.role === "midi" && d.at === code - 7) ? "mfx" + (code - 7) : "";
   return code === 6 ? "mix" : "";
 }
+// An undo or redo (the project come whole) never moves the choice off a timeline item's own clip still in the project (459): the clip the chosen
+// item plays when the choice was that item's clip (its own, or, the making undone, its linked one, and back by a redo); else an own clip still
+// there; else the project's choice. The mark itself follows the item (pickFollow). A project opened or made new chooses afresh (select(0, 0))
+let selArrClip = -1;                                    // the clip the chosen timeline item played at the last look
+function itemClipNow(t, at) { const its = (model && model.tracks[t] && model.tracks[t].items) || []; for (let i = 0; i < its.length; i += 4) if (its[i] === at) return its[i + 2]; return -1; }
+function keepChoice(t, mc) {
+  if (sel.t !== t) return mc;
+  const sa = typeof selArr === "undefined" ? null : selArr;      // (web/test.mjs runs selSync alone, without the timeline)
+  if (sa && sa.t === t && sel.c === selArrClip) { const c2 = itemClipNow(t, sa.at); if (c2 >= 0) return c2; }
+  if (sel.c >= 16 && (model.tracks[t].clips || []).some((q) => q.i === sel.c)) return sel.c;
+  return mc;
+}
 function selSync() {
   if (!model || !S) return;
   if (!syn || syn.of !== model) syn = { of: model, t: sel.t, tw: 0, dev: {}, dw: {}, own: {}, pad: {}, pw: {}, lay: {}, lw: {}, c: Object.fromEntries(model.tracks.map((k, i) => [i, k.clip | 0])), cw: {}, first: true };
@@ -543,11 +555,12 @@ function selSync() {
   const t = sel.t, T = model.tracks[t];
   // each track's chosen clip, the same way: the one the Move shows, and whose steps the sequencer shows here
   { const mc = T.clip | 0;
-    if (syn.first) { syn.first = false; syn.c[t] = mc; if (sel.c !== mc) { if (showMaster && strip >= 0) selHidden(t, mc); else select(t, mc); } }      // a project come anew (every undo or redo sends it whole): its choice is taken up; a return shown stays shown (430)
+    if (syn.first) { syn.first = false; syn.c[t] = mc; const want = keepChoice(t, mc); if (sel.c !== want) { if (showMaster && strip >= 0) selHidden(t, want); else select(t, want); } }      // a project come anew (every undo or redo sends it whole): its choice is taken up, but never off an item's own clip still there (459); a return shown stays shown (430)
     else if (sel.c >= 0 && sel.c < 16 && sel.c !== syn.c[t]) { send("w_clipsel", t, sel.c);      // (an own clip is in no session slot: the chosen one stays)
       syn.c[t] = sel.c; syn.cw[t] = at + 1500; }
     else if (mc === syn.c[t]) syn.cw[t] = 0;
-    else if (!mine(syn.cw[t] || 0)) { syn.c[t] = mc; if (showMaster && strip >= 0) selHidden(t, mc); else select(t, mc); } }      // (a return shown: the hidden track's choice taken up out of sight, BETA-18-REVIEW-6 S5)
+    else if (!mine(syn.cw[t] || 0)) { syn.c[t] = mc; if (showMaster && strip >= 0) selHidden(t, mc); else select(t, mc); }      // (a return shown: the hidden track's choice taken up out of sight, BETA-18-REVIEW-6 S5)
+    selArrClip = typeof selArr !== "undefined" && selArr && selArr.t === t ? itemClipNow(t, selArr.at) : -1; }
   if (!showMaster) {
     const md = T.dev === undefined ? 1 : T.dev | 0, code = devCode(seldev);
     // (the Move on a box this page has none of, its MACROS or a modulator: this page stays where it is, and what it has chosen
@@ -6858,7 +6871,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "";
     const rows = () => (menu ? menu.items.filter((q) => !q.sep).map((q) => q.label) : []), pick = (l) => { const q = menu && menu.items.find((r) => r.label === l); menu = null; if (q) q.pick(); return !!q; };
     const t0 = 1, A = sxT(0), hidden = /^(KIND OF TRACK|BAKE TO STEPS|SAVE THE KIT)$/;
-    select(t0, 0); send("w_noteput", t0, 0, 0, 60, 100, 0); send("w_noteput", t0, 0, 4, 62, 100, 0); await wait(400);
+    select(t0, 0); const found = JSON.stringify(clipOf(model, t0, 0)), had = (clipOf(model, t0, 0).notes || []).filter((q) => (q[0] === 0 && q[2] === 60) || (q[0] === 4 && q[2] === 62));      // (BASS's clip 1 as found, and any note the test writes over: 460)
+    send("w_noteput", t0, 0, 0, 60, 100, 0); send("w_noteput", t0, 0, 4, 62, 100, 0); await wait(400);
     const trk = () => JSON.stringify(clipOf(model, t0, 0)), was = trk(), sa = (k) => sclipOf(0, k).locks || [];
     out.trackHasNotes = (clipOf(model, t0, 0).notes || []).length >= 2;
     editMenu(0); out.trackRows = rows().filter((l) => hidden.test(l)).length === 3; menu = null;
@@ -6881,9 +6895,11 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     editMenu(0); pick("NAME THE CLIP"); out.nameIsReturns = !!edit && edit.save === "sclip"; renameEnd(false);
     editMenu(0); pick("SAVE AS A RACK"); out.rackWhat = edit ? String(edit.what) : ""; out.rackIsFx = !!edit && edit.what === "EFFECTS RACK"; renameEnd(false);
     out.trackSame = trk() === was;
-    send("w_clipop", A, k1, 0); send("w_clipop", A, k2, 0); send("w_clipop", A, k0, 0); select(t0, 0); send("w_clipop", t0, 0, 0); await wait(300);
+    send("w_clipop", A, k1, 0); send("w_clipop", A, k2, 0); send("w_clipop", A, k0, 0); select(t0, 0);
+    send("w_notedel", t0, 0, 0, 60); send("w_notedel", t0, 0, 4, 62); for (const q of had) send("w_noteput", t0, 0, q[0], q[2], q[3], q[4] || 0); await wait(400);      // (the two notes it put taken out, any it wrote over put back: the clip as found, not emptied, 460)
+    out.leftAsFound = JSON.stringify(clipOf(model, t0, 0)) === found;
     out.ok = out.trackHasNotes && out.trackRows && out.returnLocked && out.noHiddenRows && out.dupOnReturn && out.copied && out.emptied && out.trackAfterEmpty && out.pastedBack
-      && out.doubled && out.trackAfterDouble && out.presetIsReturns && out.nameIsReturns && out.rackIsFx && out.trackSame;
+      && out.doubled && out.trackAfterDouble && out.presetIsReturns && out.nameIsReturns && out.rackIsFx && out.trackSame && out.leftAsFound;
     window.fdSelfTest.edit304Result = out; console.log("EDIT AMONG THE RETURNS page check", JSON.stringify(out));
     return out;
   },
@@ -8125,6 +8141,42 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_arrlay", t, base + 64, 16, 0, 0); await settle(6);
     out.chosenLanded = !!selArr && !!arrChosen();
     send("w_arredit", t, base + 64, 5, 0); await settle(4); selArr = null; setArrange(false); await settle(2);
+    // 459: an item's own clip chosen, its notes open; by the real Cmd+Z. A note drawn; an unrelated edit on KEYS undone: the choice, the
+    // editor and the next note stay on the own clip. Cmd+Z back past the step that made it its own: the choice is the linked clip, the mark
+    // on the item; Cmd+Shift+Z: the own clip again (the mirror); undone again, a note makes the item its own anew (send1). Then the same
+    // with return A shown, out of sight
+    const own459 = async (withReturn) => {
+      const r = {}, key2 = (o) => dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, bubbles: true, ...o }));
+      const draw1 = async (step) => { send("w_toggle", t, sel.c, step, 64); await settle(4); };      // (a note drawn on the clip the editor shows, as the grid sends it)
+      select(t, 0); setArrange(true); await settle(3);
+      const nS = () => clipOf(model, t, 0).notes.length, n0 = nS();
+      send("w_arrlay", t, base + 128, 16, 0, 0); await settle(4);
+      const it = items().find((i) => i.at === base + 128); lastPick = "item"; selArr = { t, at: base + 128 }; focusKind = "track"; select(t, 0);
+      const k = it ? arrMakeOwn(t, it, true) : -1; await settle(5); ui.tab = 1; frame1();
+      const nK = () => clipOf(model, t, k).notes.length;
+      await draw1(2); const nk1 = nK();
+      if (withReturn) { selectStrip(0); await settle(3); }
+      send("w_toggle", 2, 0, 15, 90); await wait(300); gest.begin(); key2(); await settle(10);
+      r.stayOwn = sel.t === t && sel.c === k && (!withReturn || (showMaster && strip === 0));
+      if (withReturn) { select(t, sel.c); ui.tab = 1; await settle(3); }
+      await draw1(5); r.noteOwn = nK() === nk1 + 1 && nS() === n0;
+      for (let i = 0; i < 3; i++) { key2(); await settle(6); }      // (the second note, the first, the making its own)
+      const back = arrChosen();
+      r.linked = sel.c === 0 && !!selArr && !!back && !back.own;
+      key2({ shiftKey: true }); await settle(8);
+      const fwd = arrChosen(); r.mirror = !!fwd && fwd.own && sel.c === fwd.clip;
+      key2(); await settle(8);
+      await draw1(7); const it2 = arrChosen(); r.madeAgain = !!it2 && it2.own && nS() === n0;
+      for (let i = 0; i < 6 && items().some((q) => q.at === base + 128); i++) { key2(); await settle(5); }      // (the note, its making, the lay)
+      if (items().some((q) => q.at === base + 128)) { send("w_arredit", t, base + 128, 5, 0); await settle(4); }
+      selArr = null; ownTo = null; ui.tab = 0;
+      return r;
+    };
+    const a459 = await own459(false), b459 = await own459(true);
+    out.own459 = a459; out.ownRet459 = b459;
+    out.ownKept = a459.stayOwn && a459.noteOwn && a459.linked && a459.mirror && a459.madeAgain;
+    out.ownKeptRet = b459.stayOwn && b459.noteOwn && b459.linked && b459.mirror && b459.madeAgain;
+    setArrange(false); await settle(2);
     // 433: Escape during an Alt copy-drag; the ordinary case first, an Alt-drag let go copies
     const slot = (k2) => { frame1(); return { x: t * CW + TOPX + (CW >> 1) + 6, y: rowY(k2) + (ROW >> 1) }; };
     const [e1, e2] = [...Array(8).keys()].filter((q) => q > 0 && !(U() >> q & 1));
@@ -8136,7 +8188,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", bubbles: true }));
     lastPick = was.lp; focusKind = was.fk; ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.leftAsFound = U() === u0 && items().length === n0 && owns() === o0;
-    out.ok = out.ordinary && out.ownChosen && out.returnStays && out.hiddenKept && out.stillChosen && out.chosenLanded && out.altCopied && out.escAlt && out.leftAsFound;
+    out.ok = out.ordinary && out.ownChosen && out.returnStays && out.hiddenKept && out.stillChosen && out.chosenLanded && out.ownKept && out.ownKeptRet && out.altCopied && out.escAlt && out.leftAsFound;
     window.fdSelfTest.sel430Result = out; console.log("A RETURN THROUGH AN UNDO, ESCAPE WITH ALT, A MARK BEFORE ITS ITEM page check", JSON.stringify(out));
     return out;
   },

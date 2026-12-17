@@ -14958,3 +14958,30 @@ more than it made (its first clear was undone already), which brought back a cli
 loads, with no key or press between, joined one step of undo, so its second undo reached before the test (KEYS's slot 4). Both now leave the
 project's clips as found and say so in `leftAsFound`. The older `edit304` (BETA-18-REVIEW-2, not this branch's) leaves BASS's clip 1 empty:
 reported, not changed.
+
+## 459. An undo or redo never moves the choice off a timeline item's own clip still in the project (452, made a fault by the design session)
+
+Proven first by the changed `sel430` on the tree before (4239fbf), by the real Cmd+Z: an item made its own, its own clip chosen and its notes
+open, a note drawn; an unrelated step of KEYS undone: the choice went to the session clip (SUB 1) while the timeline's mark stayed on the item,
+and the next note went into SUB 1 (`stayOwn`, `noteOwn` false); undone past the making and redone: the choice stayed on SUB 1 (`mirror`
+false). The same with return A shown. The cause: every undo or redo arrives as the whole project, `selSync` makes its record anew, and its
+first look took the project's chosen session clip.
+
+- **The rule (the design session's):** an undo or redo never moves the choice off an item's own clip that is still in the project: the
+  choice, the editor and where a note goes stay on it, with or without a return shown (out of sight there, as 430). If the undo took back
+  what made the item its own, the choice goes to the clip the item now plays, the mark staying on the item; a redo, the mirror, back to its
+  own clip. If the item is gone too, the mark is dropped (`pickFollow`) and the choice is the project's. A project opened, made new or the
+  demo: as before (`select(0, 0)`).
+- **The fix (`web/js/main.js`):** `keepChoice`, asked by `selSync`'s first look at a project come whole: the clip the chosen item plays when
+  the choice was that item's clip at the last look (`selArrClip`, kept at each look), else an own clip still there, else the project's.
+
+Tests: `fdSelfTest.sel430()` gains `own459` (BASS shown) and `ownRet459` (return A shown): a note drawn, KEYS's step undone by Cmd+Z, the
+next note, Cmd+Z back past the making (`linked`: the choice the linked clip, the mark on the item), Cmd+Shift+Z (`mirror`), Cmd+Z and a
+note that makes the item its own anew (`madeAgain`, `send1`); all undone after. Before: `stayOwn`, `noteOwn`, `mirror` false in both.
+After: all pass.
+
+## 460. `edit304` leaves BASS's clip 1 as it found it (test only)
+
+The older `edit304` (BETA-18-REVIEW-2) wrote two notes into BASS's clip 1 and ended by emptying the whole slot (`w_clipop`): seen by looking
+at every track's clips after each self-test (BASS "1.2" after it). Now it takes out the two notes it put and puts back any note it wrote
+over, and its `leftAsFound` compares the clip with the one it found. Before: the slot empty; after: `leftAsFound` true.
