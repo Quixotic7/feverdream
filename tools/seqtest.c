@@ -3289,6 +3289,58 @@ static void test_rec_reader2(void)
            taken == 6 && still && a == -1000 && b == -1000 && q_rec_slot(1, 0) == 4, why);
     }
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* 471: the cast told apart: a clip grown to 256 steps while it records, CLIP_SPAN b 65552 (an int clamp reads it as 256, the command's cast as 16) */
+    rt_setup();
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    play(bar_s() * 16.5, 0);
+    a = P.t[1].clip[4].len;
+    b = C(FC_CLIP_SPAN, 1, 4, -1, 65552, -1, 0);
+    snprintf(why, sizeof why, "grown to %d; CLIP_SPAN b 65552: %d, then len %d", a, b, P.t[1].clip[4].len);
+    ok("471: on a clip grown to 256 while it records, CLIP_SPAN b 65552 is judged by the command's own cast: refused, the length kept", a == 256 && b == -1000 && P.t[1].clip[4].len == 256, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* 471: 466's other place, a device that keeps its own values named by its id (a kit pad's routing, RL_STRIP): a lockable value with the recording slot
+     * and a step refused, the clip, the chosen pad and layer as they were; a value of it that cannot be locked taken */
+    {
+        static fd_clip clk;
+        fd_inst list[FD_NINST];
+        int n, i, at = -1, lockable = -1, plain = -1, ra = -1000, rb = -1000, pad0, lay0, same = 0, set_ok = 0;
+        rt_setup();
+        C(FC_TRACK_TYPE, 1, -1, 2, 0, 0, 0);
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        play(bar_s() * 1.5, 0);
+        n = r_list(&P, 1, list, FD_NINST);
+        for (i = 0; i < n && at < 0; i++)
+            if (list[i].role == RL_STRIP && list[i].at == 3)
+                at = i;
+        if (at >= 0)
+            for (i = 0; i < list[at].ty->dev->npar; i++) {
+                const fd_param *q = &list[at].ty->dev->par[i];
+                if ((q->flags & PF_LOCK) && list[at].ty->lock && lockable < 0) lockable = q->id;
+                if (!(q->flags & PF_LOCK) && q->kind == K_CHOICE && plain < 0) plain = q->id;
+            }
+        P.t[1].pad_sel = 6, P.t[1].lay_sel = 0;
+        pad0 = P.t[1].pad_sel, lay0 = P.t[1].lay_sel;
+        clk = P.t[1].clip[4];
+        if (at >= 0 && lockable >= 0) {
+            const fd_cmd k = { FC_PARAM_SET, 0, 0, 1, 4, -1, -1, lockable, 3, (int)list[at].id, 0.3f };
+            fd_reply rr;
+            ra = fd_cmd_apply(&k, 0, 0, &rr) ? rr.result : -1000;
+            same = !memcmp(&P.t[1].clip[4], &clk, sizeof clk) && P.t[1].pad_sel == pad0 && P.t[1].lay_sel == lay0;
+        }
+        if (at >= 0 && plain >= 0) {
+            const fd_param *q = dev_param(list[at].ty->dev, plain);
+            const float to = q ? (float)q->max : 1;
+            const fd_cmd k = { FC_PARAM_SET, 0, 0, 1, 4, -1, -1, plain, 3, (int)list[at].id, to };
+            fd_reply rr;
+            rb = fd_cmd_apply(&k, 0, 0, &rr) ? rr.result : -1000;
+            set_ok = rb != -1000 && !memcmp(&P.t[1].clip[4], &clk, sizeof clk);
+        }
+        snprintf(why, sizeof why, "pad 4's routing (by its id): a lockable value %d -> %d, the clip, pad and layer kept %d; a value that cannot be locked %d -> %d, the clip untouched %d",
+                 lockable, ra, same, plain, rb, set_ok);
+        ok("471: 466 at the by-id place: a lock into the recording clip refused, the chosen pad and layer put back; a value that cannot be locked set",
+           lockable >= 0 && ra == -1000 && same && (plain < 0 || set_ok), why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
     /* 468: an audio take saved with its loop from page 9 and a stretch of 256 (possible at 3d12b29) loads with its whole stretch, its loop's page down */
     {
         size_t n;
@@ -3353,6 +3405,44 @@ static void test_rec_reader2(void)
            P.t[1].clip[4].nn == 1 && P.t[1].clip[4].nl >= 1 && !bad && lane4 != -1000 && capn > 0 && capr == -1000 && P.t[1].clip[4].len == 32, why);
         C(FC_PLAY, -1, -1, 0, 0, 0, 0);
         C(FC_CAPTURE, 1, 0, 1, 0, 0, 0);                 /* (what was held for CAPTURE forgotten: the next check starts with none) */
+    }
+    /* 473: every refusal sentence this branch added or changed reaches the reply whole: within the 63 characters a reply's words hold */
+    {
+        static const char *const W[6] = { "That clip is being recorded. Edit it when the recording ends", "A new clip is recorded into a slot of the session",
+                                          "A recording is ending at the bar", "Nothing is copied from or onto a slot being recorded into",
+                                          "Nothing is pasted onto a slot being recorded into", "An audio track's clips are sound, and stay on their own track" };
+        char got[6][80];
+        int whole = 0;
+        fd_reply rr;
+        memset(got, 0, sizeof got);
+        rt_setup();
+        C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);
+        P.t[3].clip[0].used = 1, P.t[3].clip[0].au = 1;
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        play(bar_s() * 0.3, 0);
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        {
+            const fd_cmd k[6] = {
+                { FC_NOTE_TOGGLE, 0, 0, 1, 4, -1, -1, 2, 64, 0, 0 }, { FC_REC_CLIP, 0, 0, 1, 20, -1, -1, 0, 0, 0, 0 }, { FC_NOP, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 },
+                { FC_CLIP_COPY, 0, 0, 1, 0, -1, -1, 1, 4, 0, 0 }, { FC_CLIP_PUT, 0, 0, 1, 4, -1, -1, 0, 0, 0, 0 }, { FC_CLIP_COPY, 0, 0, 3, 0, -1, -1, 1, 9, 0, 0 },
+            };
+            C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
+            for (int i = 0; i < 6; i++) {
+                if (i == 2) {                           /* (a RECORD 2 end waiting, then REC_CLIP on another track) */
+                    C(FC_RECORD, -1, -1, 2, 0, 0, 0);
+                    {
+                        const fd_cmd k2 = { FC_REC_CLIP, 0, 0, 2, 6, -1, -1, 0, 0, 0, 0 };
+                        memset(&rr, 0, sizeof rr), fd_cmd_apply(&k2, 0, 0, &rr);
+                    }
+                } else
+                    memset(&rr, 0, sizeof rr), fd_cmd_apply(&k[i], 0, 0, &rr);
+                snprintf(got[i], sizeof got[i], "%s", rr.err);
+                whole += !strcmp(rr.err, W[i]) && strlen(W[i]) < sizeof rr.err;
+            }
+        }
+        snprintf(why, sizeof why, "%d of 6 whole: '%s' / '%s' / '%s' / '%s' / '%s' / '%s'", whole, got[0], got[1], got[2], got[3], got[4], got[5]);
+        ok("473: every refusal this branch added reaches the page and the Move whole (63 characters at most)", whole == 6, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     }
     /* 461: the Move's plain Record, no REC_CLIP: a step toggled, LENGTH, SPEED and Capture on the playing clip as at 3d12b29 */
     {

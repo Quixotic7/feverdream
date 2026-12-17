@@ -15161,3 +15161,86 @@ exactly one refusal, no word of success, the clip's speed, direction, feel and l
 REC_CLIP. Before: the first FAIL (as above), the second passes. After: both pass.
 
 `make check` for 465: EXIT 0, 2228 ok rows.
+
+## 470. 465 narrowed: everything it added applies only to the engine's REC_BUSY refusal; every other refusal on the Move as at `0b0cdfc` (the sixth reader)
+
+Said first by `tools/locktest.c` on `6c9f8d3`: FAIL. 465's hold was made for every refusal, and REC_BUSY can never happen with the Move alone (only a
+page sends REC_CLIP), so with the Move alone it only changed what the Move said: (1) the knob's said-once bit was keyed on the knob only, so a
+second, different refusal under the same touch was silent and not shown (ROUTES, `map_turn`, the route knobs); (2) the bit was cleared only by
+touch notes, so a knob the FM-1 forwards through `c_midi`, or a test's CC, stayed silent for the rest of the session after its first refusal
+(465 said "the FM-1's own calls ... nothing changes": wrong for the FM-1's forwarded events, which are `c_midi` events); (3) a paste of several
+steps with one target full stopped there, left the rest unpasted and Copy armed, where before that step was skipped, the rest pasted, "Step N
+pasted" said and Copy let go (`page_copy` with Delete held stopped early and still cleared its source); (4) a knob whose value a kit macro
+holds said it once, then did nothing with no reason shown for the rest of the touch. Checked on `6c9f8d3`: a macro's knob three detents: said
+once; macro 1's and macro 2's refusals under one touch: neither said; the paste onto a full step: nothing pasted said, the other step not
+pasted, Copy armed; with REC_CLIP, a knob with no touch note: not said again a second later.
+
+- **The rule (the design session's, narrowing its own):** the hold of later words and pictures, the stop at the first refusal (`cb_paste`,
+  `cb_put`, `page_copy`, `lane_put_k`), Copy kept armed with its marks, the ghost page left, and the held step's knob saying the engine's
+  sentence apply only when the engine's refusal is REC_BUSY. Every other refusal: as `0b0cdfc` (`core/ctl.c` there is byte for byte
+  `3d12b29`'s).
+- **The fix (`core/cmd.c`, `core/cmd.h`, `core/ctl.c`):** the engine says whether a reply is its REC_BUSY refusal (`fd_cmd_rec_busy(reply)`,
+  the words kept in `core/cmd.c` alone). In `core/ctl.c`, `refused()` holds the rest of the event only after a REC_BUSY refusal (`g_hush` is
+  set nowhere else), so every other line 465 changed, which tests `g_hush`, is as at `0b0cdfc` for any other refusal. The knob's touch
+  bookkeeping is taken out: a REC_BUSY refusal on a knob is said at most once a second for that knob (by `C.now`), the turn doing nothing
+  meanwhile, so it needs no touch note and cannot stay silent. The held step's knob: REC_BUSY: said by that rule, and the turn stops; "A
+  macro": `refused()` as before; anything else: NO ROOM FOR LOCKS as before (`use_held()` and the knob's card still run before it). The new
+  pages and the loop length's pop are left as before unless the refusal is REC_BUSY.
+- Loop Mode's SPEED, DIRECTION and FEEL keep `refused()` and no value words on any refusal (a value said that was not set is false whatever
+  the reason). With the Move alone they cannot be refused: PARAM_SET of a track's clip values has no refusal but REC_BUSY (no macro or
+  modulator maps the sequencer's values, `m_map_why`), and a return's clip values only for an unknown value, which those pads never send.
+- **The older false-success lines, back as they were (for the design session's list after the freeze):** "Step N on" after a refused note on
+  a full step (`note_step_up`); the track-type card over a refusal (`core/ctl.c` about 4658-4669 at `6c9f8d3`); the hint after a refused
+  return effect (about 5476-5479).
+- **To know:** the hold is per `c_midi` event, which the FM-1's forwarded knobs and keys are too: a REC_BUSY refusal there is held and said as
+  on the Move's own.
+
+Tests: `tools/locktest.c`: with no REC_CLIP, a macro's knob three detents (said three times), two different refusals under one touch (macro 1's
+on track 2, then track 3 chosen, macro 2's: both said), a paste of two kit steps, one onto a step holding all the notes it can (the other
+pasted, "pasted" said, Copy let go); with REC_CLIP, 465's checks and now the clip's note count, and a knob turned with no touch note (said
+once, said again after a second; an FM-1 knob comes the same way). Before (`6c9f8d3`): both FAIL. After: pass.
+
+## 471. Checks made to tell the old code from the new (the sixth reader)
+
+- The no-REC_CLIP knob case in `tools/locktest.c` now asserts that "Lock, ..." was said and a lock written (it asserted only no refusal).
+- `tools/seqtest.c` 467's cast check could not tell the int clamp from the cast on a clip of 32 steps. Now: a clip grown to 256 while it
+  records, CLIP_SPAN `b` 65552: refused, the length kept. On `d53ed28`: taken, and the take cut to 16 steps.
+- 466 at its other place, a device that keeps its own values named by its id (a kit pad's routing, RL_STRIP): a lockable value with the
+  recording slot and a step: refused, the clip's bytes, the chosen pad and layer as they were; a value of it that cannot be locked: set.
+  On `d53ed28`: the value that cannot be locked was refused too.
+
+## 472. To know: 467's nothing-done reply and the Move's undo step
+
+467 answers a command that would change nothing with an OK reply and nothing run. The Move's `clipx` takes an OK reply as a change made: in a
+held-step edit (`keep_once`) it sets `C.edit_open`, clears `g_keep` and uses up the step's undo name though no step was kept. What the user
+would notice: while the page records a new clip, a Move gesture whose first command is such a no-change one (the Move's `grow()` after a
+refused NOTE_PUT sends a CLIP_SPAN to the shape the clip has) leaves the held-step edit open, so the next edits of that same hold join no step
+of their own: they cannot be undone apart from it until the steps are let go (`C.edit_open` is cleared there). Reachable only while the page
+records a new clip and the Move edits a step of it, which 461 refuses anyway, so in practice the held step's later edits are refused too.
+No change.
+
+## 473. Every refusal sentence this branch added reaches the page and the Move whole
+
+A reply holds 63 characters of words and its end (`fd_reply.err[64]`, `core/cmd.h` 39; its size is the reply's layout on the wire, not changed).
+461's REC_BUSY (76 characters) reached the page and the Move cut to "That clip is being recorded into, and is edited when the record" (seen in
+`tools/locktest.c`'s output), and CLIP_COPY's refusal of a recording slot (383's, 71) the same.
+
+- **The words (the design session's):** REC_BUSY is "That clip is being recorded. Edit it when the recording ends" (60, no colon); 461's and
+  465's words above are these now. **Mine, please check:** CLIP_COPY's is "Nothing is copied from or onto a slot being recorded into" (57),
+  for the page's builder to match where it quotes it. The others this branch added were within: "A new clip is recorded into a slot of the
+  session" (49), "A recording is ending at the bar" (32), "Nothing is pasted onto a slot being recorded into" (49), "An audio track's clips
+  are sound, and stay on their own track" (61).
+- **To know, none changed: refusals older than this branch that are cut the same way** (literal sentences of `core/cmd.c` at `3d12b29`, over
+  63 characters): "A clip of a return or the master is moved onto a return or the master, a track's onto a track" (93) and its "pasted" twin (94);
+  "A slot being recorded into is not moved, and nothing is moved onto it" (69, CLIP_MOVE's, 369); "An audio track is not armed as well yet: it
+  records sound while it is the chosen track" (86); "Every one of the track's sixteen sounds is in use: empty a clip first" (69); "Only a sampler's, a kit
+  pad's or an ELASTICAT's sound can be changed so" (71); "Stop the transport first: Bake + FX writes down everything that sounds" (70); "That
+  slot holds a clip: a new one is recorded into an empty slot" (64, REC_CLIP's, 365: its last letter lost); "That track takes its input
+  from this one: the sound would go round" (66); "That track's lanes on the timeline have no room for another point" (65); "The timeline has lanes for
+  the level, the pan, the two sends and the mute" (73). Refusals whose words are made at run time (a preset's or a kit's `why`, a device's
+  own) were not measured.
+
+Tests: `tools/seqtest.c` 473 (each of the six refusals this branch added made to happen, its reply's words equal to the whole sentence and
+under 64): before (`d53ed28`'s engine) 4 of 6 whole; after 6 of 6. `tools/locktest.c` listens for the new words.
+
+`make check` for 470-473: EXIT 0, 2232 ok rows (470-472's run before the words changed: EXIT 0, 2231). One commit holds the four: they share `core/cmd.c`'s REC_BUSY and `tools/locktest.c`.

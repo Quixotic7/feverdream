@@ -25,11 +25,13 @@
 #include "strum.h"
 #include "evil.h"
 
-/* A gesture whose command the engine refused says the refusal once and nothing of success, and shows none (BETA-18-REVIEW-6's fifth read,
- * docs/M0-AUDIT.md 465). Within one event from the Move's own surface (c_midi): after `refused` has spoken, every later word and picture of
- * that event is held back; a knob turned says its refusal once for the touch, not once a detent. Outside such an event nothing changes */
+/* A gesture refused because its clip is being recorded into (the engine's REC_BUSY: only a page's REC_CLIP makes it) says that once and nothing of
+ * success, and shows none (docs/M0-AUDIT.md 465, narrowed by 470). Within one event of c_midi (the Move's surface, and what the FM-1 forwards):
+ * after `refused` has said a REC_BUSY refusal, every later word and picture of that event is held back; a knob says it at most once a second.
+ * Any other refusal is said and followed as at 3d12b29 */
 static int g_ev, g_hush, g_enc_now = -1;
-static unsigned g_enc_said;                             /* a bit a knob: its refusal said in this touch */
+static uint32_t g_enc_busy_at[16];                      /* when a knob last said a REC_BUSY refusal */
+static unsigned g_enc_busy_had;                         /* .. a bit a knob: it has said one */
 #define say(...) (g_hush ? (void)0 : (say)(__VA_ARGS__))
 
 fd_ctl C;
@@ -872,18 +874,23 @@ const char *c_mac_said(int t, int m, char *out, int cap)       /* a macro's name
 static void refused_say(void);
 static void refused(void)
 {
-    if (g_hush)                                         /* (said once in this event: 465) */
+    if (g_hush)                                         /* (a REC_BUSY refusal said already in this event: 465) */
         return;
-    if (g_ev && g_enc_now >= 0 && (g_enc_said >> g_enc_now & 1)) {     /* (a knob: once for its touch) */
-        g_hush = 1;
+    if (!fd_cmd_rec_busy(&R)) {                         /* any other refusal: as it was (470) */
+        refused_say();
         return;
+    }
+    if (g_enc_now >= 0 && g_enc_now < 16) {             /* a knob: at most once a second (470) */
+        if ((g_enc_busy_had >> g_enc_now & 1) && C.now - g_enc_busy_at[g_enc_now] < 1000u) {
+            if (g_ev)
+                g_hush = 1;
+            return;
+        }
+        g_enc_busy_had |= 1u << g_enc_now, g_enc_busy_at[g_enc_now] = C.now;
     }
     refused_say();
-    if (g_ev) {
+    if (g_ev)
         g_hush = 1;
-        if (g_enc_now >= 0)
-            g_enc_said |= 1u << g_enc_now;
-    }
 }
 static void refused_say(void)
 {
@@ -5256,7 +5263,7 @@ static void loop_step_up(int i)
     if (b->down && !b->used && !b->held) {              /* a tap: it only shows the page */
         if (C.ghost && i == C.spage[c_lo()] && i >= c->pages) {
             keep("NEW PAGES");
-            if (!clip(FC_CLIP_SPAN, -1, -1, i + 1, 0)) {      /* (refused: said once, the ghost page left as it was: 465) */
+            if (!clip(FC_CLIP_SPAN, -1, -1, i + 1, 0) && g_hush) {      /* (REC_BUSY: said once, the ghost page left as it was: 465, 470) */
                 b->down = b->held = b->used = 0;
                 return;
             }
@@ -5325,7 +5332,8 @@ static void loop_pad(int pad)
     if (r <= 1) {                                       /* the two lower rows: the loop's last page's length */
         const int k = (1 - r) * 8 + col + 1;
         keep("LOOP LENGTH");
-        if (clip(FC_CLIP_SPAN, -1, (m_clip_end(c) - c->la) * 16 + k, -1, 0))
+        clip(FC_CLIP_SPAN, -1, (m_clip_end(c) - c->la) * 16 + k, -1, 0);
+        if (!g_hush)                                    /* (a REC_BUSY refusal: no pop of a length not set; 465, 470) */
             loop_pop();
     } else if (r == 2) {                                /* the speeds */
         if (!param(c_lo(), DV_SEQ, CL_SPEED, (float)col, -1)) {
@@ -7028,11 +7036,12 @@ static void enc_turned(int i, int d)
             if (g.trig) trig_set(hs[k], g.p->id, (int)lroundf(nv));
             else if (c_lo() >= FD_NT) {                 /* a strip's device: locked on the strip's own clip, by its id, as a pasted lock is (257) */
                 if (!cmdq(FC_PARAM_SET, c_lo(), c_lo_sel(c_lo()), -1, g.p->id, hs[k], (int)sx_inst(c_lo() - FD_NT, g.dv), nv, 0, 0)) {
-                    if (!strncmp(R.err, "That clip has no room", 21)) msg("NO ROOM", "FOR LOCKS");
-                    else {
-                        refused();                      /* (any other refusal as the engine gave it, once for the touch: 465) */
+                    if (fd_cmd_rec_busy(&R)) {          /* (its clip being recorded into: said, at most once a second, and the turn stops: 465, 470) */
+                        refused();
                         return;
                     }
+                    if (!strncmp(R.err, "A macro", 7)) refused();
+                    else msg("NO ROOM", "FOR LOCKS");
                 } else if (g_keep) {                    /* (one step of undo for the turn, as param keeps a track's) */
                     if (g_keep_once)
                         C.edit_open = 1;
@@ -7040,11 +7049,12 @@ static void enc_turned(int i, int d)
                 }
             } else if (g.dv == DV_STRIP ? !cmdq(FC_PARAM_SET, g.track, P.t[g.track].clip_sel, -1, g.p->id - KP, hs[k], (int)P.t[g.track].slot[P.t[g.track].pad_sel & (FD_NPAD - 1)].sid, nv, 0, 0)
                      : !param(g.track, g.dv, g.p->id, nv, hs[k])) {
-                if (!strncmp(R.err, "That clip has no room", 21)) msg("NO ROOM", "FOR LOCKS");
-                else {
-                    refused();                          /* (any other refusal as the engine gave it, once for the touch: 465) */
+                if (fd_cmd_rec_busy(&R)) {              /* (its clip being recorded into: said, at most once a second, and the turn stops: 465, 470) */
+                    refused();
                     return;
                 }
+                if (!strncmp(R.err, "A macro", 7)) refused();
+                else msg("NO ROOM", "FOR LOCKS");
             }
         }
     } else if (DV_SSEQ_S(g.dv) >= 0) {                 /* a strip's SEQ, no step held: its clip's values; a step's values want a step (257) */
@@ -9246,8 +9256,6 @@ static void on_note(int n, int vel)
     }
     if (n <= N_JOG_TOUCH) {                             /* a touch: it shows what it is at once */
         C.touch[n] = vel > 0;
-        if (n < 16)
-            g_enc_said &= ~(1u << n);                   /* (a new touch, or its end: a refusal is said again on the next: 465) */
         if (n == N_JOG_TOUCH && vel)                    /* the wheel touched inside SCOPE: its header, for a moment */
             C.schead_until = C.now + 1500u;
         if (n < 8 && !vel && Q.rec)                     /* a knob let go while Record is on: what it was turning stands where it stood (docs/M0-AUDIT.md 110) */

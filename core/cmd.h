@@ -45,6 +45,7 @@ void fd_cmd_undo_name(const char *what);
 
 /* blob: the bytes a few commands carry (a name, a project, a sound), or 0. r may be 0. Returns 1 if it was done */
 int fd_cmd_apply(const fd_cmd *c, const void *blob, int nblob, fd_reply *r);
+int fd_cmd_rec_busy(const fd_reply *r);                 /* was it refused because its clip is being recorded into by REC_CLIP (docs/M0-AUDIT.md 461, 470)? */
 
 /* A command in three steps, for a host where the thread that asks is not the one that makes the sound (cross.h).
  *   fd_cmd_prepare  by the asker: whatever of the command takes time or memory. A project's text is parsed into a

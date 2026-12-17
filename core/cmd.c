@@ -367,7 +367,8 @@ static int audio_cross(int from, int to)
  * knobs turned recorded as locks. Every other command addressed to that clip that would change its content or its shape is refused before anything
  * changes, the recording going on (BETA-18-REVIEW-6, the design session's rule, docs/M0-AUDIT.md 461). One that would change nothing is taken. Its
  * words have no colon: the Move speaks them */
-static const char *const REC_BUSY = "That clip is being recorded into, and is edited when the recording has ended";
+static const char *const REC_BUSY = "That clip is being recorded. Edit it when the recording ends";     /* (within a reply's 63 characters: 473) */
+int fd_cmd_rec_busy(const fd_reply *r) { return r && r->result == -1 && !strncmp(r->err, REC_BUSY, sizeof r->err - 1); }     /* (the words are kept here alone: 470) */
 static int rec_seq_changes(int t, int c, int id, float v)      /* PARAM_SET of the clip's own SPEED, FEEL, LENGTH or DIRECTION would change clip c, the recording's */
 {
     const fd_clip *cl;
@@ -4447,7 +4448,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, AUDIO_STAYS);
         if ((!SXT(t) && q_rec_clip(t) == c) || (!SXT(k->a) && q_rec_clip(k->a) == k->b))     /* a REC_CLIP recording's slot, as a move is (S10, 383); never the Move's
                                                                                                 * plain Record's playing clip, which it copied at 3d12b29 and copies still (A, 392) */
-            return refuse(r, "A slot being recorded into is not copied, and nothing is copied onto it");
+            return refuse(r, "Nothing is copied from or onto a slot being recorded into");     /* (within 63 characters: 473) */
         if (k->a == t && k->b == c)
             break;
         {
