@@ -14757,3 +14757,49 @@ and `smp426` passes twice in one page.
 - `land427`, `cut422`, `keys423`: the engine's held clip (CLIP_HOLD) cannot be held again as it was (holding the same slot now holds what is
   there now), so it is left the test's: each says so in its result (`leaves`), and the page's clipboard, when it held a clip, is left empty
   rather than claiming a clip the engine no longer holds (mine, please check).
+
+## 431. A paste's or a move's words across tracks: each in its own second (the reader on 427; the design session's rule changed)
+
+Proven first by the self-test below on the tree before: (a) a clip pasted onto a slot already holding the same clip (nothing differs) was
+never said (427 dropped it silently after 3 s; before 427 it was said after 1 s); (b) a paste the engine refused (its refusal stood in for)
+held the next paste's words up to 3 s; (c) a project opened, made new or replaced did not forget the waits, though 427's comment said so.
+
+- **The rule (the design session's):** each wait is said when its destination has changed or one second after it was sent, whichever comes
+  first, with the count from the destination as it is then; in the order sent, none held longer than its own second (a timer of its own
+  looks again at the second); a refusal heard for its command (`{ refused, cmd }`: CLIP_PUT for a paste, CLIP_COPY or CLIP_MOVE for a drop)
+  takes the oldest wait of that command away without words (the refusal has its own); a project opened, made new or replaced clears the
+  list (`projectGone`, called by the `loaded` handler). An unlanded wait is said with its count when its slot changes for any other reason:
+  the rule takes that as its landing.
+
+Tests: `fdSelfTest.land431()` (page; Cmd+C and Cmd+V by their keys; the refusal stood in for by withholding the first CLIP_PUT and answering
+it as the engine does; (c) by `projectGone` as the handler calls it, since a self-test does not open a project). Ordinary first: one paste
+said. Before: `sameSaid`, `refusedThenSaid`, `goneQuiet` false. After: all pass, with `land427`.
+
+## 432. A project opened or made new forgets the recordings of the one before (the reader on 421)
+
+`recNews` was not cleared with the project: a recording of the project before could be said ended in the new one. Now `projectGone` clears it
+too. Test: `land431` (c), a recording of the project before planted, nothing said of it after `projectGone`; before: `goneQuiet` false.
+
+## 435. Cmd+V pastes what was copied last (the reader on 420)
+
+Proven first by the self-test below on the tree before: a timeline item copied, then return A's clip copied by Cmd+C, return B shown in the
+arrangement: Cmd+V gave S11's refusal ("RETURN B HAS NO ITEMS ON THE TIMELINE ...") and nothing was pasted (`arrCopy` is never cleared).
+
+- **The fix (`web/js/main.js`):** an item copied remembers what the clipboard held then; Cmd+V pastes the item (or gives S11's refusal) only
+  when nothing was copied after it, else what was copied last.
+
+Tests: `fdSelfTest.keys435()` (page). Ordinary first: an item copied, Cmd+V lays it. Before: `clipPasted` false. After: passes.
+
+## 436. A clip's kind is the one it had when copied; Cmd+X and CUT refuse a slot being recorded into (the reader on 423)
+
+Proven first by the self-test below on the tree before: (a) `auWhy` asked the kind of the clipboard's track at paste time: a note clip copied
+from BELL, BELL then made an audio track: refused onto LEAD ("A CLIP OF ... " words of another refusal on the way); an audio clip copied from
+BELL, BELL made a synth again: pasted onto LEAD. (b) A slot being recorded into is not carried by a drag, but Cmd+X cut it ("CLIP 4 OF BASS
+CUT.").
+
+- **The fix (`web/js/main.js`):** COPY and CUT remember whether the clip is sound (`clipboard.au`), and a paste asks that; a drag asks the
+  clip as it is. Cmd+X and the list's CUT on a slot being recorded into: "SLOT n OF X IS BEING RECORDED INTO: IT IS NOT CUT." (the drag has
+  no words of its own here: these are the drop's form, mine, please check). Delete stays (the engine ends the recording first).
+
+Tests: `fdSelfTest.keys435()` (page; BELL made an audio track and back, all undone). Before: `notesPasted`, `audioRefused`, `cutRefused`
+false. After: all pass, with `keys423`, `cut2` and `drag1` in the same page.

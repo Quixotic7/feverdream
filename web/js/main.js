@@ -1868,6 +1868,7 @@ async function run() {
         if (e.data.sound && e.data.sound.ask) { const f = soundAsks.get(e.data.sound.ask); soundAsks.delete(e.data.sound.ask); if (f) f(e.data.sound); }
         else if (e.data.sound) gotSound(e.data.sound);           // a place's sound out of the engine: what was just recorded, for this page to keep
         if (e.data.names) names = e.data.names;
+        if (e.data.refused && e.data.cmd) landRefused(e.data.cmd);      // (a paste's or a move's wait, taken away: 431)
         if (e.data.refused) {      // the engine said no, and why. While a kit's take-off waits, a refusal of it (an UNDO's, or one that names no command: the Move's link) is its answer: not taken off,
           // unless the kit is in fact off the track already (an undo took it off: P3), when nothing is said of it (the design session's P3, P5: docs/M0-AUDIT.md 359)
           const b = kitBack && (!e.data.cmd || e.data.cmd === "UNDO") ? kitBack : null, gone = !!b && kitGone(b) && /^The kit stays on/.test(String(e.data.refused));
@@ -1879,6 +1880,7 @@ async function run() {
           if (clipboard && clipboard.kind === "clip") clipboard = null;      // (the engine forgets the clip it held with the project: 366)
           const back = e.data.why === "restore";
           if (e.data.loaded) {
+            projectGone();
             arrClip.fill(-1); selArr = null; selPt = null; rollKey = -1; select(0, 0); fixPitch = true;
             if (!back) dropSamples();                   // another project: the sound files loaded into the last one do not belong to it
             missTold = -1;
@@ -2756,34 +2758,39 @@ let focusKind = "clip", gridFocus = false;               // gridFocus: the sessi
 function copyClip(t, c) {
   if (!((tr(t).used | (t >= 0 ? madeOf(t) : 0)) >> c & 1)) return say("SLOT " + (c + 1) + " OF " + trackName(t) + " HOLDS NO CLIP TO COPY.");
   send("w_cliphold", t, c);
-  clipboard = { kind: "clip", t, c, nl: (clipOf(model, t, c).locks || []).length };
+  clipboard = { kind: "clip", t, c, nl: (clipOf(model, t, c).locks || []).length, au: t >= 0 && tr(t).type === 3 };
   say("COPIED " + clipName(t, c) + " OF " + trackName(t) + ". CHOOSE A SLOT, THEN PASTE.");
 }
 function cutClip(t, c) {                                // held, then the slot emptied: one step of undo, as DELETE's
   if (!((tr(t).used | (t >= 0 ? madeOf(t) : 0)) >> c & 1)) return say("SLOT " + (c + 1) + " OF " + trackName(t) + " HOLDS NO CLIP TO CUT.");
+  if (t >= 0 && recSlot(t, c)) return say("SLOT " + (c + 1) + " OF " + trackName(t) + " IS BEING RECORDED INTO: IT IS NOT CUT.");      // (as it is not carried by a drag: 436)
   const nm = clipName(t, c);
   send("w_cliphold", t, c);
-  clipboard = { kind: "clip", t, c, nl: (clipOf(model, t, c).locks || []).length };
+  clipboard = { kind: "clip", t, c, nl: (clipOf(model, t, c).locks || []).length, au: t >= 0 && tr(t).type === 3 };
   if (tr(t).clip === c) send("w_launch", t, -1);
   send("w_clipop", t, c, 0);
   say(nm + " OF " + trackName(t) + " CUT. CHOOSE A SLOT, THEN PASTE. UNDO PUTS IT BACK.");
 }
-// the words of a paste or a move onto another track, said once its own destination slot shows it landed: how many of its locks did not fit
-// there, counted from that slot as it is then (366; BETA-18-REVIEW-6 S9, 427). Each paste or move waits on its own slot, so two in a second are
-// both said, in order; one that never lands (refused, which has its own words, or the project replaced) is dropped after 3 s, without words
-let landWaits = [];                                     // [{ t, k, nl, words, at, was, said }]
+// the words of a paste or a move onto another track: how many of its locks did not fit there, counted from its own destination slot (366;
+// BETA-18-REVIEW-6 S9, 427; the reader's 431). Each is said when its slot has changed or one second after it was sent, whichever comes first,
+// in the order sent, none held longer than its own second; a refusal of its command takes the oldest wait of that command away without words
+// (the refusal has its own); a project opened, made new or replaced forgets them all (projectGone)
+let landWaits = [];                                     // [{ t, k, nl, words, cmd, at, was, said }]
 const landClip = (t, k) => { try { return JSON.stringify(clipOf(model, t, k)); } catch { return ""; } };
-function landSay(t, k, nl, words) { landWaits.push({ t, k, nl, words, at: performance.now(), was: model ? landClip(t, k) : "", said: null }); }
+function landSay(t, k, nl, words, cmd = "") { landWaits.push({ t, k, nl, words, cmd, at: performance.now(), was: model ? landClip(t, k) : "", said: null }); setTimeout(landWatch, 1050); }
 function landWatch() {
   if (!landWaits.length || !model) return;
   const now2 = performance.now(), out = [];
-  for (const q of landWaits) if (q.said == null && landClip(q.t, q.k) !== q.was) {
+  for (const q of landWaits) if (q.said == null && (landClip(q.t, q.k) !== q.was || now2 - q.at >= 1000)) {
     const lost = Math.max(0, q.nl - (clipOf(model, q.t, q.k).locks || []).length);
     q.said = q.words + (lost ? ", " + lost + (lost > 1 ? " LOCKS DID NOT FIT" : " LOCK DID NOT FIT") : "") + ".";
   }
-  while (landWaits.length && (landWaits[0].said != null || now2 - landWaits[0].at > 3000)) { const q = landWaits.shift(); if (q.said != null) out.push(q.said); }
+  while (landWaits.length && landWaits[0].said != null) out.push(landWaits.shift().said);
   if (out.length) say(out.join(" "));
 }
+function landRefused(cmd) { const i = landWaits.findIndex((q) => q.cmd === cmd && q.said == null); if (i >= 0) landWaits.splice(i, 1); landWatch(); }
+// a project opened, made new or replaced: what waited on the one before is forgotten, nothing said of it (431, 432)
+function projectGone() { landWaits = []; recNews = []; }
 function copyTrack(t) {
   if (t === -3) return say("THE MASTER IS NOT COPIED WHOLE. COPY ITS CLIP FROM ITS SLOT, OR ONE OF ITS EFFECTS.");     // (287's words, from every row that copies a track: 304)
   if (t < 0) { clipboard = { kind: "track", t }; return say("COPIED " + trackName(t) + ". CHOOSE THE OTHER RETURN, THEN PASTE: IT BECOMES A COPY."); }     // (a return whole: 276)
@@ -2877,8 +2884,9 @@ function copyChosen() {
 }
 function pasteChosen() {
   if (!S || !model) return;
-  if (arrange && (lastPick === "item" || focusKind === "track") && arrCopy && showMaster && strip >= 0) return say(SNAME[strip] + " HAS NO ITEMS ON THE TIMELINE: CHOOSE A TRACK, THEN PASTE THE ITEM.");      // (never onto the hidden track: BETA-18-REVIEW-6 S11)
-  if (arrange && (lastPick === "item" || focusKind === "track") && arrCopy) return arrPaste(sel.t, asnap(Math.round((S.state[9] + S.state[12]) * 16)));      // an item: at the playhead, on the chosen track
+  const itemLast = !!arrCopy && (!clipboard || arrCopy.cb === clipboard);      // (an item copied after anything else: Cmd+V pastes what was copied last, 435)
+  if (arrange && (lastPick === "item" || focusKind === "track") && itemLast && showMaster && strip >= 0) return say(SNAME[strip] + " HAS NO ITEMS ON THE TIMELINE: CHOOSE A TRACK, THEN PASTE THE ITEM.");      // (never onto the hidden track: BETA-18-REVIEW-6 S11)
+  if (arrange && (lastPick === "item" || focusKind === "track") && itemLast) return arrPaste(sel.t, asnap(Math.round((S.state[9] + S.state[12]) * 16)));      // an item: at the playhead, on the chosen track
   const cb = clipboard;
   if (!cb) return say("NOTHING IS COPIED YET. " + CMDKEY.toUpperCase() + "+C COPIES THE CHOSEN CLIP, TRACK OR DEVICE.");
   if (cb.kind === "steps") return pasteSteps();
@@ -3985,7 +3993,8 @@ function deleteClip(t, k) {                             // the slot empty again;
 }
 // An audio track's clips are sound, played from its own places: one goes from it, or onto it, only within that track (BETA-18-REVIEW-6 S10). The
 // words of the refusal, the same for a drop and a paste; "" when it may go
-const auWhy = (from, to) => from === to || from < 0 || to < 0 || ((tr(from).type === 3) === false && (tr(to).type === 3) === false) ? "" : trackName(tr(from).type === 3 ? from : to) + "'S CLIPS ARE SOUND: THEY ARE MOVED AND PASTED WITHIN " + trackName(tr(from).type === 3 ? from : to) + " ONLY.";
+// fromAu: the clip is sound, as it was when copied (a paste) or as it is (a drag): the reader's 436
+const auWhy = (from, to, fromAu = from >= 0 && tr(from).type === 3) => from === to || from < 0 || to < 0 || (!fromAu && tr(to).type !== 3) ? "" : trackName(fromAu ? from : to) + "'S CLIPS ARE SOUND: THEY ARE MOVED AND PASTED WITHIN " + trackName(fromAu ? from : to) + " ONLY.";
 // The copied clip into slot k of t (a track, or a return or the master below 0): the slot menu's PASTE HERE and Cmd+V, one
 // code with one set of refusals (274; 287)
 function pasteClip(t, k) {
@@ -3993,10 +4002,10 @@ function pasteClip(t, k) {
   if (!clipboard || clipboard.kind !== "clip") return say("NO CLIP IS COPIED YET. COPY A CLIP FIRST.");
   if ((clipboard.t < 0) !== sx) return say(sx ? "A CLIP OF A TRACK HOLDS NOTES: IT IS PASTED ONTO A TRACK. " + trackName(t) + "'S CLIPS HOLD LOCKS ONLY." : "A CLIP OF " + trackName(clipboard.t) + " HOLDS LOCKS ONLY: IT IS PASTED ONTO A RETURN OR THE MASTER.");
   if (t >= 0 && recSlot(t, k)) return say("SLOT " + (k + 1) + " OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PASTED ONTO IT.");      // (as a drop onto it is refused: BETA-18-REVIEW-6 S10)
-  if (auWhy(clipboard.t, t)) return say(auWhy(clipboard.t, t));
+  { const why = auWhy(clipboard.t, t, !!clipboard.au); if (why) return say(why); }      // (the clip as it was copied: 436)
   send("w_clipput", t, k);
   const words = "PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t);
-  if (clipboard.t !== t) landSay(t, k, clipboard.nl | 0, words); else say(words + ".");
+  if (clipboard.t !== t) landSay(t, k, clipboard.nl | 0, words, "CLIP_PUT"); else say(words + ".");
 }
 // A clip dragged to another slot (docs/PAGE-CLIPS-SPEC.md 1, docs/M0-AUDIT.md 369): the slot under the pointer, a track's or (t below 0) a
 // return's or the master's; null outside the session's slots
@@ -4021,7 +4030,7 @@ function clipDrop() {
   send(copy ? "w_clipcopy" : "w_clipmove", q.t, q.k, to.t, to.k);
   if (!copy && chosen) { if (to.t < 0) selectStrip(-1 - to.t, to.k); else select(to.t, to.k); }
   const words = nm + " OF " + trackName(q.t) + (copy ? " COPIED TO SLOT " : " MOVED TO SLOT ") + (to.k + 1) + (to.t !== q.t ? " OF " + trackName(to.t) : "");
-  if (to.t !== q.t) landSay(to.t, to.k, nl, words); else say(words + ".");
+  if (to.t !== q.t) landSay(to.t, to.k, nl, words, copy ? "CLIP_COPY" : "CLIP_MOVE"); else say(words + ".");
 }
 // A return's or the master's slot (t below 0) has the same rows, on its own clip, by the same commands (274)
 function clipMenu(t, k) {
@@ -4374,7 +4383,7 @@ function arrMakeOwn(t, it, quiet) {
   if (!quiet) say(clipName(t, it.clip) + " ON THE TIMELINE IS NOW ITS OWN CLIP.");
   return k;
 }
-function arrCopyItem(t, it) { arrCopy = { t, len: it.len, clip: it.clip, off: it.off }; say(itemWords(t, it) + " IS COPIED."); }
+function arrCopyItem(t, it) { arrCopy = { t, len: it.len, clip: it.clip, off: it.off, cb: clipboard }; say(itemWords(t, it) + " IS COPIED."); }
 function arrPaste(t, at) {                              // the copied item laid there, trimming what it covers
   if (!arrCopy) return say("NO ITEM IS COPIED YET.");
   if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
@@ -7903,6 +7912,107 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.leftAsFound = U(t) === u0 && U(kt) === k0;
     out.ok = out.ordinary && out.busyRight && out.bothSaid && out.leftAsFound;
     window.fdSelfTest.land427Result = out; console.log("THE WORDS OF A PASTE ACROSS TRACKS page check", JSON.stringify(out));
+    return out;
+  },
+  // 431 and 432 of docs/M0-AUDIT.md (the reader on 427 and 421): the words of a paste across tracks. Ordinary first: one paste onto the kit,
+  // said with its count. (a) A clip pasted onto a slot that already holds the same clip (nothing differs): said within its second. (b) A paste
+  // the engine refuses (its refusal stood in for), then one that lands: the second said within its second, the first without words of its
+  // own. (c) A project opened, made new or replaced (`projectGone`, as the `loaded` handler calls it): a wait and a recording of the project
+  // before are forgotten, nothing said of them. -> fdSelfTest.land431Result
+  land431: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const cmdK = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: true, bubbles: true }));
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, cb: clipboard };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); ui.tab = 0; select(1, 0); frame1();
+    const t = 1, kt = [...Array(8).keys()].find((q) => tr(q).type === 2), U = (q) => tr(q).used | madeOf(q), u0 = U(t), k0 = U(kt);
+    const press = (q, k) => { frame1(); stPress(q * CW + TOPX + (CW >> 1) + 6, rowY(k) + (ROW >> 1)); };
+    const [ka, kb] = [...Array(8).keys()].filter((q) => q > 0 && !(U(kt) >> q & 1));
+    const said = (l0) => PAGE_LOG.slice(l0).flatMap((l) => l.match(/PASTED INTO CLIP \d+ OF [^.]*\./g) || []);
+    press(t, 0); cmdK("c"); await wait(200);
+    // the ordinary case
+    let l0 = PAGE_LOG.length; press(kt, ka); cmdK("v"); await wait(1300);
+    out.ordinary = said(l0).length === 1;
+    // (a) the same clip again onto it: nothing differs
+    l0 = PAGE_LOG.length; press(kt, ka); cmdK("v"); await wait(1300);
+    out.sameSaid = said(l0).length === 1;
+    // (b) a paste refused (the engine's refusal stood in for), then one that lands
+    const h = node.port.onmessage, pm = node.port.postMessage; let swallowed = 0;
+    node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT" && !swallowed) { swallowed++; setTimeout(() => h({ data: { refused: "Nothing is pasted there", cmd: "CLIP_PUT" } }), 30); return; } return pm.call(this, m, x); };
+    l0 = PAGE_LOG.length; press(kt, kb); cmdK("v"); await wait(100); node.port.postMessage = pm;
+    press(kt, kb); cmdK("v"); await wait(1300);
+    out.refusedThenSaid = said(l0).length === 1;
+    // (c) the project gone: nothing said of what waited
+    const l1 = PAGE_LOG.length;
+    landSay(kt, kb, 3, "LAND431 SHOULD NOT BE SAID"); recNews.push({ t: 2, c: 7, seen: true, step: 4, at: performance.now() - 5000, live: true });
+    if (typeof projectGone === "function") projectGone();
+    await wait(1500); frame1();
+    out.goneQuiet = !PAGE_LOG.slice(l1).some((l) => /LAND431|CLIP 8 OF/.test(l)) && !landWaits.length && !recNews.length;
+    landWaits = []; recNews = [];
+    for (const k of [ka, kb]) if (U(kt) >> k & 1 && !(k0 >> k & 1)) { send("w_clipop", kt, k, 0); await wait(200); }
+    clipboard = was.cb && was.cb.kind === "clip" ? null : was.cb; out.leaves = "the engine's held clip is the test's own (CLIP_HOLD keeps one, outside the undo); a clip copied before the test is copied again to paste it";
+    ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = U(t) === u0 && U(kt) === k0;
+    out.ok = out.ordinary && out.sameSaid && out.refusedThenSaid && out.goneQuiet && out.leftAsFound;
+    window.fdSelfTest.land431Result = out; console.log("THE WORDS OF A PASTE, EACH IN ITS SECOND page check", JSON.stringify(out));
+    return out;
+  },
+  // 435 and 436 of docs/M0-AUDIT.md (the reader on 420 and 423). Ordinary first: a timeline item copied, Cmd+V on BASS's timeline lays it.
+  // 435: an item copied, then return A's clip copied by Cmd+C, return B shown: Cmd+V pastes the clip onto return B (what was copied last), not
+  // S11's refusal. 436 (a): a note clip copied from BELL, BELL then made an audio track: pasted onto LEAD (the clip as it was copied); an audio
+  // clip copied from BELL, BELL made a synth again: refused onto LEAD. (b) Cmd+X on a slot being recorded into: refused, still recording.
+  // -> fdSelfTest.keys435Result
+  keys435: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const cmdK = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: true, bubbles: true }));
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, cb: clipboard, ac: arrCopy, s0: sselOf(0), s1: sselOf(1), lp: lastPick, fk: focusKind, bar: S.state[9] | 0, play: S.state[0] > 0 };
+    if (showMaster) { showMaster = false; strip = -1; }
+    const t = 1, base = 1024, items = () => arrParse()[t], press = (q, k) => { frame1(); stPress(q * CW + TOPX + (CW >> 1) + 6, rowY(k) + (ROW >> 1)); };
+    // the ordinary case and 435
+    select(t, 0); setArrange(true); await wait(300); frame1();
+    const n0 = items().length;
+    send("w_arrlay", t, base, 16, 0, 0); await wait(400); frame1();
+    arrCopyItem(t, items().find((i) => i.at === base)); lastPick = "item"; focusKind = "track";
+    send("w_arrseek", 128); await wait(300); cmdK("v"); await wait(500); frame1();
+    out.ordinary = items().length === n0 + 2;
+    if (out.ordinary) { cmdK("z"); await wait(500); }
+    setArrange(false); frame1();
+    send("w_sclip", 0, 2, 6); await wait(200); selectStrip(0, 6); if (!(stripSt(0).used >> 6 & 1)) send("w_toggle", -1, 6, 0, 60); await wait(400);
+    press(8, 6); await wait(400); cmdK("c"); await wait(200);
+    setArrange(true); await wait(200); selectStrip(1, 6); await wait(400); lastPick = "item"; focusKind = "track"; frame1();      // (return B's chosen slot: the engine's answer waited for)
+    cmdK("v"); await wait(600); frame1();
+    out.lastWords = heard(); out.clipPasted = !!(stripSt(1).used >> 6 & 1) && !/HAS NO ITEMS ON THE TIMELINE/.test(out.lastWords);
+    send("w_clipop", -1, 6, 0); send("w_clipop", -2, 6, 0); send("w_sclip", 0, 2, was.s0); send("w_sclip", 1, 2, was.s1); await wait(300);
+    send("w_arredit", t, base, 5, 0); await wait(300); setArrange(false); select(t, 0); frame1();
+    // 436 (a): the kind as copied
+    { const at = 7, to = 6, tt0 = tr(at).type, toU = () => tr(to).used | madeOf(to), te = [...Array(8).keys()].find((q) => q > 0 && !(toU() >> q & 1)), u6 = toU();
+      const had = (tr(at).used >> 0) & 1; if (!had) { send("w_toggle", at, 0, 0, 60); await wait(400); }      // (BELL's first clip, a note in it)
+      press(at, 0); cmdK("c"); await wait(200);
+      send("w_tracktype", at, 3, 0); await wait(500); frame1();
+      press(to, te); cmdK("v"); await wait(600); frame1();
+      out.notesWords = heard(); out.notesPasted = !!(toU() >> te & 1);
+      if (toU() !== u6) { send("w_clipop", to, te, 0); await wait(300); }
+      const d = new Float32Array(22050); for (let i = 0; i < d.length; i++) d[i] = 0.2 * Math.sin(i / 9);
+      send("w_sample", at, 0, d, "S436AUDIO", 1); send("w_audioclip", at, 1, 0, 0, 0); send("w_cliplen", at, 1, 16); await wait(600); frame1();
+      press(at, 1); cmdK("c"); await wait(200);      // (an audio clip)
+      for (let i = 0; i < 8 && tr(at).type !== tt0; i++) { send("w_undo", 0); await wait(300); }
+      frame1(); press(to, te); cmdK("v"); await wait(600); frame1();
+      out.audioWords = heard(); out.audioRefused = /CLIPS ARE SOUND/.test(out.audioWords) && toU() === u6;
+      if (toU() !== u6) { send("w_clipop", to, te, 0); await wait(300); }
+      if (!had) { send("w_toggle", at, 0, 0, 60); await wait(300); }
+      out.bellBack = tr(at).type === tt0; }
+    // 436 (b): Cmd+X on a slot being recorded into
+    { const U2 = () => tr(t).used | madeOf(t), e2 = [...Array(8).keys()].find((q) => q > 0 && !(U2() >> q & 1));
+      send("w_recclip", t, e2); await wait(600); frame1();
+      press(t, e2); cmdK("x"); await wait(400); frame1();
+      out.cutWords = heard(); out.cutRefused = recSlot(t, e2) && /IS BEING RECORDED INTO/.test(out.cutWords);
+      send("w_rec", 0); send("w_play", 0); await wait(400); if (U2() >> e2 & 1) { send("w_clipop", t, e2, 0); await wait(300); } }
+    send("w_arrseek", was.bar); lastPick = was.lp; focusKind = was.fk; arrCopy = was.ac;
+    clipboard = was.cb && was.cb.kind === "clip" ? null : was.cb; out.leaves = "the engine's held clip is the test's own (CLIP_HOLD keeps one, outside the undo); a clip copied before the test is copied again to paste it";
+    ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); if (was.play) send("w_play", 1); frame1();
+    out.leftAsFound = items().length === n0;
+    out.ok = out.ordinary && out.clipPasted && out.notesPasted && out.audioRefused && out.bellBack && out.cutRefused && out.leftAsFound;
+    window.fdSelfTest.keys435Result = out; console.log("WHAT WAS COPIED LAST, AND THE CLIP AS COPIED page check", JSON.stringify(out));
     return out;
   },
   // Item 1 of docs/PAGE-CLIPS-SPEC.md, a clip dragged to another slot (docs/M0-AUDIT.md 369). Ordinary first: a press on a clip's slot that does not
