@@ -16967,3 +16967,27 @@ Tests (499 and 500): on 2.3 alone, `make check` passed every target but host-tes
 port 7742, which that case starts its second host on, was held by another session's page server (`web/server.mjs`).
 With the port free again, `make check` on 2.3 and 2.4 together exited 0 (no FAIL line); `make golden` "the sound is as
 recorded".
+
+## 501. Undo then redo made exact: a clip REC_CLIP recorded (F3), a row put in and chosen since (F4) (refactor phase 2.5, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.5, from clip-fuzz's findings (Builder T, 17 December 2026). Each has a `cliptest`
+pin that failed on `a492d42` (2.4) and passes now; a third check keeps the fix from overriding a choice made between the
+undo and the redo.
+
+- F3: the undo of `REC_CLIP`'s own step gives back the chosen clip before the recording (395); its redo gave the clip
+  back but left that chosen clip. Now the undo tells the step undone what the chosen clip was (`u_sel_redo`, new in
+  `core/model.c`), and its redo gives it back where the chosen clip is still as the undo left it, by the same path as
+  answer 3's undo (`u_sc_*`, 498).
+- F4: a row put in (`SCENE_OP` 2) and its slot chosen since (a clip now, `row_chosen`): its undo moved the chosen clip
+  onto the clip that came up into the row and marked that one a clip; its redo moved both down with their row. Now the
+  undo keeps, in the row snapshot, each track's and strip's chosen clip and the row's used mark as it found them, the
+  chosen clip as it left it, and whether its `row_chosen` made the clip it left chosen a clip (`row_undo_keep`). The
+  redo, where the chosen clip is still as the undo left it, gives the chosen clip back and takes that mark back
+  (`row_redo_give`); the row's used mark always. A clip chosen between the undo and the redo stays chosen and moves
+  with its row.
+
+New `cliptest` checks: "F3: undo then redo of a clip REC_CLIP recorded gives the project back exactly, its chosen clip
+as the recording left it"; "F4: undo then redo of a row put in, its slot chosen since, gives the project back exactly";
+"F4: a clip chosen after the undo of a row put in stays chosen through its redo, moving with its row".
+
+Tests: `clip-test` all passed; `make check` exited 0 (no FAIL line; seq-test's ratchet timing check failed once at high load before it, alone, and passed twice when run again); `make golden` "the sound is as recorded".

@@ -2629,6 +2629,12 @@ int u_mv_t = -1, u_mv_from, u_mv_to, u_mv_sel = -1, u_mv_sela = -1;
 /* the newest step, with the steps joined to it, changed track t's chosen clip from sel to sela (a clip moved to another track or deleted: the owner's
  * answer 3): an undo gives back sel, a redo sela (u_sc_*), where the chosen clip is still as the step left it (498) */
 int u_sc_t = -1, u_sc_sel, u_sc_sela;
+void u_sel_redo(int t, int sel, int sela)               /* the group just undone (the first that a redo takes): its redo gives track t's chosen clip sela again,
+                                                           where it is still sel, as the undo left it (F3, 501) */
+{
+    if (u_r && u_n < NUNDO)
+        U[u_n].sct = (int8_t)t, U[u_n].scb = (int8_t)sel, U[u_n].sca = (int8_t)sela;
+}
 void u_mark_sel(int t, int sel, int sela)
 {
     int i = u_n - 1;

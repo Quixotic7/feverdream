@@ -694,6 +694,51 @@ static void test_rows(void)
     }
 }
 
+/* ------------------------------------------------------------------ undo then redo exact (refactor phase 2.5, clip-fuzz's F3 and F4, docs/M0-AUDIT.md 501) */
+static void test_exact(void)
+{
+    char why[400];
+    char *a, *b;
+    int sel;
+    /* F3: a clip REC_CLIP recorded, its recording ended: undo takes it out and gives back the chosen clip before it; redo gives back the clip and the
+     * chosen clip as the recording left it */
+    fresh();
+    C(FC_REC_CLIP, 5, 3, 0, 0, 0, 0);
+    w_render(128);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    a = text(), sel = P.t[5].clip_sel;
+    UNDO();
+    REDO();
+    b = text();
+    snprintf(why, sizeof why, "chosen %d after the recording, %d after undo and redo; the project %s", sel + 1, P.t[5].clip_sel + 1, same(a, b) ? "as it was" : "DIFFERS");
+    ok("F3: undo then redo of a clip REC_CLIP recorded gives the project back exactly, its chosen clip as the recording left it", sel == 3 && P.t[5].clip_sel == 3 && same(a, b), why);
+    free(a), free(b);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* F4: a row put in, then its empty slot chosen (a clip now): undo then redo gives the chosen clip and that empty clip back */
+    fresh();
+    C(FC_SCENE_OP, -1, -1, 1, 2, 0, 0);
+    C(FC_LAUNCH, 2, 2, 0, 0, 0, 0);
+    a = text(), sel = P.t[2].clip_sel;
+    UNDO();
+    REDO();
+    b = text();
+    snprintf(why, sizeof why, "chosen %d after the launch, %d after undo and redo (used %d); the project %s", sel + 1, P.t[2].clip_sel + 1, used(2, 2),
+             same(a, b) ? "as it was" : "DIFFERS");
+    ok("F4: undo then redo of a row put in, its slot chosen since, gives the project back exactly", sel == 2 && P.t[2].clip_sel == 2 && used(2, 2) && same(a, b), why);
+    free(a), free(b);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* .. while a clip chosen after the undo stays chosen through the redo */
+    fresh();
+    notes(2, 9, 1);
+    C(FC_SCENE_OP, -1, -1, 1, 2, 0, 0);
+    C(FC_LAUNCH, 2, 2, 4, 0, 0, 0);
+    UNDO();
+    C(FC_LAUNCH, 2, 9, 4, 0, 0, 0);                     /* (the clip with a note: on row 10 again while the row put in is undone) */
+    REDO();
+    snprintf(why, sizeof why, "chosen %d after the redo", P.t[2].clip_sel + 1);
+    ok("F4: a clip chosen after the undo of a row put in stays chosen through its redo, moving with its row", P.t[2].clip_sel == 10 && nn(2, 10) == 1, why);
+}
+
 /* ------------------------------------------------------------------ refusals whose words a reply once could not hold whole (Q7: the owner's words, 490) */
 static void test_words(void)
 {
@@ -896,6 +941,7 @@ int main(void)
     test_paste();
     test_delete();
     test_rows();
+    test_exact();
     test_words();
     test_limit();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);

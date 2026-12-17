@@ -1250,7 +1250,8 @@ void fd_rec_off(void) { rl_end(); }
  * clip that moves with its row plays on; the arrangement's items, the clip a track has chosen and what it plays or
  * waits to play follow their clips */
 typedef struct { uint8_t t; fd_arr a; } rowitem;
-typedef struct { int used, op, k; fd_clip clip[FD_NT], sclip[3]; char name[12]; int ni; rowitem item[FD_NT * FD_NARR]; uint8_t sb[FD_NT][FD_NCO], sa[FD_NT][FD_NCO]; } rowsnap;     /* (sclip: the returns' and the master's clips in the row, as the tracks': BETA-18-REVIEW B2, 292) */
+typedef struct { int used, op, k; fd_clip clip[FD_NT], sclip[3]; char name[12]; int ni; rowitem item[FD_NT * FD_NARR]; uint8_t sb[FD_NT][FD_NCO], sa[FD_NT][FD_NCO];
+                 uint8_t usel[FD_NT + 3], usela[FD_NT + 3], uused[FD_NT + 3], umark[FD_NT + 3]; } rowsnap;     /* (usel ..: a row put in, as its undo found it: 501) */     /* (sclip: the returns' and the master's clips in the row, as the tracks': BETA-18-REVIEW B2, 292) */
 #define NRSN 13                                         /* (one more than the journal holds: a slot is free whenever one is wanted) */
 static rowsnap RSN[NRSN];
 static struct { int has; fd_clip clip[FD_NT], sclip[3]; char name[12]; } g_rowcb;
@@ -1438,6 +1439,33 @@ static void row_give(rowsnap *q)                        /* DELETE undone: the ro
     for (i = q->ni - 1; i >= 0; i--)
         m_arr_lay(&P.t[q->item[i].t], (int)q->item[i].a.at, q->item[i].a.len, q->k, q->item[i].a.off);
 }
+/* A row put in, undone: the chosen clips and the row's used marks as the undo found them (the row may have been chosen, and so made a clip, after it
+ * was put in), and as it left them; its redo gives them back where the chosen clip is still as the undo left it (F4, 501). A track's, then a strip's */
+static uint8_t *row_sel(int h) { return h < FD_NT ? &P.t[h].clip_sel : &P.ssel[h - FD_NT]; }
+static uint8_t *row_used(int h, int k) { return h < FD_NT ? &P.t[h].clip[k].used : &P.sclip[h - FD_NT][k].used; }
+static void row_undo_keep(rowsnap *q, int when)        /* when 0: before the row goes, 1: after */
+{
+    int h;
+    for (h = 0; h < FD_NT + 3; h++) {
+        if (when)                                       /* (.. and whether the undo's row_chosen will mark the clip it leaves chosen as a clip) */
+            q->usela[h] = *row_sel(h), q->umark[h] = h < FD_NT && !*row_used(h, q->usela[h] % FD_NC);
+        else
+            q->usel[h] = *row_sel(h), q->uused[h] = *row_used(h, q->k);
+    }
+}
+static void row_redo_give(rowsnap *q, const uint8_t *still)
+{
+    int h;
+    for (h = 0; h < FD_NT + 3; h++) {
+        *row_used(h, q->k) = q->uused[h];
+        if (still[h]) {
+            const int was = q->usela[h] % FD_NC, at = was >= q->k ? was + 1 : was;     /* (where row_open moved the clip the undo left chosen) */
+            if (q->umark[h] && at < FD_NC && at != q->usel[h])
+                *row_used(h, at) = 0;                   /* (the mark the undo's row_chosen gave it, taken back) */
+            *row_sel(h) = q->usel[h];
+        }
+    }
+}
 static void row_chosen(void)                            /* a track's chosen clip is always one of its clips, as a file read makes it */
 {
     int t;
@@ -1458,7 +1486,17 @@ void u_row_swap(int rs)                                 /* an undo or a redo of 
     q = &RSN[rs];
     switch (q->op) {
     case 1: row_swap_in(q); break;
-    case 2: if (q->used == 1) row_close(q->k), row_src_put(q->sb), q->used = 2; else row_open(q->k), row_src_put(q->sa), q->used = 1; break;
+    case 2:
+        if (q->used == 1)
+            row_undo_keep(q, 0), row_close(q->k), row_src_put(q->sb), row_undo_keep(q, 1), q->used = 2;
+        else {
+            uint8_t still[FD_NT + 3];
+            int h;
+            for (h = 0; h < FD_NT + 3; h++)
+                still[h] = *row_sel(h) == q->usela[h];
+            row_open(q->k), row_src_put(q->sa), row_redo_give(q, still), q->used = 1;
+        }
+        break;
     case 3: if (q->used == 1) row_give(q), row_src_put(q->sb), q->used = 2; else row_take(q), row_src_put(q->sa), q->used = 1; break;
     }
     row_chosen();
@@ -2678,7 +2716,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             r->result = (k->a ? u_redo() : u_undo()) != 0;
             if (r->result && !k->a && u_rc_t >= 0 && u_rc_t < FD_NT) {     /* REC_CLIP's own step undone: the slot is as it was, nothing plays it or waits on it, and the
                                                                              * chosen clip is the one before, whatever the slot's used mark (395) */
-                const int rt = u_rc_t, rcl = u_rc_c, s0 = u_rc_sel & (FD_NC - 1);
+                const int rt = u_rc_t, rcl = u_rc_c, s0 = u_rc_sel & (FD_NC - 1), now = P.t[rt].clip_sel;
                 if (Q.tr[rt].queued == rcl)
                     Q.tr[rt].queued = -1;
                 if (Q.tr[rt].clip == rcl)
@@ -2688,6 +2726,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     if (!P.t[rt].clip[s0].used)
                         P.t[rt].clip[s0].used = 1;      /* (a chosen clip is one of its clips: as row_chosen) */
                 }
+                if (P.t[rt].clip_sel != now)            /* .. and its redo gives back the chosen clip as the recording left it (F3, 501) */
+                    u_sel_redo(rt, P.t[rt].clip_sel, now);
             }
         }
         marks_forget();
