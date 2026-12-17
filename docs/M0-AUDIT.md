@@ -15116,3 +15116,48 @@ lock landed; RECORD 0 gave 32 steps.
 Tests: `test_rec_reader2` 469. After: all pass.
 
 `make check` for 466-469: EXIT 0, 2226 ok rows. One commit holds the four (they share `rec_busy` and PARAM_SET's lines); 465, the Move's words, is its own.
+
+## 465. The Move never speaks or shows success for a command the engine refused (the fifth reader; `core/ctl.c`, given to builder 13 for this item)
+
+Said first by `tools/locktest.c`'s new check on the tree before (`0b0cdfc`, `core/ctl.c` as at `3d12b29`): FAIL. With a page's REC_CLIP
+recording into track 2's clip 5, the Move's chosen clip: Loop held and its SPEED, DIRECTION and FEEL pads said "Speed: ...", "Direction:
+...", "Feel: ..." and no refusal (`param()` is quiet); a quick click said the refusal and "Step 3 on"; a step held and knob 1 turned three
+detents said NO ROOM FOR LOCKS three times; Copy + step pasted with five refusals said, then "Step 6 pasted", and Copy's arming used up.
+
+- **Builder 14's hunks:** read first (`git diff 3d12b29 claude/b18-fm1-f1faf7 -- core/ctl.c`: 5911 `mix_step_up`, 9165-9172 `on_note`'s
+  list-open return, 9672 `c_fm1_browse`). None of the lines below lies in them; the nearest (the knob touch at 9193) is twenty lines from
+  `on_note`'s.
+- **The rule (the design session's):** a gesture whose command is refused says the refusal once (NOT DONE and the engine's sentence, as
+  `clip()` does), says and shows nothing of success, and leaves the gesture's own state as it was before the press.
+- **The fix (`core/ctl.c`):**
+  - One event of the Move's surface (`c_midi`) is one gesture: once `refused()` has spoken in it, every later word (`say`, made a macro in
+    this file), toast, `shown` and `pop_text` of that event is held back. Outside such an event (the FM-1's own calls, timers) nothing
+    changes. A knob says its refusal once for its touch: a refusal of the same knob in the same touch is not said again (the touch's start
+    or end clears it).
+  - Loop Mode: SPEED, DIRECTION and FEEL check `param()`'s answer and call `refused()`; the loop length's pop shows only when CLIP_SPAN was
+    taken; a lane's three stop at the first refusal (`lane_put_k`).
+  - A held step and a knob: only the engine's own no-room refusal ("That clip has no room ...") says NO ROOM FOR LOCKS, as before, for each
+    step; any other refusal is said as the engine gave it, once, and the turn stops there.
+  - Copy + step: the paste stops at its first refusal (`cb_paste`, `cb_put`), says nothing of pasting, and Copy stays armed with its marks
+    (the armed step's caller no longer clears them after a refused paste). Page copy: stops at the first refusal, no "Page A pasted to page
+    B". New pages: CLIP_SPAN refused, the ghost page left as it was, no "New pages ...". The lane knob: its words held back after the
+    refusal.
+- **Every caller that sends one of 461's commands and then speaks or shows** (by function; "fixed" where a line changed, "checked" where the
+  event's hold covers its words and pictures and it changes no state of its own after a refusal): `loop_pad` fixed (SPEED, DIRECTION,
+  FEEL, the loop length); `enc_turned` fixed (the held step's two lock paths, the lane knob by the hold); `cb_paste`, `cb_put` fixed;
+  `page_copy` fixed; `loop_step_up` fixed (new pages); `lane_put_k` fixed; the armed step (`note_step_down`'s paste) fixed; `note_step_up`
+  (quick click: `step_fill`, `step_unfill`, its `grow()`) checked; `trig_set`, `cb_trig`, `edit_steps`, `step_semis`, `shift_step`,
+  `step_delete`, `tool_apply`, `wheel_turn`, `track_btn`, `pad_down`, `pad_off`, `lanes_follow`, `loop_step_down`, `on_cc`'s two
+  (CAPTURE and its clearing), `slice_to_kit` (a new kit's clip, never a recording's) checked. Left as the reader found them right: Capture
+  (8838-8849), the SEQ CLIP-page knob (7120-7122), `g_keep`. Not driven by the check but covered by the hold: page copy, new pages, the
+  lane knob (their gestures were not built into the check; their lines are above).
+- **With no REC_CLIP** the same gestures say what they did, as at `3d12b29` (SPEED, DIRECTION, FEEL said, a quick click "Step 3 on", a
+  paste "Step 6 pasted" and Copy then let go), checked on `0b0cdfc` and after.
+
+Tests: `tools/locktest.c` (`make lock-test`, the simulator's whole app with the Move's control thread and a page's commands; mine, please
+check: no other tool drives `core/ctl.c` with an engine outside the FM-1's own, `tools/fm1test.c`, builder 14's): REC_CLIP sent as a page
+sends it, then on the Move the paste, Loop's SPEED, DIRECTION and FEEL, a quick click and a held step with knob 1 turned three detents: each
+exactly one refusal, no word of success, the clip's speed, direction, feel and locks as they were, Copy still armed; then the same with no
+REC_CLIP. Before: the first FAIL (as above), the second passes. After: both pass.
+
+`make check` for 465: EXIT 0, 2228 ok rows.
