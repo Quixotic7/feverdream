@@ -6,7 +6,7 @@
 // disagree. The sound, the sequencer and the project live in fd.wasm (js/worklet.js).
 import { FONT5 } from "./font5.js";
 import { SILK } from "./silk.js";
-import { FLAG_BACK, FLAG_CONT, command, gesture, isClipEdit, sender } from "./cmds.js";
+import { FLAG_BACK, FLAG_CONT, busyClip, command, gesture, isClipEdit, sender } from "./cmds.js";
 import { applyDelta, fromSnapshot } from "./model.js";
 import { clipOf, derive, state as stateOf, stepsCut, stepsPut, stepsTake } from "./view.js";
 import { FEVER_ARTS, FEVER_PALS, feverFrame, feverReady, feverScene, feverState, feverTick } from "./fever.js";
@@ -411,7 +411,7 @@ const send = (f, ...a) => {
     send.each = false; lockStep = last;
     return;
   }
-  send1(f, ...a);
+  return send1(f, ...a);      // (false: not sent, its clip being recorded into, 474)
 };
 // A sound this page kept, given back to its engine where it was: no change, so no step of undo (docs/M0-AUDIT.md 132)
 function sendBack(f, ...a) {
@@ -448,6 +448,7 @@ const send1 = (f, ...a) => {
   if ((f === "w_pad" && a[2] > 0) || (f === "w_midiin" && (a[1] & 0xf0) === 0x90 && a[3] > 0)) zHandAt = performance.now();     // a note played by hand: ZONES' chosen zone follows it (zonesFollow)
   const m = command(f, a, { lock: { t: loT(), c: loC(), step: lockStep }, sel, inst: instOf, arm: !noRec && ui.arm !== false });     // (the chosen step's owner, the lane owner: a return's step locks only the return's values, BETA-18-REVIEW-2 R3, 306)        // the call as a command (js/cmds.js): what it means is all in the record
   if (!m) return;
+  { const bc = busyClip(m.name, m.k); if (bc >= 0 && recSlot(m.k.t, bc)) { recBusy(m.k.t, bc); return false; } }     // (its clip being recorded into: not sent, 474)
   let flags = null;
   if (arrange && ui.tab === 1 && isClipEdit(m.name, m.k) && m.k.c >= 0 && m.k.c < 16) {      // the first change to a linked item's notes, opened from the timeline: it becomes its own (the arranger's notes 1), one step of undo with the change
     const it = arrChosen();
@@ -767,12 +768,14 @@ function unlockPar(dv, p) {                             // the value's lock off 
 // With no step chosen: the value's locks in the chosen clip, all of them (the owner's: a value taken off every step it is
 // locked on at once, where a chosen step takes it off that step). Its lane goes with them, as TAKE THE LANE AWAY has it
 const parLane = (dv, p) => { const inst = instOf(sel.t, dv); return (inst && sel.c >= 0 && seqLanes(sel.t, sel.c).find((L) => L.inst === inst && L.param === p.id && L.locks.size)) || null; };
+// every lock of a lane off clip c of track t: false when not sent, its clip being recorded into (474), and then the page's lanes stay as they were
+function locksOff(t, c, L) { send("w_mark", t, c); for (const st of [...L.locks.keys()]) if (send("w_lockdel", t, c, st, L.inst, L.param) === false) return false; return true; }
 function unlockAll(dv, p) {
   const t = sel.t, c = sel.c, L = parLane(dv, p);
   if (!L) return say(p.label + " IS NOT LOCKED ON ANY STEP OF " + clipName(t, c).toUpperCase() + ".");
   const n = L.locks.size, a = laneAdd.get(t + ":" + c);
+  if (!locksOff(t, c, L)) return;
   if (a && a.includes(L.k)) a.splice(a.indexOf(L.k), 1);
-  send("w_mark", t, c); for (const st of [...L.locks.keys()]) send("w_lockdel", t, c, st, L.inst, L.param);
   say(p.label + " UNLOCKED FROM " + (n > 1 ? "ALL " + n + " STEPS" : "THE ONE STEP") + " IT WAS LOCKED ON IN " + clipName(t, c).toUpperCase() + ". UNDO PUTS " + (n > 1 ? "THEM" : "IT") + " BACK.");
 }
 function setPar(dv, p, v) {
@@ -1881,10 +1884,11 @@ async function run() {
         if (e.data.sound && e.data.sound.ask) { const f = soundAsks.get(e.data.sound.ask); soundAsks.delete(e.data.sound.ask); if (f) f(e.data.sound); }
         else if (e.data.sound) gotSound(e.data.sound);           // a place's sound out of the engine: what was just recorded, for this page to keep
         if (e.data.names) names = e.data.names;
-        if (e.data.refused) landRefused(e.data.cmd || "");      // (a paste's or a move's entry taken away; the Move's refusal names no command: 445)
+        const busyNo = !!e.data.refused && /^That clip is being recorded\b/.test(String(e.data.refused));     // (the engine's REC_BUSY, by its own words: no paste's, move's or kit's answer, whoever sent it, 475)
+        if (e.data.refused && !busyNo) landRefused(e.data.cmd || "");      // (a paste's or a move's entry taken away; the Move's refusal names no command: 445)
         if (e.data.refused) {      // the engine said no, and why. While a kit's take-off waits, a refusal of it (an UNDO's, or one that names no command: the Move's link) is its answer: not taken off,
           // unless the kit is in fact off the track already (an undo took it off: P3), when nothing is said of it (the design session's P3, P5: docs/M0-AUDIT.md 359)
-          const b = kitBack && (!e.data.cmd || e.data.cmd === "UNDO") ? kitBack : null, gone = !!b && kitGone(b) && /^The kit stays on/.test(String(e.data.refused));
+          const b = kitBack && !busyNo && (!e.data.cmd || e.data.cmd === "UNDO") ? kitBack : null, gone = !!b && kitGone(b) && /^The kit stays on/.test(String(e.data.refused));
           if (b) kitBackEnd(gone);
           if (!gone) say(String(e.data.refused).toUpperCase() + ".");
         }
@@ -2272,6 +2276,20 @@ async function audioRec() {
 let recNews = [];                                       // [{ t, c, seen, step, at, live }]: the clips of notes this page began recording; live: the engine has shown it recording
 const recBits = (t) => (t >= 0 && S && S.state ? S.state[16 + t * 20 + 6] | 0 : 0);
 const recSlot = (t, k) => { const b = recBits(t); return (b >> 2 & 1 && (b >> 4) - 1 === k) || (t >= 0 && tr(t).type === 3 && recHere(t, k) && recOn()); };
+// An edit of a clip being recorded into (REC_CLIP's, or an audio track's sound: recSlot) is not sent: the engine would refuse it (docs/M0-AUDIT.md 461).
+// One guard where every command passes (send1, by the command's kind and its clip, js/cmds.js busyClip): the press, the key or the drag in hand
+// ends there, said once a gesture in the page's own words; the words its caller would say after are held back for the rest of that task, and a
+// drag's at its release, so no success is said (BETA-18-REVIEW-6, the design session's rule, 474)
+let busyNow = false, busyGest = -1, busyAt = { t: -1, c: -1, ms: 0 }, keyRep = false;     // keyRep: the key in hand is a held key's repeat
+function busyHush() { if (!busyNow) { busyNow = true; queueMicrotask(() => { busyNow = false; }); } }
+function recBusy(t, c) {
+  busyHush();
+  if (drag) { drag.busy = true; drag.dead = true; }     // (no move of it goes on; let go, it is no click and no drop)
+  const ms = performance.now();
+  if (gest.id() === busyGest || (keyRep && busyAt.t === t && busyAt.c === c && ms - busyAt.ms < 1000)) return;      // (a key held: its repeats are gestures of their own, said at most once a second)
+  busyGest = gest.id(); busyAt = { t, c, ms };
+  sayNow(clipName(t, c).toUpperCase() + " OF " + trackName(t) + " IS BEING RECORDED: IT IS EDITED WHEN THE RECORDING ENDS.");
+}
 const recWaits = (t, k) => (t >= 0 && tr(t).type === 3 ? recHere(t, k) && recState() === 3 : !!(recBits(t) >> 3 & 1));      // its end waits for the bar line
 function recordClip(t, k) {
   const T = tr(t);
@@ -6935,8 +6953,96 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   },
   // A track's value turned with a return's step chosen (BETA-18-REVIEW-2 R3, docs/M0-AUDIT.md 306): the track's fader, pan and send are set,
   // never locked into the hidden track's clip; a step chosen on the track still locks them there. -> fdSelfTest.lock306Result
+  // BETA-18-REVIEW-6, the design session's 474: while a clip is being recorded into, the page sends no edit to it, says once a gesture that it is
+  // being recorded, and no words of success; nothing of its own changes. By real presses on a clip recorded by REC_CLIP, one of each kind: a loop
+  // mark dragged, a step clicked, a lane drawn, a step tool's knob, LENGTH, a note dragged. The recording goes on and ends with whole bars; the
+  // same presses after it has ended change the clip as before. -> fdSelfTest.rec474Result
+  rec474: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const ev = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, seqTab: ui.seqTab, card: !!ui.seqCard, big: bigKey, pg: stepPg, fol: pgFollow, lanes: new Map([...laneAdd].map(([q, v]) => [q, v.slice()])) };
+    const t = 1, used = () => tr(t).used | madeOf(t), u0 = used(), k = [...Array(8).keys()].find((q) => q > 0 && !(used() >> q & 1));
+    const sent = [], post = node.port.postMessage;
+    node.port.postMessage = function (m, x) { if (m && m.name) sent.push(m); return post.call(this, m, x); };
+    const body = () => { const q = clipOf(model, t, k); return JSON.stringify([q.notes || [], q.locks || []]); };
+    const find = (re) => { frame1(); return hits.find((h) => re.test(h.tip || "")); };
+    const mid = (h) => [h.x + (h.w >> 1), h.y + (h.h >> 1)];
+    const show = async (tab) => { if (showMaster) { showMaster = false; strip = -1; } ui.tab = tab; select(t, k); stepPg = 0; pgFollow = false; await wait(150); frame1(); };
+    const note = () => { const g = loopGeo, n = (clipOf(model, t, k).notes || [])[0];      // (its place found as the pointer finds it: where the grid's words name a note)
+      if (!g || !n) return null;
+      rollX = Math.max(0, n[0] - 2); frame1(); const g2 = loopGeo; if (!g2) return null;     // (its step in sight)
+      const x = g2.ox + g2.gx + Math.round((n[0] + n[1] / 24 - g2.sx + 1) * g2.cw);
+      for (let y = TABY; y < H; y += 2) { mouse.x = x; mouse.y = y; frame1(); if (hits.some((h) => /: a note .* Drag it to another step/.test(h.tip || ""))) return [x, y]; }
+      return null; };
+    // each press: [what, the view, how it is found and moved]
+    const presses = [
+      ["loop", 1, () => { let h = find(/^The loop's end: step \d+\./); if (!h) { rollX = 1e9; h = find(/^The loop's end: step \d+\./); }     // (a longer clip: its end in sight at the right)
+        const e = h ? +/step (\d+)/.exec(h.tip)[1] : 0, dx = (e > 16 ? -16 : 16) * (loopGeo ? loopGeo.cw : 8);      // a page shorter, or one longer
+        return h && [mid(h), [mid(h)[0] + Math.sign(dx) * 3, mid(h)[1]], [mid(h)[0] + dx, mid(h)[1]]]; }],
+      ["lane", 0, () => { frame1(); const h = hits.find((q) => q.cursor === "crosshair" && q.start && q.y < TABY); return h && [[h.x + 4, h.y + 4], [h.x + 30, h.y + 8], [h.x + 60, h.y + (h.h >> 1)]]; }],     // (in the steps' large view; its words are the pointer's, over it)
+      ["tool", 0, () => { const h = find(/^Rotate: every step/); return h && [mid(h), [mid(h)[0], mid(h)[1] - 4], [mid(h)[0], mid(h)[1] - 30]]; }],
+      ["length", 1, () => { const h = find(/^Length \d+ steps: the clip's end/); return h && [mid(h), [mid(h)[0], mid(h)[1] - 4], [mid(h)[0], mid(h)[1] - 60]]; }],
+      ["note", 1, () => { const p = note(); return p && [p, [p[0] + 3, p[1]], [p[0] + (loopGeo ? loopGeo.cw * 2 : 30), p[1] - 16]]; }],
+      ["step", 0, () => { const h = find(/^Step \d+: (?!empty)/); return h && [mid(h)]; }],
+    ];
+    const press = async ([what, tab, how]) => {
+      await show(tab); if (what === "tool") ui.seqTab = 2; if (what === "lane") ui.seqTab = 0; frame1();
+      if (what === "lane" && bigKey !== "seq") { bigToggle("seq"); await wait(200); frame1(); }     // (the steps' large view, where the lanes are: opened as its EXPAND does)
+      const shut = () => { if (bigKey === "seq") bigToggle("seq"); frame1(); };
+      const path = how(); if (!path) { if (what === "lane") shut(); return { what, found: false }; }
+      const b0 = body(), l0 = JSON.stringify([...laneAdd]), n0 = PAGE_LOG.length, s0 = sent.length, sn0 = JSON.stringify(selNote);
+      ev("pointermove", ...path[0]); ev("pointerdown", ...path[0]);
+      for (const p of path.slice(1)) { ev("pointermove", ...p); frame1(); await wait(60); }
+      const last = path[path.length - 1]; ev("pointerup", ...last); await wait(450); frame1();
+      const said = PAGE_LOG.slice(n0).map((l) => l.slice(20)), edits = sent.slice(s0).filter((m) => m.k.t === t && m.k.c === k && (busyClip(m.name, m.k) === k || (m.name === "PARAM_SET" && m.k.b >= 0))).length;     // (a lock as posted: its step in b)
+      const selOk = JSON.stringify(selNote) === sn0 || (!!selNote && (clipOf(model, t, k).notes || []).some((n) => n[0] === selNote.s && n[2] === selNote.p));     // (a note pressed is chosen: still the one that is there)
+      if (what === "lane") { shut(); await wait(150); }
+      return { what, found: true, edits, said, same: body() === b0 && JSON.stringify([...laneAdd]) === l0 && selOk && !seqLive };
+    };
+    try {
+      if (showMaster) { showMaster = false; strip = -1; }
+      setArrange(false); ui.seqCard = true; await show(0);
+      recordClip(t, k); await wait(600);
+      send("w_pad", t, 60, 100); await wait(300); send("w_pad", t, 60, 0); await wait(400);     // a note played into it
+      const ld = laneDevs(t).filter((d) => d.role !== "seq").find((d) => [0, 1, 2, 3].some((q) => laneQ(d, laneType(d), q))), lq = ld ? [0, 1, 2, 3].find((q) => laneQ(ld, laneType(ld), q)) : -1;
+      if (ld) laneAdd.set(t + ":" + k, [(ld.id >>> 0) + ":" + lq]);     // a lane of one of its values shown, to draw in
+      for (let i = 0; i < 40 && !(clipOf(model, t, k).notes || []).length; i++) await wait(100);
+      out.recording = recSlot(t, k) && (clipOf(model, t, k).notes || []).length === 1;
+      out.during = [];
+      for (const pr of presses) out.during.push(await press(pr));
+      out.found = out.during.every((r) => r.found);
+      out.nothingSent = out.during.every((r) => r.found && r.edits === 0);
+      out.oneSentence = out.during.every((r) => r.found && r.said.length === 1 && / IS BEING RECORDED: IT IS EDITED WHEN THE RECORDING ENDS\.$/.test(r.said[0]));
+      out.nothingLocal = out.during.every((r) => r.found && r.same);
+      out.goesOn = recSlot(t, k);
+      recordStop(t, k);
+      for (let i = 0; i < 60 && recSlot(t, k); i++) await wait(100);
+      await wait(300);
+      out.ended = !recSlot(t, k); out.bars = (clipOf(model, t, k).len | 0) % 16 === 0 && (clipOf(model, t, k).notes || []).length === 1;
+      send("w_play", 0); await wait(300);
+      out.after = [];
+      for (const pr of presses) out.after.push(await press(pr));
+      out.worksAfter = out.after.every((r) => r.found && r.edits > 0 && !r.said.some((w) => / IS BEING RECORDED/.test(w)));
+    } finally {
+      node.port.postMessage = post;
+      send("w_rec", 0); send("w_play", 0); await wait(300);
+      if (!(u0 >> k & 1)) { send("w_clipop", t, k, 0); await wait(300); }
+      laneAdd.clear(); for (const [q, v] of was.lanes) laneAdd.set(q, v);
+      if (bigKey !== was.big) bigKey = was.big;
+      ui.seqCard = was.card; ui.seqTab = was.seqTab; stepPg = was.pg; pgFollow = was.fol; ui.tab = was.tab; setArrange(was.arr);
+      select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    }
+    out.leftAsFound = used() === u0;
+    out.ok = out.recording && out.found && out.nothingSent && out.oneSentence && out.nothingLocal && out.goesOn && out.ended && out.bars && out.worksAfter && out.leftAsFound;
+    window.fdSelfTest.rec474Result = out; console.log("NO EDIT OF A CLIP BEING RECORDED page check", JSON.stringify(out));
+    return out;
+  },
   lock306: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, t0 = 1, DVM = 3;
+    // the page and the track as found, put back whatever happens (476: it left return A shown, its step chosen, and track 1's clip 1 cleared)
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, mix: [tr(t0).level, tr(t0).pan, tr(t0).sends[0]] }, cj = () => JSON.stringify(clipOf(model, t0, 0));
+    const c0 = cj(), had = (clipOf(model, t0, 0).notes || []).filter((q) => q[0] === 0 && q[2] === 60), l0 = (clipOf(model, t0, 0).locks || []).map((l) => JSON.stringify(l));
+    try {
     select(t0, 0); send("w_noteput", t0, 0, 0, 60, 100, 0); await wait(300);
     const trk = () => JSON.stringify((clipOf(model, t0, 0).locks || [])), was = trk(), ret = () => JSON.stringify(sclipOf(0, sselOf(0)).locks || []);
     selectStrip(0); draw(performance.now()); const rwas = ret(); lockPick(3, false); out.returnStep = lockStep === 3 && SQS === 0;
@@ -6945,8 +7051,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.levelSet = Math.abs(tr(t0).level - 0.31) < 0.02;
     lockNone(); select(t0, 0); draw(performance.now()); lockPick(3, false); send("w_set", t0, DVM, 0, 0.5); await wait(400);
     out.trackStepLocks = (clipOf(model, t0, 0).locks || []).some((l) => l[0] === 3);     // (a track's own step: as before)
-    lockNone(); send("w_clipop", t0, 0, 0); send("w_set", t0, DVM, 0, 0.8); send("w_set", t0, DVM, 1, 0.5); send("w_set", t0, DVM, 2, 0); await wait(300);
-    out.ok = out.returnStep && out.trackNotLocked && out.returnNotLocked && out.levelSet && out.trackStepLocks;
+    } finally {
+      lockNone(); showMaster = false; strip = -1; SQS = -1;
+      send("w_notedel", t0, 0, 0, 60); for (const q of had) send("w_noteput", t0, 0, q[0], q[2], q[3], q[4] || 0);       // (its own note and locks taken out, any note it wrote over put back, not the clip cleared: 476)
+      for (const l of [...(clipOf(model, t0, 0).locks || [])]) if (!l0.includes(JSON.stringify(l))) send("w_lockdel", t0, 0, l[0], l[1], -1);
+      was.mix.forEach((v, id) => send("w_set", t0, DVM, id, v)); await wait(300);
+      select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st);
+    }
+    out.leftAsFound = cj() === c0 && !(showMaster && strip >= 0) === !(was.sm && was.st >= 0) && lockStep < 0 && Math.abs(tr(t0).level - was.mix[0]) < 0.02;
+    out.ok = out.returnStep && out.trackNotLocked && out.returnNotLocked && out.levelSet && out.trackStepLocks && out.leftAsFound;
     window.fdSelfTest.lock306Result = out; console.log("A TRACK'S VALUE WITH A RETURN'S STEP CHOSEN page check", JSON.stringify(out));
     return out;
   },
@@ -7004,6 +7117,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   t456: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
     const t0 = 1, sm = () => ((model && model.devices) || []).filter((d) => d.role === "smod" && (d.at >> 3) === 0), tmods = () => (model.tracks[t0].devices || []).filter((d) => d.role === "mod").length;
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, bopen: ui.bopen, bcat: ui.bcat }, cj = () => JSON.stringify(clipOf(model, t0, 0)), c0 = cj();     // (the page and BASS's clip 1 as found: 476)
     {   // T4
       select(t0, 0); frame1(); const m0 = tmods();
       selectStrip(0); frame1();
@@ -7019,13 +7133,17 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       await wait(600); select(t0, 0); frame1();
     }
     {   // T5
-      select(t0, 0); frame1(); send("w_noteput", t0, 0, 0, 48, 100, 0); send("w_noteput", t0, 0, 0, 52, 100, 0); send("w_noteput", t0, 0, 0, 55, 100, 0); await wait(400);
+      select(t0, 0); frame1(); const had = (clipOf(model, t0, 0).notes || []).filter((q) => q[0] === 0 && [48, 52, 55].includes(q[2]));
+      send("w_noteput", t0, 0, 0, 48, 100, 0); send("w_noteput", t0, 0, 0, 52, 100, 0); send("w_noteput", t0, 0, 0, 55, 100, 0); await wait(400);
       copySteps(false, [0]); await wait(100);
       selectStrip(0); frame1(); const k0 = sselOf(0), free = [...Array(16).keys()].find((q) => !(sclipOf(0, k0).notes || []).some((n) => n[0] === q)) ?? 15;
       pasteSteps(free); await wait(500);
       const ns = (sclipOf(0, k0).notes || []).filter((n) => n[0] === free);
       out.t5Notes = JSON.stringify(ns); out.t5One = ns.length === 1 && ns[0][2] === 60;
-      send("w_stepclear", sxT(0), k0, free); select(t0, 0); send("w_clipop", t0, 0, 0); await wait(300); clipboard = null;
+      send("w_stepclear", sxT(0), k0, free); select(t0, 0); await wait(100);
+      for (const p of [48, 52, 55]) send("w_notedel", t0, 0, 0, p);     // (its three notes taken out and any it wrote over put back, not the clip emptied: 476)
+      for (const q of had) send("w_noteput", t0, 0, q[0], q[2], q[3], q[4] || 0);
+      await wait(300); clipboard = null;
     }
     {   // T6
       const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
@@ -7039,7 +7157,9 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         kitTryEnd(false); bsel = ""; send("w_play", 0); send("w_undo", 0); await wait(300); send("w_undo", 0); await wait(300);
       }
     }
-    out.ok = out.eightOnA && out.t4OnTrack && out.t5One && out.t6Trial && out.t6Kept;
+    ui.bopen = was.bopen; ui.bcat = was.bcat; showMaster = false; strip = -1; select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = cj() === c0;
+    out.ok = out.eightOnA && out.t4OnTrack && out.t5One && out.t6Trial && out.t6Kept && out.leftAsFound;
     window.fdSelfTest.t456Result = out; console.log("T4 T5 T6 page check", JSON.stringify(out));
     return out;
   },
@@ -7117,6 +7237,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     if (added) { send("w_stripfx", 0, 0, 1); await wait(400); }
     select(1, 0); setArrange(true); await wait(300); frame1();
     const t = 1, id = 0, at = 8, pts = () => lanePts(t, id).length;
+    const av = aview(t), lane0 = !!(av.show >> id & 1) && !av.fold;     // (its LEVEL lane hidden, as on a fresh page, its point is not drawn to be pressed: shown for the test, hidden again after, 476)
+    if (!lane0) { send("w_arrview", t, 1, id, 1); if (av.fold) send("w_arrview", t, 0, 0); }
     send("w_arrlane", t, 0, id, at, 0.5); await wait(400); frame1();
     const p0 = pts();
     const ptHit = () => hits.find((q) => q.start && /Drag to move it; double-click or Delete to take it out/.test(q.tip || ""));
@@ -7134,10 +7256,11 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     key("Delete"); await wait(400); frame1();
     out.pointWords = heard(); out.pointGone = pts() === p0 - 1;
     if (!out.pointGone) { send("w_arrlane", t, 1, id, at); await wait(300); }
+    if (!lane0) { send("w_arrview", t, 1, id, av.show >> id & 1); if (av.fold) send("w_arrview", t, 0, 1); }
     selPt = null; setArrange(was.arr); await wait(200);
     if (added) { send("w_undo", 0); await wait(300); }
     select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
-    out.ok = out.pointChosen && out.headPressed && out.effectGone && out.pointKept && out.pointGone;
+    out.ok = out.pointShown && out.pointChosen && out.headPressed && out.effectGone && out.pointKept && out.pointGone;
     window.fdSelfTest.z5Result = out; console.log("DELETE AFTER A TITLE IN THE ARRANGEMENT page check", JSON.stringify(out));
     return out;
   },
@@ -15978,8 +16101,8 @@ function seqLane(x, y, cw, G, L, narrow) {               // one lane: the page s
   const lx = x - 50, over = hit(lx, y, 48, h, { tip: nm + " of " + dn + ": " + L.locks.size + (L.locks.size === 1 ? " lock" : " locks") + " in this clip. " + ownV + laneWords(q, laneV(q, base)) + "\n- Right-click: clear its locks, or take the lane away",
     menu: () => openMenu(mouse.x, mouse.y, nm, [
       ...LANEW.map((w, i) => ({ label: "PLAYS: " + w, on: L.mode === i, tip: LANEWT[i], pick: () => laneMode(i) })), { sep: true },
-      { label: "CLEAR ITS LOCKS", tip: "Take every lock of " + nm + " off this clip. The lane stays", pick: () => { const key = t + ":" + c, a = laneAdd.get(key) || laneAdd.set(key, []).get(key); if (!a.includes(L.k)) a.push(L.k); send("w_mark", t, c); for (const s of L.locks.keys()) send("w_lockdel", t, c, s, L.inst, L.param); say("THE LOCKS OF " + nm + " ARE CLEARED."); } },
-      { label: "TAKE THE LANE AWAY", tip: "The lane goes, and its locks with it", pick: () => { const a = laneAdd.get(t + ":" + c); if (a && a.includes(L.k)) a.splice(a.indexOf(L.k), 1); send("w_mark", t, c); for (const s of L.locks.keys()) send("w_lockdel", t, c, s, L.inst, L.param); say("THE LANE OF " + nm + " IS TAKEN AWAY."); } }]) });
+      { label: "CLEAR ITS LOCKS", tip: "Take every lock of " + nm + " off this clip. The lane stays", pick: () => { if (!locksOff(t, c, L)) return; const key = t + ":" + c, a = laneAdd.get(key) || laneAdd.set(key, []).get(key); if (!a.includes(L.k)) a.push(L.k); say("THE LOCKS OF " + nm + " ARE CLEARED."); } },
+      { label: "TAKE THE LANE AWAY", tip: "The lane goes, and its locks with it", pick: () => { if (!locksOff(t, c, L)) return; const a = laneAdd.get(t + ":" + c); if (a && a.includes(L.k)) a.splice(a.indexOf(L.k), 1); say("THE LANE OF " + nm + " IS TAKEN AWAY."); } }]) });
   text(lx, y + 4, fitw(lab, 48), over ? col : INK); text(lx, y + 14, fitw(dn, 48), DIM);
   // what is heard at a step. TRIG: a lock holds from its step until the next note starts, then the track's own value
   // again. The other three play by themselves (laneAt): heard[k] where step k begins, ends[k] where it ends
@@ -16014,12 +16137,12 @@ function seqLane(x, y, cw, G, L, narrow) {               // one lane: the page s
   const at = () => { const k = sqLim(Math.floor((mouse.x - ox - x) / cw), 0, 15), s = p0 + k; return s < len ? { s, v: laneV(q, 1 - (mouse.y - y - 3) / (h - 6)) } : null; };
   const hs = mouse.x - ox >= x && mouse.x - ox < x + wid && mouse.y >= y && mouse.y < y + h ? at() : null, hw = hs ? (L.locks.has(hs.s) ? "locked at " + laneWords(q, L.locks.get(hs.s)) : "no lock") : "";
   let last = "";
-  const put = () => { const a = at(); if (!a) return; const key = a.s + ":" + a.v; if (key === last) return; last = key; send("w_lockput", t, c, a.s, L.inst, L.param, a.v); seqLiveSet(a.s, lab, laneWords(q, a.v)); seqLaneSaid = nm + " LOCKED ON STEP " + (a.s + 1) + ": " + laneWords(q, a.v) + "."; };
+  const put = () => { const a = at(); if (!a) return; const key = a.s + ":" + a.v; if (key === last) return; last = key; if (send("w_lockput", t, c, a.s, L.inst, L.param, a.v) === false) return; seqLiveSet(a.s, lab, laneWords(q, a.v)); seqLaneSaid = nm + " LOCKED ON STEP " + (a.s + 1) + ": " + laneWords(q, a.v) + "."; };
   hit(x, y, wid, h, { cursor: "crosshair", tip: hs ? nm + " of " + dn + ", step " + (hs.s + 1) + ": " + hw + ". " + ownV + laneWords(q, laneV(q, base)) + "\n- Click: a lock here, at the pointer's height\n- Drag: it moves, and across the steps it paints\n- Double-click: the lock comes off" : "",
     start: () => { send("w_mark", t, c); seqLaneSaid = ""; put(); return 0; },
     drag: () => put(),
     end: () => { if (seqLaneSaid) say(seqLaneSaid); seqLaneSaid = ""; },
-    dbl: () => { const a = at(); if (a && L.locks.has(a.s)) { const key = t + ":" + c, ar = laneAdd.get(key) || laneAdd.set(key, []).get(key); if (!ar.includes(L.k)) ar.push(L.k); send("w_lockdel", t, c, a.s, L.inst, L.param); seqLaneSaid = ""; say("THE LOCK OF " + nm + " ON STEP " + (a.s + 1) + " IS OFF."); } } });
+    dbl: () => { const a = at(); if (a && L.locks.has(a.s)) { if (send("w_lockdel", t, c, a.s, L.inst, L.param) === false) return; const key = t + ":" + c, ar = laneAdd.get(key) || laneAdd.set(key, []).get(key); if (!ar.includes(L.k)) ar.push(L.k); seqLaneSaid = ""; say("THE LOCK OF " + nm + " ON STEP " + (a.s + 1) + " IS OFF."); } } });
 }
 let seqLaneSaid = "";
 // A return's or the master's CLIP tab, right of its left column: the track's own lanes of locks (seqLane, each with its
@@ -17194,7 +17317,7 @@ function drawClip() {
     // pans a page every half second, the mark following the pointer; the end mark at the right edge with the clip's last page in sight adds a
     // page every half second, the loop's end with it, to sixteen. Drawn each frame, so it goes on while the pointer is still
     const k = loopDrag;
-    if (k && k.t === t && k.c === c && drag && drag.moved && drag.r.loopMark) {
+    if (k && k.t === t && k.c === c && drag && drag.moved && !drag.dead && drag.r.loopMark) {
       const mx = mouse.x - ox, tNow = performance.now();
       let side = mx >= gx + gwid - 3 ? 1 : mx <= gx + 3 ? -1 : 0;
       if (!side && k.side && (k.side > 0 ? mouse.x >= k.sideX : mouse.x <= k.sideX)) side = k.side;     // (the grid redrawn under a pointer held still, a page added: still at that edge)
@@ -17308,8 +17431,8 @@ function drawClip() {
       const h = noteHand;
       if (!h || h.t !== t || h.c !== c) return;
       if (h.zone === 2) { if (h.lu !== h.lu0) send("w_noteedit", t, c, h.s, h.p, 1, h.lu); }
-      else if (h.zone === 1) { if (h.u !== h.u0) { send("w_noteedit", t, c, h.s, h.p, 4, h.u); selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.p }; } }
-      else if (h.u !== h.u0 || h.pitch !== h.p) { send("w_notemove", t, c, h.s, h.p, h.u, h.pitch); selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.pitch }; lastPitch = h.pitch; if (isKit) send("w_padsel", t, h.pitch - 36); }
+      else if (h.zone === 1) { if (h.u !== h.u0 && send("w_noteedit", t, c, h.s, h.p, 4, h.u) !== false) selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.p }; }      // (not sent: the note chosen stays the one there, 474)
+      else if ((h.u !== h.u0 || h.pitch !== h.p) && send("w_notemove", t, c, h.s, h.p, h.u, h.pitch) !== false) { selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.pitch }; lastPitch = h.pitch; if (isKit) send("w_padsel", t, h.pitch - 36); }
     },
     end: () => { noteHand = null; },
     click: (p) => { if (!noteAt(p.x, p.y)) putAt(p); },  // a note pressed and let go is chosen, not taken out
@@ -18145,6 +18268,7 @@ function release(cancelled) {                           // a click, a second cli
   const d = drag;
   drag = null; seqLive = null;
   if (!d) return;
+  if (d.busy) { cancelled = true; busyHush(); }         // (a drag that met a clip being recorded into: no drop, no click, and its end says nothing, 474)
   const r = d.r, t = performance.now(), key = r.x + "," + r.y + "," + r.w + "," + r.h;
   if (!cancelled && d.moved) { if (r.drop && !d.scroll && !d.swept) r.drop(dropTrack()); }
   else if (!cancelled && !d.held) {
@@ -18195,7 +18319,8 @@ cv.addEventListener("auxclick", (e) => e.preventDefault());
 const picker = document.createElement("input");
 picker.type = "file"; picker.accept = "audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg"; picker.style.display = "none";
 document.body.appendChild(picker);
-const say = (text) => { flash = { text, until: now + 4000 }; pageLog(text); };
+const sayNow = (text) => { flash = { text, until: now + 4000 }; pageLog(text); };
+const say = (text) => { if (!busyNow) sayNow(text); };      // (held back after an edit not sent, its clip being recorded into: 474)
 // a sound file's bytes as the engine takes them: one channel or two (ch 2: the left's frames, then the right's; more
 // than two are folded to one), at most a minute. n: its frames kept; length: its frames in all
 async function decodeSound(arrayBuffer, own = false) {
@@ -18307,7 +18432,8 @@ async function filesToLib(files) {
 }
 const KEYS = "awsedftgyhujk";
 let kbOct = 0;                                          // how many octaves off C3 the computer's keys play
-addEventListener("keydown", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; shiftHeld = e.shiftKey; }, true);
+addEventListener("keydown", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; shiftHeld = e.shiftKey; keyRep = !!e.repeat; }, true);
+addEventListener("pointerdown", () => { keyRep = false; }, true);
 addEventListener("keyup", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; shiftHeld = e.shiftKey; }, true);
 addEventListener("keydown", (e) => {
   if (!drag) gest.begin();                              // (a key while a press is held goes on with the press's step of undo: one press to let-go is one step, BETA-18-REVIEW-6 S3)

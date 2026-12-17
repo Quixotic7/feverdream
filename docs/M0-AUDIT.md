@@ -16153,3 +16153,72 @@ After: all pass.
 The older `edit304` (BETA-18-REVIEW-2) wrote two notes into BASS's clip 1 and ended by emptying the whole slot (`w_clipop`): seen by looking
 at every track's clips after each self-test (BASS "1.2" after it). Now it takes out the two notes it put and puts back any note it wrote
 over, and its `leftAsFound` compares the clip with the one it found. Before: the slot empty; after: `leftAsFound` true.
+
+## 474. The page sends no edit to a clip being recorded into, and says no success for it (the design session's rule, after 461)
+
+Proven first by the new `fdSelfTest.rec474()` with the guard switched off, on the merged tree (0ece8c5): BASS's empty slot 4 recorded by
+REC_CLIP, a note played into it, then by real presses one of each kind: the loop's end mark in the CLIP tab dragged a page and let go, a
+lane of the sound drawn in the steps' large view, ROTATE in the step tools dragged up, LENGTH dragged up, the note dragged in the roll, the
+step clicked. Five of the six sent their edits (one to three records each) and the engine refused each; the success words were said first
+(the loop's end, step 6 off) and the engine's refusal after, once a record; after the note's drag `selNote` named a note that was not there.
+
+- **The rule (the design session's):** while a clip is being recorded into (`recSlot(t, k)`: REC_CLIP's, or an audio track's sound), the
+  page sends no edit to it and says nothing of success; nothing of its own changes; the gesture ends there; one sentence a gesture.
+  Choosing the clip, launching, the transport, the mixer, devices' own values and ending the recording are as before; so with the Move as
+  engine (its state gives `recSlot`).
+- **The fix: one guard where every command passes.** `web/js/cmds.js` `busyClip(name, k)`: the clip a record would change, by the
+  engine's own list (`core/cmd.c` `rec_busy`: notes, steps, trigs, lanes but a pad's pitch, lane modes, locks by hand, the step tools, FN,
+  TUMBLE, CAPTURE but its forgetting, CLIP_SPAN, CLIP_LEN, the clip's own SPEED, FEEL, LENGTH, DIRECTION). `send1` asks it of every
+  command before it is sent, and for a recording slot sends nothing, gives `false` back (as `send` does), and calls `recBusy`:
+  - the sentence, once a gesture (`gest.id()`, new in `gesture()`): "CLIP 4 OF BASS IS BEING RECORDED: IT IS EDITED WHEN THE RECORDING
+    ENDS." A held key's repeats are gestures of their own, and say it at most once a second (`keyRep`);
+  - every later word of that task is held back (`say` is quiet while `busyNow`, until the task ends), so the caller's success sentence,
+    said after its send in every place the reader listed, is never said;
+  - a drag in hand is dead (`drag.dead`, `drag.busy`): no move of it goes on, so no refusal once a move; let go, it is no click and no drop,
+    and its end's words (the loop's, a lane's, a step tool's, LENGTH's) are held back. The edge hold of a loop mark stops with it.
+  - `seen` in `gesture()` is never touched for a record not sent (cmds.js 229-234).
+- **Local state, where a caller changed it before or after its send** (the reader's list): the lane's lock drawn stops before
+  `seqLiveSet`; the note dragged sets `selNote` only when its move or edit was sent; CLEAR ITS LOCKS, TAKE THE LANE AWAY, a lock's
+  double-click and UNLOCK ALL change `laneAdd` only after their locks were sent (`locksOff`). A drag's own numbers (`k.np`, `T.amt`) die
+  with the drag.
+
+Mine, please check: the words; the list follows the engine's, so a clip's name, an audio clip's sound and a device blob are still sent
+(the engine takes them); a same-value CLIP_SPAN or LENGTH, which the engine takes and does nothing with (467), is not sent and is said as
+the others; an audio track's clip being recorded (`recSlot` says so) is guarded too, though the engine refuses only REC_CLIP's.
+
+Tests: `fdSelfTest.rec474()`, the six presses during the recording and again after it ends. During: no edit record posted (the port's
+messages counted), exactly one sentence, the guard's, nothing local changed (the clip's notes and locks, `laneAdd`, `selNote` naming a note
+that is there, `seqLive`), the recording still on. Ended by its button: whole bars (`len % 16 == 0`) and its note. After: each press sends
+its edits and says no refusal. Before (guard off): `nothingSent`, `oneSentence`, `nothingLocal` false. After: all pass.
+
+## 475. The Move's REC_BUSY refusal, which names no command, takes no paste's waiting entry and answers no kit's take-off
+
+With the Move as engine a refusal comes as `{ refused }` with no command (web/js/remote.js): `main.js` gave each to `landRefused("")`,
+which took the oldest waiting paste or move entry, and to a kit's take-off still waiting (`kitBack`). REC_BUSY is a new refusal of that
+kind, which the Move's own user can cause while this page waits on a paste. Its words tell it apart cheaply: the engine keeps them in one
+place (`core/cmd.c` REC_BUSY, "That clip is being recorded. Edit it when the recording ends") and a reply carries them whole.
+
+- **The fix (`web/js/main.js`, the port's handler):** a refusal whose words begin "That clip is being recorded" (`busyNo`) goes to neither
+  `landRefused` nor the kit's take-off; it is said as every refusal is.
+
+No self-test: the page has no Move. Checked by reading: the worklet's refusals name their command and are unchanged; a paste's or a move's
+or a kit's refusal never begins with those words.
+
+## 476. `lock306` and `t456` leave the page as they found it; `z5` presses a point it can see (tests only)
+
+- **`lock306`** (BETA-18-REVIEW-2) ended with return A shown (`selectStrip(0)`, then `select` of the track with `showMaster` still on),
+  and emptied BASS's clip 1 whole (`w_clipop`) and set BASS's level, pan and send A to fixed values. On the merged tree, run before `p13`:
+  `p13`'s slot copy found BASS's clip 1 empty ("NOTHING IS COPIED YET") or, in the design session's order, copied return A's clip, and
+  `p14.leftAsFound` failed after it. The page's code of both tests is the same at f94d375 (no page file changed in the merge), so the same
+  happened there with the old engine. Now, in `finally`: no step chosen, no return shown, its own note taken out and any note it wrote
+  over put back, the locks it added taken off, BASS's level, pan and send A as found, the choice and any shown return as found;
+  `leftAsFound` checks the clip, the shown return, the step and the level. Before: `p13` false after `lock306`; after: `z5`, `lock306`,
+  `p13`, `p14` in that order all pass, `leftAsFound` true in each.
+- **`t456`** (BETA-18-REVIEW-2) did the same, found in the same order once `lock306` was mended (each test then `p13`): its T5 emptied
+  BASS's clip 1 whole (`w_clipop`), and T6 left the kit track chosen and the browser open on KITS. Now it takes out its three notes and
+  puts back any it wrote over, and puts back the browser, the choice and any shown return; `leftAsFound` compares BASS's clip 1. Before:
+  `p13` false after `t456` ("NOTHING IS COPIED YET"); after: true.
+- **`z5.pointShown`** was false on a fresh page: BASS's LEVEL lane on the timeline is hidden there (`aview`), so its point is not drawn
+  and the test chose it by setting `selPt` (its `ok` did not ask `pointShown`). The page is right (a hidden lane draws nothing to press).
+  Now the test shows the lane first, as the lanes' list does (`w_arrview`, no step of undo), hides it again after, and `ok` asks
+  `pointShown`. Before: `pointShown` false; after: true.

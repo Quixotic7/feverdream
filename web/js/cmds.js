@@ -218,10 +218,24 @@ export const FLAG_BACK = 2;                           // a sound put back where 
 // launching, stopping and choosing one (SCLIP ops 0 to 2)
 const SEDIT = (name, k) => name === "STRIP_FX" || name === "SLOCK" || name === "SSTEP" || (name === "SCLIP" && k.b > 2);
 export const isClipEdit = (name, k) => SEDIT(name, k) || (EDITS.has(name) && name !== "ARR_LANE" && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));
+// The commands the engine refuses while REC_CLIP records into their clip (core/cmd.c, rec_busy and REC_BUSY; docs/M0-AUDIT.md 461, 466, 467): the
+// clip such a record would change, else -1. The page sends none of them to a slot being recorded into (BETA-18-REVIEW-6, the design session's rule, 474)
+const BUSY = new Set(["NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "TUMBLE", "STEP_TOOL", "NOTE_PUT", "NOTE_DEL", "NOTE_EDIT", "STEP_CLEAR", "FN", "NOTE_MOVE", "LANE_MODE", "STEP_UNSET", "PARAM_UNLOCK", "CLIP_SPAN", "CLIP_LEN"]);
+const CL_SPEED = 8, CL_DIR = 11;                        // (core/core.h: a clip's own SPEED, FEEL, LENGTH and DIRECTION on the sequencer)
+export function busyClip(name, k) {
+  if (!(k.t >= 0 && k.t < 8)) return -1;                // (a track's: a return's or the master's clip is never recorded into)
+  if (BUSY.has(name)) return k.c;
+  if (name === "LANE_SET") return k.b !== 4 ? k.c : -1;      // (field 4 is its pad's pitch: the track's, not the clip's, 469)
+  if (name === "CAPTURE") return k.a !== 1 ? k.c : -1;      // (a 1 only forgets what was played)
+  if (name === "PARAM_SET") return k.lock || (k.dv === DV_SEQ && k.a >= CL_SPEED && k.a <= CL_DIR) ? k.c : -1;      // a lock by hand on a step of it; its own SPEED .. DIRECTION
+  return -1;
+}
 export function gesture() {
   const seen = new Set();
+  let n = 0;                                            // which gesture this is: a refusal is said once a gesture (474)
   return {
-    begin: () => seen.clear(),
+    begin: () => { seen.clear(); n++; },
+    id: () => n,
     see: (t, c) => seen.add(t + ":" + c),          // (a clip this gesture has already changed by another way: an item made its own for it)
     // the flags for a record: it goes on with the gesture if this clip was already changed in it
     flags: (name, k) => {
