@@ -1,7 +1,26 @@
 # Feverdream: high-level architecture
 
-Draft 6, 24 November 2026. Status: proposal for review. Nothing here is built yet. Read `DESIGN.md` first; this
-document explains how that design is built.
+Draft 6, 24 November 2026: the original plan. Most of it is built, but not always as planned. Section 0 says how
+the code differs, as of beta 18 (16 December 2026). Where section 0 and a later section disagree, section 0 and the
+code are right. Read `DESIGN.md` first; this document explains how that design is built.
+
+## 0. As built (beta 18)
+
+| Plan (section) | As built |
+|---|---|
+| Lock-free queues and a playable copy for the audio thread; a frame thread (3) | One recursive mutex with priority inheritance, `g_mu`, between the audio thread and the control thread (`core/app.c`: `fd_init`, `fd_audio`). The audio thread holds it for the whole block and reads the project `P` directly; there is no playable copy. The control thread holds it while it handles presses (`fd_ui_step`, every 2 ms) and while it draws the screen, the LEDs and the FM-1's screen (`fd_frame`, every 33 ms). There is no separate frame thread. `core/core.h` keeps the lock-free plan as still to do |
+| The web server as a separate process (3) | A thread in the same process (`plat/net/net.c`, `plat/net/serve.c`, port 7730). It never takes `g_mu`: it posts jobs to the crossing queue (`core/cross.h`), which the audio thread drains before each block, a bounded amount at a time. It keeps its own copy of the project and saves from it. It has no password (QA report F1, held at the owner's word) |
+| Three targets: `move`, `sim`, `web` as a drawing of the Move (2) | Four builds. `feverdream-host` on the Move. `fd.wasm` in the page's AudioWorklet: the engine without `ctl.c`, `ui.c`, `leds.c` and `fm1.c`, on one thread with no lock, under a page laid out like Ableton Live that draws its own interface (`docs/WEB.md`). `fd-host` on a desk: the engine and the Move's server (`tools/host.c`). `fd-sim` for the test scripts. The page can also use the Move, or `fd-host`, as its engine over a WebSocket |
+| Actions (6) | Commands: `core/cmd.def`, 124 of them, each a 32-byte `fd_cmd` that is the same bytes in C, in WebAssembly and on the wire. A refusal comes back as words of at most 63 characters. The Move's surface, the page, the FM-1 and the tests all send them. A few Move requests (projects, the library, audio recording, Grab, reports) are still flags that `app.c` polls (`C.proj_ask` and the like), not commands |
+| The chain as an ordered list of devices (5) | Fixed arrays a track (`fd_track`): a sequencer, MIDI effects (4), an instrument, insert effects (4), modulators (8), each with an instance id. `core/registry.c` builds the list views. Locks name a device by its instance id, as planned |
+| Undo as a journal of reversible edits (5) | Twelve steps, each a snapshot of a whole clip, chain, timeline or strip, kept only if it changed (`core/model.c`, `core/cmd.c`). Not saved with the project |
+| The project's shape (5) | 8 tracks; 16 session clips a track (the scenes) and 64 more that live only on the arrangement timeline; 16 pages of 16 steps; 32 pads a kit in two banks. A scene is a row and a name; follow actions and launch modes belong to each clip. The returns and the master are "strips" A, B and master. `fd_project` has a fixed size, about 10 MB |
+| On disk (5) | `<data>/projects/<name>/project.json`, format 4, written to a temporary file, synced, the old one kept as `.bak`, then renamed (`core/store.c`). Presets are `<data>/presets/<DEVICE>/<NAME>.json`, kits `<data>/kits/<NAME>/`. A sound loaded from a file stays a pointer to it; only sounds with no original are stored in the project (`core/sounds.c`) |
+| The module interface: create, set a parameter, note on and off, process (9) | `fd_fxclass` and `fd_inclass` (`core/device.h`): a device's state is plain memory, all zeros when new, and its values are handed in on every call; there is no set-parameter call. The sampler, the Drum Rack, ZONES and LOOP are special cases in `core/dsp.c`. Devices from outside follow `FD_DEVICE_API 1`: a library loaded with `dlopen` on the Move and the desk host, a WebAssembly module in the page (`devices/README.md`) |
+| Grab: the last eight bars (9) | The last 35 seconds (`core/app.c`) |
+| Speech through Schwung (10) | Built as planned: `plat/move/voice.c` |
+| Repository layout (11) | `core/` is flat, with no subfolders. Added: `plat/net/` (the server), `plat/fm1/` and `core/fm1.c` (the FM-1 as a second control surface), `devices/` (devices from outside), `site/` (the public site) |
+| Order of work (12) | The stages became betas, released by tag. Beta 18 is the newest |
 
 ## 1. What shapes it
 

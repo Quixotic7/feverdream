@@ -37,7 +37,7 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 | The page's devices | `web/js/devices.js` | From the catalog and the page's own copy of the project: a device's name, its values in words, what a lock points at. A device the page has no picture for gets a plain panel of knobs. |
 | A kit pad's routing | `core/dsp.c` (`d_pad_out`), the PAD ROUTING panel | Each pad of a kit chooses where it enters the track's effects, a choke group, and sends of its own. The track's effects are shared, never copied. |
 | Routes and returns | `core/dsp.c` (`order_make`), `core/model.c` (`m_route_why`), the ROUTES tab | A track's sound goes to the master or into another track; its notes can play another track's instrument too. Two returns, A and B, each hold the delay, the reverb or the chorus. |
-| Audio tracks | `core/dsp.c` (LOOP: `lp_render`, `d_loop_drive`), `core/seq.c` (`Q_AUDIO`) | A track whose clips are sound. LOOP plays the launched clip's stretch in time with the clock: REPITCH, SLICE or FREE. The host tells it where the clock is; it keeps none of its own. |
+| Audio tracks | `core/dsp.c` (LOOP: `lp_render`, `d_loop_drive`), `core/seq.c` (`Q_AUDIO`) | A track whose clips are sound. LOOP plays the launched clip's stretch in time with the clock: REPITCH, SLICE, FREE or WARP. The host tells it where the clock is; it keeps none of its own. |
 | Devices from outside | `core/device.h`, `core/load.c`, `web/js/extdev.js`, `devices/` | An effect or an instrument Feverdream was not built with: one C file against `device.h`. On the Move and the desk host it is a library loaded when the engine starts; in the page's own engine it is a WebAssembly module loaded beside the engine, which calls it through four calls the page supplies. It describes itself, and a project calls it by its uid. The page draws it a plain panel. `devices/README.md` is for authors. |
 | Synths as devices | `core/device.h`, `core/dsp.c` (SUB), `core/synths.c` (FM, PLUCK), `core/pool.c` | A synth is a block of state holding its own voices, and calls that are handed it: note on, note off, make sound. Its memory is made ready by another thread. |
 | Effects as devices | `core/device.h`, `core/fx.c` | Every effect is a block of state and one call, handed its values. Its state is the device's own, found by its id: moving it loses nothing, and the delay and the reverb work in a track's chain as well as on a return. |
@@ -50,6 +50,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 | The audio thread | `web/js/worklet.js` | Runs the engine in blocks of 128, takes the page's commands between blocks, sends the project's changes and, once, the catalog of devices; about thirty times a second it sends what moves: the clock, playheads, meters, scopes. Nothing of the project is in that. |
 | The page | `web/js/main.js` | One canvas, drawn whole every frame. Every control registers the rectangle it was drawn in, so the picture and the controls cannot disagree. |
 | The server | `web/server.mjs` | Static files; with `--lan`, HTTPS for the local network, because a browser only allows the audio thread on a secure page. |
+| Another engine as the page's | `web/js/remote.js` | Stands in for the audio thread's port when the page finds an engine at `GET ./engine`: the Move, or `fd-host` on a desk. The page sends the same messages either way; here they go over a WebSocket. |
+| The engine's server | `plat/net/net.c`, `plat/net/serve.c` | HTTP and the WebSocket at `/ws`, on the Move at port 7730 and in `fd-host` at 7740. Numbered binary messages: 1 to 11 from a page (a command, focus, save, load, listen, the Move's projects, FM-1 bytes), 129 to 141 to it (hello, snapshot, delta, telemetry, refused, a file, MIDI, FM-1 bytes). It keeps its own copy of the project and reaches the engine through the crossing. |
+| An FM-1 by the page | `web/js/fm1relay.js`, `plat/fm1/fm1pipe.c` | An FM-1 plugged into the computer, by USB or Bluetooth MIDI, is carried to the Move over the WebSocket. |
 
 The screen is drawn in chunky dots, two points a dot where there is room, and fills the window. The status line at
 the bottom says what is under the mouse and what just happened; it is mirrored to a live region for a screen reader.
@@ -83,8 +86,8 @@ humanize, swing, transpose, velocity, length) that change its notes as they play
 and effects are kept, its sound is replaced, and it cannot be undone). An audio track's clips hold sound: drop a
 sound file on the page, or load a sample from the browser, and it goes into the chosen clip, which is made the
 whole bars nearest its length. LOOP's MODE says how it follows the tempo: REPITCH (its pitch moves), SLICE (cut on
-a grid, each piece on its beat) or FREE (its own speed). The CLIP tab shows the sound large, with the stretch that
-plays and how long it lasts.
+a grid, each piece on its beat), FREE (its own speed) or WARP (it keeps its pitch). The CLIP tab shows the sound
+large, with the stretch that plays and how long it lasts.
 
 **Step locks.** In the devices tab the chosen clip's steps run under the devices. Choose a step's tab and every
 lockable control above writes its value on that step.
@@ -131,12 +134,10 @@ a metronome, undo and redo for clip edits.
 
 ## What is not there yet
 
-- The Move link. The page and the Move build share the core and the project file; they do not talk to each other.
 - A tablet layout of its own: a tablet gets the desk's layout, which works by touch. Touch plays one note at a
   time, and the phone layout has no browser and no step-lock tabs.
-- Recording sound, audio input, time-stretch that keeps both tempo and pitch, stereo sounds, and sounds longer
-  than a minute. An audio track holds sixteen sounds. Automation beyond step locks.
+- Stereo sounds (a sound is folded to one channel) and sounds longer than a minute. An audio track holds sixteen
+  sounds. Automation beyond step locks.
 - Conditions, step functions and micro timing on a kit lane that runs on its own playhead. Chance and ratchet are
   per step number and so shared by every lane.
-- Previewing a sound in the browser before loading it. A list of projects. Kits and presets as files.
-- More than sixteen pads a kit, and more than eight clips a track shown in the session (the core holds sixteen).
+- A list of projects in the page's own engine. Opened from the Move, the page lists and opens the Move's projects.
