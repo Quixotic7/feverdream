@@ -191,6 +191,62 @@ int r_lock_carry(fd_project *p, int from, int to, uint32_t inst, int param, uint
     return 0;
 }
 
+/* A held clip's lock, by its device as it was when held (BETA-18-REVIEW-6 Q11 a, docs/M0-AUDIT.md 389): what r_lock_carry would go by, taken then */
+void r_lock_kind(fd_project *p, int from, uint32_t inst, int param, fd_lkind *k)
+{
+    fd_inst a[FD_NINST];
+    int na, i, at;
+    k->ty = 0, k->how = 3, k->nth = 0, k->sem = -1;
+    if (r_find(p, -1, inst, 0) && !(from >= FD_NT && from < FD_NT + 3 && r_find(p, from, inst, 0))) {
+        k->how = 0;                                     /* (the project's own device: as r_lock_carry keeps it) */
+        return;
+    }
+    if (from < 0 || from >= FD_NT + 3)
+        return;
+    na = r_list(p, from, a, FD_NINST);
+    for (i = 0; i < na && a[i].id != inst; i++)
+        ;
+    if (i == na)
+        return;
+    if (a[i].role == RL_MIX || a[i].role == RL_SMIX) {
+        k->how = 1, k->sem = (int8_t)mix_sem(from, param);
+        return;
+    }
+    for (at = 0; at < i; at++)
+        k->nth += a[at].ty == a[i].ty && a[at].role != RL_MIX && a[at].role != RL_SMIX;
+    k->how = 2, k->ty = a[i].ty;
+}
+/* .. and placed on track or strip `to` as it is now: its own device still there, as it is; else the same kind's nth, the MIX's same value; 0: it does
+ * not fit (a lock naming a device `to` does not hold is never pasted) */
+int r_lock_place(fd_project *p, int to, const fd_lkind *k, uint32_t inst, int param, uint32_t *oi, int *op)
+{
+    fd_inst b[FD_NINST];
+    int nb, at, n = k->nth;
+    *oi = inst, *op = param;
+    if (to < 0 || to >= FD_NT + 3)
+        return 0;
+    if (r_find(p, to, inst, 0))
+        return 1;
+    if (k->how == 0)
+        return r_find(p, -1, inst, 0);
+    if (k->how == 1) {
+        const int tp = mix_param(to, k->sem);
+        if (tp < 0)
+            return 0;
+        *oi = to < FD_NT ? p->t[to].id_mix : SX_MIX_INST(to - FD_NT), *op = tp;
+        return 1;
+    }
+    if (k->how != 2)
+        return 0;
+    nb = r_list(p, to, b, FD_NINST);
+    for (at = 0; at < nb; at++)
+        if (b[at].ty == k->ty && b[at].role != RL_MIX && b[at].role != RL_SMIX && !n--) {
+            *oi = b[at].id;
+            return 1;
+        }
+    return 0;
+}
+
 int r_find(fd_project *p, int t, uint32_t id, fd_inst *out)
 {
     fd_inst list[FD_NINST];

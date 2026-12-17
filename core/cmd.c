@@ -140,7 +140,19 @@ static void touch_clip(int t, int c)
     if (SXT(t)) touch_project();                       /* (a strip's clips are saved with the project's head) */
     else if (c >= 0 && c < FD_NCA) g_dirty.clip[t][c >> 6] |= 1ull << (c & 63), g_touched = 1;
 }
-void fd_touch_clip(int t, int c) { if (t >= 0 && t < FD_NT) touch_clip(t, c); }     /* (a new clip grown or cut as it is recorded: 365) */
+/* a clip changed by the engine itself (a new clip grown or cut as it is recorded: 365). Outside a command it is a change of the project as a command's
+ * is: the clients' count moves on and the project is marked for saving (Q12 f, docs/M0-AUDIT.md 391); st_mark is asked as a command would, so it marks
+ * that clip alone, not the whole project, for the clients */
+void fd_touch_clip(int t, int c)
+{
+    if (t < 0 || t >= FD_NT)
+        return;
+    touch_clip(t, c);
+    if (!g_busy) {
+        g_rev++;
+        g_busy = 1, st_mark(), g_busy = 0;
+    }
+}
 /* A new clip being recorded on track t (clip c of it, or any with c -1) that a command is about to change, replace or take away ends first, cut
  * to the bars it had begun, and Record with it (BETA-18-REVIEW-6 Q2, docs/M0-AUDIT.md 383): nothing but the recording's own clip is ever cut */
 static void rec_end_on(int t, int c)
@@ -299,19 +311,20 @@ static void name_from(char *out, size_t cap, const void *blob, int n)
 /* clip src, of track from (a track, or FD_NT + s a strip), into slot c of track t, which it replaces: each lock onto the same kind of device
  * there, or dropped (261), its lanes' play modes with them. How many locks were dropped. The caller keeps the slot for undo first (CLIP_COPY,
  * CLIP_PUT, CLIP_MOVE: docs/M0-AUDIT.md 366, 367) */
-static int clip_into(const fd_clip *src, int from, int t, int c)
+/* kl, km: the held clip's locks and lane modes by their devices as they were when held (CLIP_PUT: 389), or 0: by the source as it is (a copy, a move) */
+static int clip_into(const fd_clip *src, int from, int t, int c, const fd_lkind *kl, const fd_lkind *km)
 {
     fd_clip *cl = SXCL(t, c);
     int i, n2 = 0, dropped = 0;
     touch_clip(t, c);
     *cl = *src;
     cl->used = 1;
-    if (from == t)
+    if (from == t && !kl)
         return 0;
     for (i = 0; i < cl->nl; i++) {
         uint32_t in;
         int pa;
-        if (r_lock_carry(&P, from, t, cl->l[i].inst, cl->l[i].param, &in, &pa)) {
+        if (kl ? r_lock_place(&P, t, &kl[i], cl->l[i].inst, cl->l[i].param, &in, &pa) : r_lock_carry(&P, from, t, cl->l[i].inst, cl->l[i].param, &in, &pa)) {
             cl->l[n2] = cl->l[i];
             cl->l[n2].inst = in, cl->l[n2].param = (uint8_t)pa;
             n2++;
@@ -322,7 +335,7 @@ static int clip_into(const fd_clip *src, int from, int t, int c)
     for (i = n2 = 0; i < cl->nlm && i < FD_NLM; i++) {     /* (its lanes' play modes by the same rule; one whose device is not there goes: BETA-18-REVIEW B9, 296) */
         uint32_t in;
         int pa;
-        if (r_lock_carry(&P, from, t, cl->lm[i].inst, cl->lm[i].param, &in, &pa)) {
+        if (km ? r_lock_place(&P, t, &km[i], cl->lm[i].inst, cl->lm[i].param, &in, &pa) : r_lock_carry(&P, from, t, cl->lm[i].inst, cl->lm[i].param, &in, &pa)) {
             cl->lm[n2] = cl->lm[i];
             cl->lm[n2].inst = in, cl->lm[n2].param = (uint8_t)pa;
             n2++;
@@ -350,6 +363,7 @@ static int clip_blank(const fd_clip *cl)
 }
 static fd_clip g_held;                                  /* CLIP_HOLD's clip, outside the project and its undo (docs/PAGE-CLIPS-SPEC.md 2, 366) */
 static int g_held_t = -1;                               /* .. and the track or strip it was held from; -1 none */
+static fd_lkind g_held_kl[FD_NL], g_held_km[FD_NLM];    /* .. and its locks' and lane modes' devices as they were then (Q11 a, docs/M0-AUDIT.md 389) */
 static void halt(void)
 {
     int t;
@@ -4235,6 +4249,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             for (i = 0; i < FD_NCA; i++)                /* a place no clip plays: what a clip plays is never recorded over, so undo has something to go back to */
                 if (P.t[t].clip[i].au)
                     used |= 1 << (P.t[t].clip[i].au - 1);
+            if (g_held_t == t && g_held.au)             /* .. nor what the clip held by the keys plays: it is in use (Q11 b, docs/M0-AUDIT.md 390) */
+                used |= 1 << (g_held.au - 1);
             for (i = 0; i < 16 && slot < 0; i++)
                 if (!(used >> i & 1))
                     slot = i;
@@ -4313,9 +4329,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (k->a == t && k->b == c)
             break;
         {
-            const fd_clip src = *SXCL(t, c);
+            static fd_clip src;                         /* (a clip is large: a temporary of the file's, as its others, not on apply's stack, which apply re-enters: Q12 d, 391) */
+            src = *SXCL(t, c);
             mark(k->a, k->b);
-            r->result = clip_into(&src, t, k->a, k->b);
+            r->result = clip_into(&src, t, k->a, k->b, 0, 0);
         }
         break;
     case FC_CLIP_HOLD:                                  /* (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366) */
@@ -4324,6 +4341,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (!SXCL(t, c)->used)
             return refuse(r, "That slot holds no clip to copy");
         g_held = *SXCL(t, c), g_held_t = t;
+        for (i = 0; i < g_held.nl && i < FD_NL; i++)
+            r_lock_kind(&P, t, g_held.l[i].inst, g_held.l[i].param, &g_held_kl[i]);
+        for (i = 0; i < g_held.nlm && i < FD_NLM; i++)
+            r_lock_kind(&P, t, g_held.lm[i].inst, g_held.lm[i].param, &g_held_km[i]);
         break;
     case FC_CLIP_PUT:
         if (g_held_t < 0)
@@ -4335,7 +4356,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (!SXT(t) && q_rec_slot(t, 0) == c)            /* as a move is (S10, 383) */
             return refuse(r, "Nothing is pasted onto a slot being recorded into");
         mark(t, c);
-        r->result = clip_into(&g_held, g_held_t, t, c);
+        r->result = clip_into(&g_held, g_held_t, t, c, g_held_kl, g_held_km);
         break;
     case FC_CLIP_MOVE: {                                /* a clip dragged to another slot (docs/PAGE-CLIPS-SPEC.md 1, docs/M0-AUDIT.md 369) */
         const int a = k->a, b = k->b, sx = SXT(t);
@@ -4351,7 +4372,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (a == t && b == c)
             break;
         {
-            const fd_clip src = *SXCL(t, c);
+            static fd_clip src;                         /* (a clip is large: a temporary of the file's, as its others, not on apply's stack, which apply re-enters: Q12 d, 391) */
+            src = *SXCL(t, c);
             fd_play *const p = sx ? &Q.sx[t - FD_NT] : &Q.tr[t];
             int i, items = 0;
             /* kept for undo as one step: the slot it goes to, the slot it leaves, and within a track its timeline (items, own clips' session clip) */
@@ -4371,7 +4393,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             }
             if (a == t)
                 u_mark_move(t, c, b);                   /* (an undo or redo of it: the player follows the clip, C2, 380) */
-            r->result = clip_into(&src, t, a, b);
+            r->result = clip_into(&src, t, a, b, 0, 0);
             m_clip_init(SXCL(t, c));
             touch_clip(t, c), touch_clip(a, b);
             if (a == t) {                               /* within its track: the player, the chosen clip, the items and own clips follow it */

@@ -14645,3 +14645,51 @@ move's first step go alone; undoing everything put the clip back in slot 1 while
   pass's clips), each let go as before (`u_gone`).
 
 Tests: `test_move_more` (after fourteen undos the clip is in one slot). Before: FAIL (3 notes in both). After: passes.
+
+## 389. A held clip's locks go by its devices as they were when it was held (BETA-18-REVIEW-6 Q11 a); the locks a paste or a move leaves are its answer (S9's engine half)
+
+Said first by `test_held_more` on the tree before: a clip of track 2 with a lock on its DRIVE, held (CLIP_HOLD), then the DRIVE swapped for
+an EQ. Pasted onto track 3, which has a DRIVE: the lock lost (answer 1), because the paste looked the lock's device up on track 2 as it was at
+paste time. Pasted back onto track 2: the lock kept, naming the DRIVE that is gone (answer 0).
+
+- **The fix (`core/registry.c`, `core/cmd.c`, `core/core.h`):** CLIP_HOLD takes each lock's and each lane mode's device as it is then
+  (`r_lock_kind`: the project's own device, the MIX by its value, or a kind and its place among that kind along the chain; none if gone
+  already). CLIP_PUT places each on the destination as it is now (`r_lock_place`): the lock's own device still there, as it is; else the
+  same kind's device, the MIX's same value; else it is not pasted and is counted. On its own track too: a lock naming a device the track no
+  longer holds is not pasted. CLIP_COPY and CLIP_MOVE, whose clip is live, carry as before (`r_lock_carry`).
+- **S9, the answer:** CLIP_PUT, CLIP_MOVE and CLIP_COPY give, as the reply's `result`, how many of the clip's locks did not fit (0 or more);
+  a refusal is the reply's refusal (result -1 and its words), as every command's. They gave this already at `3d12b29` (CLIP_MOVE checked
+  below: two locks onto a track with no DRIVE answer 2, one onto a DRIVE answers 0); it is unchanged in form. A lane mode not carried is not
+  counted (as before: its locks are). A move within its track answers 0.
+
+Tests: `tools/seqtest.c` `test_held_more` (the two pastes; CLIP_MOVE's answer). Before: the pastes FAIL (answers 1 and 0); the answer of
+CLIP_MOVE passes. After: all pass, with `test_clip_hold` and `test_clip_move`.
+
+## 390. A held audio clip's sound is in use: a recording does not go over it (BETA-18-REVIEW-6 Q11 b, proved first)
+
+Proved by `test_held_more` on the tree before: an audio track's clip playing its first sound place, held and cut (CLIP_HOLD, CLIP_OP), then
+AUDIO_REC begun on the track: the recording took place 1, the held clip's own sound, so a paste of it would have played the new recording.
+
+- **The fix (`core/cmd.c`, AUDIO_REC):** the place the clip held by the keys plays, when it was held from that track, counts as in use, as a
+  clip's does.
+- **Not changed:** a clip held from another track and pasted here names a place of its own track (a page question, S10's third part, not the
+  engine's here).
+
+Tests: `test_held_more` (the place a new recording takes). Before: FAIL (place 1). After: place 2.
+
+## 391. The lower ones: apply's clip-sized locals, a move's cost, the engine's own changes saved (BETA-18-REVIEW-6 Q12 d, e, f)
+
+- **d (`core/cmd.c`):** CLIP_COPY and CLIP_MOVE held the clip they copy as a local of `apply` (13628 bytes each), and `apply` re-enters itself
+  (`rl_end`). They are the file's own temporaries now (`static`), as its others are. `apply`'s frame, host clang `-O2 -fstack-usage`:
+  14832 bytes at `3d12b29`, 5040 after. Neither copy re-enters itself: `apply` re-enters only through PARAM_SET.
+- **e, measured and reported (`tools/bench.c`, `fd-bench --moves`):** a clip of 64 notes with a timeline item moved within its track 2000
+  times, the history full, so each move keeps three steps and lets the oldest go: on this Mac mean 37.1 us, p99 47-51 us, longest 79-93 us
+  (two runs); at `--scale 15` (as `make bench-devices` reckons the Move) mean 556 us, 19 % of a 2902 us block, the longest 41 %. Not changed:
+  a command is applied between blocks; this is the cost of one drag, not of every block. My note: on the Move a drag is felt as a block
+  taking up to about half of its time once; the design session decides whether that wants more.
+- **f (`core/cmd.c`):** a recording's growth and its cut on the bar line are made while the engine plays, outside any command, so nothing
+  moved the clients' count or marked the project for saving (only a command did, and a note Record wrote). `fd_touch_clip` outside a command
+  now moves the count on and calls `st_mark` as a command would (that clip marked for the clients, not the whole project).
+
+Tests: `test_held_more`'s last check (the clients' count after the growth and after the cut at the line). Before: FAIL (27, 27, 27, 27).
+After: passes. d and e have no check: a frame size and a time, written here.

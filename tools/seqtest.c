@@ -2607,6 +2607,64 @@ static void test_move_more(void)
     ok("a move at the history's limit leaves it whole: every undo leaves the clip in one slot, never in both", !both && (at0 == 3) != (at5 == 3), why);
 }
 
+/* ------------------------------------------------------------------ the clip held: its locks by the devices as they were, its sound in use; the locks a move or a paste
+ * leaves (BETA-18-REVIEW-6 Q11 a, b, S9, docs/M0-AUDIT.md 389-390) */
+static void test_held_more(void)
+{
+    char why[600];
+    int r_other, r_same, n_other, n_same, ok_other, slot, m_none, m_kind, nl_none;
+    /* Q11a: a clip with a lock on track 2's DRIVE held; DRIVE then swapped for EQ; pasted onto track 3 (a DRIVE) and onto track 2 (none now) */
+    fresh();
+    w_insadd(1, -1, IN_DRIVE), w_insadd(2, -1, IN_DRIVE);
+    C(FC_NOTE_PUT, 1, 0, 0, 48, 100, 0);
+    lock_at(1, 0, DV_INS1, 0, 0, 0.2f);
+    C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
+    C(FC_INSERT_SET, 1, -1, 0, IN_EQ, 0, 0);
+    r_other = C(FC_CLIP_PUT, 2, 5, 0, 0, 0, 0), n_other = P.t[2].clip[5].nl;
+    ok_other = n_other == 1 && P.t[2].clip[5].l[0].inst == P.t[2].id_ins[0];
+    r_same = C(FC_CLIP_PUT, 1, 6, 0, 0, 0, 0), n_same = P.t[1].clip[6].nl;
+    snprintf(why, sizeof why, "onto track 3 (a DRIVE): answer %d, locks %d, on its DRIVE %d; onto track 2 (its DRIVE now an EQ): answer %d, locks %d (naming %u, its EQ %u)",
+             r_other, n_other, ok_other, r_same, n_same, n_same ? P.t[1].clip[6].l[0].inst : 0, P.t[1].id_ins[0]);
+    ok("a held clip's locks go by the devices as they were when it was held: onto another track's DRIVE kept; onto its own track, whose DRIVE is gone, not pasted and counted",
+       r_other == 0 && ok_other && r_same == 1 && n_same == 0, why);
+    /* S9: the answer of a move to another track: the locks that did not fit */
+    fresh();
+    w_insadd(1, -1, IN_DRIVE), w_insadd(2, -1, IN_DRIVE);
+    C(FC_NOTE_PUT, 1, 0, 0, 48, 100, 0), C(FC_NOTE_PUT, 1, 1, 0, 48, 100, 0);
+    lock_at(1, 0, DV_INS1, 0, 0, 0.2f), lock_at(1, 0, DV_INS1, 0, 4, 0.4f);
+    lock_at(1, 1, DV_INS1, 0, 0, 0.2f);
+    m_none = C(FC_CLIP_MOVE, 1, 0, 3, 3, 0, 0), nl_none = P.t[3].clip[3].nl;
+    m_kind = C(FC_CLIP_MOVE, 1, 1, 2, 3, 0, 0);
+    snprintf(why, sizeof why, "two locks onto track 4 (no DRIVE): answer %d, locks there %d; one onto track 3 (a DRIVE): answer %d", m_none, nl_none, m_kind);
+    ok("CLIP_MOVE to another track answers with how many locks did not fit", m_none == 2 && nl_none == 0 && m_kind == 0, why);
+    /* Q11b: an audio clip held (cut): its sound's place is in use, a recording does not go over it */
+    fresh();
+    C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);
+    P.t[3].clip[0].used = 1, P.t[3].clip[0].au = 1;     /* (as if recorded into the track's first place) */
+    C(FC_CLIP_HOLD, 3, 0, 0, 0, 0, 0), C(FC_CLIP_OP, 3, 0, 0, 0, 0, 0);
+    slot = C(FC_AUDIO_REC, 3, 1, 1, RS_IN, 0, 0);
+    C(FC_AUDIO_REC, 3, 1, 2, 0, 0, 0);
+    snprintf(why, sizeof why, "the held clip plays place 1; a new recording goes into place %d", slot + 1);
+    ok("a held audio clip's sound is in use: a recording on its track takes another place", slot >= 1, why);
+    /* Q12f: the engine's own growth and cut of a recording, made while it plays and not by a command, reach the clients and the save */
+    {
+        uint32_t r0, r1, r2, r3;
+        int len1;
+        fresh();
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        r0 = fd_rev();
+        play(bar_s() * 1.5, 0);
+        r1 = fd_rev(), len1 = P.t[1].clip[4].len;
+        C(FC_RECORD, -1, -1, 2, 0, 0, 0);
+        r2 = fd_rev();
+        play(bar_s() * 0.6, 0);
+        r3 = fd_rev();
+        snprintf(why, sizeof why, "the clients' count: %u after REC_CLIP, %u after it grew to %d steps; %u at RECORD 2, %u after its cut to %d", r0, r1, len1, r2, r3, P.t[1].clip[4].len);
+        ok("a recording's growth and its cut at the bar line count as changes of the project (sent, and saved)", r1 > r0 && len1 > 16 && r3 > r2 && P.t[1].clip[4].len == 32, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+}
+
 /* every test, or with names given only those (fd-seqtest rec_table clip_move: test_rec_table and test_clip_move) */
 static const struct { const char *name; void (*fn)(void); } TESTS[] = {
     { "arm", test_arm },
@@ -2644,6 +2702,7 @@ static const struct { const char *name; void (*fn)(void); } TESTS[] = {
     { "clip_move_undo", test_clip_move_undo },
     { "rec_table", test_rec_table },
     { "move_more", test_move_more },
+    { "held_more", test_held_more },
 };
 int main(int argc, char **argv)
 {

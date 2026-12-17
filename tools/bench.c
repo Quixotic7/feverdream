@@ -457,6 +457,38 @@ static int stretch(double scale)
     return 0;
 }
 
+/* A clip moved within its track while the history is full: three steps of undo (both slots and the timeline), where a command is applied, on
+ * the audio thread on the Move (BETA-18-REVIEW-6 Q12 e, docs/M0-AUDIT.md 391). Measured, not gated */
+static int moves(double scale)
+{
+    enum { N = 2000 };
+    static float us[N];
+    double sum = 0;
+    int i, k;
+    fd_reply r;
+    w_init();
+    for (k = 0; k < 64; k++) {                          /* a note on every step of four bars */
+        const fd_cmd n = { FC_NOTE_PUT, 0, 0, 1, 0, -1, -1, k, 48 + k % 24, 100, 0 };
+        fd_cmd_apply(&n, 0, 0, &r);
+    }
+    {
+        const fd_cmd a = { FC_ARR_LAY, 0, 0, 1, -1, -1, -1, 0, 16, 0, 0 };
+        fd_cmd_apply(&a, 0, 0, &r);
+    }
+    for (i = 0; i < N; i++) {
+        const fd_cmd m = { FC_CLIP_MOVE, 0, 0, 1, (int16_t)(i & 1 ? 5 : 0), -1, -1, 1, i & 1 ? 0 : 5, 0, 0 };
+        const double t0 = now_us();
+        fd_cmd_apply(&m, 0, 0, &r);
+        us[i] = (float)(now_us() - t0);
+        sum += us[i];
+    }
+    qsort(us, N, sizeof us[0], cmp);
+    printf("a clip of 64 notes with a timeline item moved within its track %d times, the history full (three steps of undo each), on this machine%s:\n", N, scale != 1 ? ", then scaled" : "");
+    printf("mean %.1f us, p99 %.1f us, longest %.1f us; scaled: mean %.1f us, %.2f%% of a block (%.0f us); longest %.2f%%\n", sum / N, (double)us[N * 99 / 100], (double)us[N - 1],
+           sum / N * scale, 100.0 * sum / N * scale / BLOCK_US, BLOCK_US, 100.0 * us[N - 1] * scale / BLOCK_US);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const fd_scene *sc = 0;
@@ -473,6 +505,8 @@ int main(int argc, char **argv)
             devs = 1;
         else if (!strcmp(argv[i], "--strips"))
             devs = 4;
+        else if (!strcmp(argv[i], "--moves"))
+            devs = 5;
         else if (!strcmp(argv[i], "--instruments"))
             devs = 3;
         else if (!strcmp(argv[i], "--spread") && i + 1 < argc)
@@ -491,7 +525,7 @@ int main(int argc, char **argv)
     if (devs) {
         if (ftz)
             flush_to_zero();
-        return devs == 4 ? strips(scale) : devs == 3 ? instruments(seconds < 2 ? 2 : seconds > 60 ? 60 : seconds) : devs == 2 ? stretch(scale) : devices(scale);
+        return devs == 5 ? moves(scale) : devs == 4 ? strips(scale) : devs == 3 ? instruments(seconds < 2 ? 2 : seconds > 60 ? 60 : seconds) : devs == 2 ? stretch(scale) : devices(scale);
     }
     if (seconds < 2)
         seconds = 2;

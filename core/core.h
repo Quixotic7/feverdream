@@ -1005,6 +1005,11 @@ typedef struct { uint32_t id; const fd_devtype *ty; uint8_t role, at, on; float 
  * places (all three strips' four), and the strips' modulators. The file's writer lists them all (BETA-18-REVIEW A2, 285) */
 #define FD_NPINST (3 + 3 * FD_NINS + 3 * FD_NMOD)
 int r_list(fd_project *p, int t, fd_inst *out, int max);        /* a track's, in the order the sound passes them; t -1: the returns and the master */
+/* a lock's device as it was when its clip was held (CLIP_HOLD): how 0 the project's own, as it is; 1 the MIX, by what value (sem); 2 a device of a
+ * kind (ty), the nth of that kind along the chain; 3 none (its device had gone already). Placed on a track or strip when pasted (389) */
+typedef struct { const fd_devtype *ty; int8_t how, nth, sem; } fd_lkind;
+void r_lock_kind(fd_project *p, int from, uint32_t inst, int param, fd_lkind *k);
+int r_lock_place(fd_project *p, int to, const fd_lkind *k, uint32_t inst, int param, uint32_t *oi, int *op);      /* 0: it does not fit there */
 int r_lock_carry(fd_project *p, int from, int to, uint32_t inst, int param, uint32_t *oi, int *op);    /* a lock carried to another track or strip: the same kind's nth, the MIX's same value; 0 dropped (261) */
 int r_find(fd_project *p, int t, uint32_t id, fd_inst *out);    /* 1: found on that track (t -1: among the project's) */
 int r_dv(const fd_inst *in);                                    /* the DV_* that answers for it */
