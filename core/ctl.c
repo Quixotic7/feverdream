@@ -5963,7 +5963,7 @@ static int mix_step_up(int i)                           /* 1: it was held as one
     if (!b->down)
         return 0;
     b->down = 0;
-    if (c_mix_steps() && !b->used && C.now - b->t < FD_HOLD_MS) {
+    if (c_mix_steps() && !b->used && C.now - b->t < FD_HOLD_MS && !C.ov) {     /* (a list open: let go with no click, as a clip's step is: 440) */
         if (c_cols_sx()) {                              /* the second bank, or Session Mode among the returns: the columns' own (34 C; 289) */
             if (i / 2 < 3 && !(i & 1)) sx_s1(i / 2, b->t);
             else if (i / 2 < 3) sx_s2(i / 2);
@@ -9227,10 +9227,14 @@ static void on_note(int n, int vel)
                 gr_say(C.trk, DV_MFX_SLOT(C.dev[C.trk]));
             return;
         }
-        if (C.ov && C.ov != OV_TEMPO)
+        if (C.ov) {                                     /* a list open: a step's press does nothing there; its release marks it let go, with no click, no
+                                                         * toggle and no lock, so a step let go while a list was open is not held after it (the sixth
+                                                         * review's reader, docs/M0-AUDIT.md 412) */
+            if (!vel)
+                C.step[i].down = C.step[i].held = C.step[i].used = 0, g_pg_dn[i] = 0;     /* (a clip's step, a page in loop mode, a strip's
+                                                         * step: C.step; PULSE GATE's own pattern press: g_pg_dn. 414) */
             return;
-        if (C.ov)
-            return;
+        }
         if (c_lo() >= FD_NT && !c_loop_mode() && !c_ssview()) {     /* the returns and the master (34 E), among the returns or on a strip's mixer page (236): the track's own step code on the strip's clip (256; in Session Mode among the returns they are the columns' buttons, 289) */
             if (vel) note_step_down(i);
             else note_step_up(i);
@@ -9736,7 +9740,9 @@ int c_fm1_browse(int tab, int s)
         static const char *const SHORT[5] = {"NO SYNTH", "NO KIT", "", "NO MIDI FX", "NO PRESET"}, *const WHAT[5] = {"A SYNTH", "A KIT", "", "A MIDI EFFECT", "A TRACK'S PRESET"};
         const int k = tab < 0 || tab > 4 ? 0 : tab;
         toast(SHORT[k], c_lo_on());
-        say("%s HOLDS EFFECTS AND MODULATORS ONLY: %s IS NEITHER.", s == 0 ? "RETURN A" : s == 1 ? "RETURN B" : "MASTER", WHAT[k]);
+        say("%s HOLDS EFFECTS AND MODULATORS ONLY. %s IS NEITHER", s == 0 ? "RETURN A" : s == 1 ? "RETURN B" : "MASTER", WHAT[k]);
+                                                        /* (no colon: the Move's voice takes a text with one for a value, which the next words
+                                                         * replace or drop; a refusal is always spoken, the sixth review R2, 401) */
         return 0;
     }
     switch (tab) {
