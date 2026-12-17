@@ -346,6 +346,13 @@ static int clip_into(const fd_clip *src, int from, int t, int c, const fd_lkind 
     cl->nlm = (uint8_t)n2;
     return dropped;
 }
+/* a clip from track or strip `from` onto `to` crosses an audio track's edge: an audio track's clips play its own sound places, so they stay on their
+ * own track, and no other track's clip goes onto one (S10's third part, J, docs/M0-AUDIT.md 393). Its words have no colon: the Move speaks them */
+static const char *const AUDIO_STAYS = "An audio track's clips are sound, and stay on their own track";
+static int audio_cross(int from, int to)
+{
+    return from != to && ((from >= 0 && from < FD_NT && P.t[from].type == TY_AUDIO) || (to >= 0 && to < FD_NT && P.t[to].type == TY_AUDIO));
+}
 /* a slot holding nothing a person made: as a new project's empty slot is, its used mark aside (REC_CLIP records only into one: 384) */
 static int clip_blank(const fd_clip *cl)
 {
@@ -3286,6 +3293,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     u_push_mix(g_name, t, k->a);
                 if (dv == DV_MIX && k->b == -1 && c < 0)        /* a move of its mixer, while the session is written into the arrangement: a point on the timeline */
                     arr_write(t, k->a, v);
+                if (dv == DV_SEQ && k->a == CL_SPEED && tr->clip[tr->clip_sel].speed != (uint8_t)lroundf(v))
+                    rec_end_on(t, tr->clip_sel);        /* the speed of a clip being recorded into: the recording ends first, cut at the speed it had (F, 394) */
                 if (dv == DV_SEQ && k->a >= CL_SPEED)
                     edit(k, t, tr->clip_sel), tr->clip[tr->clip_sel].used = 1;      /* the clip's own speed, feel, length, direction */
                 else if ((dv >= DV_DELAY && dv <= DV_MASTER) || DV_RET_BUS(dv) >= 0 || DV_SFX_S(dv) >= 0 || DV_SMIX_S(dv) >= 0 || DV_SMOD_S(dv) >= 0)
@@ -4336,6 +4345,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No such place to copy to");
         if (!SXT(t) != !SXT(k->a))                      /* (a return's clip holds locks only: between the returns and the master, a track's between tracks) */
             return refuse(r, "A clip of a return or the master is pasted onto a return or the master, a track's onto a track");
+        if (audio_cross(t, k->a))
+            return refuse(r, AUDIO_STAYS);
         if ((!SXT(t) && q_rec_clip(t) == c) || (!SXT(k->a) && q_rec_clip(k->a) == k->b))     /* a REC_CLIP recording's slot, as a move is (S10, 383); never the Move's
                                                                                                 * plain Record's playing clip, which it copied at 3d12b29 and copies still (A, 392) */
             return refuse(r, "A slot being recorded into is not copied, and nothing is copied onto it");
@@ -4366,6 +4377,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No such place to paste to");
         if (!SXT(g_held_t) != !SXT(t))
             return refuse(r, "A clip of a return or the master is pasted onto a return or the master, a track's onto a track");
+        if (audio_cross(g_held_t, t))                   /* (the clip is held from an audio track as from any: it is its paste that stays on the track) */
+            return refuse(r, AUDIO_STAYS);
         if (!SXT(t) && q_rec_clip(t) == c)              /* a REC_CLIP recording's slot, as a move is (S10, 383; not plain Record's: A, 392) */
             return refuse(r, "Nothing is pasted onto a slot being recorded into");
         mark(t, c);
@@ -4380,6 +4393,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "A clip of a return or the master is moved onto a return or the master, a track's onto a track");
         if (!SXCL(t, c)->used)
             return refuse(r, "That slot holds no clip to move");
+        if (audio_cross(t, a))
+            return refuse(r, AUDIO_STAYS);
         if ((!sx && q_rec_slot(t, 0) == c) || (!SXT(a) && q_rec_slot(a, 0) == b))
             return refuse(r, "A slot being recorded into is not moved, and nothing is moved onto it");
         if (a == t && b == c)

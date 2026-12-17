@@ -2843,6 +2843,37 @@ static void test_rec_reader(void)
     snprintf(why, sizeof why, "triplet feel, two and a half bars: %s", rt_say(1, 4, 0));
     ok("F: with a triplet feel the recording counts its bars by its pages as they play: 3 begun", P.t[1].clip[4].feel && P.t[1].clip[4].len == 48, why);
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* F2. its speed changed while it records: the recording ends first, cut to its bars at the speed it had (2 begun at 1.5 bars), then the speed
+     * changes; by a command, and by a change no command made (the engine finds it on its next stretch) */
+    for (int how = 0; how < 2; how++) {
+        rt_setup();
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        play(bar_s() * 1.5, 0);
+        if (how == 0)
+            set(1, 4, DV_SEQ, CL_SPEED, 4);
+        else
+            P.t[1].clip[4].speed = 4;
+        play(0.05, 0);
+        a = !Q.rec && q_rec_slot(1, 0) < 0;
+        play(bar_s() * 1.0, 0);
+        snprintf(why, sizeof why, "%s at 1.5 bars: ended %d; a bar on: %s, speed %d", how ? "speed set with no command" : "SPEED set (PARAM_SET)", a, rt_say(1, 4, 0), P.t[1].clip[4].speed);
+        ok(how ? "F2: its speed changed by no command: ended on the next stretch, cut to the 2 bars begun at the speed it had"
+               : "F2: its speed changed while it records: ended first, cut to the 2 bars begun at the speed it had, then the speed changed",
+           a && rt_clip(1, 4, 32) && P.t[1].clip[4].pages == 2 && P.t[1].clip[4].speed == 4, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* .. with the Move's plain Record on and no REC_CLIP: a speed change changes Record and the clip as at 3d12b29 */
+    fresh();
+    C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0);
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0);
+    settle();
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 0, 1, 0, 0, 0), C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    play(bar_s() * 1.5, 0);
+    set(1, 0, DV_SEQ, CL_SPEED, 4);
+    play(bar_s() * 1.0, 0);
+    snprintf(why, sizeof why, "plain Record: Record %d, plays %d, len %d, speed %d", Q.rec, Q.tr[1].clip + 1, P.t[1].clip[0].len, P.t[1].clip[0].speed);
+    ok("F2: with the Move's plain Record a speed change leaves Record on and the clip as it was but its speed, as at 3d12b29", Q.rec && Q.tr[1].clip == 0 && P.t[1].clip[0].len == 16 && P.t[1].clip[0].speed == 4, why);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0), C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     /* G. RECORD 2 in the stretch where the count-in's end is reached and the clock not yet started */
     {
         int found = 0, tries = 0;
@@ -2870,6 +2901,39 @@ static void test_rec_reader(void)
             ok("G: RECORD 2 at a count-in's very end (the stretch was not reached at any tempo tried)", 0, "not reached");
         C(FC_PLAY, -1, -1, 0, 0, 0, 0), C(FC_HOST_SET, -1, -1, 2, 0, 0, 0);
     }
+}
+
+/* ------------------------------------------------------------------ an audio track's clips across tracks (S10's third part, J, docs/M0-AUDIT.md 393) */
+static void test_audio_across(void)
+{
+    char why[900], *t1;
+    int cp, pt, mv, onto, within, heard, saved, src_kept, wi_au, left;
+    fresh();
+    C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);                /* track 4 audio: its clip 1 plays its first sound place */
+    P.t[3].clip[0].used = 1, P.t[3].clip[0].au = 1;
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0);               /* track 2 a synth, a note in its clip 1 */
+    cp = C(FC_CLIP_COPY, 3, 0, 1, 7, 0, 0);             /* audio onto the synth: copy, paste, move */
+    C(FC_CLIP_HOLD, 3, 0, 0, 0, 0, 0);
+    pt = C(FC_CLIP_PUT, 1, 8, 0, 0, 0, 0);
+    onto = C(FC_CLIP_COPY, 1, 0, 3, 5, 0, 0);           /* the synth's onto the audio track */
+    within = C(FC_CLIP_COPY, 3, 0, 3, 4, 0, 0);         /* within the audio track */
+    wi_au = P.t[3].clip[4].au;
+    left = !P.t[1].clip[7].used && !P.t[1].clip[8].used && !P.t[3].clip[5].used;
+    settle();
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 7, 1, 0, 0, 0);
+    play(bar_s() * 1.0, 0);
+    heard = (int)total(1);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    t1 = clips_of(1);
+    saved = strstr(t1, "\"au\":[1") != 0;
+    free(t1);
+    mv = C(FC_CLIP_MOVE, 3, 0, 1, 9, 0, 0);
+    src_kept = P.t[3].clip[0].used && P.t[3].clip[0].au == 1;
+    snprintf(why, sizeof why, "audio onto the synth: copy %d (its clip 8 names place %d), paste %d (clip 9 place %d), move %d (the audio track keeps its clip %d); the synth's clip onto the audio track: %d"
+             " (clip 6 place %d, notes %d); within the audio track: %d (place %d). The synth's copy played: %d notes heard; saved with its place: %d",
+             cp, P.t[1].clip[7].au, pt, P.t[1].clip[8].au, mv, src_kept, onto, P.t[3].clip[5].au, P.t[3].clip[5].nn, within, wi_au, heard, saved);
+    ok("an audio track's clip is copied, pasted and moved within its own track only; no other track's clip goes onto an audio track",
+       cp == -1000 && pt == -1000 && mv == -1000 && onto == -1000 && src_kept && within == 0 && wi_au == 1 && left, why);
 }
 
 /* every test, or with names given only those (fd-seqtest rec_table clip_move: test_rec_table and test_clip_move) */
@@ -2911,6 +2975,7 @@ static const struct { const char *name; void (*fn)(void); } TESTS[] = {
     { "move_more", test_move_more },
     { "held_more", test_held_more },
     { "rec_reader", test_rec_reader },
+    { "audio_across", test_audio_across },
 };
 int main(int argc, char **argv)
 {

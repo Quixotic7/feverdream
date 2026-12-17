@@ -1653,6 +1653,7 @@ static uint64_t g_rkept[FD_NT][(FD_NCA + 63) / 64];
 typedef struct {
     int8_t c1;          /* the clip and 1; 0 none */
     int8_t was;         /* the clip the player held before REC_CLIP (with the clock stopped, REC_CLIP puts its clip there at once) */
+    uint8_t speed;      /* the speed it is recorded at: a change of it ends the recording first (F, 394) */
     uint8_t sel0;       /* the track's chosen clip before REC_CLIP */
     int max;            /* the furthest step its playhead reached, -1 none yet */
     int64_t t0;         /* the tick its own clip began; -1 not yet */
@@ -1663,11 +1664,11 @@ static int64_t g_recend = -1;                           /* RECORD 2: Record goes
 static int64_t rn_barlen(int t)                         /* a bar of it: one page of the clip as it plays (a triplet feel's page is 12 live steps: F, 392) */
 {
     const fd_clip *cl = &P.t[t].clip[RN[t].c1 - 1];
-    const int a = cl->la * 16;
+    const int a = cl->la * 16, st = FD_SPEED_TICKS[RN[t].speed & 7];     /* (at the speed it was recorded at: F, 394) */
     int s, n = 0;
     for (s = 0; s < 16; s++)
         n += !m_dead(cl, a + s);
-    return (int64_t)(n ? n : 16) * q_step_ticks(cl, 0);
+    return (int64_t)(n ? n : 16) * (cl->feel ? st * 4 / 3 : st);
 }
 static void rn_cut(int t, int bars)
 {
@@ -1723,7 +1724,7 @@ void q_rec_new(int t, int c, int sel0, int was)
     if (t < 0 || t >= FD_NT || c < 0 || c >= FD_NC)
         return;
     RN[t].c1 = (int8_t)(c + 1), RN[t].was = (int8_t)was, RN[t].sel0 = (uint8_t)(sel0 & (FD_NC - 1));
-    RN[t].max = -1, RN[t].t0 = -1, RN[t].end = -1;
+    RN[t].max = -1, RN[t].t0 = -1, RN[t].end = -1, RN[t].speed = P.t[t].clip[c].speed;
     if (Q.playing && p->clip == c && p->queued == -1)  /* (its launch started the clock and the clip with it, just now) */
         RN[t].t0 = p->t0;
 }
@@ -1828,6 +1829,9 @@ static void rn_before(int64_t t1)
 {
     int t, any = 0, left = 0;
     int64_t at = Q.tick + 1;
+    for (t = 0; t < FD_NT; t++)                         /* its speed changed by any way no command saw (a mapping): it ends now, cut at the speed it had (F, 394) */
+        if (RN[t].c1 && P.t[t].clip[RN[t].c1 - 1].speed != RN[t].speed)
+            rn_end_now(t), any = 1;
     for (t = 0; t < FD_NT; t++)
         if (RN[t].c1 && RN[t].end >= 0 && RN[t].end < t1) {
             if (RN[t].t0 < 0)

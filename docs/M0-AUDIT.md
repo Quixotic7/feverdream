@@ -14733,7 +14733,7 @@ before (`b8d9f62`): 16 FAIL. On `3d12b29` the two checks of the Move's own behav
   its step's length. Check: triplet feel, two and a half bars: 48 steps (3 begun). Before: 32. **Measured and reported, not changed:** the
   feel set part way through gives the right count (48), since a triplet page lasts a bar too; the speed changed part way (5 to 4 at 1.5 bars,
   RECORD 0 at 2.5) counts all the time since the start at the new speed: 32 where 3 pages were begun. Not the same line (it would want the
-  pages summed speed by speed); the design session decides.
+  pages summed speed by speed); the design session decides. (It decided: a fault, built in 394.)
 - **G (`core/seq.c` `q_count_on`, `core/cmd.c` RECORD 2):** RECORD 2 with the clock stopped calls a count-in off whenever one is under way,
   also in the stretch where its end is reached and the clock not yet started (`q_counting` is 0 there). Check: the stretch found by tempo
   (the fifth tried), RECORD 2 there: the clock does not start, Record off, the slot empty. Before: the clock started.
@@ -14765,3 +14765,47 @@ and at most 41 %: under the 70 % line, and a rare command. No change in this bet
 
 `make check`: the first run failed only `voice-test`'s "stopping ends the speech program" (a process stopped and looked for at once; load
 5.5, three builders on this Mac); `make voice-test` alone passed; the whole check again: EXIT 0, 2190 ok rows.
+
+## 393. An audio track's clips stay on their own track (S10's third part, the engine's half: J)
+
+Proved first by `test_audio_across` on `3d12b29` (and on `9d9aca7`), commands alone: track 4 an audio track whose clip 1 plays its first
+sound place; track 2 a synth.
+- CLIP_COPY, CLIP_HOLD + CLIP_PUT and CLIP_MOVE of the audio clip onto track 2 were each taken (answer 0). Track 2's clip then names sound
+  place 1 of track 2's own (`au` 1): it plays nothing there (a bar of it launched: 0 notes, no sound of its own to play), and it is saved so
+  (`"au":[1,...]` in the project). The move emptied the audio track's clip, so its sound place was played by no clip of its track any more
+  (a recording could take it: 390's rule).
+- CLIP_COPY of the synth's clip (a note) onto the audio track was taken too: an audio track's clip holding a note and no sound.
+- Within the audio track (CLIP_COPY 1 -> 5): taken, the copy plays place 1, as `3d12b29` does after.
+
+- **The rule (the design session's):** a clip of an audio track is moved, copied and pasted within its own track only, and no other track's
+  clip is put onto an audio track. **The fix (`core/cmd.c` `audio_cross`, `core/cmd.def`):** CLIP_COPY, CLIP_PUT and CLIP_MOVE refuse it
+  before anything changes, in the words "An audio track's clips are sound, and stay on their own track". CLIP_HOLD from an audio track is
+  still taken: the refusal is the paste's. The returns' and the master's clips are no audio track's, and their own refusal (a return's
+  clip only onto a return or the master) comes first, as before.
+- **The Move:** its Copy + pad across tracks sends CLIP_COPY; a refusal there shows NOT DONE and says the engine's words as they are
+  (`core/ctl.c` `refused`), so no line of `core/ctl.c` changes. **Mine, please check:** the words have no colon, so they can be spoken
+  (401's rule); the toast is the Move's usual "NOT DONE". Copy + pad within one audio track is CLIP_COPY on one track: taken, as at
+  `3d12b29` (the check's "within").
+
+Tests: `tools/seqtest.c` `test_audio_across`. Before (`3d12b29`): FAIL (copy, paste, move and the copy onto the audio track all 0).
+After: all four refused, within the track taken, place 1; nothing left on the slots they were refused onto.
+
+## 394. A speed change of the clip being recorded ends the recording first, cut at the speed it had (392's F, the design session's (d))
+
+392 reported it: a recording's speed changed part way (5 to 4 at 1.5 bars) counted all its time at the new speed, so RECORD 0 at 2.5 left 32
+steps where 3 pages were begun, and what was played in the third page was cut off. The design session's rule: a change of the recording
+clip's speed ends the recording first, cut to its bars at the speed it had, as B2's commands do; then the speed changes.
+
+- **Routes to a clip's speed, each named:** PARAM_SET `DV_SEQ` `CL_SPEED` on its track (the page's and the Move's SPEED; `dev_set` writes
+  the chosen clip's); BAKE (it ends the recording first, 392 D); an audio recording's land and a project read (no REC_CLIP clip). A strip's clip, a lane's
+  own speed: none of a recording's. A macro or a modulator never reaches it: a mapping onto the sequencer's values is refused
+  (`m_map_why`, `core/model.c` 1514, 1524). Feel: a triplet page lasts a bar as a straight one does, so a feel set part way counts right (392's
+  check, left).
+- **The fix (`core/cmd.c` PARAM_SET, `core/seq.c`):** PARAM_SET of the speed of a clip being recorded into, to another speed, ends the
+  recording first (`rec_end_on`), before the clip's step of undo is kept and the speed is written. Any other way, should one come (none
+  is known; the check writes the speed directly): the recording keeps the speed it began at (`rn_t.speed`), counts its bars by it (`rn_barlen`), and the engine's next stretch finds the speed
+  changed and ends it at once, cut at the speed it had, Record off.
+
+Tests: `tools/seqtest.c` `test_rec_reader`'s F2 (SPEED set at 1.5 bars: ended at once, 32 steps, 2 pages, speed 4; the same with the speed
+written with no command; with the Move's plain Record and no REC_CLIP a speed change leaves Record on and the clip as it was but its speed).
+Before (`b8d9f62`'s engine): the two F2 checks FAIL (it recorded on to 64); the plain-Record check passes there, on `3d12b29` and after.
