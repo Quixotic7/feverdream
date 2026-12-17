@@ -1868,7 +1868,7 @@ async function run() {
         if (e.data.sound && e.data.sound.ask) { const f = soundAsks.get(e.data.sound.ask); soundAsks.delete(e.data.sound.ask); if (f) f(e.data.sound); }
         else if (e.data.sound) gotSound(e.data.sound);           // a place's sound out of the engine: what was just recorded, for this page to keep
         if (e.data.names) names = e.data.names;
-        if (e.data.refused && e.data.cmd) landRefused(e.data.cmd);      // (a paste's or a move's wait, taken away: 431)
+        if (e.data.refused) landRefused(e.data.cmd || "");      // (a paste's or a move's entry taken away; the Move's refusal names no command: 445)
         if (e.data.refused) {      // the engine said no, and why. While a kit's take-off waits, a refusal of it (an UNDO's, or one that names no command: the Move's link) is its answer: not taken off,
           // unless the kit is in fact off the track already (an undo took it off: P3), when nothing is said of it (the design session's P3, P5: docs/M0-AUDIT.md 359)
           const b = kitBack && (!e.data.cmd || e.data.cmd === "UNDO") ? kitBack : null, gone = !!b && kitGone(b) && /^The kit stays on/.test(String(e.data.refused));
@@ -2019,7 +2019,15 @@ let sampOne = 0;
 const asideKey = (q) => nameOf(q.name) + "|" + (sampMark(q) || "#" + (q.one || (q.one = ++sampOne)));
 const asideHas = (n) => [...samplesAside.values()].some((q) => nameOf(q.name) === n);      // (set aside, by the name it shows)
 const asideDrop = (n) => { for (const [k, q] of [...samplesAside]) if (nameOf(q.name) === n) samplesAside.delete(k); };
-function dropSample(t, slot) { const q = userSamples.get(t + ":" + slot); if (q) { samplesAside.set(asideKey(q), q); userSamples.delete(t + ":" + slot); keepSamples(); } }
+// set aside: at most twelve (the undo history's length), the oldest leaving first, so hearing sound after sound does not grow without end (448)
+function asideSet(q) { const k = asideKey(q); samplesAside.delete(k); samplesAside.set(k, q); while (samplesAside.size > 12) samplesAside.delete(samplesAside.keys().next().value); }
+// a file kept under a place: every load comes here; the file it replaces is set aside, its mark made now and kept with it (448, 429)
+function keepFile(t, slot, q) {
+  const old = userSamples.get(t + ":" + slot);
+  if (old && old !== q && asideKey(old) !== asideKey(q)) asideSet(old);
+  sampMark(q); userSamples.set(t + ":" + slot, q);
+}
+function dropSample(t, slot) { const q = userSamples.get(t + ":" + slot); if (q) { asideSet(q); userSamples.delete(t + ":" + slot); keepSamples(); } }
 function dropSamples() { userSamples.clear(); samplesAside.clear(); sampTold.clear(); keepSamples(); dirty = true; }
 // After any change of the page's copy of the project (an undo or redo by the page or the Move among them), the sound files this page keeps are
 // under the places the project names them at (E, docs/M0-AUDIT.md 382), and a place gets a file only when it is that file (BETA-18-REVIEW-6 S2,
@@ -2037,7 +2045,10 @@ function samplesFollow() {
   for (const r of refs) if (!r.zone && /^(page|proj):/.test(r.ref)) want.set(r.t + ":" + r.slot, r.ref);
   const markOf = (ref) => { const m = /-([0-9a-f]{8})\.[A-Za-z0-9]+$/.exec(ref); return m ? m[1] : ""; };
   // a place's own file: the name its reference asks for and, where the reference carries a mark, that mark (429)
-  const named = (k, q) => want.has(k) && nameOf(want.get(k)) === nameOf(q.name) && (!markOf(want.get(k)) || sampMark(q) === markOf(want.get(k)));
+  // the mark decides only where the page makes the same mark as the host: a file of two channels on an audio track the host folds to one before
+  // it marks it (core/cmd.c, PAD_SAMPLE), so there the name alone decides, as before 429 (446)
+  const markable = (k, q) => { const T = model.tracks[+k.split(":")[0]]; return !(q.ch === 2 && T && T.type === 3); };
+  const named = (k, q) => want.has(k) && nameOf(want.get(k)) === nameOf(q.name) && (!markOf(want.get(k)) || !markable(k, q) || sampMark(q) === markOf(want.get(k)));
   for (const key of [...sampTold]) { const [t0, s0, ...nm] = key.split(":"), k0 = t0 + ":" + s0; if (userSamples.has(k0) || !want.has(k0) || nameOf(want.get(k0)) !== nm.join(":")) sampTold.delete(key); }      // (a place given its file, or named otherwise: a new case is said again, 434)
   const free = [...samplesAside.values()];
   for (const [k, u] of userSamples) if (!zones.has(k) && !named(k, u)) free.push(u);
@@ -2045,7 +2056,7 @@ function samplesFollow() {
   for (const [k, ref] of want) {
     const u = userSamples.get(k), n = nameOf(ref);
     if (u && named(k, u)) continue;                     // its own file
-    const mk = markOf(ref), hits = free.filter((q) => nameOf(q.name) === n && (!mk || sampMark(q) === mk));
+    const mk = markOf(ref), hits = free.filter((q) => nameOf(q.name) === n && (!mk || !markable(k, q) || sampMark(q) === mk));
     if (!hits.length) continue;
     const sounds = new Set(hits.map((q) => sampMark(q) || q));
     const [t, slot] = k.split(":").map(Number);
@@ -2058,13 +2069,13 @@ function samplesFollow() {
         if (!engine && resyncAt) setTimeout(() => { if (!userSamples.has(k) && sampTold.has(key)) say(words); }, Math.max(0, resyncAt - performance.now()) + 1200);
         else say(words);
       }
-      if (u) { samplesAside.set(asideKey(u), u); userSamples.delete(k); changed = true; }      // (the wrong sound under it: set aside, 429)
+      if (u) { asideSet(u); userSamples.delete(k); changed = true; }      // (the wrong sound under it: set aside, 429)
       continue;
     }
-    if (u) { samplesAside.set(asideKey(u), u); free.push(u); }      // (another name's file under it: set aside)
+    if (u) { asideSet(u); free.push(u); }      // (another name's file under it: set aside)
     userSamples.set(k, { ...hits[0], t, slot }); changed = true;
   }
-  for (const [k, u] of [...userSamples]) if (!zones.has(k) && !named(k, u)) { samplesAside.set(asideKey(u), u); userSamples.delete(k); changed = true; }     // (named nowhere here: aside)
+  for (const [k, u] of [...userSamples]) if (!zones.has(k) && !named(k, u)) { asideSet(u); userSamples.delete(k); changed = true; }     // (named nowhere here: aside)
   const keptKeys = new Set([...userSamples.values()].map(asideKey));
   for (const k of [...samplesAside.keys()]) if (keptKeys.has(k)) samplesAside.delete(k);      // (kept again under a place: no longer aside)
   if (changed) keepSamples();
@@ -2308,7 +2319,7 @@ function recWatch() {
 function gotSound(q) {
   if (!q.data || q.data.length < 2 || !model) return;
   const kd = !model.tracks[q.t].devices ? null : smpLike(model.tracks[q.t]) ? find(model.tracks[q.t].devices, "src") : model.tracks[q.t].devices.find((d) => (d.role === "pad" || d.role === "layer") && d.at === q.slot), ref = (model.tracks[q.t].sounds || [])[q.slot] || (kd && kd.path) || "";      // (a kit's pad, baked: its device names the sound)
-  userSamples.set(q.t + ":" + q.slot, { t: q.t, slot: q.slot, name: nameOf(ref) || "REC", data: q.data, ch: q.ch === 2 ? 2 : 1 });
+  keepFile(q.t, q.slot, { t: q.t, slot: q.slot, name: nameOf(ref) || "REC", data: q.data, ch: q.ch === 2 ? 2 : 1 });
   keepSamples(); dirty = true;
 }
 // ---------------------------------------------------------------- your presets and kits (js/library.js, docs/M0-AUDIT.md 28)
@@ -2773,23 +2784,27 @@ function cutClip(t, c) {                                // held, then the slot e
   say(nm + " OF " + trackName(t) + " CUT. CHOOSE A SLOT, THEN PASTE. UNDO PUTS IT BACK.");
 }
 // the words of a paste or a move onto another track: how many of its locks did not fit there, counted from its own destination slot (366;
-// BETA-18-REVIEW-6 S9, 427; the reader's 431). Each is said when its slot has changed or one second after it was sent, whichever comes first,
-// in the order sent, none held longer than its own second; a refusal of its command takes the oldest wait of that command away without words
-// (the refusal has its own); a project opened, made new or replaced forgets them all (projectGone)
-let landWaits = [];                                     // [{ t, k, nl, words, cmd, at, was, said }]
+// BETA-18-REVIEW-6 S9, 427; the readers' 431, 445). Every CLIP_PUT, CLIP_COPY and CLIP_MOVE the page sends has its entry, in the order sent, one
+// on its own track too (said at once, with nothing later: `quiet`). An entry whose slot has changed is said with its count from the slot as it is;
+// one whose slot has not changed after its second is said without a count; in the order sent, none held longer than its own second. A refusal
+// takes away the oldest entry not yet said of its command, or of all when it names none (the Move's), and nothing more is said for it; a project
+// opened, made new or replaced forgets them all (projectGone)
+let landWaits = [];                                     // [{ t, k, nl, words, cmd, quiet, at, was, said }]
 const landClip = (t, k) => { try { return JSON.stringify(clipOf(model, t, k)); } catch { return ""; } };
-function landSay(t, k, nl, words, cmd = "") { landWaits.push({ t, k, nl, words, cmd, at: performance.now(), was: model ? landClip(t, k) : "", said: null }); setTimeout(landWatch, 1050); }
+function landSay(t, k, nl, words, cmd = "", quiet = false) { landWaits.push({ t, k, nl, words, cmd, quiet, at: performance.now(), was: model ? landClip(t, k) : "", said: null }); setTimeout(landWatch, 1050); }
 function landWatch() {
   if (!landWaits.length || !model) return;
   const now2 = performance.now(), out = [];
-  for (const q of landWaits) if (q.said == null && (landClip(q.t, q.k) !== q.was || now2 - q.at >= 1000)) {
-    const lost = Math.max(0, q.nl - (clipOf(model, q.t, q.k).locks || []).length);
-    q.said = q.words + (lost ? ", " + lost + (lost > 1 ? " LOCKS DID NOT FIT" : " LOCK DID NOT FIT") : "") + ".";
+  for (const q of landWaits) if (q.said == null) {
+    if (landClip(q.t, q.k) !== q.was) { const lost = Math.max(0, q.nl - (clipOf(model, q.t, q.k).locks || []).length); q.said = q.quiet ? "" : q.words + (lost ? ", " + lost + (lost > 1 ? " LOCKS DID NOT FIT" : " LOCK DID NOT FIT") : "") + "."; }
+    else if (now2 - q.at >= 1000) q.said = q.quiet ? "" : q.words + ".";      // (not landed in its second: said as it is, no count)
   }
-  while (landWaits.length && landWaits[0].said != null) out.push(landWaits.shift().said);
+  while (landWaits.length && landWaits[0].said != null) { const w = landWaits.shift().said; if (w) out.push(w); }
   if (out.length) say(out.join(" "));
 }
-function landRefused(cmd) { const i = landWaits.findIndex((q) => q.cmd === cmd && q.said == null); if (i >= 0) landWaits.splice(i, 1); landWatch(); }
+function landRefused(cmd) { const i = landWaits.findIndex((q) => (!cmd || q.cmd === cmd) && q.said == null); if (i >= 0) landWaits.splice(i, 1); landWatch(); }
+// FILE > NEW PROJECT and THE DEMO: the project replaced, and everything this page kept of the one before forgotten (449)
+function projectReplaced(cmd, words) { send(cmd); node.port.postMessage({ fresh: true }); projectGone(); dropSamples(); select(0, 0); fixPitch = true; say(words); }
 // a project opened, made new or replaced: what waited on the one before is forgotten, nothing said of it (431, 432)
 function projectGone() { landWaits = []; recNews = []; }
 function copyTrack(t) {
@@ -3170,9 +3185,9 @@ let NOTEN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], S
 function fileMenu(x) {
   openMenu(x, 22, "FILE", [
     { label: "NEW PROJECT", tip: "An empty project. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
-      { label: "YES, START A NEW ONE", pick: () => { send("w_newempty"); node.port.postMessage({ fresh: true }); dropSamples(); select(0, 0); fixPitch = true; say("A NEW PROJECT"); } }, { label: "NO, KEEP IT", pick: () => {} }]) },
+      { label: "YES, START A NEW ONE", pick: () => projectReplaced("w_newempty", "A NEW PROJECT") }, { label: "NO, KEEP IT", pick: () => {} }]) },
     { label: "THE DEMO PROJECT", tip: "The project this started with. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
-      { label: "YES, THE DEMO", pick: () => { send("w_demo"); node.port.postMessage({ fresh: true }); dropSamples(); select(0, 0); fixPitch = true; say("THE DEMO PROJECT"); } }, { label: "NO, KEEP IT", pick: () => {} }]) },
+      { label: "YES, THE DEMO", pick: () => projectReplaced("w_demo", "THE DEMO PROJECT") }, { label: "NO, KEEP IT", pick: () => {} }]) },
     { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip). It replaces this one", pick: () => projPicker.click() },
     { sep: true },
     { label: "SAVE AS A FILE", tip: "Save the project as a file on this computer. It points at its sounds where they are; they are not in it. Command S", pick: saveProject },
@@ -4009,7 +4024,7 @@ function pasteClip(t, k) {
   { const why = auWhy(clipboard.t, t, !!clipboard.au); if (why) return say(why); }      // (the clip as it was copied: 436)
   send("w_clipput", t, k);
   const words = "PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t);
-  if (clipboard.t !== t) landSay(t, k, clipboard.nl | 0, words, "CLIP_PUT"); else say(words + ".");
+  if (clipboard.t !== t) landSay(t, k, clipboard.nl | 0, words, "CLIP_PUT"); else { landSay(t, k, 0, words, "CLIP_PUT", true); say(words + "."); }
 }
 // A clip dragged to another slot (docs/PAGE-CLIPS-SPEC.md 1, docs/M0-AUDIT.md 369): the slot under the pointer, a track's or (t below 0) a
 // return's or the master's; null outside the session's slots
@@ -4034,7 +4049,7 @@ function clipDrop() {
   send(copy ? "w_clipcopy" : "w_clipmove", q.t, q.k, to.t, to.k);
   if (!copy && chosen) { if (to.t < 0) selectStrip(-1 - to.t, to.k); else select(to.t, to.k); }
   const words = nm + " OF " + trackName(q.t) + (copy ? " COPIED TO SLOT " : " MOVED TO SLOT ") + (to.k + 1) + (to.t !== q.t ? " OF " + trackName(to.t) : "");
-  if (to.t !== q.t) landSay(to.t, to.k, nl, words, copy ? "CLIP_COPY" : "CLIP_MOVE"); else say(words + ".");
+  if (to.t !== q.t) landSay(to.t, to.k, nl, words, copy ? "CLIP_COPY" : "CLIP_MOVE"); else { landSay(to.t, to.k, 0, words, copy ? "CLIP_COPY" : "CLIP_MOVE", true); say(words + "."); }
 }
 // A return's or the master's slot (t below 0) has the same rows, on its own clip, by the same commands (274)
 function clipMenu(t, k) {
@@ -6300,7 +6315,7 @@ async function soundDrop(q, t) {
   if (!wav) return say("COULD NOT GET " + q.name + " OUT OF ITS SAMPLER.");
   try {
     const buf = await decodeSound(wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength)), steps = fitSteps(buf.n / 44100);
-    userSamples.set(t + ":" + at, { t, slot: at, name: q.name, data: buf.data.slice(), ch: buf.ch });
+    keepFile(t, at, { t, slot: at, name: q.name, data: buf.data.slice(), ch: buf.ch });
     keepSamples(); dirty = true;
     send("w_sample", t, at, buf.data, q.name, buf.ch); send("w_audioclip", t, c, 0, at, 0); send("w_cliplen", t, c, steps); select(t, c);
     say(q.name + " IS IN CLIP " + (c + 1) + " OF " + nm + ": " + (buf.n / 44100).toFixed(2) + " SECONDS.");
@@ -7707,7 +7722,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const was = new Map(userSamples), wasAside = new Map(samplesAside), real = model, key = kt + ":0";
     const withRef = (ref) => { const m = JSON.parse(JSON.stringify(real)); const d = m.tracks[kt].devices.find((q) => q.role === "pad" && q.at === 0); d.type = 21; d.path = ref; m.rev = -429; return m; };      // (21: a pad's sampler, as js/bundle.js reads it)
     const run = (ref) => { const real2 = model; model = withRef(ref); sampRev = -1; try { samplesFollow(); } finally { model = real2; sampRev = -1; sampOf = null; } };
-    const isA = (q) => !!q && sampMark(q) === mA;
+    const isA = (q) => !!q && sampMark(q) === mA, used0 = model.tracks.map((T) => T.clips.filter((c) => c.i < 16 && (c.notes || []).length).map((c) => c.i).join(".")).join("|");
     keepHeld = true;      // (the owner's kept sounds out of the maps until finally: nothing written to the store meanwhile, 451)
     try {
       // the ordinary case
@@ -7720,7 +7735,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       out.nameOnly = sampMark(userSamples.get(key)) === sampMark(B);
     // putSound over a kept file: the old one set aside
     userSamples.clear(); samplesAside.clear();
-    putSound(kt, 0, A.data, "KICK429"); await wait(400); putSound(kt, 0, B.data, "KICK429"); await wait(500);
+    gest.begin(); putSound(kt, 0, A.data, "KICK429"); await wait(400); gest.begin(); putSound(kt, 0, B.data, "KICK429"); await wait(500);      // (two loads, each its own step of undo, as two of a person's are: with no key or press between, the second would join the first and the test's second undo reach before it)
     out.overAside = [...samplesAside.values()].some((q) => sampMark(q) === mA);
     for (let i = 0; i < 2; i++) { send("w_undo", 0); await wait(400); }
     } finally {
@@ -7728,9 +7743,57 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       userSamples.clear(); for (const [k, q] of was) userSamples.set(k, q); samplesAside.clear(); for (const [k, q] of wasAside) samplesAside.set(k, q);
       keepHeld = false; keepSamples();
     }
-    out.leftAsFound = !/KICK429/.test(JSON.stringify(model.tracks[kt].devices));
+    out.leftAsFound = !/KICK429/.test(JSON.stringify(model.tracks[kt].devices)) && used0 === model.tracks.map((T) => T.clips.filter((c) => c.i < 16 && (c.notes || []).length).map((c) => c.i).join(".")).join("|");
     out.ok = out.ordinary && out.markRight && out.nameOnly && out.overAside && out.leftAsFound;
     window.fdSelfTest.smp429Result = out; console.log("A WRONG FILE UNDER THE RIGHT NAME page check", JSON.stringify(out));
+    return out;
+  },
+  // 446 and 448 of docs/M0-AUDIT.md (the second reader on 429). 446: a two-channel file on an audio track, its reference as a host gives it
+  // (`proj:NAME-<the mark of the one channel the host folds it to>.wav`), put in the page's copy for a synchronous run of the follow, twice (a
+  // change and an undo): it stays kept. Ordinary first: a one-channel file there with its own mark stays kept. 448: a file loaded onto the
+  // kit's chosen pad by the page's own load (`loadFile`, its commands withheld: nothing reaches the project), then another over it: the first
+  // set aside; fourteen put over one pad: at most twelve set aside, the oldest gone first. All on the maps with the store withheld, put back
+  // in finally. -> fdSelfTest.smp446Result
+  smp446: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
+    const kt = [...Array(8).keys()].find((q) => tr(q).type === 2), at = 7;
+    if (kt === undefined) { out.ok = false; out.noKit = true; return out; }
+    const was = new Map(userSamples), wasAside = new Map(samplesAside), was2 = { t: sel.t, c: sel.c, sm: showMaster, st: strip };
+    const mk = (v, n = 4410) => { const d = new Float32Array(n); for (let i = 0; i < n; i++) d[i] = v * Math.sin(i / (5 + v * 10)); return d; };
+    const withAudio = (ref) => { const m = JSON.parse(JSON.stringify(model)); const T = m.tracks[at]; T.type = 3; T.sounds = [ref]; T.clips = [{ i: 0, au: [1, 0, 1], notes: [], len: 16 }]; return m; };
+    const run = (ref) => { const real2 = model; model = withAudio(ref); try { samplesFollow(); } finally { model = real2; sampRev = -1; sampOf = null; } };
+    const pm = node.port.postMessage;
+    keepHeld = true;
+    try {
+      // 446, the ordinary case: one channel, its own mark
+      const m1 = mk(0.4), q1 = { t: at, slot: 0, name: "MO446", data: m1, ch: 1 };
+      userSamples.clear(); samplesAside.clear(); userSamples.set(at + ":0", q1);
+      run("proj:MO446-" + fileFor("S", m1).slice(2, 10) + ".wav"); out.monoKept = userSamples.get(at + ":0") === q1;
+      // two channels: the host's mark is of the fold to one
+      const L = mk(0.5), R = mk(0.3), st = new Float32Array(L.length * 2); st.set(L); st.set(R, L.length);
+      const fold = new Float32Array(L.length); for (let i = 0; i < L.length; i++) fold[i] = (L[i] + R[i]) * 0.5;
+      const q2 = { t: at, slot: 0, name: "ST446", data: st, ch: 2 }, ref2 = "proj:ST446-" + fileFor("S", fold).slice(2, 10) + ".wav";
+      userSamples.clear(); samplesAside.clear(); userSamples.set(at + ":0", q2);
+      run(ref2); run(ref2); out.stereoKept = (userSamples.get(at + ":0") || {}).name === "ST446";
+      // 448: the page's own load, twice over one pad
+      userSamples.clear(); samplesAside.clear();
+      if (showMaster) { showMaster = false; strip = -1; } select(kt, 0);
+      node.port.postMessage = function (m, x) { if (m && m.name) return; return pm.call(this, m, x); };      // (its commands withheld)
+      const file = (nm, v) => new File([wavFloat(mk(v), 44100, 1)], nm + ".wav", { type: "audio/wav" });
+      await loadFile(file("LOADA448", 0.6)); await loadFile(file("LOADB448", 0.2)); await wait(100);
+      out.loadAside = asideHas("LOADA448");
+      for (let i = 0; i < 14; i++) putSound(kt, 9, mk(0.1 + i * 0.05, 441), "CAP448N" + i);
+      const names = [...samplesAside.values()].map((q) => nameOf(q.name)).filter((n) => /^CAP448/.test(n));
+      out.capped = samplesAside.size <= 12 && !names.includes("CAP448N0") && names.includes("CAP448N12");
+    } finally {
+      node.port.postMessage = pm;
+      userSamples.clear(); for (const [k, q] of was) userSamples.set(k, q); samplesAside.clear(); for (const [k, q] of wasAside) samplesAside.set(k, q);
+      keepHeld = false; keepSamples(); sampRev = -1; sampOf = null;
+      select(was2.t, was2.c); if (was2.sm && was2.st >= 0) selectStrip(was2.st);
+    }
+    out.leftAsFound = !/LOADA448|LOADB448|CAP448/.test(JSON.stringify(model.tracks[kt].devices));
+    out.ok = out.monoKept && out.stereoKept && out.loadAside && out.capped && out.leftAsFound;
+    window.fdSelfTest.smp446Result = out; console.log("A TWO-CHANNEL FILE'S MARK; ONE WAY TO KEEP A FILE page check", JSON.stringify(out));
     return out;
   },
   // Item 3 of docs/PAGE-CLIPS-SPEC.md, the recording slot's button (docs/M0-AUDIT.md 365). Ordinary first: a playing clip's button stops it.
@@ -8088,7 +8151,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     if (kt === undefined) { out.ok = false; out.noKit = true; return out; }
     const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, cb: clipboard }, wasU = new Map(userSamples), wasA = new Map(samplesAside);
     const d = new Float32Array(4410); for (let i = 0; i < d.length; i++) d[i] = 0.45 * Math.sin(i / 6);
-    const here = () => (userSamples.get(kt + ":0") || {}).name === "SMP447";
+    const here = () => (userSamples.get(kt + ":0") || {}).name === "SMP447", uB = tr(1).used | madeOf(1);      // (BASS's slots: no undo of the test's reaches before it)
     // the ordinary case: one undo
     putSound(kt, 0, d, "SMP447"); await wait(400); send("w_padclear", kt, 0); await wait(500);
     send("w_undo", 0); await wait(700); out.oneUndo = here();
@@ -8100,7 +8163,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     try { send("w_undo", 0); await wait(600); send("w_undo", 0); await wait(700); out.revAfter = String(model.rev); }
     finally { node.port.onmessage = h; }      // (451)
     out.twoUndos = here();
-    for (let i = 0; i < 2; i++) { send("w_undo", 0); await wait(400); }      // (the first clear and the sound)
+    send("w_undo", 0); await wait(400);      // (the sound: its first clear was undone already, the second clear and KEYS's step by the two undos)
     userSamples.clear(); for (const [k, q] of wasU) userSamples.set(k, q); samplesAside.clear(); for (const [k, q] of wasA) samplesAside.set(k, q); keepSamples();
     // 450: on its own track
     if (showMaster) { showMaster = false; strip = -1; }
@@ -8125,9 +8188,71 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_toggle", at, f1, 0, 60); await wait(300); if (U() >> f1 & 1 && !(u0 >> f1 & 1)) { send("w_clipop", at, f1, 0); await wait(300); }
     clipboard = was.cb && was.cb.kind === "clip" ? null : was.cb; out.leaves = "the engine's held clip is the test's own (CLIP_HOLD keeps one, outside the undo)";
     ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
-    out.leftAsFound = tr(at).type === tt0 && U() === u0 && sel.t === was.t && sel.c === was.c && showMaster === was.sm;
+    out.leftAsFound = tr(at).type === tt0 && U() === u0 && sel.t === was.t && sel.c === was.c && showMaster === was.sm && !/SMP447/.test(JSON.stringify(model.tracks[kt].devices)) && uB === (tr(1).used | madeOf(1));
     out.ok = out.oneUndo && out.twoUndos && out.ordinary && out.notesRefused && out.audioRefused && out.leftAsFound;
     window.fdSelfTest.two447Result = out; console.log("TWO UNDOS IN A ROW; A CLIP'S KIND ON ITS OWN TRACK page check", JSON.stringify(out));
+    return out;
+  },
+  // 445 and 449 of docs/M0-AUDIT.md (the second reader). 445: BASS's clip with a lock on its instrument pasted onto the kit. Ordinary first:
+  // said with "1 LOCK DID NOT FIT". (a) Refused by an engine that names no command (the Move's refusal: `{ refused }` alone, stood in for):
+  // nothing said of it. (b) A paste whose slot has not changed after its second (the link slow: the command held back): said without a
+  // count. (c) A paste across tracks, then one on its own track refused, in the engine's order: the first said with its count, the second's
+  // own entry taken by the refusal.
+  // 449: a project made new or the demo (`projectReplaced`, as FILE > NEW PROJECT and THE DEMO call it, its commands withheld): a wait and a
+  // recording of the project before are forgotten. -> fdSelfTest.land445Result
+  land445: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const cmdK = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: true, bubbles: true }));
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, cb: clipboard };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); ui.tab = 0; select(1, 0); frame1();
+    const t = 1, kt = [...Array(8).keys()].find((q) => tr(q).type === 2), U = (q) => tr(q).used | madeOf(q), u0 = U(t), k0 = U(kt);
+    const press = (q, k) => { frame1(); stPress(q * CW + TOPX + (CW >> 1) + 6, rowY(k) + (ROW >> 1)); };
+    const src = (model.tracks[t].devices || []).find((d) => d.role === "src"), [e1, e2] = [...Array(8).keys()].filter((q) => q > 0 && !(U(t) >> q & 1));
+    const [ka, kb, kc, kd] = [...Array(8).keys()].filter((q) => q > 0 && !(U(kt) >> q & 1));
+    const said = (l0) => PAGE_LOG.slice(l0).flatMap((l) => l.match(/PASTED INTO CLIP \d+ OF [^.]*\./g) || []);
+    send("w_toggle", t, e1, 0, 60); send("w_lockput", t, e1, 0, src.id, 0, 0.3); await wait(400);
+    press(t, e1); cmdK("c"); await wait(200);
+    const h = node.port.onmessage, pm = node.port.postMessage;
+    // the ordinary case
+    let l0 = PAGE_LOG.length; press(kt, ka); cmdK("v"); await wait(1300);
+    out.ordinary = said(l0).length === 1 && /1 LOCK DID NOT FIT/.test(said(l0)[0]);
+    // (a) refused with no command named
+    l0 = PAGE_LOG.length;
+    try { node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT") { setTimeout(() => h({ data: { refused: "Nothing is pasted there" } }), 30); return; } return pm.call(this, m, x); };
+      press(kt, kb); cmdK("v"); await wait(200); } finally { node.port.postMessage = pm; }
+    await wait(1300); out.refusedQuiet = said(l0).length === 0;
+    // (b) held back past its second: said without a count
+    l0 = PAGE_LOG.length; let held = null;
+    try { node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT" && !held) { held = [m, x]; return; } return pm.call(this, m, x); };
+      press(kt, kb); cmdK("v"); await wait(1300); } finally { node.port.postMessage = pm; }
+    out.wSlow = said(l0).join(" | "); out.slowNoCount = said(l0).length === 1 && !/DID NOT FIT/.test(out.wSlow);
+    if (held) { pm.call(node.port, held[0], held[1]); await wait(500); }
+    // (c) a paste across tracks, then a paste on its own track refused, in the order the engine answers them (the first landed before the
+    // refusal comes): the first said with its count; the second has an entry of its own, which the refusal takes, nothing said for it
+    l0 = PAGE_LOG.length; let n = 0, yEntry = false;
+    try { node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT" && ++n === 2) { setTimeout(() => { yEntry = landWaits.some((q) => q.quiet && q.said == null); }, 0); setTimeout(() => h({ data: { refused: "Nothing is pasted there", cmd: "CLIP_PUT" } }), 30); return; } return pm.call(this, m, x); };
+      press(kt, kc); cmdK("v"); await wait(400); press(t, e2); cmdK("v"); await wait(1500); } finally { node.port.postMessage = pm; }
+    out.wFirst = said(l0).join(" | "); out.firstKept = said(l0).some((w) => /OF KIT, 1 LOCK DID NOT FIT/.test(w));
+    out.ownEntry = yEntry; out.noneLeft = !landWaits.some((q) => q.said == null);
+    // 449: a project made new or the demo
+    const realWaits = landWaits, realRecs = recNews, wasU = new Map(userSamples), wasA = new Map(samplesAside), l1 = PAGE_LOG.length;
+    landWaits = []; recNews = [];
+    landSay(kt, kd, 3, "LAND449 SHOULD NOT BE SAID", "CLIP_PUT"); recNews.push({ t: 2, c: 7, seen: true, step: 4, at: performance.now() - 5000, live: true });
+    keepHeld = true;
+    try { node.port.postMessage = function (m, x) { if (m && (m.fresh || m.name === "PROJECT_NEW" || m.name === "PROJECT_DEMO")) return; return pm.call(this, m, x); };
+      if (typeof projectReplaced === "function") projectReplaced("w_newempty", "A NEW PROJECT"); }
+    finally { node.port.postMessage = pm; userSamples.clear(); for (const [k, q] of wasU) userSamples.set(k, q); samplesAside.clear(); for (const [k, q] of wasA) samplesAside.set(k, q); keepHeld = false; keepSamples(); }
+    await wait(1500);
+    out.newQuiet = typeof projectReplaced === "function" && !PAGE_LOG.slice(l1).some((l) => /LAND449|CLIP 8 OF/.test(l)) && !landWaits.length && !recNews.length;
+    landWaits = realWaits; recNews = realRecs;
+    for (const k of [ka, kb, kc, kd]) if (U(kt) >> k & 1 && !(k0 >> k & 1)) { send("w_clipop", kt, k, 0); await wait(200); }
+    for (const k of [e1, e2]) if (U(t) >> k & 1 && !(u0 >> k & 1)) { send("w_clipop", t, k, 0); await wait(200); }
+    clipboard = was.cb && was.cb.kind === "clip" ? null : was.cb; out.leaves = "the engine's held clip is the test's own (CLIP_HOLD keeps one, outside the undo)";
+    ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    out.leftAsFound = U(t) === u0 && U(kt) === k0 && sel.t === was.t && sel.c === was.c && showMaster === was.sm;
+    out.ok = out.ordinary && out.refusedQuiet && out.slowNoCount && out.firstKept && out.ownEntry && out.noneLeft && out.newQuiet && out.leftAsFound;
+    window.fdSelfTest.land445Result = out; console.log("A PASTE'S WORDS AND ITS REFUSAL; A PROJECT MADE NEW page check", JSON.stringify(out));
     return out;
   },
   // Item 1 of docs/PAGE-CLIPS-SPEC.md, a clip dragged to another slot (docs/M0-AUDIT.md 369). Ordinary first: a press on a clip's slot that does not
@@ -18043,10 +18168,7 @@ async function decodeSound(arrayBuffer, own = false) {
 // a sound into a place: this page keeps its copy, and the engine is sent it. back: the sound the place already names,
 // found (a project's own folder, a kit's sounds, a missing one found), which is no step of undo (docs/M0-AUDIT.md 132)
 function putSound(t, slot, data, name, ch = 1, back = false) {
-  const old = userSamples.get(t + ":" + slot), q = { t, slot, name, data: data.slice(), ch };
-  if (old && !back) samplesAside.set(asideKey(old), old);      // (the file it had, set aside: an undo can find it, 429)
-  sampMark(q);                                          // (its mark made now and kept with it: no stall at the first change after a load, 429)
-  userSamples.set(t + ":" + slot, q);
+  keepFile(t, slot, { t, slot, name, data: data.slice(), ch });      // (the file it had set aside, so an undo finds it: 429, 448)
   keepSamples(); dirty = true;
   (back ? sendBack : send)("w_sample", t, slot, data, name, ch);
 }
@@ -18067,7 +18189,7 @@ async function loadFile(file, asNew = false) {           // asNew: on a kit, as 
     if (T.type === 3) {                                // an audio track: into the chosen clip, which is made as long as the sound
       const t = sel.t, c = sel.c, at = audioPlace(t, c), nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23), steps = fitSteps(n / 44100);
       if (at < 0) { say((names[t] || "") + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST."); return; }
-      userSamples.set(t + ":" + at, { t, slot: at, name: nm2, data: data.slice(), ch });
+      keepFile(t, at, { t, slot: at, name: nm2, data: data.slice(), ch });
       keepSamples(); dirty = true;
       send("w_sample", t, at, data, nm2, ch); send("w_audioclip", t, c, 0, at, 0); send("w_cliplen", t, c, steps);
       say("LOADED " + nm2 + " INTO CLIP " + (c + 1) + ": " + (n / 44100).toFixed(2) + " SECONDS, " + (steps >= 16 ? steps / 16 + (steps === 16 ? " BAR" : " BARS") : steps + " STEPS") + (buf.length > n ? ". ONLY ITS FIRST MINUTE WAS KEPT." : "."));
@@ -18076,7 +18198,7 @@ async function loadFile(file, asNew = false) {           // asNew: on a kit, as 
     const name = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
     if (wavesLike(model.tracks[sel.t])) {             // WAVES: into one of its sixteen, which the oscillator last touched then reads as its table (docs/DEVICES-PLAN.md 5.3)
       const o = wvOsc, place = wvPlace(sel.t, o);
-      userSamples.set(sel.t + ":" + place, { t: sel.t, slot: place, name, data: data.slice(), ch, rate: buf.rate || 0 });
+      keepFile(sel.t, place, { t: sel.t, slot: place, name, data: data.slice(), ch, rate: buf.rate || 0 });
       keepSamples(); dirty = true;
       send("w_sample", sel.t, place, data, name, ch, buf.rate || 0);
       wvSetTab(o, WVBUILT + place);
@@ -18085,7 +18207,7 @@ async function loadFile(file, asNew = false) {           // asNew: on a kit, as 
     }
     const slot = T.type !== 2 ? poolSlot(sel.t) : asNew ? layNew(sel.t, curPad()) : curSlot(sel.t);       // a kit: the chosen pad's chosen layer, or one more layer on that pad
     if (slot < 0) return;
-    userSamples.set(sel.t + ":" + slot, { t: sel.t, slot, name, data: data.slice(), ch });
+    keepFile(sel.t, slot, { t: sel.t, slot, name, data: data.slice(), ch });
     keepSamples(); dirty = true;
     send("w_sample", sel.t, slot, data, name, ch);
     say("LOADED " + name + (T.type === 2 ? " INTO " + slotWords(sel.t, slot) : "") + (ch === 2 ? ", IN STEREO" : ""));

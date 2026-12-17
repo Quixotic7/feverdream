@@ -14878,3 +14878,83 @@ After: pass, BELL put back.
   filter; nothing emptied; restores on its own lines), `sel430` (no filter; nothing emptied; restores on its own lines), `two447` (its delta
   filter in `try/finally`; its maps put back before the store is written), `clean417` (its SOUNDS_CLEAN filter in `try/finally` since 438;
   the maps put back before the store is written), `smp426` (the maps put back before the store is written; nothing filtered).
+
+## 445. Every clip paste or move has its entry; a refusal takes one away even when the engine names no command (the second reader on 431)
+
+Proven first by the self-test below on the tree before (3eb0968): BASS's clip with a lock on its instrument pasted onto the kit. (a) Refused
+by an engine that names no command (the Move's `{ refused }`, from `web/js/remote.js`, stood in for): announced as pasted a second later.
+(b) Held back past its second (a slow link): said with ", 1 LOCK DID NOT FIT" from a slot that had not changed. (c) A paste on its own track
+had no entry, so its refusal could take an earlier cross-track paste's.
+
+- **The rule (the design session's, changed again):** every CLIP_PUT, CLIP_COPY and CLIP_MOVE the page sends has its entry, in the order
+  sent; one on its own track too (its words said at once, as before, nothing later: `quiet`). A refusal takes away the oldest entry not yet
+  said of its command, or of all when the message names none, and nothing more is said for it. An entry whose slot has changed is said with
+  its count from the slot as it is; one whose slot has not changed after its second is said without a count (as before 427). `remote.js`
+  and `worklet.js` untouched.
+- **To know (asked of the design session):** an accepted command sends the page nothing. If a later command's refusal reaches the page
+  before an earlier accepted one's landing (the worklet posts a refusal at once and the project's change at its next block; the Move's link
+  in either order), the refusal takes the earlier entry: its words are lost. Only an answer for every clip command would tell them apart.
+  The test's case (c) is built in the order the engine and the worklet give (the first landed before the refusal).
+
+Tests: `fdSelfTest.land445()` (page; the refusals stood in for by withholding the command and answering as the engine does; the slow link
+by holding the command back past its second). Ordinary first: said with its count. Before: `refusedQuiet`, `slowNoCount`, `ownEntry` false.
+After: all pass, with `land431` and `land427`.
+
+## 446. A kept file's mark decides only where the page makes the same mark as the host (the second reader on 429; the rule narrowed)
+
+Proven first by the self-test below on the tree before: a two-channel file on an audio track, its reference as a host gives it: the host
+folds two channels to one before it marks the file (`core/cmd.c`, `fd_cmd_prepare`, PAD_SAMPLE on a TY_AUDIO track), the page marks the
+left then the right, so `named()` was false, the file was set aside and taken out of `userSamples` at the first project change: EXPORT AS A
+WAV FILE, which has no host fallback, rendered without it.
+
+- **The fix (`web/js/main.js`):** where the page cannot make the host's mark the name alone decides, as before 429: a file of two channels
+  on an audio track. The other folds looked for in the host's keeping of a sound (`fd_cmd_prepare`): none else applies to a file this page
+  keeps under a host engine. PAD_SAMPLE keeps the frames as sent otherwise (the page cuts a sound to 60 s before it sends it, as the host
+  would refuse it longer); recordings, sample edits, slices, bakes and GRAB are kept by the page only when it runs the engine itself, which
+  names them `page:`, with no mark.
+
+Tests: `fdSelfTest.smp446()` (page; the project as a host has it put in the page's copy for synchronous runs of the follow, twice: a change
+and an undo). Ordinary first: a one-channel file with its own mark kept. Before: `stereoKept` false. After: passes.
+
+## 448. One function keeps a file under a place; at most twelve set aside (the second reader on 429)
+
+Proven first by `smp446` on the tree before: a file loaded by the page's own load (`loadFile`) and another loaded over it: the first was not
+set aside (only `putSound`, which every real caller calls with `back` set, did it); fourteen put over one pad: all set aside, without end.
+
+- **The fix (`web/js/main.js`):** `keepFile` puts a kept file under a place, for every load (`putSound`, `loadFile`'s three routes, a sound
+  let go on a pad `soundDrop`, a recording fetched); the file it replaces is set aside (unless it is the same sound) and the new one's mark
+  made as it is kept. `asideSet` keeps at most twelve set aside (the undo history's length), the oldest leaving first. CLEAN releases all,
+  as 417.
+
+Tests: `fdSelfTest.smp446()` (its commands withheld, so nothing reaches the project; the maps worked on with the store withheld and put
+back in `finally`). Before: `loadAside`, `capped` false. After: pass, with `smp429`, `smp426`, `smp382`, `clean417`.
+
+## 449. A project made new or the demo forgets what waited on the one before (the second reader on 432)
+
+FILE > NEW PROJECT and THE DEMO send their command and `{ fresh }`; the worklet posts `loaded` only for a project opened, so `projectGone`
+never ran for them: a recording this page began was reported against the new project's slot. Now both rows call `projectReplaced`, which
+sends, forgets (`projectGone`), lets the kept files go, and chooses the first track, as they did.
+
+- **At the Move, to know, not built:** a project opened or made new at the Move reaches this page as a whole project only, as an undo
+  does: the host's frame 135 (`plat/net/serve.c`) answers a load this page asked for, to this page alone. So the page cannot tell it from an
+  undo, and nothing is changed for it.
+
+Tests: `fdSelfTest.land445()`, `projectReplaced` called as the row calls it, its commands withheld, the kept files put back in `finally`.
+Before: `newQuiet` false (no such function). After: passes.
+
+## 452. Prove and report only: an undo with an item's own clip chosen (the second reader)
+
+Proven by a scratch self-test, not committed: in the arrangement, an item laid and made its own (`sel.c` 16), its notes open. An undo of an
+unrelated change (a step of KEYS, Cmd+Z): `sel.c` became 0, the session clip, while `selArr` still marked the item (`arrChosen()`: clip 16,
+its own). The clip editor below then shows SUB 1, the session clip, under the timeline's mark of the item. A note drawn there (the page's
+`w_toggle` on `sel.c`) went into SUB 1 (+1 note), not the item's own clip (+0): `send1` makes an item its own only for a linked item, and this
+one is its own already, so the edit is sent to the session clip as it stands. With return A shown the same, out of sight (`selHidden`); once
+BASS is shown again the editor shows SUB 1 and an edit goes into it. What a user sees: the item chosen on the timeline, the session clip's
+notes under it, and an edit that changes the session clip (and every linked item and the session that play it), not the item. Nothing
+changed; the design session decides.
+
+Also in this commit, found by running every self-test in one page with the project's clips looked at after each: `two447` undid one step
+more than it made (its first clear was undone already), which brought back a clip `land445` had taken out before it; and `smp429`'s two
+loads, with no key or press between, joined one step of undo, so its second undo reached before the test (KEYS's slot 4). Both now leave the
+project's clips as found and say so in `leftAsFound`. The older `edit304` (BETA-18-REVIEW-2, not this branch's) leaves BASS's clip 1 empty:
+reported, not changed.
