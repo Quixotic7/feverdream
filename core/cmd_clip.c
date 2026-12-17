@@ -18,7 +18,7 @@ static const char *const AUDIO_STAYS = "An audio track's clips are sound, and st
 
 /* the track's chosen clip after slot c of track t is emptied: the nearest clip above it, else the nearest below; with none, c itself, which stays
  * marked as a clip (as row_chosen keeps a chosen slot) */
-static int chosen_after(int t, int c)
+int clip_chosen_after(int t, int c)
 {
     int i;
     for (i = c - 1; i >= 0; i--)
@@ -29,7 +29,7 @@ static int chosen_after(int t, int c)
             return i;
     return c;
 }
-static void chosen_set(int t, int c, int sel)
+void clip_chosen_set(int t, int c, int sel)
 {
     if (sel == c)
         P.t[t].clip[c].used = 1;                        /* (a track's chosen clip is always one of its clips) */
@@ -171,7 +171,7 @@ int clip_move(const fd_cmd *k, fd_reply *r)            /* a clip dragged to anot
     } else {                                            /* to another: a wait dropped, the track it left stopped as a deleted clip's is */
         player_leave(t, c);
         if (!sx && P.t[t].clip_sel == c) {              /* the chosen clip: the nearest above, else below (the owner's answer 3); undo gives it back */
-            chosen_set(t, c, chosen_after(t, c));
+            clip_chosen_set(t, c, clip_chosen_after(t, c));
             u_mark_sel(t, c, P.t[t].clip_sel);
         }
     }
@@ -269,7 +269,7 @@ int clip_op(const fd_cmd *k, fd_reply *r)
     if (!sx)
         cx_rec_end_on(k);
     if (del && session && P.t[t].clip_sel == c)        /* the chosen clip after it (the owner's answer 3), the recording cut */
-        sel = chosen_after(t, c);
+        sel = clip_chosen_after(t, c);
     /* ---- the steps of undo, one group: the clip; with the delete of a session clip, the timeline and the own clip its items will play */
     u_group_begin(nm);
     if (h.items || h.owns || sel >= 0) {                /* (a step of its own, whatever its mark, for the steps joined to it) */
@@ -292,7 +292,7 @@ int clip_op(const fd_cmd *k, fd_reply *r)
         if (session) {
             player_leave(t, c);                         /* its track stops at its launch time, a wait on it dropped (the owner's answer 4) */
             if (sel >= 0) {
-                chosen_set(t, c, sel);
+                clip_chosen_set(t, c, sel);
                 u_mark_sel(t, c, sel);
             }
         }

@@ -737,6 +737,95 @@ static void test_exact(void)
     REDO();
     snprintf(why, sizeof why, "chosen %d after the redo", P.t[2].clip_sel + 1);
     ok("F4: a clip chosen after the undo of a row put in stays chosen through its redo, moving with its row", P.t[2].clip_sel == 10 && nn(2, 10) == 1, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* H3 (F4's family): a row put in, its empty slot chosen (a clip now), then another clip chosen: undo then redo gives the project back exactly */
+    fresh();
+    C(FC_SCENE_OP, -1, -1, 1, 2, 0, 0);
+    C(FC_LAUNCH, 0, 2, 0, 0, 0, 0);
+    C(FC_LAUNCH, 0, 1, 0, 0, 0, 0);
+    a = text();
+    UNDO();
+    REDO();
+    b = text();
+    snprintf(why, sizeof why, "slot 3 used %d, chosen %d after undo and redo; the project %s", used(0, 2), P.t[0].clip_sel + 1, same(a, b) ? "as it was" : "DIFFERS");
+    ok("H3: undo then redo of a row put in, its empty slot chosen and then another, gives the project back exactly", same(a, b), why);
+    free(a), free(b);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* H1: the clip that plays moved to another track, so its track's stop waits; a REC_CLIP on another slot ended before it began: the player is as it
+     * was just before the REC_CLIP, its wait (the stop) included (501) */
+    {
+        int k, pl[2], qd[2], pl2[2];
+        for (k = 0; k < 2; k++) {
+            fresh();
+            notes(6, 1, 3), notes(6, 5, 1);
+            C(FC_LAUNCH, 6, 1, 1, 0, 0, 0);
+            C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+            w_render(128);
+            if (k == 0)
+                C(FC_CLIP_MOVE, 6, 1, 7, 2, 0, 0);
+            else
+                C(FC_CLIP_OP, 6, 1, 0, 0, 0, 0);
+            C(FC_REC_CLIP, 6, 4, 0, 0, 0, 0);
+            C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+            pl[k] = Q.tr[6].clip, qd[k] = Q.tr[6].queued;
+            play(2.5);
+            pl2[k] = Q.tr[6].clip;
+            C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        }
+        snprintf(why, sizeof why, "after a move: plays %d, waits %d, at its launch time plays %d; after a delete: %d, %d, %d", pl[0], qd[0], pl2[0], pl[1], qd[1], pl2[1]);
+        ok("H1: a REC_CLIP ended before it began leaves the player as before it: the stop a move or a delete set still waits, and the track stops", pl[0] == 1
+           && qd[0] == -2 && pl2[0] == -1 && pl[1] == 1 && qd[1] == -2 && pl2[1] == -1, why);
+    }
+    /* H2: a launch waits on a slot a copy filled; the undo of the copy empties it: the wait is dropped, as a move or a delete drops it (501) */
+    fresh();
+    notes(5, 1, 2), notes(5, 3, 1);
+    C(FC_LAUNCH, 5, 3, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    w_render(128);
+    C(FC_CLIP_COPY, 5, 1, 5, 7, 0, 0);                  /* (slot 8 was empty) */
+    C(FC_LAUNCH, 5, 7, 0, 0, 0, 0);
+    {
+        const int q0 = Q.tr[5].queued;
+        UNDO();
+        snprintf(why, sizeof why, "waiting %d before the undo, %d after; slot 8 used %d; playing %d", q0, Q.tr[5].queued, used(5, 7), Q.tr[5].clip);
+        ok("H2: an undo that empties a slot a launch waits on drops the wait; what plays plays on", q0 == 7 && !used(5, 7) && Q.tr[5].queued == -1
+           && Q.tr[5].clip == 3, why);
+    }
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* .. and an undo that empties the chosen slot moves the choice as a delete does (answer 3): nearest above, else below; its redo gives it back
+     * (clip-fuzz seed 179, 501) */
+    fresh();
+    notes(5, 1, 2), notes(5, 4, 1);
+    C(FC_CLIP_MOVE, 5, 0, 2, 0, 0, 0);                  /* (the starter clip on slot 1 to another track) */
+    C(FC_CLIP_COPY, 5, 1, 5, 0, 0, 0);
+    C(FC_LAUNCH, 5, 0, 1, 0, 0, 0);
+    a = text();
+    {
+        int s1, u1;
+        UNDO();
+        s1 = P.t[5].clip_sel, u1 = used(5, 0);
+        REDO();
+        b = text();
+        snprintf(why, sizeof why, "after the undo: chosen %d, slot 1 used %d; after the redo: chosen %d, the project %s", s1 + 1, u1, P.t[5].clip_sel + 1,
+                 same(a, b) ? "as it was" : "DIFFERS");
+        ok("H2: an undo that empties the chosen slot chooses the nearest clip below (none above); its redo gives the choice back", s1 == 1 && !u1
+           && P.t[5].clip_sel == 0 && same(a, b), why);
+        free(a), free(b);
+    }
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* .. but a slot that was chosen before the command undone stays chosen, an empty clip (answer B: the choice as the command found it; the Move's
+     * recording undone, tests/sampling.txt, is this case). (Its slot unused while chosen, as the Move's recording leaves it, set by hand) */
+    fresh();
+    notes(5, 1, 2), notes(5, 4, 1);
+    P.t[5].clip_sel = 7;
+    C(FC_CLIP_COPY, 5, 1, 5, 7, 0, 0);
+    {
+        int s1, u1, n1;
+        UNDO();
+        s1 = P.t[5].clip_sel, u1 = used(5, 7), n1 = nn(5, 7);
+        snprintf(why, sizeof why, "after the undo: chosen %d, used %d, %d notes", s1 + 1, u1, n1);
+        ok("H2: an undo that empties a slot that was chosen before the command keeps it chosen, an empty clip", s1 == 7 && u1 && n1 == 0, why);
+    }
 }
 
 /* ------------------------------------------------------------------ refusals whose words a reply once could not hold whole (Q7: the owner's words, 490) */

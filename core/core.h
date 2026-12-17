@@ -801,8 +801,10 @@ void u_push_row(const char *what, int rs);              /* a scene's row as cmd.
 void u_group_begin(const char *name);                   /* the steps pushed until u_group_end are one step of undo, named name (docs/M0-AUDIT.md 498) */
 void u_group_end(void);
 void u_mark_sel(int t, int sel, int sela);              /* the newest group changed track t's chosen clip from sel to sela: undo gives back sel, redo sela (498) */
-extern int u_sc_t, u_sc_sel, u_sc_sela;
-void u_sel_redo(int t, int sel, int sela);              /* the group just undone: its redo gives track t's chosen clip sela again, where it is still sel (501) */                 /* .. said by the last undo or redo, u_sc_t -1 when none */
+extern int u_sc_sel[FD_NT], u_sc_sela[FD_NT];
+int u_sel_before(int redo, int t);                      /* track t's chosen clip before the group the last undo took, or as the undo found the group the last redo took (501) */
+void u_sel_redo(int t, int sel, int sela);              /* the group just undone: its redo gives track t's chosen clip sela again, where it is still sel (501) */
+/* (u_sc_sel[t] -1: the last undo or redo said nothing of track t's chosen clip) */                 /* .. said by the last undo or redo, u_sc_t -1 when none */
 #define U_GROUP_MAX 4                                   /* .. of at most this many steps */
 void u_mark_move(int t, int from, int to, int sel, int sela);       /* the newest step (and those joined to it): clip from of track or strip t moved to slot to (380); sel, sela the chosen clip before the move and as it left it (454) */
 extern int u_mv_sel, u_mv_sela;
@@ -1469,7 +1471,7 @@ int q_capture_n(int t);                                 /* how many are kept for
 void q_capture_clear(void);                             /* all of them forgotten */
 int q_armed(int t);                                     /* track t is armed: the chosen one, or one armed as well (docs/mockups/arm/NOTES.md) */
 void q_rec_pass(void);                                  /* Record goes on: a new pass, one step of undo for every clip it writes into */
-void q_rec_new(int t, int c, int sel0, int was, int used0);        /* clip c of track t is a new clip being recorded: it grows, and is cut when Record ends (REC_CLIP, docs/M0-AUDIT.md 365); sel0 the chosen clip before, was the clip its player held */
+void q_rec_new(int t, int c, int sel0, int was, int wq, int used0);        /* clip c of track t is a new clip being recorded: it grows, and is cut when Record ends (REC_CLIP, docs/M0-AUDIT.md 365); sel0 the chosen clip before, was the clip its player held */
 int q_rec_clip(int t);                                  /* the new clip track t is recording, -1 none (383) */
 int q_rec_sel0(int t);                                  /* .. and the track's chosen clip before it */
 void q_rec_cut(int t, int off);                         /* track t's ends at once, cut to the bars begun (empty if none began); off 1: Record goes off with it, and every other (383) */

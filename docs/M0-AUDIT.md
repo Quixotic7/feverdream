@@ -16992,6 +16992,45 @@ as the recording left it"; "F4: undo then redo of a row put in, its slot chosen 
 
 Tests: `clip-test` all passed; `make check` exited 0 (no FAIL line; seq-test's ratchet timing check failed once at high load before it, alone, and passed twice when run again); `make golden` "the sound is as recorded".
 
+501, continued: clip-fuzz's round 4 (Builder T, on 2.4 merged), H1 to H3.
+
+- H1 (`core/seq.c`, `core/cmd.c`): a `REC_CLIP` ended before it began gave its player back the clip it held (`RN.was`)
+  and dropped the wait on its slot, so a stop that a move to another track or a delete had set was lost and the track
+  played an emptied slot with nothing waiting. Now `REC_CLIP` keeps what waited before it (`RN.wq`, passed to
+  `q_rec_new`), the rows move it as they move `was`, and the recording ended before it began leaves the player as it
+  was just before the `REC_CLIP`, its wait included.
+- H2 (`core/cmd.c`, UNDO): an undo or redo that empties a slot a launch waits on drops that wait, as a move or a delete
+  does. Tracks only: a strip's player holds its chosen clip, used or not.
+- H3: F4's family (a row put in, its empty slot chosen, then another clip chosen). `b23822e` already gives it back
+  exactly: its pin fails on `a492d42` and passes on `b23822e`.
+
+New `cliptest` checks, each failing on `a492d42`: "H3: undo then redo of a row put in, its empty slot chosen and then
+another, gives the project back exactly"; "H1: a REC_CLIP ended before it began leaves the player as before it: the stop
+a move or a delete set still waits, and the track stops" (both cases; fails on `b23822e` too); "H2: an undo that
+empties a slot a launch waits on drops the wait; what plays plays on" (fails on `b23822e` too).
+
+Tests (H1 to H3): `clip-test` all passed; `make check` exited 0 (no FAIL line); `make golden` "the sound is as recorded".
+
+501, continued: H2 widened (the design session, 17 December 2026; clip-fuzz seed 179).
+
+- An undo or redo that empties a track's chosen slot: if that slot was the chosen clip before the command undone (for a
+  redo: as the undo found it), it stays chosen, kept as an empty clip (`used` 1: answer B, the choice as the command
+  found it; the Move's recording undone in `tests/sampling.txt` is this case, unchanged). Otherwise the choice moves
+  as a delete's does (the owner's answer 3): the nearest clip above, else below, else the slot kept as an empty clip;
+  the other way gives it back, where the chosen clip is still as this one left it. Every step keeps each track's
+  chosen clip as it found it (`U[].psel`), and the undo of a group keeps them as it found them (`asel`); `u_sel_before`
+  answers from these. The design session's rule (17 December 2026), after a first form that moved the choice in both
+  cases failed `tests/sampling.txt`.
+- To carry that for more than one track at once, a step's chosen-clip marks are now one a track (`U[].scb[t]`,
+  `sca[t]`; `u_sc_sel[t]`, `u_sc_sela[t]`, -1 none), where they were one per step. `u_mark_sel` marks the group
+  just done or redone, `u_sel_redo` the group just undone; answer 3's undo (498) and F3 use them as before.
+  `cmd_clip.c`'s `clip_chosen_after` and `clip_chosen_set` (answer 3's rule) are shared through `cmd_int.h`.
+- New `cliptest` checks: "H2: an undo that empties the chosen slot chooses the nearest clip below (none above); its redo
+  gives the choice back" (seed 179's case; fails on `f89179c`); "H2: an undo that empties a slot that was chosen before
+  the command keeps it chosen, an empty clip" (fails with the choice made to move always).
+
+Tests (H2 widened): `clip-test` all passed; `tests/sampling.txt` unchanged and passing; `make check` exited 0 (no FAIL line); `make golden` "the sound is as recorded".
+
 ## 502. The clip commands in random order: `clip-fuzz` (refactor phase 2, Builder T, 2.6)
 
 `tools/clipfuzz.c`, `make clip-fuzz`, in `make check` after `clip-test`, built as `clip-test` is. 200 fixed seeds, 60
