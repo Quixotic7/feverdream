@@ -14798,3 +14798,63 @@ held, Shift + step 2 (Setup's list), step 1 let go quickly with the list open: t
 
 Tests: `tools/fm1test.c` block 440. Ordinary first: step 1 clicked with no list mutes track 1, clicked again unmutes it. Then the case above:
 track 1's mute and solo as they were. After it: a click with no list still mutes and unmutes. Before: 1 FAIL. After: all pass.
+
+## 441. ALGORITHM leaves the device's place alone on every mixer page of either mode (R9's fault, still reachable in Session Mode; the second reader)
+
+Reproduced first by `tools/fm1test.c` block 414 (a)/441 on 79a6238's `core/fm1.c` (built in scratch with the current test). Into the chosen
+device's pages by a press (SELECT), then Session Mode on LEVEL, ALGORITHM back onto CLIP, one more detent each way there: `C.indev` went to 0
+(the track dropped from its device's pages to the chain). In Session Mode on CLIP `C.mixer` is 0 and `tracks_mixer()` false, so 404's and
+414's conditions let ALGORITHM's reset run there.
+
+- **The fix (`core/fm1.c`, ALGORITHM in TRACK), the design session's rule:** ALGORITHM resets `C.indev` only where the Move's wheel walks the
+  device chain, in Note Mode with no mixer up; on any mixer page of either mode, the clips' page included, it leaves it alone.
+- **The check:** it now runs in both modes, and sets `C.indev` by entering the device's pages with SELECT, not by setting it.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: block 441 (in 414 (a)'s loop). Before: FAIL (Session Mode). After: all pass.
+
+## 442. CHORALROOT's type keys go to the track chosen at their press; a device taken away holds nothing down (the second reader of 411)
+
+Reproduced first by `tools/fm1test.c` block 442 on 79a6238's `core/fm1.c`. Tracks 1 and 2 each have CHORALROOT and its layout on.
+- **(a)** DIM held on track 1 (LOCK on), track 2 chosen by the Move's own track button (no `release_all`), MIN pressed there: MIN went into
+  track 1's device (its latched type changed: a step of undo on a hidden track) and not track 2's. `F.cr_trk` was taken only when no type key
+  was down or sent.
+- **(b)** LOCK off, DIM held, CHORALROOT taken off track 1, DIM let go, CHORALROOT put back, DIM pressed: nothing went down. `cr_sync` returned
+  before clearing `F.cr_sent` when the device was gone, so the stale bit stood. Until a `release_all`, every type key on every track did nothing.
+- **The fix (`core/fm1.c`), the design session's rules:** a type key goes to the track chosen at its press. Keys still down from another
+  track are let go there first (`F.cr_phys`, `F.crk` cleared, `cr_sync` on that track), then the track is taken. With the device gone nothing
+  is down in it: `cr_sync` clears `F.cr_sent` there.
+- **Checks added with it:**
+  - The other-track case with LOCK on (DIM held on track 1, track 2 chosen, DIM let go: the Move's chord key let go, track 1's type as the
+    press left it). It passes on 973a9f7 too: with LOCK on, a release changes nothing a check can see. It stays as a guard.
+  - `release_all` letting go on the track the key went down on (LOCK off, DIM held on track 1, track 2 chosen, PRESETS): fails on 973a9f7's
+    `core/fm1.c` (it let go on the chosen track), passes since 411.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: block 442. Before (79a6238): 2 FAIL ((a), (b)). After: all pass.
+
+## 443. A GLO press used for an FM-1 combo never counts toward the double click that latches the Move's Shift (the second reader)
+
+Reproduced first by `tools/fm1test.c` block 443 on 79a6238's `core/fm1.c`: undo, undo by quick GLO + F1 twice latched the Move's Shift
+("Shift latched"). From then on every white key was a Shift + step shortcut (413), so new clip, loop doubled, metronome and device power
+came from plain white keys.
+
+- **Cause:** the FM-1's own GLO combos (GLO + F1/F2, GLO + SELECT, ALGORITHM, PRESETS, GLO + SAVE, GLO + a key in SESSION, ...) go through
+  `c_fm1_cmd` and never told the Move its Shift press was used.
+- **The fix (`core/fm1.c`), the design session's rule:** any FM-1 press or turn while GLO is held marks that GLO press used
+  (`F.bused[FM1_B_GLO]`, in `fm1_event`). Its release marks the Move's Shift press used (`C.shift.used`) before the Move's own Shift release,
+  so it never counts toward the latch's double click.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`; `C.shift.used` is set only from the FM-1's GLO release).
+- **To know, no work:** a latch survives a lost link. It is the Move's own state, and its Shift button (or GLO) clears it.
+
+Tests: block 443. Undo, undo (GLO + F1 twice, quick), then redo, redo: no latch; a double click of GLO alone latches, and a press lets it go.
+Before: 1 FAIL. After: all pass.
+
+**With 441-443, the reader's gaps in the checks:**
+- 412's two BROWSE callers each have their own check (block "412's two BROWSE callers", among the returns): entering BROWSE on a refused tab,
+  and PRESETS onto another refused one, open no list and let no step go. PRESETS on onto FX opens its list and lets the step go, not toggled.
+  Entering BROWSE on FX lets it go at once, not toggled. All three fail on 973a9f7's `core/fm1.c`.
+- F3's BROWSE case now asserts that the list opened and the step was not toggled (it fails on 973a9f7's).
+- 413 runs once more among the returns (Note Mode, return A shown, latched, white keys 3 and 12, by `glo_is_shift`'s fifth state). It passes
+  on 973a9f7 too, since there the Move is already in Note Mode and `note_mode()` does nothing. It stays as a guard.
+- PULSE GATE's `g_pg_dn`, with no check: as 414's addendum says.

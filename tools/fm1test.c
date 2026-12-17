@@ -136,6 +136,8 @@ static int glo_is_shift(int w, int sc, int latch)       /* latch 1: the Move's S
         sm_home();
         if (sc == 1)
             sm_mix(), sm_page(SP_LEVEL);
+        else if (sc == 4)                       /* (4: Note Mode among the returns, return A shown) */
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
         else if (sc >= 2) {
             mv(50, 127), step(30), mv(50, 0), step(30);
             sm_page(sc == 2 ? SP_CLIP : SP_LEVEL);
@@ -165,6 +167,9 @@ static int glo_is_shift(int w, int sc, int latch)       /* latch 1: the Move's S
     sm_home();
     return same;
 }
+
+static int cr_slot(int t) { int sl = -1; for (int i = 0; i < FD_NMFX; i++) if (P.t[t].mfx[i] == MZ_CROOT) sl = i; return sl; }     /* CHORALROOT's place on track t */
+static int cr_blob(int t) { const int sl = cr_slot(t); return sl >= 0 ? P.t[t].mblob[sl][0] & 255 : -1; }    /* its keys down in the device */
 
 static void shot(const char *name)
 {
@@ -1424,22 +1429,27 @@ int main(void)
         held = c_held_steps(0);
         ev(FM1_EV_KEY, WHITE[4], 0, 0), step(100);
         ok("F3: a white key held in TRACK: the Move's step held; let go there: let go", held == 1 && c_held_steps(0) == 0);
+        int br_open = 0, br_on0 = -1, br_on1 = -2;
         for (int v = 0; v < 2; v++) {
             while (fm1_view() != FM1_V_TRACK)
                 button(FM1_B_HOME);
             step(400);
+            const int on0 = c_step_on(t, &P.t[t].clip[P.t[t].clip_sel], ts + 4);
             ev(FM1_EV_KEY, WHITE[4], 1, 100), step(100);
             held = c_held_steps(0);
             if (v == 0)
                 button(FM1_B_HOME);                                                         /* TRACK to KEYS */
             else
-                button(FM1_B_SAVE);                                                         /* to BROWSE */
+                button(FM1_B_SAVE), br_open = C.ov != 0;                                    /* to BROWSE */
             ev(FM1_EV_KEY, WHITE[4], 0, 0), step(100);
             if (held != 1 || c_held_steps(0) != 0)
                 bad++, printf("     F3: view change %d: held %d, after the release %d held\n", v, held, c_held_steps(0));
             if (C.ov)
                 mv(51, 127), step(20), mv(51, 0), step(20);                                 /* (Back: the list shut) */
+            if (v == 1)
+                br_on0 = on0, br_on1 = c_step_on(t, &P.t[t].clip[P.t[t].clip_sel], ts + 4);
         }
+        ok("F3: held in TRACK, SAVE: BROWSE's list opened, the step let go and not toggled (412)", br_open && br_on1 == br_on0);
         ok("F3: held in TRACK, the view changed (KEYS, BROWSE), let go: the Move holds no step", !bad);
         while (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
@@ -1617,6 +1627,7 @@ int main(void)
             for (int sc = 0; sc < 4; sc++)
                 same &= glo_is_shift(2, sc, 1) & glo_is_shift(11, sc, 1);
             ok("413: the Move's Shift latched (a double click), white key 3 and 12: what the Move's own latched Shift + step gives, in four states", same);
+            ok("413: .. and among the returns (Note Mode, return A shown), latched, white key 3 and 12: the Move's own", glo_is_shift(2, 4, 1) && glo_is_shift(11, 4, 1));
             F8_BACK();
         }
         while (fm1_view() != FM1_V_TRACK)
@@ -2535,7 +2546,10 @@ int main(void)
         while (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
         sm_home();
+        int bad441 = 0;
         for (int m = 0; m < 2; m++) {
+            turn(FM1_E_SELECT, 1);                                                          /* (into the device's pages by a press: C.indev 1, 441) */
+            const int in0 = C.indev[t];
             if (m == 0)
                 sm_mix();
             else
@@ -2550,19 +2564,20 @@ int main(void)
             const int back = C.spg == SP_LEVEL && C.mode == mode;
             printf("     414 (a): %s: SELECT on sixteen: page %d; back to LEVEL %d\n", m ? "Session Mode" : "Note Mode, the mixer up", hi, back);
             bad += hi != SP_SB || !back;
-            if (m == 0) {                                                                   /* ALGORITHM onto the clips' page, the mixer up */
-                C.indev[t] = 1;
-                for (i = 0; i < 4 && C.spg != SP_CLIP; i++)
-                    turn(FM1_E_ALGO, -1);
-                const int onclip = C.spg == SP_CLIP && C.mixer, keep = C.indev[t] == 1;
-                turn(FM1_E_ALGO, -1), turn(FM1_E_ALGO, 1);
-                printf("     414 (a): ALGORITHM onto the clips' page with the mixer up %d; C.indev kept %d, and after two more turns there %d\n", onclip, keep, C.indev[t]);
-                bad += !onclip || !keep || C.indev[t] != 1;
-                sm_page(SP_LEVEL);
-            }
+            /* ALGORITHM back onto the clips' page, then one more each way there: C.indev left alone in either mode (441) */
+            const int in1 = C.indev[t];
+            for (i = 0; i < 4 && C.spg != SP_CLIP; i++)
+                turn(FM1_E_ALGO, -1);
+            const int onclip = C.spg == SP_CLIP && C.mode == mode, keep = C.indev[t] == 1;
+            turn(FM1_E_ALGO, -1), turn(FM1_E_ALGO, 1);
+            printf("     441: %s: into the device's pages %d (still %d on LEVEL); ALGORITHM onto the clips' page %d, C.indev kept %d, after two more turns there %d\n",
+                   m ? "Session Mode" : "Note Mode, the mixer up", in0, in1, onclip, keep, C.indev[t]);
+            bad441 += !in0 || !in1 || !onclip || !keep || C.indev[t] != 1;
+            sm_page(SP_LEVEL);
             sm_home();
         }
-        ok("414 (a): SELECT stops at SEND B and walks back; ALGORITHM with the mixer up, the clips' page too, leaves C.indev alone", !bad);
+        ok("441: ALGORITHM onto the clips' page and on there, in Note Mode with the mixer up and in Session Mode: C.indev left alone", !bad441);
+        ok("414 (a): SELECT stops at SEND B and walks back", !bad);
         said("");
     }
 
@@ -2673,6 +2688,162 @@ int main(void)
         const int m2 = P.t[0].mute;
         fd_midi_in(s1), step(40), fd_midi_in(s1u), step(FD_DOUBLE_MS + 100);
         ok("440: .. after it, step 1 clicked with no list still mutes and unmutes track 1", m2 == !m0 && P.t[0].mute == m0);
+        sm_home();
+        said("");
+    }
+
+    /* 442 (the second reader of 411): CHORALROOT's type keys and the track. Tracks 1 and 2 each with CHORALROOT and its layout on. (a) DIM held on
+     * track 1 (LOCK on), track 2 chosen by the Move's own track button (no release_all), MIN pressed there: MIN goes to track 2's device, track
+     * 1's is let go first and not changed. The other-track case with LOCK on: DIM held on track 1, track 2 chosen, DIM let go: the chord key let
+     * go. release_all (PRESETS) with DIM held on track 1 (LOCK off) after track 2 was chosen: let go on track 1. (b) LOCK off, DIM held, the
+     * device taken off track 1, DIM let go, the device put back: DIM pressed again goes down in it */
+    {
+        const int trk0 = C.trk;
+        int sl[2] = {-1, -1}, i;
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        sm_home();
+#define TB(x) (mv(43 - (x), 127), step(30), mv(43 - (x), 0), step(40))                 /* the Move's own track button x (1..4 as 0..3) */
+#define LOCK(tk, v) c_fm1_cmd(FC_PARAM_SET, tk, -1, 0, -1, (int)P.t[tk].id_mfx[cr_slot(tk)], (float)(v)), step(20)
+#define LAYOUT_ON() do { ev(FM1_EV_BUTTON, FM1_B_SEL, 1, 0), step(400); said(""); for (i = 0; i < 4 && !said("Choral Root"); i++) turn(FM1_E_SELECT, 1); \
+                         ev(FM1_EV_BUTTON, FM1_B_SEL, 0, 0), step(20); } while (0)
+        for (int t = 1; t >= 0; t--) {
+            TB(t);
+            c_fm1_cmd(FC_MIDI_FX, t, -1, 1, -1, MZ_CROOT, 0), step(20);
+            sl[t] = cr_slot(t);
+            LAYOUT_ON();
+        }
+        const int setup = C.trk == 0 && sl[0] >= 0 && sl[1] >= 0 && P.t[0].mfxp[sl[0]][0] >= 0.5f;
+        /* (a) */
+        ev(FM1_EV_KEY, 1, 1, 100), step(40);                                               /* DIM on track 1 */
+        const int a1 = cr_blob(0), b0 = cr_blob(1);
+        TB(1);                                                                              /* track 2, the Move's own button */
+        ev(FM1_EV_KEY, 3, 1, 100), step(40);                                               /* MIN on track 2 */
+        const int a2 = cr_blob(0), b1 = cr_blob(1);
+        ev(FM1_EV_KEY, 3, 0, 0), step(40), ev(FM1_EV_KEY, 1, 0, 0), step(40);
+        printf("     442 (a): set up %d; track 1's device %d after DIM, %d after MIN on track 2; track 2's %d -> %d; chord keys held after %d\n", setup, a1, a2, b0, b1, C.cr_down);
+        ok("442 (a): DIM held on track 1, track 2 chosen by the Move's button, MIN there: MIN in track 2's device, track 1's not changed",
+           setup && C.trk == 1 && a2 == a1 && (b1 & 2) && !(b0 & 2) && !C.cr_down);       /* (LOCK on: MIN takes the other type's place) */
+        ev(FM1_EV_KEY, 5, 1, 100), step(40), ev(FM1_EV_KEY, 5, 0, 0), step(40);            /* (MAJ back on track 2) */
+        /* the other-track case, LOCK on */
+        TB(0);
+        ev(FM1_EV_KEY, 1, 1, 100), step(40);
+        const int c1 = cr_blob(0);
+        TB(1);
+        ev(FM1_EV_KEY, 1, 0, 0), step(40);
+        ok("442: LOCK on, DIM held on track 1, track 2 chosen, DIM let go: the Move's chord key let go, track 1's chord type as the press left it",
+           !C.cr_down && cr_blob(0) == c1);
+        TB(0);
+        ev(FM1_EV_KEY, 1, 1, 100), step(40), ev(FM1_EV_KEY, 1, 0, 0), step(40);            /* (DIM back) */
+        /* release_all, LOCK off */
+        LOCK(0, 0);
+        ev(FM1_EV_KEY, 1, 1, 100), step(40);
+        const int r1 = cr_blob(0) & 1;
+        TB(1);
+        turn(FM1_E_PRESETS, 1);                                                             /* PRESETS: release_all, then track 3 */
+        const int r2 = cr_blob(0) & 1;
+        ev(FM1_EV_KEY, 1, 0, 0), step(40);
+        printf("     442: LOCK off, DIM down on track 1 %d; after track 2 and PRESETS (release_all) %d\n", r1, r2);
+        ok("442: LOCK off, DIM held on track 1, track 2 chosen, PRESETS (release_all): DIM let go on track 1", r1 == 1 && r2 == 0 && !C.cr_down);
+        /* (b) */
+        TB(0);
+        ev(FM1_EV_KEY, 1, 1, 100), step(40);
+        const int d1 = cr_blob(0) & 1;
+        c_fm1_cmd(FC_MIDI_FX, 0, -1, 0, cr_slot(0), 0, 0), step(20);                         /* CHORALROOT taken off track 1 */
+        ev(FM1_EV_KEY, 1, 0, 0), step(40);
+        c_fm1_cmd(FC_MIDI_FX, 0, -1, 1, -1, MZ_CROOT, 0), step(20);                       /* .. and put back */
+        LOCK(0, 0);
+        ev(FM1_EV_KEY, 1, 1, 100), step(40);
+        const int d2 = cr_blob(0) & 1;
+        ev(FM1_EV_KEY, 1, 0, 0), step(40);
+        printf("     442 (b): DIM down %d; the device taken off, DIM let go, put back, DIM pressed: down %d, let go %d\n", d1, d2, cr_blob(0) & 1);
+        ok("442 (b): LOCK off, DIM held, CHORALROOT taken off and put back, DIM pressed again: down in it, then up", d1 == 1 && d2 == 1 && (cr_blob(0) & 1) == 0);
+        for (int t = 0; t < 2; t++)
+            while (cr_slot(t) >= 0)
+                c_fm1_cmd(FC_MIDI_FX, t, -1, 0, cr_slot(t), 0, 0), step(20);
+        fd_test_cmd(FC_TRACK_CHOOSE, -1, -1, trk0, 0), step(30);
+#undef TB
+#undef LOCK
+#undef LAYOUT_ON
+        said("");
+    }
+
+    /* 443 (the second reader): a GLO press used for an FM-1 combo is a used Shift press: it never counts toward the double click that latches the
+     * Move's Shift. Undo, undo by quick GLO + F1 twice, then redo, redo by GLO + F2: no latch. A real double click of GLO alone still latches */
+    {
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        sm_home();
+        step(FD_DOUBLE_MS + FD_HOLD_MS + 100);
+#define GLO_F(b) (ev(FM1_EV_BUTTON, FM1_B_GLO, 1, 0), step(20), ev(FM1_EV_BUTTON, b, 1, 0), step(20), ev(FM1_EV_BUTTON, b, 0, 0), step(20), \
+                  ev(FM1_EV_BUTTON, FM1_B_GLO, 0, 0), step(40))
+        GLO_F(FM1_B_OCTDN), GLO_F(FM1_B_OCTDN);
+        const int l1 = C.shift_latch;
+        step(FD_DOUBLE_MS + FD_HOLD_MS + 100);
+        GLO_F(FM1_B_OCTUP), GLO_F(FM1_B_OCTUP);
+        const int l2 = C.shift_latch;
+        if (C.shift_latch)
+            mv(49, 127), step(20), mv(49, 0), step(30);
+        step(FD_DOUBLE_MS + FD_HOLD_MS + 100);
+        printf("     443: Shift latched after undo, undo %d; after redo, redo %d\n", l1, l2);
+        ok("443: undo, undo (quick GLO + F1 twice), redo, redo (GLO + F2): the Move's Shift never latched", !l1 && !l2);
+        ev(FM1_EV_BUTTON, FM1_B_GLO, 1, 0), step(20), ev(FM1_EV_BUTTON, FM1_B_GLO, 0, 0), step(60);
+        ev(FM1_EV_BUTTON, FM1_B_GLO, 1, 0), step(20), ev(FM1_EV_BUTTON, FM1_B_GLO, 0, 0), step(30);
+        const int l3 = C.shift_latch;
+        if (C.shift_latch)
+            ev(FM1_EV_BUTTON, FM1_B_GLO, 1, 0), step(20), ev(FM1_EV_BUTTON, FM1_B_GLO, 0, 0), step(30);
+        ok("443: a double click of GLO alone latches the Move's Shift; a press of GLO lets it go", l3 && !C.shift_latch);
+#undef GLO_F
+        step(FD_DOUBLE_MS + FD_HOLD_MS + 100);
+        said("");
+    }
+
+    /* 412's two BROWSE callers, each on its own (the second reader): among the returns, a step of return A held by a white key. Entering BROWSE on a
+     * refused tab (SYNTHS) opens no list and lets no step go; PRESETS on in BROWSE through KITS (refused: none let go) onto FX (a list opens):
+     * the step let go there, not toggled. Then entering BROWSE on FX (a list opens): let go at once, not toggled */
+    {
+        int i;
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        sm_home();
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        if (c_lo() != FD_NT)
+            mv(43, 127), step(20), mv(43, 0), step(20);
+        const fd_clip *sc = &P.sclip[0][P.ssel[0] & (FD_NC - 1)];
+        const int ss = C.spage[FD_NT] * 16 + 2;
+        button(FM1_B_SAVE), said("");                                                       /* (BROWSE's tab to SYNTHS, nothing held) */
+        for (i = 0; i < 6 && !said("Synths"); i++)
+            turn(FM1_E_PRESETS, 1);
+        for (i = 0; i < 3 && C.ov; i++)
+            mv(51, 127), step(20), mv(51, 0), step(20);
+        button(FM1_B_HOME);
+        const int on0 = c_step_on(FD_NT, sc, ss);
+        ev(FM1_EV_KEY, WHITE[2], 1, 100), step(40);
+        const int h0 = c_held_steps(0);
+        button(FM1_B_SAVE);                                                                 /* entering BROWSE on SYNTHS: refused */
+        const int none1 = !C.ov && c_held_steps(0) == 1;
+        turn(FM1_E_PRESETS, 1);                                                             /* KITS: refused */
+        const int none2 = !C.ov && c_held_steps(0) == 1;
+        turn(FM1_E_PRESETS, 1);                                                             /* FX: return A's effects list */
+        const int open = C.ov != 0, gone = c_held_steps(0) == 0;
+        ev(FM1_EV_KEY, WHITE[2], 0, 0), step(40);
+        for (i = 0; i < 3 && C.ov; i++)
+            mv(51, 127), step(20), mv(51, 0), step(20);
+        const int on1 = c_step_on(FD_NT, sc, ss);
+        printf("     412 BROWSE: return A's step held %d; entering on SYNTHS: none let go %d; KITS: %d; FX's list %d, let go %d; the step %d (was %d)\n",
+               h0, none1, none2, open, gone, on1, on0);
+        ok("412: BROWSE entered on a refused tab, and PRESETS onto another refused one: no list, the held step not let go", h0 == 1 && none1 && none2);
+        ok("412: .. PRESETS on onto FX: its list opens, the held step let go there, not toggled", open && gone && on1 == on0);
+        button(FM1_B_HOME);
+        ev(FM1_EV_KEY, WHITE[2], 1, 100), step(40);
+        const int h1 = c_held_steps(0);
+        button(FM1_B_SAVE);                                                                 /* entering BROWSE on FX */
+        const int open2 = C.ov != 0, gone2 = c_held_steps(0) == 0;
+        ev(FM1_EV_KEY, WHITE[2], 0, 0), step(40);
+        for (i = 0; i < 3 && C.ov; i++)
+            mv(51, 127), step(20), mv(51, 0), step(20);
+        ok("412: BROWSE entered on FX with a step held: its list opens, the step let go at once, not toggled", h1 == 1 && open2 && gone2 && c_step_on(FD_NT, sc, ss) == on0);
+        button(FM1_B_HOME);
         sm_home();
         said("");
     }

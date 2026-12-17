@@ -1183,8 +1183,10 @@ static int key_pitch_scale(int w)                        /* the in-scale keyboar
 static void cr_sync(void)
 {
     const int t = F.cr_trk, sl = croot_slot(t);         /* (the track the type keys went down on, 411) */
-    if (sl < 0)
+    if (sl < 0) {                                       /* the device gone: nothing is down in it (the second reader of 411, 442) */
+        F.cr_sent = 0;
         return;
+    }
     uint8_t want = F.cr_phys & 0xF0;
     const uint8_t ty = F.cr_phys & 7;
     want |= (ty & 6) == 6 ? 8 : ty;                     /* MIN and MAJ together: SUS */
@@ -1221,8 +1223,12 @@ static void layout_key(int l, int k, int down, int vel)
         break;
     default:                                            /* LAY_CROOT */
         if (k < 7) {
-            if (!F.crk && !F.cr_sent)
-                F.cr_trk = C.trk;
+            if (F.cr_trk != C.trk && (F.crk || F.cr_sent)) {    /* keys still down from another track: let go there first, then this track's
+                                                         * (a type key goes to the track chosen at its press: 442) */
+                F.cr_phys = 0, F.crk = 0;
+                cr_sync();
+            }
+            F.cr_trk = C.trk;
             F.cr_phys |= (uint8_t)(1u << CR_BIT[k]), F.crk |= (uint8_t)(1u << k);
             cr_sync();
         } else {
@@ -1582,6 +1588,9 @@ static void button_event(int b, int down)
     if (down && !was)
         F.bt[b] = F.now, F.bused[b] = 0;
     if (b == FM1_B_GLO) {                               /* GLO is Shift: the Move's own, and its map shown once held */
+        if (!down && F.bused[FM1_B_GLO])                /* a GLO press used for any FM-1 combo is a used Shift press: it never counts toward the double
+                                                         * click that latches the Move's Shift (the second reader, docs/M0-AUDIT.md 443) */
+            C.shift.used = 1;
         move_cc(CC_SHIFT, down ? 127 : 0);
         F.shift_down = down, F.shift_t = F.now;
         if (!down)
@@ -1848,8 +1857,9 @@ static void encoder_event(int e, int d)
             move_turn(CC_JOG, d);
             F.half = 0;
         } else if (F.view == FM1_V_TRACK) {             /* ALGORITHM walks the chain, as the wheel does at the chain (on a tracks' mixer page the Move's wheel: its pages, F1, 370) */
-            if (!C.ov && !c_held_steps(0) && !tracks_mixer() && !C.mixer)     /* (a mixer page leaves C.indev alone, and any page while the mixer is
-                                                                                 * up, the clips' page too: R9, 404; 414) */
+            if (!C.ov && !c_held_steps(0) && C.mode == MODE_NOTE && !C.mixer)     /* (only where the Move's wheel walks the chain, Note Mode with no
+                                                                                     * mixer: any mixer page of either mode, the clips' page too, leaves
+                                                                                     * C.indev alone: R9, 404; 414; Session Mode, 441) */
                 C.indev[t] = 0;
             move_turn(CC_JOG, d);
             F.half = 0;
@@ -1947,6 +1957,9 @@ static void encoder_event(int e, int d)
 void fm1_event(const fm1_ev *e)
 {
     faces_init();
+    if (F.btn[FM1_B_GLO] && ((e->kind == FM1_EV_KEY && e->down) || (e->kind == FM1_EV_BUTTON && e->down && e->id != FM1_B_GLO) ||
+                             (e->kind == FM1_EV_ENCODER && e->value)))
+        F.bused[FM1_B_GLO] = 1;                         /* (GLO used: something pressed or turned while it is held, 443) */
     switch (e->kind) {
     case FM1_EV_KEY:
         if (e->id < 27)
