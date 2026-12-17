@@ -26,11 +26,13 @@
  *        where the host gives serve_host.leave (the Move); a desk host does nothing with it
  *
  *   to a client
- *     129  hello: a line of JSON (the host's name, the protocol's number, which launch of the host this is, the lists of names the page needs)
- *     130  the whole project: its revision (four bytes), then its file's text
+ *     129  hello: a line of JSON (the host's name, the protocol's number, which launch of the host this is, the project's
+ *          epoch, the lists of names the page needs)
+ *     130  the whole project: its revision (four bytes), its epoch (four bytes: one more each time the project was
+ *          replaced, core/cmd.h fd_epoch), then its file's text from byte 8
  *     131  what changed: a delta's text (core/store.c)
  *     132  what moves, about thirty times a second: see w_tele in core/view.c
- *     133  a command was refused: why, in words
+ *     133  (no longer sent for a command, since protocol 4: except when a project asked for as a file (4) cannot be read)
  *     134  the project as a file: a length byte and the word that asked for it, then the text
  *     135  a project was opened or not: 0, or 1 and the bits PROJECT_LOAD gives (core/cmd.def); then the word and the name as they came
  *     136  the catalog: every kind of device there is, as JSON (core/registry.c). Sent once, after hello
@@ -39,6 +41,9 @@
  *     141  stop listening: the player gave the host its own sound back (settings, SOUND OUT). Nothing more is sent until
  *          LISTEN is clicked again
  *     140  bytes for the page's FM-1 (11), in the Wi-Fi build's framing: to the page whose FM-1 plays the host
+ *     142  a command's answer, to the client that sent it, done or refused: its seq (four bytes, as the command gave it),
+ *          its code (two: core/cmd.h FD_OK, FD_E_*), its result (four, signed), the revision after it (four), then
+ *          the words of a refusal to the end (empty when it was done). Every command (1) has exactly one
  *     137  sound: the number of this piece (four bytes), its frames (two), 44100 (four), then that many frames of two
  *          16-bit channels, least significant byte first. Twenty milliseconds a piece, to those that asked (6)
  *
@@ -69,7 +74,7 @@ void d_trash_release(void);
 #include "serve.h"
 #include "view.h"
 
-#define PROTO 3
+#define PROTO 4                 /* 4: every command answered by 142, the epoch in the hello and in 130; no 133 (docs/M0-AUDIT.md 489) */
 #define MAXC 12
 #define TICK_MS 33
 #define SLOW (512 * 1024)       /* a client this far behind is sent no telemetry until it catches up */
@@ -81,6 +86,7 @@ static pthread_t g_thread;
 static volatile int g_run, g_nclients;
 static fd_project g_copy;       /* this thread's own copy of the project: what clients are sent is written from it */
 static uint32_t g_copyrev;      /* the revision it stands at */
+static uint32_t g_copyepoch = 1;        /* .. and the project's epoch */
 static int g_have;              /* it has been filled once */
 static fd_job g_sync;           /* the job that brings what changed into it; one at a time */
 static int g_syncing;
@@ -102,13 +108,13 @@ static void whole(int cl)
 {
     char *text;
     size_t n = 0;
-    uint8_t head[5] = { 130 };
-    const uint32_t rev = g_copyrev;
+    uint8_t head[9] = { 130 };
+    const uint32_t rev = g_copyrev, epoch = g_copyepoch;
     if (!g_have)
         return;                                         /* the copy is still on its way: the client is sent it when it is here */
-    memcpy(head + 1, &rev, 4);
+    memcpy(head + 1, &rev, 4), memcpy(head + 5, &epoch, 4);
     if ((text = st_to_text(&g_copy, &n)))
-        net_send(cl, head, 5, (const uint8_t *)text, (int)n);
+        net_send(cl, head, 9, (const uint8_t *)text, (int)n);
     free(text);
 }
 
@@ -129,7 +135,8 @@ static void hello(int cl)
 {
     static char j[8192];
     int at;
-    at = snprintf(j, sizeof j, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"rev\":%u,\"run\":%u,\"trignames\":\"", PROTO, H.name, (unsigned)g_copyrev, g_launch);      /* the lists below are fixed tables: nothing of the engine's is read */
+    at = snprintf(j, sizeof j, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"rev\":%u,\"epoch\":%u,\"run\":%u,\"trignames\":\"", PROTO, H.name, (unsigned)g_copyrev,
+                  (unsigned)g_copyepoch, g_launch);      /* the lists below are fixed tables: nothing of the engine's is read */
     at = addstr(j, at, sizeof j, w_trignames());
     at += snprintf(j + at, sizeof j - (size_t)at, "\",\"fninfo\":\"");
     at = addstr(j, at, sizeof j, w_fninfo());
@@ -151,7 +158,16 @@ static void hello(int cl)
 
 /* ------------------------------------------------------------------ across to the audio thread
  * Commands go across without waiting for each one: a gesture sends many, and a block comes round only every 2.9 ms.
- * reap() collects the ones that are done and tells a client whose command was refused. */
+ * reap() collects the ones that are done and answers each to the client that sent it (142). */
+static void answer(int cl, uint32_t seq, int code, int32_t result, uint32_t rev, const char *words)
+{
+    uint8_t m[15] = { 142 };
+    const uint16_t c16 = (uint16_t)code;
+    if (cl < 0 || cl >= MAXC || !K[cl].on)
+        return;
+    memcpy(m + 1, &seq, 4), memcpy(m + 5, &c16, 2), memcpy(m + 7, &result, 4), memcpy(m + 11, &rev, 4);
+    net_send(cl, m, 15, (const uint8_t *)(words ? words : ""), words ? (int)strlen(words) : 0);
+}
 static void reap(int wait_ms)
 {
     int i;
@@ -159,13 +175,12 @@ static void reap(int wait_ms)
         cjob *q = &CJ[i];
         if (!q->used || (!q->j.done && !(wait_ms && fd_wait(&q->j, wait_ms))))
             continue;
-        if (!q->j.ok && q->cl >= 0 && q->cl < MAXC && K[q->cl].on)
-            put(q->cl, 133, q->j.reply.err, (int)strlen(q->j.reply.err));
+        answer(q->cl, q->j.cmd.seq, q->j.reply.code, q->j.reply.result, q->j.reply.rev, q->j.ok ? "" : q->j.reply.err);     /* done or refused: every one (489) */
         fd_cmd_finish(&q->j.prep);
         q->used = 0, g_cjn--;
     }
 }
-static void refuse_cl(int cl, const char *why) { put(cl, 133, why, (int)strlen(why)); }
+static void refuse_cl(int cl, uint32_t seq, const char *why) { answer(cl, seq, FD_E_NOT_ANSWERING, -1, g_copyrev, why); }     /* not queued: answered here (489) */
 /* a command from a client, on its way. What of it takes time or memory is done here first */
 static void send_cmd(int cl, const fd_cmd *k, const uint8_t *blob, int nblob)
 {
@@ -177,7 +192,7 @@ static void send_cmd(int cl, const fd_cmd *k, const uint8_t *blob, int nblob)
         if (!CJ[i].used)
             q = &CJ[i];
     if (!q) {
-        refuse_cl(cl, "The engine is not answering. Nothing was changed");
+        refuse_cl(cl, k->seq, "The engine is not answering. Nothing was changed");
         return;
     }
     memset(&q->j, 0, sizeof q->j);
@@ -189,7 +204,7 @@ static void send_cmd(int cl, const fd_cmd *k, const uint8_t *blob, int nblob)
     }
     if (!fd_post(&q->j)) {
         fd_cmd_finish(&q->j.prep);
-        refuse_cl(cl, "The engine is not answering. Nothing was changed");
+        refuse_cl(cl, k->seq, "The engine is not answering. Nothing was changed");
         return;
     }
     q->used = 1, g_cjn++;
@@ -233,7 +248,7 @@ static int sync_copy(int wait_ms)
     if (!fd_wait(&g_sync, wait_ms))
         return 0;                                       /* still going over, or the audio thread is not coming round: try again next time */
     g_syncing = 0;
-    g_copyrev = g_sync.rev;
+    g_copyrev = g_sync.rev, g_copyepoch = g_sync.epoch;
     if (g_sync.full)
         g_have = 1;
     return 1;
@@ -395,7 +410,7 @@ static void on_message(int cl, const uint8_t *d, int n)
         if (g_have && (text = st_to_text(&g_copy, &tn)))
             net_send(cl, head, 2 + wn, (const uint8_t *)text, (int)tn);
         else
-            refuse_cl(cl, "The engine is not answering. The project could not be read");
+            put(cl, 133, "The engine is not answering. The project could not be read", 58);      /* (not a command, so no seq to answer by: still 133 until the design session says otherwise, 489) */
         free(text);
         break;
     }

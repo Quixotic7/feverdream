@@ -16599,3 +16599,30 @@ the code's byte, not the words.
 
 Tests: `make web` builds `fd.wasm` with `w_epoch`. `make check`: every C check passes, `clip-test` with Q2's new check;
 `web-test` fails only where it reads a refusal's words through the worklet (15 checks, each `"\u0001"`), as said above.
+
+## 489. The server answers every command, by its seq: message 142; the epoch in the hello and in 130; protocol 4 (refactor phase 1, Builder E)
+
+A page connected to the Move or `fd-host` heard only of refusals (133, words alone), and could not tell which of its
+commands each was about. Now every command it sends (message 1) has exactly one answer.
+
+- `plat/net/serve.c`: `PROTO` is 4. New message **142 ANSWER**, to the client that sent the command, done or refused:
+  `seq u32` (the command's own, bytes 4 to 7 of its record), `code u16` (core/cmd.h `FD_OK`, `FD_E_*`),
+  `result i32`, `rev u32` (the revision after it), then the words to the end of the message (UTF-8, empty when done).
+  Little-endian; the words start at byte 14 of the body. `reap()` sends it for every command that comes back.
+- The two refusals the server makes itself (`refuse_cl`: no room to queue the command, or the audio thread would not
+  take it) are 142 answers with code 5 (`FD_E_NOT_ANSWERING`), the command's seq and the same words.
+- Message 133 is no longer sent for a command; its number is not used again.
+  One 133 is left, not a command's: message 4 (the project asked for as a file) when the copy cannot be read, "The
+  engine is not answering. The project could not be read". It has no seq to answer by; the spec names two local
+  refusals, and this third is put to the design session.
+- The epoch (488) crosses with the copy (`core/cross.h` `fd_job.epoch`, filled by `sync_begin`). The hello carries
+  `"epoch":N`; message 130 is the revision (u32), the epoch (u32), then the file's text from byte 8 of the body.
+- `core/cmd.c`: a command not done always answers a code other than 0: one that left `apply` without a refusal's code
+  is given code 1 (none is known to; this keeps "not done" from ever reading as done).
+
+The page's `remote.js` (Builder P's part) still reads 130's text from byte 4 and listens for 133: until it reads byte 8
+and 142, `host-test` and `sounds-test` stop at their first snapshot.
+
+Tests: `make -k check`: every C check passes; `web-test` as in 488; `host-test` and `sounds-test` stop at the first
+snapshot, as said above. With `remote.js` patched by hand to read 130 at byte 8 and 142 in place of 133, both all
+passed (the patch not kept: the page's own change is Builder P's). `make golden` matches.

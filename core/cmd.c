@@ -1231,6 +1231,8 @@ int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, f
     g_busy = 1;                                         /* until the change is marked for saving too: st_mark asks whether a command made it */
     g_prep = prep, g_name = what;
     i = apply(k, blob, nblob, r);
+    if (!i && r->code == FD_OK)                         /* not done: never answered as done, whatever path it left by (488) */
+        r->code = FD_E_REFUSED;
     g_prep = 0, g_name = 0;
     if (i && (k->op == FC_ENGINE || k->op == FC_PRESET_LOAD || k->op == FC_UNDO || k->op == FC_KIT_LOAD || k->op == FC_TRACK_COPY || k->op == FC_MIDI_FX
               || k->op == FC_INSERT_SET || k->op == FC_MOD)) {   /* a macro keeps its hold on what it holds, whatever a preset, undo or a device put there (7.4, review A4) */

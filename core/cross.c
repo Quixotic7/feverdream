@@ -60,6 +60,7 @@ static void sync_begin(fd_job *j)
     int t, c;
     fd_dirty_take(&j->dirty);
     j->rev = fd_rev();
+    j->epoch = fd_epoch();
     j->nrng = 0, j->at = 0, j->begun = 1;
     if (j->full)
         j->dirty.all = 1;
