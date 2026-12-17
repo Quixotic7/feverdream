@@ -14710,3 +14710,50 @@ To know for 427 (S9) after the merge: builder 13's b8d9f62 places a pasted held 
 on its own track drops and counts a lock whose device is gone. The page counts "did not fit" from the destination slot (the locks given
 less the locks there), so across tracks its count agrees with the engine's; a paste onto its own track is said with no count, as before
 (366), so a lock dropped there is not said. Only after the merge can `land427` be run against that engine; it has run against 3d12b29's.
+
+## 429. A kept sound file under the right name but the wrong sound: its own file is the name and, where the reference has one, the mark (the reader on 426)
+
+Found by the reader on 426, proven first by the self-test below on the tree before (c643b2e/2f33b5c): a place whose reference carries a mark
+(`proj:KICK429-hhhhhhhh.wav`, as a host engine names a stored sound) and whose kept file has the right name but another sound (B loaded
+over A and undone; A and B on two pads swapped and undone) kept B: 426 asked the mark only of a place with no file. With a host engine
+`padsResync` does nothing, so EXPORT WITH ITS SOUNDS and a copied device or kit carried B as A. And `putSound` over a kept file overwrote it,
+so the undo had nothing to find.
+
+- **The fix (`web/js/main.js`):** a place's own file is the name its reference asks for and, where the reference carries a mark, that mark;
+  a file under a place whose mark it has not got is free (set aside) and the place is filled by 426's rule. A reference without a mark: the
+  name, as before. `putSound` sets the file it replaces aside. A place left with two different free sounds of its name now also gives its
+  wrong one up (set aside), as the rule says.
+- **The mark made when a sound is put (the reader's "to know", done as it was three lines):** `putSound` marks the sound as it keeps it, and
+  `keepSamples` keeps the mark with it, so the first change after a page load no longer hashes every kept sound on the main thread. Files
+  kept by other routes (a file loaded onto an audio track, a sound recorded) are still marked at their first look.
+- **To know, not built:** a stereo file on an audio track with a host engine is marked by the page from its two channels and by the host
+  from the mono fold it stores, so it is never handed back after a delete and an undo; EXPORT WITH ITS SOUNDS asks the host for it there.
+
+Tests: `fdSelfTest.smp429()` (page; the page's own engine names page sounds without a mark, so the project as a host has it, the pad's
+reference `proj:KICK429-<A's mark>.wav`, is put in the page's copy for one synchronous run of the follow, then put back). Ordinary first:
+A under it, kept. Before: `markRight`, `overAside` false. After: all pass; a reference without a mark keeps by name (`nameOnly`).
+
+## 434. "… HAS NO FILE KEPT HERE" waits for the resync that would bring the file; a new case is said again (the reader on 426)
+
+Proven first by the changed `smp426` on the tree before: on the page's own engine, pad 2's clear undone by Cmd+Z: the words were said about
+300 ms before `padsResync` brought pad 2's own sound back. And `sampTold` never forgot, so `smp426` run twice in one page did not say its
+second case.
+
+- **The fix (`web/js/main.js`):** where a resync is due (the page's own engine, `resyncAt` set), the words wait for it and are said only if
+  the place still has no file then; `sampTold` forgets a place that gets its file or whose reference names another sound.
+
+Tests: `fdSelfTest.smp426()` case (2) now asks no words when the resync brought the file back (`twoTold`); before: false. After: passes,
+and `smp426` passes twice in one page.
+
+## 438. The self-tests leave the project, the undo and the page as they found them (the reader on 415-427)
+
+- `clean417` called the real `cleanSounds()`: SOUNDS_CLEAN empties the engine's whole undo journal (core/cmd.c), so its two undos undid
+  nothing, the first kit's pad 1 stayed emptied, the history before the test was gone, and with a host engine stored files would be deleted;
+  its `leftAsFound` compared a reference that is "" before and after for a built-in sound. Now no self-test sends CLEAN: `clean417` runs
+  `cleanSounds` with its SOUNDS_CLEAN withheld (`withheld`), puts the page's kept and set-aside files back, and compares the whole pad from
+  the project.
+- `paste420` puts the playhead (`w_arrseek`), `lastPick` and `focusKind` back. `keys423` clears the words before its drag, so a drag that
+  never began fails. `kit425` lets go of a clip a hearing launched (`clipAsFound`).
+- `land427`, `cut422`, `keys423`: the engine's held clip (CLIP_HOLD) cannot be held again as it was (holding the same slot now holds what is
+  there now), so it is left the test's: each says so in its result (`leaves`), and the page's clipboard, when it held a clip, is left empty
+  rather than claiming a clip the engine no longer holds (mine, please check).

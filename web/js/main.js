@@ -2032,20 +2032,30 @@ function samplesFollow() {
   sampRev = model.rev;
   const refs = refsOf(model), zones = new Set(refs.filter((r) => r.zone).map((r) => r.t + ":" + r.slot)), want = new Map();     // (a ZONES' sounds are kept by their zone, not here)
   for (const r of refs) if (!r.zone && /^(page|proj):/.test(r.ref)) want.set(r.t + ":" + r.slot, r.ref);
-  const named = (k, q) => want.has(k) && nameOf(want.get(k)) === nameOf(q.name);
+  const markOf = (ref) => { const m = /-([0-9a-f]{8})\.[A-Za-z0-9]+$/.exec(ref); return m ? m[1] : ""; };
+  // a place's own file: the name its reference asks for and, where the reference carries a mark, that mark (429)
+  const named = (k, q) => want.has(k) && nameOf(want.get(k)) === nameOf(q.name) && (!markOf(want.get(k)) || sampMark(q) === markOf(want.get(k)));
+  for (const key of [...sampTold]) { const [t0, s0, ...nm] = key.split(":"), k0 = t0 + ":" + s0; if (userSamples.has(k0) || !want.has(k0) || nameOf(want.get(k0)) !== nm.join(":")) sampTold.delete(key); }      // (a place given its file, or named otherwise: a new case is said again, 434)
   const free = [...samplesAside.values()];
   for (const [k, u] of userSamples) if (!zones.has(k) && !named(k, u)) free.push(u);
   let changed = false;
   for (const [k, ref] of want) {
     const u = userSamples.get(k), n = nameOf(ref);
-    if (u && nameOf(u.name) === n) continue;            // its own file
-    const mk = /-([0-9a-f]{8})\.[A-Za-z0-9]+$/.exec(ref), hits = free.filter((q) => nameOf(q.name) === n && (!mk || sampMark(q) === mk[1]));
+    if (u && named(k, u)) continue;                     // its own file
+    const mk = markOf(ref), hits = free.filter((q) => nameOf(q.name) === n && (!mk || sampMark(q) === mk));
     if (!hits.length) continue;
     const sounds = new Set(hits.map((q) => sampMark(q) || q));
     const [t, slot] = k.split(":").map(Number);
     if (sounds.size > 1) {                              // different sounds of one name: none by guess
       const key = k + ":" + n;
-      if (!sampTold.has(key)) { sampTold.add(key); say("TWO DIFFERENT SOUNDS ARE NAMED " + n + ": " + placeWords(t, slot) + " HAS NO FILE KEPT HERE. LOAD IT AGAIN."); }
+      if (!sampTold.has(key)) {
+        sampTold.add(key);
+        const words = "TWO DIFFERENT SOUNDS ARE NAMED " + n + ": " + placeWords(t, slot) + " HAS NO FILE KEPT HERE. LOAD IT AGAIN.";
+        // a resync due (the page's own Cmd+Z in its own engine, padsResync): the words wait for it, said only if the place still has no file (434)
+        if (!engine && resyncAt) setTimeout(() => { if (!userSamples.has(k) && sampTold.has(key)) say(words); }, Math.max(0, resyncAt - performance.now()) + 1200);
+        else say(words);
+      }
+      if (u) { samplesAside.set(asideKey(u), u); userSamples.delete(k); changed = true; }      // (the wrong sound under it: set aside, 429)
       continue;
     }
     if (u) { samplesAside.set(asideKey(u), u); free.push(u); }      // (another name's file under it: set aside)
@@ -7600,19 +7610,24 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
     const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
     if (kt === undefined) { out.ok = false; out.noKit = true; return out; }
-    const refAt = (s) => { const r = refsOf(model).find((q) => q.t === kt && q.slot === s); return r ? r.ref : ""; }, ref0 = refAt(0), was = userSamples.get(kt + ":0");
+    const pad0 = () => JSON.stringify(model.tracks[kt].devices.filter((d) => (d.role === "pad" || d.role === "layer") && d.at === 0).map(({ id, ...d }) => d)), p0 = pad0(), was = new Map(userSamples), wasAside = new Map(samplesAside);
     const aside = () => asideHas("SMPC417");
     const d = new Float32Array(4410); for (let i = 0; i < d.length; i++) d[i] = 0.4 * Math.sin(i / 7);
     putSound(kt, 0, d, "SMPC417"); await wait(500);
     out.kept = (userSamples.get(kt + ":0") || {}).name === "SMPC417";
     send("w_padclear", kt, 0); await wait(500); samplesFollow();
     out.asideAfterClear = aside();
-    cleanSounds(); await wait(500);
-    out.released = !aside();
+    // CLEAN's page half alone: its command withheld (SOUNDS_CLEAN empties the engine's whole undo journal, and a host deletes stored files:
+    // a self-test never sends it, BETA-18-REVIEW-6 438)
+    const pm = node.port.postMessage; let withheld = 0;
+    node.port.postMessage = function (m, tr2) { if (m && m.name === "SOUNDS_CLEAN") { withheld++; return; } return pm.call(this, m, tr2); };
+    try { cleanSounds(); } finally { node.port.postMessage = pm; }
+    await wait(300);
+    out.withheld = withheld === 1; out.released = !aside();
     for (let i = 0; i < 2; i++) { send("w_undo", 0); await wait(400); }      // (the clear and the sound undone: the pad as found)
-    if (was) userSamples.set(kt + ":0", was); else userSamples.delete(kt + ":0"); asideDrop("SMPC417"); keepSamples();
-    out.leftAsFound = refAt(0) === ref0;
-    out.ok = out.kept && out.asideAfterClear && out.released && out.leftAsFound;
+    userSamples.clear(); for (const [k, q] of was) userSamples.set(k, q); samplesAside.clear(); for (const [k, q] of wasAside) samplesAside.set(k, q); keepSamples();
+    out.leftAsFound = pad0() === p0;      // (the whole pad, from the project: BETA-18-REVIEW-6 438)
+    out.ok = out.kept && out.asideAfterClear && out.withheld && out.released && out.leftAsFound;
     window.fdSelfTest.clean417Result = out; console.log("CLEAN LETS GO OF THE FILES SET ASIDE page check", JSON.stringify(out));
     return out;
   },
@@ -7641,7 +7656,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     putSound(kt, 0, A, "KICK426"); await wait(400); putSound(kt, 1, B, "KICK426"); await wait(500);
     send("w_padclear", kt, 0); await wait(400); send("w_padclear", kt, 1); await wait(500);
     let l0 = PAGE_LOG.length; cmdZ(); await wait(900);
-    out.twoNamed = refAt(1) !== "" && /KICK426/.test(refAt(1)); out.twoNone = !here(1) || same(here(1), B); out.twoTold = told(l0) === 1;      // (by Cmd+Z the page's own engine hands back its true sound, padsResync: never the other)
+    out.twoNamed = refAt(1) !== "" && /KICK426/.test(refAt(1)); out.twoNone = !here(1) || same(here(1), B); await wait(1500); out.twoTold = here(1) ? told(l0) === 0 : told(l0) === 1;      // (the words only if the resync did not bring the file back, 434; by Cmd+Z the page's own engine hands back its true sound, padsResync: never the other)
     for (let i = 0; i < 3; i++) { cmdZ(); await wait(400); }
     // (2b) the same, undone as an undo from the Move arrives (the project changed, nothing fetched): none, the words once
     putSound(kt, 2, A, "KICK426"); await wait(400); putSound(kt, 3, B, "KICK426"); await wait(500);
@@ -7659,6 +7674,42 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.leftAsFound = [0, 1, 2, 3, 4].map(refAt).join("|") === refs0;
     out.ok = out.ordinary && out.reviewCase && out.twoNamed && out.twoNone && out.twoTold && out.moveNone && out.moveTold && out.sameGiven && out.leftAsFound;
     window.fdSelfTest.smp426Result = out; console.log("A KEPT SOUND FILE ONLY WHERE IT IS THAT FILE page check", JSON.stringify(out));
+    return out;
+  },
+  // 429 of docs/M0-AUDIT.md (the reader on BETA-18-REVIEW-6's page work): a kept file under the right name but the wrong sound. The page's own
+  // engine names page sounds without a mark, so the project as a host engine has it (proj:KICK429-hhhhhhhh.wav) is put in the page's copy for
+  // a moment and the follow run on it. Ordinary first: A kept under pad 1 that names A's mark: kept. Then B kept under pad 1 and A set aside, pad
+  // 1 naming A's mark (an undo of B loaded over A, or of a swap): A is under pad 1, B aside. A reference without a mark: the name, as before.
+  // And putSound over a kept file sets the old one aside. -> fdSelfTest.smp429Result
+  smp429: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
+    const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
+    if (kt === undefined) { out.ok = false; out.noKit = true; return out; }
+    const mk = (v) => { const d = new Float32Array(4410); for (let i = 0; i < d.length; i++) d[i] = v * Math.sin(i / (5 + v * 10)); return d; };
+    const A = { t: kt, slot: 0, name: "KICK429", data: mk(0.5), ch: 1 }, B = { t: kt, slot: 0, name: "KICK429", data: mk(0.3), ch: 1 }, mA = fileFor("S", A.data).slice(2, 10);
+    const was = new Map(userSamples), wasAside = new Map(samplesAside), real = model, key = kt + ":0";
+    const withRef = (ref) => { const m = JSON.parse(JSON.stringify(real)); const d = m.tracks[kt].devices.find((q) => q.role === "pad" && q.at === 0); d.type = 21; d.path = ref; m.rev = -429; return m; };      // (21: a pad's sampler, as js/bundle.js reads it)
+    const run = (ref) => { model = withRef(ref); sampRev = -1; try { samplesFollow(); } finally { model = real; sampRev = -1; } };
+    const isA = (q) => !!q && sampMark(q) === mA;
+    try {
+      // the ordinary case
+      userSamples.set(key, { ...A }); run("proj:KICK429-" + mA + ".wav"); out.ordinary = isA(userSamples.get(key));
+      // B under pad 1, A aside, pad 1 naming A's mark
+      userSamples.set(key, { ...B }); samplesAside.set(asideKey(A), A); run("proj:KICK429-" + mA + ".wav");
+      out.markRight = isA(userSamples.get(key)) && [...samplesAside.values()].some((q) => sampMark(q) === sampMark(B));
+      // no mark: the name, as before
+      samplesAside.clear(); userSamples.set(key, { ...B }); samplesAside.set(asideKey(A), A); run("page:KICK429");
+      out.nameOnly = sampMark(userSamples.get(key)) === sampMark(B);
+    } finally { model = real; sampRev = -1; }
+    // putSound over a kept file: the old one set aside
+    userSamples.clear(); samplesAside.clear();
+    putSound(kt, 0, A.data, "KICK429"); await wait(400); putSound(kt, 0, B.data, "KICK429"); await wait(500);
+    out.overAside = [...samplesAside.values()].some((q) => sampMark(q) === mA);
+    for (let i = 0; i < 2; i++) { send("w_undo", 0); await wait(400); }
+    userSamples.clear(); for (const [k, q] of was) userSamples.set(k, q); samplesAside.clear(); for (const [k, q] of wasAside) samplesAside.set(k, q); keepSamples();
+    out.leftAsFound = !/KICK429/.test(JSON.stringify(model.tracks[kt].devices));
+    out.ok = out.ordinary && out.markRight && out.nameOnly && out.overAside && out.leftAsFound;
+    window.fdSelfTest.smp429Result = out; console.log("A WRONG FILE UNDER THE RIGHT NAME page check", JSON.stringify(out));
     return out;
   },
   // Item 3 of docs/PAGE-CLIPS-SPEC.md, the recording slot's button (docs/M0-AUDIT.md 365). Ordinary first: a playing clip's button stops it.
@@ -7848,7 +7899,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.wTwo = said(l0).join(" | "); out.bothSaid = said(l0).length === 2 && said(l0).every((l) => /, 1 LOCK DID NOT FIT\./.test(l));
     for (const k of [ka, kb, kc]) if (U(kt) >> k & 1 && !(k0 >> k & 1)) { send("w_clipop", kt, k, 0); await wait(200); }
     send("w_clipop", t, e1, 0); await wait(400);
-    clipboard = was.cb; ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    clipboard = was.cb && was.cb.kind === "clip" ? null : was.cb; out.leaves = "the engine's held clip is the test's own (CLIP_HOLD keeps one, outside the undo); a clip copied before the test is copied again to paste it";      // (438) ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.leftAsFound = U(t) === u0 && U(kt) === k0;
     out.ok = out.ordinary && out.busyRight && out.bothSaid && out.leftAsFound;
     window.fdSelfTest.land427Result = out; console.log("THE WORDS OF A PASTE ACROSS TRACKS page check", JSON.stringify(out));
@@ -8012,7 +8063,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   paste420: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
     const cmdK = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: true, bubbles: true }));
-    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, ac: arrCopy };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, ac: arrCopy, bar: S.state[9] | 0, lp: lastPick, fk: focusKind };
     if (showMaster) { showMaster = false; strip = -1; }
     select(1, 0); setArrange(true); await wait(300); frame1();
     const t = 1, items = () => arrParse()[t], n0 = items().length, base = 1024;
@@ -8029,6 +8080,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.words = heard(); out.hiddenUnchanged = items().length === n1; out.refused = /HAS NO ITEMS ON THE TIMELINE/.test(out.words);
     if (!out.hiddenUnchanged) { cmdK("z"); await wait(500); }
     send("w_arredit", t, base, 5, 0); await wait(400);
+    send("w_arrseek", was.bar); lastPick = was.lp; focusKind = was.fk;      // (the playhead and what was last pressed, as found: 438)
     arrCopy = was.ac; selArr = null; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.leftAsFound = items().length === n0;
     out.ok = out.ordinary && out.hiddenUnchanged && out.refused && out.leftAsFound;
@@ -8056,7 +8108,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     editMenu(40); out.ownRow = rows().includes("CUT THE CLIP");
     if (out.ownRow) { pick("CUT THE CLIP"); await wait(500); frame1(); out.ownEmptied = nOwn() !== nk0; out.sessionKept = clipOf(model, t, 0).notes.length === n0; } else menu = null;
     send("w_arredit", t, base, 5, 0); await wait(400);
-    clipboard = was.cb; selArr = null; ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    clipboard = was.cb && was.cb.kind === "clip" ? null : was.cb; out.leaves = "the engine's held clip is the test's own (CLIP_HOLD keeps one, outside the undo); a clip copied before the test is copied again to paste it";      // (438) selArr = null; ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.leftAsFound = items().length === ib && owns() === ob && clipOf(model, t, 0).notes.length === n0;
     out.ok = out.sessionRow && out.ownChosen && !out.ownRow && out.leftAsFound;
     window.fdSelfTest.cut422Result = out; console.log("EDIT'S CUT WITH AN OWN CLIP CHOSEN page check", JSON.stringify(out));
@@ -8101,12 +8153,13 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       p = sl(to, te); stPress(p.x, p.y); cmdK("v"); await wait(600); frame1();
       out.auPasteWords = heard(); out.auPasteRefused = /'S CLIPS ARE SOUND: THEY ARE MOVED AND PASTED WITHIN .* ONLY\./.test(out.auPasteWords) && toU() === tu0;
       if (toU() !== tu0) { send("w_clipop", to, te, 0); await wait(300); }
+      flash = { text: "", until: 0 };      // (a drag that never began is not taken for the paste's words: 438)
       const a = sl(at, 0), b = sl(to, te); ev("pointermove", a.x, a.y); ev("pointerdown", a.x, a.y); ev("pointermove", a.x + 4, a.y + 1); ev("pointermove", b.x, b.y); frame1(); ev("pointerup", b.x, b.y); await wait(600); frame1();
       out.auDragWords = heard(); out.auDragRefused = out.auDragWords === out.auPasteWords && toU() === tu0 && !!((tr(at).used | madeOf(at)) & 1);
       if (toU() !== tu0) { send("w_clipop", to, te, 0); await wait(300); }
       for (let i = 0; i < 8 && tr(at).type !== tt0; i++) { send("w_undo", 0); await wait(300); }
       out.audioUndone = tr(at).type === tt0; }
-    clipboard = was.cb; ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); if (was.play) send("w_play", 1); frame1();
+    clipboard = was.cb && was.cb.kind === "clip" ? null : was.cb; out.leaves = "the engine's held clip is the test's own (CLIP_HOLD keeps one, outside the undo); a clip copied before the test is copied again to paste it";      // (438) ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); if (was.play) send("w_play", 1); frame1();
     out.leftAsFound = used() === u0;
     out.ok = out.ordinary && out.emptyCopied && out.recording && out.recRefused && out.audioMade && out.auPasteRefused && out.auDragRefused && out.audioUndone && out.leftAsFound;
     window.fdSelfTest.keys423Result = out; console.log("THE CLIP KEYS AND THEIR SIBLINGS page check", JSON.stringify(out));
@@ -8156,9 +8209,10 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   kit425: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
     const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o }));
-    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, bopen: ui.bopen, bcat: ui.bcat, bsel, play: S.state[0] > 0, hear: ui.hear, kp: kplace, bc: bcat, bs: bscroll, fk: focusKind, nk: library.kits.length };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, bopen: ui.bopen, bcat: ui.bcat, bsel, play: S.state[0] > 0, hear: ui.hear, kp: kplace, bc: bcat, bs: bscroll, fk: focusKind, nk: library.kits.length, kc: null };
     const kt = [...Array(8).keys()].find((q) => tr(q).type === 2);
     if (kt === undefined) { out.ok = false; out.noKit = true; return out; }
+    was.kc = tr(kt).clip;
     if (showMaster) selectStrip(strip); select(kt, 0); ui.hear = true; frame1();
     const pads = () => JSON.stringify(model.tracks[kt].devices.filter((d) => d.role === "pad").map(({ id, ...d }) => d)), own = pads();
     send("w_padsrc", kt, 0, 1, 3); await wait(300);
@@ -8183,9 +8237,10 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     delete node.port.postMessage; node.port.onmessage = h; await wait(600);
     await offAll();
     for (let i = 0; i < 4 && pads() !== own; i++) { send("w_undo", 0); await wait(300); }
-    library.kits.length = was.nk; bsel = was.bsel; ui.bopen = was.bopen; ui.bcat = was.bcat; kplace = was.kp; bcat = was.bc; bscroll = was.bs; ui.hear = was.hear; focusKind = was.fk; select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); if (!was.play && S.state[0] > 0) send("w_play", 0); frame1();
+    library.kits.length = was.nk; bsel = was.bsel; ui.bopen = was.bopen; ui.bcat = was.bcat; kplace = was.kp; bcat = was.bc; bscroll = was.bs; ui.hear = was.hear; focusKind = was.fk; select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); if (!was.play && S.state[0] > 0) send("w_play", 0); if (tr(kt).clip !== was.kc) send("w_launch", kt, was.kc < 0 ? -1 : was.kc); await wait(300); frame1();      // (a hearing's launched clip let go: nothing left launched, 438)
+    out.clipAsFound = tr(kt).clip === was.kc || S.state[0] === 0;
     out.leftAsFound = pads() === own;
-    out.ok = out.heard && out.escWords && out.undoSaid && out.silentEnded && out.silentSaid && out.leftAsFound;
+    out.ok = out.heard && out.escWords && out.undoSaid && out.silentEnded && out.silentSaid && out.clipAsFound && out.leftAsFound;
     window.fdSelfTest.kit425Result = out; console.log("HEARING A KIT page check", JSON.stringify(out));
     return out;
   },
@@ -17760,7 +17815,10 @@ async function decodeSound(arrayBuffer, own = false) {
 // a sound into a place: this page keeps its copy, and the engine is sent it. back: the sound the place already names,
 // found (a project's own folder, a kit's sounds, a missing one found), which is no step of undo (docs/M0-AUDIT.md 132)
 function putSound(t, slot, data, name, ch = 1, back = false) {
-  userSamples.set(t + ":" + slot, { t, slot, name, data: data.slice(), ch });
+  const old = userSamples.get(t + ":" + slot), q = { t, slot, name, data: data.slice(), ch };
+  if (old && !back) samplesAside.set(asideKey(old), old);      // (the file it had, set aside: an undo can find it, 429)
+  sampMark(q);                                          // (its mark made now and kept with it: no stall at the first change after a load, 429)
+  userSamples.set(t + ":" + slot, q);
   keepSamples(); dirty = true;
   (back ? sendBack : send)("w_sample", t, slot, data, name, ch);
 }
