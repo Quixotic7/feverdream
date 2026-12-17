@@ -16611,10 +16611,11 @@ commands each was about. Now every command it sends (message 1) has exactly one 
   Little-endian; the words start at byte 14 of the body. `reap()` sends it for every command that comes back.
 - The two refusals the server makes itself (`refuse_cl`: no room to queue the command, or the audio thread would not
   take it) are 142 answers with code 5 (`FD_E_NOT_ANSWERING`), the command's seq and the same words.
-- Message 133 is no longer sent for a command; its number is not used again.
-  One 133 is left, not a command's: message 4 (the project asked for as a file) when the copy cannot be read, "The
-  engine is not answering. The project could not be read". It has no seq to answer by; the spec names two local
-  refusals, and this third is put to the design session.
+- Message 133 is sent by nothing; its number is not used again. The server's third local refusal, message 4's (the
+  project asked for as a file) when the copy cannot be read, "The engine is not answering. The project could not be
+  read", is a 142 with seq 0 and code 5: seq 0 answers no command, since a page gives none the id 0 (the design
+  session's answer, 17 December 2026; first committed as a 133, put right before step 4). Message 5 (a project file
+  from a page) keeps its 135 and sends no 142.
 - The epoch (488) crosses with the copy (`core/cross.h` `fd_job.epoch`, filled by `sync_begin`). The hello carries
   `"epoch":N`; message 130 is the revision (u32), the epoch (u32), then the file's text from byte 8 of the body.
 - `core/cmd.c`: a command not done always answers a code other than 0: one that left `apply` without a refusal's code
