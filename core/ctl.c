@@ -9166,7 +9166,8 @@ static void on_note(int n, int vel)
                                                          * toggle and no lock, so a step let go while a list was open is not held after it (the sixth
                                                          * review's reader, docs/M0-AUDIT.md 412) */
             if (!vel)
-                C.step[i].down = C.step[i].held = C.step[i].used = 0;
+                C.step[i].down = C.step[i].held = C.step[i].used = 0, g_pg_dn[i] = 0;     /* (a clip's step, a page in loop mode, a strip's
+                                                         * step: C.step; PULSE GATE's own pattern press: g_pg_dn. 414) */
             return;
         }
         if (c_lo() >= FD_NT && !c_loop_mode() && !c_ssview()) {     /* the returns and the master (34 E), among the returns or on a strip's mixer page (236): the track's own step code on the strip's clip (256; in Session Mode among the returns they are the columns' buttons, 289) */

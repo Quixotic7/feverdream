@@ -2592,6 +2592,53 @@ int main(void)
         said("");
     }
 
+    /* 414, the design session's addendum to 412: the other step states with a list open, by the Move's own buttons. A page held in loop mode
+     * (Loop held), and a strip's step (among the returns), each held, Shift + step 2 opens Setup's list, the step let go while it is open, the list
+     * shut: no step held, the page shown and the strip's step as they were (no tap, no toggle) */
+    {
+        const uint8_t s3[4] = {0x09, 0x90, N_STEP0 + 2, 100}, s3u[4] = {0x09, 0x80, N_STEP0 + 2, 0}, s2[4] = {0x09, 0x90, N_STEP0 + 1, 100},
+                      s2u[4] = {0x09, 0x80, N_STEP0 + 1, 0};
+        int i;
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        sm_home();
+        const int t = C.trk, pg0 = C.spage[t];
+        mv(58, 127), step(30);                                                              /* Loop held: the steps are pages */
+        const int loop = c_loop_mode();
+        fd_midi_in(s3), step(40);
+        const int dn = C.step[2].down;
+        mv(49, 127), step(20), fd_midi_in(s2), step(30), fd_midi_in(s2u), step(30), mv(49, 0), step(30);
+        const int open = C.ov != 0;
+        fd_midi_in(s3u), step(40);
+        for (i = 0; i < 3 && C.ov; i++)
+            mv(51, 127), step(20), mv(51, 0), step(20);
+        const int held = C.step[2].down, inloop = c_loop_mode();                            /* (Loop still held: letting it go clears the pages' presses) */
+        mv(58, 0), step(30);
+        printf("     414+: loop mode %d, page 3 held %d, the list %d; after, Loop still held (%d): page 3 held %d, page shown %d (was %d)\n", loop, dn, open, inloop,
+               held, C.spage[t], pg0);
+        ok("414+: loop mode, a page held, Shift + step 2's list, the page let go while it is open, the list shut, Loop still held: not held, the page shown as it was",
+           loop && dn && open && inloop && !held && C.spage[t] == pg0);
+        C.step[2].down = C.step[2].held = C.step[2].used = 0;                               /* (the test's own: nothing left held for the blocks after a FAIL) */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        if (c_lo() != FD_NT)
+            mv(43, 127), step(20), mv(43, 0), step(20);
+        const fd_clip *sc = &P.sclip[0][P.ssel[0] & (FD_NC - 1)];
+        const int ss = C.spage[FD_NT] * 16 + 2, on0 = c_step_on(FD_NT, sc, ss);
+        fd_midi_in(s3), step(40);
+        const int dn2 = C.step[2].down && c_lo() == FD_NT;
+        mv(49, 127), step(20), fd_midi_in(s2), step(30), fd_midi_in(s2u), step(30), mv(49, 0), step(30);
+        const int open2 = C.ov != 0;
+        fd_midi_in(s3u), step(40);
+        for (i = 0; i < 3 && C.ov; i++)
+            mv(51, 127), step(20), mv(51, 0), step(20);
+        printf("     414+: return A's step 3 held %d, the list %d; after: held %d, its step %d (was %d)\n", dn2, open2, C.step[2].down, c_step_on(FD_NT, sc, ss), on0);
+        ok("414+: among the returns, return A's step held, Shift + step 2's list, let go while it is open, the list shut: not held, the step as it was",
+           dn2 && open2 && !C.step[2].down && c_step_on(FD_NT, sc, ss) == on0);
+        C.step[2].down = C.step[2].held = C.step[2].used = 0;
+        sm_home();
+        said("");
+    }
+
     /* the link drops with a key held: everything let go, said */
     ev(FM1_EV_KEY, WHITE[6], 1, 100), step(50);
     fd_fm1_linked(0);

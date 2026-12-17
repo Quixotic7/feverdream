@@ -14758,3 +14758,28 @@ Tests: `tools/fm1test.c` blocks F8 (413's check) and R6 (`glo_is_shift`, which n
 
 Tests: `tools/fm1test.c` blocks 414 (a), 414 (b), 414 (c); the FX guard, R1, R4, R5, `glo_is_shift`, `sm_home` and R9 as above. Before: (a) 1 FAIL,
 (b) 1 FAIL, (c) 1 FAIL. After: all pass.
+
+**414, the design session's addendum to 412: the step buttons' other held states with a list open.** 412's line clears `C.step[i]` when a
+step's release arrives with a list open. For each other state the step buttons hold: can its press be down when a list opens (a Shift + step
+shortcut, which comes before the list's check), and was its release with the list open lost?
+
+- **CHORALROOT's chord keys (`C.cr_down`): no.** Their release is taken above the list's check, wherever the Move is.
+- **An ARP's front (`C.arp_down`): no.** The same, above the list's check.
+- **The mixer's steps (`g_ms`, `c_mix_steps()`): no.** `mix_step_up` is the first thing a step's release meets, list or none. Found with it,
+  older, not changed (named for the design session): a mixer step held, a Shift + step list opened, the step let go within a hold's time:
+  its release still acts as the mixer's click (its column's S1 or S2) with the list open.
+- **Loop mode (a page held, `loop_step_down`, `C.step`): yes, lost.** Fixed by 412's line. Shown by a check of the Move's own buttons, built
+  against 973a9f7's `core/ctl.c` in scratch: Loop held, page 3 held, Shift + step 2's list, page 3 let go, the list shut, Loop still held:
+  page 3 was still held. Now it is not, and the page shown is as it was (no tap). Letting Loop go clears it in either code, so the check is
+  made while Loop is held.
+- **A strip's clip (`note_step_down` among the returns or on a strip's mixer page, `C.step`): yes, lost.** Fixed by 412's line. Checked the
+  same way: return A's step 3 held, the list, let go, shut: held on 973a9f7's `ctl.c`; now not held, its step as it was (no toggle).
+- **PULSE GATE:** a press with a clip's step under it is `note_step_down` (`C.step`), as a track's step: 412's check covers it. Its own
+  pattern press (an audio track or a dead step: `g_pg_dn`): yes, lost, but nothing reads it except that step's next release, and the next
+  press sets it anew, so there is nothing to see. It is cleared by the same line all the same (`g_pg_dn[i] = 0`), with no check: no press
+  sequence can show it.
+- **Session Mode's steps (`C.step[i].down = 0` on any): no held state.**
+
+Tests: `tools/fm1test.c` block 414+ (loop mode, a strip's step). On 973a9f7's `core/ctl.c`: 2 FAIL. Now: all pass. The one line of the Move's
+own path changed here is 412's, with `g_pg_dn[i] = 0` added to it. A Move with no FM-1 sees nothing new beyond 412's: no state is held
+after the list shuts.
