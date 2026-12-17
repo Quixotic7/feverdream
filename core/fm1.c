@@ -280,6 +280,8 @@ static struct {
     int bus, fxhalf;                    /* FX: the bus shown (0 return A, 1 return B, 2 the master), its knobs 1-4 or 5-8 */
     int btab;                           /* BROWSE: its tab (c_fm1_browse) */
     uint32_t kdead;                     /* keys let go by a view change while held: their release does nothing (the sixth review R5, 407) */
+    uint8_t crk;                        /* keys 0-6 whose press put a CHORALROOT type key down: their release lets it go in every view (411) */
+    int cr_trk;                         /* .. and the track they went down on: let go there, whatever track is chosen by then (411) */
 } F = {.view = FM1_V_TRACK, .oct = 3, .tab = 1, .cr_root = 60};
 
 static const uint8_t WHITE[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
@@ -447,7 +449,8 @@ static void held_let_go(void)
 {
     for (int k = 0; k < 27; k++) {
         const int w = white_of(k);
-        if (F.key[k] && F.key_pitch[k] < 0 && !(w >= 0 && (F.wstep >> w & 1)))
+        if (F.key[k] && F.key_pitch[k] < 0 && !(w >= 0 && (F.wstep >> w & 1)) && !(k < 7 && (F.crk >> k & 1)))     /* (a chord type key: its own
+                                                         * release lets it go, 411) */
             F.kdead |= 1u << k;
     }
     F.dkey = 0, F.dlist = 0, F.dagain = 0, F.dused = 0, F.held_trk = 0;
@@ -471,10 +474,11 @@ static void go(int v)
         F.view = v;
         if (v == FM1_V_FX)
             bus_show(), F.fxhalf = 0;
-        if (v == FM1_V_BROWSE && !C.ov) {               /* BROWSE: its tab's list. A step a white key holds is let go first: the Move takes no step's
-                                                         * release while a list is open (F3, 372) */
-            steps_let_go();
+        if (v == FM1_V_BROWSE && !C.ov) {               /* BROWSE: its tab's list. A step a white key holds is let go once the list is open (the Move marks it
+                                                         * let go with no click: F3, 372; 412); a tab refused opens none and lets none go */
             c_fm1_browse(F.btab, fm1_sx());
+            if (C.ov)
+                steps_let_go();
         }
         if ((v == FM1_V_TRACK || v == FM1_V_STEPS || v == FM1_V_KEYS) && !tracks_mixer())
             note_mode();                                /* (a view's button never leaves a tracks' mixer page: F1, 370) */
@@ -1119,13 +1123,13 @@ static void release_all(void)
         move_cc(CC_COPY, 0);
     if (C.del.down)
         move_cc(CC_DELETE, 0);
-    const int sl = croot_slot(C.trk);                   /* CHORALROOT's type keys let go */
+    const int sl = croot_slot(F.cr_trk);                /* CHORALROOT's type keys let go, on the track they went down on (411) */
     for (int i = 0; i < 8; i++)
         if (sl >= 0 && F.cr_sent >> i & 1)
-            c_fm1_cr_key(C.trk, sl, i, 0);
+            c_fm1_cr_key(F.cr_trk, sl, i, 0);
     memset(F.btn, 0, sizeof F.btn);
     F.shift_down = F.shift_map = 0, F.held_trk = 0;
-    F.copy_sent = F.del_sent = 0, F.dkey = 0, F.dlist = 0, F.cr_phys = F.cr_sent = 0, F.del_dv = 0;
+    F.copy_sent = F.del_sent = 0, F.dkey = 0, F.dlist = 0, F.cr_phys = F.cr_sent = 0, F.crk = 0, F.del_dv = 0;
 }
 
 void fm1_linked(int on)
@@ -1173,7 +1177,7 @@ static int key_pitch_scale(int w)                        /* the in-scale keyboar
  * F3 G3 A3 B3 the extensions 6, m7, M7, 9; C4 up the roots */
 static void cr_sync(void)
 {
-    const int t = C.trk, sl = croot_slot(t);
+    const int t = F.cr_trk, sl = croot_slot(t);         /* (the track the type keys went down on, 411) */
     if (sl < 0)
         return;
     uint8_t want = F.cr_phys & 0xF0;
@@ -1186,14 +1190,19 @@ static void cr_sync(void)
     }
     F.cr_sent = want;
 }
+static const int8_t CR_BIT[7] = {4, 0, 5, 1, 6, 2, 7};    /* F3 F#3 G3 G#3 A3 A#3 B3: CHORALROOT's type and extension keys */
+static void cr_type_up(int k)                           /* a type key let go: whatever is shown, by its own release (411) */
+{
+    F.crk &= (uint8_t)~(1u << k);
+    F.cr_phys &= (uint8_t)~(1u << CR_BIT[k]);
+    cr_sync();
+}
 static void layout_key(int l, int k, int down, int vel)
 {
     const int w = white_of(k), b = black_of(k);
     if (!down) {
         if (l == LAY_CROOT && k < 7) {
-            static const int8_t BIT[7] = {4, 0, 5, 1, 6, 2, 7};    /* F3 F#3 G3 G#3 A3 A#3 B3 */
-            F.cr_phys &= (uint8_t)~(1u << BIT[k]);
-            cr_sync();
+            cr_type_up(k);
             return;
         }
         pad_off(k);
@@ -1207,8 +1216,9 @@ static void layout_key(int l, int k, int down, int vel)
         break;
     default:                                            /* LAY_CROOT */
         if (k < 7) {
-            static const int8_t BIT[7] = {4, 0, 5, 1, 6, 2, 7};
-            F.cr_phys |= (uint8_t)(1u << BIT[k]);
+            if (!F.crk && !F.cr_sent)
+                F.cr_trk = C.trk;
+            F.cr_phys |= (uint8_t)(1u << CR_BIT[k]), F.crk |= (uint8_t)(1u << k);
             cr_sync();
         } else {
             F.cr_root = key_pitch_chrom(k);
@@ -1231,8 +1241,9 @@ static void steps_key(int w, int down, int vel)          /* a white key as the M
         move_cc(CC_DELETE, 127), F.del_sent = 1;
     if (down && (F.btn[FM1_B_OCTDN] || F.btn[FM1_B_OCTUP]))
         F.bused[F.btn[FM1_B_OCTDN] ? FM1_B_OCTDN : FM1_B_OCTUP] = 1;
-    if (!F.btn[FM1_B_GLO])                              /* GLO + a white key is the Move's Shift + that step in the Move's state as it is: no Note Mode
-                                                         * put before it (the sixth review R6, docs/M0-AUDIT.md 405); without GLO, Note Mode first (350) */
+    if (!c_shift())                                     /* the Move's Shift on, held by GLO or latched: the white key is the Move's Shift + that step in the
+                                                         * Move's state as it is, no Note Mode put before it (the sixth review R6, docs/M0-AUDIT.md 405;
+                                                         * latched, 413); without it, Note Mode first (350) */
         note_mode();
     move_note(N_STEP0 + w, down ? (vel ? vel : 100) : 0);
     F.wstep = (uint16_t)(down ? F.wstep | 1u << w : F.wstep & ~(1u << w));
@@ -1409,6 +1420,11 @@ static void key_event(int k, int down, int vel)
     if (down == F.key[k])
         return;
     F.key[k] = (uint8_t)down;
+    if (!down && k < 7 && (F.crk >> k & 1)) {           /* a key that put a CHORALROOT type key down lets it go at its release, whatever is shown: in a
+                                                         * view with no layout too (the sixth review's reader of 407, docs/M0-AUDIT.md 411) */
+        cr_type_up(k);
+        return;
+    }
     if (F.kdead >> k & 1) {                             /* let go by a view change while held: its release does nothing (R5, 407) */
         F.kdead &= ~(1u << k);
         if (!down)
@@ -1727,9 +1743,10 @@ static void encoder_event(int e, int d)
         if (F.dlist != want || !C.ov) {
             if (C.ov)
                 move_click(CC_BACK);
-            steps_let_go();                             /* (a list opened from the FM-1 lets its held steps go first, as BROWSE does: the Move takes no
-                                                         * step's release while a list is open: the sixth review R7, docs/M0-AUDIT.md 406) */
             F.dlist = (fm1_sx() >= 0 ? c_fm1_sx_list(fm1_sx(), F.dkey - 1, want == 2) : c_fm1_dev_list(F.dkey - 1, want == 2)) ? want : 0;     /* (a return's effect's: Y2) */
+            if (F.dlist)
+                steps_let_go();                         /* (a list opened from the FM-1 lets its held steps go, only once it is open: the Move marks them let go
+                                                         * with no click: R7, 406; the sixth review's reader, 412) */
             if (!F.dlist)
                 say(want == 2 ? "No presets for this device" : "Nothing can replace this device here");
         } else
@@ -1840,6 +1857,8 @@ static void encoder_event(int e, int d)
             F.btab = (F.btab + (d > 0 ? 1 : 4)) % 5;
             say("%s", TABS[F.btab]);                    /* (the tab's name first, then what its list says or why there is none: R2, 401) */
             c_fm1_browse(F.btab, fm1_sx());
+            if (C.ov)
+                steps_let_go();                         /* (412) */
         }
         return;
     }

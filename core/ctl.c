@@ -9162,10 +9162,13 @@ static void on_note(int n, int vel)
                 gr_say(C.trk, DV_MFX_SLOT(C.dev[C.trk]));
             return;
         }
-        if (C.ov && C.ov != OV_TEMPO)
+        if (C.ov) {                                     /* a list open: a step's press does nothing there; its release marks it let go, with no click, no
+                                                         * toggle and no lock, so a step let go while a list was open is not held after it (the sixth
+                                                         * review's reader, docs/M0-AUDIT.md 412) */
+            if (!vel)
+                C.step[i].down = C.step[i].held = C.step[i].used = 0;
             return;
-        if (C.ov)
-            return;
+        }
         if (c_lo() >= FD_NT && !c_loop_mode() && !c_ssview()) {     /* the returns and the master (34 E), among the returns or on a strip's mixer page (236): the track's own step code on the strip's clip (256; in Session Mode among the returns they are the columns' buttons, 289) */
             if (vel) note_step_down(i);
             else note_step_up(i);

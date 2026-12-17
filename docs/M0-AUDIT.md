@@ -14653,3 +14653,74 @@ the bus's clip (0 to 1), and B11 with the step held takes it off, said ("reset")
 compared whole) and its step page are exactly as before. The white key's press (`steps_key`'s `note_mode()`) changes nothing: the mixer stays
 up on the bus's page, the mode and the bank as they were. Leaving FX (HOME) puts the Move back as it was (mode, page, mixer, bank, the returns'
 view), which also shows FX's snapshot (`F.fxw`, not seen from the test) was untouched. Passed at once: no line of `core/` changed.
+
+## 411. A CHORALROOT type key held across a view change is let go by its own release (the reader of 407)
+
+Reproduced first by `tools/fm1test.c` on 973a9f7's files. A track with CHORALROOT, its layout on in TRACK, DIM (F#3) held, then MIX (EDIT)
+or KEYS (HOME), then DIM let go. With LOCK on (its first): the Move's chord key stayed held (`C.cr_down`), and the next press of DIM in TRACK
+was swallowed. With LOCK off: DIM stayed down in the device. A held `C.cr_down` also eats, in MIX, a later white key's step release of that
+number (`core/ctl.c`, a chord key's release), so that step would stay down on the Move.
+
+- **Cause:** the press set `F.cr_phys` (no note, no Move step), so 407's `held_let_go` marked the key let go and its release returned before
+  `layout_key` cleared the bit. The older leak into KEYS and MIX, where there is no layout and the release never reached `layout_key`, is the
+  same line: the release went by the view shown.
+- **The fix (`core/fm1.c`), the design session's rule (what a key pressed, its own release ends, whatever is shown):** the keys whose press put
+  a type or extension key down are kept (`F.crk`). Such a key is never marked let go by a view change, and its release lets its bit go
+  (`cr_type_up`) in every view, before anything else of the release. Found with it, the same rule: a type key held in TRACK, another track
+  chosen in MIX by a tap (no `release_all` there), then let go. `cr_sync` looked for CHORALROOT on the newly chosen track and left the first one
+  down. The type keys now remember the track they went down on (`F.cr_trk`), and `cr_sync` and `release_all` let them go there.
+- **Other press-sets, release-clears pairs the let-go mark can skip:** none. Each release of `key_event` was read. A note (`key_pitch`) and a
+  Move step (`F.wstep`) are not marked. The device key and SESSION's track key are cleared by `held_let_go` itself. B11's release only flips the
+  keys (nothing set at its press). MIX's tap, hold and double tap act at the release and set nothing at the press. B11 + B1-B8 and B11 + a white
+  key act at the press. SEL's wait sets nothing. The chord type keys were the only pair, as the reader found.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` block 411. Ordinary first: LOCK on, DIM tapped twice in TRACK, down then up; LOCK off, held and let go in TRACK.
+Then held in TRACK and let go in MIX and in KEYS, LOCK on (the chord key let go, the next press not swallowed) and LOCK off (up in the
+device). Then, LOCK off, another track chosen in MIX meanwhile: up on the track it went down on. Before: 2 FAIL, then 1 (the other-track
+case, written after). After: all pass.
+
+## 412. A step let go while a list is open is not held after it; the FM-1 lets its held steps go only when a list really opens (the reader of 406)
+
+Proven first by `tools/fm1test.c` on 973a9f7's files, with the Move's own buttons first. Step 3 held, Shift + step 2 (Setup's list), step 3
+let go while the list was open, the list shut: the Move still held step 3. The same from the FM-1: white key 3 held, GLO + white key 2, white
+key 3 let go, the list shut: held. (a) White key 3 held, a device key held, PRESETS on a device with no presets: no list opened, yet the Move's
+step was let go while the white key was still down (`steps_let_go` ran before the list was asked for). With a list opened by ALGORITHM, that
+early release was a click and toggled step 3 on.
+
+- **(b) The fix (`core/ctl.c`, `on_note`, the Move's own path), the design session's rule:** a step's release that arrives while a list is
+  open marks that step not held (`down`, `held`, `used` 0), with no click, no toggle and no lock. A press there does nothing, as before. The
+  two lines it replaces (`if (C.ov && C.ov != OV_TEMPO) return; if (C.ov) return;`, both a plain return) date from the baseline and the Shift
+  map (audit 89). No comment or audit gives them a reason for dropping a release, and no list reads a step that has been let go (`C.ov_step` is
+  the shortcut that opened the list, not a held step).
+- **What a Move with no FM-1 sees differently:** a step held, a list opened (a Shift + step shortcut), the step let go while the list is
+  open: after the list shuts that step is no longer held. Before, it stayed held: the knobs and the pads went on editing it, and the top bar
+  showed a step held, until it was pressed and let go again. Nothing else: a step's press with a list open, and every release with no list
+  open, are as before.
+- **(a) The fix (`core/fm1.c`):** the device key's ALGORITHM and PRESETS let the held steps go only once their list is open, and BROWSE's two
+  callers (entering it, PRESETS on its tabs) likewise: the Move then marks them let go with no click (b). A refused tab or a device with no
+  such list opens nothing and lets nothing go. This replaces 406's and 372's "before the list".
+- **The test of PRESETS with no list:** the test's track has no device with presets, which is the case (a) needs. ALGORITHM's list opens.
+
+Tests: `tools/fm1test.c` block 412. The Move's own case, the FM-1's, (a) with no list (the Move holds the step while the white key is down),
+(a) with ALGORITHM's list (the step let go, not toggled). Before: 4 FAIL. After: all pass, with 372's (F3) and 406's (R7) blocks.
+
+## 413. With the Move's Shift latched a white key is the Move's own Shift + that step (R6 for a latched Shift; the design session's changed answer)
+
+Reproduced first by `tools/fm1test.c` (`glo_is_shift`, now with the Move's Shift latched by its own double click in place of GLO held). In
+Note Mode with the mixer up, and in Session Mode on CLIP and on LEVEL, white key 12 with Shift latched first put Note Mode (`note_mode()`). It
+then opened or shut the mixer where the Move's own latched Shift + step 12 does the other, and with `mix_from` 0. White key 3 likewise, where
+the Move's own opens its track settings page.
+
+- **Cause:** 405 left out `note_mode()` only for GLO held (`F.btn[FM1_B_GLO]`), and a latched Shift leaves GLO up.
+- **The fix (`core/fm1.c` `steps_key`), the design session's rule:** with the Move's Shift on by any means (`c_shift()`: held, latched, or the
+  Move's mode button held, as the Move itself counts Shift), a white key is the Move's Shift + that step in the Move's state as it is: no
+  `note_mode()` before it.
+- **377's latched-Shift check replaced (the design session's answer):** F8's "Shift latched, a white key: Note Mode, the tracks" is now 413's
+  check: white keys 3 and 12 with the Move's Shift latched give what the Move's own latched Shift + step gives, in the four states. That covers
+  mode, mixer, page, bank, the returns' view, where the mixer was opened from, the list, the track settings page and the latch itself. The test
+  latches by the Move's own double click, not by setting `C.shift_latch`.
+- **A Move with no FM-1:** nothing changed (no line of `core/ctl.c`).
+
+Tests: `tools/fm1test.c` blocks F8 (413's check) and R6 (`glo_is_shift`, which now also requires no step and no Shift held after each run,
+414). Before: 1 FAIL (six of eight runs differed). After: all pass.
