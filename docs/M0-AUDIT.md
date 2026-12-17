@@ -16825,7 +16825,8 @@ docs/REFACTOR-SPEC.md phase 2, step 2.1. No behaviour change but the owner's ans
   a class and every class is used; 27 cases, at least one per class and each condition (b 4, a 1, the same length,
   the same SPEED, another clip, `SCENE_OP` 2, another track), each the rule's answer; then the engine does what it
   says (refused with code 2 and the project unchanged, a length as it is taken with the recording on, a delete ends it).
-- `tools/seqtest.c` pinned the old behaviour in three places, which follow answer 1: 473's words list (the copy's new
+- `tools/seqtest.c` pinned the old behaviour in three places, which follow answer 1 (pins of an answered question follow
+  the answer wherever they are: the design session, 17 December 2026): 473's words list (the copy's new
   words), "the Move's plain Record" (a copy and a paste onto the playing clip refused, a copy from it taken) and "table
   17-19" (a copy from the clip being recorded taken).
 
@@ -16839,3 +16840,52 @@ docs/REFACTOR-SPEC.md phase 2, step 2.1. No behaviour change but the owner's ans
 
 Tests: `clip-test`, `cmd-test` and `seq-test` all passed; `make check` exited 0 (no FAIL line); `make golden` "the sound is
 as recorded".
+
+## 498. `CLIP_MOVE` as one operation in `core/cmd_clip.c`, with undo groups; the owner's answers 3 and 6 for a move to another track (refactor phase 2.2, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.2, with the design session's answers B, D and E (17 December 2026).
+
+- `core/model.c`: `u_group_begin(name)` and `u_group_end()`: every step pushed between them is one group under its name,
+  the first unjoined and the rest joined (`u_room` sets `j`), so undo, redo and the journal's limit take it whole, as
+  they took joined steps. `U_GROUP_MAX` 4 (`core.h`). `u_join_last` is gone: its one caller was the move.
+  `u_mark_sel(t, sel, sela)` marks a group that changed a track's chosen clip; undo gives back `sel` and redo `sela`,
+  where the chosen clip is still as the step left it (answer B, as `u_mark_move` does within a track; `cmd.c`'s UNDO).
+- New `core/cmd_int.h`: the command layer's helpers for its own files (`cx_refuse`, `cx_mark`, `cx_touch_*`,
+  `cx_clip_into`, `cx_launch_at` and the rest: thin wrappers of `cmd.c`'s statics). `SXT` moved there.
+- New `core/cmd_clip.c` (in `core/engine.list`): `clip_move(k, r)`, which `apply()` calls. Every refusal first, in the
+  order they were: the place, track against strip, an empty slot, audio, the recording (`rec_rule`), onto itself;
+  then, to another track, the timeline's hold on the clip and the free own slot it needs. Only then the steps of undo,
+  one group: the slot it goes to, the slot it leaves, the timeline when items or own clips name it, the own slot when
+  items play it (at most four). Then the writes; then the answer.
+- Within a track (and between strips) the move does what it did. `cliptest`'s new check runs five such moves (onto an
+  empty slot; with items and an own clip made from it; chosen and playing, onto a full slot; with a launch waiting;
+  a strip's, playing) and hashes the project's text, every player, the strips' chosen clips and the journal's depth
+  after the move, its undo, its redo and a second of play: the twenty hashes are those the engine gave at `5f2decf`
+  (2.1, before the move left `apply()`), taken by the same code built against that tree. A player left on the slot
+  it left makes the check fail.
+- To another track (tracks only: answer D; strips as they were):
+  - answer 3: the track's chosen clip, if it was the clip moved, becomes the nearest clip above the emptied slot, else
+    the nearest below; with none, the slot stays chosen and is marked a clip again (`used` 1, empty: answer E).
+  - answer 6: the items that played it play one new own clip, `m_own_copy` of the clip before it leaves, its `src`
+    255; every own clip whose `src` named it keeps its notes, `src` 255. With items and no free own slot: refused
+    before anything changes, "No room on the timeline for its copy: take an own clip out" (58).
+  - the player as before: a wait on it dropped, the track stopped at its launch time if nothing else waits.
+
+`cliptest` pins changed (old to new):
+- "Q3: move across tracks leaves the track it left with its chosen clip on the slot it emptied, not used" became "Q3:
+  move across tracks of a track's only clip, chosen: its chosen slot stays, marked as a clip (empty, used)".
+- "Q6: move across tracks leaves the timeline's items of the clip on the emptied slot of the track it left" became
+  "Q6: move across tracks: the items of the clip play one new own clip with its notes, an own clip made from it keeps
+  its own, both from no session clip (255); one undo".
+- New: "Q3: move of the chosen clip to another track: the nearest clip above is chosen, else the nearest below, else
+  its slot, marked as a clip"; "Q3: undo of a move of the chosen clip to another track gives back the chosen clip,
+  redo the nearest one again" (fails with `u_mark_sel` taken out); "Q6: one undo of it takes four steps, one group,
+  ..."; "Q6: move across tracks of a clip items play, with no own slot free: refused, nothing changed"; "Q6: .. while a
+  move within its track is taken"; "a move within its track does what it did before cmd_clip.c".
+- Every journal-limit pin passes unchanged.
+
+`seqtest` pin changed (it pinned answer 6's old behaviour): "a clip moved to another track: the track it left stops, the
+other does not start it, its items stay, a wait is dropped" became "... its items play an own clip of its notes (498),
+a wait is dropped".
+
+Tests: `clip-test`, `seq-test` all passed; `make check` exited 0 (no FAIL line; seq-test's ratchet timing check failed once at high load and passed when run again); `make golden` "the sound is as recorded".

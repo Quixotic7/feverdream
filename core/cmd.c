@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "cmd.h"
+#include "cmd_int.h"
 #include "quartet.h"
 #include "strum.h"
 #include "core.h"
@@ -124,7 +125,6 @@ static void touch_arr(int t)                           /* (and its own clips: in
 }
 /* A strip's clip is reached by the track's own clip commands at t = FD_NT + s (its lane owner's address, 255): the
  * same handlers, its clip from SXCL and, where a handler asks the track for a default, a plain synth track's (SXTR) */
-#define SXT(t) ((t) >= FD_NT && (t) < FD_NT + 3)
 static fd_clip *SXCL(int t, int c) { return SXT(t) ? &P.sclip[t - FD_NT][c & (FD_NC - 1)] : &P.t[t].clip[c]; }
 static fd_track *SXTR(int t)
 {
@@ -297,6 +297,26 @@ static int refuse_code(fd_reply *r, int code, const char *why)     /* a refusal 
     return 0;
 }
 static int refuse(fd_reply *r, const char *why) { return refuse_code(r, FD_E_REFUSED, why); }
+static void launch_at(int t, int c, int when);
+static int clip_into(const fd_clip *src, int from, int t, int c, const fd_lkind *kl, const fd_lkind *km);
+static int audio_cross(int from, int to);
+static void rec_end_on(const fd_cmd *k);
+/* the helpers above, for the command layer's other files (cmd_int.h: cmd_clip.c) */
+fd_clip *cx_clip(int t, int c) { return SXCL(t, c); }
+int cx_refuse(fd_reply *r, const char *why) { return refuse(r, why); }
+int cx_refuse_code(fd_reply *r, int code, const char *why) { return refuse_code(r, code, why); }
+const char *cx_name(void) { return g_name; }
+void cx_kept(int t, int c) { g_markh[t][c] = clip_hash(&P.t[t].clip[c]); }
+void cx_sx_keep(const char *what, int s, int ci) { sx_keep(what, s, ci); }
+void cx_mark(int t, int c) { mark(t, c); }
+void cx_touch_clip(int t, int c) { touch_clip(t, c); }
+void cx_touch_track(int t) { touch_track(t); }
+void cx_touch_arr(int t) { touch_arr(t); }
+void cx_touch_project(void) { touch_project(); }
+int cx_clip_into(const fd_clip *src, int from, int t, int c, const fd_lkind *kl, const fd_lkind *km) { return clip_into(src, from, t, c, kl, km); }
+int cx_audio_cross(int from, int to) { return audio_cross(from, to); }
+void cx_launch_at(int t, int c, int when) { launch_at(t, c, when); }
+void cx_rec_end_on(const fd_cmd *k) { rec_end_on(k); }
 
 /* a name from a blob: as much as fits, ended */
 static void name_from(char *out, size_t cap, const void *blob, int n)
@@ -2635,6 +2655,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             }
         }
         marks_forget();
+        if (r->result && u_sc_t >= 0 && u_sc_t < FD_NT) {     /* a clip moved to another track or deleted, undone or redone: the chosen clip as it was before it (as it
+                                                                 * left it), where it is still as the step left it (the owner's answer 3; 498) */
+            const int left = k->a ? u_sc_sel : u_sc_sela, give = k->a ? u_sc_sela : u_sc_sel;
+            if (P.t[u_sc_t].clip_sel == left && give >= 0 && give < FD_NC && give != left)
+                P.t[u_sc_t].clip_sel = (uint8_t)give, touch_track(u_sc_t);
+        }
         if (r->result && u_mv_t >= 0 && u_mv_t < FD_NT + 3) {     /* a clip moved within its track, undone or redone: its player and a wait on it follow it, at the same
                                                                      * step, no restart; never left on the slot it left (C2, docs/M0-AUDIT.md 380) */
             fd_play *const p = u_mv_t >= FD_NT ? &Q.sx[u_mv_t - FD_NT] : &Q.tr[u_mv_t];
@@ -4446,76 +4472,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         mark(t, c);
         r->result = clip_into(&g_held, g_held_t, t, c, g_held_kl, g_held_km);
         break;
-    case FC_CLIP_MOVE: {                                /* a clip dragged to another slot (docs/PAGE-CLIPS-SPEC.md 1, docs/M0-AUDIT.md 369) */
-        const int a = k->a, b = k->b, sx = SXT(t);
-        const char *const nm = g_name ? g_name : "MOVE CLIP";
-        if (a < 0 || a >= FD_NT + 3 || b < 0 || b >= FD_NC || c < 0 || c >= FD_NC)
-            return refuse(r, "No such place to move to");
-        if (!sx != !SXT(a))
-            return refuse(r, "Clips move between tracks, or between returns and master");
-        if (!SXCL(t, c)->used)
-            return refuse(r, "That slot holds no clip to move");
-        if (audio_cross(t, a))
-            return refuse(r, AUDIO_STAYS);
-        if (rec_rule(k) == RR_REFUSE)                   /* from or onto a slot being recorded into, either kind (497) */
-            return refuse_code(r, FD_E_REC_BUSY, "That slot is being recorded into. Nothing moves to or from it");
-        if (a == t && b == c)
-            break;
-        {
-            static fd_clip src;                         /* (a clip is large: a temporary of the file's, as its others, not on apply's stack, which apply re-enters: Q12 d, 391) */
-            src = *SXCL(t, c);
-            fd_play *const p = sx ? &Q.sx[t - FD_NT] : &Q.tr[t];
-            int i, items = 0;
-            /* kept for undo as one step: the slot it goes to, the slot it leaves, and within a track its timeline (items, own clips' session clip) */
-            if (sx)
-                sx_keep(nm, a - FD_NT, b), sx_keep(nm, t - FD_NT, c), u_join_last();
-            else {
-                u_push(nm, a, b), g_markh[a][b] = clip_hash(&P.t[a].clip[b]);
-                u_push(nm, t, c), g_markh[t][c] = clip_hash(&P.t[t].clip[c]), u_join_last();
-            }
-            if (!sx && a == t) {
-                for (i = 0; i < P.t[t].na; i++)
-                    items += P.t[t].arr[i].clip == c;
-                for (i = FD_NC; i < FD_NCA; i++)
-                    items += P.t[t].clip[i].used && P.t[t].clip[i].src == c;
-                if (items)
-                    u_push_arr(nm, t), u_join_last();
-            }
-            const int sel_before = sx ? P.ssel[t - FD_NT] : P.t[t].clip_sel;
-            r->result = clip_into(&src, t, a, b, 0, 0);
-            m_clip_init(SXCL(t, c));
-            touch_clip(t, c), touch_clip(a, b);
-            if (a == t) {                               /* within its track: the player, the chosen clip, the items and own clips follow it */
-                if (p->clip == c)
-                    p->clip = (int8_t)b;                /* (its step and its start kept: it plays on) */
-                if (p->queued == c)
-                    p->queued = (int8_t)b;
-                if (sx) {
-                    if (P.ssel[t - FD_NT] == c)
-                        P.ssel[t - FD_NT] = (uint8_t)b, touch_project();
-                } else {
-                    if (P.t[t].clip_sel == c)
-                        P.t[t].clip_sel = (uint8_t)b, touch_track(t);
-                    for (i = 0; i < P.t[t].na; i++)
-                        if (P.t[t].arr[i].clip == c)
-                            P.t[t].arr[i].clip = (uint8_t)b;
-                    for (i = FD_NC; i < FD_NCA; i++)
-                        if (P.t[t].clip[i].used && P.t[t].clip[i].src == c)
-                            P.t[t].clip[i].src = (uint8_t)b, touch_clip(t, i);
-                    if (items)
-                        touch_arr(t);
-                }
-                u_mark_move(t, c, b, sel_before, sx ? P.ssel[t - FD_NT] : P.t[t].clip_sel);     /* (an undo or redo of it: the player follows the clip, C2, 380;
-                                                                                                 * the chosen clip as before the move and as it left it, 454) */
-            } else {                                    /* to another: a wait dropped, the track it left stopped as a deleted clip's is */
-                if (p->queued == c)
-                    p->queued = -1;
-                if (p->clip == c && p->queued == -1)    /* (only if nothing else waits on it: another clip's wait, or a stop, is kept: Q8, 387) */
-                    launch_at(t, -1, q_when(t, -1));
-            }
-        }
-        break;
-    }
+    case FC_CLIP_MOVE:                                  /* (cmd_clip.c, 498) */
+        return clip_move(k, r);
     case FC_LANE_SET: {
         fd_track *tr = &P.t[t];
         fd_clip *cl = &tr->clip[c];

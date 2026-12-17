@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+/* The command layer's own helpers, shared by its files (cmd.c, cmd_clip.c): not for anything outside core/cmd*.c */
+#ifndef FD_CMD_INT_H
+#define FD_CMD_INT_H
+
+#include "cmd.h"
+#include "core.h"
+
+#define SXT(t) ((t) >= FD_NT && (t) < FD_NT + 3)       /* a strip (a return, the master), FD_NT + s: a track's clip commands reach its clips (255) */
+fd_clip *cx_clip(int t, int c);                         /* a track's clip, or a strip's (SXCL) */
+int cx_refuse(fd_reply *r, const char *why);            /* code 1 */
+int cx_refuse_code(fd_reply *r, int code, const char *why);
+const char *cx_name(void);                              /* the name the sender gave the command's step of undo, or 0 */
+void cx_kept(int t, int c);                             /* clip c of track t was just kept for undo: its mark is the clip as kept */
+void cx_sx_keep(const char *what, int s, int ci);       /* a strip's clip kept for undo, its own step */
+void cx_mark(int t, int c);                             /* kept for undo if it changed since it was last kept */
+void cx_touch_clip(int t, int c);
+void cx_touch_track(int t);
+void cx_touch_arr(int t);
+void cx_touch_project(void);
+int cx_clip_into(const fd_clip *src, int from, int t, int c, const fd_lkind *kl, const fd_lkind *km);
+int cx_audio_cross(int from, int to);
+void cx_launch_at(int t, int c, int when);
+void cx_rec_end_on(const fd_cmd *k);
+
+int clip_move(const fd_cmd *k, fd_reply *r);           /* cmd_clip.c: CLIP_MOVE, CLIP_COPY, CLIP_HOLD, CLIP_PUT, CLIP_OP */
+int clip_copy(const fd_cmd *k, fd_reply *r);
+int clip_hold(const fd_cmd *k, fd_reply *r);
+int clip_put(const fd_cmd *k, fd_reply *r);
+int clip_op(const fd_cmd *k, fd_reply *r);
+void clip_held_forget(void);                            /* a new or opened project: no clip held */
+
+#endif
