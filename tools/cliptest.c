@@ -172,9 +172,9 @@ static void test_move(void)
     notes(1, 0, 3);
     C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
     ok("move onto the slot being recorded into is refused, nothing changed",
-       refused(FC_CLIP_MOVE, 1, 0, 1, 4, "A slot being recorded into is not moved, and nothing is moved onto it", why, sizeof why), why);
+       refused(FC_CLIP_MOVE, 1, 0, 1, 4, "That slot is being recorded into. Nothing moves to or from it", why, sizeof why), why);
     ok("move from the slot being recorded into is refused, nothing changed",
-       refused(FC_CLIP_MOVE, 1, 4, 1, 9, "A slot being recorded into is not moved, and nothing is moved onto it", why, sizeof why), why);
+       refused(FC_CLIP_MOVE, 1, 4, 1, 9, "That slot is being recorded into. Nothing moves to or from it", why, sizeof why), why);
     fd_cmd_apply(&(fd_cmd){ FC_CLIP_MOVE, 0, 0, 1, 0, -1, -1, 1, 4, 0, 0 }, 0, 0, &R);
     snprintf(why, sizeof why, "refused %d, code %d, words \"%s\", REC_BUSY by fd_cmd_rec_busy %d", R.result == -1, R.code, R.err, fd_cmd_rec_busy(&R));
     ok("Q2: move's refusal on a recorded slot answers code 2 (FD_E_REC_BUSY) and keeps words of its own", R.result == -1 && R.code == FD_E_REC_BUSY && fd_cmd_rec_busy(&R)
@@ -192,7 +192,7 @@ static void test_move(void)
     snprintf(why, sizeof why, "Record %d, playing %d, the slot recorded %d", Q.rec, Q.tr[1].clip, q_rec_slot(1, 0));
     {
         char w2[400];
-        const int mv = refused(FC_CLIP_MOVE, 1, 0, 1, 9, "A slot being recorded into is not moved, and nothing is moved onto it", w2, sizeof w2);
+        const int mv = refused(FC_CLIP_MOVE, 1, 0, 1, 9, "That slot is being recorded into. Nothing moves to or from it", w2, sizeof w2);
         const int cp = C(FC_CLIP_COPY, 1, 0, 1, 9, 0, 0), ps = (C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0), C(FC_CLIP_PUT, 1, 0, 0, 0, 0, 0));
         snprintf(why + strlen(why), sizeof why - strlen(why), "; move: %s; copy from it %d, paste onto it %d", w2, cp, ps);
         ok("Q1: the transport's Record into a playing clip: a move from it is refused, a copy from it and a paste onto it are taken", q_rec_slot(1, 0) == 0 && mv && cp == 0 && ps == 0, why);
@@ -235,7 +235,7 @@ static void test_move(void)
     ok("move to no such slot is refused", refused(FC_CLIP_MOVE, 1, 0, 1, FD_NC, "No such place to move to", why, sizeof why), why);
     ok("move from an own clip (16 and up) is refused", refused(FC_CLIP_MOVE, 1, FD_NC, 1, 3, "No such place to move to", why, sizeof why), why);
     ok("move of a track's clip onto a return is refused",
-       refused(FC_CLIP_MOVE, 1, 0, FD_NT, 3, "A clip of a return or the master is moved onto a return or the master, a track's onto a track", why, sizeof why), why);
+       refused(FC_CLIP_MOVE, 1, 0, FD_NT, 3, "Clips move between tracks, or between returns and master", why, sizeof why), why);
     {
         const int d0 = u_depth(), r = C(FC_CLIP_MOVE, 1, 0, 1, 0, 0, 0);
         snprintf(why, sizeof why, "result %d, depth %d to %d", r, d0, u_depth());
@@ -302,7 +302,7 @@ static void test_copy(void)
     fresh();
     ok("copy to no such slot is refused", refused(FC_CLIP_COPY, 1, 0, 1, FD_NC, "No such place to copy to", why, sizeof why), why);
     ok("copy of a track's clip onto a return is refused",
-       refused(FC_CLIP_COPY, 1, 0, FD_NT, 3, "A clip of a return or the master is pasted onto a return or the master, a track's onto a track", why, sizeof why), why);
+       refused(FC_CLIP_COPY, 1, 0, FD_NT, 3, "Clips paste between tracks, or between returns and master", why, sizeof why), why);
     {
         const int d0 = u_depth(), r = C(FC_CLIP_COPY, 1, 0, 1, 0, 0, 0);
         snprintf(why, sizeof why, "result %d, depth %d to %d", r, d0, u_depth());
@@ -387,7 +387,7 @@ static void test_paste(void)
     C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
     ok("paste onto an own clip (16 and up) is refused", refused(FC_CLIP_PUT, 1, FD_NC, 0, 0, "No such place to paste to", why, sizeof why), why);
     ok("paste of a track's clip onto a return is refused",
-       refused(FC_CLIP_PUT, FD_NT, 3, 0, 0, "A clip of a return or the master is pasted onto a return or the master, a track's onto a track", why, sizeof why), why);
+       refused(FC_CLIP_PUT, FD_NT, 3, 0, 0, "Clips paste between tracks, or between returns and master", why, sizeof why), why);
     C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
     ok("a new project forgets what was held", refused(FC_CLIP_PUT, 1, 5, 0, 0, "No clip is copied: copy or cut one first", why, sizeof why), why);
 }
@@ -513,27 +513,27 @@ static void test_rows(void)
     ok("Q6: move across tracks leaves the timeline's items of the clip on the emptied slot of the track it left", P.t[1].na >= 1 && P.t[1].arr[0].clip == 0 && !used(1, 0), why);
 }
 
-/* ------------------------------------------------------------------ refusals whose words a reply cannot hold whole */
+/* ------------------------------------------------------------------ refusals whose words a reply once could not hold whole (Q7: the owner's words, 490) */
 static void test_words(void)
 {
-    static const char *const LONG[] = {
-        "A slot being recorded into is not moved, and nothing is moved onto it",
-        "A clip of a return or the master is moved onto a return or the master, a track's onto a track",
-        "A clip of a return or the master is pasted onto a return or the master, a track's onto a track",
+    static const char *const SHORT[] = {
+        "That slot is being recorded into. Nothing moves to or from it",
+        "Clips move between tracks, or between returns and master",
+        "Clips paste between tracks, or between returns and master",
     };
     char why[400];
     size_t i;
     fresh();
     notes(1, 0, 1);
     C(FC_CLIP_MOVE, 1, 0, FD_NT, 3, 0, 0);
-    for (i = 0; i < sizeof LONG / sizeof LONG[0]; i++) {
-        snprintf(why, sizeof why, "%zu characters; a reply holds %zu", strlen(LONG[i]), sizeof R.err - 1);
-        ok(i == 0 ? "Q7: move's refusal on a recorded slot is longer than a reply holds: it arrives cut" : i == 1
-           ? "Q7: move's refusal between a track and a return is longer than a reply holds" : "Q7: copy's and paste's refusal between a track and a return is longer than a reply holds",
-           strlen(LONG[i]) > sizeof R.err - 1, why);
+    for (i = 0; i < sizeof SHORT / sizeof SHORT[0]; i++) {
+        snprintf(why, sizeof why, "%zu characters; a reply holds %zu", strlen(SHORT[i]), sizeof R.err - 1);
+        ok(i == 0 ? "Q7: move's refusal on a recorded slot fits a reply whole" : i == 1
+           ? "Q7: move's refusal between a track and a return fits a reply whole" : "Q7: copy's and paste's refusal between a track and a return fits a reply whole",
+           strlen(SHORT[i]) <= sizeof R.err - 1, why);
     }
     snprintf(why, sizeof why, "\"%s\"", R.err);
-    ok("Q7: the move's words as they arrive end mid-word", !strcmp(R.err, "A clip of a return or the master is moved onto a return or the "), why);
+    ok("Q7: the move's words arrive whole", !strcmp(R.err, SHORT[1]), why);
 }
 
 /* ------------------------------------------------------------------ the journal's limit: 12 steps, a joined move at its edge */

@@ -16626,3 +16626,23 @@ and 142, `host-test` and `sounds-test` stop at their first snapshot.
 Tests: `make -k check`: every C check passes; `web-test` as in 488; `host-test` and `sounds-test` stop at the first
 snapshot, as said above. With `remote.js` patched by hand to read 130 at byte 8 and 142 in place of 133, both all
 passed (the patch not kept: the page's own change is Builder P's). `make golden` matches.
+
+## 490. The three refusals that arrived cut have the owner's words, which fit a reply whole (refactor phase 1, Builder E; inventory question 7)
+
+A reply's words hold 63 characters (`fd_reply.err`). Three of the clip operations' refusals were longer and arrived cut
+mid-word, on the page and in the Move's speech (docs/CLIP-OPS-INVENTORY.md, question 7). The owner approved new words
+on 17 December 2026 (docs/REFACTOR-SPEC.md, "Words"):
+
+- `CLIP_MOVE`, a recorded slot (code 2, 488): "That slot is being recorded into. Nothing moves to or from it" (61).
+- `CLIP_MOVE`, between a track and a return or the master: "Clips move between tracks, or between returns and master" (56).
+- `CLIP_COPY` and `CLIP_PUT`, the same: "Clips paste between tracks, or between returns and master" (57).
+
+No other refusal's words change. Nothing in `core/`, `plat/` or `web/` matched the old words; the Move speaks these as it
+speaks any refusal.
+
+- `tools/cliptest.c`: the refusal checks that named the old words name the new; Q7's pinned checks now say each of the
+  three fits a reply whole and that the move's words arrive whole. Nothing else in it changes.
+- `docs/CLIP-OPS-INVENTORY.md`: the three rows of its tables carry the new words.
+
+Tests: `make clip-test` all passed; `make check` as in 489 (the page's three tests wait for Builder P's reader);
+`make golden` matches.

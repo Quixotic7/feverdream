@@ -4450,7 +4450,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (k->a < 0 || k->a >= FD_NT + 3 || k->b < 0 || k->b >= FD_NC || (SXT(t) && (c < 0 || c >= FD_NC)))
             return refuse(r, "No such place to copy to");
         if (!SXT(t) != !SXT(k->a))                      /* (a return's clip holds locks only: between the returns and the master, a track's between tracks) */
-            return refuse(r, "A clip of a return or the master is pasted onto a return or the master, a track's onto a track");
+            return refuse(r, "Clips paste between tracks, or between returns and master");
         if (audio_cross(t, k->a))
             return refuse(r, AUDIO_STAYS);
         if ((!SXT(t) && q_rec_clip(t) == c) || (!SXT(k->a) && q_rec_clip(k->a) == k->b))     /* a REC_CLIP recording's slot, as a move is (S10, 383); never the Move's
@@ -4482,7 +4482,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (c < 0 || c >= FD_NC)
             return refuse(r, "No such place to paste to");
         if (!SXT(g_held_t) != !SXT(t))
-            return refuse(r, "A clip of a return or the master is pasted onto a return or the master, a track's onto a track");
+            return refuse(r, "Clips paste between tracks, or between returns and master");
         if (g_held_au ? t != g_held_t || P.t[t].type != TY_AUDIO : !SXT(t) && P.t[t].type == TY_AUDIO)
             return refuse(r, AUDIO_STAYS);              /* (by the clip as it was held: an audio clip onto its own track while that is still an audio track; a note clip never
                                                            onto an audio track. CLIP_HOLD takes either: 393, 397) */
@@ -4497,13 +4497,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (a < 0 || a >= FD_NT + 3 || b < 0 || b >= FD_NC || c < 0 || c >= FD_NC)
             return refuse(r, "No such place to move to");
         if (!sx != !SXT(a))
-            return refuse(r, "A clip of a return or the master is moved onto a return or the master, a track's onto a track");
+            return refuse(r, "Clips move between tracks, or between returns and master");
         if (!SXCL(t, c)->used)
             return refuse(r, "That slot holds no clip to move");
         if (audio_cross(t, a))
             return refuse(r, AUDIO_STAYS);
         if ((!sx && q_rec_slot(t, 0) == c) || (!SXT(a) && q_rec_slot(a, 0) == b))
-            return refuse_code(r, FD_E_REC_BUSY, "A slot being recorded into is not moved, and nothing is moved onto it");
+            return refuse_code(r, FD_E_REC_BUSY, "That slot is being recorded into. Nothing moves to or from it");
         if (a == t && b == c)
             break;
         {

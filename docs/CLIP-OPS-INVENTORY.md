@@ -40,10 +40,10 @@ timeline). A clip is an `fd_clip` (`core/core.h:323`).
 | Words | When |
 |---|---|
 | No such place to move to | `a` outside `0..FD_NT+2`, `b` outside `0..15`, or `c` outside `0..15` (an own clip is never moved) |
-| A clip of a return or the master is moved onto a return or the master, a track's onto a track | one of `t`, `a` is a strip and the other a track. Arrives cut to 63 characters (Q7) |
+| Clips move between tracks, or between returns and master | one of `t`, `a` is a strip and the other a track. Words of the owner's since audit 490 (Q7): whole |
 | That slot holds no clip to move | the clip's `used` is 0 |
 | An audio track's clips are sound, and stay on their own track | `t` differs from `a` and either is an audio track |
-| A slot being recorded into is not moved, and nothing is moved onto it | `q_rec_slot(t) == c` or `q_rec_slot(a) == b`: a `REC_CLIP` recording's slot, **or the playing clip the transport's Record writes into** (Q1). Arrives cut to 63 characters (Q7) |
+| That slot is being recorded into. Nothing moves to or from it | `q_rec_slot(t) == c` or `q_rec_slot(a) == b`: a `REC_CLIP` recording's slot, **or the playing clip the transport's Record writes into** (Q1). Words of the owner's since audit 490 (Q7): whole |
 
 `a == t && b == c`: taken, nothing done, no step.
 
@@ -91,7 +91,7 @@ source, `:6055`).
 | Words | When |
 |---|---|
 | No such place to copy to | `a` outside `0..FD_NT+2`, `b` outside `0..15`, or `t` a strip and `c` outside `0..15` |
-| A clip of a return or the master is pasted onto a return or the master, a track's onto a track | one a strip, the other a track. Arrives cut to 63 characters (Q7) |
+| Clips paste between tracks, or between returns and master | one a strip, the other a track. Words of the owner's since audit 490 (Q7): whole |
 | An audio track's clips are sound, and stay on their own track | `t != a` and either is an audio track |
 | Nothing is copied from or onto a slot being recorded into | `q_rec_clip(t) == c` or `q_rec_clip(a) == b`: a `REC_CLIP` recording only; the transport's Record's clip is copied (Q1) |
 
@@ -118,7 +118,7 @@ clip to copy" (`used` 0). It writes nothing of the project: no step, no dirty ma
 |---|---|
 | No clip is copied: copy or cut one first | nothing held (`g_held_t < 0`) |
 | No such place to paste to | `c` outside `0..15` |
-| A clip of a return or the master is pasted onto a return or the master, a track's onto a track | the held clip's track and `t`: one a strip, the other a track. Arrives cut (Q7) |
+| Clips paste between tracks, or between returns and master | the held clip's track and `t`: one a strip, the other a track. Words of the owner's since audit 490 (Q7): whole |
 | An audio track's clips are sound, and stay on their own track | held from an audio track: `t` is not that track, or it is no longer an audio track; held from another: `t` is an audio track |
 | Nothing is pasted onto a slot being recorded into | `q_rec_clip(t) == c` (a `REC_CLIP` recording only, Q1) |
 
