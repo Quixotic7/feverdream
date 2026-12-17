@@ -16791,3 +16791,47 @@ codes table gains three rows (17 December 2026); every word stays as it was.
 
 Tests: `cmd-test` all passed; `make check` as in 489 (the page's tests wait for Builder P's reader); `make golden`
 matches.
+
+## 502. The clip commands in random order: `clip-fuzz` (refactor phase 2, Builder T, 2.6)
+
+`tools/clipfuzz.c`, `make clip-fuzz`, in `make check` after `clip-test`, built as `clip-test` is. 200 fixed seeds, 60
+steps each, about 8 s in all: `REC_CLIP` (start, RECORD 2, RECORD 0), RECORD 1 and 0, `LAUNCH` (at once or at its time),
+a track's stop, `STOP_ALL`, `CLIP_MOVE`, `CLIP_COPY` (an own clip as the source now and then), `CLIP_HOLD`, `CLIP_PUT`,
+`CLIP_OP` 0 (an own clip now and then), `SCENE_OP` 0 to 3, `UNDO`, `REDO`, and time (1 to 400 blocks of 128). Each run:
+a fresh engine, the demo, notes in clips of tracks 6 and 7, five items laid on those two tracks and one own clip on
+each, row 16 copied (today a copied scene outlives the project, Q8, and would reach the next run), Play on.
+
+After every step: every track's player's clip and queued launch is none or a used slot, or its clip is an emptied slot
+while something waits on its launch time; every chosen clip is used; every item names a used clip; every used own
+clip's `src` is a session slot or 255; the recording's slot is a session slot; a refused command changed nothing (the
+project's text, both depths of the journal, the recording through `q_rec_*`, the players byte for byte); an UNDO then a
+REDO gives the project's text back (while no `REC_CLIP` recording runs; where a LAUNCH came after the step undone, the
+chosen clips are left out, audit 454 and answer B). On a failure: the seed, and the shortest sequence that still fails
+(steps taken out one at a time, then each stretch of time shortened). Strips' players are not checked: a strip's player
+holds its chosen clip, used or not.
+
+**What it found on today's engine** (the design session's answers, 17 December 2026, now in the spec):
+
+- F1: a scene pasted over a row empties a slot that the timeline's items play (`SCENE_OP a 1 b 1`, after row 16 is
+  copied). Builder E's 2.4.
+- F2 and G1: a player stays on an emptied slot until what waits on its launch time (a stop, or another clip) happens.
+  By design: the rule allows it.
+- F3: UNDO then REDO of a clip `REC_CLIP` recorded leaves the chosen clip the one before the recording (`REC_CLIP t 5 c
+  3`, a block, `RECORD 0`). Builder E's 2.5.
+- F4: UNDO then REDO of a row put in, the chosen clip on it, loses the chosen clip and the empty clip `row_chosen` made
+  (`SCENE_OP a 1 b 2`, `LAUNCH t 2 c 2 a 0`). Builder E's 2.5.
+- G2: a slot F1 left empty, recorded into and emptied again by a recording ended before it began. Let pass with its
+  cause, on the same track and slot, until the merge.
+- G3: UNDO then REDO of a move within a track gives back the chosen clip as the move left it, over a LAUNCH made since.
+  By design (454): the chosen clips are left out of that comparison when a LAUNCH came after the step undone.
+
+**Expected failures, by name, until Builder E's 2.2 to 2.5 are merged (2.8 removes them):** Q3 (a delete; a move to
+another track), Q4 (a delete of the playing clip), Q6 (a delete of a session clip; a move to another track), an own
+clip that `CLIP_OP` 0 emptied while items play it (the owner's decision: it stays a clip), F1, F3 and F4. Each is let
+pass only on the track of the step that broke it (F1: every track the paste broke), only when that step is the command
+named, and only while it stays broken; or broken again later on the same track and slot (G2). F3 and F4 are let pass
+only when putting back what each changes (the chosen clip; F4 also the used mark of the empty clip, lost or one row
+on; F3 also, where Q3 had left the chosen clip on an empty slot, that slot's used mark) gives the project's text back
+exactly. Nothing else is skipped. Taken out by hand, the Q4 entry makes the check fail at once (seed 22).
+
+Tests: `make check` exit 0; `make golden` matches.
