@@ -17076,3 +17076,33 @@ run's `seq-test` timing check, "never stall a block", failed at a load of about 
 (`?fresh&vol=0&selftest`, 1600 by 1000), the 51 numbered tests `edit304` to `x1` in order: 48 passed, `rec474` (the
 page's guard on a clip being recorded into) among them; `sel430`, `keys423` and `kitname` failed, the three that fail on
 the baseline in the full run.
+
+## 504. `clip-fuzz` on the engine with the owner's answers; the page's tests follow them; a check of the LINK row (refactor phase 2, Builder T, 2.8)
+
+On Builder E's 2.2 to 2.5 merged (`a492d42`, `b23822e`; audits 498 to 501).
+
+- **`clip-fuzz`'s expected failures:** Q3 (both), Q4, Q6 (both), the own-clip delete and F1 never fire on 2.2 to 2.4 and
+  left the list; F3 and F4 never fire on 2.5 and left it, and with them the code that let an undo's failure pass for
+  them. H3 (an empty clip a LAUNCH made on a row put in, lost by undo and redo) was part of F4 and is fixed with it.
+- **What the old list had hidden** (the design session's answers, 17 December 2026, in the spec under 2.5):
+  - H1: a recording ended before it began puts its track back on an emptied slot, its stop lost (`LAUNCH t 6 c 1 a 1`, a
+    block, `CLIP_MOVE t 6 c 1 a 7 b 2`, `REC_CLIP t 6 c 4`, `RECORD 0`; or a delete in place of the move).
+  - H2: an undo that empties a slot leaves a launch waiting on it, and the track's choice on it (`CLIP_MOVE t 5 c 0 a 2 b
+    0`, `CLIP_COPY t 5 c 1 a 5 b 0`, `LAUNCH t 5 c 0 a 1`, `UNDO`).
+  Both are Builder E's next step and stay on the list by name until it is merged, each let pass only on its own cause: H1
+  when the step ended the track's `REC_CLIP` recording and its player is left on an emptied slot with nothing waiting;
+  H2 when an UNDO leaves a launch waiting on a slot that holds no clip, or an UNDO or REDO empties the track's chosen
+  slot with the choice left on it. G2's rule (broken again later on the same track and slot) also reaches the undo
+  rule, for the used mark of such an empty chosen slot alone: seed 179, where a row put in, undone and redone marks it.
+  200 seeds, 0 failing, about 8 s: H1 let pass twice, H2 twice, G2 twice.
+- **The page's self-tests:** none pinned today's Q3, Q4 or Q6. On 2.2 to 2.4 merged, the 51 in order (`edit304` to `x1`,
+  1600 by 1000): 48 passed; `sel430`, `keys423` and `kitname` failed in the fields they failed in before the merge.
+- **New self-test `link504`** (the LINK row of 503): an item on BASS made its own offers LINK IT TO ITS CLIP AGAIN; its
+  words are not said when it is picked and are said once its answer has come; the item is linked again; made its own
+  again and its session clip deleted, its own clip's `src` is 255 (answer 6) and the menu has no LINK row; BASS is left
+  as it was found. 2.7's code before it said the words at once and offered the row at `src` 255.
+
+Tests: `make web`; `make check` exit 0 (`clip-fuzz` 0 failing, 7.5 s; `web-test` all passed); `make golden` "the sound is as
+recorded". Self-tests in one page (`?fresh&vol=0&selftest`, 1600 by 1000) on 2.5 merged, the 52 in order (`edit304` to
+`x1`, `link504` after `answer1`): 51 passed, `link504`, `sel430` and `keys423` among them; `kitname` failed (its take-off,
+`offTaken`), as on the baseline. H1 and H2 come off the list with Builder E's next commit.

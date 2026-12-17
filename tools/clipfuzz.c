@@ -29,12 +29,12 @@
  *             by the test beside the journal, from its depths (a push onto a full journal is taken to be any clip
  *             command, REC_CLIP or row command that took, or time that made a step)
  *
- * Expected failures: what today's engine breaks on purpose, before Builder E's 2.2 to 2.5 (the owner's answers 3, 4, 6),
- * the owner's later decision on an own clip deleted while items play it (emptied, kept a clip), and this test's
- * findings F1, F3 and F4 (docs/M0-AUDIT.md 502), each under its own name.
- * A rule's failure is let pass only on the track of the step that broke it, only when that step is the command the
- * answer is about, and only for as long as it stays broken; or broken again by a later command on a track and slot
- * where it was let pass before in the same run (finding G2). After Builder E's merge nothing is let pass. */
+ * Expected failures, by name, while the engine work they wait on is not in (docs/M0-AUDIT.md 502, 504): this test's
+ * findings H1 and H2, Builder E's next step. Q3, Q4, Q6, the own-clip delete, F1, F3, F4 and H3 left the list as
+ * Builder E's 2.2 to 2.5 came in. A failure is let pass only on the track its named cause shows, only for as long as it
+ * stays broken; or broken again by a later command on a track and slot where it was let pass before in the same run
+ * (finding G2; through the undo rule, only the used mark of such an empty slot). When the list is empty nothing is let
+ * pass. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -59,21 +59,17 @@ enum { R_PLAYER, R_CHOSEN, R_ITEM, R_SRC, R_RECSLOT, R_REFUSAL, R_UNDO, R_N };
 static const char *const R_NAME[R_N] = { "player", "chosen", "item", "src", "recslot", "refusal", "undo" };
 
 /* ------------------------------------------------------------------ expected failures (removed by 2.8) */
-typedef struct { const char *name; int rule; int kind; int across, own, paste; } expect;     /* own: 1 only a session clip, 2 only an own clip; paste: SCENE_OP b 1, on any track */
+/* how a failure's cause is told: the step ended the track's REC_CLIP recording (H1); an UNDO, with the track's player
+ * waiting on a slot that is not a clip (H2); an UNDO or REDO that emptied the track's chosen slot (H2 too) */
+enum { C_REC_ENDED, C_UNDO_WAIT, C_UNDO_CHOSEN };
+typedef struct { const char *name; int rule; int cause; } expect;
 static const expect EXPECTED[] = {
-    { "Q3: a delete leaves the track's chosen clip on the emptied slot", R_CHOSEN, S_DELETE, 0, 0, 0 },
-    { "Q3: a move to another track leaves the track's chosen clip on the emptied slot", R_CHOSEN, S_MOVE, 1, 0, 0 },
-    { "Q4: a delete of the playing clip leaves its player on the emptied slot", R_PLAYER, S_DELETE, 0, 0, 0 },
-    { "Q6: a delete leaves the timeline's items of the clip on the emptied slot", R_ITEM, S_DELETE, 0, 1, 0 },
-    /* not Q6: the owner's decision (17 December 2026), made real by Builder E's 2.3: the own clip is emptied and kept a clip */
-    { "an item names an own clip that CLIP_OP 0 emptied", R_ITEM, S_DELETE, 0, 2, 0 },
-    { "Q6: a move to another track leaves the timeline's items of the clip on the emptied slot", R_ITEM, S_MOVE, 1, 0, 0 },
-    /* clip-fuzz's own findings, made engine work by the design session (17 December 2026): */
-    { "F1: a scene paste empties a slot that the timeline's items play (Builder E's 2.4)", R_ITEM, S_SCENE, 0, 0, 1 },
-    { "F3: UNDO then REDO of a clip REC_CLIP recorded leaves the chosen clip the one before the recording (2.5)", R_UNDO, -1, 0, 0, 0 },
-    { "F4: UNDO then REDO of a row put in, the chosen clip on it, loses the chosen clip and its empty clip (2.5)", R_UNDO, -1, 0, 0, 0 },
+    /* Q3, Q4, Q6, the own-clip delete and F1 left this list with Builder E's 2.2 to 2.4, F3 and F4 (and H3, part of F4)
+     * with 2.5 (docs/M0-AUDIT.md 504). Still here until Builder E's next commit: clip-fuzz's findings H1 and H2 */
+    { "H1: a recording ended before it began puts its track back on an emptied slot, its stop lost", R_PLAYER, C_REC_ENDED },
+    { "H2: UNDO of a copy empties a slot that a launch waits on", R_PLAYER, C_UNDO_WAIT },
+    { "H2: UNDO or REDO empties the track's chosen slot, and the choice stays on it", R_CHOSEN, C_UNDO_CHOSEN },
 };
-enum { E_F3 = 7, E_F4 = 8 };                           /* the two above, by their place */
 #define NEXPECT ((int)(sizeof EXPECTED / sizeof EXPECTED[0]))
 static int expect_used[NEXPECT + 1];
 
@@ -190,7 +186,7 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy, int co
 {
     unsigned tol[R_N], was[R_N], now[R_N];
     static uint8_t ever[R_N][FD_NT][FD_NCA];            /* the slots a failure was let pass on, track by track */
-    int recorded[FD_NT] = { 0 }, inserted = 0;          /* REC_CLIP took on that track in this run; a row was put in */
+    int rc0[FD_NT], sel0[FD_NT], sel0u[FD_NT];          /* each track's REC_CLIP recording before the step; its chosen clip, and whether that was a clip */
     int ust[64], nu = 0, rst[64], nr = 0, chose = -1;   /* the step each journal step was made by (undo, redo); the last LAUNCH */
     int i, r;
     setup();
@@ -212,6 +208,8 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy, int co
         if (s->kind != S_TIME)
             before = text(), rec_take(&r0);
         d0 = u_depth(), rd0 = u_redo_depth();
+        for (t = 0; t < FD_NT; t++)
+            rc0[t] = q_rec_clip(t), sel0[t] = P.t[t].clip_sel, sel0u[t] = used(t, sel0[t]);
         took = apply(s);
         {   /* the journal's mirror: which step made each of its steps */
             const int d1 = u_depth(), rd1 = u_redo_depth();
@@ -240,10 +238,6 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy, int co
             if (took && s->kind == S_LAUNCH)
                 chose = i;
         }
-        if (took && s->kind == S_REC_START)
-            recorded[s->t] = 1;
-        if (took && s->kind == S_SCENE && s->b == 2)
-            inserted = 1;
         if (!took) {
             after = text(), rec_take(&r1);
             if (!same(before, after) || u_depth() != d0 || u_redo_depth() != rd0 || memcmp(&r0, &r1, sizeof r0)) {
@@ -260,18 +254,25 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy, int co
         broken(now);
         for (r = 0; r < R_N; r++) {
             unsigned fresh = now[r] & ~was[r], bad;
-            int e;
+            int e, tt;
             tol[r] &= now[r];                           /* a failure let pass stays let pass only while it lasts */
             for (e = 0; e < NEXPECT; e++)
-                if (took && EXPECTED[e].rule == r && EXPECTED[e].kind == s->kind && EXPECTED[e].paste && s->b == 1 && fresh) {
-                    tol[r] |= fresh;
-                    if (count_expected)
-                        expect_used[e]++;
-                } else if (took && EXPECTED[e].rule == r && EXPECTED[e].kind == s->kind && !EXPECTED[e].paste && s->t >= 0 && s->t < FD_NT
-                    && (fresh & (1u << s->t)) && (!EXPECTED[e].across || s->a != s->t) && (!EXPECTED[e].own || (EXPECTED[e].own == 2) == (s->c >= FD_NC))) {
-                    tol[r] |= 1u << s->t;
-                    if (count_expected)
-                        expect_used[e]++;
+                for (tt = 0; tt < FD_NT; tt++) {
+                    const fd_play *p = &Q.tr[tt];
+                    int hit = 0;
+                    if (!(fresh & (1u << tt)) || EXPECTED[e].rule != r)
+                        continue;
+                    if (EXPECTED[e].cause == C_REC_ENDED)
+                        hit = rc0[tt] >= 0 && q_rec_clip(tt) < 0 && p->clip >= 0 && !used(tt, p->clip) && p->queued == -1;
+                    else if (EXPECTED[e].cause == C_UNDO_WAIT)
+                        hit = took && s->kind == S_UNDO && p->queued >= 0 && !used(tt, p->queued);
+                    else if (EXPECTED[e].cause == C_UNDO_CHOSEN)
+                        hit = took && (s->kind == S_UNDO || s->kind == S_REDO) && P.t[tt].clip_sel == sel0[tt] && sel0u[tt] && !used(tt, sel0[tt]);
+                    if (hit) {
+                        tol[r] |= 1u << tt;
+                        if (count_expected)
+                            expect_used[e]++;
+                    }
                 }
             /* G2: broken again by a later command on a track and slot where it was let pass before */
             {
@@ -334,46 +335,22 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy, int co
                 }
             }
             if (!same(a, b)) {
-                /* F3 and F4: what each changes put back as it was (as the engine will after 2.5); let pass only if the
-                 * text is then exact. F3: the chosen clip alone, on a track REC_CLIP recorded on in this run (and, where Q3 had left
-                 * the chosen clip on an empty slot, that slot's used mark). F4, after a
-                 * row was put in in this run: the chosen clip, and the empty clip it was on (lost, or found a row
-                 * further on) given back its used mark as it was */
-                int e = -1, ok3 = 1, ok4 = inserted, any = 0;
+                /* G2 through this rule: an empty slot where the chosen clip was let pass (H2) marked a clip, or not, by the
+                 * undo and redo (a chosen slot is marked a clip by the rows' code); that mark put back as it was, and only it */
+                int c, moved = 0;
+                char *c2;
                 for (t = 0; t < FD_NT; t++)
-                    if (P.t[t].clip_sel != sel[t]) {
-                        const fd_clip *was = &P.t[t].clip[sel[t]];
-                        any = 1;
-                        ok3 &= recorded[t] && was->used == used0[t][sel[t]];
-                        ok4 &= sel[t] < FD_NC && P.t[t].clip_sel < FD_NC && !was->nn;
-                    }
-                if (any && (ok3 || ok4)) {
-                    char *c2;
-                    for (t = 0; t < FD_NT; t++)
-                        if (P.t[t].clip_sel != sel[t]) {
-                            if (ok3) {                 /* F3 on a chosen clip Q3 left on an empty slot: that undo marked it a clip */
-                                fd_clip *now = &P.t[t].clip[P.t[t].clip_sel];
-                                if (!now->nn && P.t[t].clip_sel < FD_NC && ever[R_CHOSEN][t][P.t[t].clip_sel])
-                                    now->used = used0[t][P.t[t].clip_sel];
-                            } else {
-                                fd_clip *now = &P.t[t].clip[P.t[t].clip_sel];
-                                if (!now->nn)
-                                    now->used = used0[t][P.t[t].clip_sel];
-                                P.t[t].clip[sel[t]].used = used0[t][sel[t]];
-                            }
-                            P.t[t].clip_sel = (uint8_t)sel[t];
-                        }
-                    c2 = text();
-                    if (same(a, c2))
-                        e = ok3 ? E_F3 : E_F4;
-                    free(c2);
-                }
-                if (e >= 0) {
+                    for (c = 0; c < FD_NC; c++)
+                        if (ever[R_CHOSEN][t][c] && !P.t[t].clip[c].nn && P.t[t].clip[c].used != used0[t][c])
+                            P.t[t].clip[c].used = used0[t][c], moved = 1;
+                if (moved && same(a, c2 = text())) {
                     if (count_expected)
-                        expect_used[e]++;
-                    free(a), free(b);
+                        expect_used[NEXPECT]++;
+                    free(c2), free(a), free(b);
                     continue;
                 }
+                if (moved)
+                    free(c2);
             }
             if (!same(a, b)) {
                 const char *dump = getenv("CLIPFUZZ_DUMP");      /* a folder: the two texts written there, to be compared */

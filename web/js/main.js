@@ -8525,6 +8525,38 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.answer1Result = out; console.log("EVERY COMMAND ANSWERED BY ITS ID page check", JSON.stringify(out));
     return out;
   },
+  // LINK IT TO ITS CLIP AGAIN (docs/M0-AUDIT.md 503, 504). An item on BASS made its own: the item's menu offers the row, and its words are
+  // said only once its answer has come, not when it is picked. Made its own again, then its session clip deleted: the own clip's session clip
+  // is gone (src 255, the owner's answer 6), and the menu has no LINK row. -> fdSelfTest.link504Result
+  link504: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
+    const t = 1, U = () => tr(t).used | madeOf(t), u0 = U(), n0 = (model.tracks[t].items || []).length, e = [...Array(16).keys()].find((q) => q > 0 && !(U() >> q & 1));
+    const bar = 60, at = bar * 16, item = () => arrParse()[t].find((i) => i.at === at), rows = () => (menu ? menu.items.filter((q) => !q.sep).map((q) => q.label) : []);
+    const linked = (l0) => PAGE_LOG.slice(l0).some((l) => /IS LINKED TO ITS SESSION CLIP AGAIN/.test(l));
+    try {
+      send("w_toggle", t, e, 0, 60); await wait(300);
+      send("w_arrput", t, bar, 1, e); await wait(300);
+      send("w_arredit", t, at, 6, 0); await wait(400);
+      let it = item();
+      out.own = !!it && !!it.own && (clipOf(model, t, it.clip).src | 0) === e;
+      itemMenu(t, it, at); out.offered = rows().includes("LINK IT TO ITS CLIP AGAIN");
+      { const q = menu && menu.items.find((r) => r.label === "LINK IT TO ITS CLIP AGAIN"), l0 = PAGE_LOG.length; menu = null;
+        if (q) q.pick(); out.notYet = !linked(l0); await wait(500); out.saidAfter = linked(l0); }
+      it = item(); out.linkedAgain = !!it && !it.own && it.clip === e;
+      send("w_arredit", t, at, 6, 0); await wait(400);
+      send("w_clipop", t, e, 0); await wait(400);
+      it = item(); out.src255 = !!it && !!it.own && (clipOf(model, t, it.clip).src | 0) === 255;
+      itemMenu(t, it, at); out.hidden = !rows().includes("LINK IT TO ITS CLIP AGAIN") && rows().includes("DELETE"); menu = null;
+    } finally {
+      menu = null;
+      if (item()) { send("w_arredit", t, at, 5, 0); await wait(300); }
+      if (U() >> e & 1 && !(u0 >> e & 1)) { send("w_clipop", t, e, 0); await wait(300); }
+    }
+    out.leftAsFound = U() === u0 && (model.tracks[t].items || []).length === n0;
+    out.ok = out.own && out.offered && out.notYet && out.saidAfter && out.linkedAgain && out.src255 && out.hidden && out.leftAsFound;
+    window.fdSelfTest.link504Result = out; console.log("LINK IT TO ITS CLIP AGAIN page check", JSON.stringify(out));
+    return out;
+  },
   // Item 1 of docs/PAGE-CLIPS-SPEC.md, a clip dragged to another slot (docs/M0-AUDIT.md 369). Ordinary first: a press on a clip's slot that does not
   // move chooses it, nothing moved. Then by pointer drags: BASS's clip to an empty slot (moved, one Cmd+Z puts both back), with Alt (copied, the
   // tag "+ "), onto a slot that holds a clip (replaced), onto the kit with a lock that does not fit (counted), onto a return (refused), Escape
