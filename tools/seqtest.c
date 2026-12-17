@@ -2066,7 +2066,8 @@ static void test_clip_move(void)
              q7, it9, own, src9, it_back, src_back);
     ok("a waiting clip's wait, the timeline's items and an own clip's session clip follow a move within the track; undo puts them back",
        q7 && it9 && src9 && it_back && src_back, why);
-    /* 4. to another track: the track left stops as DELETE stops it, the other does not start it; its items stay; a wait is dropped */
+    /* 4. to another track: the track left stops as DELETE stops it, the other does not start it; its items play an own clip with its notes (the owner's
+     * answer 6, 498); a wait is dropped */
     C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
     play(0.05, 0);
     C(FC_NOTE_TOGGLE, 1, 3, 0, 69, 0, 0);
@@ -2074,13 +2075,13 @@ static void test_clip_move(void)
     stop1 = Q.tr[1].queued == -2 || Q.tr[1].clip < 0;
     other2 = Q.tr[2].clip != 4 && Q.tr[2].queued != 4;
     notes24 = P.t[2].clip[4].nn == 3 && !P.t[1].clip[0].used;
-    item_left = P.t[1].arr[0].clip == 0;
+    item_left = P.t[1].arr[0].clip >= FD_NC && P.t[1].clip[P.t[1].arr[0].clip].nn == 3 && P.t[1].clip[P.t[1].arr[0].clip].src == 255;
     C(FC_LAUNCH, 1, 3, 0, 0, 0, 0);
     C(FC_CLIP_MOVE, 1, 3, 2, 6, 0, 0);
     wait_drop = Q.tr[1].queued != 3 && Q.tr[1].queued != 6 && Q.tr[2].queued != 6;
-    snprintf(why, sizeof why, "track 2 stops: %d (plays %d, queued %d); track 3 not started: %d; clip on track 3 slot 5 with 3 notes, 1 empty: %d; item stays on clip 1: %d; a wait dropped: %d",
+    snprintf(why, sizeof why, "track 2 stops: %d (plays %d, queued %d); track 3 not started: %d; clip on track 3 slot 5 with 3 notes, 1 empty: %d; item plays an own clip with its notes: %d; a wait dropped: %d",
              stop1, Q.tr[1].clip + 1, Q.tr[1].queued, other2, notes24, item_left, wait_drop);
-    ok("a clip moved to another track: the track it left stops, the other does not start it, its items stay, a wait is dropped",
+    ok("a clip moved to another track: the track it left stops, the other does not start it, its items play an own clip of its notes (498), a wait is dropped",
        stop1 && other2 && notes24 && item_left && wait_drop, why);
     /* 5. a return's clip, within the return and to return B */
     C(FC_LAUNCH, FD_NT, 0, 1, 0, 0, 0);

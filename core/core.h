@@ -798,7 +798,11 @@ void u_undo_drop(void);                                 /* the newest step put b
 void u_push_mix(const char *what, int t, int id);      /* one value of track t's mixer (MX_LEVEL ..), as one step of undo */
 void u_push_launch(const char *what);                   /* the project's LAUNCH AT kept, as one step of undo */
 void u_push_row(const char *what, int rs);              /* a scene's row as cmd.c keeps it (rs), as one step of undo */
-void u_join_last(void);
+void u_group_begin(const char *name);                   /* the steps pushed until u_group_end are one step of undo, named name (docs/M0-AUDIT.md 498) */
+void u_group_end(void);
+void u_mark_sel(int t, int sel, int sela);              /* the newest group changed track t's chosen clip from sel to sela: undo gives back sel, redo sela (498) */
+extern int u_sc_t, u_sc_sel, u_sc_sela;                 /* .. said by the last undo or redo, u_sc_t -1 when none */
+#define U_GROUP_MAX 4                                   /* .. of at most this many steps */
 void u_mark_move(int t, int from, int to, int sel, int sela);       /* the newest step (and those joined to it): clip from of track or strip t moved to slot to (380); sel, sela the chosen clip before the move and as it left it (454) */
 extern int u_mv_sel, u_mv_sela;
 void u_mark_rec(int sel0);                              /* the newest step is REC_CLIP's own; sel0 the chosen clip before it (395) */
