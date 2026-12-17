@@ -14836,3 +14836,45 @@ chosen (and a first note edit would have gone into its session clip instead of m
   such state at all it ends after 3 s (a timer of its own looks again).
 
 Tests: `fdSelfTest.sel430()`. Before: `stillChosen`, `chosenLanded` false. After: pass, with `del419` in the same page.
+
+## 447. The kept files follow every whole project that arrives, not only changes by delta (the second reader; older, under 382, 429, 434)
+
+Proven first by the self-test below on the tree before (d325795): a whole project (a snapshot, as an undo from the Move arrives) carries no
+`rev`, so `model.rev` is `undefined` after it and equals `sampRev` at the next: of two undos in a row arriving whole, the second, which
+brought pad 1's sound back, was skipped and its file not kept under it again.
+
+- **The fix (`web/js/main.js`):** `samplesFollow` runs when the project's copy is another object or its `rev` changed (`sampOf`); the `rev`
+  short cut holds for deltas only. 437's grace took a new revision the same way and now does too.
+
+Tests: `fdSelfTest.two447()` (page; the page's own engine answers an undo by a delta, so its deltas are turned into asks for the whole
+project while the case runs, in `try/finally`). Ordinary first: one undo. Before: `twoUndos` false (`revAfter` "undefined"). After: passes.
+
+## 450. On its own track, a pasted clip's kind as copied against the track's kind now (the second reader on 436)
+
+Proven first by `two447` on the tree before: `auWhy` returned "" for a clip pasted on its own track before its kind was looked at: a note
+clip copied from BELL, BELL made an audio track, pasted onto BELL: "PASTED INTO CLIP 3 OF AUDIO."; an audio clip copied from BELL, BELL made
+a synth again: pasted.
+
+- **The fix (`web/js/main.js`):** on its own track the clip's kind as copied must be the track's kind now: "THE CLIP COPIED IS SOUND, AND
+  BELL NOW HOLDS NOTES: IT IS NOT PASTED." / "THE CLIP COPIED HOLDS NOTES, AND BELL IS NOW AN AUDIO TRACK: IT IS NOT PASTED." (words mine,
+  please check). Builder 13 builds the engine's side of the same rule (its audit 397).
+
+Tests: `fdSelfTest.two447()`. Ordinary first: a note clip pasted on its own synth track. Before: `notesRefused`, `audioRefused` false.
+After: pass, BELL put back.
+
+## 451. The self-tests restore what they change, even on a throw, and never write the kept sounds' store while the owner's are out of it
+
+- (a) `land427`, `cut422`, `keys423`: the restore after `out.leaves = "…";` stood inside the comment `// (438)` (my edit put the code on
+  the comment's line): the view, the arrangement, the chosen track and clip, the shown return, `selArr` and the clock were not put back.
+  Proven first by each test's `leftAsFound`, which now also compares the lower tab, the arrangement, the chosen track and clip and the shown
+  return: false in all three. The code is on its own line again; all three pass.
+- (b) `land431`: its CLIP_PUT filter is put back in `try/finally`; its part (c) works on lists of its own and puts the real `landWaits` and
+  `recNews` back. `kit425`'s silenced port is put back in `try/finally` too.
+- (c) `smp429` cleared `userSamples` and `samplesAside` and wrote the store through `putSound` for about 1.7 s: a throw or a closed tab then
+  lost the owner's kept sounds. Now `keepHeld` withholds the store's writing while a test has the owner's files out of the maps; the maps
+  are put back and the store written in `finally`. Its `finally` also no longer puts back a copy of the project taken at its start (`run()`
+  puts the copy back synchronously; a project arrived since is newer).
+- Checked for the same three things in every self-test added in 429-438 and here: `smp429` (fixed above), `land431` (fixed), `keys435` (no
+  filter; nothing emptied; restores on its own lines), `sel430` (no filter; nothing emptied; restores on its own lines), `two447` (its delta
+  filter in `try/finally`; its maps put back before the store is written), `clean417` (its SOUNDS_CLEAN filter in `try/finally` since 438;
+  the maps put back before the store is written), `smp426` (the maps put back before the store is written; nothing filtered).
