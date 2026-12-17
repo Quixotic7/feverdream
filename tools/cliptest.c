@@ -180,7 +180,8 @@ static void test_move(void)
     ok("Q2: move's refusal on a recorded slot answers code 2 (FD_E_REC_BUSY) and keeps words of its own", R.result == -1 && R.code == FD_E_REC_BUSY && fd_cmd_rec_busy(&R)
        && strncmp(R.err, "That clip is being recorded", 27), why);
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
-    /* the plain Record's playing clip (the transport's Record over a clip that was there): a move refuses it */
+    /* the plain Record's playing clip (the transport's Record over a clip that was there): a move from it and a copy or paste onto it are refused; a
+     * copy from it is taken (the owner's answer 1, 497) */
     fresh();
     notes(1, 0, 3);
     C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0);
@@ -193,9 +194,15 @@ static void test_move(void)
     {
         char w2[400];
         const int mv = refused(FC_CLIP_MOVE, 1, 0, 1, 9, "That slot is being recorded into. Nothing moves to or from it", w2, sizeof w2);
-        const int cp = C(FC_CLIP_COPY, 1, 0, 1, 9, 0, 0), ps = (C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0), C(FC_CLIP_PUT, 1, 0, 0, 0, 0, 0));
-        snprintf(why + strlen(why), sizeof why - strlen(why), "; move: %s; copy from it %d, paste onto it %d", w2, cp, ps);
-        ok("Q1: the transport's Record into a playing clip: a move from it is refused, a copy from it and a paste onto it are taken", q_rec_slot(1, 0) == 0 && mv && cp == 0 && ps == 0, why);
+        const int cp = C(FC_CLIP_COPY, 1, 0, 1, 9, 0, 0);
+        char w3[400], w4[400];
+        int onto, ps;
+        C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
+        ps = refused(FC_CLIP_PUT, 1, 0, 0, 0, "Nothing is pasted onto a slot being recorded into", w3, sizeof w3) && R.code == FD_E_REC_BUSY;
+        onto = refused(FC_CLIP_COPY, 1, 9, 1, 0, "Nothing is copied onto a slot being recorded into", w4, sizeof w4) && R.code == FD_E_REC_BUSY;
+        snprintf(why + strlen(why), sizeof why - strlen(why), "; move: %s; copy from it %d; paste onto it: %s; copy onto it: %s", w2, cp, w3, w4);
+        ok("Q1: the transport's Record into a playing clip: a move from it, a paste onto it and a copy onto it are refused (code 2); a copy from it is taken",
+           q_rec_slot(1, 0) == 0 && mv && cp == 0 && nn(1, 9) == 3 && ps && onto, why);
     }
     C(FC_RECORD, -1, -1, 0, 0, 0, 0), C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     /* an audio clip across tracks: refused; within its own track: taken */
@@ -279,9 +286,12 @@ static void test_copy(void)
     notes(1, 0, 3);
     C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
     ok("copy onto the slot being recorded into is refused, nothing changed",
-       refused(FC_CLIP_COPY, 1, 0, 1, 4, "Nothing is copied from or onto a slot being recorded into", why, sizeof why), why);
-    ok("copy from the slot being recorded into is refused, nothing changed",
-       refused(FC_CLIP_COPY, 1, 4, 1, 9, "Nothing is copied from or onto a slot being recorded into", why, sizeof why), why);
+       refused(FC_CLIP_COPY, 1, 0, 1, 4, "Nothing is copied onto a slot being recorded into", why, sizeof why), why);
+    {   /* (the owner's answer 1, 497: the clip as it is at that moment, the recording going on) */
+        const int d0 = u_depth(), r = C(FC_CLIP_COPY, 1, 4, 1, 9, 0, 0);
+        snprintf(why, sizeof why, "result %d, depth %d to %d, clip 10 used %d, recording %d", r, d0, u_depth(), used(1, 9), q_rec_clip(1));
+        ok("Q1: copy from the slot being recorded into is taken: one step, the recording goes on", r == 0 && u_depth() == d0 + 1 && used(1, 9) && q_rec_clip(1) == 4, why);
+    }
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     /* audio */
     fresh();

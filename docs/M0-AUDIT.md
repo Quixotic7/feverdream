@@ -16792,6 +16792,54 @@ codes table gains three rows (17 December 2026); every word stays as it was.
 Tests: `cmd-test` all passed; `make check` as in 489 (the page's tests wait for Builder P's reader); `make golden`
 matches.
 
+## 497. The recording rules in one place: a class for every command, and `rec_rule` (refactor phase 2.1, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.1. No behaviour change but the owner's answer 1 (17 December 2026).
+
+- `core/cmd.def`: every `FD_CMD` has a recording class after its `needs`. `cmd.h`'s and `cmd.c`'s macros take five
+  fields, so a command with none is no build. `RC_CLIP`: the sixteen of the old `rec_busy` list (`LANE_SET` but b 4,
+  `CAPTURE` but a 1). `RC_SHAPE`: `CLIP_SPAN`, `CLIP_LEN`. `RC_PARAM`: `PARAM_SET`. `RC_MOVE`, `RC_COPY`, `RC_PUT`:
+  `CLIP_MOVE`, `CLIP_COPY`, `CLIP_PUT`. `RC_ENDS`: every command that ended a `REC_CLIP` recording first:
+  `CLIP_OP` (any a, as it did), `SCENE_OP` (b 1 and 3; b 2 moves the recording with its row, as it did), `REC_CLIP`
+  (a second on its track; Record stays on), `UNDO` (one that reaches the clip), the five that called
+  `rec_end_on(t, -1)` and the two more that reached it through `track_keep`: `TRACK_CLEAR`, `TRACK_COPY`, `SEQ_TYPE`, `TRACK_TYPE`,
+  `BAKE`, `KIT_LOAD`, `PRESET_LOAD`, each still under its own condition (another sequencer, another kind of track).
+  `CLIP_HOLD` is `RC_NONE`: a copy from is taken. Every other command `RC_NONE`. The list beyond the spec's (the
+  track-wide commands, `CLIP_OP`'s other a, `SCENE_OP` 2) was put to the design session.
+- New `core/rec_rule.c` (in `core/engine.list`): `rec_rule(k)` answers `RR_ALLOW`, `RR_REFUSE`, `RR_NOTHING` or
+  `RR_END` from the class and `q_rec_clip` / `q_rec_slot`, and changes nothing; `rec_rule_end(k)` ends what `RR_END`
+  says (cut, Record off; `REC_CLIP`'s with Record left on). `fd_cmd_rec_class(op)` gives a command's class. "Being
+  recorded into" is `q_rec_slot` (either kind) for a move's both slots and a copy's and a paste's slot it goes onto;
+  `q_rec_clip` for every other class. `shape_same` and the old `rec_seq_changes` moved here; `span_do` and `len_do`
+  stay in `cmd.c`, no longer static.
+- `core/cmd.c` asks it at every place that tested for itself: `rec_busy` (for `RC_CLIP` and `RC_SHAPE`), `rec_end_on`
+  (now given the command: `track_keep` and `fx_rack_load` pass it on), `row_rec_end` (as `SCENE_OP` b 3 of its row,
+  which is also what the undo of a row put in does), `UNDO`, `REC_CLIP`, `CLIP_COPY`, `CLIP_PUT`, `CLIP_MOVE`, and
+  `PARAM_SET`'s three sites, each still under its own condition (a lock really written, not a knob recorded live; the
+  sequencer's own values), the third asking with the device and the value as it found them.
+- The owner's answer 1: a copy **from** a clip being recorded into (either kind) is taken, the clip as it is; a copy or
+  a paste **onto** the clip the transport's Record writes into is refused with code 2, as onto a `REC_CLIP` slot. The
+  copy's words are the approved `Nothing is copied onto a slot being recorded into` (49).
+- `plat/web/web.c`: `w_rec_rule()` for the command at `w_cmdbuf()`: 0 allow, 1 refuse, 2 nothing to do, 3 end first.
+- `tools/cliptest.c`: Q1's pin follows the answer (below); Q2's passes unchanged. `tools/cmdtest.c`: every command has
+  a class and every class is used; 27 cases, at least one per class and each condition (b 4, a 1, the same length,
+  the same SPEED, another clip, `SCENE_OP` 2, another track), each the rule's answer; then the engine does what it
+  says (refused with code 2 and the project unchanged, a length as it is taken with the recording on, a delete ends it).
+- `tools/seqtest.c` pinned the old behaviour in three places, which follow answer 1: 473's words list (the copy's new
+  words), "the Move's plain Record" (a copy and a paste onto the playing clip refused, a copy from it taken) and "table
+  17-19" (a copy from the clip being recorded taken).
+
+`cliptest` pins changed (old to new):
+- "Q1: the transport's Record into a playing clip: a move from it is refused, a copy from it and a paste onto it are
+  taken" became "... a move from it, a paste onto it and a copy onto it are refused (code 2); a copy from it is taken".
+- "copy onto the slot being recorded into is refused": the words "Nothing is copied from or onto a slot being recorded
+  into" became "Nothing is copied onto a slot being recorded into".
+- "copy from the slot being recorded into is refused, nothing changed" became "Q1: copy from the slot being recorded
+  into is taken: one step, the recording goes on".
+
+Tests: `clip-test`, `cmd-test` and `seq-test` all passed; `make check` exited 0 (no FAIL line); `make golden` "the sound is
+as recorded".
+
 ## 502. The clip commands in random order: `clip-fuzz` (refactor phase 2, Builder T, 2.6)
 
 `tools/clipfuzz.c`, `make clip-fuzz`, in `make check` after `clip-test`, built as `clip-test` is. 200 fixed seeds, 60
