@@ -16611,10 +16611,11 @@ commands each was about. Now every command it sends (message 1) has exactly one 
   Little-endian; the words start at byte 14 of the body. `reap()` sends it for every command that comes back.
 - The two refusals the server makes itself (`refuse_cl`: no room to queue the command, or the audio thread would not
   take it) are 142 answers with code 5 (`FD_E_NOT_ANSWERING`), the command's seq and the same words.
-- Message 133 is no longer sent for a command; its number is not used again.
-  One 133 is left, not a command's: message 4 (the project asked for as a file) when the copy cannot be read, "The
-  engine is not answering. The project could not be read". It has no seq to answer by; the spec names two local
-  refusals, and this third is put to the design session.
+- Message 133 is sent by nothing; its number is not used again. The server's third local refusal, message 4's (the
+  project asked for as a file) when the copy cannot be read, "The engine is not answering. The project could not be
+  read", is a 142 with seq 0 and code 5: seq 0 answers no command, since a page gives none the id 0 (the design
+  session's answer, 17 December 2026; first committed as a 133, put right before step 4). Message 5 (a project file
+  from a page) keeps its 135 and sends no 142.
 - The epoch (488) crosses with the copy (`core/cross.h` `fd_job.epoch`, filled by `sync_begin`). The hello carries
   `"epoch":N`; message 130 is the revision (u32), the epoch (u32), then the file's text from byte 8 of the body.
 - `core/cmd.c`: a command not done always answers a code other than 0: one that left `apply` without a refusal's code
@@ -16647,6 +16648,23 @@ speaks any refusal.
 Tests: `make clip-test` all passed; `make check` as in 489 (the page's three tests wait for Builder P's reader);
 `make golden` matches.
 
+## 491. Tests: each code-2 and code-3 site answers its code; a page sees the epoch rise when another opens a project (refactor phase 1, Builder E)
+
+- `tools/cmdtest.c`: on a kit track whose slot 13 a REC_CLIP waits to record into, eight commands, each refused at its
+  own site: NOTE_TOGGLE (`apply`'s REC_BUSY), a lock on a pad's routing by its id, a lock on a pad's sound, the clip's
+  SPEED (PARAM_SET's three), CLIP_COPY, CLIP_PUT and CLIP_MOVE onto it, and UNDO of a kit tried with something else
+  newest. The first seven answer code 2, the last code 3, each with its own words, and `fd_cmd_rec_busy` says yes to the
+  seven only. A further check: any other refusal answers code 1 ("No such track"), and a command done code 0. Each of
+  REC_BUSY's four sites was given code 1 in turn by hand: the check failed each time.
+- `web/host-test.mjs` (taken by Builder E for this, the design session told): two pages on raw WebSockets. The hello says
+  `proto` 4 and an epoch; the first 130 carries the same. One page sends PROJECT_NEW (seq 4242); the other is sent the
+  whole project with a higher epoch, its text from byte 8; the one that asked is answered by 142, seq 4242, code 0, no
+  words; the other is sent no answer. `client()` also counts an `{answer}` refused as a refusal, beside `{refused}`,
+  so its refusal check holds before and after the page's reader changes.
+
+Tests: `cmd-test` all passed. `host-test` all passed (the epoch case: epoch 4 then 5) with `remote.js` patched by hand
+as in 489, the patch not kept. `make check` otherwise as in 489; `make golden` matches.
+
 ## 492. The audio thread and the WebSocket answer every command the page posts, by its id (refactor phase 1, Builder P)
 
 docs/REFACTOR-SPEC.md, phase 1, "The answer" and "Builder P (page)". The page could not pair a refusal with the command that caused
@@ -16665,9 +16683,9 @@ it: the audio thread posted `{refused, cmd}` (a name), the WebSocket's 133 only 
   gap 3).
 - **`web/js/cmds.js` `sender()`** (the checks' sender, `web/test.mjs`): the reply read as 88 bytes, the words at +16; it also gives `code`
   and `seq`.
-- **The clients of `remote.js` that read `{refused}`:** `web/host-test.mjs`, `web/sounds-test.mjs`, `web/move-check.mjs`,
-  `web/move-lofi.mjs`, `web/move-soak.mjs` take a refused `{answer}`'s words instead; every check reads as it did. (host-test.mjs is
-  Builder P's, by the design session's answer to gap 2.)
+- **The clients of `remote.js` that read `{refused}`:** `web/sounds-test.mjs`, `web/move-check.mjs`, `web/move-lofi.mjs`,
+  `web/move-soak.mjs` take a refused `{answer}`'s words instead; every check reads as it did. `web/host-test.mjs` is Builder E's (491):
+  its `client()` counts a refused `{answer}` already, and it is kept as they wrote it.
 
 Combined with 493: the audio thread's `{answer}` and the page's handler of it cannot land apart (the page would hear no refusal at all
 in between). One commit carries 492 to 495; the tests are 495's.
@@ -16724,9 +16742,7 @@ already did; a page left open across an update asks to be reloaded.
   link closes, one already answered is not; a command while the link is down is answered at once; a host of another protocol is sent
   nothing at all, the page is told `link: "old"`, and every command (one asked before the hello too) is answered with code 4 and the
   approved words. All fail on `eae3c0b` (no answers, no epoch, no protocol check); all pass.
-- **`web/host-test.mjs`** (`make host-test`), new: every command a client sends is answered once, by its id, to that client only (A
-  three, B two; the refusal "No such step" code 1). And the epoch's case: page C opens a project at the server (message 5) while page E
-  is connected; E is sent a snapshot of a higher epoch (1, then 2). Both fail before (no 142, no epoch read); both pass.
+- **`web/host-test.mjs`** is Builder E's (491, the epoch's case on raw WebSockets); with this reader it passes as written.
 - **Self-tests** (`?fresh&vol=0&selftest`): the tests that stood in for `{refused}` stand in for `{answer}` instead, by the command's id
   (`fakeNo`): `land431` (b), `land445` (a) and (c), `z3`, `p345` P4 and P5 a. `land445` (b), the held paste, now checks that nothing is
   said while it has no answer (1.3 s) and that it is said, with its count, once its answer comes. `land445` also checks 449 at the Move:
@@ -16736,7 +16752,7 @@ already did; a page left open across an update asks to be reloaded.
   the first refused by a faked answer that comes after the second was sent: the second's words are said with its count, the first's
   refusal is said, neither id is left waiting.
 
-Checked (one commit, 492 to 495, on Builder E's 488 to 490 merged: `1da1461`, `78ff4d6`, `2c664f2`): `make web`; `make check` exited 0
+Checked (492 to 495, on Builder E's 488 to 491 merged: `1da1461`, `78ff4d6`, `2c664f2`, `c2d456d`, `3a46823`): `make web`; `make check` exited 0
 (no FAIL line); `make golden` "the sound is as recorded"; `make web-test` all passed (287); `make host-test` all passed.
 Self-tests in one page (`?fresh&vol=0&selftest`, the browser pane's 1024 by 768): the 51 numbered tests (`edit304` to `x1`, `answer1`
 among them): 47 passed, among them `answer1`, `land445`, `land431`, `land427`, `z3`, `kit425` and `p345`. `loop4`, `edge368` and

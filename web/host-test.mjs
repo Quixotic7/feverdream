@@ -35,17 +35,18 @@ await new Promise((r) => host.stdout.once("data", r));
 
 // a page's worth of client: the port, its copy of the project, the newest of everything else
 function client() {
-  const c = { port: new RemotePort("ws://127.0.0.1:" + PORT + "/ws"), model: null, tele: null, refused: [], got: [], link: "", answers: [], epochs: [], id: 0 };
+  const c = { port: new RemotePort("ws://127.0.0.1:" + PORT + "/ws"), model: null, tele: null, refused: [], got: [], link: "" };
   c.port.onmessage = ({ data: d }) => {
     if (d.link) { c.link = d.link; c.host = d.host || c.host; }
-    if (d.snapshot) { c.epochs.push(d.epoch); c.model = fromSnapshot(utf8.decode(d.snapshot)); c.snaps = (c.snaps || 0) + 1; }
+    if (d.snapshot) { c.model = fromSnapshot(utf8.decode(d.snapshot)); c.snaps = (c.snaps || 0) + 1; }
     if (d.delta && c.model) { c.deltas = (c.deltas || 0) + 1; if (!applyDelta(c.model, JSON.parse(utf8.decode(d.delta)))) c.port.postMessage({ want: "snapshot" }); }
     if (d.state) c.tele = d;
     if (d.catalog) c.cat = catalogFrom(d.catalog);
-    if (d.answer) { c.answers.push(d.answer); if (!d.answer.ok) c.refused.push(d.answer.words); }      // (every command's answer, by its id: js/remote.js)
+    if (d.refused) c.refused.push(d.refused);
+    if (d.answer && !d.answer.ok) c.refused.push(d.answer.words);      // (the answer every command gets since protocol 4: a refused one's words, docs/M0-AUDIT.md 491)
     if (d.project || d.loaded !== undefined) c.got.push(d);
   };
-  c.send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ id: ++c.id, name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 1 }); return c.id; };
+  c.send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 1 }); };
   c.close = () => { c.port.ws.onclose = null; c.port.ws.close(); };
   return c;
 }
@@ -72,13 +73,8 @@ try {
   await until(() => A.model.tracks[3].name === "SHARED" && B.model.tracks[5].mute === 1 && A.model.bpm === 137);
   ok("and the other way, piece by piece", A.model.tracks[3].name === "SHARED" && A.model.bpm === 137 && B.model.tracks[5].mute === 1 && canon(A.model) === canon(B.model));
 
-  const na = A.answers.length, idNo = A.send("w_toggle", 0, 0, 9999, 60);
+  A.send("w_toggle", 0, 0, 9999, 60);
   ok("a refusal goes to the one who asked, with its reason", await until(() => A.refused.length === 1) && /step/i.test(A.refused[0]) && B.refused.length === 0, A.refused[0]);
-  const aNo = A.answers.find((q) => q.id === idNo);
-  ok("every command is answered once, by its id, to the one who sent it (142): done with code 0, refused with its code and words",
-    A.answers.length - na === 1 && !!aNo && !aNo.ok && aNo.code === 1 && A.answers.slice(0, na).every((q) => q.ok && q.code === 0) && new Set(A.answers.map((q) => q.id)).size === A.answers.length
-      && A.answers.length === A.id && B.answers.length === B.id && B.answers.every((q) => q.ok),
-    "A sent " + A.id + ", answered " + A.answers.length + "; B sent " + B.id + ", answered " + B.answers.length + "; the refusal: " + JSON.stringify(aNo));
 
   A.port.postMessage({ sel: { t: 1, c: 0 } });
   await sleep(120);
@@ -137,16 +133,8 @@ try {
   ok("the project comes back as a file when asked for", C.got[0] && C.got[0].why === "file" && JSON.parse(file || "{}").feverdream === 4 && canon(JSON.parse(file)) === canon(C.model), file.length + " bytes");
 
   const changed = new TextEncoder().encode(file.replace('"SHARED"', '"OPENED"'));
-  const E = client();                                   // another page, connected while C opens a project: it is sent the project whole, of a new epoch
-  await until(() => E.model && E.epochs.length >= 1);
-  const e0 = E.epochs[E.epochs.length - 1], c0 = C.epochs[C.epochs.length - 1];
   C.port.postMessage({ load: changed, name: "song.json", why: "file" });
   await until(() => C.got.length === 2 && C.model.tracks[3].name === "OPENED");
-  await until(() => E.model && E.model.tracks[3].name === "OPENED");
-  const e1 = E.epochs[E.epochs.length - 1];
-  ok("a project opened by one page reaches another as a snapshot of a higher epoch",
-    e0 >= 1 && c0 === e0 && e1 > e0 && E.model.tracks[3].name === "OPENED", "epoch " + e0 + " then " + e1 + " (" + E.epochs.join(", ") + ")");
-  E.close();
   ok("a project is opened from a file, and everyone is sent it whole", C.got[1] && C.got[1].loaded === true && C.got[1].name === "song.json" && C.model.tracks[3].name === "OPENED" && C.snaps >= 2);
   C.port.postMessage({ load: new TextEncoder().encode("{}"), name: "bad.json", why: "file" });
   await until(() => C.got.length === 3);
@@ -295,6 +283,36 @@ try {
       "the whole begins at " + whole[0] + " of 255 and is " + whole[64] + " at its middle; the stretch from its middle begins at " + part[0]);
   }
   C.close();
+  // ---- the epoch (refactor phase 1, docs/M0-AUDIT.md 489, 491): one page opens a project while another is connected; the other is sent the whole
+  // project with a higher epoch. Read from the wire itself: the hello's "epoch", and 130's revision, epoch, then the text from byte 8. The page that
+  // asked is answered by 142, its seq and code 0; the other is not
+  {
+    const raw = () => {
+      const r = { ws: new WebSocket("ws://127.0.0.1:" + PORT + "/ws"), hello: null, snaps: [], answers: [] };
+      r.ws.binaryType = "arraybuffer";
+      r.ws.onmessage = ({ data }) => {
+        if (typeof data === "string") return;
+        const b = new Uint8Array(data), dv = new DataView(data);
+        if (b[0] === 129) r.hello = JSON.parse(utf8.decode(b.subarray(1)));
+        if (b[0] === 130) r.snaps.push({ rev: dv.getUint32(1, true), epoch: dv.getUint32(5, true), text: utf8.decode(b.subarray(9, 9 + 16)) });
+        if (b[0] === 142) r.answers.push({ seq: dv.getUint32(1, true), code: dv.getUint16(5, true), result: dv.getInt32(7, true), rev: dv.getUint32(11, true), words: utf8.decode(b.subarray(15)) });
+      };
+      return r;
+    };
+    const PA = raw(), PB = raw();
+    const up = await until(() => PA.hello && PB.hello && PA.snaps.length && PB.snaps.length, 4000), e0 = PB.hello ? PB.hello.epoch : -1;
+    const rec = new Uint8Array(33), k = new DataView(rec.buffer);
+    rec[0] = 1;                                             // a command: PROJECT_NEW (22), seq 4242, every place -1
+    k.setUint16(1, 22, true), k.setUint16(3, 1, true), k.setUint32(5, 4242, true);
+    for (let i = 0; i < 4; i++) k.setInt16(9 + i * 2, -1, true);
+    PA.ws.send(rec);
+    const came = await until(() => PB.snaps.some((s) => s.epoch > e0) && PA.answers.length, 4000);
+    const s = PB.snaps.find((q) => q.epoch > e0) || {}, a = PA.answers[0] || {};
+    ok("a project made new by one page reaches another whole, with a higher epoch; the page that asked is answered by its seq",
+      up && PB.hello.proto === 4 && e0 >= 1 && PB.snaps[0].epoch === e0 && came && s.text.startsWith("{") && a.seq === 4242 && a.code === 0 && a.words === "" && !PB.answers.length,
+      "proto " + (PB.hello && PB.hello.proto) + "; epoch " + e0 + " then " + s.epoch + "; the answer: seq " + a.seq + ", code " + a.code + ", rev " + a.rev + "; the other page's answers " + PB.answers.length);
+    PA.ws.close(), PB.ws.close();
+  }
 } catch (e) { ok("the checks ran to the end", false, String(e && e.stack || e)); }
 async function findEngineAt() { const r = await fetch(base + "/engine"); return (await r.json()).host; }
 void findEngine;

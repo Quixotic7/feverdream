@@ -32,7 +32,7 @@
  *          replaced, core/cmd.h fd_epoch), then its file's text from byte 8
  *     131  what changed: a delta's text (core/store.c)
  *     132  what moves, about thirty times a second: see w_tele in core/view.c
- *     133  (no longer sent for a command, since protocol 4: except when a project asked for as a file (4) cannot be read)
+ *     133  (sent by nothing since protocol 4: its number is not used again)
  *     134  the project as a file: a length byte and the word that asked for it, then the text
  *     135  a project was opened or not: 0, or 1 and the bits PROJECT_LOAD gives (core/cmd.def); then the word and the name as they came
  *     136  the catalog: every kind of device there is, as JSON (core/registry.c). Sent once, after hello
@@ -44,6 +44,7 @@
  *     142  a command's answer, to the client that sent it, done or refused: its seq (four bytes, as the command gave it),
  *          its code (two: core/cmd.h FD_OK, FD_E_*), its result (four, signed), the revision after it (four), then
  *          the words of a refusal to the end (empty when it was done). Every command (1) has exactly one
+ *          A seq of 0 answers no command: the project asked for as a file (4) could not be read, code 5
  *     137  sound: the number of this piece (four bytes), its frames (two), 44100 (four), then that many frames of two
  *          16-bit channels, least significant byte first. Twenty milliseconds a piece, to those that asked (6)
  *
@@ -410,7 +411,7 @@ static void on_message(int cl, const uint8_t *d, int n)
         if (g_have && (text = st_to_text(&g_copy, &tn)))
             net_send(cl, head, 2 + wn, (const uint8_t *)text, (int)tn);
         else
-            put(cl, 133, "The engine is not answering. The project could not be read", 58);      /* (not a command, so no seq to answer by: still 133 until the design session says otherwise, 489) */
+            answer(cl, 0, FD_E_NOT_ANSWERING, -1, g_copyrev, "The engine is not answering. The project could not be read");     /* seq 0: it answers no command (a page gives none the id 0: 489) */
         free(text);
         break;
     }
