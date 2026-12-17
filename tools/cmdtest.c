@@ -1043,6 +1043,98 @@ int main(void)
         ok("a macro's reach refused answers code 6, as a macro's hold", rr.result == -1 && rr.code == FD_E_HELD_BY_MACRO && !strncmp(rr.err, "A macro reaches", 15), d);
     }
 
+    {   /* the recording rules in one place (core/rec_rule.c, refactor phase 2.1, docs/M0-AUDIT.md 497): every command declares a class, and each class
+         * answers as the engine then does. A REC_CLIP recording into slot 13 of the kit track, waiting to begin; another track's clip 1 holds notes */
+        static const char *const NAME[] = { "TEMPO (none)", "NOTE_TOGGLE on it (clip)", "LANE_SET b 4 on it (clip)", "CAPTURE a 1 on it (clip)",
+            "NOTE_TOGGLE on another clip (clip)", "CLIP_LEN to its length (shape)", "CLIP_LEN to another (shape)", "a lock by hand on a step of it (param)",
+            "its SPEED as it is (param)", "its SPEED changed (param)", "a lock on another clip (param)", "CLIP_MOVE onto it (move)", "CLIP_MOVE from it (move)",
+            "CLIP_MOVE elsewhere (move)", "CLIP_COPY from it (copy)", "CLIP_COPY onto it (copy)", "CLIP_PUT onto it (put)", "CLIP_PUT elsewhere (put)",
+            "CLIP_OP on it (ends)", "CLIP_OP on another clip (ends)", "SCENE_OP delete its row (ends)", "SCENE_OP put a row in (ends)",
+            "SCENE_OP delete another row (ends)", "REC_CLIP on its track (ends)", "TRACK_CLEAR of its track (ends)", "TRACK_CLEAR of another (ends)",
+            "UNDO reaching it (ends)" };
+        enum { N = (int)(sizeof NAME / sizeof NAME[0]) };
+        static const int WANT[N] = { RR_ALLOW, RR_REFUSE, RR_ALLOW, RR_ALLOW, RR_ALLOW, RR_NOTHING, RR_REFUSE, RR_REFUSE, RR_NOTHING, RR_REFUSE, RR_ALLOW,
+            RR_REFUSE, RR_REFUSE, RR_ALLOW, RR_ALLOW, RR_REFUSE, RR_REFUSE, RR_ALLOW, RR_END, RR_ALLOW, RR_END, RR_ALLOW, RR_ALLOW, RR_END, RR_END, RR_ALLOW,
+            RR_END };
+        char d[2400];
+        int i, kt = -1, ot = -1, at = 0, good = 0, every = 1, classes = 0;
+        C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
+        for (i = 0; i < FD_NT && kt < 0; i++)
+            if (P.t[i].type == TY_KIT)
+                kt = i;
+        ot = kt == 1 ? 2 : 1;
+        C(FC_NOTE_TOGGLE, kt, 0, 0, 36, 0, 0);
+        C(FC_NOTE_TOGGLE, ot, 0, 0, 60, 0, 0);
+        C(FC_CLIP_HOLD, kt, 0, 0, 0, 0, 0);
+        C(FC_REC_CLIP, kt, 12, 0, 0, 0, 0);
+        for (i = 0; i < 256; i++) {                         /* (a command with no class is no build: cmd.def's macro has no default) */
+            const int rc = fd_cmd_rec_class(i);
+            every &= rc >= RC_NONE && rc <= RC_ENDS;
+            classes |= 1 << rc;
+        }
+        for (i = 0; i < N; i++) {
+            const int len = P.t[kt].clip[12].len, sp = P.t[kt].clip[12].speed;
+            fd_cmd k = { 0, 0, 7, (int16_t)kt, 12, -1, -1, 0, 0, 0, 0 };
+            int got;
+            switch (i) {
+            case 0: k.op = FC_TEMPO, k.t = -1, k.c = -1, k.v = 120; break;
+            case 1: k.op = FC_NOTE_TOGGLE, k.a = 2, k.b = 36; break;
+            case 2: k.op = FC_LANE_SET, k.b = 4, k.d = 40; break;
+            case 3: k.op = FC_CAPTURE, k.a = 1; break;
+            case 4: k.op = FC_NOTE_TOGGLE, k.c = 3, k.a = 2, k.b = 36; break;
+            case 5: k.op = FC_CLIP_LEN, k.a = len; break;
+            case 6: k.op = FC_CLIP_LEN, k.a = len == 16 ? 32 : 16; break;
+            case 7: k.op = FC_PARAM_SET, k.dv = DV_SOUND, k.pad = 0, k.a = SM_CUT, k.b = 0, k.v = 0.3f; break;
+            case 8: k.op = FC_PARAM_SET, k.dv = DV_SEQ, k.a = CL_SPEED, k.b = -1, k.v = (float)sp; break;
+            case 9: k.op = FC_PARAM_SET, k.dv = DV_SEQ, k.a = CL_SPEED, k.b = -1, k.v = (float)(sp ? 0 : 1); break;
+            case 10: k.op = FC_PARAM_SET, k.c = 3, k.dv = DV_SOUND, k.pad = 0, k.a = SM_CUT, k.b = 0, k.v = 0.3f; break;
+            case 11: k.op = FC_CLIP_MOVE, k.c = 0, k.a = kt, k.b = 12; break;
+            case 12: k.op = FC_CLIP_MOVE, k.a = kt, k.b = 9; break;
+            case 13: k.op = FC_CLIP_MOVE, k.c = 0, k.a = kt, k.b = 9; break;
+            case 14: k.op = FC_CLIP_COPY, k.a = kt, k.b = 9; break;
+            case 15: k.op = FC_CLIP_COPY, k.c = 0, k.a = kt, k.b = 12; break;
+            case 16: k.op = FC_CLIP_PUT; break;
+            case 17: k.op = FC_CLIP_PUT, k.c = 9; break;
+            case 18: k.op = FC_CLIP_OP; break;
+            case 19: k.op = FC_CLIP_OP, k.c = 0; break;
+            case 20: k.op = FC_SCENE_OP, k.t = -1, k.c = -1, k.a = 12, k.b = 3; break;
+            case 21: k.op = FC_SCENE_OP, k.t = -1, k.c = -1, k.a = 12, k.b = 2; break;
+            case 22: k.op = FC_SCENE_OP, k.t = -1, k.c = -1, k.a = 5, k.b = 3; break;
+            case 23: k.op = FC_REC_CLIP, k.c = 14; break;
+            case 24: k.op = FC_TRACK_CLEAR, k.c = -1; break;
+            case 25: k.op = FC_TRACK_CLEAR, k.t = (int16_t)ot, k.c = -1; break;
+            default: k.op = FC_UNDO, k.t = -1, k.c = -1; break;
+            }
+            got = rec_rule(&k);
+            good += got == WANT[i];
+            if (at < (int)sizeof d - 1)
+                at += snprintf(d + at, sizeof d - (size_t)at, "%s%s: %d%s", i ? "; " : "", NAME[i], got, got == WANT[i] ? "" : " (WRONG)");
+        }
+        ok("every command declares a recording class, and every class is used", every && classes == (1 << (RC_ENDS + 1)) - 1, "");
+        ok("each recording class answers allow, refuse, nothing to do or end first, as the engine does", kt >= 0 && good == N, d);
+        {   /* .. and the engine does what the rule says: refused (code 2, nothing changed), nothing done, ended first */
+            fd_reply rr;
+            size_t n0, n1;
+            char *t0 = text(&n0), *t1;
+            const int len = P.t[kt].clip[12].len;
+            int ref, same, nothing, ended;
+            cmd(FC_NOTE_TOGGLE, kt, 12, -1, -1, 2, 36, 0, 0, 0, 0, &rr);
+            ref = rr.result == -1 && rr.code == FD_E_REC_BUSY;
+            cmd(FC_CLIP_COPY, kt, 0, -1, -1, kt, 12, 0, 0, 0, 0, &rr);
+            ref &= rr.result == -1 && rr.code == FD_E_REC_BUSY && !strcmp(rr.err, "Nothing is copied onto a slot being recorded into");
+            t1 = text(&n1);
+            same = n0 == n1 && !memcmp(t0, t1, n0);
+            cmd(FC_CLIP_LEN, kt, 12, -1, -1, len, 0, 0, 0, 0, 0, &rr);
+            nothing = rr.result != -1 && q_rec_clip(kt) == 12;
+            cmd(FC_CLIP_OP, kt, 12, -1, -1, 0, 0, 0, 0, 0, 0, &rr);
+            ended = rr.result != -1 && q_rec_clip(kt) == -1;
+            snprintf(d, sizeof d, "refused with code 2: %d; project unchanged: %d; a length as it is taken, recording on: %d; delete ended it: %d", ref, same, nothing, ended);
+            ok("the engine refuses, does nothing or ends first as its rule says", ref && same && nothing && ended, d);
+            free(t0), free(t1);
+        }
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+
     free(a);
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

@@ -1,5 +1,6 @@
 plat/web/web.c
 core/cmd.c
+core/rec_rule.c
 core/view.c
 core/demo.c
 core/model.c

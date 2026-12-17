@@ -40,6 +40,9 @@ EXPORT int w_cmd(const fd_cmd *k, const void *blob, int nblob) { return fd_cmd_a
 /* the reply, 88 bytes, little-endian (core/cmd.h fd_reply; docs/M0-AUDIT.md 488): seq u32 at +0, rev u32 at +4, result i32 at +8,
  * code i32 at +12 (core/cmd.h FD_OK, FD_E_*), then the words at +16, NUL-ended, empty when it was done */
 EXPORT const fd_reply *w_reply(void) { return &g_reply; }
+/* what a recording does to the command at w_cmdbuf, by the engine's one rule (core/rec_rule.c, docs/M0-AUDIT.md 497): 0 nothing stands in its way, 1 refused
+ * (code 2), 2 taken with nothing to do, 3 a recording ends first. It changes nothing */
+EXPORT int w_rec_rule(void) { return rec_rule(&g_cmd); }
 EXPORT unsigned w_rev(void) { return fd_rev(); }
 EXPORT unsigned w_epoch(void) { return fd_epoch(); }     /* the project's epoch: one more each time it is replaced (488) */
 /* what changed since this was last asked, as text for a client's copy of the project (core/store.c): 0 when nothing
