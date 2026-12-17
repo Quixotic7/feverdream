@@ -457,7 +457,8 @@ const send1 = (f, ...a) => {
   if ((f === "w_pad" && a[2] > 0) || (f === "w_midiin" && (a[1] & 0xf0) === 0x90 && a[3] > 0)) zHandAt = performance.now();     // a note played by hand: ZONES' chosen zone follows it (zonesFollow)
   const m = command(f, a, { lock: { t: loT(), c: loC(), step: lockStep }, sel, inst: instOf, arm: !noRec && ui.arm !== false });     // (the chosen step's owner, the lane owner: a return's step locks only the return's values, BETA-18-REVIEW-2 R3, 306)        // the call as a command (js/cmds.js): what it means is all in the record
   if (!m) return;
-  { const bc = busyClip(m.name, m.k); if (bc >= 0 && recSlot(m.k.t, bc)) { recBusy(m.k.t, bc); return false; } }     // (its clip being recorded into: not sent, 474)
+  { const t0 = m.k.t, i0 = !model || !(t0 >= 0 && t0 < 8) ? -1 : m.k.c >= 0 && m.k.c < 16 ? m.k.c : model.tracks[t0].clip | 0;     // the page's copy of its clip; with no session clip named, the track's chosen one (503)
+    const bc = busyClip(m.name, m.k, i0 >= 0 ? { ...clipOf(model, t0, i0), i: i0 } : null); if (bc >= 0 && recSlot(m.k.t, bc)) { recBusy(m.k.t, bc); return false; } }     // (its clip being recorded into: not sent, 474)
   let flags = null;
   if (arrange && ui.tab === 1 && isClipEdit(m.name, m.k) && m.k.c >= 0 && m.k.c < 16) {      // the first change to a linked item's notes, opened from the timeline: it becomes its own (the arranger's notes 1), one step of undo with the change
     const it = arrChosen();
@@ -4458,7 +4459,10 @@ function itemMenu(t, it, at) {
       if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
       if (at <= it.at || at >= it.at + it.len) return say("A SPLIT FALLS INSIDE THE ITEM: THE GRID LINE NEAREST THE POINTER IS AT ITS EDGE.");
       send("w_arredit", t, it.at, 3, at); say(label + " IS SPLIT AT " + posWords(at).toUpperCase() + "."); } },
-    ...(it.own ? [{ label: "LINK IT TO ITS CLIP AGAIN", tip: "Play its session clip again, " + clipName(t, (clipOf(model, t, it.clip).src | 0)) + "; its own clip is thrown away. Undo brings it back", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", t, it.at, 7, 0); say(label + " ON THE TIMELINE IS LINKED TO ITS SESSION CLIP AGAIN."); } }]
+    ...(it.own ? ((clipOf(model, t, it.clip).src | 0) === 255 ? [] : [{ label: "LINK IT TO ITS CLIP AGAIN", tip: "Play its session clip again, " + clipName(t, (clipOf(model, t, it.clip).src | 0)) + "; its own clip is thrown away. Undo brings it back", pick: () => {     // (not offered when its session clip is gone, src 255: the engine refuses it, docs/REFACTOR-SPEC.md 2.4)
+      if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
+      const s0 = sentId, src = clipOf(model, t, it.clip).src | 0; send("w_arredit", t, it.at, 7, 0);
+      landSay(sentId !== s0 ? sentId : 0, t, src, 0, label + " ON THE TIMELINE IS LINKED TO ITS SESSION CLIP AGAIN"); } }])     // (said from its answer: a refusal says its own words, docs/M0-AUDIT.md 503)
       : [{ label: "MAKE IT ITS OWN", tip: "Give this item a copy of its clip that is its alone: a change to it is heard here only", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrMakeOwn(t, it); } }]),
     { label: "DELETE", tip: "Take it off the timeline" + (it.own ? ", its own clip with it" : "") + ". Undo brings it back", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", t, it.at, 5, 0); selArr = null; say(w + " IS DELETED."); } }]);
 }

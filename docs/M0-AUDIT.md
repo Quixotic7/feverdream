@@ -16883,3 +16883,44 @@ on; F3 also, where Q3 had left the chosen clip on an empty slot, that slot's use
 exactly. Nothing else is skipped. Taken out by hand, the Q4 entry makes the check fail at once (seed 22).
 
 Tests: `make check` exit 0; `make golden` matches.
+
+## 503. The page's copy of the recording rule held to the engine's; LINK not offered without a session clip (refactor phase 2, Builder T, 2.7)
+
+On Builder E's 2.1 merged (`5f2decf`, audit 497). `w_rec_rule()` answers for the command at `w_cmdbuf()`: 0 allow, 1
+refuse, 2 nothing to do, 3 end first.
+
+- **`web/test.mjs`, new check:** with a `REC_CLIP` recording running (track 2, clip 6), every command the engine lists
+  (`w_cmds`) whose class in `core/cmd.def` is not `RC_MOVE`, `RC_COPY` or `RC_PUT`, with the fields that matter, is
+  packed into `w_cmdbuf` as the page packs it and asked of `w_rec_rule()`; `busyClip` is asked with the clip as the
+  page's copy has it, as `send1` gives it. The page refuses exactly where the engine answers 1. Fields: the clip being
+  recorded, another clip, another track; `LANE_SET` b 0 to 5; `CAPTURE` a 0 to 2; `PARAM_SET` locks on steps 0, 7
+  and 255 (the sound, the mixer, another clip), values with no step (b -1, -2), the sequencer's other values, and the
+  clip's own SPEED, FEEL, LENGTH and DIRECTION changed, as they are, out of range, with no session clip named (the
+  chosen clip), on an own clip's number and on another clip; `CLIP_LEN` and `CLIP_SPAN` changed, as they are, and out
+  of range. 90 cases are answered other than 0: 55 refused, 15 nothing to do, 20 end first; none disagrees.
+- **Where they disagreed** (the design session's answers D1 to D4, 17 December 2026, in the spec):
+  - D1: a move, a copy and a paste of or onto a slot being recorded into are refused by the engine (code 2, its words)
+    and were never `busyClip`'s; they stay the engine's (the page's own guards in `pasteClip`, `cutClip` and the
+    drops as they were). A second new check: each onto the slot being recorded into is refused with code 2 and its
+    words, the project unchanged.
+  - D2: a shape or one of the clip's own values set to what the clip has already: the engine does nothing (2); the
+    page refused it as being recorded. `busyClip(name, k, q)` now takes the page's copy of the clip and works out, by
+    the engine's arithmetic (`span_do`, `len_do`, `m_clip_bound`, `m_clip_fit`, `seq_changes`), whether anything
+    would change; if not, the page sends it.
+  - D3: `PARAM_SET` is a lock when b is a step, 0 to 255, as the engine reads it, no longer by the page's own `lock`
+    mark. Every record the page builds has b a step exactly when `lock` is set: nothing a player sees changes.
+  - D4: the clip's own values with no session clip named mean the track's chosen clip, as in the engine; `busyClip`
+    names it from the page's copy. `send1` (`web/js/main.js`) gives `busyClip` that copy: the clip named, else the
+    track's chosen one. `CLIP_SPAN` and `CLIP_LEN` left `BUSY` for the shape test.
+  With `cmds.js` as it was before, the check fails (D2 and D4 cases).
+- **The LINK row** (`main.js`, the timeline item's menu): LINK IT TO ITS CLIP AGAIN is not offered for an own clip whose
+  `src` is 255 (its session clip gone: Builder E's 2.4 makes such clips and refuses LINK on them). Its words are said
+  from its answer, through `landSay`, once the page's copy has reached the answer's revision; a refusal says the
+  engine's own words instead.
+
+Tests: `make web`; `make check` exit 0 (`web-test` all passed, the two new checks among them; `clip-fuzz` 0 failing; a first
+run's `seq-test` timing check, "never stall a block", failed at a load of about 5 with a 3.5 ms block and passed alone at
+383 us, then the whole run again exited 0); `make golden` "the sound is as recorded". Self-tests in one page
+(`?fresh&vol=0&selftest`, 1600 by 1000), the 51 numbered tests `edit304` to `x1` in order: 48 passed, `rec474` (the
+page's guard on a clip being recorded into) among them; `sel430`, `keys423` and `kitname` failed, the three that fail on
+the baseline in the full run.
