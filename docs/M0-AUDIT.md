@@ -16304,3 +16304,17 @@ or a kit's refusal never begins with those words.
   and the test chose it by setting `selPt` (its `ok` did not ask `pointShown`). The page is right (a hidden lane draws nothing to press).
   Now the test shows the lane first, as the lanes' list does (`w_arrview`, no step of undo), hides it again after, and `ok` asks
   `pointShown`. Before: `pointShown` false; after: true.
+
+## 481. No release is packaged that fails its checks (refactor phase 0.2, Builder M)
+
+`.github/workflows/release.yml`, job `build`: a new step "The checks (make check)" after "The page (make web)" and before "The Move's
+programs and the module (make package)". It takes the same Emscripten (`emsdk_env.sh`), since `web-test` and `host-test` need the page's
+engine, and runs `make check`. A failure is said as a warning and `make check` runs once more; a second failure fails the step, and so
+the job: no module is built or published (the `release` job `needs: build`).
+
+Checked by reading, as the spec allows: no tag was pushed and `act` is not on this computer. The steps run in the order they are written,
+each in a fresh shell, so the step runs after the page is built (its `fd.wasm` is what `web-test` loads) and before `make package`. The
+shell is `bash -e` (GitHub's default): `a || { b; c; }` does not stop at `a`'s failure, and the block's status is `c`'s, the second run.
+
+Not known yet: whether every one of `make check`'s tests passes on `ubuntu-latest`. They have run on this computer (macOS) until now.
+The first run of the workflow (a push that changes `release.yml` builds without publishing) will show it.
