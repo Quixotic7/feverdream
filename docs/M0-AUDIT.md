@@ -14685,3 +14685,28 @@ After the three branches are merged (builder 13's engine, 8977293): `rec3`'s two
 the page reads each slot's state, so it should pass unchanged, but it has run only against this worktree's engine (3d12b29). The engine's
 own refusals (REC_CLIP's, CLIP_COPY's, CLIP_PUT's) reach the page as any refusal and are said in its capitals; with the page refusing the
 same cases first (423), `keys423` passes before and after the merge alike.
+
+## 428. `make check` fails on a new use of `sel.t` / `sel.c` in one of the page's actions (BETA-18-REVIEW-6 step 6)
+
+While a return or the master is shown, `sel.t` and `sel.c` still name the hidden track; an action means what is shown (`shownT()`,
+`shownC()`, `loT()`, `loC()`). Faults of that kind came back review after review (S11 in this one). A test tool, no product code.
+
+- **The check (`web/selcheck.mjs`, `make sel-test`, run by `make check`):** in `web/js/main.js`, the page's self-tests left out, it counts
+  `sel.t` and `sel.c` on each line that begins an action (a `click:`, `pick:`, `drop:`, `dbl:`, `drag:`, `start:`, `hold:`, `menu:`,
+  `sweep:` or `end:` arrow) under the function it stands in, and in the keydown handler's body, against `web/selcheck-baseline.json`
+  (today: 139 uses in 25 places, 55 of them in the keydown body; none marked, the baseline holds them). More than its baseline in a place
+  fails, naming the place, its lines and what to do: use `shownT()` / `shownC()` (or `loT()` / `loC()`), or end the line with a comment
+  `hidden-track: meant` and the reason, which is not counted. `node web/selcheck.mjs --write` writes the baseline anew (when a use is taken
+  out, or with the design session's yes for a new one).
+- **Its limit (in its header too):** it reads text. A helper called from an action is not followed; an action's arrow that runs on over
+  further lines is counted on its first line only; a use guarded by an earlier return still counts. It catches a new direct use, not
+  every way the hidden track can be reached.
+
+Proof: a scratch copy of `main.js` with EDIT's COPY THE CLIP row made to copy `sel.t, sel.c`: "FAIL sel.t / sel.c in an action of editMenu:
+2 uses, 0 allowed; its lines ...: 3249 ...", exit 1; the same line with `// hidden-track: meant (...)`: ok, exit 0; the tree as committed:
+ok, 139 uses, 139 in the baseline.
+
+To know for 427 (S9) after the merge: builder 13's b8d9f62 places a pasted held clip's locks by their devices as they were when held, and
+on its own track drops and counts a lock whose device is gone. The page counts "did not fit" from the destination slot (the locks given
+less the locks there), so across tracks its count agrees with the engine's; a paste onto its own track is said with no count, as before
+(366), so a lock dropped there is not said. Only after the merge can `land427` be run against that engine; it has run against 3d12b29's.
