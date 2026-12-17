@@ -14630,3 +14630,58 @@ something).
 Tests: `fdSelfTest.kit425()` (page; the kit chosen by its row, Escape and Cmd+Z by their keys, the engine made silent by setting the page's
 port aside). Ordinary first: heard, Escape, "HAS ITS OWN PADS AGAIN". Before: `undoSaid`, `silentEnded`, `silentSaid` false. After: all
 pass, with `p345`.
+
+## 426. A kept sound file goes to a place only when it is that file (BETA-18-REVIEW-6 S2)
+
+Proven first, by reading and by the self-test below on the tree before. What a kept file carries: `{ t, slot, name, data, ch }`, its name the
+bare name it was loaded under; the page's own engine names a page sound `"page:" + name` (core/dsp.c `d_sample_set2`, `d_sample_lend`), so
+two different KICK.wav give two places the same reference: the project itself cannot tell them apart. Only a stored sound (a host's,
+`proj:NAME-hhhhhhhh.wav`) carries a mark of what it holds. On the tree before (382's `samplesFollow`, by bare name, from wherever kept):
+pad 1 naming KICK426 with no file kept here, a different KICK426 put on pad 5: pad 1 was given pad 5's file (a reload or EXPORT WITH ITS
+SOUNDS would carry pad 5's sound as pad 1's); two different KICK426 on pads 3 and 4, both cleared, pad 4's clear undone as an undo from the
+Move arrives: pad 4 was given one of the two by guess.
+
+- **The rule (the design session's, the beta frozen: no new reference format, nothing new written into projects):** a place whose kept
+  file has the name its reference asks for keeps it. A place with none is given one only from the FREE files: set aside, or kept under a
+  place that no longer names them; a file a place still names is never handed to another (a pad copy or swap made by the page still moves
+  the map in `send1`, as before). Among the free files of its name: one sound (one file, or several holding the same frames) is given;
+  different sounds, none, and the page says once, naming the place and the name: "TWO DIFFERENT SOUNDS ARE NAMED KICK426: PAD 4 OF KIT HAS
+  NO FILE KEPT HERE. LOAD IT AGAIN." (words mine, please check). A reference that carries a mark is given only a free file of that mark.
+  A file that becomes unnamed is set aside (382); CLEAN releases those (417).
+- **The mark:** `fileFor` (web/js/bundle.js) and the host's `fd_host_keep2` (core/sounds.c) are the same function by reading: FNV-1a 32 over
+  the frames' float bytes, the left's then the right's (the page holds a sound of two channels as its left frames then its right), shown as
+  8 hex digits; so a page file and a stored reference are compared by that mark (`sampMark`). The set-aside list is now by name and mark,
+  so two different files of one name are both kept aside.
+- **With the page's own Cmd+Z in the page's own engine,** `padsResync` fetches each page sound back from the engine after the undo: the
+  right file comes back whatever this function did (seen in the test).
+- **For the owner, after beta 18:** a mark in a page sound's own reference (`page:NAME-hhhhhhhh`) would make every case exact; not built.
+- **To know, not built:** two different sounds of one name on two pads, swapped and the swap undone from the Move (not the page's Cmd+Z):
+  each pad names the same reference, so which file is whose cannot be told without a mark in the reference.
+
+Tests: `fdSelfTest.smp426()` (page; sounds by `putSound`, clears as the page sends them, undos by Cmd+Z and, for the Move's route, by
+`w_undo` alone). Ordinary first: the file kept under its pad. Before (the test on 382's code): `reviewCase`, `moveNone`, `moveTold` false.
+After: all pass; the same sound twice free is handed out; `smp382` (a swap and a clear undone, different names, by Cmd+Z), `clean417`, `x3`,
+`z2`, `kitname`, `u23` pass in the same page, and `strips()` (only `bigBtn`, the preview's size, as before).
+
+## 427. Two pastes or moves onto other tracks in a second: both said, in order (BETA-18-REVIEW-6 S9)
+
+Proven first by the self-test below on the tree before: BASS's clip with a lock on its instrument pasted onto the kit by Cmd+V twice, one
+straight after the other: only the second's words were said ("PASTED INTO CLIP 6 OF KIT, 1 LOCK DID NOT FIT."), the first's lost (one
+`landWait`). Not shown: a count taken at the wrong moment while the project changes elsewhere (a step of KEYS toggled every 15 ms during the
+paste): the count was right.
+
+- **The fix (`web/js/main.js`, the page only: no new answer from the engine in the frozen beta):** each paste or move across tracks waits
+  on its own destination slot (`landWaits`), lands when that slot has changed, takes the count of locks that did not fit from the slot as it
+  is then, and is said in order (two that land in one look said together); one that never lands is dropped after 3 s without words of its
+  own (a refusal has its own). Before, one that had not landed in a second was said without its count.
+
+Tests: `fdSelfTest.land427()` (page; Cmd+C and Cmd+V by their keys, slots pressed). Ordinary first: one paste, "1 LOCK DID NOT FIT". Before:
+`bothSaid` false. After: all pass.
+
+Also in this commit: `fdSelfTest.drag1()` asks that a press made dead by Escape (415) does nothing at its let-go (`escNoClick`: nothing
+chosen, launched or opened). It passes: a press carried before Escape has moved, and a moved press is let go as a drop, never a click.
+
+After the three branches are merged (builder 13's engine, 8977293): `rec3`'s two-track case ends both by RECORD 2, each at its own bar line;
+the page reads each slot's state, so it should pass unchanged, but it has run only against this worktree's engine (3d12b29). The engine's
+own refusals (REC_CLIP's, CLIP_COPY's, CLIP_PUT's) reach the page as any refusal and are said in its capitals; with the page refusing the
+same cases first (423), `keys423` passes before and after the merge alike.
