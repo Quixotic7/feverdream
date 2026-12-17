@@ -176,8 +176,9 @@ static void test_move(void)
     ok("move from the slot being recorded into is refused, nothing changed",
        refused(FC_CLIP_MOVE, 1, 4, 1, 9, "A slot being recorded into is not moved, and nothing is moved onto it", why, sizeof why), why);
     fd_cmd_apply(&(fd_cmd){ FC_CLIP_MOVE, 0, 0, 1, 0, -1, -1, 1, 4, 0, 0 }, 0, 0, &R);
-    snprintf(why, sizeof why, "refused %d, words \"%s\", REC_BUSY by fd_cmd_rec_busy %d", R.result == -1, R.err, fd_cmd_rec_busy(&R));
-    ok("Q2: move's refusal on a recorded slot has words of its own: fd_cmd_rec_busy does not call it REC_BUSY", R.result == -1 && !fd_cmd_rec_busy(&R), why);
+    snprintf(why, sizeof why, "refused %d, code %d, words \"%s\", REC_BUSY by fd_cmd_rec_busy %d", R.result == -1, R.code, R.err, fd_cmd_rec_busy(&R));
+    ok("Q2: move's refusal on a recorded slot answers code 2 (FD_E_REC_BUSY) and keeps words of its own", R.result == -1 && R.code == FD_E_REC_BUSY && fd_cmd_rec_busy(&R)
+       && strncmp(R.err, "That clip is being recorded", 27), why);
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     /* the plain Record's playing clip (the transport's Record over a clip that was there): a move refuses it */
     fresh();

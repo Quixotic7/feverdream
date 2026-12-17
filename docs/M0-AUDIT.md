@@ -16570,3 +16570,32 @@ Node 26 does not.
 Tests: on the Mac, `sounds-test` all passed; `host-test` all passed twice running (a first run at a load average near 7
 failed three of its timing checks, 85 ms on the server's jobs before one block, and passed when run again, as the
 hand-over notes of those checks say). Not reproduced on Node 24 here: GitHub's next run is the check.
+
+## 488. Every refusal carries a code beside its words; the project carries an epoch (refactor phase 1, Builder E, the engine's part)
+
+A program told one refusal from another by comparing its words: `fd_cmd_rec_busy` (`core/cmd.c`) matched REC_BUSY's
+sentence, and the page matches REC_BUSY's and the kit's. A project opened at the Move reached the page as an undo does
+(449). Phase 1 of the refactor (docs/REFACTOR-SPEC.md, "Every command gets an answer") gives each a number.
+
+- `core/cmd.h`: the codes, beside the words: `FD_OK` 0, `FD_E_REFUSED` 1, `FD_E_REC_BUSY` 2, `FD_E_KIT_STAYS` 3,
+  `FD_E_NO_ENGINE` 4 (made by the page), `FD_E_NOT_ANSWERING` 5 (made by the server). `fd_reply` becomes
+  `seq u32, rev u32, result i32, code i32, err[64]`: 88 bytes, little-endian.
+- `core/cmd.c`: `refuse(r, words)` sets code 1; a new `refuse_code(r, code, words)` sets the others. Code 2 on REC_BUSY's
+  four sites (`apply`'s `rec_busy` and the three of PARAM_SET) and on the recorded-slot refusals of `CLIP_COPY`,
+  `CLIP_PUT` and `CLIP_MOVE`, each keeping its own words. Code 3 on UNDO's "The kit stays on". No refusal's words
+  change. `fd_cmd_rec_busy` reads the code, not the words: it now also answers yes for the three recorded-slot
+  refusals (inventory question 2).
+- `core/ctl.c`: `refused()` tells REC_BUSY by `R.code`. The three recorded-slot refusals are therefore said once in an
+  event and held back after, as REC_BUSY's are (465, 470).
+- The epoch: `fd_epoch()`, 1 at launch, one more each time PROJECT_NEW, PROJECT_DEMO or PROJECT_LOAD replaces the
+  project (a project file sent by a page, message 5, is a PROJECT_LOAD). Undo does not change it.
+- `plat/web/web.c`: `w_reply()`'s layout said in a comment: `seq` at +0, `rev` at +4, `result` at +8, `code` at +12,
+  the words at +16 (NUL-ended). New `w_epoch()`.
+- `tools/cliptest.c`: Q2's pinned check follows its answer: move's refusal on a recorded slot answers code 2, keeps
+  words of its own, and `fd_cmd_rec_busy` now says yes to it.
+
+The page's worklet (Builder P's part) still reads the words at +12: until it reads +16, `web-test`'s refusal checks see
+the code's byte, not the words.
+
+Tests: `make web` builds `fd.wasm` with `w_epoch`. `make check`: every C check passes, `clip-test` with Q2's new check;
+`web-test` fails only where it reads a refusal's words through the worklet (15 checks, each `"\u0001"`), as said above.

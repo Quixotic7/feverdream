@@ -33,9 +33,21 @@ typedef struct {
     float v;
 } fd_cmd;
 
-typedef struct {
+/* What a command's answer says, beside its words (docs/REFACTOR-SPEC.md phase 1, docs/M0-AUDIT.md 488). A refusal's
+ * words say why to a person; its code says what kind of refusal it is to a program, which never reads the words */
+enum {
+    FD_OK = 0,                  /* done */
+    FD_E_REFUSED = 1,           /* refused; the words say why (every refusal not below) */
+    FD_E_REC_BUSY = 2,          /* a clip or slot is being recorded into (REC_BUSY, and move's, copy's and paste's recorded-slot refusals) */
+    FD_E_KIT_STAYS = 3,         /* "The kit stays on": an undo of a kit put on, something having been changed since */
+    FD_E_NO_ENGINE = 4,         /* the page has no engine (its link is down): made by the page itself */
+    FD_E_NOT_ANSWERING = 5      /* the server could not queue it (plat/net/serve.c) */
+};
+
+typedef struct {               /* 88 bytes, little-endian: seq +0, rev +4, result +8, code +12, err +16 (plat/web/web.c w_reply) */
     uint32_t seq, rev;          /* rev: the project's revision after it */
     int32_t result;             /* what the command gives back, where it gives something; -1 with err set: refused */
+    int32_t code;               /* FD_OK, or the kind of refusal: FD_E_* above */
     char err[64];               /* why it was refused, in words; empty: it was done */
 } fd_reply;
 
@@ -87,6 +99,9 @@ void fd_cmd_finish(fd_prep *p);
 
 /* The project's revision: it goes up by one with every command that changed the project. */
 uint32_t fd_rev(void);
+/* The project's epoch: 1 at launch, and one more each time the project is replaced (opened, made new, the demo). An undo
+ * does not change it (docs/REFACTOR-SPEC.md phase 1, docs/M0-AUDIT.md 488) */
+uint32_t fd_epoch(void);
 
 /* What has changed since this was last asked: the pieces a client is sent again. Asking clears it. */
 typedef struct {

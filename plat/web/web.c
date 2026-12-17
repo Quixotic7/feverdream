@@ -37,8 +37,11 @@ EXPORT void *w_blob(int n)
     return g_blob;
 }
 EXPORT int w_cmd(const fd_cmd *k, const void *blob, int nblob) { return fd_cmd_apply(k, blob, nblob, &g_reply); }
+/* the reply, 88 bytes, little-endian (core/cmd.h fd_reply; docs/M0-AUDIT.md 488): seq u32 at +0, rev u32 at +4, result i32 at +8,
+ * code i32 at +12 (core/cmd.h FD_OK, FD_E_*), then the words at +16, NUL-ended, empty when it was done */
 EXPORT const fd_reply *w_reply(void) { return &g_reply; }
 EXPORT unsigned w_rev(void) { return fd_rev(); }
+EXPORT unsigned w_epoch(void) { return fd_epoch(); }     /* the project's epoch: one more each time it is replaced (488) */
 /* what changed since this was last asked, as text for a client's copy of the project (core/store.c): 0 when nothing
  * did; else w_deltalen bytes from the pointer it gave */
 static char *g_delta;

@@ -876,7 +876,7 @@ static void refused(void)
 {
     if (g_hush)                                         /* (a REC_BUSY refusal said already in this event: 465) */
         return;
-    if (!fd_cmd_rec_busy(&R)) {                         /* any other refusal: as it was (470) */
+    if (R.code != FD_E_REC_BUSY) {                      /* any other refusal: as it was (470); told by its code, not its words (488) */
         refused_say();
         return;
     }
