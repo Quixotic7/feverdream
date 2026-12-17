@@ -16664,3 +16664,30 @@ Tests: `make clip-test` all passed; `make check` as in 489 (the page's three tes
 
 Tests: `cmd-test` all passed. `host-test` all passed (the epoch case: epoch 4 then 5) with `remote.js` patched by hand
 as in 489, the patch not kept. `make check` otherwise as in 489; `make golden` matches.
+
+## 496. The Move tells "held by a macro", "no room" and "nothing to capture" by code, not by words: codes 6, 7 and 8 (refactor phase 1, Builder E)
+
+The first reading of the combined branch found six places where the Move's `core/ctl.c` still told refusals apart by
+their words (`strncmp` on `R.err` or on the words `c_lib_done` is given), which "Done when" rules out. The spec's
+codes table gains three rows (17 December 2026); every word stays as it was.
+
+- `core/cmd.h`: `FD_E_HELD_BY_MACRO` 6, `FD_E_NO_ROOM` 7, `FD_E_NOTHING_CAPTURED` 8.
+- `core/cmd.c`: code 6 on PARAM_SET's two "A macro holds that value: turn the macro" (a track's macro, a strip's);
+  code 7 on every refusal with `NO_ROOM` ("More than the Move can play at once: take a device out first"), 14 sites:
+  TRACK_COPY (2), PRESET_LOAD (3), STRIP_FX (2), RETURN_SET, ENGINE, INSERT_SET, INSERT_ADD, DEVICE_POWER,
+  PAD_SOURCE and TRACK_TYPE; code 8 on CAPTURE's "Nothing was played to capture".
+- `core/ctl.c`: `refused_say`'s three tests (the macro that holds the value named, "TOO MUCH", "HELD BY / A MACRO"),
+  the two knob turns that say a macro's hold, and CAPTURE's "NOTHING / PLAYED YET" read `R.code`. `c_lib_done` is
+  given the code as a fourth argument and shows "TOO MUCH" by code 7.
+- `core/app.c`: `lib_step` passes the refused PRESET_LOAD's or KIT_LOAD's code, or 0 where nothing refused it (a file
+  not read or written, no room for another name). What the Move shows and says is as it was: each test matched
+  exactly the refusals that now carry its code (no other refusal's words begin "More than" or "Nothing was played").
+  One exception is put to the design session: `m_map_why`'s "A macro reaches the instrument, ..." (a MAP refused)
+  also began "A macro", and so was shown as "HELD BY / A MACRO"; it keeps code 1 until the design session says.
+- `tools/cmdtest.c`: seventeen commands, each refused at its own site with its code and its words: the two macro holds,
+  thirteen of the fourteen NO_ROOM sites, CAPTURE with nothing played, and PAD_SOURCE refused with code 1 (its NO_ROOM
+  site needs an instrument from outside on a pad, which the test has none of). Each coded site was set back to code 1
+  by hand in turn: the check failed for every one it reaches, 16 of the 17.
+
+Tests: `cmd-test` all passed; `make check` as in 489 (the page's tests wait for Builder P's reader); `make golden`
+matches.

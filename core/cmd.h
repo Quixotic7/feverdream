@@ -41,7 +41,10 @@ enum {
     FD_E_REC_BUSY = 2,          /* a clip or slot is being recorded into (REC_BUSY, and move's, copy's and paste's recorded-slot refusals) */
     FD_E_KIT_STAYS = 3,         /* "The kit stays on": an undo of a kit put on, something having been changed since */
     FD_E_NO_ENGINE = 4,         /* the page has no engine (its link is down): made by the page itself */
-    FD_E_NOT_ANSWERING = 5      /* the server could not queue it (plat/net/serve.c) */
+    FD_E_NOT_ANSWERING = 5,     /* the server could not queue it (plat/net/serve.c) */
+    FD_E_HELD_BY_MACRO = 6,     /* "A macro holds that value: turn the macro" */
+    FD_E_NO_ROOM = 7,           /* "More than the Move can play at once: take a device out first" (core/cmd.c NO_ROOM) */
+    FD_E_NOTHING_CAPTURED = 8   /* "Nothing was played to capture" (CAPTURE) */
 };
 
 typedef struct {               /* 88 bytes, little-endian: seq +0, rev +4, result +8, code +12, err +16 (plat/web/web.c w_reply) */

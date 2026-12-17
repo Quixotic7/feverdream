@@ -863,7 +863,7 @@ static void lib_step(void)
     char *text = 0;
     fd_project *rk = 0;                                 /* (a return's effects rack's scratch project: 294) */
     size_t n = 0;
-    int ok = 0, nrefs = 0, i;
+    int ok = 0, nrefs = 0, i, code = 0;                 /* code: a refused command's (496) */
     if (!what)
         return;
     snprintf(sub, sizeof sub, "%s", C.lib_sub), snprintf(name, sizeof name, "%s", C.lib_name);
@@ -930,7 +930,7 @@ static void lib_step(void)
             app_unlock();
             fd_cmd_finish(&p);
             if (!ok)
-                snprintf(why, sizeof why, "%s", r.err);
+                snprintf(why, sizeof why, "%s", r.err), code = r.code;
         }
         break;
     default:
@@ -942,7 +942,7 @@ static void lib_step(void)
     free(text);
     app_lock();
     C.lib_ask = LIB_NONE;
-    c_lib_done(what, ok, ok ? name : why);
+    c_lib_done(what, ok, ok ? name : why, ok ? 0 : code);
     app_unlock();
 }
 
