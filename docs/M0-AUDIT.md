@@ -14784,9 +14784,9 @@ Tests: `tools/fm1test.c` block 414+ (loop mode, a strip's step). On 973a9f7's `c
 own path changed here is 412's, with `g_pg_dn[i] = 0` added to it. A Move with no FM-1 sees nothing new beyond 412's: no state is held
 after the list shuts.
 
-## 414b. A mixer step let go while a list is open lets go with no click (found with 414's addendum; the number: 400-414 used up, asked of the design session)
+## 440. A mixer step let go while a list is open lets go with no click (found with 414's addendum; numbered 440 by the design session)
 
-Reproduced first by `tools/fm1test.c` block 414b, by the Move's own buttons, on c3cf5aa's files: Session Mode on CLIP, step 1 (track 1's S1)
+Reproduced first by `tools/fm1test.c` block 440, by the Move's own buttons, on c3cf5aa's files: Session Mode on CLIP, step 1 (track 1's S1)
 held, Shift + step 2 (Setup's list), step 1 let go quickly with the list open: track 1 was muted.
 
 - **Cause:** a mixer step's release is taken first in `on_note` (`mix_step_up`), before the list's check, and acted as its column's click
@@ -14796,5 +14796,5 @@ held, Shift + step 2 (Setup's list), step 1 let go quickly with the list open: t
 - **What a Move with no FM-1 sees differently:** a mixer step held, a Shift + step list opened, the step let go quickly while the list is
   open: no mute, solo, arm or stop of that column any more. Nothing else.
 
-Tests: `tools/fm1test.c` block 414b. Ordinary first: step 1 clicked with no list mutes track 1, clicked again unmutes it. Then the case above:
+Tests: `tools/fm1test.c` block 440. Ordinary first: step 1 clicked with no list mutes track 1, clicked again unmutes it. Then the case above:
 track 1's mute and solo as they were. After it: a click with no list still mutes and unmutes. Before: 1 FAIL. After: all pass.

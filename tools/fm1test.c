@@ -2639,7 +2639,7 @@ int main(void)
         said("");
     }
 
-    /* 414b (the design session, found with 414's addendum): a mixer step held (Session Mode: step 1 is track 1's S1, its mute), a Shift + step list
+    /* 440 (the design session, found with 414's addendum): a mixer step held (Session Mode: step 1 is track 1's S1, its mute), a Shift + step list
      * opened, the step let go within a hold's time with the list open: let go, no click, track 1's mute as it was. Ordinary first, by the Move's
      * own buttons: a quick click of step 1 with no list mutes track 1, a second (apart from the first) unmutes it */
     {
@@ -2655,7 +2655,7 @@ int main(void)
         fd_midi_in(s1), step(40), fd_midi_in(s1u), step(FD_DOUBLE_MS + 100);
         const int m1 = P.t[0].mute;
         fd_midi_in(s1), step(40), fd_midi_in(s1u), step(FD_DOUBLE_MS + 100);
-        ok("414b: Session Mode, step 1 clicked with no list: track 1 muted, clicked again: unmuted, as before", ses && m1 == !m0 && P.t[0].mute == m0 && P.t[0].solo == s0);
+        ok("440: Session Mode, step 1 clicked with no list: track 1 muted, clicked again: unmuted, as before", ses && m1 == !m0 && P.t[0].mute == m0 && P.t[0].solo == s0);
         fd_midi_in(s1), step(40);
         mv(49, 127), step(20), fd_midi_in(s2), step(30), fd_midi_in(s2u), step(30), mv(49, 0), step(30);
         const int open = C.ov != 0;
@@ -2663,8 +2663,8 @@ int main(void)
         const int mute = P.t[0].mute, solo = P.t[0].solo;
         for (i = 0; i < 3 && C.ov; i++)
             mv(51, 127), step(20), mv(51, 0), step(20);
-        printf("     414b: step 1 held, Shift + step 2's list %d, step 1 let go with it open: track 1 mute %d -> %d, solo %d -> %d\n", open, m0, mute, s0, solo);
-        ok("414b: a mixer step held, Shift + step 2's list, the step let go quickly with the list open: no click, track 1's mute and solo as they were",
+        printf("     440: step 1 held, Shift + step 2's list %d, step 1 let go with it open: track 1 mute %d -> %d, solo %d -> %d\n", open, m0, mute, s0, solo);
+        ok("440: a mixer step held, Shift + step 2's list, the step let go quickly with the list open: no click, track 1's mute and solo as they were",
            open && mute == m0 && solo == s0);
         if (P.t[0].mute != m0)
             c_fm1_cmd(FC_TRACK_MUTE, 0, -1, m0, 0, 0, 0), step(20);
@@ -2672,7 +2672,7 @@ int main(void)
         fd_midi_in(s1), step(40), fd_midi_in(s1u), step(FD_DOUBLE_MS + 100);
         const int m2 = P.t[0].mute;
         fd_midi_in(s1), step(40), fd_midi_in(s1u), step(FD_DOUBLE_MS + 100);
-        ok("414b: .. after it, step 1 clicked with no list still mutes and unmutes track 1", m2 == !m0 && P.t[0].mute == m0);
+        ok("440: .. after it, step 1 clicked with no list still mutes and unmutes track 1", m2 == !m0 && P.t[0].mute == m0);
         sm_home();
         said("");
     }

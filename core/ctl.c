@@ -5908,7 +5908,7 @@ static int mix_step_up(int i)                           /* 1: it was held as one
     if (!b->down)
         return 0;
     b->down = 0;
-    if (c_mix_steps() && !b->used && C.now - b->t < FD_HOLD_MS && !C.ov) {     /* (a list open: let go with no click, as a clip's step is: 414b) */
+    if (c_mix_steps() && !b->used && C.now - b->t < FD_HOLD_MS && !C.ov) {     /* (a list open: let go with no click, as a clip's step is: 440) */
         if (c_cols_sx()) {                              /* the second bank, or Session Mode among the returns: the columns' own (34 C; 289) */
             if (i / 2 < 3 && !(i & 1)) sx_s1(i / 2, b->t);
             else if (i / 2 < 3) sx_s2(i / 2);
