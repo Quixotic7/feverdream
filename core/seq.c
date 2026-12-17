@@ -1659,6 +1659,7 @@ typedef struct {
     int8_t was;         /* the clip the player held before REC_CLIP (with the clock stopped, REC_CLIP puts its clip there at once) */
     uint8_t speed;      /* the speed it is recorded at: a change of it ends the recording first (F, 394) */
     uint8_t sel0;       /* the track's chosen clip before REC_CLIP */
+    uint8_t used0;      /* the slot's used mark before REC_CLIP (a used blank slot: the chosen one, a new track's first: 456) */
     int max;            /* the furthest step its playhead reached, -1 none yet */
     int64_t t0;         /* the tick its own clip began; -1 not yet */
     int64_t end;        /* RECORD 2: it ends on this tick, its clip's coming bar line; -1 none */
@@ -1698,6 +1699,7 @@ static void rn_end_at(int t, int64_t at)                /* ended at once (by tic
         return;
     if (RN[t].t0 < 0) {                                 /* its wait withdrawn and what played plays on; the chosen clip the one before (Q3, 384) */
         m_clip_init(&P.t[t].clip[c]);
+        P.t[t].clip[c].used = RN[t].used0;              /* (put back as it was, its used mark too: 456) */
         fd_touch_clip(t, c);
         if (p->queued == c)
             p->queued = -1;
@@ -1722,12 +1724,12 @@ static void rn_off_at(int64_t at)                       /* Record off by itself 
     fd_rec_off();
 }
 static void rn_off(void) { rn_off_at(Q.tick + 1); }
-void q_rec_new(int t, int c, int sel0, int was)
+void q_rec_new(int t, int c, int sel0, int was, int used0)
 {
     const fd_play *p = &Q.tr[t];
     if (t < 0 || t >= FD_NT || c < 0 || c >= FD_NC)
         return;
-    RN[t].c1 = (int8_t)(c + 1), RN[t].was = (int8_t)was, RN[t].sel0 = (uint8_t)(sel0 & (FD_NC - 1));
+    RN[t].c1 = (int8_t)(c + 1), RN[t].was = (int8_t)was, RN[t].sel0 = (uint8_t)(sel0 & (FD_NC - 1)), RN[t].used0 = (uint8_t)(used0 != 0);
     RN[t].max = -1, RN[t].t0 = -1, RN[t].end = -1, RN[t].speed = P.t[t].clip[c].speed;
     if (Q.playing && p->clip == c && p->queued == -1)  /* (its launch started the clock and the clip with it, just now) */
         RN[t].t0 = p->t0;
@@ -1894,16 +1896,7 @@ static void rec_take(int t, int pitch, int vel)
     int k;
     if (p->clip >= 0 && p->clip < FD_NCA && !(g_rkept[t][p->clip >> 6] >> (p->clip & 63) & 1)) {
         g_rkept[t][p->clip >> 6] |= 1ull << (p->clip & 63);
-        if (RN[t].c1 == p->clip + 1 && RN[t].t0 >= 0) { /* a new clip being recorded: kept as cut to its bars begun now, not as far as it has grown ahead (395) */
-            static fd_clip as;
-            int bars;
-            as = P.t[t].clip[p->clip];
-            bars = rn_bars(t, Q.tick + 1);
-            bars = bars < 1 ? 1 : bars > FD_NPAGE - as.la ? FD_NPAGE - as.la : bars;
-            as.len = (uint16_t)(bars * 16), as.pages = (uint16_t)(as.la + bars);
-            u_push_rec_as(t, p->clip, g_rpass, &as);
-        } else
-            u_push_rec(t, p->clip, g_rpass);
+        u_push_rec(t, p->clip, g_rpass);                /* (a new clip being recorded: the step's shape is the recording's when undone, 453) */
     }
     {
             fd_clip *c = &P.t[t].clip[p->clip];

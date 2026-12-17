@@ -487,7 +487,7 @@ static int rec_land(void)
     cl->au = (uint8_t)(q->slot + 1), cl->as = (float)((double)lat / n), cl->ae = (float)((double)(lat + body) / n);
     cl->ae = cl->ae > 1 ? 1 : cl->ae;
     cl->len = (uint16_t)steps, cl->speed = 5, cl->used = 1;
-    m_clip_fit(cl);
+    m_clip_bound(cl);                                   /* (a loop moved on the slot before: within its room, 455) */
     if (P.t[t].clip_sel != c)
         P.t[t].clip_sel = (uint8_t)c;
     if (Q.playing) {
@@ -1616,7 +1616,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     case FC_REC_CLIP: {                                 /* the page's record button on an empty slot (docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365) */
         fd_clip *cl;
-        int sel0, was;
+        int sel0, was, used0;
         if (SXT(t))
             return refuse(r, "A return's clips hold locks: nothing is recorded into them");
         if (c >= FD_NC)                                 /* (an own clip, 16 and up, is the timeline's: 384) */
@@ -1632,7 +1632,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "A recording is ending at the bar");
         if (q_rec_clip(t) >= 0)                         /* a second on the same track: the first ends at once, cut to its bars; Record stays on (383) */
             q_rec_cut(t, 0);
-        sel0 = P.t[t].clip_sel, was = Q.tr[t].clip;
+        sel0 = P.t[t].clip_sel, was = Q.tr[t].clip, used0 = cl->used;
         u_push(g_name ? g_name : "EDIT", t, c), g_markh[t][c] = clip_hash(cl);     /* always a step of its own, even where the slot is as it was last kept (385) */
         u_mark_rec(sel0);                               /* (its undo stops what plays the slot and gives back the chosen clip: 395) */
         touch_clip(t, c);
@@ -1640,7 +1640,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         cl->used = 1;
         snprintf(cl->name, sizeof cl->name, "CLIP %d", c + 1);
         launch_at(t, c, q_when(t, c));                  /* (its own launch, before it records: a launch of it while it records does nothing, B1, 392) */
-        q_rec_new(t, c, sel0, was);
+        q_rec_new(t, c, sel0, was, used0);
         if (!Q.rec)
             q_rec_pass();
         Q.rec = 1;
@@ -2604,10 +2604,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 p->clip = (int8_t)now;
             if (p->queued == was)
                 p->queued = (int8_t)now;
-            {   /* .. and the chosen clip: an undo gives back the one chosen before the move, a redo takes it as the move did (Q7, 386; 398) */
+            {   /* .. and the chosen clip: only what the move did to it is reversed (redone). As the move left it (as it was before it): back to as it was
+                 * before (as the move left it); the moved clip chosen where it lies now: it follows the clip; else it stays (Q7, 386; 454) */
                 uint8_t *const sel = u_mv_t >= FD_NT ? &P.ssel[u_mv_t - FD_NT] : &P.t[u_mv_t].clip_sel;
-                if (!k->a && u_mv_sel >= 0 && u_mv_sel < FD_NC)
-                    *sel = (uint8_t)u_mv_sel;
+                const int left = k->a ? u_mv_sel : u_mv_sela, give = k->a ? u_mv_sela : u_mv_sel;
+                if (left >= 0 && *sel == left && give >= 0 && give < FD_NC)
+                    *sel = (uint8_t)give;
                 else if (*sel == was)
                     *sel = (uint8_t)now;
             }
@@ -3308,6 +3310,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     u_push_mix(g_name, t, k->a);
                 if (dv == DV_MIX && k->b == -1 && c < 0)        /* a move of its mixer, while the session is written into the arrangement: a point on the timeline */
                     arr_write(t, k->a, v);
+                if (dv == DV_SEQ && k->a == CL_LEN && tr->clip[tr->clip_sel].len != (uint16_t)lroundf(v))
+                    rec_end_on(t, tr->clip_sel);        /* (its length, a shape command: the recording ends first, 453) */
                 if (dv == DV_SEQ && k->a == CL_SPEED && tr->clip[tr->clip_sel].speed != (uint8_t)lroundf(v))
                     rec_end_on(t, tr->clip_sel);        /* the speed of a clip being recorded into: the recording ends first, cut at the speed it had (F, 394) */
                 if (dv == DV_SEQ && k->a >= CL_SPEED)
@@ -4153,6 +4157,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_CLIP_SPAN: {
         fd_clip *cl = SXCL(t, c);                       /* (a strip's too, 255) */
         int top;
+        if (!SXT(t))
+            rec_end_on(t, c);                           /* (a shape command on the clip being recorded into: the recording ends first, 453) */
         edit(k, t, c);
         if (k->a >= 0)
             cl->la = (uint16_t)(k->a >= FD_NPAGE ? FD_NPAGE - 1 : k->a);
@@ -4232,10 +4238,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_CLIP_LEN: {
         fd_clip *cl = SXCL(t, c);                       /* (a strip's too, 274) */
+        if (!SXT(t))
+            rec_end_on(t, c);                           /* (a shape command on the clip being recorded into: the recording ends first, 453) */
         edit(k, t, c);
         cl->len = (uint16_t)(k->a < 1 ? 1 : k->a > FD_NS ? FD_NS : k->a);
         cl->used = 1;
-        m_clip_fit(cl);
+        m_clip_bound(cl);                               /* (within its loop's room: a loop from page 9 holds 128 steps, 455) */
         break;
     }
     case FC_AUDIO_CLIP: {
@@ -4436,8 +4444,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 if (items)
                     u_push_arr(nm, t), u_join_last();
             }
-            if (a == t)
-                u_mark_move(t, c, b, sx ? P.ssel[t - FD_NT] : P.t[t].clip_sel);      /* (an undo or redo of it: the player follows the clip, C2, 380; the chosen clip as it was, 398) */
+            const int sel_before = sx ? P.ssel[t - FD_NT] : P.t[t].clip_sel;
             r->result = clip_into(&src, t, a, b, 0, 0);
             m_clip_init(SXCL(t, c));
             touch_clip(t, c), touch_clip(a, b);
@@ -4461,6 +4468,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     if (items)
                         touch_arr(t);
                 }
+                u_mark_move(t, c, b, sel_before, sx ? P.ssel[t - FD_NT] : P.t[t].clip_sel);     /* (an undo or redo of it: the player follows the clip, C2, 380;
+                                                                                                 * the chosen clip as before the move and as it left it, 454) */
             } else {                                    /* to another: a wait dropped, the track it left stopped as a deleted clip's is */
                 if (p->queued == c)
                     p->queued = -1;

@@ -2333,7 +2333,7 @@ typedef struct { uint8_t na; fd_arr arr[FD_NARR]; uint16_t napt; fd_apt apt[FD_N
 /* the strips' effects, kept for undo (docs/M0-AUDIT.md 234): what each place holds, its values, its id, its data beside them */
 typedef struct { uint8_t ret[2], ret_ins[2], xk[3][FD_NINS], rnone; uint16_t xoff; float retp[2][FD_INSP], xp[3][FD_NINS][FD_INSP], fx[FX_NP];
                  uint32_t id_fx[4], xid[3][FD_NINS]; int16_t xblob[3][FD_NINS][FD_MBLOB]; fd_mm sxm[3]; } fd_strips;
-static struct { char what[24]; int8_t t, c, ps, pb, qs, kv, mt, mf, mto, msel, rcsel; uint8_t j; uint16_t rp; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
+static struct { char what[24]; int8_t t, c, ps, pb, qs, kv, mt, mf, mto, msel, msela, rcsel; uint8_t j, rshape; uint16_t rp; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
 __attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
 __attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
 __attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
@@ -2447,7 +2447,8 @@ static int u_room(const char *what, int t, int c)
         u_n -= k;
     }
     snprintf(U[u_n].what, sizeof U[u_n].what, "%s", what);
-    U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c, U[u_n].j = 0, U[u_n].rp = 0, U[u_n].mt = -1, U[u_n].msel = -1, U[u_n].rcsel = -1;
+    U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c, U[u_n].j = 0, U[u_n].rp = 0, U[u_n].mt = -1, U[u_n].msel = -1, U[u_n].msela = -1, U[u_n].rcsel = -1;
+    U[u_n].rshape = (uint8_t)(c >= 0 && c < FD_NCA && t >= 0 && t < FD_NT && q_rec_clip(t) == c);      /* kept while REC_CLIP records into it: its shape is the recording's (453) */
     return u_n;
 }
 void u_push(const char *what, int t, int c)
@@ -2458,13 +2459,11 @@ void u_push(const char *what, int t, int c)
 /* A Record pass (docs/mockups/arm/NOTES.md): clip c of track t as it was before the pass first wrote into it. Every
  * clip one pass writes into is one step of undo with the others: a step joined to the one before it if that one is
  * this pass's too (j), so undo and redo take them all at once */
-void u_push_rec(int t, int c, int pass) { u_push_rec_as(t, c, pass, &P.t[t].clip[c]); }
-/* .. kept as `as` (a new clip being recorded: as cut to its bars begun at that moment, not as far as it has grown ahead: 395) */
-void u_push_rec_as(int t, int c, int pass, const fd_clip *as)
+void u_push_rec(int t, int c, int pass)
 {
     const int join = u_n > 0 && !u_r && U[u_n - 1].rp == (uint16_t)pass && pass;
     const int i = u_room("RECORD", t, c);
-    U[i].snap = *as, U[i].rp = (uint16_t)pass, U[i].j = (uint8_t)(join && i > 0);
+    U[i].snap = P.t[t].clip[c], U[i].rp = (uint16_t)pass, U[i].j = (uint8_t)(join && i > 0);
     u_n++, u_r = 0;
 }
 /* the newest step is REC_CLIP's own: its undo stops what plays the slot and gives back the chosen clip sel0 (395) */
@@ -2612,12 +2611,12 @@ void u_push_sclip(const char *what, int s, int ci)     /* -12: strip s's clip ci
 void u_join_last(void) { if (u_n > 1 && !u_r) U[u_n - 1].j = 1; }
 /* the newest step, with the steps joined to it, is a clip moved within track (or strip) t from slot from to slot to: an undo or redo of it
  * says so (u_mv_*), so the player follows the clip (C2, docs/M0-AUDIT.md 380) */
-int u_mv_t = -1, u_mv_from, u_mv_to, u_mv_sel = -1;
-void u_mark_move(int t, int from, int to, int sel)       /* sel: the chosen clip before the move, which its undo gives back (398) */
+int u_mv_t = -1, u_mv_from, u_mv_to, u_mv_sel = -1, u_mv_sela = -1;
+void u_mark_move(int t, int from, int to, int sel, int sela)     /* sel, sela: the chosen clip before the move and as the move left it (454) */
 {
     int i = u_n - 1;
     while (i >= 0) {
-        U[i].mt = (int8_t)t, U[i].mf = (int8_t)from, U[i].mto = (int8_t)to, U[i].msel = (int8_t)sel;
+        U[i].mt = (int8_t)t, U[i].mf = (int8_t)from, U[i].mto = (int8_t)to, U[i].msel = (int8_t)sel, U[i].msela = (int8_t)sela;
         if (!U[i].j)
             break;
         i--;
@@ -2860,7 +2859,7 @@ static const char *u_swap(int i)
     u_was_chain = U[i].c < 0 && U[i].c != -7 && U[i].c != -8 && U[i].c != -9 && U[i].c != -10 && U[i].c != -11 && U[i].c != -12 && U[i].c != -13 && U[i].c != -14, u_was_track = U[i].t;
     u_was_what = U[i].what;
     if (U[i].mt >= 0)
-        u_mv_t = U[i].mt, u_mv_from = U[i].mf, u_mv_to = U[i].mto, u_mv_sel = U[i].msel;
+        u_mv_t = U[i].mt, u_mv_from = U[i].mf, u_mv_to = U[i].mto, u_mv_sel = U[i].msel, u_mv_sela = U[i].msela;
     if (U[i].rcsel >= 0)
         u_rc_t = U[i].t, u_rc_c = U[i].c, u_rc_sel = U[i].rcsel;
     if (U[i].c == -3)
@@ -2926,7 +2925,10 @@ static const char *u_swap(int i)
         u_tmp = *live;
         *live = U[i].snap;
         U[i].snap = u_tmp;
-        m_clip_bound(live);                             /* (a clip put back whole is within its bounds, whatever it was kept as: 395) */
+        if (U[i].rshape)                                /* kept while REC_CLIP recorded into it: its content as kept, its shape as it is now, all three together, so the take's
+                                                           length and its playhead's phase stay; the other side keeps the live clip whole (453) */
+            live->la = u_tmp.la, live->len = u_tmp.len, live->pages = u_tmp.pages;
+        m_clip_bound(live);                             /* (a clip put back is within its bounds, whatever it was kept as: 395) */
     }
     return U[i].what;
 }

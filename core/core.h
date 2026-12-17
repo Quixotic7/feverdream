@@ -798,9 +798,8 @@ void u_push_mix(const char *what, int t, int id);      /* one value of track t's
 void u_push_launch(const char *what);                   /* the project's LAUNCH AT kept, as one step of undo */
 void u_push_row(const char *what, int rs);              /* a scene's row as cmd.c keeps it (rs), as one step of undo */
 void u_join_last(void);
-void u_mark_move(int t, int from, int to, int sel);     /* the newest step (and those joined to it): clip from of track or strip t moved to slot to (380); sel the chosen clip before (398) */
-extern int u_mv_sel;
-void u_push_rec_as(int t, int c, int pass, const fd_clip *as);      /* a Record pass's step, the clip kept as `as` (395) */
+void u_mark_move(int t, int from, int to, int sel, int sela);       /* the newest step (and those joined to it): clip from of track or strip t moved to slot to (380); sel, sela the chosen clip before the move and as it left it (454) */
+extern int u_mv_sel, u_mv_sela;
 void u_mark_rec(int sel0);                              /* the newest step is REC_CLIP's own; sel0 the chosen clip before it (395) */
 extern int u_rc_t, u_rc_c, u_rc_sel;                    /* the last undo or redo took back REC_CLIP's own step: its track, slot, the chosen clip before; u_rc_t -1 none */
 void m_clip_bound(fd_clip *c);                          /* its loop within its 256 steps, its pages reaching the loop's end (395) */
@@ -1462,7 +1461,7 @@ int q_capture_n(int t);                                 /* how many are kept for
 void q_capture_clear(void);                             /* all of them forgotten */
 int q_armed(int t);                                     /* track t is armed: the chosen one, or one armed as well (docs/mockups/arm/NOTES.md) */
 void q_rec_pass(void);                                  /* Record goes on: a new pass, one step of undo for every clip it writes into */
-void q_rec_new(int t, int c, int sel0, int was);        /* clip c of track t is a new clip being recorded: it grows, and is cut when Record ends (REC_CLIP, docs/M0-AUDIT.md 365); sel0 the chosen clip before, was the clip its player held */
+void q_rec_new(int t, int c, int sel0, int was, int used0);        /* clip c of track t is a new clip being recorded: it grows, and is cut when Record ends (REC_CLIP, docs/M0-AUDIT.md 365); sel0 the chosen clip before, was the clip its player held */
 int q_rec_clip(int t);                                  /* the new clip track t is recording, -1 none (383) */
 int q_rec_sel0(int t);                                  /* .. and the track's chosen clip before it */
 void q_rec_cut(int t, int off);                         /* track t's ends at once, cut to the bars begun (empty if none began); off 1: Record goes off with it, and every other (383) */

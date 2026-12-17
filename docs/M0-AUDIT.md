@@ -14908,3 +14908,87 @@ CLIP_COPY uses too, and changes nothing where the carry never makes two; its und
 `make check` for 395-399: the first run failed only `voice-test`'s "stopping ends the speech program" again (load 4.8); `make voice-test`
 alone passed; the whole check again: EXIT 0, 2208 ok rows. One commit holds the five audits: their code shares the same lines of
 `core/cmd.c`, `core/model.c` and `core/core.h` and could not be split without a hand-made patch.
+
+## 453. Undo and redo never change the shape of a clip through a step kept while REC_CLIP recorded into it (the third reader; the invariant replaces 395's "snapshot whole")
+
+Said first by `test_rec_reader2` and rows 12a and 25 on the tree before (`1a4d335`): 7 FAIL. 395's cut snapshot shortened the clip under a
+running playhead: row 12a's own take (a note in bar 1, UNDO at 1.6 bars) was cut to 32 and given back 16 steps, so the playhead, at step 25,
+wrapped to 0 mid-bar and played eight sixteenths off the bar; a redo did not mend it. Every other step kept during a recording still held the
+grown-ahead clip: a step toggled at 0.5 bar, RECORD 0 at 0.8, UNDO: 32 steps and 2 pages where it was cut to 16; a knob's lock the same.
+
+- **The invariant (the design session's):** undo and redo never change `la`, `len` or `pages` of a clip through a step kept while that clip
+  was being recorded into by REC_CLIP. Such a clip's shape changes only by the recording's own growth and end, and by shape commands, which
+  are steps of their own.
+- **The fix (`core/model.c`, `core/seq.c`, `core/cmd.c`):**
+  - (a) A step kept on a clip while `q_rec_clip(t)` is that clip is marked so in the journal (`rshape`, set in `u_room` for every clip step:
+    `mark`'s edits, a Record pass's notes, a knob's recorded lock). When undo or redo puts it back, the clip's content is the step's and its
+    `la`, `len` and `pages` are the live clip's at that moment, the three together (after the recording's end and cut, if the undo ended it);
+    the other side of the journal keeps the live clip whole. 395's cut copy (`u_push_rec_as`) is taken out: a pass keeps the clip as it is.
+  - (b) The shape commands on the clip being recorded into end the recording first, then are ordinary steps of their own: CLIP_SPAN (`la`,
+    `len`, `pages`), CLIP_LEN, the clip's LENGTH value (PARAM_SET `DV_SEQ` `CL_LEN`, to another length), and CLIP_OP's double (it ended it
+    already, 383). Named and not shape commands of a recording: a strip clip's own (SCLIP, SSTEP: a strip is never recorded into), BAKE
+    (ends first), an audio recording's landing (no REC_CLIP clip). A note put past the clip's pages raises `pages` by `m_clip_fit`, as ever;
+    its step keeps the shape rule above.
+  - (c) REC_CLIP's own step as 395 built it (`rcsel`): it is kept before the recording begins, so it is not marked, and its undo puts the
+    slot back whole. (d) `m_clip_bound` stays on every restore.
+- Row 12a now expects after the UNDO: its notes gone, the take's 2 bars, the playhead in phase (`rt_phase`: on the step the time since its
+  clip began gives, within a step), after the redo the same with the notes. Row 25 expects CLIP_SPAN to end the recording first (2 bars
+  begun at 1.5), then its loop moved.
+
+Tests: `test_rec_reader2` 453 (a note in bar 1 and in bar 2 of a 2-bar take, a step toggled, a knob's lock: each ended, undone, redone,
+undone, the length the take's and the playhead in phase throughout; CLIP_LEN and LENGTH while it records end it first), `test_rec_table` 12a
+and 25. Before: FAIL but the note in bar 2 (395's snapshot cut at bar 2 happened to be the take). After: all pass.
+
+## 454. A move's undo reverses only what the move did to the chosen clip (replacing 398 (b))
+
+Said first by `test_rec_reader2` on `1a4d335`: 2 FAIL. 398 (b) gave back the chosen clip from before the move whatever had been chosen since:
+clip 6 chosen, clip 1 moved to slot 3, then the moved clip (3) chosen, UNDO: 6, where 386 had it follow its clip back to 1; or clip 8 chosen,
+UNDO: 6. The Move's Undo after a page's move reaches it (the clip its pads and steps edit).
+
+- **The rule:** the undo reverses what the move did to the choice and only that. **The fix (`core/model.c`, `core/cmd.c`):** the move's step
+  keeps the chosen clip before the move and as the move left it (`u_mark_move(..., sel, sela)`, marked after the move has made its change).
+  On undo: the chosen clip still as the move left it becomes what it was before; the moved clip chosen at its new slot follows it back; any
+  other stays. Redo the mirror. A return's `P.ssel` the same. A move to another track changes no chosen clip and marks none.
+- 398 (b)'s check (clip 1 moved onto the chosen slot 3, undone: 3 again) passes under this rule too.
+
+Tests: `test_rec_reader2` 454 (the moved clip chosen after the move: undo 1, redo 3, undo 1; clip 8 chosen: 8 throughout), `test_move_more`.
+
+## 455. CLIP_LEN and an audio recording's landing keep a clip within its 256 steps
+
+Said first by `test_rec_reader2` on `1a4d335`: FAIL. `la` can be other than 0 on an audio clip and on any slot: CLIP_SPAN takes any track's
+clip, an empty slot too (`core/cmd.c` CLIP_SPAN has no kind's refusal), from the page; the Move's own CLIP_SPAN writers are builder 14's to
+say (`slice_to_kit` in `core/ctl.c` was not read for this: not my area). So: CLIP_SPAN's loop from page 9 on a track's slot, CLIP_LEN 256:
+the clip reached step 384 with 24 pages; an audio track's empty slot given a loop from page 9, then 20 bars recorded into it and landed
+(`rec_land`): `la` 8, `len` 256, step 384, 24 pages, and saved so.
+
+- **The fix (`core/cmd.c`):** CLIP_LEN and `rec_land` end with `m_clip_bound` (a no-op at `la` 0): the length is cut to the loop's room
+  (128 steps from page 9), the pages to 16. CLIP_LEN on the clip being recorded into ends the recording first (453 b).
+
+Tests: `test_rec_reader2` 455 (both writers, by commands). Before: FAIL (384, 24 pages; the landing the same). After: 256, 16.
+
+## 456. A recording called off before it began puts its slot back as it was, its used mark too
+
+Said first by `test_rec_reader2` on `1a4d335`: FAIL. REC_CLIP into the chosen used blank slot (a new track's first), RECORD 0 before its bar:
+the slot was left unused (`m_clip_init`), the chosen clip on a slot that is no clip; the chosen-clip repair ran only where the chosen clip
+before was another.
+
+- **The fix (`core/seq.c`, `core/cmd.c`):** REC_CLIP passes the slot's used mark before it (`used0`); a call-off puts it back with the blank
+  clip. With that a redo of REC_CLIP's step brings back a used slot too.
+- **To know (the reader's):** a redo of REC_CLIP's own step alone brings back an empty used clip, not launched and not recording, on which
+  REC_CLIP is refused; the next redo brings its notes.
+
+Tests: `test_rec_reader2` 456. Before: FAIL (used 0). After: as it was, chosen.
+
+## 457. Checks of the guard itself, and of REC_CLIP's undo where the chosen clip was another
+
+- `m_clip_bound` on four bad clips (`la` 16; `len` 0; `la` 15 with `len` 80; `pages` 24): each within after it. (395 (1) passes with the
+  guard deleted, since the fault it showed came from 392's C: this one cannot.)
+- 395 (2) with a used blank slot that is not the chosen one, so that REC_CLIP's undo gives the chosen clip back (`core/cmd.c` UNDO's `rcsel`
+  branch): the slot as it was, not played, the chosen clip the one before.
+- 398 (b) as 454 rules it: `test_rec_reader2` 454 and `test_move_more`.
+
+Tests: `test_rec_reader2` 457. They pass on `1a4d335` (the code they check was there) and fail without it.
+
+Before (`1a4d335`), this round's checks: 11 FAIL. After: all pass. One commit holds 453-457: they share lines of `core/model.c` (`u_room`,
+`u_mark_move`), `core/core.h` and `core/cmd.c`.
+`make check` for 453-457: EXIT 0, 2218 ok rows.
