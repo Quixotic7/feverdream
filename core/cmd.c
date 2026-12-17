@@ -2731,11 +2731,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             }
         }
         marks_forget();
-        if (r->result && u_sc_t >= 0 && u_sc_t < FD_NT) {     /* a clip moved to another track or deleted, undone or redone: the chosen clip as it was before it (as it
+        for (i = 0; r->result && i < FD_NT; i++) if (u_sc_sel[i] >= 0) {     /* a clip moved to another track or deleted, undone or redone: the chosen clip as it was before it (as it
                                                                  * left it), where it is still as the step left it (the owner's answer 3; 498) */
-            const int left = k->a ? u_sc_sel : u_sc_sela, give = k->a ? u_sc_sela : u_sc_sel;
-            if (P.t[u_sc_t].clip_sel == left && give >= 0 && give < FD_NC && give != left)
-                P.t[u_sc_t].clip_sel = (uint8_t)give, touch_track(u_sc_t);
+            const int left = k->a ? u_sc_sel[i] : u_sc_sela[i], give = k->a ? u_sc_sela[i] : u_sc_sel[i];
+            if (P.t[i].clip_sel == left && give >= 0 && give < FD_NC && give != left)
+                P.t[i].clip_sel = (uint8_t)give, touch_track(i);
         }
         if (r->result && u_mv_t >= 0 && u_mv_t < FD_NT + 3) {     /* a clip moved within its track, undone or redone: its player and a wait on it follow it, at the same
                                                                      * step, no restart; never left on the slot it left (C2, docs/M0-AUDIT.md 380) */
@@ -2761,9 +2761,23 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 m_mac_apply(&P, t2, -1);
             if (u_was_chain)                            /* a track's devices are as they were: nothing rings on from the ones that went, nor from its MIDI effects */
                 q_hush(u_was_track), x_insert_reset(u_was_track), d_all_off(u_was_track);
-            for (t2 = 0; t2 < FD_NT; t2++)              /* a launch waiting on a slot the undo or redo emptied waits no more, as after a move or a delete (H2, 501) */
+            for (t2 = 0; t2 < FD_NT; t2++) {            /* a launch waiting on a slot the undo or redo emptied waits no more, as after a move or a delete (H2, 501) */
+                const int s2 = P.t[t2].clip_sel % FD_NC;
                 if (Q.tr[t2].queued >= 0 && Q.tr[t2].queued < FD_NCA && !P.t[t2].clip[Q.tr[t2].queued].used)
                     Q.tr[t2].queued = -1;
+                if (!P.t[t2].clip[s2].used) {           /* .. and a chosen slot it emptied: chosen before the command (as the undo found it, for a redo), it stays
+                                                           chosen, an empty clip (answer B); else the choice moves as a delete's (the owner's answer 3), and the other
+                                                           way gives it back */
+                    const int ns = u_sel_before(k->a, t2) == s2 ? s2 : clip_chosen_after(t2, s2);
+                    clip_chosen_set(t2, s2, ns);
+                    if (ns != s2) {
+                        if (k->a)
+                            u_mark_sel(t2, s2, ns);
+                        else
+                            u_sel_redo(t2, ns, s2);
+                    }
+                }
+            }
             touch_all();
         }
         break;

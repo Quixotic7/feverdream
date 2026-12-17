@@ -792,6 +792,40 @@ static void test_exact(void)
            && Q.tr[5].clip == 3, why);
     }
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* .. and an undo that empties the chosen slot moves the choice as a delete does (answer 3): nearest above, else below; its redo gives it back
+     * (clip-fuzz seed 179, 501) */
+    fresh();
+    notes(5, 1, 2), notes(5, 4, 1);
+    C(FC_CLIP_MOVE, 5, 0, 2, 0, 0, 0);                  /* (the starter clip on slot 1 to another track) */
+    C(FC_CLIP_COPY, 5, 1, 5, 0, 0, 0);
+    C(FC_LAUNCH, 5, 0, 1, 0, 0, 0);
+    a = text();
+    {
+        int s1, u1;
+        UNDO();
+        s1 = P.t[5].clip_sel, u1 = used(5, 0);
+        REDO();
+        b = text();
+        snprintf(why, sizeof why, "after the undo: chosen %d, slot 1 used %d; after the redo: chosen %d, the project %s", s1 + 1, u1, P.t[5].clip_sel + 1,
+                 same(a, b) ? "as it was" : "DIFFERS");
+        ok("H2: an undo that empties the chosen slot chooses the nearest clip below (none above); its redo gives the choice back", s1 == 1 && !u1
+           && P.t[5].clip_sel == 0 && same(a, b), why);
+        free(a), free(b);
+    }
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* .. but a slot that was chosen before the command undone stays chosen, an empty clip (answer B: the choice as the command found it; the Move's
+     * recording undone, tests/sampling.txt, is this case). (Its slot unused while chosen, as the Move's recording leaves it, set by hand) */
+    fresh();
+    notes(5, 1, 2), notes(5, 4, 1);
+    P.t[5].clip_sel = 7;
+    C(FC_CLIP_COPY, 5, 1, 5, 7, 0, 0);
+    {
+        int s1, u1, n1;
+        UNDO();
+        s1 = P.t[5].clip_sel, u1 = used(5, 7), n1 = nn(5, 7);
+        snprintf(why, sizeof why, "after the undo: chosen %d, used %d, %d notes", s1 + 1, u1, n1);
+        ok("H2: an undo that empties a slot that was chosen before the command keeps it chosen, an empty clip", s1 == 7 && u1 && n1 == 0, why);
+    }
 }
 
 /* ------------------------------------------------------------------ refusals whose words a reply once could not hold whole (Q7: the owner's words, 490) */

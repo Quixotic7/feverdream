@@ -30,6 +30,8 @@ int clip_copy(const fd_cmd *k, fd_reply *r);
 int clip_hold(const fd_cmd *k, fd_reply *r);
 int clip_put(const fd_cmd *k, fd_reply *r);
 int clip_op(const fd_cmd *k, fd_reply *r);
+int clip_chosen_after(int t, int c);                     /* the nearest clip above slot c, else below, else c (the owner's answer 3) */
+void clip_chosen_set(int t, int c, int sel);             /* .. chosen; c itself kept a clip (used 1) */
 void clip_held_forget(void);                            /* a new or opened project: no clip held */
 int clip_held_plays(int t, int place);                  /* the clip held is an audio track t's, and plays its sound place `place` (397) */
 int clip_held_au(int t);                                /* the sound place (one more) the clip held from track t plays, 0 none (390) */
