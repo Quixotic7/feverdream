@@ -69,6 +69,23 @@ static int said(const char *what)               /* the words since last asked ho
     return hit;
 }
 
+static int count477(const char *hay, const char *needle)       /* how many times needle is in hay (477) */
+{
+    int n = 0;
+    for (const char *p = strstr(hay, needle); p; p = strstr(p + 1, needle))
+        n++;
+    return n;
+}
+static char w477[2048];
+static void take477(void)                       /* the words since last asked, each followed by " | " (477) */
+{
+    char w[512];
+    w477[0] = 0;
+    while (fd_say_take(w, sizeof w))
+        if (strlen(w477) + strlen(w) + 4 < sizeof w477)
+            strcat(w477, w), strcat(w477, " | ");
+}
+
 /* What the Move's voice keeps of the words of one poll (R2, docs/M0-AUDIT.md 401): every word the queue gives, fed as plat/move/voice.c's
  * voice_say keeps them (a text with a colon is a value: it replaces the value waiting, and the next event drops it; an event is joined to the
  * events waiting), then joined as its speak_pending joins them. A stand-in of its rule, copied from plat/move/voice.c voice_say (lines 291-314)
@@ -2846,6 +2863,172 @@ int main(void)
         button(FM1_B_HOME);
         sm_home();
         said("");
+    }
+
+    /* 477: a gesture of the FM-1 whose command is refused as REC_BUSY (a page's REC_CLIP recording into the clip) says that once and nothing of
+     * success, as the Move's own (465, 470). A melodic track's clip with a chord of two on step 5 and a note on step 7: first a plain clip
+     * (the words as at 10d28f3), then the same clip being recorded into by a REC_CLIP sent as a page sends it. Then g_hush and g_ev at 0
+     * after every event, the FM-1's, a forwarded one and the Move's alone, and the Move's knob still once a second */
+    {
+        static const char BUSY[] = "That clip is being recorded";
+#define N477(s) count477(w477, s)
+        int mt = -1, kt = -1;
+        for (int i = 0; i < FD_NT; i++) {
+            if (mt < 0 && P.t[i].type == TY_SYNTH)
+                mt = i;
+            if (kt < 0 && P.t[i].type == TY_KIT)
+                kt = i;
+        }
+        for (int rec = 0; rec < 2; rec++) {
+            int r[9] = {0}, quiet[9] = {0}, same[9] = {0}, hush0 = 1;
+            button(FM1_B_HOME), sm_home();
+            fd_test_cmd(FC_TRACK_CHOOSE, -1, -1, mt, 0), step(40);
+            int c = -1;
+            for (int i = 8; i < FD_NC && c < 0; i++)                       /* an empty slot each round */
+                if (!P.t[mt].clip[i].used && !P.t[mt].clip[i].nn)
+                    c = i;
+            if (rec)
+                ok("477: REC_CLIP sent as a page sends it, into an empty slot", fd_test_cmd(FC_REC_CLIP, mt, c, 0, 0) && q_rec_clip(mt) == c);
+            fd_clip *cl = &P.t[mt].clip[c];
+            cl->used = 1, P.t[mt].clip_sel = (uint8_t)c, C.spage[mt] = 0;     /* (the test's own: the clip chosen, its chord put as the recording would) */
+            m_note_add(cl, 4, 60, 100, FD_SUB, 0), m_note_add(cl, 4, 64, 100, FD_SUB, 0), m_note_add(cl, 6, 62, 100, FD_SUB, 0);
+            const int nn0 = cl->nn;
+            int idx[FD_CHORD];
+#define NOTES_SAME() (cl->nn == nn0 && m_step_notes(cl, 4, idx) == 2 && m_step_notes(cl, 6, idx) == 1)
+            button(FM1_B_SEQ);
+            for (int i = 0; i < 4 && !said("NOTES:"); i++)
+                turn(FM1_E_SELECT, 1);
+            step(1100), said("");
+            /* (1) a step held, NOTES K1: the chord's lowest */
+            ev(FM1_EV_KEY, WHITE[4], 1, 100), step(400), said("");
+            turn(FM1_E_K1, 1), take477();
+            r[0] = N477(BUSY), quiet[0] = !strstr(w477, "Lowest note"), same[0] = c_held_steps(0) == 1;
+            hush0 &= !c_fm1_hush();
+            if (!rec)
+                turn(FM1_E_K1, -1), said("");
+            /* (2) K2 down past the lowest: note 2 out */
+            step(1100), turn(FM1_E_K2, -10), take477();
+            r[1] = N477(BUSY), quiet[1] = !strstr(w477, "out"), same[1] = c_held_steps(0) == 1;
+            if (!rec)
+                turn(FM1_E_K2, 4), said("");
+            /* (3) K2 up: note 2 moved */
+            step(1100), turn(FM1_E_K2, 1), take477();
+            r[2] = N477(BUSY), quiet[2] = !strstr(w477, "Note 2:"), same[2] = c_held_steps(0) == 1;
+            if (!rec)
+                turn(FM1_E_K2, -1), said("");
+            /* (4) B11 with the step held: its locks gone */
+            step(1100);
+            ev(FM1_EV_KEY, 25, 1, 100), step(40), ev(FM1_EV_KEY, 25, 0, 0), step(40), take477();
+            r[3] = N477(BUSY), quiet[3] = !strstr(w477, "reset") && !strstr(w477, "Keys"), same[3] = c_held_steps(0) == 1;
+            /* (5) steps 7 and 5 held (in that order: a later step pressed with one held is the held one's length, the Move's 7.2), then a
+             * black key: a scale note on both */
+            step(1100);
+            ev(FM1_EV_KEY, WHITE[4], 0, 0), step(400);
+            ev(FM1_EV_KEY, WHITE[6], 1, 100), step(400), ev(FM1_EV_KEY, WHITE[4], 1, 100), step(400), said("");
+            ev(FM1_EV_KEY, BLACK[0], 1, 100), step(20), take477();
+            ev(FM1_EV_KEY, BLACK[0], 0, 0), step(20);
+            r[4] = N477(BUSY), quiet[4] = !strstr(w477, "on step"), same[4] = c_held_steps(0) == 2;
+            if (!rec)
+                ev(FM1_EV_KEY, BLACK[0], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[0], 0, 0), step(20);     /* (toggled back) */
+            ev(FM1_EV_KEY, WHITE[6], 0, 0), step(40);
+            ev(FM1_EV_KEY, WHITE[4], 0, 0), step(400);
+            const int after5 = NOTES_SAME() && c_held_steps(0) == 0;
+            said("");
+            /* (6) the STEP bank, a step held, K2 (velocity) three clicks in one turn, then one more a second later */
+            for (int i = 0; i < 4 && !said("STEP:"); i++)
+                turn(FM1_E_SELECT, 1);
+            ev(FM1_EV_KEY, WHITE[4], 1, 100), step(400), said("");
+            step(1100), turn(FM1_E_K2, 1), turn(FM1_E_K2, 1), turn(FM1_E_K2, 1), take477();
+            r[5] = N477(BUSY), quiet[5] = rec ? N477(" | ") == 1 : !!strstr(w477, "Velocity: "), same[5] = c_held_steps(0) == 1;
+            step(1100), turn(FM1_E_K2, 1), take477();
+            const int again6 = rec ? N477(BUSY) == 1 && N477(" | ") == 1 : !N477(BUSY);
+            if (!rec)
+                turn(FM1_E_K2, -4), said("");
+            ev(FM1_EV_KEY, WHITE[4], 0, 0), step(400);
+            /* (7) a step quick-clicked (forwarded to the Move's own step): the Move's rule, and nothing held after it */
+            said("");
+            key_tap(WHITE[9]), take477();
+            r[6] = N477(BUSY), quiet[6] = !strstr(w477, "Step 10 on"), same[6] = (m_step_notes(cl, 9, idx) == 0) == rec && c_held_steps(0) == 0;
+            hush0 &= !c_fm1_hush();
+            if (!rec && m_step_notes(cl, 9, idx))
+                key_tap(WHITE[9]), said("");
+            /* (8) TRANSPORT's swing knob (K2): the clip's SWING function */
+            button(FM1_B_ARP), step(1100), said("");
+            turn(FM1_E_K2, 1), take477();
+            r[7] = N477(BUSY), quiet[7] = !strstr(w477, "Swing"), same[7] = 1;
+            hush0 &= !c_fm1_hush();
+            const int sw = rec ? cl->nf == 0 : cl->nf == 1;
+            /* (9) a kit's lane (LANE bank, K1: its length): three clicks in one turn */
+            {
+                button(FM1_B_HOME), sm_home();
+                fd_test_cmd(FC_TRACK_CHOOSE, -1, -1, kt, 0), step(40);
+                int kc = -1;
+                for (int i = 8; i < FD_NC && kc < 0; i++)
+                    if (!P.t[kt].clip[i].used && !P.t[kt].clip[i].nn)
+                        kc = i;
+                if (rec)
+                    fd_test_cmd(FC_REC_CLIP, kt, kc, 0, 0);
+                P.t[kt].clip[kc].used = 1, P.t[kt].clip_sel = (uint8_t)kc;
+                const int pad = P.t[kt].pad_sel & (FD_NLANE - 1), len0 = P.t[kt].clip[kc].lane[pad].len;
+                button(FM1_B_SEQ);
+                for (int i = 0; i < 4 && !said("LANE, pad"); i++)
+                    turn(FM1_E_SELECT, 1);
+                step(1100), said("");
+                turn(FM1_E_K1, 1), turn(FM1_E_K1, 1), turn(FM1_E_K1, 1), take477();
+                r[8] = N477(BUSY), quiet[8] = rec ? N477(" | ") == 1 : N477(" | ") >= 1, same[8] = rec ? P.t[kt].clip[kc].lane[pad].len == len0 : 1;
+                if (rec)
+                    q_rec_cut(kt, 0);
+                button(FM1_B_HOME), sm_home();
+                fd_test_cmd(FC_TRACK_CHOOSE, -1, -1, mt, 0), step(40);
+            }
+            printf("     477 %s: refusals said (NOTES K1, K2 out, K2 up, B11, black key, STEP K2 x3, a quick click, swing, a lane x3) %d %d %d %d %d %d %d %d %d;"
+                   " no word of success %d %d %d %d %d %d %d %d %d; held steps as they were %d %d %d %d %d %d %d %d %d; the notes after 5 %d;"
+                   " K2 a second later %d; swing's function %d; g_hush 0 after %d\n",
+                   rec ? "with REC_CLIP" : "no REC_CLIP", r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], quiet[0], quiet[1], quiet[2], quiet[3],
+                   quiet[4], quiet[5], quiet[6], quiet[7], quiet[8], same[0], same[1], same[2], same[3], same[4], same[5], same[6], same[7], same[8],
+                   after5, again6, sw, hush0);
+            if (rec) {
+                int all = 1;
+                for (int i = 0; i < 9; i++)
+                    all &= r[i] == 1 && quiet[i] && same[i];
+                ok("477: with REC_CLIP each FM-1 gesture says the refusal exactly once and no word of success, its held steps and the clip as they were;"
+                   " a knob says it once in a second and nothing else", all && after5 && again6 && sw);
+                ok("477: g_hush 0 after every FM-1 event, a forwarded one too", hush0);
+                /* g_ev 0 after them: a refused command outside any event is said each time, never held (a later timer's words are not held) */
+                said("");
+                c_fm1_cmd(FC_NOTE_TOGGLE, mt, c, 10, 60, 0, 0), c_fm1_cmd(FC_NOTE_TOGGLE, mt, c, 10, 60, 0, 0), take477();
+                const int out_fm1 = N477(BUSY) == 2 && !c_fm1_hush();
+                /* the Move alone: a quick click on its own step (c_midi alone), then the same outside any event */
+                const uint8_t a[4] = {0x09, 0x90, N_STEP0 + 11, 100}, b[4] = {0x09, 0x80, N_STEP0 + 11, 0};
+                fd_midi_in(a), step(40), fd_midi_in(b), step(400), take477();
+                const int mv_once = N477(BUSY) == 1 && !c_fm1_hush();
+                c_fm1_cmd(FC_NOTE_TOGGLE, mt, c, 10, 60, 0, 0), c_fm1_cmd(FC_NOTE_TOGGLE, mt, c, 10, 60, 0, 0), take477();
+                const int out_mv = N477(BUSY) == 2 && !c_fm1_hush();
+                /* the Move's knob 1 with its step held: its REC_BUSY at most once a second, as 470 has it */
+                const uint8_t h[4] = {0x09, 0x90, N_STEP0 + 4, 100}, u[4] = {0x09, 0x80, N_STEP0 + 4, 0};
+                fd_midi_in(h), step(400), said("");
+                mv(CC_KNOB1, 1), step(20), mv(CC_KNOB1, 1), step(20), mv(CC_KNOB1, 1), step(20), take477();
+                const int k1 = N477(BUSY);
+                step(1100), mv(CC_KNOB1, 1), step(20), take477();
+                const int k2 = N477(BUSY);
+                fd_midi_in(u), step(400), said("");
+                printf("     477 outside any event, after the FM-1's: said %d; the Move's quick click said once %d, then outside: said %d; the Move's knob"
+                       " three clicks %d refusal(s), a second later %d, held 0 %d\n", out_fm1, mv_once, out_mv, k1, k2, !c_fm1_hush());
+                ok("477: after an FM-1 event g_ev is 0: a refusal outside any event is said every time", out_fm1);
+                ok("477: the Move alone as before: its quick click says it once, c_midi ends with g_ev and g_hush 0, its knob once a second",
+                   mv_once && out_mv && k1 == 1 && k2 == 1 && !c_fm1_hush());
+                q_rec_cut(mt, 1);
+            } else {
+                int all = 1;
+                for (int i = 0; i < 9; i++)
+                    all &= r[i] == 0 && (i == 8 ? quiet[i] : !quiet[i]);
+                ok("477: with no REC_CLIP the same gestures say what they did, as at 10d28f3", all && again6 && sw && NOTES_SAME());
+            }
+#undef NOTES_SAME
+            button(FM1_B_HOME), sm_home();
+            said("");
+        }
+#undef N477
     }
 
     /* the link drops with a key held: everything let go, said */

@@ -16153,3 +16153,86 @@ After: all pass.
 The older `edit304` (BETA-18-REVIEW-2) wrote two notes into BASS's clip 1 and ended by emptying the whole slot (`w_clipop`): seen by looking
 at every track's clips after each self-test (BASS "1.2" after it). Now it takes out the two notes it put and puts back any note it wrote
 over, and its `leftAsFound` compares the clip with the one it found. Before: the slot empty; after: `leftAsFound` true.
+
+## 477. The FM-1 never speaks success for a command refused as REC_BUSY: the Move's rule (465, 470) for the FM-1's own commands (builder 14)
+
+Said first by `tools/fm1test.c`'s new check on `0ece8c5` (`core/fm1.c` and `core/ctl.c` there, with a stand-in for the two new calls): FAIL.
+With a page's REC_CLIP recording into a melodic track's clip (a chord of two on step 5, a note on step 7, put as the recording would), in
+STEPS: a step held and NOTES K1 said the refusal twice (one a note of the chord); K2's "Note 2 out" and "Note 2: ..." and B11's "Step 5
+reset" were said after their refusal; steps 7 and 5 held and a black key said it twice; the STEP bank's K2, three clicks in one turn, said
+it three times, each with the unchanged value; a kit's lane length (LANE K1), three clicks, three times. The FM-1's commands never passed
+465's hold: `fm1_event` is called from `core/app.c` (`fd_fm1`), not inside `c_midi`, so `refused()` saw `g_ev` 0.
+
+- **The rule (the design session's):** a gesture whose command is refused as REC_BUSY says that refusal once and nothing of success; a knob
+  says it at most once a second and nothing else meanwhile; a gesture of several commands stops at the first such refusal. Every other
+  refusal: what the FM-1 says at `10d28f3`.
+- **Built at one place:** one FM-1 event is one gesture, as one `c_midi` event is. `fm1_event` begins it with `c_fm1_ev(1, knob)` and ends
+  it with `c_fm1_ev(0, -1)`. `refused()` (unchanged) then holds the rest of the event after a REC_BUSY refusal, and says a knob's at most
+  once a second by its own rule (the FM-1's seven knobs at 16 to 22). `core/fm1.c`'s `say` is made a macro held by `c_fm1_hush()`, as
+  `core/ctl.c`'s is by `g_hush`. So no caller's words needed a change of their own; two loops stop at the first refusal.
+- **`core/ctl.c`, every line changed (the design session's yes, for this item):**
+  - 33-34 `g_enc_busy_at[16]` → `[32]`, `g_enc_busy_had` `unsigned` → `uint32_t`; 883 `refused()`'s `g_enc_now < 16` → `< 32`. The Move
+    alone: its knobs are 0-15 as before; nothing it does differs.
+  - 9363, 9366, 9368 `c_midi`: it keeps an outer FM-1 event's `g_ev` and `g_hush` across what the FM-1 forwards (`move_note`, `move_cc`,
+    `move_turn`), where its end set both to 0 in the middle of the FM-1's event. The Move alone: `g_ev` is 0 on entry, so it begins with
+    `g_hush` 0 and ends with both 0, as before.
+  - 9652-9656 (new, after `c_fm1_cmd`): `c_fm1_ev`, `c_fm1_hush`. `core/ctl.h`: their two declarations.
+- **`core/fm1.c`:** the `say` macro; `fm1_event`'s two calls; the chord's moves (`chord_turn`, 949) and the black key over the held steps
+  (`key_event`, 1528) stop at the first REC_BUSY refusal (`!c_fm1_hush()` in the loop).
+- **Every caller of `c_fm1_cmd` / `c_fm1_param` (lines after the change).** Fixed, by the hold and, for knobs, once a second:
+  - `lane_turn` 848, 851 (LANE_SET)
+  - `step_fill` 900 (NOTE_PUT): its callers stop on it, because `chord_of` finds no note, and `step_turn`'s `ln_raw` has none, so its words are held
+  - `chord_turn` 949 (the loop stops), 958, 968, 970
+  - `step_turn` 1098, 1100 (NOTE_EDIT, TRIG_SET)
+  - `b11_key` 1417 (PARAM_UNLOCK)
+  - `key_event` 1528 (NOTE_TOGGLE; the loop stops)
+  - `encoder_event` 1944, 1949 (SWING's FN). The add refused leaves no function, so the knob already said nothing more. The set refused: its "Swing: N%" is held.
+
+  Checked (no command the engine refuses as REC_BUSY, `core/cmd.c` `rec_busy`):
+  - `mix_turn` 791 (a track's mixer value)
+  - `lane_turn` 845 (SEQ_TYPE, the track's)
+  - `step_fill` 894 (a return's clip: REC_CLIP records only into a track's)
+  - `step_turn` 1092 (the track's own TRIG values for new steps, not a clip's)
+  - `release_all` 1121, `pad_on` 1170, `pad_off` 1175 (PAD)
+  - `mix_key` 1397, 1400, 1406
+  - `key_event` 1495, 1497, 1538, 1555, 1564, 1566
+  - `button_event` 1623 (UNDO)
+  - `track_by` 1738
+  - `encoder_event` 1777, 1782, 1926, 1935, 1938, 1953
+  - `fm1_event` 1982 (MASTER)
+
+  The FM-1's calls into `core/ctl.c` (`c_fm1_cr_key`, `_dev_paste`, `_sx_paste`, `_dev_power`, `_sx_power`, `_sx_choose`, `_macros`, `_panic`, `_note_mode`, `_browse`, `_dev_list`, `_sx_list`) send no clip command. Their words are `core/ctl.c`'s, held by its own macro now that the FM-1's event is one. Forwarded keys and knobs are the Move's own path and the Move's rule; they are now part of the FM-1's event.
+- **Mine, please check:**
+  - B11 with a held step refused still marks B11 used (`F.kused[25]`), so its release does not flip the keys and say "Keys play".
+  - `g_enc_now` is set by `c_fm1_ev` for the whole event. A forwarded Move knob (`move_turn` → `enc_turn`) sets its own index and leaves -1 after it, so a refusal of the FM-1's own later in that same event is not rate-limited. No FM-1 knob forwards and then sends its own clip command.
+- **With no REC_CLIP** nothing differs: `g_hush` is set only after a REC_BUSY refusal, so the same gestures say what they said at `10d28f3`.
+
+Tests (`tools/fm1test.c`, `make fm1-test`): REC_CLIP sent as a page sends it (`fd_test_cmd`). Two rounds, a plain clip first, then the clip
+being recorded into. In STEPS:
+- NOTES K1, K2 down past the lowest, K2 up
+- B11 with step 5 held
+- steps 7 and 5 held, then a black key
+- the STEP bank's K2 three clicks in one turn, then one more a second later
+- a quick click on step 10 (forwarded)
+- TRANSPORT's swing knob
+- a kit's LANE K1, three clicks
+
+With REC_CLIP each gesture says exactly one refusal and no word of success, with the held steps and the clip's notes, the lane's length and the clip's functions as they were. A knob says nothing else meanwhile, and says it again a second later. With no REC_CLIP the success words are said and no refusal.
+
+The design session's three conditions:
+- `g_hush` 0 after every FM-1 event, a forwarded one too.
+- `g_ev` 0 after them: two refused commands from outside any event are both said.
+- The Move alone: a quick click on its own step says the refusal once, and then two refusals from outside any event are both said (`c_midi` ends with `g_ev` and `g_hush` 0). Its knob 1 with a step held says it once in three clicks and again a second later (470's rule).
+
+Before (`0ece8c5`): the first FAIL (as above); the guards (the three conditions, the no-REC_CLIP round, the quick click and swing, already right on their own) pass. After: all pass.
+
+## 478. TRANSPORT's swing knob: "Swing: N%" cannot be false for any refusal but REC_BUSY (builder 14; no change)
+
+The knob sends FC_FN `a` 3 (set) with `to` clamped to SWING's own min and max and says `to` without reading it back. Read for every
+other refusal (`core/cmd.c` at `0ece8c5`):
+- `fd_cmd_apply2`'s "No such command / track / clip": the FM-1 sends a known op, `fm1_lo()` and `c_lo_sel()` of it, always in range.
+- FC_FN's own refusal is for TRANSPOSE, STRUM and VELOCITY on a return's clip, never SWING.
+- `m_fn_set` clamps by the same `FD_LF[LF_SWING]` min and max the knob clamps by, so a taken set stores `to` exactly.
+
+An add (`a` 0) refused or full leaves no SWING function: the knob breaks and says nothing. REC_BUSY is 477's: held. So no read-back is
+needed; none added.

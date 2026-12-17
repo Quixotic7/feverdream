@@ -30,8 +30,8 @@
  * after `refused` has said a REC_BUSY refusal, every later word and picture of that event is held back; a knob says it at most once a second.
  * Any other refusal is said and followed as at 3d12b29 */
 static int g_ev, g_hush, g_enc_now = -1;
-static uint32_t g_enc_busy_at[16];                      /* when a knob last said a REC_BUSY refusal */
-static unsigned g_enc_busy_had;                         /* .. a bit a knob: it has said one */
+static uint32_t g_enc_busy_at[32];                      /* when a knob last said a REC_BUSY refusal (16 and up: the FM-1's own knobs, 477) */
+static uint32_t g_enc_busy_had;                         /* .. a bit a knob: it has said one */
 #define say(...) (g_hush ? (void)0 : (say)(__VA_ARGS__))
 
 fd_ctl C;
@@ -880,7 +880,7 @@ static void refused(void)
         refused_say();
         return;
     }
-    if (g_enc_now >= 0 && g_enc_now < 16) {             /* a knob: at most once a second (470) */
+    if (g_enc_now >= 0 && g_enc_now < 32) {             /* a knob: at most once a second (470; the FM-1's at 16 and up, 477) */
         if ((g_enc_busy_had >> g_enc_now & 1) && C.now - g_enc_busy_at[g_enc_now] < 1000u) {
             if (g_ev)
                 g_hush = 1;
@@ -9360,11 +9360,12 @@ static void lo_watch(void)
 }
 void c_midi(const uint8_t p[4])
 {
+    const int ev0 = g_ev, hush0 = g_hush;               /* (inside an FM-1 event, what it forwards: part of that event, 477; the Move alone: 0, 0) */
     sx_target_sweep();                                  /* (before and after every event: 284) */
     lo_watch();
-    g_ev = 1, g_hush = 0;                               /* (one event of the surface: a refusal in it said once, and nothing after it: 465) */
+    g_ev = 1, g_hush = ev0 ? hush0 : 0;                 /* (one event of the surface: a refusal in it said once, and nothing after it: 465) */
     c_midi_in(p);
-    g_ev = 0, g_hush = 0;
+    g_ev = ev0, g_hush = ev0 ? g_hush : 0;
     sx_target_sweep();
     lo_watch();
 }
@@ -9648,6 +9649,11 @@ void c_describe(char *out, int cap)
 /* What the FM-1's views ask of the controls that the Move's own buttons have no number for: a command as the controls
  * give one (a refusal shown and said as theirs is), a device's value, and the track's macros */
 int c_fm1_cmd(int op, int t, int c, int a, int b, int d, float v) { return cmd(op, t, c, a, b, d, v); }
+/* One event of the FM-1 (fm1_event) is one gesture, as one of c_midi is (465, 470): on 1 begins it, 0 ends it; knob the FM-1's knob
+ * it turns, else -1 (a REC_BUSY refusal of a knob said at most once a second, by refused's own rule). A REC_BUSY refusal in it holds
+ * back the rest of its words, the FM-1's own by c_fm1_hush (docs/M0-AUDIT.md 477) */
+void c_fm1_ev(int on, int knob) { g_ev = on, g_hush = 0, g_enc_now = on && knob >= 0 && knob < 16 ? 16 + knob : -1; }
+int c_fm1_hush(void) { return g_hush; }
 int c_fm1_param(int t, int dv, int id, float v) { return param(t, dv, id, v, -1); }
 void c_fm1_macros(void) { mac_enter(); }
 /* the FM-1's map, round 2 (docs/mockups/fm1, 13 December 2026): F1 + a second black key puts the device copied there;
