@@ -16515,3 +16515,23 @@ Gates: `make check` EXIT 0; `make golden` as recorded; `make bench` no block ove
 (load average near 6) failed one older timing case of `lock-test`, "pictures, a page's commands and the Move's own changes of
 the same device, all at once": one block of 191 ms. Run alternately eight times each, the build before phase 0 (`43157ba`) and
 this one both passed every time, with the same longest blocks (0.4 to 3.1 ms and 0.4 to 1.9 ms). Run again: EXIT 0.
+
+## 485. `multi-test` passes on Linux: an absolute folder, and the sound found in the capitals the disk has (refactor phase 0.2's first run)
+
+The first release build with `make check` (481), run by GitHub on Ubuntu from `f79c1b0`, failed `multi-test` twice:
+"and plays as it did", 0 Hz. The test's SFZ names `A440.WAV`; the file it writes is `a440.wav`. MULTI finds it in any
+capitals (`find_ci`), but OPEN AS ZONES takes the file found only when its path is absolute (`mu_region`), as it always is
+on the Move. The Makefile ran the test in a relative folder, so the zone kept the name as written: a Mac, which does not
+tell capitals apart, opened it; Linux did not. The check before it also expected the unfound name (`Samples/A440.WAV`).
+
+- `Makefile`: `multi-test` runs in `$(CURDIR)/build/multitest-N`, an absolute folder, as the Move's data folder is.
+- `tools/multitest.c`: "a MULTI is opened as ZONES" looks for the sound's name in any capitals (`strcasestr`).
+
+The engine is not changed: on the Move the zone already plays the file found.
+
+Tests: in the Move's build image (Debian, gcc 12), on the container's own disk, which tells capitals apart. Before:
+relative folder FAIL ("and plays as it did", 0 Hz, as on GitHub); absolute folder alone, the ZONES check FAIL (its path
+`.../Samples/a440.wav`). After: both ok, `all passed`; on the Mac too. Every other C check after `multi-test` in
+`make check` was run there as well: all pass but those that need node, python3, pgrep or the git history (the image has
+none of them; GitHub's has), and `basicstest` and `newfxtest`, which do not compile there because gcc 12 itself crashes
+(an internal compiler error in its vectoriser, `basicstest.c:82`); GitHub's Ubuntu has a later gcc.

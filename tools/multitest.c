@@ -544,7 +544,7 @@ int main(int argc, char **argv)
         mu_load(1, path);
         a = zc(6, 0, 0, 0, 0);
         snprintf(d, sizeof d, "%d zones, engine %d; zone 1 keys %d to %d root %d vel %d to %d, its sound %.60s", a, P.t[1].engine, (int)P.t[1].zone[0][ZF_LO], (int)P.t[1].zone[0][ZF_HI], (int)P.t[1].zone[0][ZF_ROOT], (int)P.t[1].zone[0][ZF_VLO], (int)P.t[1].zone[0][ZF_VHI], P.t[1].slot[0].path);
-        ok("a MULTI is opened as ZONES: each region a zone, its sound beside the instrument's file", a == 13 && P.t[1].engine == EN_ZONES && P.t[1].zone[0][ZF_LO] == 60 && P.t[1].zone[0][ZF_HI] == 84 && P.t[1].zone[0][ZF_ROOT] == 69 && P.t[1].zone[0][ZF_VLO] == 64 && strstr(P.t[1].slot[0].path, "Samples/A440.WAV"), d);
+        ok("a MULTI is opened as ZONES: each region a zone, its sound beside the instrument's file", a == 13 && P.t[1].engine == EN_ZONES && P.t[1].zone[0][ZF_LO] == 60 && P.t[1].zone[0][ZF_HI] == 84 && P.t[1].zone[0][ZF_ROOT] == 69 && P.t[1].zone[0][ZF_VLO] == 64 && strcasestr(P.t[1].slot[0].path, "Samples/A440.WAV"), d);     /* (the file found, in whatever capitals the disk has it: 485) */
         mu_follow(), rec(0.1, 1), fresh();
         note(69, 100), rec(0.2, 1), note(69, 0);
         snprintf(d, sizeof d, "%.0f Hz", hz(0.05, 0.2));

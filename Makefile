@@ -216,7 +216,7 @@ build/tools/fd-multitest: tools/multitest.c tools/scenes.h $(ENGINE_SRC) $(wildc
 	$(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -Icore -c core/multi.c -o build/tools/multi-fs.o
 	$(TOOL_CC) -o $@ tools/multitest.c $(filter-out core/multi.c,$(ENGINE_SRC)) build/tools/multi-fs.o -lm
 multi-test: build/tools/fd-multitest
-	@d=build/multitest-$$$$; mkdir -p $$d && build/tools/fd-multitest $$d tests/multi/tone660.flac
+	@d=$(CURDIR)/build/multitest-$$$$; mkdir -p $$d && build/tools/fd-multitest $$d tests/multi/tone660.flac     # (an absolute folder, as the Move's: docs/M0-AUDIT.md 485)
 build/tools/fd-laytest: tools/laytest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/laytest.c $(ENGINE_SRC) -lm
