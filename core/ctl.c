@@ -25,6 +25,15 @@
 #include "strum.h"
 #include "evil.h"
 
+/* A gesture refused because its clip is being recorded into (the engine's REC_BUSY: only a page's REC_CLIP makes it) says that once and nothing of
+ * success, and shows none (docs/M0-AUDIT.md 465, narrowed by 470). Within one event of c_midi (the Move's surface, and what the FM-1 forwards):
+ * after `refused` has said a REC_BUSY refusal, every later word and picture of that event is held back; a knob says it at most once a second.
+ * Any other refusal is said and followed as at 3d12b29 */
+static int g_ev, g_hush, g_enc_now = -1;
+static uint32_t g_enc_busy_at[16];                      /* when a knob last said a REC_BUSY refusal */
+static unsigned g_enc_busy_had;                         /* .. a bit a knob: it has said one */
+#define say(...) (g_hush ? (void)0 : (say)(__VA_ARGS__))
+
 fd_ctl C;
 
 static fd_track *T(void) { return &P.t[C.trk]; }
@@ -763,6 +772,8 @@ static void sel_sync(void)
 /* ------------------------------------------------------------------ what takes the screen for a second */
 static void toast(const char *a, const char *b)
 {
+    if (g_hush)
+        return;
     snprintf(C.toast[0], sizeof C.toast[0], "%s", a);
     snprintf(C.toast[1], sizeof C.toast[1], "%s", b ? b : "");
     C.toast_until = C.now + 1000u;
@@ -784,6 +795,8 @@ void c_lo_refuse(const char *what, const char *why) { lo_refuse(what, why); }   
  * turned to were only said. The same two lines every other result has; the voice keeps its own sentence */
 static void shown(const char *what, int n, const char *did)
 {
+    if (g_hush)
+        return;
     char a[20];
     snprintf(a, sizeof a, "%s %d", what, n);
     toast(a, did);
@@ -791,6 +804,8 @@ static void shown(const char *what, int n, const char *did)
 
 static void pop_text(const char *label, const char *num, const char *unit, float v)
 {
+    if (g_hush)
+        return;
     C.pop = POP_TEXT;
     snprintf(C.pop_label, sizeof C.pop_label, "%s", label);
     snprintf(C.pop_num, sizeof C.pop_num, "%s", num);
@@ -856,7 +871,28 @@ const char *c_mac_said(int t, int m, char *out, int cap)       /* a macro's name
             out[i] = (char)tolower((unsigned char)out[i]);
     return out;
 }
+static void refused_say(void);
 static void refused(void)
+{
+    if (g_hush)                                         /* (a REC_BUSY refusal said already in this event: 465) */
+        return;
+    if (!fd_cmd_rec_busy(&R)) {                         /* any other refusal: as it was (470) */
+        refused_say();
+        return;
+    }
+    if (g_enc_now >= 0 && g_enc_now < 16) {             /* a knob: at most once a second (470) */
+        if ((g_enc_busy_had >> g_enc_now & 1) && C.now - g_enc_busy_at[g_enc_now] < 1000u) {
+            if (g_ev)
+                g_hush = 1;
+            return;
+        }
+        g_enc_busy_had |= 1u << g_enc_now, g_enc_busy_at[g_enc_now] = C.now;
+    }
+    refused_say();
+    if (g_ev)
+        g_hush = 1;
+}
+static void refused_say(void)
 {
     if (g_heldby >= 0 && !strncmp(R.err, "A macro", 7)) {      /* (named: docs/mockups/move-screen 14) */
         char mb[12], w[32];
@@ -1769,7 +1805,8 @@ static void cb_put(int s, const cb_step *o)
         grow(s);
         return;
     }
-    clip(FC_STEP_CLEAR, s, 0, 0, 0);
+    if (!clip(FC_STEP_CLEAR, s, 0, 0, 0) && g_hush)
+        return;                                         /* (refused: nothing more of the step: 465) */
     for (i = 0; i < o->n; i++) {
         clip(FC_NOTE_PUT, s, o->note[i].pitch, o->note[i].vel, (float)o->note[i].len);
         if (o->note[i].micro)
@@ -1793,9 +1830,11 @@ static void cb_paste(int s)
         return;
     keep_once("PASTE");
     g_dropped = 0;
-    for (i = 0; i < C.cb_n; i++)
+    for (i = 0; i < C.cb_n && !g_hush; i++)
         if (s + C.cb[i].off < FD_NS && s + C.cb[i].off >= 0)
             cb_put(s + C.cb[i].off, &C.cb[i]);
+    if (g_hush)                                         /* refused: said once, nothing pasted said, and Copy still armed (465) */
+        return;
     if (g_dropped) {                                    /* locks whose kind of device the target has not: said, and counted (261) */
         char a[20], b[24];
         snprintf(a, sizeof a, "STEP %d PASTED", s % 16 + 1);
@@ -5167,11 +5206,11 @@ static void page_copy(int from, int to)
     cb_step tmp;
     int i;
     keep("COPY PAGE");
-    for (i = 0; i < 16; i++) {
+    for (i = 0; i < 16 && !g_hush; i++) {           /* (stopped at the first refusal, and nothing said of it after: 465) */
         cb_take(c, from * 16 + i, &tmp);
         cb_put(to * 16 + i, &tmp);
     }
-    if (to >= c->pages)
+    if (to >= c->pages && !g_hush)
         clip(FC_CLIP_SPAN, -1, -1, to + 1, 0);
     say("Page %d pasted to page %d", from + 1, to + 1);
     shown("PAGE", to + 1, "PASTED");
@@ -5224,7 +5263,10 @@ static void loop_step_up(int i)
     if (b->down && !b->used && !b->held) {              /* a tap: it only shows the page */
         if (C.ghost && i == C.spage[c_lo()] && i >= c->pages) {
             keep("NEW PAGES");
-            clip(FC_CLIP_SPAN, -1, -1, i + 1, 0);
+            if (!clip(FC_CLIP_SPAN, -1, -1, i + 1, 0) && g_hush) {      /* (REC_BUSY: said once, the ghost page left as it was: 465, 470) */
+                b->down = b->held = b->used = 0;
+                return;
+            }
             lanes_follow();
             C.ghost = 0;
             say("New pages: the clip reaches page %d", i + 1);
@@ -5244,7 +5286,7 @@ static void lane_put_k(int which, int v, int once)
     int l;
     if (once == 1) keep_once("LANE LENGTH");
     else if (!once) keep(which == 0 ? "LANE LENGTH" : which == 1 ? "LANE SPEED" : "LANE DIRECTION");
-    for (l = 0; l < FD_NLANE; l++)
+    for (l = 0; l < FD_NLANE && !g_hush; l++)       /* (stopped at the first refusal: 465) */
         if (C.lane_all || l == own)
             clip(FC_LANE_SET, l, which, v, 0);
 }
@@ -5256,7 +5298,12 @@ static void loop_pad(int pad)
     if (r == 3 && col < DIR_N) {                        /* the direction: the lane's, or the clip's */
         const char *who = laning(c_lo()) ? (C.lane_all ? "Every lane" : c_pad_name(C.trk, T()->pad_sel & (FD_NPAD - 1))) : "Direction";
         if (laning(c_lo())) lane_put(2, col);
-        else param(c_lo(), DV_SEQ, CL_DIR, (float)col, -1);
+        else if (!param(c_lo(), DV_SEQ, CL_DIR, (float)col, -1)) {
+            refused();                                  /* (said once, and no value: 465) */
+            return;
+        }
+        if (g_hush)
+            return;
         loop_show();                                    /* the Loop screen itself shows it, with the steps and the playhead under it (docs/M0-AUDIT.md 95) */
         say("%s: %s", who, FD_DIR_NAME[col]);
         return;
@@ -5286,13 +5333,20 @@ static void loop_pad(int pad)
         const int k = (1 - r) * 8 + col + 1;
         keep("LOOP LENGTH");
         clip(FC_CLIP_SPAN, -1, (m_clip_end(c) - c->la) * 16 + k, -1, 0);
-        loop_pop();
+        if (!g_hush)                                    /* (a REC_BUSY refusal: no pop of a length not set; 465, 470) */
+            loop_pop();
     } else if (r == 2) {                                /* the speeds */
-        param(c_lo(), DV_SEQ, CL_SPEED, (float)col, -1);
+        if (!param(c_lo(), DV_SEQ, CL_SPEED, (float)col, -1)) {
+            refused();                                  /* (465) */
+            return;
+        }
         loop_show();                                    /* the Loop screen itself shows it, with the steps and the playhead under it (docs/M0-AUDIT.md 95) */
         say("Speed: %s", FD_SPEED_SAY[col]);
     } else if (col >= 6) {                              /* the feel, under the right hand */
-        param(c_lo(), DV_SEQ, CL_FEEL, (float)(col - 6), -1);
+        if (!param(c_lo(), DV_SEQ, CL_FEEL, (float)(col - 6), -1)) {
+            refused();                                  /* (465) */
+            return;
+        }
         loop_show();                                    /* the Loop screen itself shows it, with the steps and the playhead under it (docs/M0-AUDIT.md 95) */
         say("Feel: %s", c->feel ? "triplet" : "straight");
     }
@@ -5316,7 +5370,8 @@ static void note_step_down(int i)
     if (C.del.down) { step_delete(s); return; }
     if (C.cb_armed) {                                   /* Copy let go after copying: pasted once, Move's way */
         cb_paste(s);
-        marks_clear();
+        if (!g_hush)                                    /* (a paste refused leaves Copy armed and its marks: 465) */
+            marks_clear();
         return;
     }
     for (j = 0; j < 32 && np < FD_CHORD; j++)
@@ -6981,6 +7036,10 @@ static void enc_turned(int i, int d)
             if (g.trig) trig_set(hs[k], g.p->id, (int)lroundf(nv));
             else if (c_lo() >= FD_NT) {                 /* a strip's device: locked on the strip's own clip, by its id, as a pasted lock is (257) */
                 if (!cmdq(FC_PARAM_SET, c_lo(), c_lo_sel(c_lo()), -1, g.p->id, hs[k], (int)sx_inst(c_lo() - FD_NT, g.dv), nv, 0, 0)) {
+                    if (fd_cmd_rec_busy(&R)) {          /* (its clip being recorded into: said, at most once a second, and the turn stops: 465, 470) */
+                        refused();
+                        return;
+                    }
                     if (!strncmp(R.err, "A macro", 7)) refused();
                     else msg("NO ROOM", "FOR LOCKS");
                 } else if (g_keep) {                    /* (one step of undo for the turn, as param keeps a track's) */
@@ -6990,6 +7049,10 @@ static void enc_turned(int i, int d)
                 }
             } else if (g.dv == DV_STRIP ? !cmdq(FC_PARAM_SET, g.track, P.t[g.track].clip_sel, -1, g.p->id - KP, hs[k], (int)P.t[g.track].slot[P.t[g.track].pad_sel & (FD_NPAD - 1)].sid, nv, 0, 0)
                      : !param(g.track, g.dv, g.p->id, nv, hs[k])) {
+                if (fd_cmd_rec_busy(&R)) {              /* (its clip being recorded into: said, at most once a second, and the turn stops: 465, 470) */
+                    refused();
+                    return;
+                }
                 if (!strncmp(R.err, "A macro", 7)) refused();
                 else msg("NO ROOM", "FOR LOCKS");
             }
@@ -7157,7 +7220,9 @@ static void enc_turn(int i, int d)
     fd_target g;
     g_heldby = c_target(i, &g) ? c_mac_held(&g) : -1;  /* (so that a refusal names the macro that holds it) */
     g_heldby_t = g_heldby >= 0 ? g_owner(&g) : C.trk;   /* (.. by its owner's name: 295) */
+    g_enc_now = i;
     enc_turned(i, d);
+    g_enc_now = -1;
     g_heldby = -1;
 }
 static void volume_turn(int d)
@@ -9293,7 +9358,9 @@ void c_midi(const uint8_t p[4])
 {
     sx_target_sweep();                                  /* (before and after every event: 284) */
     lo_watch();
+    g_ev = 1, g_hush = 0;                               /* (one event of the surface: a refusal in it said once, and nothing after it: 465) */
     c_midi_in(p);
+    g_ev = 0, g_hush = 0;
     sx_target_sweep();
     lo_watch();
 }

@@ -27,6 +27,7 @@
 #include "cross.h"
 #include "fd.h"
 #include "view.h"
+#include "ctl.h"
 
 static volatile int g_stop;
 static volatile unsigned g_worst;                       /* the longest one block took, in microseconds, since last set to 0 */
@@ -118,6 +119,26 @@ static int page_cmd(fd_job *j, int op, int t, int a, int b, int d, float v, cons
     fd_cmd_finish(&j->prep);
     return j->ok;
 }
+
+static int page_cmdc(fd_job *j, int op, int t, int c, int a, int b, int d, float v)       /* .. with a clip named */
+{
+    memset(j, 0, sizeof *j);
+    j->kind = XJ_CMD;
+    j->cmd.op = (uint16_t)op, j->cmd.t = (int16_t)t, j->cmd.c = (int16_t)c, j->cmd.dv = -1, j->cmd.pad = -1, j->cmd.a = a, j->cmd.b = b, j->cmd.d = d, j->cmd.v = v;
+    fd_cmd_prepare(&j->cmd, 0, 0, &j->prep);
+    if (!fd_post(j) || !fd_wait(j, 5000))
+        return 0;
+    fd_cmd_finish(&j->prep);
+    return j->ok;
+}
+static int count_of(const char *hay, const char *needle)
+{
+    int n = 0;
+    for (const char *p = strstr(hay, needle); p; p = strstr(p + 1, needle))
+        n++;
+    return n;
+}
+static void press_note(int n) { midi(0x90, n, 100), ui(40), midi(0x80, n, 0), ui(60); }
 
 int d_trash_hold(void);
 void d_trash_release(void);
@@ -331,6 +352,130 @@ int main(int argc, char **argv)
         snprintf(d, sizeof d, "BLOCK at 16384: %s; the screen had %d dots lit with nothing playing, %d with two notes held; the longest block meanwhile %.1f ms",
                  strstr(g_said, "Block Size: 16384") ? "yes" : "NO", quiet, loud, w3 / 1000.0);
         ok("the Move's screen shows a live SPECTRUM, its transform worked out with the lock given back", strstr(g_said, "Block Size: 16384") && loud > quiet + 20 && w3 < 20000, d);
+    }
+
+    /* The Move never speaks or shows success for a command the engine refused (BETA-18-REVIEW-6, docs/M0-AUDIT.md 465). A page's REC_CLIP records into
+     * track 2's clip 5, the Move's chosen clip; then on the Move: Loop held and its SPEED, DIRECTION and FEEL pads; a quick click on a step; a step
+     * held and knob 1 turned three detents in one touch; a step copied from clip 1 before, then pasted. Each: the refusal said once, no word of
+     * success, the clip and Copy's arming as they were. Then the same with no REC_CLIP: the words as before */
+    {
+        static const char BUSY[] = "That clip is being recorded. Edit it";
+        static fd_job k;
+        for (int rec = 1; rec >= 0; rec--) {
+            char d465[700];
+            int busy[5], succ[5], armed, speed0, dir0, feel0, nn0, nl0, pb, pp, armed_after, lock_said = 0, nl_knob = 0, nt1 = 0, nt2 = 0;
+            g_screen_on = 0;
+            page_cmdc(&k, FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0), ui(300);
+            page_cmdc(&k, FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0);
+            page_cmdc(&k, FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0);
+            page_cmdc(&k, FC_LAUNCH, 1, 0, 4, 0, 0, 0), ui(200);      /* clip 1 chosen: its step 1 copied by the Move */
+            C.mode = MODE_NOTE, C.ov = 0, C.loop_latch = 0, C.trk = 1;
+            midi(0xB0, CC_COPY, 127), ui(40), press_note(N_STEP0), midi(0xB0, CC_COPY, 0), ui(100);
+            if (rec)
+                page_cmdc(&k, FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+            else
+                page_cmdc(&k, FC_LAUNCH, 1, 4, 0, 0, 0, 0), page_cmdc(&k, FC_RECORD, -1, -1, 1, 0, 0, 0);
+            ui(2600);                                   /* (its bar: it begins and records) */
+            C.mode = MODE_NOTE, C.ov = 0, C.loop_latch = 0, C.trk = 1;
+            speed0 = P.t[1].clip[4].speed, dir0 = P.t[1].clip[4].dir, feel0 = P.t[1].clip[4].feel, nn0 = P.t[1].clip[4].nn, nl0 = P.t[1].clip[4].nl;
+            armed = C.cb_armed;
+            /* (c) Copy armed from before: step 6 pasted, first */
+            g_said[0] = 0, press_note(N_STEP0 + 5);
+            pb = count_of(g_said, BUSY), pp = count_of(g_said, "pasted"), armed_after = C.cb_armed;
+            C.cb_armed = 0;                             /* (Copy let go of here, so that the steps below are steps, not pastes) */
+            /* (a) Loop held: SPEED (third row, pad 4), DIRECTION (top row, pad 2), FEEL (top row, pad 8) */
+            g_said[0] = 0;
+            midi(0xB0, CC_LOOP, 127), ui(40);
+            press_note(N_PAD0 + 16 + 3);
+            busy[0] = count_of(g_said, BUSY), succ[0] = count_of(g_said, "Speed:");
+            g_said[0] = 0, press_note(N_PAD0 + 24 + 1);
+            busy[1] = count_of(g_said, BUSY), succ[1] = count_of(g_said, "Direction:");
+            g_said[0] = 0, press_note(N_PAD0 + 24 + 7);
+            busy[2] = count_of(g_said, BUSY), succ[2] = count_of(g_said, "Feel:");
+            midi(0xB0, CC_LOOP, 0), ui(100);
+            /* (c) a quick click on step 3 */
+            g_said[0] = 0, press_note(N_STEP0 + 2);
+            busy[3] = count_of(g_said, BUSY), succ[3] = count_of(g_said, "Step 3 o");
+            /* (b) step 2 held, knob 1 turned three detents in one touch */
+            g_said[0] = 0;
+            midi(0x90, N_STEP0 + 1, 100), ui(40), midi(0x90, N_KNOB_TOUCH0, 100), ui(20);
+            for (int i = 0; i < 3; i++)
+                midi(0xB0, CC_KNOB1, 1), ui(60);
+            midi(0x80, N_KNOB_TOUCH0, 0), ui(20), midi(0x80, N_STEP0 + 1, 0), ui(100);
+            busy[4] = count_of(g_said, BUSY), succ[4] = count_of(g_said, "NO ROOM") + count_of(g_said, "no room");
+            lock_said = count_of(g_said, "Lock,"), nl_knob = P.t[1].clip[4].nl;
+            /* .. and with no touch note (as a knob the FM-1 forwards through c_midi, or a test's cc): said once, and again after a second (470) */
+            ui(1100);                                   /* (more than a second after the knob last said it) */
+            g_said[0] = 0;
+            midi(0x90, N_STEP0 + 1, 100), ui(40);
+            for (int i = 0; i < 3; i++)
+                midi(0xB0, CC_KNOB1, 1), ui(60);
+            nt1 = count_of(g_said, BUSY);
+            ui(1100), midi(0xB0, CC_KNOB1, 1), ui(60);
+            nt2 = count_of(g_said, BUSY);
+            midi(0x80, N_STEP0 + 1, 0), ui(100);
+            {
+                char pasted[200];
+                snprintf(pasted, sizeof pasted, "paste: refusals %d, pasted %d, Copy armed before %d after %d", pb, pp, armed, armed_after);
+                snprintf(d465, sizeof d465, "%s: SPEED refusals %d success %d; DIRECTION %d %d; FEEL %d %d; quick click %d %d; knob %d no-room %d, \"Lock,\" said %d, locks then %d; with no touch note %d, after a second %d; %s; the clip's speed %d (was %d), dir %d (%d), feel %d (%d), notes %d (%d), locks %d (%d)",
+                         rec ? "recording" : "no REC_CLIP", busy[0], succ[0], busy[1], succ[1], busy[2], succ[2], busy[3], succ[3], busy[4], succ[4], lock_said, nl_knob, nt1, nt2, pasted,
+                         P.t[1].clip[4].speed, speed0, P.t[1].clip[4].dir, dir0, P.t[1].clip[4].feel, feel0, P.t[1].clip[4].nn, nn0, P.t[1].clip[4].nl, nl0);
+                if (rec)
+                    ok("the Move says a refused command's refusal once and nothing of success; the clip and Copy's arming are as they were (465)",
+                       busy[0] == 1 && !succ[0] && busy[1] == 1 && !succ[1] && busy[2] == 1 && !succ[2] && busy[3] == 1 && !succ[3] && busy[4] == 1 && !succ[4]
+                       && pb == 1 && !pp && armed && armed_after && P.t[1].clip[4].speed == speed0 && P.t[1].clip[4].dir == dir0 && P.t[1].clip[4].feel == feel0
+                       && P.t[1].clip[4].nl == nl0 && P.t[1].clip[4].nn == nn0 && nt1 == 1 && nt2 == 2, d465);
+                else
+                    ok("with no REC_CLIP the same gestures say what they did, as at 3d12b29 (465)",
+                       !busy[0] && succ[0] == 1 && !busy[1] && succ[1] == 1 && !busy[2] && succ[2] == 1 && !busy[3] && succ[3] == 1 && !busy[4] && lock_said >= 1 && nl_knob > nl0
+                       && !pb && pp == 1 && !armed_after, d465);
+            }
+            page_cmdc(&k, FC_RECORD, -1, -1, 0, 0, 0, 0), page_cmdc(&k, FC_PLAY, -1, -1, 0, 0, 0, 0), ui(100);
+        }
+        /* 470: the Move alone, no REC_CLIP: every other refusal as at 0b0cdfc. A knob whose value a macro holds, three detents: said three times; two
+         * different refusals under one touch (macro 1's on track 2, then track 3 chosen, macro 2's): both said; a paste of two kit steps, one onto a
+         * step holding all the notes it can: the other pasted, "pasted" said, Copy let go */
+        {
+            char d470[700];
+            int m3, m1, m2, full_ref, full_past, full_arm, other_ok;
+            page_cmdc(&k, FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0), ui(300);
+            page_cmdc(&k, FC_TRACK_TYPE, 1, -1, 0, 0, 0, 0), page_cmdc(&k, FC_TRACK_TYPE, 2, -1, 0, 0, 0, 0);
+            page_cmdc(&k, FC_MAP, 1, -1, SY_CUT, ML_MAC + 16 * 0, (int)P.t[1].id_src, 0.5f);
+            page_cmdc(&k, FC_MAP, 2, -1, SY_CUT, ML_MAC + 16 * 1, (int)P.t[2].id_src, 0.5f);
+            page_cmdc(&k, FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0), ui(100);
+            C.mode = MODE_NOTE, C.ov = 0, C.loop_latch = 0, C.trk = 1;
+            g_said[0] = 0;
+            midi(0x90, N_KNOB_TOUCH0, 100), ui(20);
+            for (int i = 0; i < 3; i++)
+                midi(0xB0, CC_KNOB1, 1), ui(60);
+            m3 = count_of(g_said, "holds that value");
+            g_said[0] = 0;
+            midi(0xB0, CC_TRACK1 - 2, 127), ui(30), midi(0xB0, CC_TRACK1 - 2, 0), ui(60);      /* track 3 chosen, the knob still touched */
+            C.mode = MODE_NOTE, C.ov = 0;
+            midi(0xB0, CC_KNOB1, 1), ui(60);
+            midi(0xB0, CC_TRACK1 - 1, 127), ui(30), midi(0xB0, CC_TRACK1 - 1, 0), ui(60);      /* back to track 2 */
+            C.mode = MODE_NOTE, C.ov = 0;
+            midi(0xB0, CC_KNOB1, 1), ui(60);
+            midi(0x80, N_KNOB_TOUCH0, 0), ui(60);
+            m1 = count_of(g_said, "Macro 1 holds"), m2 = count_of(g_said, "Macro 2 holds");
+            /* the paste: a kit on track 2, its first pad on steps 1 and 2 of clip 1; step 6 holding all the notes it can */
+            page_cmdc(&k, FC_TRACK_TYPE, 1, -1, 2, 0, 0, 0), ui(100);
+            page_cmdc(&k, FC_NOTE_TOGGLE, 1, 0, 0, 36, 0, 0), page_cmdc(&k, FC_NOTE_TOGGLE, 1, 0, 1, 36, 0, 0);
+            for (int i = 0; i < FD_CHORD; i++)
+                page_cmdc(&k, FC_NOTE_TOGGLE, 1, 0, 5, 37 + i, 0, 0);
+            page_cmdc(&k, FC_LAUNCH, 1, 0, 4, 0, 0, 0), ui(100);
+            C.mode = MODE_NOTE, C.ov = 0, C.loop_latch = 0, C.trk = 1, P.t[1].pad_sel = 0;
+            midi(0xB0, CC_COPY, 127), ui(40), midi(0x90, N_STEP0, 100), ui(40), midi(0x90, N_STEP0 + 1, 100), ui(40);
+            midi(0x80, N_STEP0, 0), midi(0x80, N_STEP0 + 1, 0), ui(40), midi(0xB0, CC_COPY, 0), ui(100);
+            g_said[0] = 0, press_note(N_STEP0 + 5);
+            full_ref = count_of(g_said, "all the notes it can"), full_past = count_of(g_said, "pasted"), full_arm = C.cb_armed;
+            other_ok = 0;
+            for (int i = 0; i < P.t[1].clip[0].nn; i++)
+                other_ok |= P.t[1].clip[0].n[i].step == 6 && P.t[1].clip[0].n[i].pitch == 36;
+            snprintf(d470, sizeof d470, "a macro's knob, three detents: said %d; two refusals under one touch: macro 1's %d, macro 2's %d; a paste onto a full step: its refusal %d, \"pasted\" %d, "
+                     "the other step pasted %d, Copy still armed %d", m3, m1, m2, full_ref, full_past, other_ok, full_arm);
+            ok("with the Move alone every refusal that is not REC_BUSY is said and followed as at 0b0cdfc (470)", m3 == 3 && m1 >= 1 && m2 >= 1 && full_ref >= 1 && full_past == 1 && other_ok && !full_arm, d470);
+        }
     }
 
     g_stop = 1;

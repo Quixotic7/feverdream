@@ -2161,6 +2161,30 @@ void m_lane_euclid(fd_clip *c, int lane, int hits, int vel, int notelen)
     c->used = 1;
 }
 
+/* one guard for every clip put into the project whole (undo, redo, CLIP_SPAN, the project read): its loop within the clip's 256 steps, its
+ * pages reaching the loop's end and no further than 16 (BETA-18-REVIEW-6, docs/M0-AUDIT.md 395) */
+void m_clip_bound(fd_clip *c)
+{
+    int end;
+    if (c->la >= FD_NPAGE)
+        c->la = FD_NPAGE - 1;
+    if (c->len < 1)
+        c->len = 1;
+    if (c->au) {                                        /* an audio clip: its len is its sound's stretch, which it plays whole: never cut; its loop's first page, which
+                                                           the sound does not use, comes down until it fits (462) */
+        if (c->len > FD_NS)
+            c->len = FD_NS;
+        while (c->la > 0 && c->la * 16 + c->len > FD_NS)
+            c->la--;
+    } else if (c->la * 16 + c->len > FD_NS)
+        c->len = (uint16_t)(FD_NS - c->la * 16);
+    end = (c->la * 16 + c->len + 15) / 16;
+    if (c->pages < end)
+        c->pages = (uint16_t)end;
+    if (c->pages > FD_NPAGE)
+        c->pages = FD_NPAGE;
+    m_clip_fit(c);
+}
 void m_clip_fit(fd_clip *c)
 {
     if (c->pages < m_clip_end(c) + 1)
@@ -2315,7 +2339,7 @@ typedef struct { uint8_t na; fd_arr arr[FD_NARR]; uint16_t napt; fd_apt apt[FD_N
 /* the strips' effects, kept for undo (docs/M0-AUDIT.md 234): what each place holds, its values, its id, its data beside them */
 typedef struct { uint8_t ret[2], ret_ins[2], xk[3][FD_NINS], rnone; uint16_t xoff; float retp[2][FD_INSP], xp[3][FD_NINS][FD_INSP], fx[FX_NP];
                  uint32_t id_fx[4], xid[3][FD_NINS]; int16_t xblob[3][FD_NINS][FD_MBLOB]; fd_mm sxm[3]; } fd_strips;
-static struct { char what[24]; int8_t t, c, ps, pb, qs, kv, mt, mf, mto; uint8_t j; uint16_t rp; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
+static struct { char what[24]; int8_t t, c, ps, pb, qs, kv, mt, mf, mto, msel, msela, rcsel; uint8_t j, rshape; uint16_t rp; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
 __attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
 __attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
 __attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
@@ -2419,13 +2443,18 @@ static int u_room(const char *what, int t, int c)
     int i;
     for (i = u_n; i < u_n + u_r && i < NUNDO; i++)       /* what could be redone can be no longer */
         u_gone(i);
-    if (u_n == NUNDO) {
-        u_gone(0);
-        memmove(&U[0], &U[1], sizeof U[0] * (NUNDO - 1));
-        u_n--;
+    if (u_n == NUNDO) {                                 /* the oldest step leaves, and the steps joined to it with it: never half a move (Q10, docs/M0-AUDIT.md 388) */
+        int k = 1;
+        while (k < u_n && U[k].j)
+            k++;
+        for (i = 0; i < k; i++)
+            u_gone(i);
+        memmove(&U[0], &U[k], sizeof U[0] * (size_t)(NUNDO - k));
+        u_n -= k;
     }
     snprintf(U[u_n].what, sizeof U[u_n].what, "%s", what);
-    U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c, U[u_n].j = 0, U[u_n].rp = 0, U[u_n].mt = -1;
+    U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c, U[u_n].j = 0, U[u_n].rp = 0, U[u_n].mt = -1, U[u_n].msel = -1, U[u_n].msela = -1, U[u_n].rcsel = -1;
+    U[u_n].rshape = (uint8_t)(c >= 0 && c < FD_NCA && t >= 0 && t < FD_NT && q_rec_clip(t) == c);      /* kept while REC_CLIP records into it: its shape is the recording's (453) */
     return u_n;
 }
 void u_push(const char *what, int t, int c)
@@ -2443,6 +2472,11 @@ void u_push_rec(int t, int c, int pass)
     U[i].snap = P.t[t].clip[c], U[i].rp = (uint16_t)pass, U[i].j = (uint8_t)(join && i > 0);
     u_n++, u_r = 0;
 }
+/* the newest step is REC_CLIP's own: its undo stops what plays the slot and gives back the chosen clip sel0 (395) */
+void u_mark_rec(int sel0) { if (u_n && !u_r) U[u_n - 1].rcsel = (int8_t)sel0; }
+int u_rc_t = -1, u_rc_c, u_rc_sel;
+int u_depth(void) { return u_n; }
+int u_redo_depth(void) { return u_r; }                  /* .. and redone (467's checks) */                      /* the steps that can be undone (461's checks) */
 void u_clear(void)
 {
     int i;
@@ -2585,15 +2619,33 @@ void u_push_sclip(const char *what, int s, int ci)     /* -12: strip s's clip ci
 void u_join_last(void) { if (u_n > 1 && !u_r) U[u_n - 1].j = 1; }
 /* the newest step, with the steps joined to it, is a clip moved within track (or strip) t from slot from to slot to: an undo or redo of it
  * says so (u_mv_*), so the player follows the clip (C2, docs/M0-AUDIT.md 380) */
-int u_mv_t = -1, u_mv_from, u_mv_to;
-void u_mark_move(int t, int from, int to)
+int u_mv_t = -1, u_mv_from, u_mv_to, u_mv_sel = -1, u_mv_sela = -1;
+void u_mark_move(int t, int from, int to, int sel, int sela)     /* sel, sela: the chosen clip before the move and as the move left it (454) */
 {
     int i = u_n - 1;
     while (i >= 0) {
-        U[i].mt = (int8_t)t, U[i].mf = (int8_t)from, U[i].mto = (int8_t)to;
+        U[i].mt = (int8_t)t, U[i].mf = (int8_t)from, U[i].mto = (int8_t)to, U[i].msel = (int8_t)sel, U[i].msela = (int8_t)sela;
         if (!U[i].j)
             break;
         i--;
+    }
+}
+/* the steps the next undo (or redo) takes, those joined with it among them: does one of them change clip c of track t, or the track whole (its
+ * kind changed or cleared, -5)? A clip of it kept with a pad's sound (-6) or with its chain (a bake after the MIDI effects) counts. A scene's row
+ * (-9) is cmd.c's to see to (BETA-18-REVIEW-6 Q6, docs/M0-AUDIT.md 385) */
+int u_reaches(int redo, int t, int c)
+{
+    int i = redo ? u_n : u_n - 1;
+    if (redo ? !u_r : !u_n)
+        return 0;
+    for (;;) {
+        if (U[i].t == t && (U[i].c == c || U[i].c == -5 || (U[i].c == -6 && U[i].pb == c) || (U[i].c == -1 && U[i].ps == c + 1)))
+            return 1;
+        if (redo) {
+            if (++i >= u_n + u_r || i >= NUNDO || !U[i].j)
+                return 0;
+        } else if (!U[i].j || i-- == 0)
+            return 0;
     }
 }
 void u_push_arr(const char *what, int t)                /* -10: track t's timeline */
@@ -2815,7 +2867,9 @@ static const char *u_swap(int i)
     u_was_chain = U[i].c < 0 && U[i].c != -7 && U[i].c != -8 && U[i].c != -9 && U[i].c != -10 && U[i].c != -11 && U[i].c != -12 && U[i].c != -13 && U[i].c != -14, u_was_track = U[i].t;
     u_was_what = U[i].what;
     if (U[i].mt >= 0)
-        u_mv_t = U[i].mt, u_mv_from = U[i].mf, u_mv_to = U[i].mto;
+        u_mv_t = U[i].mt, u_mv_from = U[i].mf, u_mv_to = U[i].mto, u_mv_sel = U[i].msel, u_mv_sela = U[i].msela;
+    if (U[i].rcsel >= 0)
+        u_rc_t = U[i].t, u_rc_c = U[i].c, u_rc_sel = U[i].rcsel;
     if (U[i].c == -3)
         ;
     else if (U[i].c == -7) {                            /* the tempo */
@@ -2844,6 +2898,7 @@ static const char *u_swap(int i)
     else if (U[i].c == -12) {                           /* a strip's clip (230) */
         fd_clip *live = &P.sclip[U[i].t % 3][U[i].ps & (FD_NC - 1)];
         u_tmp = *live, *live = U[i].snap, U[i].snap = u_tmp;
+        m_clip_bound(live);
     }
     else if (U[i].c == -10) {                           /* a track's timeline */
         static fd_tl now;
@@ -2855,6 +2910,7 @@ static const char *u_swap(int i)
         fd_clip *live = &P.t[U[i].t].clip[U[i].pb];
         u_pad_swap(U[i].ps);
         u_tmp = *live, *live = U[i].snap, U[i].snap = u_tmp;
+        m_clip_bound(live);
     }
     else if (U[i].c == -4)
         u_pads_swap(U[i].t, U[i].ps, U[i].pb);
@@ -2870,12 +2926,17 @@ static const char *u_swap(int i)
         if (U[i].ps > 0) {                              /* a clip changed with the chain: a bake after the MIDI effects (docs/mockups/midifx/NOTES.md 1) */
             fd_clip *live = &P.t[U[i].t].clip[U[i].ps - 1];
             u_tmp = *live, *live = U[i].snap, U[i].snap = u_tmp;
+            m_clip_bound(live);
         }
     } else {
         fd_clip *live = &P.t[U[i].t].clip[U[i].c];
         u_tmp = *live;
         *live = U[i].snap;
         U[i].snap = u_tmp;
+        if (U[i].rshape)                                /* kept while REC_CLIP recorded into it: its content as kept, its shape as it is now, all three together, so the take's
+                                                           length and its playhead's phase stay; the other side keeps the live clip whole (453) */
+            live->la = u_tmp.la, live->len = u_tmp.len, live->pages = u_tmp.pages;
+        m_clip_bound(live);                             /* (a clip put back is within its bounds, whatever it was kept as: 395) */
     }
     return U[i].what;
 }
@@ -2883,7 +2944,7 @@ static const char *u_swap(int i)
 const char *u_undo(void)
 {
     const char *w;
-    u_mv_t = -1;
+    u_mv_t = -1, u_rc_t = -1;
     if (!u_n)
         return 0;
     do                                                  /* (a step joined to the one before it goes with it) */
@@ -2895,7 +2956,7 @@ const char *u_undo(void)
 const char *u_redo(void)
 {
     const char *w;
-    u_mv_t = -1;
+    u_mv_t = -1, u_rc_t = -1;
     if (!u_r)
         return 0;
     do

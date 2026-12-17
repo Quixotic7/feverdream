@@ -14466,3 +14466,781 @@ Tests: `fdSelfTest.smp382()` (page; the sounds put on by `putSound`, the swap, t
 list read only where the page keeps its project, as `?fresh` keeps none). Ordinary first: each file under the pad that names it; swapped: the
 files go with the pads. Then the swap undone, and the clear undone: each file under the pad the project names. Before: `swapUndo`, `clearUndo`
 false. After: all pass, with `x3`, `strips()` (only `bigBtn`, the preview's size, as before), `z2`, `p345`, `kitname`, `u23` in the same page.
+
+## 383. A recording into a new clip is its clip's: its bars counted from its own start, and every other command takes it along or ends it first (BETA-18-REVIEW-6 Q1, Q2, Q9)
+
+Said first by `test_rec_table` below, built on the tree before (`3d12b29`'s engine) in the scratchpad: 32 of its checks FAIL there (rows 1-5,
+6b, 9-26 as listed under Tests). Three bars recorded, then another clip launched, a stop, STOP ALL or a scene: the clip cut to 16 steps. A row
+put in above it: the recording went on in the slot number, so the clip that moved into that number was cut or grown, outside undo. A second
+REC_CLIP on the same track: the first never cut (64 steps, still growing). LAUNCH AT the beat or at once: Record ended on the clock's bar line,
+in the middle of the clip's own bar.
+
+- **Causes:** the recording was a bare slot number (`RN[t].c1`) that no other command kept in step; its bars were counted from the player's
+  `t0`, which every launch sets; RECORD 2 ended on the clock's bar line (`q_quant`), not the clip's.
+- **The fix (`core/seq.c`, `core/cmd.c`, `core/model.c`, `core/core.h`, `core/cmd.def`):**
+  - The recording keeps its own start tick (`rn_t.t0`), set when its own clip begins (`start_head` calls `rn_began`); until then it has not
+    begun, and nothing grows (Q9 a: a REC_CLIP on an empty slot its player already runs on grew a bar every chunk from the player's old run).
+  - Left by its player for another clip or a stop, it is cut to the bars begun when the other takes over (the tick of that launch); Record
+    goes off then, and every other recording is cut at that tick too. Ended at once (RECORD 0, the clock stopped): the bars begun by now.
+  - RECORD 2: each recording ends on its own clip's coming bar line (`rn_t.end`); Record goes off on the last of those lines (with no new
+    clip being recorded, on the clock's coming bar line, as before).
+  - Record going off by any way ends every recording: none is left growing with Record off (`rn_off`; and `rn_before` ends any found with
+    Record off).
+  - Growth and the cut stay within CLIP_SPAN's limit: `la * 16 + len <= 256` (Q12 c). The cut keeps the loop's first page as it is.
+  - The commands that move, replace or take away clips (the engine's list; `rec_end_on`, `row_rec_end`):
+
+| Command | Follows the recording | Ends it first (cut, Record off) | Refused |
+|---|---|---|---|
+| SCENE_OP put in (2) / taken out (3) above its row | yes, to its clip's new row (`q_rec_shift` in `row_head`; the player, the chosen clip and the clip before it follow) | | |
+| SCENE_OP taken out at its own row, pasted over its row (1); an undo of a row step that takes out or replaces its row | | yes (`row_take`, `row_close`, `row_swap_in`) | |
+| UNDO, REDO reaching its clip (its notes, REC_CLIP's own step, the track's kind) | | yes (`u_reaches`, 385) | |
+| CLIP_OP on it (delete, double, quantize, empty) | | yes | |
+| TRACK_COPY over its track, TRACK_TYPE, TRACK_CLEAR, BAKE on its track | | yes | |
+| TRACK_COPY from its track | the recording goes on; the copy holds the clip as it is | | |
+| CLIP_MOVE onto it or from it (369), CLIP_COPY onto it or from it, CLIP_PUT onto it | | | yes (S10's engine half) |
+| REC_CLIP on its track | | the first ends at once, cut; Record stays on; the second begins | |
+| REC_CLIP on another track | both record | | |
+| PROJECT_NEW, PROJECT_LOAD | forgotten with the project (`halt`, 384) | | |
+| PROJECT_LOAD of a file that is not a project | nothing changes: refused before `halt` (Q11 c) | | |
+
+The table of the review's interactions, each row a check of `test_rec_table` (setup: track 2 holds clips in rows 1, 3 and 6, tracks 3 and 4
+in row 1; REC_CLIP into row 5 of track 2 with the clock stopped, so its clip begins at once; two and a half bars played, so three bars begun;
+"others" is every other clip of every track compared to the byte with the clips before):
+
+| Row | After |
+|---|---|
+| 1. another clip launched on its track | at the bar: 48 steps, 3 pages; Record off; the other clip plays and is chosen; others unchanged |
+| 2. its track stopped | 48; Record off; the track stopped |
+| 3. STOP ALL | 48; Record off |
+| 4. a scene launched (row 1) | 48; Record off; the scene's clip plays |
+| 4b. its own row's scene (the clip launched again) | the recording goes on, counted from its own start: RECORD 0 a bar later gives 64 |
+| 5. a second REC_CLIP on its track | the first 48 at once; the second records; Record on; RECORD 0 a bar later: the second 16 |
+| 6. REC_CLIP on another track | both record; RECORD 0: 64 and 16 |
+| 6b. .. and that track launches another clip | that one 16 when it is left; Record off then; the first cut at that tick, 64 |
+| 7. RECORD 0, the clock running | 48 at once; Record off; it plays on |
+| 8. RECORD 1, the clock running | nothing changes; RECORD 0 a bar later: 64 |
+| 9. RECORD 2, the clock running | Record on and the slot waiting until its line; then 48, playing from step 0-2; a REC_CLIP meanwhile refused (384) |
+| 10. the clock stopped; then RECORD 1, RECORD 2 | 48, Record off; RECORD 1 on with nothing recording; RECORD 2 with the clock stopped: Record off at once (384) |
+| 11a. RECORD 1 in a count-in | nothing changes: after the count the clip begins and records (RECORD 0 1.5 bars in: 32) |
+| 11b. RECORD 2 in a count-in | the count called off, Record off, the slot empty again, the player and the chosen clip as before (384) |
+| 11c. RECORD 0 in a count-in | the slot empty again and kept so after the count; Record off; the player and the chosen clip as before (384) |
+| 11d. PROJECT_NEW in a count-in | the new project's clip in that slot untouched (384) |
+| 12a. UNDO while it records (notes in it) | ended first (2 bars begun), Record off, then its notes taken back; REDO: the clip as cut, 32, 2 notes (385) |
+| 12b. UNDO of REC_CLIP's own step (nothing played) | ended first, the slot empty, not played on, the chosen clip the one before; REDO: the clip as cut, 48, not played (385) |
+| 12c. UNDO of another track's edit | the recording goes on |
+| 12d. REC_CLIP called off twice on one slot | two steps of undo: two undos leave the edit before them (385) |
+| 13. a row put in above it | it follows to row 6; RECORD 0 a bar later: row 6 is "CLIP 5", 64; others moved down one, unchanged |
+| 14. a row taken out above it | it follows to row 4; 64 there; others moved up one, unchanged |
+| 15. its own row taken out | ended first (48), Record off; the row gone; one undo: the row back with the clip as cut |
+| 16. a row pasted over its row | ended first; the pasted clip left as pasted a bar later; one undo: the clip as cut, 48 |
+| 17-19. CLIP_MOVE, CLIP_COPY onto it and from it; CLIP_PUT onto it | refused; the recording goes on; others unchanged |
+| 20. CLIP_OP delete on it | ended first; the slot stays empty a bar later (it grew back before); one undo: the clip as cut |
+| 20b. CLIP_OP double on it | ended first (48), then doubled: 96, kept |
+| 21. TRACK_COPY from its track / over it | from: goes on; over: ended first, the copy's clip left as copied |
+| 22. TRACK_TYPE on its track | ended first, 48, kept |
+| 23. BAKE on its track (another clip) | ended first, 48, kept; only the baked clip changed |
+| 24. PROJECT_LOAD refused, then PROJECT_NEW | refused: the recording, Record, the clock and the clip held go on; PROJECT_NEW: the new project's slot unused, 16, Record off |
+| 25. its loop's first page moved to 2 while it records | kept: la 1, 48 steps from there, 4 pages |
+| 25b. its loop from page 15 | it reaches step 256 at most while growing and when cut (it grew to 320 before) |
+| 26a-c. LAUNCH AT the bar, the beat, at once; RECORD 2 | ended on its own bar line: Record still on past the clock's line (beat, once), then 32 (bar) or 48 |
+| Q9a. REC_CLIP on an empty slot its player runs on, RECORD 0 before its bar | nothing grown (16), empty again |
+| Q3. RECORD 2 before its clip began | at the line the slot is empty, its wait withdrawn, clip 1 plays on and is chosen (384) |
+
+- **My choices, please check** (the rules do not give them; my default in brackets, built so):
+  1. Ending one recording by a launch, a stop or a command turns Record off, which ends every other recording too (row 6b) [yes, as 365's
+     "Record goes off with it"]. Only a second REC_CLIP on the same track and RECORD 2's own lines leave Record on.
+  2. The recording clip launched again (its own row's scene, its slot's launch, a restart): the recording goes on, its bars still counted from
+     its own start (row 4b) [goes on].
+  3. A row put in or taken out above it: the recording follows its clip [follows]; the commands that replace or take away its clip end it.
+  4. CLIP_COPY from a slot being recorded into is refused, as CLIP_MOVE from it is [refused]. CLIP_HOLD from it is left as it is: it holds the
+     clip as it is at that moment [unchanged].
+  5. BAKE, TRACK_TYPE, TRACK_CLEAR and TRACK_COPY end a recording on their track whatever clip they touch [the whole track].
+  6. Its loop's first page moved while it records: kept; its length is the bars begun from its start, as far as CLIP_SPAN lets it reach
+     [kept]. Before, the cut put the loop back to page 1.
+  7. RECORD 2 with several recordings: Record goes off on the last of their own bar lines, so an overdub on another track runs to it [the last
+     line].
+- **The design session's answer:** all seven stand as built, and 384's RECORD 0 in a count-in and 385's undo of REC_CLIP's step with them.
+  To know: one recording ended by a launch, a stop or a command turns Record off and so ends every other recording (Record is one state for
+  the whole project); RECORD 0 in a count-in leaves the count running, as the Move's own Record does today.
+- **Unchanged:** the Move's own Record (RECORD 0 and 1, no REC_CLIP): `test_rec_move` gives the clip it gave at `3d12b29` (used, 16 steps, 1
+  page, notes on steps 3, 8 and 15, no name), on the tree before and after; no new code runs where no REC_CLIP was sent (`RN` empty).
+
+Tests: `tools/seqtest.c` `test_rec_table` (every row above; `fd-seqtest rec_table` runs it alone; `main` now takes test names), `test_rec_move`,
+`test_rec_clip`, `test_clip_move`, `test_clip_move_undo`. Before (`3d12b29`'s engine with this test file): 32 FAIL, `test_rec_move` passes.
+After: all pass. `tools/cmdtest.c`: all pass.
+
+## 384. A recording's end before its clip began, with the clock stopped and in a count-in; REC_CLIP's refusals (BETA-18-REVIEW-6 Q3, Q4, Q5, Q12 a, b)
+
+Said first by `test_rec_table` rows 9, 10, 11b-d, Q3 and Q12 on the tree before: RECORD 2 before the clip began emptied the slot but left
+its launch waiting, so at the bar the playing clip stopped and the head sat on the empty slot (Q3); in a count-in RECORD 0 left the player and
+the chosen clip on the emptied slot; RECORD 2 with the clock stopped or in a count-in left Record on (Q5); a project made in a count-in kept
+the recording alive, and the new project's clip in that slot was wiped when Play came (Q4); REC_CLIP took slot 21 (an own clip's) and wiped a
+used clip of 32 steps with no notes (Q12 a, b).
+
+- **The fix (`core/seq.c`, `core/cmd.c`):**
+  - Ended before its clip began (`rn_end_at`, `rn_t.t0` -1): the slot is empty again, its wait withdrawn, the player as it was before
+    REC_CLIP (`rn_t.was`: with the clock stopped REC_CLIP puts its clip on the player at once), the chosen clip the one before
+    (`rn_t.sel0`), where that one is a clip.
+  - RECORD 2 before its clip began ends where it would begin: at the launch's tick the slot is emptied and the launch does not happen.
+  - RECORD 2 with the clock stopped: Record off at once, as RECORD 0; in a count-in the count is called off first. Play stopped in a count-in
+    ends a recording waiting to begin (empty again, Record off with it).
+  - `halt` forgets every recording whatever the clock is doing (`q_rec_forget`).
+  - REC_CLIP is refused while a RECORD 2 end waits ("A recording is ending at the bar": the page's words "A RECORDING IS ENDING AT THE BAR."
+    are builder 15's), on a slot past the session's sixteen, and on a slot holding anything a person made (`clip_blank`: a slot as a new
+    project's empty one is, its used mark aside: the chosen clip's empty slot still takes a recording).
+- **Unchanged:** the Move's own Record (`test_rec_move` passes before and after); RECORD 0 in a count-in leaves the count running, as before
+  (my default: the rules name RECORD 2 only).
+
+Tests: `test_rec_table` rows 9 (REC_CLIP refused while the end waits), 10, 11a-d, Q3, Q12. Before: FAIL (9, 10, 11b, 11c, 11d, Q3, Q12).
+After: all pass.
+
+## 385. An undo or redo that reaches a recording ends it first; REC_CLIP always leaves its own step (BETA-18-REVIEW-6 Q6)
+
+Said first by `test_rec_table` rows 12a, 12b and 12d on the tree before: UNDO while the recording ran took back its notes, or REC_CLIP's own
+step, and the recording went on (the slot unused and unnamed while it recorded and sounded; Record on). REC_CLIP called off and sent again
+on the same slot left no step (the slot was as its last kept mark), so the second undo took back the edit before it.
+
+- **The fix (`core/model.c`, `core/cmd.c`):** `u_reaches(redo, t, c)` says whether the steps the next undo (or redo) takes, those joined with
+  it among them, change clip c of track t or the track whole (its kind, -5; a clip kept with a pad's sound, -6, or with its chain). UNDO and
+  REDO end each recording they reach first (cut, Record off), then act. A slot the step leaves unused is not played on (the player stops at
+  once, a wait on it withdrawn) and the track's chosen clip is the one before the recording. A row's step is seen to by the row's own code
+  (383). REC_CLIP keeps the slot for undo itself (`u_push`, its mark set), never through `mark`'s comparison.
+- **Unchanged:** an undo that reaches no recording (row 12c: another track's edit) leaves it recording. The Move's own Record
+  (`test_rec_move`).
+
+Tests: `test_rec_table` rows 12a-d. Before: 12a, 12b, 12d FAIL. After: all pass.
+
+## 386. An undo or redo of a move within a track or a return takes the chosen clip with the clip (BETA-18-REVIEW-6 Q7)
+
+Said first by `test_move_more` on the tree before: track 2's clip 1, chosen, moved to slot 6 (the chosen clip went to 6 with it), then undone:
+the clip back in slot 1 and the chosen clip left on the emptied slot 6; redone, it stayed on 6 by chance.
+
+- **Cause:** 380 made the player and a wait follow the clip on an undo or redo of a move; the chosen clip, which the move itself had taken
+  along, was left out.
+- **The fix (`core/cmd.c`, UNDO):** with the player and the wait, the track's chosen clip (a return's or the master's: `P.ssel`) on the slot
+  the clip leaves goes to the slot it is put back in.
+- **Also checked:** the redo of a move takes the timeline's items and an own clip's session clip again (the review's "redo of items and
+  `src`"): it already did; the check is added.
+
+Tests: `tools/seqtest.c` `test_move_more` (the chosen clip after the undo and the redo, a return's after its undo; the redo of items and
+`src`). Before: the first FAIL (chosen 6 after the undo). After: all pass, with `test_clip_move` and `test_clip_move_undo`.
+
+## 387. A playing clip moved to another track keeps another clip's wait on the track it left (BETA-18-REVIEW-6 Q8)
+
+Said first by `test_move_more` on the tree before: track 2 plays clip 1, clip 3 waits for the bar; clip 1 moved to track 3: the track then
+waited for a stop (`queued` -1 after the move, nothing at the bar), clip 3's launch lost.
+
+- **The fix (`core/cmd.c`, CLIP_MOVE to another track):** the track it left stops as a deleted clip's does only if nothing else waits on it;
+  another clip's wait, or a stop already waiting, is kept. Until that wait comes the player is on the emptied slot, which plays nothing.
+
+Tests: `test_move_more` (the wait after the move, clip 3 playing after the bar). Before: FAIL. After: passes; `test_clip_move`'s case 4 (no
+other wait: the track stops) unchanged.
+
+## 388. The undo history's limit lets a move's joined steps go together (BETA-18-REVIEW-6 Q10)
+
+Said first by `test_move_more` on the tree before: a clip moved (two steps, joined), then eleven edits: the history (12 steps) let the
+move's first step go alone; undoing everything put the clip back in slot 1 while slot 6 kept it: the clip in both slots.
+
+- **The fix (`core/model.c`, `u_room`):** at the limit the oldest step leaves with the steps joined to it (a move's two or three, a Record
+  pass's clips), each let go as before (`u_gone`).
+
+Tests: `test_move_more` (after fourteen undos the clip is in one slot). Before: FAIL (3 notes in both). After: passes.
+
+## 389. A held clip's locks go by its devices as they were when it was held (BETA-18-REVIEW-6 Q11 a); the locks a paste or a move leaves are its answer (S9's engine half)
+
+Said first by `test_held_more` on the tree before: a clip of track 2 with a lock on its DRIVE, held (CLIP_HOLD), then the DRIVE swapped for
+an EQ. Pasted onto track 3, which has a DRIVE: the lock lost (answer 1), because the paste looked the lock's device up on track 2 as it was at
+paste time. Pasted back onto track 2: the lock kept, naming the DRIVE that is gone (answer 0).
+
+- **The fix (`core/registry.c`, `core/cmd.c`, `core/core.h`):** CLIP_HOLD takes each lock's and each lane mode's device as it is then
+  (`r_lock_kind`: the project's own device, the MIX by its value, or a kind and its place among that kind along the chain; none if gone
+  already). CLIP_PUT places each on the destination as it is now (`r_lock_place`): the lock's own device still there, as it is; else the
+  same kind's device, the MIX's same value; else it is not pasted and is counted. On its own track too: a lock naming a device the track no
+  longer holds is not pasted. CLIP_COPY and CLIP_MOVE, whose clip is live, carry as before (`r_lock_carry`).
+- **S9, the answer:** CLIP_PUT, CLIP_MOVE and CLIP_COPY give, as the reply's `result`, how many of the clip's locks did not fit (0 or more);
+  a refusal is the reply's refusal (result -1 and its words), as every command's. They gave this already at `3d12b29` (CLIP_MOVE checked
+  below: two locks onto a track with no DRIVE answer 2, one onto a DRIVE answers 0); it is unchanged in form. A lane mode not carried is not
+  counted (as before: its locks are). A move within its track answers 0.
+
+Tests: `tools/seqtest.c` `test_held_more` (the two pastes; CLIP_MOVE's answer). Before: the pastes FAIL (answers 1 and 0); the answer of
+CLIP_MOVE passes. After: all pass, with `test_clip_hold` and `test_clip_move`.
+
+## 390. A held audio clip's sound is in use: a recording does not go over it (BETA-18-REVIEW-6 Q11 b, proved first)
+
+Proved by `test_held_more` on the tree before: an audio track's clip playing its first sound place, held and cut (CLIP_HOLD, CLIP_OP), then
+AUDIO_REC begun on the track: the recording took place 1, the held clip's own sound, so a paste of it would have played the new recording.
+
+- **The fix (`core/cmd.c`, AUDIO_REC):** the place the clip held by the keys plays, when it was held from that track, counts as in use, as a
+  clip's does.
+- **Not changed:** a clip held from another track and pasted here names a place of its own track (a page question, S10's third part, not the
+  engine's here).
+
+Tests: `test_held_more` (the place a new recording takes). Before: FAIL (place 1). After: place 2.
+
+## 391. The lower ones: apply's clip-sized locals, a move's cost, the engine's own changes saved (BETA-18-REVIEW-6 Q12 d, e, f)
+
+- **d (`core/cmd.c`):** CLIP_COPY and CLIP_MOVE held the clip they copy as a local of `apply` (13628 bytes each), and `apply` re-enters itself
+  (`rl_end`). They are the file's own temporaries now (`static`), as its others are. `apply`'s frame, host clang `-O2 -fstack-usage`:
+  14832 bytes at `3d12b29`, 5040 after. Neither copy re-enters itself: `apply` re-enters only through PARAM_SET.
+- **e, measured and reported (`tools/bench.c`, `fd-bench --moves`):** a clip of 64 notes with a timeline item moved within its track 2000
+  times, the history full, so each move keeps three steps and lets the oldest go: on this Mac mean 37.1 us, p99 47-51 us, longest 79-93 us
+  (two runs); at `--scale 15` (as `make bench-devices` reckons the Move) mean 556 us, 19 % of a 2902 us block, the longest 41 %. Not changed:
+  a command is applied between blocks; this is the cost of one drag, not of every block. My note: on the Move a drag is felt as a block
+  taking up to about half of its time once; the design session decides whether that wants more.
+- **f (`core/cmd.c`):** a recording's growth and its cut on the bar line are made while the engine plays, outside any command, so nothing
+  moved the clients' count or marked the project for saving (only a command did, and a note Record wrote). `fd_touch_clip` outside a command
+  now moves the count on and calls `st_mark` as a command would (that clip marked for the clients, not the whole project).
+
+Tests: `test_held_more`'s last check (the clients' count after the growth and after the cut at the line). Before: FAIL (27, 27, 27, 27).
+After: passes. d and e have no check: a frame size and a time, written here.
+
+## 392. The reader's findings on 383-385: the Move's plain Record, a launch or restart of the clip being recorded, an undo's length, a bake, the clip before, a triplet feel, a count-in's end (A to I)
+
+The design session's rules, built. Said first by `test_rec_reader` and two checks added to `test_rec_move` and `test_rec_table`, on the tree
+before (`b8d9f62`): 16 FAIL. On `3d12b29` the two checks of the Move's own behaviour pass, as they do after.
+
+- **A, a fault of 383 (`core/cmd.c`):** CLIP_COPY's and CLIP_PUT's new refusals asked `q_rec_slot`, which answers the playing clip of an
+  armed track under the Move's plain Record: with Record on and the clock running the Move's Copy + pad from or onto the playing clip was
+  refused, where `3d12b29` copied. They ask `q_rec_clip` now: only a REC_CLIP recording's slot. CLIP_MOVE keeps exactly `3d12b29`'s
+  refusal (`q_rec_slot`: a slot recorded into, plain Record's playing clip too). Check (`test_rec_move`, no REC_CLIP sent, RECORD 1,
+  playing): copy from it 0, copy onto it 0, paste onto it 0, move from it refused: as `3d12b29`. Before: the three refused.
+- **B1 (`core/seq.c` `q_launch_at`, `core/cmd.c` LAUNCH, SCENE):** a launch of the clip being recorded into (its own slot at once or at its
+  LAUNCH AT, its row's scene) changes nothing while it records: no restart, no wait. Its row's scene never stops it, with or without a note
+  in it yet (a slot being recorded into is a clip of its row; the scene leaves that track alone). A choose-only LAUNCH (a 4) still chooses.
+  The default 2 of 383 is replaced by this rule. Check: both cases, the step goes on (18 -> on), nothing waits, 4 bars at RECORD 0. Before:
+  a wait queued and the playhead restarted (the clip with nothing in it was stopped at the bar).
+- **B2 (`core/seq.c` `rn_began`, `core/cmd.c` `track_keep`, SEQ_TYPE):** anything else that starts its playhead again ends the recording
+  first, cut, Record off: PLAY a 2 and any `q_restart` (the playhead's own start says so, `rn_began`); and every command that keeps the whole
+  track for undo (`track_keep`: KIT_LOAD, a chain or a rack loaded, TRACK_TYPE, TRACK_CLEAR, TRACK_COPY over it) ends it before the track is
+  kept, so its undo gives back the clip as cut. SEQ_TYPE ends it before its step. Checks: PLAY a 2, SEQ_TYPE, KIT_LOAD, a synth's chain onto a
+  kit track (converted), an effects rack: each ended at 48, Record off, and after the undo still 48. The kit browser's try (KIT_LOAD, UNDO
+  b 1) under the Move's plain Record: tried and taken off, Record on, the playing clip as it was: as `3d12b29`. Before: the recording went
+  on and grew (64), and the undo of a load gave the clip back uncut.
+- **C (`core/cmd.c` UNDO):** an undo or redo that reaches a recording leaves the clip at the length the recording's end gave it (the bars
+  begun), not at what it had grown to when its step was kept; the redo brings the notes back at that length. Check: a note in bar 1, UNDO in
+  bar 1: 16 steps and no note; REDO: 16 and the note. Before: 32 after the undo.
+- **D (`core/cmd.c` BAKE, `core/seq.c` `rn_began`):** BAKE ends or calls off a recording on its track before anything else, a refusal too;
+  the bake's own run of the clip (`q_bake`) is never taken as the recording's start. Checks: BAKE on the slot waiting to be recorded: called
+  off, the slot empty two bars later; on the slot being recorded: 48, Record off. Before: the waiting one was given a start of tick 0 and
+  grew; the begun one went on recording.
+- **E (`core/seq.c` `q_rec_shift`, `rn_end_at`):** the clip the player held and the chosen clip before REC_CLIP follow their clips when rows
+  move, whatever row the recording is on; the player's own row taken out: it stops, as the row's delete stops a player; the chosen clip's
+  row taken out: it stays where a row's delete leaves a chosen clip (on the clip that moved up, marked a clip). The chosen clip is put back
+  even where that slot holds nothing, marked used, as `row_chosen` does. Checks: in a count-in, a row put in above (player and chosen on
+  row 7); its own row taken out (player stopped, chosen 6); running, a row put in (plays on in row 7, chosen 7). Before: left on the old
+  rows (the chosen clip on the emptied recording slot).
+- **F (`core/seq.c` `rn_barlen`):** a bar of the recording is one page of its clip as it plays: its live steps (12 with a triplet feel) by
+  its step's length. Check: triplet feel, two and a half bars: 48 steps (3 begun). Before: 32. **Measured and reported, not changed:** the
+  feel set part way through gives the right count (48), since a triplet page lasts a bar too; the speed changed part way (5 to 4 at 1.5 bars,
+  RECORD 0 at 2.5) counts all the time since the start at the new speed: 32 where 3 pages were begun. Not the same line (it would want the
+  pages summed speed by speed); the design session decides. (It decided: a fault, built in 394.)
+- **G (`core/seq.c` `q_count_on`, `core/cmd.c` RECORD 2):** RECORD 2 with the clock stopped calls a count-in off whenever one is under way,
+  also in the stretch where its end is reached and the clock not yet started (`q_counting` is 0 there). Check: the stretch found by tempo
+  (the fifth tried), RECORD 2 there: the clock does not start, Record off, the slot empty. Before: the clock started.
+- **H:** row 1 now checks the chosen clip (the other clip; rows 2-4 likewise), row 21 that the track kept for undo holds the clip cut (its undo
+  gives 48), row 25 that it has exactly 4 pages.
+- **I, to know:** a PROJECT_LOAD refused no longer stops the clock or anything (383, the review's Q11 c: "a refused load changes nothing").
+  `plat/net/serve.c` sends PROJECT_LOAD as well: a client's bad file is refused there the same way, with nothing stopped. Intended.
+
+Tests: `tools/seqtest.c` `test_rec_reader`, `test_rec_move`, `test_rec_table`. Before (`b8d9f62`): 16 FAIL. After: all pass. The Move's own
+Record: `test_rec_move`'s recorded clip and its plain-Record copy, and the kit's try, are as at `3d12b29`.
+
+The design session's three questions on 389-391, each answered "yes, as it should be"; no code changed for them:
+1. `fd_touch_clip` outside a command is reached from `q_process` (a recording's growth and its cut), which on the Move runs on the audio
+   thread inside `g_mu` (`core/app.c` 405-408, the same lock commands are applied under). With `g_busy` set around it, `st_mark` sets the
+   store's flag and nothing more: no allocation, no file, no lock (`core/store.c` 94-101; `m_ids_fix` and `fd_touch_all` are skipped). The
+   marking is done by the control thread's idle turn (`st_dirty`, `core/app.c` 1118), which saves from a copy taken under the lock. `g_rev++`
+   is a counter. (The notes Record writes already called `st_mark` there, unguarded, so with `m_ids_fix` and `fd_touch_all`: older, not
+   this change.)
+2. The two `static fd_clip src` of CLIP_COPY and CLIP_MOVE: between `src = *SXCL(t, c)` and its last use (`clip_into`) only `mark`, `u_push`,
+   `sx_keep`, `u_join_last`, `u_push_arr`, `u_mark_move`, `touch_clip` and `r_lock_carry` run; none applies a command. `apply` re-enters
+   itself only through `rl_end`, which neither command reaches (they refuse a slot being recorded into and end no recording).
+3. `g_held_kl`, `g_held_km` hold `const fd_devtype *` into the registry's tables, which are static and filled once at start (`core/load.c`
+   before the project is read; `r_register` appends to static arrays; a library is never unloaded after it registered). They are only
+   compared, never followed. They are filled with `g_held` at CLIP_HOLD and read only while `g_held_t >= 0`; `halt` (PROJECT_NEW, DEMO, a
+   PROJECT_LOAD taken) forgets both together; a refused PROJECT_LOAD forgets neither and changes no device.
+
+To know (391's e, the design session's decision): a move with the history full costs, at the Move's reckoned x15, a mean of 19 % of a block
+and at most 41 %: under the 70 % line, and a rare command. No change in this beta.
+
+`make check`: the first run failed only `voice-test`'s "stopping ends the speech program" (a process stopped and looked for at once; load
+5.5, three builders on this Mac); `make voice-test` alone passed; the whole check again: EXIT 0, 2190 ok rows.
+
+## 393. An audio track's clips stay on their own track (S10's third part, the engine's half: J)
+
+Proved first by `test_audio_across` on `3d12b29` (and on `9d9aca7`), commands alone: track 4 an audio track whose clip 1 plays its first
+sound place; track 2 a synth.
+- CLIP_COPY, CLIP_HOLD + CLIP_PUT and CLIP_MOVE of the audio clip onto track 2 were each taken (answer 0). Track 2's clip then names sound
+  place 1 of track 2's own (`au` 1): it plays nothing there (a bar of it launched: 0 notes, no sound of its own to play), and it is saved so
+  (`"au":[1,...]` in the project). The move emptied the audio track's clip, so its sound place was played by no clip of its track any more
+  (a recording could take it: 390's rule).
+- CLIP_COPY of the synth's clip (a note) onto the audio track was taken too: an audio track's clip holding a note and no sound.
+- Within the audio track (CLIP_COPY 1 -> 5): taken, the copy plays place 1, as `3d12b29` does after.
+
+- **The rule (the design session's):** a clip of an audio track is moved, copied and pasted within its own track only, and no other track's
+  clip is put onto an audio track. **The fix (`core/cmd.c` `audio_cross`, `core/cmd.def`):** CLIP_COPY, CLIP_PUT and CLIP_MOVE refuse it
+  before anything changes, in the words "An audio track's clips are sound, and stay on their own track". CLIP_HOLD from an audio track is
+  still taken: the refusal is the paste's. The returns' and the master's clips are no audio track's, and their own refusal (a return's
+  clip only onto a return or the master) comes first, as before.
+- **The Move:** its Copy + pad across tracks sends CLIP_COPY; a refusal there shows NOT DONE and says the engine's words as they are
+  (`core/ctl.c` `refused`), so no line of `core/ctl.c` changes. **Mine, please check:** the words have no colon, so they can be spoken
+  (401's rule); the toast is the Move's usual "NOT DONE". Copy + pad within one audio track is CLIP_COPY on one track: taken, as at
+  `3d12b29` (the check's "within").
+
+Tests: `tools/seqtest.c` `test_audio_across`. Before (`3d12b29`): FAIL (copy, paste, move and the copy onto the audio track all 0).
+After: all four refused, within the track taken, place 1; nothing left on the slots they were refused onto.
+
+## 394. A speed change of the clip being recorded ends the recording first, cut at the speed it had (392's F, the design session's (d))
+
+392 reported it: a recording's speed changed part way (5 to 4 at 1.5 bars) counted all its time at the new speed, so RECORD 0 at 2.5 left 32
+steps where 3 pages were begun, and what was played in the third page was cut off. The design session's rule: a change of the recording
+clip's speed ends the recording first, cut to its bars at the speed it had, as B2's commands do; then the speed changes.
+
+- **Routes to a clip's speed, each named:** PARAM_SET `DV_SEQ` `CL_SPEED` on its track (the page's and the Move's SPEED; `dev_set` writes
+  the chosen clip's); BAKE (it ends the recording first, 392 D); an audio recording's land and a project read (no REC_CLIP clip). A strip's clip, a lane's
+  own speed: none of a recording's. A macro or a modulator never reaches it: a mapping onto the sequencer's values is refused
+  (`m_map_why`, `core/model.c` 1514, 1524). Feel: a triplet page lasts a bar as a straight one does, so a feel set part way counts right (392's
+  check, left).
+- **The fix (`core/cmd.c` PARAM_SET, `core/seq.c`):** PARAM_SET of the speed of a clip being recorded into, to another speed, ends the
+  recording first (`rec_end_on`), before the clip's step of undo is kept and the speed is written. Any other way, should one come (none
+  is known; the check writes the speed directly): the recording keeps the speed it began at (`rn_t.speed`), counts its bars by it (`rn_barlen`), and the engine's next stretch finds the speed
+  changed and ends it at once, cut at the speed it had, Record off.
+
+Tests: `tools/seqtest.c` `test_rec_reader`'s F2 (SPEED set at 1.5 bars: ended at once, 32 steps, 2 pages, speed 4; the same with the speed
+written with no command; with the Move's plain Record and no REC_CLIP a speed change leaves Record on and the clip as it was but its speed).
+Before (`b8d9f62`'s engine): the two F2 checks FAIL (it recorded on to 64); the plain-Record check passes there, on `3d12b29` and after.
+
+## 395. A clip put back by undo or redo is a snapshot whole; a recording's notes are kept as the clip cut to its bars then; one bounds guard (the second reader, replacing 392's C)
+
+Said first by `test_rec_reader2` and row 12a on the tree before (`da3b7dc`): 5 FAIL.
+(1) REC_CLIP, its loop moved to page 16 and back, 5 bars begun, UNDO while it records: `la` 15 (the snapshot's) with `len` 80 (the cut's), so
+the clip reached step 320 of 256 and `pages` 20: the player read past the clip's steps, and the project would have saved it so.
+(2) REC_CLIP into a used blank slot (a new track's first), nothing played, UNDO: the slot came back 48 steps long and played on, the chosen
+clip not given back (392's C copied the cut's length and chose its branch by the restored clip's `used`); REC_CLIP there was refused after.
+(3) The recording ended normally, a note in bar 1, then UNDO: 32 steps (the clip as it had grown ahead when the note was kept) where it was cut
+to 16; a note in bar 2 of a 2-bar take: 48.
+
+- **The rule (the design session's):** a clip restored by undo or redo is one moment's whole, never fields of two.
+- **The fix (`core/cmd.c`, `core/seq.c`, `core/model.c`, `core/store.c`, `core/core.h`):**
+  - 392's C (`len`, `pages` copied onto the restored clip) is taken out.
+  - A Record pass's note into a new clip being recorded keeps the clip as cut to its bars begun at that moment (`rec_take` ->
+    `u_push_rec_as`), not grown ahead; an undo, live or after the end, leaves that length; the cut clip goes to the redo side as it is.
+  - REC_CLIP's own step is marked (`u_mark_rec`, with the chosen clip before it). Its undo puts the slot back exactly as it was, `used` and
+    length with it, and then, by what the step holds and not by the restored clip: a wait on the slot withdrawn, its player stopped, the chosen
+    clip the one before (marked a clip if it is not, as `row_chosen`).
+  - One guard, `m_clip_bound`: the loop's first page within 16, `la * 16 + len <= 256`, `pages` reaching the loop's end and no more than 16.
+    Called on every clip undo or redo puts back (a track's, a strip's, with a pad's sound, with a chain), by CLIP_SPAN and by the project
+    reader. The reader did already keep a clip within (`la` past 15 read as 0, a `len` past the loop's room read as 16, `pages` out of range
+    read as 1, then `m_clip_fit`); it now ends with the same guard, which changes nothing there.
+- Row 12a now expects, after its UNDO, the clip as kept at its first note: 16 steps, no note; its REDO 32 and both notes.
+
+Tests: `tools/seqtest.c` `test_rec_reader2` (1), (2) with a used blank slot, (3) with the note in bar 1 and in bar 2, undo then redo then undo;
+`test_rec_table` row 12a. Before: the four and 12a FAIL. After: all pass.
+
+## 396. A launch of the clip being recorded into chooses it and withdraws a wait on its track; it never restarts it (B1 completed)
+
+Said first by `test_rec_reader2` on `da3b7dc`: 3 FAIL. With another clip, or the track's stop, waiting on the recording track, a launch of the
+recording clip or its row's scene changed nothing, so the wait still came at the bar and the recording was cut; a plain launch of it no longer
+chose it (only a choose-only launch did).
+
+- **The rule:** a launch of the clip being recorded into does everything a launch does but restart its playhead: it chooses the clip, and it
+  withdraws a wait queued on its track (another clip's, or a stop), so the recording goes on.
+- **The fix (`core/seq.c` `q_launch_at`, `core/cmd.c` LAUNCH, SCENE):** `q_launch_at` of the recording clip withdraws any other wait on the
+  track and returns (its own first launch's wait, before it begins, stays). LAUNCH of it, whatever the clip's MODE (a press or a release is a
+  plain launch, so TOGGLE never stops it), chooses it and launches it so. SCENE launches its row's slot being recorded into as a clip of its
+  row (`launch_at`, so it is chosen too); the scene's other tracks launch as before.
+
+Tests: `test_rec_reader2` 396 (a) another clip waiting, its launch; a stop waiting, its row's scene, with track 4's row clip launched and track
+3 stopped by the scene as before; (b) a plain launch chooses, a choose-only one too. Before: FAIL. After: pass.
+
+## 397. The held clip: its kind as held, its sound kept by CLEAN UNUSED, its locks on its own track (the second reader)
+
+Said first by `test_rec_reader2` on `da3b7dc`: 4 FAIL.
+- **(a)** `audio_cross` judged the held clip by its source track's kind at paste time: held from an audio track then made a synth, the audio
+  clip pasted onto a synth; held from a synth then made audio, the note clip pasted onto that audio track, and onto another synth refused with
+  the audio words. **Fix (`core/cmd.c`):** CLIP_HOLD keeps whether it held an audio track's clip (`g_held_au`); CLIP_PUT refuses an audio
+  clip but onto its own track while that is still an audio track, and a note clip onto any audio track.
+- **(b)** SOUNDS_CLEAN let the place the held audio clip plays go (the starter sound put there). **Fix:** it is in use, as AUDIO_REC counts
+  it (390).
+- **(c)** Two DRIVEs, a held clip with a lock on each, the first taken out, pasted onto the same track: the first lock moved onto the second
+  DRIVE (`r_lock_place` by kind), beside the lock already there: two of one step, device and value. **The design session takes back its
+  yes to 389's same-track rule. Fix (`core/registry.c`, `core/cmd.c`):** onto the track it was held from, a lock whose own device is gone is
+  not pasted and is counted, never moved; onto another track the nth of its kind, as `r_lock_carry`; and `clip_into` never writes two locks of
+  one step, device and value (the second is not pasted, and is counted; a lane mode twice is kept once). Check of the second part: a clip
+  holding a lock on its DRIVE and one naming track 3's DRIVE (as a file may), pasted onto track 3: answer 1, one lock.
+
+Tests: `test_rec_reader2` 397 (a), (b), (c) twice. Before: FAIL. After: pass, with `test_held_more`.
+
+## 398. A BAKE's refusals before its run change nothing; an undo of a move gives back the chosen clip as before the move (the second reader)
+
+- **(a) (`core/cmd.c` BAKE):** the recording on its track is now ended after the refusals that need no run (an audio track, bars out of
+  range, no MIDI effect on) and before the run. Check: BAKE of 0 bars and BAKE after the MIDI effects with none on, both refused, leave the
+  recording as it was. Before (`da3b7dc`): FAIL (ended). **To know:** "nothing to bake" is known only after the run, so a BAKE refused for
+  that has ended the recording on its track (cut, Record off), as any BAKE does.
+- **(b) (`core/model.c` `u_mark_move`, `core/cmd.c` UNDO):** a move's step keeps the chosen clip before it; its undo gives that back, its
+  redo takes it as the move did. Clip 1 moved onto slot 3 while slot 3's own clip is chosen, undone: chosen 3 again (before: 1, since 386
+  moved the chosen clip back with the clip). A move to another track changes no chosen clip, so its undo has none to give back.
+
+Tests: `test_rec_reader2` 398 (a); `test_move_more` 398 (b). Before: both FAIL (on `3d12b29` (b) passes: 386 brought it).
+
+## 399. Checks that passed without the code they name, made to depend on it (the second reader)
+
+- `test_move_more`, Q7 on a return: the CLIP_MOVE was refused (return A's clip 1 unused); it is now a real move (result 0, chosen 4, the clip
+  moved) and its undo gives the chosen clip back.
+- B2 SEQ_TYPE: with the recording begun, a sequencer put on restarts its playhead, so `rn_began` ends it with or without SEQ_TYPE's own line:
+  that cannot be told apart. While the recording waits to begin no playhead of its starts again: there only SEQ_TYPE's own line calls it off.
+  New check there; with that line taken out (a scratch copy) it FAILs, with it it passes.
+- `test_audio_across`: also an audio clip onto another audio track, and the synth's clip pasted and moved onto the audio track; `heard` 0 and
+  nothing saved with a sound place on the synth are asserted.
+- Q12f: the check asserts the clip marked changed for the clients (`fd_dirty_take`) as well as the count. The save mark itself (`st_mark`)
+  is the web build's empty stub (`plat/web/web.c` 55) in every test, so it cannot be seen there; on the Move it sets the store's flag
+  (391's answer 1).
+- B1's choose-only launch is checked to choose (396 (b)).
+
+To know (the reader's): a history of one joined group of twelve steps with a thirteenth of the same Record pass: the twelve leave together and
+the thirteenth stays alone.
+
+Tests: `test_move_more`, `test_rec_reader`, `test_audio_across`, `test_held_more`, `test_rec_reader2`. Before (`da3b7dc`): with 395-398's
+checks, 14 FAIL; the 399 checks pass there (the code they name was there). After: all pass. The Move's own paths, no REC_CLIP sent: its Copy +
+pad sends CLIP_COPY, which 397 (a) does not touch (CLIP_PUT's); 397 (c)'s guard against a second identical lock is in `clip_into`, which
+CLIP_COPY uses too, and changes nothing where the carry never makes two; its undo reaches 398 (b) after a page's move as the page's does.
+
+`make check` for 395-399: the first run failed only `voice-test`'s "stopping ends the speech program" again (load 4.8); `make voice-test`
+alone passed; the whole check again: EXIT 0, 2208 ok rows. One commit holds the five audits: their code shares the same lines of
+`core/cmd.c`, `core/model.c` and `core/core.h` and could not be split without a hand-made patch.
+
+## 453. Undo and redo never change the shape of a clip through a step kept while REC_CLIP recorded into it (the third reader; the invariant replaces 395's "snapshot whole")
+
+Said first by `test_rec_reader2` and rows 12a and 25 on the tree before (`1a4d335`): 7 FAIL. 395's cut snapshot shortened the clip under a
+running playhead: row 12a's own take (a note in bar 1, UNDO at 1.6 bars) was cut to 32 and given back 16 steps, so the playhead, at step 25,
+wrapped to 0 mid-bar and played eight sixteenths off the bar; a redo did not mend it. Every other step kept during a recording still held the
+grown-ahead clip: a step toggled at 0.5 bar, RECORD 0 at 0.8, UNDO: 32 steps and 2 pages where it was cut to 16; a knob's lock the same.
+
+- **The invariant (the design session's):** undo and redo never change `la`, `len` or `pages` of a clip through a step kept while that clip
+  was being recorded into by REC_CLIP. Such a clip's shape changes only by the recording's own growth and end, and by shape commands, which
+  are steps of their own.
+- **The fix (`core/model.c`, `core/seq.c`, `core/cmd.c`):**
+  - (a) A step kept on a clip while `q_rec_clip(t)` is that clip is marked so in the journal (`rshape`, set in `u_room` for every clip step:
+    `mark`'s edits, a Record pass's notes, a knob's recorded lock). When undo or redo puts it back, the clip's content is the step's and its
+    `la`, `len` and `pages` are the live clip's at that moment, the three together (after the recording's end and cut, if the undo ended it);
+    the other side of the journal keeps the live clip whole. 395's cut copy (`u_push_rec_as`) is taken out: a pass keeps the clip as it is.
+  - (b) The shape commands on the clip being recorded into end the recording first, then are ordinary steps of their own: CLIP_SPAN (`la`,
+    `len`, `pages`), CLIP_LEN, the clip's LENGTH value (PARAM_SET `DV_SEQ` `CL_LEN`, to another length), and CLIP_OP's double (it ended it
+    already, 383). Named and not shape commands of a recording: a strip clip's own (SCLIP, SSTEP: a strip is never recorded into), BAKE
+    (ends first), an audio recording's landing (no REC_CLIP clip). A note put past the clip's pages raises `pages` by `m_clip_fit`, as ever;
+    its step keeps the shape rule above.
+  - (c) REC_CLIP's own step as 395 built it (`rcsel`): it is kept before the recording begins, so it is not marked, and its undo puts the
+    slot back whole. (d) `m_clip_bound` stays on every restore.
+- Row 12a now expects after the UNDO: its notes gone, the take's 2 bars, the playhead in phase (`rt_phase`: on the step the time since its
+  clip began gives, within a step), after the redo the same with the notes. Row 25 expects CLIP_SPAN to end the recording first (2 bars
+  begun at 1.5), then its loop moved.
+
+Tests: `test_rec_reader2` 453 (a note in bar 1 and in bar 2 of a 2-bar take, a step toggled, a knob's lock: each ended, undone, redone,
+undone, the length the take's and the playhead in phase throughout; CLIP_LEN and LENGTH while it records end it first), `test_rec_table` 12a
+and 25. Before: FAIL but the note in bar 2 (395's snapshot cut at bar 2 happened to be the take). After: all pass.
+
+## 454. A move's undo reverses only what the move did to the chosen clip (replacing 398 (b))
+
+Said first by `test_rec_reader2` on `1a4d335`: 2 FAIL. 398 (b) gave back the chosen clip from before the move whatever had been chosen since:
+clip 6 chosen, clip 1 moved to slot 3, then the moved clip (3) chosen, UNDO: 6, where 386 had it follow its clip back to 1; or clip 8 chosen,
+UNDO: 6. The Move's Undo after a page's move reaches it (the clip its pads and steps edit).
+
+- **The rule:** the undo reverses what the move did to the choice and only that. **The fix (`core/model.c`, `core/cmd.c`):** the move's step
+  keeps the chosen clip before the move and as the move left it (`u_mark_move(..., sel, sela)`, marked after the move has made its change).
+  On undo: the chosen clip still as the move left it becomes what it was before; the moved clip chosen at its new slot follows it back; any
+  other stays. Redo the mirror. A return's `P.ssel` the same. A move to another track changes no chosen clip and marks none.
+- 398 (b)'s check (clip 1 moved onto the chosen slot 3, undone: 3 again) passes under this rule too.
+
+Tests: `test_rec_reader2` 454 (the moved clip chosen after the move: undo 1, redo 3, undo 1; clip 8 chosen: 8 throughout), `test_move_more`.
+
+## 455. CLIP_LEN and an audio recording's landing keep a clip within its 256 steps
+
+Said first by `test_rec_reader2` on `1a4d335`: FAIL. `la` can be other than 0 on an audio clip and on any slot: CLIP_SPAN takes any track's
+clip, an empty slot too (`core/cmd.c` CLIP_SPAN has no kind's refusal), from the page; the Move's own CLIP_SPAN writers are builder 14's to
+say (`slice_to_kit` in `core/ctl.c` was not read for this: not my area). So: CLIP_SPAN's loop from page 9 on a track's slot, CLIP_LEN 256:
+the clip reached step 384 with 24 pages; an audio track's empty slot given a loop from page 9, then 20 bars recorded into it and landed
+(`rec_land`): `la` 8, `len` 256, step 384, 24 pages, and saved so.
+
+- **The fix (`core/cmd.c`):** CLIP_LEN and `rec_land` end with `m_clip_bound` (a no-op at `la` 0): the length is cut to the loop's room
+  (128 steps from page 9), the pages to 16. CLIP_LEN on the clip being recorded into ends the recording first (453 b).
+
+Tests: `test_rec_reader2` 455 (both writers, by commands). Before: FAIL (384, 24 pages; the landing the same). After: 256, 16.
+
+## 456. A recording called off before it began puts its slot back as it was, its used mark too
+
+Said first by `test_rec_reader2` on `1a4d335`: FAIL. REC_CLIP into the chosen used blank slot (a new track's first), RECORD 0 before its bar:
+the slot was left unused (`m_clip_init`), the chosen clip on a slot that is no clip; the chosen-clip repair ran only where the chosen clip
+before was another.
+
+- **The fix (`core/seq.c`, `core/cmd.c`):** REC_CLIP passes the slot's used mark before it (`used0`); a call-off puts it back with the blank
+  clip. With that a redo of REC_CLIP's step brings back a used slot too.
+- **To know (the reader's):** a redo of REC_CLIP's own step alone brings back an empty used clip, not launched and not recording, on which
+  REC_CLIP is refused; the next redo brings its notes.
+
+Tests: `test_rec_reader2` 456. Before: FAIL (used 0). After: as it was, chosen.
+
+## 457. Checks of the guard itself, and of REC_CLIP's undo where the chosen clip was another
+
+- `m_clip_bound` on four bad clips (`la` 16; `len` 0; `la` 15 with `len` 80; `pages` 24): each within after it. (395 (1) passes with the
+  guard deleted, since the fault it showed came from 392's C: this one cannot.)
+- 395 (2) with a used blank slot that is not the chosen one, so that REC_CLIP's undo gives the chosen clip back (`core/cmd.c` UNDO's `rcsel`
+  branch): the slot as it was, not played, the chosen clip the one before.
+- 398 (b) as 454 rules it: `test_rec_reader2` 454 and `test_move_more`.
+
+Tests: `test_rec_reader2` 457. They pass on `1a4d335` (the code they check was there) and fail without it.
+
+Before (`1a4d335`), this round's checks: 11 FAIL. After: all pass. One commit holds 453-457: they share lines of `core/model.c` (`u_room`,
+`u_mark_move`), `core/core.h` and `core/cmd.c`.
+`make check` for 453-457: EXIT 0, 2218 ok rows.
+
+## 461. While REC_CLIP records into a clip, only the recording changes it: every other edit of that clip is refused (the fourth reader; replaces 394's and 453 (b)'s "end it first")
+
+Said first by `test_rec_reader2` and rows 25, F and F2 on the tree before (`6ce19a1`): 7 FAIL. "A shape command ends the recording first, then
+goes on" is where the faults were: PARAM_SET of LENGTH (or SPEED) on a clip still waiting for its bar called it off, which put `clip_sel` back,
+and the lines after wrote the LENGTH and the undo step onto the older clip; a shape command sent with `FD_CF_CONT` (the Move's `grow()` after a
+NOTE_PUT, `page_copy`) ended the recording and kept no step, so its change rode in an `rshape` step and could not be undone; CAPTURE rewrote
+`la`, `len` and `pages` under the running playhead; a step toggled during the wait, undone, left a used empty clip.
+
+- **The rule (the design session's):** while a clip is being recorded into by REC_CLIP (waiting to begin, or begun) it changes only by what
+  the recording writes: the notes played and the knob turns recorded as locks. Every other command addressed to that clip that would change
+  its content or shape is refused before anything changes, the recording going on untouched. One that would change nothing is taken.
+- **The fix (`core/cmd.c` `rec_busy`, `rec_seq_changes`, PARAM_SET):** refused, in the words "That clip is being recorded into, and is edited
+  when the recording has ended" (no colon: the Move speaks them; mine, please check): NOTE_TOGGLE, NOTE_PUT, NOTE_DEL, NOTE_SET, NOTE_EDIT,
+  NOTE_MOVE, STEP_CLEAR, TRIG_SET, STEP_UNSET, STEP_TOOL (euclid, rotate, shift, reverse, invert, density), FN, LANE_SET, LANE_MODE,
+  PARAM_UNLOCK, TUMBLE (no REC_CLIP is ever on a TUMBLE track), CAPTURE (but its a 1, which only forgets what was played), CLIP_SPAN and
+  CLIP_LEN where they would change the shape; PARAM_SET of the clip's own sequencer values `DV_SEQ` SPEED, FEEL, LENGTH and DIRECTION where
+  they would change them (the only per-clip values of `DV_SEQ`; the rest, TG_*, are the track's defaults); PARAM_SET of a lock put on a step
+  of it by hand (a LOCK_CARRY becomes one). A knob turned with Record on is the recording's own lock: taken. Not refused, as the rule says:
+  CLIP_NAME and CLIP_LAUNCH (name and launch settings, not content or shape), AUDITION, UNDO_MARK (change nothing), CLIP_OP (left as 383 has
+  it), the whole-track commands that end it first (B2), COPY/PUT/MOVE's own refusals, launches, RECORD, STOP, undo and redo.
+  - 394's and 453 (b)'s `rec_end_on` calls in PARAM_SET (SPEED, LENGTH), CLIP_SPAN and CLIP_LEN are taken out. 394's guard for a speed
+    changed by no command stays (`rn_t.speed`): no such route is known, and with this rule none can be made by a command.
+- **What it changes in the checks:** row 25 (the loop moved while it records): refused, it records on, 48 steps from page 1. F (triplet
+  feel): FEEL can no longer be set on a clip being recorded, and REC_CLIP takes only a blank clip, so a recording with a triplet feel cannot be
+  made by commands any more; the check sets the feel on the clip's data to keep `rn_barlen`'s count checked, and checks FEEL's refusal. F2:
+  SPEED refused, it records on at its speed. 453's toggled step and 453 (b): refusals.
+- **The Move's plain Record:** with no REC_CLIP `q_rec_clip` is -1 and nothing here runs: a step toggled, LENGTH, SPEED and CAPTURE on the
+  playing clip with Record on give what `3d12b29` gives (checked on both).
+
+Tests: `test_rec_reader2` 461 (waiting to begin, and at 1.5 bars: each of 22 commands refused and the clip, the older clip 1, the chosen
+clip, Record, the recording and the journal's count as they were; CLIP_SPAN to its own shape taken; RECORD 0 then 16 steps, and 48), the
+plain-Record check, 461's LENGTH and CLIP_LEN; rows 25, F, F2. Before (`6ce19a1`): 7 FAIL (20 of the 22 taken). After: all pass.
+
+## 462. The guard never cuts an audio clip's length: its loop's first page comes down (replaces 455 for sound)
+
+Said first by `test_rec_reader2` on `6ce19a1`: 2 FAIL. 455's guard cut an audio landing's `len` (with `la` 8, 256 to 128), while `rec_land`
+had set `as`/`ae` for the whole take: in REPITCH and WARP the take played at double speed, in FREE its second half was never reached
+(`core/dsp.c` 1376-1389). An audio clip's `len` is its stretch, and `audio_advance` never reads `t[]`.
+
+- **The fix (`core/model.c` `m_clip_bound`):** a clip with a sound (`au`) keeps its `len` (at most 256); where `la * 16 + len` is past 256
+  its `la` comes down until it fits (the sound does not use it); then `pages` as for any clip. A step clip is cut as built (there it is a
+  real repair: at `3d12b29` `do_step` read `t[a + pos]` up to step 383).
+- **To know:** CLIP_SPAN's own clamp (a loop moved to page 9 cuts `len` to the loop's room) applies to an audio clip too, as at `3d12b29`:
+  a loop moved on an audio clip by hand changes its stretch. Not the guard; not changed.
+
+Tests: `test_rec_reader2` 455 again (an audio take of 20 bars landed in a slot looped from page 9: `len` 256, `la` 0, its sound's span
+untouched) and 462 (the guard on an audio clip as an undo would put one back: `la` 8 -> 0, `len` 256 kept, `as`/`ae` kept). Before: FAIL
+(`len` 128). After: pass.
+
+## 463. Checks the fourth reader found blind, made to see
+
+- A live undo where the step's clip had grown further than the cut: a first note in bar 2, UNDO at 1.6 bars while it records: 32 steps (the
+  step held 48), no note, in phase; redone with the note, in phase. With `u_swap`'s `rshape` line taken out (a scratch copy) it FAILs; row
+  12a's bar-1 case passes there, as the reader said.
+- 456's check now asserts REC_CLIP was taken (and recording) before it compares the slot.
+- The comment at UNDO in `core/cmd.c` (395's wording, "a clip whole, as kept") now says what 453 does.
+
+## 464. For the page's builder: which of 461's refused commands the page sends today
+
+From `web/js/main.js` and `web/js/view.js` (read only; `send("w_...")` sites): `w_toggle` (NOTE_TOGGLE, 21 sites: the step row, the note
+grid), `w_noteput` (11), `w_notedel` (10), `w_noteedit` (14), `w_notemove` (1), `w_stepclear` (7), `w_stepunset` (2), `w_trig` (8),
+`w_tool` (10: the step tools), `w_fn` (7), `w_lane` (8), `w_lanemode` (3), `w_lockput` / `w_lockdel` / `w_unlock` / `w_lockcarry` (locks
+on steps), `w_clipspan` (14: the loop marks, LENGTH and pages), `w_cliplen` (11: an audio clip's fit among them), and `w_set` of SEQ's
+SPEED, FEEL, LENGTH and DIRECTION (the clip's rate and direction, `main.js` 3516). Any of them can reach a clip being recorded into when the
+page shows that clip; each is refused there in 461's words, which the page's words on the merged tree should be checked against. Not read
+here: which of them the page already greys out while a slot records.
+
+`make check` for 461-464: EXIT 0, 2222 ok rows. One commit holds the four: 461 and 462 share `core/cmd.c`'s and `core/model.c`'s lines with 463.
+
+## 466. Only a lock really written into the recording clip is refused; a value that cannot be locked is set as ever (the fifth reader)
+
+Said first by `test_rec_reader2` on `d53ed28`: FAIL. 461's hand-lock line tested only that the command was no recorded turn, named a step and
+named the recording clip, before the value's `PF_LOCK` and the device's kind were looked at. The page puts the chosen clip and step on every
+`w_set` of a lockable device while a step is chosen (`web/js/cmds.js` 82-87), so a value that cannot be locked (DRIVE's AUTO), which at
+`6ce19a1` set the device's own value and touched no clip, was refused.
+
+- **The fix (`core/cmd.c` PARAM_SET):** the refusal is moved to the two places where a lock is written (a device that keeps its own values,
+  and the instrument, effects, MIDI effects and mixer), after `PF_LOCK` and the kinds are tested; the pad, chosen clip and layer the command
+  chose are put back as at its end. Everything else on that path is as at `6ce19a1`.
+
+Tests: `test_rec_reader2` 466 (the recording slot, step 4: DRIVE's AUTO taken, its value set, the clip's bytes unchanged; DRIVE's DRIVE
+refused). Before: FAIL. After: pass.
+
+## 467. A command to the recording clip that would change nothing does nothing; the judgement is the command's own arithmetic
+
+Said first by `test_rec_reader2` on `d53ed28`: FAIL. A same-shape CLIP_SPAN or CLIP_LEN, or a same-value SPEED, FEEL, LENGTH or DIRECTION, went
+on to `edit` and `mark` and kept an "EDIT" step (`g_markh` differed, REC_CLIP having set it before the slot was named) and emptied the redo:
+an undo press that changed nothing, or took back only the notes played after it. And `rec_busy`'s arithmetic for CLIP_SPAN clamped in `int`
+where the command casts to `uint16_t` first.
+
+- **The fix (`core/cmd.c`):** CLIP_SPAN's and CLIP_LEN's change of the shape is one function each (`span_do`, `len_do`), run by the command and,
+  on a copy, by the judgement (`shape_same`): the same casts, the same guard. `rec_busy` answers refused, nothing to do (an OK reply, no step,
+  the redo kept, nothing run) or go on. PARAM_SET of the four values to the recording clip: a change refused, the same value nothing done.
+
+Tests: `test_rec_reader2` 467 (a redo waiting; CLIP_SPAN to its own shape, CLIP_LEN to its length and the four values to their own: all taken,
+the clip's bytes, the undo depth and the redo count unchanged; CLIP_SPAN `b` 65552 and 65536: refused). Before: FAIL (steps kept, the redo
+gone). After: pass.
+
+## 468. An audio clip read from a project file keeps its stretch
+
+Said first by `test_rec_reader2` on `d53ed28`: FAIL. `read_clip` reset an over-long `len` to 16 and called the guard before it had read `au`, so
+a take saved with its loop from page 9 and a stretch of 256 (possible at `3d12b29`: `rec_land` had no guard) loaded with a 16-step stretch.
+
+- **The fix (`core/store.c` `read_clip`):** `au` is read before the length is checked; an audio clip's `len` is kept up to 256 and the guard
+  brings its loop's page down (462); a step clip as before. No valid project loads otherwise: a clip within its bound (`la * 16 + len <= 256`)
+  passes both the old test and the new one unchanged, and the guard is a no-op on it (457); only a clip past the bound reads differently.
+- **To know (the reader's):** `m_track_type` never clears `au`, so a step clip on a track that was audio takes the guard's sound branch;
+  within bounds either way.
+
+Tests: `test_rec_reader2` 468 (a project written with such a take, read: `la` 0, `len` 256, its sound's span kept). Before: `la` 8, `len` 16.
+
+## 469. 461's checks made to see: real notes and locks addressed, the Move's form, CAPTURE with something to capture, LANE_SET's pad pitch
+
+Said first by `test_rec_reader2` on `d53ed28`: FAIL (LANE_SET `b` 4 refused). In one recording: a note played and a knob's lock recorded;
+then NOTE_MOVE, NOTE_DEL, NOTE_SET, STEP_CLEAR, STEP_UNSET, NOTE_EDIT, TRIG_SET, PARAM_UNLOCK (that lock), TUMBLE, NOTE_TOGGLE and NOTE_PUT
+addressed to that note's step, each plain and with `FD_CF_CONT` (the Move's form): all refused and the clip's bytes unchanged (22). CAPTURE
+of a note held from a stopped clock, onto the recording clip: refused (the fault 461 names: it would have rewritten its shape). LANE_SET `b`
+4 (its pad's pitch, the track's, not the clip's): taken; **the fix (`core/cmd.c` `rec_busy`):** it is no longer refused. The note and the
+lock landed; RECORD 0 gave 32 steps.
+
+Tests: `test_rec_reader2` 469. After: all pass.
+
+`make check` for 466-469: EXIT 0, 2226 ok rows. One commit holds the four (they share `rec_busy` and PARAM_SET's lines); 465, the Move's words, is its own.
+
+## 465. The Move never speaks or shows success for a command the engine refused (the fifth reader; `core/ctl.c`, given to builder 13 for this item)
+
+Said first by `tools/locktest.c`'s new check on the tree before (`0b0cdfc`, `core/ctl.c` as at `3d12b29`): FAIL. With a page's REC_CLIP
+recording into track 2's clip 5, the Move's chosen clip: Loop held and its SPEED, DIRECTION and FEEL pads said "Speed: ...", "Direction:
+...", "Feel: ..." and no refusal (`param()` is quiet); a quick click said the refusal and "Step 3 on"; a step held and knob 1 turned three
+detents said NO ROOM FOR LOCKS three times; Copy + step pasted with five refusals said, then "Step 6 pasted", and Copy's arming used up.
+
+- **Builder 14's hunks:** read first (`git diff 3d12b29 claude/b18-fm1-f1faf7 -- core/ctl.c`: 5911 `mix_step_up`, 9165-9172 `on_note`'s
+  list-open return, 9672 `c_fm1_browse`). None of the lines below lies in them; the nearest (the knob touch at 9193) is twenty lines from
+  `on_note`'s.
+- **The rule (the design session's):** a gesture whose command is refused says the refusal once (NOT DONE and the engine's sentence, as
+  `clip()` does), says and shows nothing of success, and leaves the gesture's own state as it was before the press.
+- **The fix (`core/ctl.c`):**
+  - One event of the Move's surface (`c_midi`) is one gesture: once `refused()` has spoken in it, every later word (`say`, made a macro in
+    this file), toast, `shown` and `pop_text` of that event is held back. Outside such an event (the FM-1's own calls, timers) nothing
+    changes. A knob says its refusal once for its touch: a refusal of the same knob in the same touch is not said again (the touch's start
+    or end clears it).
+  - Loop Mode: SPEED, DIRECTION and FEEL check `param()`'s answer and call `refused()`; the loop length's pop shows only when CLIP_SPAN was
+    taken; a lane's three stop at the first refusal (`lane_put_k`).
+  - A held step and a knob: only the engine's own no-room refusal ("That clip has no room ...") says NO ROOM FOR LOCKS, as before, for each
+    step; any other refusal is said as the engine gave it, once, and the turn stops there.
+  - Copy + step: the paste stops at its first refusal (`cb_paste`, `cb_put`), says nothing of pasting, and Copy stays armed with its marks
+    (the armed step's caller no longer clears them after a refused paste). Page copy: stops at the first refusal, no "Page A pasted to page
+    B". New pages: CLIP_SPAN refused, the ghost page left as it was, no "New pages ...". The lane knob: its words held back after the
+    refusal.
+- **Every caller that sends one of 461's commands and then speaks or shows** (by function; "fixed" where a line changed, "checked" where the
+  event's hold covers its words and pictures and it changes no state of its own after a refusal): `loop_pad` fixed (SPEED, DIRECTION,
+  FEEL, the loop length); `enc_turned` fixed (the held step's two lock paths, the lane knob by the hold); `cb_paste`, `cb_put` fixed;
+  `page_copy` fixed; `loop_step_up` fixed (new pages); `lane_put_k` fixed; the armed step (`note_step_down`'s paste) fixed; `note_step_up`
+  (quick click: `step_fill`, `step_unfill`, its `grow()`) checked; `trig_set`, `cb_trig`, `edit_steps`, `step_semis`, `shift_step`,
+  `step_delete`, `tool_apply`, `wheel_turn`, `track_btn`, `pad_down`, `pad_off`, `lanes_follow`, `loop_step_down`, `on_cc`'s two
+  (CAPTURE and its clearing), `slice_to_kit` (a new kit's clip, never a recording's) checked. Left as the reader found them right: Capture
+  (8838-8849), the SEQ CLIP-page knob (7120-7122), `g_keep`. Not driven by the check but covered by the hold: page copy, new pages, the
+  lane knob (their gestures were not built into the check; their lines are above).
+- **With no REC_CLIP** the same gestures say what they did, as at `3d12b29` (SPEED, DIRECTION, FEEL said, a quick click "Step 3 on", a
+  paste "Step 6 pasted" and Copy then let go), checked on `0b0cdfc` and after.
+
+Tests: `tools/locktest.c` (`make lock-test`, the simulator's whole app with the Move's control thread and a page's commands; mine, please
+check: no other tool drives `core/ctl.c` with an engine outside the FM-1's own, `tools/fm1test.c`, builder 14's): REC_CLIP sent as a page
+sends it, then on the Move the paste, Loop's SPEED, DIRECTION and FEEL, a quick click and a held step with knob 1 turned three detents: each
+exactly one refusal, no word of success, the clip's speed, direction, feel and locks as they were, Copy still armed; then the same with no
+REC_CLIP. Before: the first FAIL (as above), the second passes. After: both pass.
+
+`make check` for 465: EXIT 0, 2228 ok rows.
+
+## 470. 465 narrowed: everything it added applies only to the engine's REC_BUSY refusal; every other refusal on the Move as at `0b0cdfc` (the sixth reader)
+
+Said first by `tools/locktest.c` on `6c9f8d3`: FAIL. 465's hold was made for every refusal, and REC_BUSY can never happen with the Move alone (only a
+page sends REC_CLIP), so with the Move alone it only changed what the Move said: (1) the knob's said-once bit was keyed on the knob only, so a
+second, different refusal under the same touch was silent and not shown (ROUTES, `map_turn`, the route knobs); (2) the bit was cleared only by
+touch notes, so a knob the FM-1 forwards through `c_midi`, or a test's CC, stayed silent for the rest of the session after its first refusal
+(465 said "the FM-1's own calls ... nothing changes": wrong for the FM-1's forwarded events, which are `c_midi` events); (3) a paste of several
+steps with one target full stopped there, left the rest unpasted and Copy armed, where before that step was skipped, the rest pasted, "Step N
+pasted" said and Copy let go (`page_copy` with Delete held stopped early and still cleared its source); (4) a knob whose value a kit macro
+holds said it once, then did nothing with no reason shown for the rest of the touch. Checked on `6c9f8d3`: a macro's knob three detents: said
+once; macro 1's and macro 2's refusals under one touch: neither said; the paste onto a full step: nothing pasted said, the other step not
+pasted, Copy armed; with REC_CLIP, a knob with no touch note: not said again a second later.
+
+- **The rule (the design session's, narrowing its own):** the hold of later words and pictures, the stop at the first refusal (`cb_paste`,
+  `cb_put`, `page_copy`, `lane_put_k`), Copy kept armed with its marks, the ghost page left, and the held step's knob saying the engine's
+  sentence apply only when the engine's refusal is REC_BUSY. Every other refusal: as `0b0cdfc` (`core/ctl.c` there is byte for byte
+  `3d12b29`'s).
+- **The fix (`core/cmd.c`, `core/cmd.h`, `core/ctl.c`):** the engine says whether a reply is its REC_BUSY refusal (`fd_cmd_rec_busy(reply)`,
+  the words kept in `core/cmd.c` alone). In `core/ctl.c`, `refused()` holds the rest of the event only after a REC_BUSY refusal (`g_hush` is
+  set nowhere else), so every other line 465 changed, which tests `g_hush`, is as at `0b0cdfc` for any other refusal. The knob's touch
+  bookkeeping is taken out: a REC_BUSY refusal on a knob is said at most once a second for that knob (by `C.now`), the turn doing nothing
+  meanwhile, so it needs no touch note and cannot stay silent. The held step's knob: REC_BUSY: said by that rule, and the turn stops; "A
+  macro": `refused()` as before; anything else: NO ROOM FOR LOCKS as before (`use_held()` and the knob's card still run before it). The new
+  pages and the loop length's pop are left as before unless the refusal is REC_BUSY.
+- Loop Mode's SPEED, DIRECTION and FEEL keep `refused()` and no value words on any refusal (a value said that was not set is false whatever
+  the reason). With the Move alone they cannot be refused: PARAM_SET of a track's clip values has no refusal but REC_BUSY (no macro or
+  modulator maps the sequencer's values, `m_map_why`), and a return's clip values only for an unknown value, which those pads never send.
+- **The older false-success lines, back as they were (for the design session's list after the freeze):** "Step N on" after a refused note on
+  a full step (`note_step_up`); the track-type card over a refusal (`core/ctl.c` about 4658-4669 at `6c9f8d3`); the hint after a refused
+  return effect (about 5476-5479).
+- **To know:** the hold is per `c_midi` event, which the FM-1's forwarded knobs and keys are too: a REC_BUSY refusal there is held and said as
+  on the Move's own.
+
+Tests: `tools/locktest.c`: with no REC_CLIP, a macro's knob three detents (said three times), two different refusals under one touch (macro 1's
+on track 2, then track 3 chosen, macro 2's: both said), a paste of two kit steps, one onto a step holding all the notes it can (the other
+pasted, "pasted" said, Copy let go); with REC_CLIP, 465's checks and now the clip's note count, and a knob turned with no touch note (said
+once, said again after a second; an FM-1 knob comes the same way). Before (`6c9f8d3`): both FAIL. After: pass.
+
+## 471. Checks made to tell the old code from the new (the sixth reader)
+
+- The no-REC_CLIP knob case in `tools/locktest.c` now asserts that "Lock, ..." was said and a lock written (it asserted only no refusal).
+- `tools/seqtest.c` 467's cast check could not tell the int clamp from the cast on a clip of 32 steps. Now: a clip grown to 256 while it
+  records, CLIP_SPAN `b` 65552: refused, the length kept. On `d53ed28`: taken, and the take cut to 16 steps.
+- 466 at its other place, a device that keeps its own values named by its id (a kit pad's routing, RL_STRIP): a lockable value with the
+  recording slot and a step: refused, the clip's bytes, the chosen pad and layer as they were; a value of it that cannot be locked: set.
+  On `d53ed28`: the value that cannot be locked was refused too.
+
+## 472. To know: 467's nothing-done reply and the Move's undo step
+
+467 answers a command that would change nothing with an OK reply and nothing run. The Move's `clipx` takes an OK reply as a change made: in a
+held-step edit (`keep_once`) it sets `C.edit_open`, clears `g_keep` and uses up the step's undo name though no step was kept. What the user
+would notice: while the page records a new clip, a Move gesture whose first command is such a no-change one (the Move's `grow()` after a
+refused NOTE_PUT sends a CLIP_SPAN to the shape the clip has) leaves the held-step edit open, so the next edits of that same hold join no step
+of their own: they cannot be undone apart from it until the steps are let go (`C.edit_open` is cleared there). Reachable only while the page
+records a new clip and the Move edits a step of it, which 461 refuses anyway, so in practice the held step's later edits are refused too.
+No change.
+
+## 473. Every refusal sentence this branch added reaches the page and the Move whole
+
+A reply holds 63 characters of words and its end (`fd_reply.err[64]`, `core/cmd.h` 39; its size is the reply's layout on the wire, not changed).
+461's REC_BUSY (76 characters) reached the page and the Move cut to "That clip is being recorded into, and is edited when the record" (seen in
+`tools/locktest.c`'s output), and CLIP_COPY's refusal of a recording slot (383's, 71) the same.
+
+- **The words (the design session's):** REC_BUSY is "That clip is being recorded. Edit it when the recording ends" (60, no colon); 461's and
+  465's words above are these now. **Mine, please check:** CLIP_COPY's is "Nothing is copied from or onto a slot being recorded into" (57),
+  for the page's builder to match where it quotes it. The others this branch added were within: "A new clip is recorded into a slot of the
+  session" (49), "A recording is ending at the bar" (32), "Nothing is pasted onto a slot being recorded into" (49), "An audio track's clips
+  are sound, and stay on their own track" (61).
+- **To know, none changed: refusals older than this branch that are cut the same way** (literal sentences of `core/cmd.c` at `3d12b29`, over
+  63 characters): "A clip of a return or the master is moved onto a return or the master, a track's onto a track" (93) and its "pasted" twin (94);
+  "A slot being recorded into is not moved, and nothing is moved onto it" (69, CLIP_MOVE's, 369); "An audio track is not armed as well yet: it
+  records sound while it is the chosen track" (86); "Every one of the track's sixteen sounds is in use: empty a clip first" (69); "Only a sampler's, a kit
+  pad's or an ELASTICAT's sound can be changed so" (71); "Stop the transport first: Bake + FX writes down everything that sounds" (70); "That
+  slot holds a clip: a new one is recorded into an empty slot" (64, REC_CLIP's, 365: its last letter lost); "That track takes its input
+  from this one: the sound would go round" (66); "That track's lanes on the timeline have no room for another point" (65); "The timeline has lanes for
+  the level, the pan, the two sends and the mute" (73). Refusals whose words are made at run time (a preset's or a kit's `why`, a device's
+  own) were not measured.
+
+Tests: `tools/seqtest.c` 473 (each of the six refusals this branch added made to happen, its reply's words equal to the whole sentence and
+under 64): before (`d53ed28`'s engine) 4 of 6 whole; after 6 of 6. `tools/locktest.c` listens for the new words.
+
+`make check` for 470-473: EXIT 0, 2232 ok rows (470-472's run before the words changed: EXIT 0, 2231). One commit holds the four: they share `core/cmd.c`'s REC_BUSY and `tools/locktest.c`.

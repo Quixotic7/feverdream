@@ -325,6 +325,7 @@ void q_hush(int t)
     d_all_off(t);
 }
 
+static void rn_reset(void), rn_stopped(void), rn_before(int64_t t1), rn_after(int t), rn_began(int t, int64_t at);      /* (a new clip being recorded: below, 365, 383) */
 static void start_head(int t, int64_t at)
 {
     fd_play *p = &Q.tr[t];
@@ -344,6 +345,7 @@ static void start_head(int t, int64_t at)
     }
     if (c && seq_of(t)->launch)
         seq_of(t)->launch(t, at);
+    rn_began(t, at);                                    /* (a new clip being recorded counts its bars from here: 383) */
 }
 /* start the head `off` ticks into its clip (docs/mockups/arranger/NOTES.md 2): the steps before are passed over unheard,
  * as they would have gone, so the step under the playhead is the one that would be there. A sequencer of its own
@@ -386,7 +388,6 @@ int q_lane_step(int t, int lane)
     return m_lane_own(&P.t[t], &P.t[t].clip[p->clip], lane) ? LN[t][lane & (FD_NLANE - 1)].last : q_step(t);
 }
 
-static void rn_reset(void), rn_stopped(void), rn_before(int64_t t1), rn_after(int t);      /* (a new clip being recorded: below, 365) */
 void q_init(void)
 {
     int t;
@@ -519,6 +520,7 @@ void q_play(int on)
     }
     if (!on && g_cin_end) {                             /* stopped while it counts: nothing starts */
         g_cin_end = 0;
+        rn_stopped();                                   /* (and a new clip waiting to be recorded is empty again, Record off with it: 383) */
         return;
     }
     if (g_clk && on != Q.playing)
@@ -592,6 +594,12 @@ void q_retrigger(void)
 void q_launch_at(int t, int c, int when)                /* a track's play head, or a strip's at FD_NT + s (274) */
 {
     fd_play *p = QP(t);
+    if (t >= 0 && t < FD_NT && c >= 0 && q_rec_clip(t) == c) {     /* the clip being recorded into launched again: no restart, and a wait on its track for
+                                                                     * another clip or a stop withdrawn, so it records on; its own first launch's wait stays (B1, 392, 396) */
+        if (p->queued != c)
+            p->queued = -1;
+        return;
+    }
     if (!Q.playing) {
         p->clip = (int8_t)c, p->queued = -1;
         if (t >= FD_NT && c < 0)                        /* (a strip stopped: its locks let go) */
@@ -1638,56 +1646,158 @@ int q_armed(int t)
  * note, as one step together */
 static int g_rpass;
 static uint64_t g_rkept[FD_NT][(FD_NCA + 63) / 64];
-/* A new clip recorded into an empty slot (REC_CLIP, docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365): while Record is on it grows a bar ahead of
- * its playhead, as the page's own growing did before. Record ended at once (RECORD 0, the clock stopped, another clip launched on its track)
- * cuts it to the bars its playhead reached; RECORD 2 ends Record on the coming bar line, timed here, and cuts it there to the whole bars
- * recorded, its playhead going on from its first step with no gap. Ended before its first bar it is empty again. The Move never starts one:
- * its recording is as it was */
-static struct { int8_t c1; int max; } RN[FD_NT];       /* c1: the clip and 1, 0 none; max: the furthest step its playhead reached, -1 none yet (it has not begun) */
-static int64_t g_recend = -1;                           /* RECORD 2: Record ends on this tick, the coming bar line; -1 none */
+/* A new clip recorded into an empty slot (REC_CLIP, docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365 and 383): while Record is on it grows a bar
+ * ahead of its playhead. The recording is its clip's, not a slot number's: it keeps the tick its own clip began (never the player's t0, which
+ * every launch sets), and a row moved under it takes it along (q_rec_shift); a command that would change or replace the clip ends it first
+ * (core/cmd.c). Ended at once (RECORD 0, the clock stopped, a command) it is cut to the bars it had begun; left by its player for another clip
+ * or a stop, it is cut to the bars begun when that one takes over; RECORD 2 ends it on its own clip's coming bar line, cut there to the whole
+ * bars, its playhead going on from its first step with no gap. Ended before its clip began: the slot is empty again, its wait withdrawn, what
+ * played plays on and the chosen clip is the one before. Record going off ends every one: none is left growing with Record off. The Move
+ * never starts one: its recording is as it was */
+typedef struct {
+    int8_t c1;          /* the clip and 1; 0 none */
+    int8_t was;         /* the clip the player held before REC_CLIP (with the clock stopped, REC_CLIP puts its clip there at once) */
+    uint8_t speed;      /* the speed it is recorded at: a change of it ends the recording first (F, 394) */
+    uint8_t sel0;       /* the track's chosen clip before REC_CLIP */
+    uint8_t used0;      /* the slot's used mark before REC_CLIP (a used blank slot: the chosen one, a new track's first: 456) */
+    int max;            /* the furthest step its playhead reached, -1 none yet */
+    int64_t t0;         /* the tick its own clip began; -1 not yet */
+    int64_t end;        /* RECORD 2: it ends on this tick, its clip's coming bar line; -1 none */
+} rn_t;
+static rn_t RN[FD_NT];
+static int64_t g_recend = -1;                           /* RECORD 2: Record goes off on this tick (the last recording's line; with none, the coming bar line); -1 none */
+static int64_t rn_barlen(int t)                         /* a bar of it: one page of the clip as it plays (a triplet feel's page is 12 live steps: F, 392) */
+{
+    const fd_clip *cl = &P.t[t].clip[RN[t].c1 - 1];
+    const int a = cl->la * 16, st = FD_SPEED_TICKS[RN[t].speed & 7];     /* (at the speed it was recorded at: F, 394) */
+    int s, n = 0;
+    for (s = 0; s < 16; s++)
+        n += !m_dead(cl, a + s);
+    return (int64_t)(n ? n : 16) * (cl->feel ? st * 4 / 3 : st);
+}
 static void rn_cut(int t, int bars)
 {
     fd_clip *cl = &P.t[t].clip[RN[t].c1 - 1];
-    bars = bars < 1 ? 1 : bars > FD_NPAGE ? FD_NPAGE : bars;
-    cl->la = 0, cl->len = (uint16_t)(bars * 16), cl->pages = (uint16_t)bars;
+    const int top = FD_NPAGE - (cl->la >= FD_NPAGE ? FD_NPAGE - 1 : cl->la);      /* (its loop's first page kept as it is: CLIP_SPAN's limit, 383) */
+    bars = bars < 1 ? 1 : bars > top ? top : bars;
+    cl->len = (uint16_t)(bars * 16), cl->pages = (uint16_t)(cl->la + bars);
     fd_touch_clip(t, RN[t].c1 - 1);
 }
-/* the bars its playhead has begun by tick at, counted from when the clip started (its playhead's own position runs a step ahead) */
+/* the bars begun by tick at, counted from when its own clip began */
 static int rn_bars(int t, int64_t at)
 {
-    const fd_clip *cl = &P.t[t].clip[RN[t].c1 - 1];
-    const int64_t bar = 16 * (int64_t)q_step_ticks(cl, 0), d = at - Q.tr[t].t0;
+    const int64_t bar = rn_barlen(t), d = at - RN[t].t0;
     return d <= 0 || bar <= 0 ? 1 : (int)((d - 1) / bar) + 1;
 }
-static void rn_end_now(int t)                           /* ended at once: the bars reached, or empty again if none began */
+static void rn_end_at(int t, int64_t at);
+static void rn_end_now(int t) { rn_end_at(t, Q.tick + 1); }
+static void rn_end_at(int t, int64_t at)                /* ended at once (by tick at): the bars begun, or never begun and empty again */
 {
+    const int c = RN[t].c1 - 1;
+    fd_play *p = &Q.tr[t];
     if (!RN[t].c1)
         return;
-    if (RN[t].max < 0) {
-        fd_clip *cl = &P.t[t].clip[RN[t].c1 - 1];
-        m_clip_init(cl);
-        fd_touch_clip(t, RN[t].c1 - 1);
+    if (RN[t].t0 < 0) {                                 /* its wait withdrawn and what played plays on; the chosen clip the one before (Q3, 384) */
+        m_clip_init(&P.t[t].clip[c]);
+        P.t[t].clip[c].used = RN[t].used0;              /* (put back as it was, its used mark too: 456) */
+        fd_touch_clip(t, c);
+        if (p->queued == c)
+            p->queued = -1;
+        if (p->clip == c)
+            p->clip = RN[t].was;
+        if (P.t[t].clip_sel == c && RN[t].sel0 != c) { /* (a chosen clip is always one of the track's clips: its slot marked so, as a row's delete leaves it: E, 392) */
+            P.t[t].clip_sel = RN[t].sel0 % FD_NC, fd_touch_track(t);
+            if (!P.t[t].clip[P.t[t].clip_sel].used)
+                P.t[t].clip[P.t[t].clip_sel].used = 1, fd_touch_clip(t, P.t[t].clip_sel);
+        }
     } else
-        rn_cut(t, rn_bars(t, Q.tick + 1));
-    RN[t].c1 = 0;
+        rn_cut(t, rn_bars(t, at));
+    RN[t].c1 = 0, RN[t].end = -1;
 }
 static void rn_reset(void) { memset(RN, 0, sizeof RN), g_recend = -1; }
-static void rn_off(void)                                /* Record off by itself: what RECORD 0 does to it */
+static void rn_off_at(int64_t at)                       /* Record off by itself (at that tick): what RECORD 0 does to it; every recording ends with it */
 {
+    int t;
+    for (t = 0; t < FD_NT; t++)
+        rn_end_at(t, at);
     Q.rec = 0, g_recend = -1;
     fd_rec_off();
 }
-void q_rec_new(int t, int c)
+static void rn_off(void) { rn_off_at(Q.tick + 1); }
+void q_rec_new(int t, int c, int sel0, int was, int used0)
 {
+    const fd_play *p = &Q.tr[t];
     if (t < 0 || t >= FD_NT || c < 0 || c >= FD_NC)
         return;
-    RN[t].c1 = (int8_t)(c + 1), RN[t].max = -1;
+    RN[t].c1 = (int8_t)(c + 1), RN[t].was = (int8_t)was, RN[t].sel0 = (uint8_t)(sel0 & (FD_NC - 1)), RN[t].used0 = (uint8_t)(used0 != 0);
+    RN[t].max = -1, RN[t].t0 = -1, RN[t].end = -1, RN[t].speed = P.t[t].clip[c].speed;
+    if (Q.playing && p->clip == c && p->queued == -1)  /* (its launch started the clock and the clip with it, just now) */
+        RN[t].t0 = p->t0;
+}
+int q_rec_clip(int t) { return t >= 0 && t < FD_NT && RN[t].c1 ? RN[t].c1 - 1 : -1; }
+int q_rec_sel0(int t) { return t >= 0 && t < FD_NT ? RN[t].sel0 : 0; }
+void q_rec_cut(int t, int off)
+{
+    if (t >= 0 && t < FD_NT)
+        rn_end_now(t);
+    if (off && Q.rec)
+        rn_off();
+}
+void q_rec_shift(int t, int from, int by)
+{
+    int c;
+    if (t < 0 || t >= FD_NT || !RN[t].c1)
+        return;
+    c = RN[t].c1 - 1;
+    /* the clip the player held before and the chosen clip before follow their clips, as the player and the chosen clip do (row_head, row_index):
+     * the player's row taken out, it would have stopped; the chosen clip's taken out, it stays where it was, on the clip that moved up (E, 392) */
+    if (RN[t].was >= 0 && RN[t].was < FD_NC) {
+        if (by < 0 && RN[t].was == from + by)
+            RN[t].was = -1;
+        else if (RN[t].was >= from)
+            RN[t].was = (int8_t)(RN[t].was + by >= 0 && RN[t].was + by < FD_NC ? RN[t].was + by : -1);
+    }
+    if (RN[t].sel0 >= from && RN[t].sel0 + by >= 0 && RN[t].sel0 + by < FD_NC)
+        RN[t].sel0 = (uint8_t)(RN[t].sel0 + by);
+    if (c < from || c >= FD_NC)
+        return;
+    if (c + by < 0 || c + by >= FD_NC) {                /* (off the session's rows: no clip of it any more) */
+        rn_end_now(t);
+        return;
+    }
+    RN[t].c1 = (int8_t)(RN[t].c1 + by);
+}
+void q_rec_forget(void) { rn_reset(); }
+int q_rec_ending(void) { return g_recend >= 0; }
+int q_count_on(void) { return g_cin_end != 0; }
+static void rn_began(int t, int64_t at)                 /* (start_head: its own clip begins, the first time; a bake's run is none of it: D, 392) */
+{
+    if (!RN[t].c1 || Q.tr[t].clip != RN[t].c1 - 1 || BAKING(t))
+        return;
+    if (RN[t].t0 < 0)
+        RN[t].t0 = at, RN[t].max = -1;
+    else if (Q.rec)                                     /* its playhead started again (PLAY a 2, a sequencer or a kit put on: q_restart): it ends first, cut to its
+                                                         * bars, and Record with it (B2, 392). A launch of it does nothing while it records (q_launch_at) */
+        rn_off();
+    else
+        rn_end_now(t);
 }
 void q_rec_end(int at_bar)
 {
-    int t;
-    if (at_bar && Q.playing) {
-        g_recend = q_quant();
+    int t, any = 0;
+    int64_t last = -1;
+    if (at_bar && Q.playing) {                          /* each on its own clip's coming bar line; Record off on the last of them */
+        for (t = 0; t < FD_NT; t++)
+            if (RN[t].c1) {
+                const fd_play *p = &Q.tr[t];
+                if (RN[t].t0 >= 0) {
+                    const int64_t bar = rn_barlen(t), d = Q.tick - RN[t].t0;
+                    RN[t].end = bar > 0 ? RN[t].t0 + (d + bar - 1) / bar * bar : Q.tick;
+                } else                                  /* (never begun: it ends where it would begin) */
+                    RN[t].end = p->queued == RN[t].c1 - 1 && p->qtick > Q.tick ? p->qtick : Q.tick;
+                last = RN[t].end > last ? RN[t].end : last, any = 1;
+            }
+        g_recend = any ? last : q_quant();
         return;
     }
     g_recend = -1;
@@ -1705,53 +1815,66 @@ static void rn_stopped(void)
 }
 int q_rec_slot(int t, int *waits)
 {
-    const fd_play *p = &Q.tr[t];
+    const fd_play *p;
     int c = -1;
+    if (waits)
+        *waits = 0;
     if (t < 0 || t >= FD_NT)
         return -1;
+    p = &Q.tr[t];
     if (RN[t].c1)
         c = RN[t].c1 - 1;
     else if (Q.rec && Q.playing && p->clip >= 0 && p->clip < FD_NC && P.t[t].seq != SQ_TUMBLE && P.t[t].type != TY_AUDIO && q_armed(t))
         c = p->clip;                                    /* a clip that was there, written into (the transport's Record, the Move's) */
     if (waits)
-        *waits = c >= 0 && g_recend >= 0;
+        *waits = c >= 0 && (RN[t].c1 ? RN[t].end >= 0 : g_recend >= 0);
     return c;
 }
-/* each stretch, before the playheads move: Record's end on its bar line, and a new clip ended by its track's clip changing */
+/* each stretch, before the playheads move: a recording's end on its bar line, Record's end, and a new clip whose player leaves it */
 static void rn_before(int64_t t1)
 {
-    int t, any = 0;
+    int t, any = 0, left = 0;
+    int64_t at = Q.tick + 1;
+    for (t = 0; t < FD_NT; t++)                         /* its speed changed by any way no command saw (a mapping): it ends now, cut at the speed it had (F, 394) */
+        if (RN[t].c1 && P.t[t].clip[RN[t].c1 - 1].speed != RN[t].speed)
+            rn_end_now(t), any = 1;
+    for (t = 0; t < FD_NT; t++)
+        if (RN[t].c1 && RN[t].end >= 0 && RN[t].end < t1) {
+            if (RN[t].t0 < 0)
+                rn_end_now(t);
+            else
+                rn_cut(t, rn_bars(t, RN[t].end)), RN[t].c1 = 0, RN[t].end = -1;     /* (the whole bars from its start to its line) */
+        }
     if (g_recend >= 0 && g_recend < t1) {
-        for (t = 0; t < FD_NT; t++)
-            if (RN[t].c1) {
-                if (RN[t].max < 0)
-                    rn_end_now(t);
-                else
-                    rn_cut(t, rn_bars(t, g_recend)), RN[t].c1 = 0;     /* (the whole bars from its start to this line) */
-            }
         rn_off();
         return;
     }
     for (t = 0; t < FD_NT; t++) {
         const fd_play *p = &Q.tr[t];
         const int c = RN[t].c1 - 1;
-        if (RN[t].c1 && p->clip != c && p->queued != c)
+        if (!RN[t].c1)
+            continue;
+        if (RN[t].t0 >= 0 && p->clip == c && p->queued != -1 && p->queued != c && p->qtick < t1)
+            rn_cut(t, rn_bars(t, p->qtick)), RN[t].c1 = 0, RN[t].end = -1, any = 1, at = p->qtick;     /* left on this stretch for another clip or a stop: the bars begun
+                                                                                                         * then; Record goes off then, the others cut there too */
+        else if (p->clip != c && p->queued != c)
             rn_end_now(t), any = 1;
+        left |= RN[t].c1 != 0;
     }
-    if (any && Q.rec)
-        rn_off();
+    if ((any && Q.rec) || (left && !Q.rec))             /* (Record gone off by any other way: none is left growing, 383) */
+        rn_off_at(at);
 }
-/* .. and after: the furthest step reached, and a bar more where the playhead has come into the last one */
+/* .. and after: the furthest step reached, and a bar more where the playhead has come into the last one, as far as CLIP_SPAN lets a clip reach */
 static void rn_after(int t)
 {
     const fd_play *p = &Q.tr[t];
     fd_clip *cl;
-    if (!RN[t].c1 || p->clip != RN[t].c1 - 1 || !p->started)
+    if (!RN[t].c1 || RN[t].t0 < 0 || p->clip != RN[t].c1 - 1 || !p->started)
         return;
     cl = &P.t[t].clip[p->clip];
     if (p->pos > RN[t].max)
         RN[t].max = p->pos;
-    if (p->pos >= cl->len - 16 && cl->len + 16 <= FD_NS) {
+    if (p->pos >= cl->len - 16 && cl->la * 16 + cl->len + 16 <= FD_NS) {
         cl->len = (uint16_t)(cl->len + 16);
         m_clip_fit(cl);
         fd_touch_clip(t, p->clip);
@@ -1773,7 +1896,7 @@ static void rec_take(int t, int pitch, int vel)
     int k;
     if (p->clip >= 0 && p->clip < FD_NCA && !(g_rkept[t][p->clip >> 6] >> (p->clip & 63) & 1)) {
         g_rkept[t][p->clip >> 6] |= 1ull << (p->clip & 63);
-        u_push_rec(t, p->clip, g_rpass);
+        u_push_rec(t, p->clip, g_rpass);                /* (a new clip being recorded: the step's shape is the recording's when undone, 453) */
     }
     {
             fd_clip *c = &P.t[t].clip[p->clip];

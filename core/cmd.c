@@ -140,7 +140,26 @@ static void touch_clip(int t, int c)
     if (SXT(t)) touch_project();                       /* (a strip's clips are saved with the project's head) */
     else if (c >= 0 && c < FD_NCA) g_dirty.clip[t][c >> 6] |= 1ull << (c & 63), g_touched = 1;
 }
-void fd_touch_clip(int t, int c) { if (t >= 0 && t < FD_NT) touch_clip(t, c); }     /* (a new clip grown or cut as it is recorded: 365) */
+/* a clip changed by the engine itself (a new clip grown or cut as it is recorded: 365). Outside a command it is a change of the project as a command's
+ * is: the clients' count moves on and the project is marked for saving (Q12 f, docs/M0-AUDIT.md 391); st_mark is asked as a command would, so it marks
+ * that clip alone, not the whole project, for the clients */
+void fd_touch_clip(int t, int c)
+{
+    if (t < 0 || t >= FD_NT)
+        return;
+    touch_clip(t, c);
+    if (!g_busy) {
+        g_rev++;
+        g_busy = 1, st_mark(), g_busy = 0;
+    }
+}
+/* A new clip being recorded on track t (clip c of it, or any with c -1) that a command is about to change, replace or take away ends first, cut
+ * to the bars it had begun, and Record with it (BETA-18-REVIEW-6 Q2, docs/M0-AUDIT.md 383): nothing but the recording's own clip is ever cut */
+static void rec_end_on(int t, int c)
+{
+    if (t >= 0 && t < FD_NT && q_rec_clip(t) >= 0 && (c < 0 || q_rec_clip(t) == c))
+        q_rec_cut(t, 1);
+}
 /* A move of a track's mixer while the session is written into the arrangement (core.h, fd_apt): a point where the
  * timeline's clock is, and the lane's older points between the last one this take wrote and this one taken out, so a
  * second take over a stretch replaces the first */
@@ -292,19 +311,25 @@ static void name_from(char *out, size_t cap, const void *blob, int n)
 /* clip src, of track from (a track, or FD_NT + s a strip), into slot c of track t, which it replaces: each lock onto the same kind of device
  * there, or dropped (261), its lanes' play modes with them. How many locks were dropped. The caller keeps the slot for undo first (CLIP_COPY,
  * CLIP_PUT, CLIP_MOVE: docs/M0-AUDIT.md 366, 367) */
-static int clip_into(const fd_clip *src, int from, int t, int c)
+/* kl, km: the held clip's locks and lane modes by their devices as they were when held (CLIP_PUT: 389), or 0: by the source as it is (a copy, a move) */
+static int clip_into(const fd_clip *src, int from, int t, int c, const fd_lkind *kl, const fd_lkind *km)
 {
     fd_clip *cl = SXCL(t, c);
     int i, n2 = 0, dropped = 0;
     touch_clip(t, c);
     *cl = *src;
     cl->used = 1;
-    if (from == t)
+    if (from == t && !kl)
         return 0;
     for (i = 0; i < cl->nl; i++) {
         uint32_t in;
         int pa;
-        if (r_lock_carry(&P, from, t, cl->l[i].inst, cl->l[i].param, &in, &pa)) {
+        if (kl ? r_lock_place(&P, from, t, &kl[i], cl->l[i].inst, cl->l[i].param, &in, &pa) : r_lock_carry(&P, from, t, cl->l[i].inst, cl->l[i].param, &in, &pa)) {
+            int j;
+            for (j = 0; j < n2 && !(cl->l[j].step == cl->l[i].step && cl->l[j].inst == in && cl->l[j].param == (uint8_t)pa); j++)
+                ;
+            if (j < n2)                                 /* (never two locks of one step, device and value: the second is not pasted, and is counted, 397) */
+                continue;
             cl->l[n2] = cl->l[i];
             cl->l[n2].inst = in, cl->l[n2].param = (uint8_t)pa;
             n2++;
@@ -315,7 +340,12 @@ static int clip_into(const fd_clip *src, int from, int t, int c)
     for (i = n2 = 0; i < cl->nlm && i < FD_NLM; i++) {     /* (its lanes' play modes by the same rule; one whose device is not there goes: BETA-18-REVIEW B9, 296) */
         uint32_t in;
         int pa;
-        if (r_lock_carry(&P, from, t, cl->lm[i].inst, cl->lm[i].param, &in, &pa)) {
+        if (km ? r_lock_place(&P, from, t, &km[i], cl->lm[i].inst, cl->lm[i].param, &in, &pa) : r_lock_carry(&P, from, t, cl->lm[i].inst, cl->lm[i].param, &in, &pa)) {
+            int j;
+            for (j = 0; j < n2 && !(cl->lm[j].inst == in && cl->lm[j].param == (uint8_t)pa); j++)
+                ;
+            if (j < n2)                                 /* (one lane mode a device's value, as above) */
+                continue;
             cl->lm[n2] = cl->lm[i];
             cl->lm[n2].inst = in, cl->lm[n2].param = (uint8_t)pa;
             n2++;
@@ -326,12 +356,111 @@ static int clip_into(const fd_clip *src, int from, int t, int c)
     cl->nlm = (uint8_t)n2;
     return dropped;
 }
+/* a clip from track or strip `from` onto `to` crosses an audio track's edge: an audio track's clips play its own sound places, so they stay on their
+ * own track, and no other track's clip goes onto one (S10's third part, J, docs/M0-AUDIT.md 393). Its words have no colon: the Move speaks them */
+static const char *const AUDIO_STAYS = "An audio track's clips are sound, and stay on their own track";
+static int audio_cross(int from, int to)
+{
+    return from != to && ((from >= 0 && from < FD_NT && P.t[from].type == TY_AUDIO) || (to >= 0 && to < FD_NT && P.t[to].type == TY_AUDIO));
+}
+/* While a clip is being recorded into by REC_CLIP (waiting to begin, or begun) it changes only by what the recording writes: the notes played and the
+ * knobs turned recorded as locks. Every other command addressed to that clip that would change its content or its shape is refused before anything
+ * changes, the recording going on (BETA-18-REVIEW-6, the design session's rule, docs/M0-AUDIT.md 461). One that would change nothing is taken. Its
+ * words have no colon: the Move speaks them */
+static const char *const REC_BUSY = "That clip is being recorded. Edit it when the recording ends";     /* (within a reply's 63 characters: 473) */
+int fd_cmd_rec_busy(const fd_reply *r) { return r && r->result == -1 && !strncmp(r->err, REC_BUSY, sizeof r->err - 1); }     /* (the words are kept here alone: 470) */
+static int rec_seq_changes(int t, int c, int id, float v)      /* PARAM_SET of the clip's own SPEED, FEEL, LENGTH or DIRECTION would change clip c, the recording's */
+{
+    const fd_clip *cl;
+    const int iv = (int)lroundf(v);
+    if (t < 0 || t >= FD_NT || c < 0 || q_rec_clip(t) != c)
+        return 0;
+    cl = &P.t[t].clip[c];
+    switch (id) {
+    case CL_SPEED: return cl->speed != (uint8_t)iv;
+    case CL_FEEL: return cl->feel != (uint8_t)iv;
+    case CL_DIR: return cl->dir != (uint8_t)iv;
+    case CL_LEN: return cl->len != (uint16_t)(iv > (FD_NPAGE - cl->la) * 16 ? (FD_NPAGE - cl->la) * 16 : iv);
+    default: return 0;
+    }
+}
+/* CLIP_SPAN's and CLIP_LEN's change of a clip's shape: the commands' own code, and the judgement of 461 on a copy (the same casts, 467) */
+static void span_do(fd_clip *cl, const fd_cmd *k)
+{
+    int top;
+    if (k->a >= 0)
+        cl->la = (uint16_t)(k->a >= FD_NPAGE ? FD_NPAGE - 1 : k->a);
+    top = (FD_NPAGE - cl->la) * 16;
+    if (k->b >= 0)
+        cl->len = (uint16_t)(k->b < 1 ? 1 : k->b);
+    if (cl->len > top)
+        cl->len = (uint16_t)top;
+    if (k->d >= 0)
+        cl->pages = (uint16_t)(k->d < 1 ? 1 : k->d > FD_NPAGE ? FD_NPAGE : k->d);
+    cl->used = 1;
+    m_clip_bound(cl);                                   /* (the one guard: 395) */
+}
+static void len_do(fd_clip *cl, const fd_cmd *k)
+{
+    cl->len = (uint16_t)(k->a < 1 ? 1 : k->a > FD_NS ? FD_NS : k->a);
+    cl->used = 1;
+    m_clip_bound(cl);                                   /* (within its loop's room: a loop from page 9 holds 128 steps, 455) */
+}
+static int shape_same(const fd_clip *cl, void (*f)(fd_clip *, const fd_cmd *), const fd_cmd *k)
+{
+    static fd_clip tmp;                                 /* (a clip is large: the file's own temporary, 391) */
+    tmp = *cl;
+    f(&tmp, k);
+    return tmp.la == cl->la && tmp.len == cl->len && tmp.pages == cl->pages;
+}
+/* 1: refused; 2: it would change nothing, so it does nothing, an OK reply and no step kept (467); 0: neither */
+static int rec_busy(const fd_cmd *k)
+{
+    const int t = k->t, c = k->c;
+    const fd_clip *cl;
+    if (t < 0 || t >= FD_NT || c < 0 || c >= FD_NCA || q_rec_clip(t) != c)
+        return 0;
+    cl = &P.t[t].clip[c];
+    switch (k->op) {
+    case FC_LANE_SET:
+        return k->b != 4;                               /* (b 4 is its pad's pitch: the track's, not the clip's: 469) */
+    case FC_NOTE_TOGGLE: case FC_NOTE_SET: case FC_TRIG_SET: case FC_TUMBLE: case FC_STEP_TOOL: case FC_NOTE_PUT: case FC_NOTE_DEL:
+    case FC_NOTE_EDIT: case FC_STEP_CLEAR: case FC_FN: case FC_NOTE_MOVE: case FC_LANE_MODE: case FC_STEP_UNSET: case FC_PARAM_UNLOCK:
+        return 1;
+    case FC_CAPTURE:
+        return k->a != 1;                               /* (a 1 only forgets what was played: no clip changes) */
+    case FC_CLIP_SPAN:                                  /* the shape it would give, by its own code on a copy, against the shape it has: refused, or nothing to do (467) */
+        return shape_same(cl, span_do, k) ? 2 : 1;
+    case FC_CLIP_LEN:
+        return shape_same(cl, len_do, k) ? 2 : 1;
+    default:
+        return 0;
+    }
+}
+/* a slot holding nothing a person made: as a new project's empty slot is, its used mark aside (REC_CLIP records only into one: 384) */
+static int clip_blank(const fd_clip *cl)
+{
+    static fd_clip z;
+    static int ready;
+    uint8_t u;
+    if (!ready)
+        m_clip_init(&z), ready = 1;
+    u = z.used, z.used = cl->used;
+    {
+        const int same = !memcmp(&z, cl, sizeof z);
+        z.used = u;
+        return same;
+    }
+}
 static fd_clip g_held;                                  /* CLIP_HOLD's clip, outside the project and its undo (docs/PAGE-CLIPS-SPEC.md 2, 366) */
 static int g_held_t = -1;                               /* .. and the track or strip it was held from; -1 none */
+static fd_lkind g_held_kl[FD_NL], g_held_km[FD_NLM];    /* .. and its locks' and lane modes' devices as they were then (Q11 a, docs/M0-AUDIT.md 389) */
+static int g_held_au;                                   /* .. and it was an audio track's clip when held (397) */
 static void halt(void)
 {
     int t;
     q_play(0);
+    q_rec_forget();                                     /* every recording forgotten, whatever the clock was doing: a count-in too (384) */
     for (t = 0; t < FD_NT; t++)
         d_all_off(t);
     Q.apos = 0, Q.rec = 0, Q.arec = 0;
@@ -432,7 +561,7 @@ static int rec_land(void)
     cl->au = (uint8_t)(q->slot + 1), cl->as = (float)((double)lat / n), cl->ae = (float)((double)(lat + body) / n);
     cl->ae = cl->ae > 1 ? 1 : cl->ae;
     cl->len = (uint16_t)steps, cl->speed = 5, cl->used = 1;
-    m_clip_fit(cl);
+    m_clip_bound(cl);                                   /* (a loop moved on the slot before: within its room, 455) */
     if (P.t[t].clip_sel != c)
         P.t[t].clip_sel = (uint8_t)c;
     if (Q.playing) {
@@ -701,6 +830,7 @@ static int fx_rack_load(int t, const fd_track *rk, fd_reply *r)
 static int track_keep(int t, uint64_t mask)
 {
     int ts, i;
+    rec_end_on(t, -1);                                  /* a recording on it ends first, cut: the track kept is as the recording left it (B2, 392) */
     q_hush(t);
     u_track_devices_gone(t);
     for (ts = 0; ts < NTSN && TSNS[ts].used; ts++)
@@ -1171,6 +1301,8 @@ static int row_moves(int c, int from) { return c >= from && c < FD_NC; }
 static void row_head(int h, int from, int by)
 {
     fd_play *p = h < FD_NT ? &Q.tr[h] : &Q.sx[(h - FD_NT) % 3];
+    if (h < FD_NT)
+        q_rec_shift(h, from, by);                       /* a new clip being recorded goes on in its clip, which moved (383) */
     if (row_moves(p->queued, from))
         p->queued = (int8_t)(p->queued + by >= 0 && p->queued + by < FD_NC ? p->queued + by : -1);
     if (row_moves(p->clip, from)) {
@@ -1213,9 +1345,18 @@ static void row_open(int k)                             /* an empty row at k; th
     P.scene[k][0] = 0;
 }
 static void row_stop(int h, int k);
+/* row k's clips about to be taken out or replaced: a recording into one of them ends first, cut to its bars (383) */
+static void row_rec_end(int k)
+{
+    int t;
+    for (t = 0; t < FD_NT; t++)
+        if (q_rec_clip(t) == k)
+            rec_end_on(t, k);
+}
 static void row_close(int k)                            /* row k out (it holds nothing now); the rows below move up one */
 {
     int t;
+    row_rec_end(k);
     for (t = 0; t < FD_NT + 3; t++)                     /* what plays it stops, whoever takes it out: DELETE, or INSERT A SCENE undone (V1, 329) */
         row_stop(t, k);
     for (t = 0; t < FD_NT; t++) {
@@ -1236,6 +1377,7 @@ static void row_swap_in(rowsnap *q)                     /* what is kept and row 
     static fd_clip tmp;
     char nm[12];
     int t;
+    row_rec_end(q->k);
     for (t = 0; t < FD_NT; t++) {
         tmp = P.t[t].clip[q->k], P.t[t].clip[q->k] = q->clip[t], q->clip[t] = tmp;
         if (Q.tr[t].clip == q->k && !(P.t[t].clip[q->k].used && !m_clip_empty(&P.t[t].clip[q->k])))
@@ -1262,6 +1404,7 @@ static void row_take(rowsnap *q)                        /* DELETE: the row and i
 {
     int t, i;
     q->ni = 0;
+    row_rec_end(q->k);                                  /* (cut before it is kept: its undo gives back the clip as recorded, 383) */
     for (t = 0; t < FD_NT; t++) {                       /* (what plays the row is stopped by row_close, V1, 329) */
         q->clip[t] = P.t[t].clip[q->k];
         m_clip_init(&P.t[t].clip[q->k]);
@@ -1418,6 +1561,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 {
     const int t = k->t, c = k->c;
     int i;
+    {
+        const int rb = rec_busy(k);
+        if (rb == 1)
+            return refuse(r, REC_BUSY);
+        if (rb == 2)
+            return 1;
+    }
     switch (k->op) {
     case FC_NOP:
         break;
@@ -1433,6 +1583,15 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         int cc = c < 0 ? -1 : c, when;
         if (c >= FD_NC)
             return refuse(r, "No such clip");
+        if (!SXT(t) && cc >= 0 && cc == q_rec_clip(t)) {
+            /* the clip being recorded into: a launch, a press or a release of it is a plain launch, whatever its MODE, which never stops it: it is
+             * chosen, and a wait on its track withdrawn (q_launch_at); its playhead goes on (B1, 392, 396) */
+            if (P.t[t].clip_sel != cc)
+                P.t[t].clip_sel = (uint8_t)cc, touch_track(t);
+            if (!(k->a & 4))
+                q_launch_at(t, cc, LAT_ONCE);
+            break;
+        }
         if (k->a & 24) {                                /* a press or a release of the clip: its MODE says what it does (docs/mockups/session/NOTES.md 2) */
             const fd_play *p = SXT(t) ? &Q.sx[t - FD_NT] : &Q.tr[t];     /* (a strip's, 274) */
             const int mode = cc >= 0 ? SXCL(t, cc)->mode : CM_TRIGGER, has = cc >= 0 && (p->clip == cc || p->queued == cc);
@@ -1465,7 +1624,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (k->a < 0 || k->a >= FD_NC)
             return refuse(r, "No such scene");
         for (i = 0; i < FD_NT; i++)
-            launch_at(i, P.t[i].clip[k->a].used && !m_clip_empty(&P.t[i].clip[k->a]) ? k->a : -1, P.launch % LAT_N);
+            launch_at(i, q_rec_clip(i) == k->a || (P.t[i].clip[k->a].used && !m_clip_empty(&P.t[i].clip[k->a])) ? k->a : -1, P.launch % LAT_N);     /* (a slot
+                                                           being recorded into is a clip of its row: launched as a launch of it is, B1, 392, 396) */
         for (i = 0; i < 3; i++)                         /* the strips' clips in that row too, with the tracks' (230) */
             q_slaunch(i, P.sclip[i][k->a].used && !m_clip_empty(&P.sclip[i][k->a]) ? k->a : -1, P.launch % LAT_N);
         break;
@@ -1519,8 +1679,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     case FC_RECORD:
         if (k->a == 2) {                                /* ends at the coming bar line, timed here (docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365) */
-            if (Q.rec)
+            if (Q.rec && Q.playing)
                 q_rec_end(1);
+            else if (Q.rec) {                           /* the clock stopped: Record ends at once, and a count-in is called off (384) */
+                if (q_count_on())                       /* (its end reached, the clock not yet started, too: G, 392) */
+                    q_play(0);
+                rl_end(), q_rec_end(0);
+                Q.rec = 0;
+            }
             break;
         }
         if (!k->a)
@@ -1531,24 +1697,34 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     case FC_REC_CLIP: {                                 /* the page's record button on an empty slot (docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365) */
         fd_clip *cl;
+        int sel0, was, used0;
         if (SXT(t))
             return refuse(r, "A return's clips hold locks: nothing is recorded into them");
+        if (c >= FD_NC)                                 /* (an own clip, 16 and up, is the timeline's: 384) */
+            return refuse(r, "A new clip is recorded into a slot of the session");
         cl = &P.t[t].clip[c];
         if (P.t[t].type == TY_AUDIO)
             return refuse(r, "An audio track's clips are recorded as sound");
         if (P.t[t].seq == SQ_TUMBLE)
             return refuse(r, "TUMBLE has no steps to record into");
-        if (cl->used && !m_clip_empty(cl))
+        if (!clip_blank(cl))                            /* (a used clip with nothing in it but its name, length or launch settings is a clip too: 384) */
             return refuse(r, "That slot holds a clip: a new one is recorded into an empty slot");
-        edit(k, t, c);
+        if (q_rec_ending())                             /* (a RECORD 2 end waits: 384) */
+            return refuse(r, "A recording is ending at the bar");
+        if (q_rec_clip(t) >= 0)                         /* a second on the same track: the first ends at once, cut to its bars; Record stays on (383) */
+            q_rec_cut(t, 0);
+        sel0 = P.t[t].clip_sel, was = Q.tr[t].clip, used0 = cl->used;
+        u_push(g_name ? g_name : "EDIT", t, c), g_markh[t][c] = clip_hash(cl);     /* always a step of its own, even where the slot is as it was last kept (385) */
+        u_mark_rec(sel0);                               /* (its undo stops what plays the slot and gives back the chosen clip: 395) */
+        touch_clip(t, c);
         m_clip_init(cl);
         cl->used = 1;
         snprintf(cl->name, sizeof cl->name, "CLIP %d", c + 1);
-        launch_at(t, c, q_when(t, c));
+        launch_at(t, c, q_when(t, c));                  /* (its own launch, before it records: a launch of it while it records does nothing, B1, 392) */
+        q_rec_new(t, c, sel0, was, used0);
         if (!Q.rec)
             q_rec_pass();
         Q.rec = 1;
-        q_rec_new(t, c);
         break;
     }
     case FC_FILL:
@@ -1647,6 +1823,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_TRACK_CLEAR: {
         int ts;
+        rec_end_on(t, -1);                              /* (383) */
         if (k->a == 1) {                                /* its clips alone */
             ts = track_keep(t, 0);
             for (i = 0; i < FD_NCA; i++)
@@ -1707,6 +1884,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (q->budget > 0 && cost > q->budget && cost > rm_cost(&P))
                 return refuse(r, NO_ROOM);
         }
+        rec_end_on(t, -1);                              /* (383) */
         ts = track_keep(t, ~(uint64_t)0 >> (64 - FD_NSLOT));
         *d = P.t[a];
         m_route_fix(d, t);                              /* (it does not send itself its own sound or notes) */
@@ -1845,9 +2023,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_all();
         break;
     case FC_PROJECT_LOAD:
-        halt();
-        if (!g_prep || !g_prep->proj_ok)                /* it was parsed before it came here: all that is left is to take it */
+        if (!g_prep || !g_prep->proj_ok)                /* it was parsed before it came here: all that is left is to take it. Refused before anything
+                                                           stops: a recording, the clip held and the clock go on (383) */
             return refuse(r, "That is not a Feverdream project. Nothing changed");
+        halt();
         g_prep->proj->speech = P.speech;                /* (a project's file may name a speech mode, from before it was the host's: it is not taken) */
         P = *g_prep->proj;
         d_fresh();
@@ -2218,6 +2397,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 int used = tr->type == TY_KIT || (tr->type == TY_SAMPLER && s == 0) || SOUNDS(t2) || (ZONES_T(t2) && s < tr->nzone);  /* (an ELASTICAT's or a WAVES' sixteen are its own to keep; a ZONES' zones name theirs) */
                 for (c2 = 0; c2 < FD_NCA && tr->type == TY_AUDIO && !used; c2++)
                     used = tr->clip[c2].au == s + 1;
+                if (!used && tr->type == TY_AUDIO && g_held_t == t2 && g_held_au && g_held.au == s + 1)
+                    used = 1;                           /* (what the clip held by the keys plays is in use too: 397) */
                 if (!used && strncmp(tr->slot[s].path, "builtin:", 8)) {
                     d_sample_builtin(t2, s, 16);
                     tr->slot[s].src = SRC_SAMPLE;
@@ -2474,7 +2655,27 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_UNDO:
         if (k->b == 1 && (k->a || !u_newest_is("LOAD KIT", t)))     /* a kit tried: taken off only if nothing was kept since (docs/M0-AUDIT.md 133); else said, so the page says what was done (BETA-18-REVIEW-3 V4, 332) */
             return refuse(r, "The kit stays on: something was changed after it was put on");
-        r->result = (k->a ? u_redo() : u_undo()) != 0;
+        {   /* an undo or redo that reaches a new clip being recorded ends the recording first, cut to its bars (Q6, 385). A step kept while REC_CLIP
+             * recorded into a clip puts back its content and keeps the clip's shape as it is now (`rshape`, 453); any other puts back the clip as kept */
+            int t2, rc;
+            for (t2 = 0; t2 < FD_NT; t2++)
+                if ((rc = q_rec_clip(t2)) >= 0 && u_reaches(k->a, t2, rc))
+                    q_rec_cut(t2, 1);
+            r->result = (k->a ? u_redo() : u_undo()) != 0;
+            if (r->result && !k->a && u_rc_t >= 0 && u_rc_t < FD_NT) {     /* REC_CLIP's own step undone: the slot is as it was, nothing plays it or waits on it, and the
+                                                                             * chosen clip is the one before, whatever the slot's used mark (395) */
+                const int rt = u_rc_t, rcl = u_rc_c, s0 = u_rc_sel & (FD_NC - 1);
+                if (Q.tr[rt].queued == rcl)
+                    Q.tr[rt].queued = -1;
+                if (Q.tr[rt].clip == rcl)
+                    q_stop_now(rt);
+                if (P.t[rt].clip_sel == rcl && s0 != rcl) {
+                    P.t[rt].clip_sel = (uint8_t)s0;
+                    if (!P.t[rt].clip[s0].used)
+                        P.t[rt].clip[s0].used = 1;      /* (a chosen clip is one of its clips: as row_chosen) */
+                }
+            }
+        }
         marks_forget();
         if (r->result && u_mv_t >= 0 && u_mv_t < FD_NT + 3) {     /* a clip moved within its track, undone or redone: its player and a wait on it follow it, at the same
                                                                      * step, no restart; never left on the slot it left (C2, docs/M0-AUDIT.md 380) */
@@ -2484,6 +2685,15 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 p->clip = (int8_t)now;
             if (p->queued == was)
                 p->queued = (int8_t)now;
+            {   /* .. and the chosen clip: only what the move did to it is reversed (redone). As the move left it (as it was before it): back to as it was
+                 * before (as the move left it); the moved clip chosen where it lies now: it follows the clip; else it stays (Q7, 386; 454) */
+                uint8_t *const sel = u_mv_t >= FD_NT ? &P.ssel[u_mv_t - FD_NT] : &P.t[u_mv_t].clip_sel;
+                const int left = k->a ? u_mv_sel : u_mv_sela, give = k->a ? u_mv_sela : u_mv_sel;
+                if (left >= 0 && *sel == left && give >= 0 && give < FD_NC)
+                    *sel = (uint8_t)give;
+                else if (*sel == was)
+                    *sel = (uint8_t)now;
+            }
         }
         if (r->result) {
             int t2;
@@ -3124,6 +3334,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     return refuse(r, "That is not a number");
                 v = q->kind == K_CONT ? (v < 0 ? 0 : v > 1 ? 1 : v) : (float)(int)((v < q->min ? q->min : v > q->max ? q->max : v) + 0.5f);
                 if (lc >= 0 && lc < FD_NCA && ls >= 0 && ls < FD_NS && (q->flags & PF_LOCK) && in.ty->lock) {       /* a lock on that step: how a pad's layers share that step's hit (docs/M0-AUDIT.md 82) */
+                    if (!live && lc == q_rec_clip(t)) { /* a lock put by hand on a step of the clip being recorded into: refused (461), where a lock would really be written (466) */
+                        tr->pad_sel = pad0, tr->clip_sel = clip0, tr->lay_sel = lay0;
+                        return refuse(r, REC_BUSY);
+                    }
                     edit(k, t, lc);
                     tr->clip[lc].used = 1;
                     if (!m_lock_set(&tr->clip[lc], ls, inst, k->a, v))
@@ -3160,6 +3374,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 v = v < p->min ? p->min : v > p->max ? p->max : v;
             if (lc >= 0 && lc < FD_NCA && ls >= 0 && ls < FD_NS && (p->flags & PF_LOCK) && (dv == DV_SOUND || DV_INS_SLOT(dv) >= 0 || DV_MFX_SLOT(dv) >= 0 || dv == DV_MIX)
                 && !(dv == DV_MIX && live && Q.arec && !Q.arr)) {      /* (the mixer, while the session is written into the arrangement: onto the timeline, below, not into the clip) */
+                if (!live && lc == q_rec_clip(t)) {     /* a lock put by hand on a step of the clip being recorded into: refused, here where a lock would be written; a value
+                                                           that cannot be locked sets the device's own value as ever; a knob turned and recorded is the recording's own (461, 466) */
+                    tr->pad_sel = pad0, tr->clip_sel = clip0, tr->lay_sel = lay0;
+                    return refuse(r, REC_BUSY);
+                }
                 if (!inst)                              /* a lock on that step, not the device's own value */
                     inst = dv == DV_SOUND ? m_src_inst(tr, m_cur_slot(tr)) : dv == DV_MIX ? tr->id_mix : DV_MFX_SLOT(dv) >= 0 ? tr->id_mfx[DV_MFX_SLOT(dv)] : tr->id_ins[DV_INS_SLOT(dv)];
                 edit(k, t, lc);
@@ -3175,6 +3394,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     r->result = 2;
                 }
             } else {
+                if (dv == DV_SEQ && k->a >= CL_SPEED && k->a <= CL_DIR && q_rec_clip(t) == (c >= 0 && c < FD_NC ? c : tr->clip_sel)) {
+                    tr->pad_sel = pad0, tr->clip_sel = clip0, tr->lay_sel = lay0;
+                    if (rec_seq_changes(t, q_rec_clip(t), k->a, v))
+                        return refuse(r, REC_BUSY);     /* (its SPEED, FEEL, LENGTH or DIRECTION: 461) */
+                    break;                              /* (to the value it has: nothing is done, no step kept, 467) */
+                }
                 if (c >= 0 && c < FD_NC)                /* which clip it means */
                     tr->clip_sel = (uint8_t)c;
                 if (dv == DV_MIX && g_name && !(k->flags & FD_CF_CONT))     /* a pad held as a fader: its hold is a step of undo. A knob's turn, which names none, is not */
@@ -3581,6 +3806,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (seq == SQ_LANES && P.t[t].type != TY_KIT)
             return refuse(r, "LANES is a kit's sequencer");
         if (seq != P.t[t].seq) {                        /* another sequencer is another device */
+            rec_end_on(t, -1);                          /* (it starts the playing clip again: a recording into it ends first, B2, 392) */
             u_push_chain("SEQUENCER", t);
             q_hush(t);                                  /* nothing of the old one rings on */
             if (P.t[t].type == TY_KIT && (seq == SQ_LANES) != (P.t[t].seq == SQ_LANES)) {     /* a kit between STEP and LANES: one set a step, or a pad's own (docs/mockups/lanes/NOTES.md) */
@@ -3642,6 +3868,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (k->a == TY_SYNTH && k->b > 0 && (!r_is_engine(k->b - 1) || !room(cls(r_type_engine(k->b - 1)))))
             return refuse(r, r_is_engine(k->b - 1) ? NO_ROOM : "No such instrument");
         if (k->a != P.t[t].type) {
+            rec_end_on(t, -1);                          /* (383) */
             q_hush(t);
             u_track_devices_gone(t);                    /* the journal's steps of the devices it had do nothing now; its clips' stay */
             for (ts = 0; ts < NTSN && TSNS[ts].used; ts++)
@@ -4021,19 +4248,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_CLIP_SPAN: {
         fd_clip *cl = SXCL(t, c);                       /* (a strip's too, 255) */
-        int top;
         edit(k, t, c);
-        if (k->a >= 0)
-            cl->la = (uint16_t)(k->a >= FD_NPAGE ? FD_NPAGE - 1 : k->a);
-        top = (FD_NPAGE - cl->la) * 16;
-        if (k->b >= 0)
-            cl->len = (uint16_t)(k->b < 1 ? 1 : k->b);
-        if (cl->len > top)
-            cl->len = (uint16_t)top;
-        if (k->d >= 0)
-            cl->pages = (uint16_t)(k->d < 1 ? 1 : k->d > FD_NPAGE ? FD_NPAGE : k->d);
-        cl->used = 1;
-        m_clip_fit(cl);
+        span_do(cl, k);
         break;
     }
     case FC_BAKE: {                                     /* (docs/M0-AUDIT.md 52) */
@@ -4047,6 +4263,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "A clip is baked to 1 to 16 bars");
         if (k->b == 1 && !z_active(t))
             return refuse(r, "No MIDI effect is switched on: there is nothing after to bake");
+        rec_end_on(t, -1);                              /* before the run, the refusals that need none before it: nothing of a recording on its track is left for the run to change
+                                                           (383, D 392); "nothing to bake" is known only after the run, when it has ended (398) */
         n = k->b == 1 ? q_bake_fx(t, c, bars, ev, (int)(sizeof ev / sizeof ev[0])) : q_bake(t, c, bars, ev, (int)(sizeof ev / sizeof ev[0]));
         for (i = 0; i < n; i++)
             wrote += ev[i].tick < (int64_t)bars * FD_BAR;
@@ -4100,9 +4318,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_CLIP_LEN: {
         fd_clip *cl = SXCL(t, c);                       /* (a strip's too, 274) */
         edit(k, t, c);
-        cl->len = (uint16_t)(k->a < 1 ? 1 : k->a > FD_NS ? FD_NS : k->a);
-        cl->used = 1;
-        m_clip_fit(cl);
+        len_do(cl, k);
         break;
     }
     case FC_AUDIO_CLIP: {
@@ -4153,6 +4369,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             for (i = 0; i < FD_NCA; i++)                /* a place no clip plays: what a clip plays is never recorded over, so undo has something to go back to */
                 if (P.t[t].clip[i].au)
                     used |= 1 << (P.t[t].clip[i].au - 1);
+            if (g_held_t == t && g_held.au)             /* .. nor what the clip held by the keys plays: it is in use (Q11 b, docs/M0-AUDIT.md 390) */
+                used |= 1 << (g_held.au - 1);
             for (i = 0; i < 16 && slot < 0; i++)
                 if (!(used >> i & 1))
                     slot = i;
@@ -4198,6 +4416,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_CLIP_OP: {
         fd_clip *const cl = SXCL(t, c);                 /* (a strip's too, 255) */
+        if (!SXT(t))
+            rec_end_on(t, c);                           /* (383) */
         mark(t, c);                                     /* always its own step for undo */
         touch_clip(t, c);
         if (k->a == 0)
@@ -4224,12 +4444,18 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No such place to copy to");
         if (!SXT(t) != !SXT(k->a))                      /* (a return's clip holds locks only: between the returns and the master, a track's between tracks) */
             return refuse(r, "A clip of a return or the master is pasted onto a return or the master, a track's onto a track");
+        if (audio_cross(t, k->a))
+            return refuse(r, AUDIO_STAYS);
+        if ((!SXT(t) && q_rec_clip(t) == c) || (!SXT(k->a) && q_rec_clip(k->a) == k->b))     /* a REC_CLIP recording's slot, as a move is (S10, 383); never the Move's
+                                                                                                * plain Record's playing clip, which it copied at 3d12b29 and copies still (A, 392) */
+            return refuse(r, "Nothing is copied from or onto a slot being recorded into");     /* (within 63 characters: 473) */
         if (k->a == t && k->b == c)
             break;
         {
-            const fd_clip src = *SXCL(t, c);
+            static fd_clip src;                         /* (a clip is large: a temporary of the file's, as its others, not on apply's stack, which apply re-enters: Q12 d, 391) */
+            src = *SXCL(t, c);
             mark(k->a, k->b);
-            r->result = clip_into(&src, t, k->a, k->b);
+            r->result = clip_into(&src, t, k->a, k->b, 0, 0);
         }
         break;
     case FC_CLIP_HOLD:                                  /* (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366) */
@@ -4237,7 +4463,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No such clip");
         if (!SXCL(t, c)->used)
             return refuse(r, "That slot holds no clip to copy");
-        g_held = *SXCL(t, c), g_held_t = t;
+        g_held = *SXCL(t, c), g_held_t = t, g_held_au = !SXT(t) && P.t[t].type == TY_AUDIO;
+        for (i = 0; i < g_held.nl && i < FD_NL; i++)
+            r_lock_kind(&P, t, g_held.l[i].inst, g_held.l[i].param, &g_held_kl[i]);
+        for (i = 0; i < g_held.nlm && i < FD_NLM; i++)
+            r_lock_kind(&P, t, g_held.lm[i].inst, g_held.lm[i].param, &g_held_km[i]);
         break;
     case FC_CLIP_PUT:
         if (g_held_t < 0)
@@ -4246,8 +4476,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No such place to paste to");
         if (!SXT(g_held_t) != !SXT(t))
             return refuse(r, "A clip of a return or the master is pasted onto a return or the master, a track's onto a track");
+        if (g_held_au ? t != g_held_t || P.t[t].type != TY_AUDIO : !SXT(t) && P.t[t].type == TY_AUDIO)
+            return refuse(r, AUDIO_STAYS);              /* (by the clip as it was held: an audio clip onto its own track while that is still an audio track; a note clip never
+                                                           onto an audio track. CLIP_HOLD takes either: 393, 397) */
+        if (!SXT(t) && q_rec_clip(t) == c)              /* a REC_CLIP recording's slot, as a move is (S10, 383; not plain Record's: A, 392) */
+            return refuse(r, "Nothing is pasted onto a slot being recorded into");
         mark(t, c);
-        r->result = clip_into(&g_held, g_held_t, t, c);
+        r->result = clip_into(&g_held, g_held_t, t, c, g_held_kl, g_held_km);
         break;
     case FC_CLIP_MOVE: {                                /* a clip dragged to another slot (docs/PAGE-CLIPS-SPEC.md 1, docs/M0-AUDIT.md 369) */
         const int a = k->a, b = k->b, sx = SXT(t);
@@ -4258,12 +4493,15 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "A clip of a return or the master is moved onto a return or the master, a track's onto a track");
         if (!SXCL(t, c)->used)
             return refuse(r, "That slot holds no clip to move");
+        if (audio_cross(t, a))
+            return refuse(r, AUDIO_STAYS);
         if ((!sx && q_rec_slot(t, 0) == c) || (!SXT(a) && q_rec_slot(a, 0) == b))
             return refuse(r, "A slot being recorded into is not moved, and nothing is moved onto it");
         if (a == t && b == c)
             break;
         {
-            const fd_clip src = *SXCL(t, c);
+            static fd_clip src;                         /* (a clip is large: a temporary of the file's, as its others, not on apply's stack, which apply re-enters: Q12 d, 391) */
+            src = *SXCL(t, c);
             fd_play *const p = sx ? &Q.sx[t - FD_NT] : &Q.tr[t];
             int i, items = 0;
             /* kept for undo as one step: the slot it goes to, the slot it leaves, and within a track its timeline (items, own clips' session clip) */
@@ -4281,9 +4519,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 if (items)
                     u_push_arr(nm, t), u_join_last();
             }
-            if (a == t)
-                u_mark_move(t, c, b);                   /* (an undo or redo of it: the player follows the clip, C2, 380) */
-            r->result = clip_into(&src, t, a, b);
+            const int sel_before = sx ? P.ssel[t - FD_NT] : P.t[t].clip_sel;
+            r->result = clip_into(&src, t, a, b, 0, 0);
             m_clip_init(SXCL(t, c));
             touch_clip(t, c), touch_clip(a, b);
             if (a == t) {                               /* within its track: the player, the chosen clip, the items and own clips follow it */
@@ -4306,10 +4543,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     if (items)
                         touch_arr(t);
                 }
+                u_mark_move(t, c, b, sel_before, sx ? P.ssel[t - FD_NT] : P.t[t].clip_sel);     /* (an undo or redo of it: the player follows the clip, C2, 380;
+                                                                                                 * the chosen clip as before the move and as it left it, 454) */
             } else {                                    /* to another: a wait dropped, the track it left stopped as a deleted clip's is */
                 if (p->queued == c)
                     p->queued = -1;
-                if (p->clip == c)
+                if (p->clip == c && p->queued == -1)    /* (only if nothing else waits on it: another clip's wait, or a stop, is kept: Q8, 387) */
                     launch_at(t, -1, q_when(t, -1));
             }
         }

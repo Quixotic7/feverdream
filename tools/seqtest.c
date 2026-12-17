@@ -1877,6 +1877,21 @@ static void test_rec_move(void)
              cl->used, cl->len, cl->pages, cl->la, cl->nn, cl->name, cl->nn > 0 ? cl->n[0].step : -1, cl->nn > 1 ? cl->n[1].step : -1, cl->nn > 2 ? cl->n[2].step : -1, Q.rec, Q.tr[1].clip);
     ok("the Move's recording into the chosen clip gives the clip it gave before (365's guard)", cl->used && cl->len == 16 && cl->pages == 1 && cl->la == 0 && cl->nn == 3
        && !cl->name[0] && cl->n[0].step == 3 && cl->n[1].step == 8 && cl->n[2].step == 15 && !Q.rec && Q.tr[1].clip == 5, why);
+    /* .. and with the Move's plain Record on, the playing clip copied, pasted over and moved as at 3d12b29 (no REC_CLIP sent: A, docs/M0-AUDIT.md 392) */
+    {
+        int cf, co, po, mf;
+        C(FC_NOTE_TOGGLE, 1, 2, 0, 62, 0, 0);
+        C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+        play(0.1, 0);
+        cf = C(FC_CLIP_COPY, 1, 5, 1, 9, 0, 0);
+        co = C(FC_CLIP_COPY, 1, 2, 1, 5, 0, 0);
+        C(FC_CLIP_HOLD, 1, 2, 0, 0, 0, 0);
+        po = C(FC_CLIP_PUT, 1, 5, 0, 0, 0, 0);
+        mf = C(FC_CLIP_MOVE, 1, 5, 1, 11, 0, 0);
+        snprintf(why, sizeof why, "Record %d, playing clip %d: copy from it %d, copy onto it %d, paste onto it %d, move from it %d", Q.rec, Q.tr[1].clip + 1, cf, co, po, mf);
+        ok("the Move's plain Record: the playing clip is copied from and onto and pasted onto as at 3d12b29; a move of it refused as then", Q.rec && cf == 0 && co == 0 && po == 0 && mf == -1000, why);
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    }
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
 }
 static void test_rec_clip(void)
@@ -2154,41 +2169,1443 @@ static void test_clip_move_undo(void)
     play(0.05, 0);
 }
 
-int main(void)
+/* ------------------------------------------------------------------ a recording into a new clip and every other thing (BETA-18-REVIEW-6 Q1, Q2, Q9, docs/M0-AUDIT.md 383)
+ * One row of the audit's table a check. Track 2 (the chosen one, index 1) has clips in rows 1, 3 and 6, track 3 in row 1, track 4 in row 1; REC_CLIP
+ * into row 5 of track 2 with the clock stopped (its clip begins at once), two and a half bars played: three bars begun. Then the row's command */
+static fd_clip SNAP[FD_NT][FD_NC];
+static int rt_sel0, rt_was;
+static void rt_setup(void)
 {
-    test_arm();
-    test_hand();
-    test_bake();
-    test_swap();
-    test_lanes();
-    test_locklanes();
-    test_timeline();
-    test_ghost();
-    test_storm();
-    test_silence();
-    test_tumble();
-    test_tumble2();
-    test_tools();
-    test_routes();
-    test_returns();
-    test_session();
-    test_arranger();
-    test_own();
-    test_lanes_own();
-    test_bake_fx();
-    test_route_rec();
-    test_row_delete();
-    test_row_own();
-    test_row_undo_insert();
-    test_row_delete_wait();
-    test_strip_mod_key();
-    test_strip_mod_key_transport();
-    test_row_last_guard();
-    test_rec_move();
-    test_rec_clip();
-    test_clip_hold();
-    test_clip_move();
-    test_clip_move_undo();
+    fresh();
+    C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0);
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0), C(FC_NOTE_TOGGLE, 1, 2, 0, 62, 0, 0), C(FC_NOTE_TOGGLE, 1, 5, 0, 65, 0, 0);
+    C(FC_NOTE_TOGGLE, 2, 0, 0, 64, 0, 0), C(FC_NOTE_TOGGLE, 3, 0, 0, 67, 0, 0);
+    settle();
+    for (int t = 0; t < FD_NT; t++)
+        memcpy(SNAP[t], P.t[t].clip, sizeof SNAP[t]);
+    rt_sel0 = P.t[1].clip_sel, rt_was = Q.tr[1].clip;
+}
+static void rt_begin(void)
+{
+    rt_setup();
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    play(bar_s() * 2.5, 0);
+}
+/* every clip but those skipped as it was: rows from `from` on now `by` rows on (a row put in or taken out), row `gone` no longer compared */
+static int rt_same(int st, int sc, int st2, int sc2, int from, int by, int gone)
+{
+    int t, i, j, bad = 0;
+    for (t = 0; t < FD_NT; t++)
+        for (i = 0; i < FD_NC; i++) {
+            if (i == gone)
+                continue;
+            j = from >= 0 && i >= from ? i + by : i;
+            if (j < 0 || j >= FD_NC || (t == st && j == sc) || (t == st2 && j == sc2))
+                continue;
+            if (memcmp(&SNAP[t][i], &P.t[t].clip[j], sizeof SNAP[t][i]))
+                bad++;
+        }
+    return bad;
+}
+static int rt_clip(int t, int c, int len)                 /* the recording's clip: kept, named, that long */
+{
+    const fd_clip *cl = &P.t[t].clip[c];
+    return cl->used && cl->len == len && !strncmp(cl->name, "CLIP ", 5);
+}
+/* the playhead of track t in phase with its clip c: on the step the time since the clip began says, within a step (453) */
+static int rt_phase(int t, int c)
+{
+    const fd_clip *cl = &P.t[t].clip[c];
+    const int64_t st = q_step_ticks(cl, 0), n = cl->len;
+    if (Q.tr[t].clip != c || !Q.playing || !st || !n)
+        return 0;
+    {
+        const int64_t want = ((Q.tick - Q.tr[t].t0) / st) % n;
+        const int got = Q.tr[t].pos;
+        const int64_t d = ((got - want) % n + n) % n;
+        return d <= 1 || d == n - 1;
+    }
+}
+static char rt_why[1200];
+static const char *rt_say(int t, int c, int bad)
+{
+    static char out[500];
+    const fd_clip *cl = &P.t[t].clip[c];
+    snprintf(out, sizeof out, "clip %d of track %d: used %d len %d pages %d la %d name '%s'; Record %d, recording slot %d, plays %d, waits %d, chosen %d; other clips changed %d",
+             c + 1, t + 1, cl->used, cl->len, cl->pages, cl->la, cl->name, Q.rec, q_rec_slot(t, 0) + 1, Q.tr[t].clip + 1, Q.tr[t].queued, P.t[t].clip_sel + 1, bad);
+    return out;
+}
+static void rt_launched(const char *name, int op, int tt, int cc, int a, int expect_clip, int expect_sel)
+{
+    int bad;
+    rt_begin();
+    C(op, tt, cc, a, 0, 0, 0);
+    play(bar_s() * 0.6, 0);
+    bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+    ok(name, rt_clip(1, 4, 48) && P.t[1].clip[4].pages == 3 && !Q.rec && Q.tr[1].clip == expect_clip && P.t[1].clip_sel == expect_sel && !bad, rt_say(1, 4, bad));
+}
+static void test_rec_table(void)
+{
+    int bad, a, b, w, r1, s1;
+    /* 1-4: the player leaves it for another clip, a stop, STOP ALL, a scene: cut to the three bars begun when the other takes over, Record off */
+    rt_launched("table 1: another clip launched on its track: the recording cut to the 3 bars begun, Record off, the other clip plays and is chosen", FC_LAUNCH, 1, 0, 0, 0, 0);
+    rt_launched("table 2: its track stopped: cut to 3 bars, Record off, the track stops", FC_LAUNCH, 1, -1, 0, -1, 4);
+    rt_launched("table 3: STOP ALL: cut to 3 bars, Record off", FC_STOP_ALL, -1, -1, 0, -1, 4);
+    rt_launched("table 4: a scene launched: cut to 3 bars, Record off, the scene's clip plays and is chosen", FC_SCENE, -1, -1, 0, 0, 0);
+    /* 4b. its own row's scene: the clip (a note in it) launched again; the recording goes on, counted from its own start */
+    rt_setup();
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    play(0.25, 0), note(1, 60, 0.2), play(bar_s() * 2.5 - 0.45, 0);
+    C(FC_SCENE, -1, -1, 4, 0, 0, 0);
+    play(bar_s() * 0.6, 0);
+    a = q_rec_slot(1, 0) == 4 && Q.rec;
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    play(0.05, 0);
+    bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+    ok("table 4b: its own row's scene: the recording goes on; RECORD 0 then cuts it to the 4 bars begun since its own start", a && rt_clip(1, 4, 64) && !Q.rec && !bad, rt_say(1, 4, bad));
+    /* 5. a second REC_CLIP on its track: the first ends at once, cut to 3 bars; the second records; Record stays on */
+    rt_begin();
+    C(FC_REC_CLIP, 1, 6, 0, 0, 0, 0);
+    a = rt_clip(1, 4, 48) && Q.rec && q_rec_slot(1, 0) == 6;
+    play(bar_s() * 1.0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    play(0.05, 0);
+    bad = rt_same(1, 4, 1, 6, -1, 0, -1);
+    snprintf(rt_why, sizeof rt_why, "at once: %d; then clip 5 len %d, clip 7 len %d, Record %d, other clips changed %d", a, P.t[1].clip[4].len, P.t[1].clip[6].len, Q.rec, bad);
+    ok("table 5: a second REC_CLIP on its track: the first cut at once to 3 bars, the second records, Record on", a && rt_clip(1, 4, 48) && rt_clip(1, 6, 16) && !Q.rec && !bad, rt_why);
+    /* 6. REC_CLIP on another track: both record; RECORD 0 cuts each to its own bars */
+    rt_begin();
+    C(FC_REC_CLIP, 2, 6, 0, 0, 0, 0);
+    a = q_rec_slot(1, 0) == 4 && q_rec_slot(2, 0) == 6 && Q.rec;
+    play(bar_s() * 1.0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    play(0.05, 0);
+    bad = rt_same(1, 4, 2, 6, -1, 0, -1);
+    snprintf(rt_why, sizeof rt_why, "both recording: %d; then track 2's len %d, track 3's len %d, Record %d, other clips changed %d", a, P.t[1].clip[4].len, P.t[2].clip[6].len, Q.rec, bad);
+    ok("table 6: REC_CLIP on another track: both record; RECORD 0 cuts each to the bars it began (4 and 1)", a && rt_clip(1, 4, 64) && rt_clip(2, 6, 16) && !Q.rec && !bad, rt_why);
+    /* 6b. .. and the second's track launches another clip: it is cut when that one takes over, Record goes off, and the first ends with it */
+    rt_begin();
+    C(FC_REC_CLIP, 2, 6, 0, 0, 0, 0);
+    play(bar_s() * 1.0, 0);
+    C(FC_LAUNCH, 2, 0, 0, 0, 0, 0);
+    play(bar_s() * 0.6, 0);
+    bad = rt_same(1, 4, 2, 6, -1, 0, -1);
+    snprintf(rt_why, sizeof rt_why, "track 2's len %d, track 3's len %d, Record %d, track 3 plays %d, other clips changed %d", P.t[1].clip[4].len, P.t[2].clip[6].len, Q.rec, Q.tr[2].clip + 1, bad);
+    ok("table 6b: two recording, one track's clip launched: that one cut to 1 bar when it is left, Record off, the other cut to its 4 bars", rt_clip(1, 4, 64) && rt_clip(2, 6, 16) && !Q.rec && Q.tr[2].clip == 0 && !bad, rt_why);
+    /* 7-9. RECORD 0, 1 and 2 with the clock running */
+    rt_begin();
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    play(0.05, 0);
+    bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+    ok("table 7: RECORD 0: cut at once to 3 bars, Record off, the clip plays on", rt_clip(1, 4, 48) && !Q.rec && Q.tr[1].clip == 4 && !bad, rt_say(1, 4, bad));
+    rt_begin();
+    C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    a = q_rec_slot(1, 0) == 4 && Q.rec;
+    play(bar_s() * 1.0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    play(0.05, 0);
+    bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+    ok("table 8: RECORD 1 while it records changes nothing; RECORD 0 a bar later cuts it to 4 bars", a && rt_clip(1, 4, 64) && !Q.rec && !bad, rt_say(1, 4, bad));
+    rt_begin();
+    C(FC_RECORD, -1, -1, 2, 0, 0, 0);
+    play(bar_s() * 0.4, 0);
+    a = Q.rec && q_rec_slot(1, &w) == 4 && w;
+    b = C(FC_REC_CLIP, 1, 6, 0, 0, 0, 0);               /* (refused while the end waits: 384) */
+    play(bar_s() * 0.2, 0);
+    bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+    snprintf(rt_why, sizeof rt_why, "before the line: Record and waits %d; REC_CLIP meanwhile %d; %s", a, b, rt_say(1, 4, bad));
+    ok("table 9: RECORD 2: Record on to the line, then 3 bars, playing on; a REC_CLIP while the end waits is refused", a && b == -1000 && rt_clip(1, 4, 48) && !Q.rec && Q.tr[1].clip == 4
+       && q_step(1) >= 0 && q_step(1) <= 2 && !P.t[1].clip[6].used && !bad, rt_why);
+    /* 10. the clock stopped: cut to 3 bars, Record off; then RECORD 1 and 2 with it stopped */
+    rt_begin();
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    a = rt_clip(1, 4, 48) && !Q.rec;
+    C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    b = Q.rec && q_rec_slot(1, 0) < 0;
+    C(FC_RECORD, -1, -1, 2, 0, 0, 0);
+    bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+    snprintf(rt_why, sizeof rt_why, "stopped: cut and Record off %d; RECORD 1: on, nothing recording %d; RECORD 2: Record %d; other clips changed %d", a, b, Q.rec, bad);
+    ok("table 10: the clock stopped: cut to 3 bars, Record off; RECORD 2 with the clock stopped ends Record at once", a && b && !Q.rec && !bad, rt_why);
+    /* 11. in a count-in: RECORD 1 changes nothing; RECORD 2 calls the count off; RECORD 0: empty again, what was there plays on */
+    for (int how = 0; how < 3; how++) {
+        rt_setup();
+        C(FC_HOST_SET, -1, -1, 2, 1, 0, 0);
+        C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        a = q_counting() > 0 && !Q.playing && q_rec_slot(1, 0) == 4;
+        C(FC_RECORD, -1, -1, how, 0, 0, 0);
+        if (how == 1) {
+            play(bar_s() * 2.5, 0);
+            C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+            play(0.05, 0);
+            bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+            snprintf(rt_why, sizeof rt_why, "counting: %d; %s", a, rt_say(1, 4, bad));
+            ok("table 11a: RECORD 1 in a count-in changes nothing: the clip begins after the count and records", a && rt_clip(1, 4, 32) && !bad, rt_why);
+        } else {
+            b = q_counting();
+            s1 = Q.playing;
+            play(bar_s() * 1.5, 0);
+            bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+            snprintf(rt_why, sizeof rt_why, "counting: %d; after RECORD %d: counting %d, playing %d; then: slot used %d len %d, Record %d, plays %d (was %d), chosen %d (was %d), other clips changed %d",
+                     a, how, b, s1, P.t[1].clip[4].used, P.t[1].clip[4].len, Q.rec, Q.tr[1].clip + 1, rt_was + 1, P.t[1].clip_sel + 1, rt_sel0 + 1, bad);
+            ok(how ? "table 11b: RECORD 2 in a count-in: the count called off, Record off, the slot empty again, the chosen clip and the player as before"
+                   : "table 11c: RECORD 0 in a count-in: the slot empty again and kept so, Record off, the chosen clip and the player as before",
+               a && !P.t[1].clip[4].used && P.t[1].clip[4].len == 16 && !Q.rec && Q.tr[1].clip == rt_was && P.t[1].clip_sel == rt_sel0 && !bad
+               && (how == 0 || (!b && !s1 && !Q.playing)), rt_why);
+        }
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        C(FC_HOST_SET, -1, -1, 2, 0, 0, 0);
+    }
+    /* 11d. a project made during a count-in: nothing of the recording reaches the new project */
+    rt_setup();
+    C(FC_HOST_SET, -1, -1, 2, 1, 0, 0);
+    C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
+    C(FC_NOTE_TOGGLE, 1, 4, 0, 72, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(bar_s() * 2.5, 0);
+    snprintf(rt_why, sizeof rt_why, "the new project's clip 5 of track 2: used %d, notes %d, len %d; Record %d", P.t[1].clip[4].used, P.t[1].clip[4].nn, P.t[1].clip[4].len, Q.rec);
+    ok("table 11d: a project made in a count-in forgets the recording: the new project's clip in that slot is untouched", P.t[1].clip[4].used && P.t[1].clip[4].nn == 1 && P.t[1].clip[4].len == 16 && !Q.rec, rt_why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    C(FC_HOST_SET, -1, -1, 2, 0, 0, 0);
+    /* 12. UNDO and REDO */
+    rt_setup();
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    play(0.25, 0), note(1, 60, 0.2), play(bar_s() - 0.45, 0), note(1, 62, 0.2), play(bar_s() * 0.5, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    a = !Q.rec && q_rec_slot(1, 0) < 0 && P.t[1].clip[4].used && P.t[1].clip[4].nn == 0 && P.t[1].clip[4].len == 32 && rt_phase(1, 4);     /* (its notes
+                                                                                                    * taken back, its shape the take's: 2 bars, the playhead in phase: 453) */
+    play(0.1, 0);
+    a = a && rt_phase(1, 4);
+    C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    a = a && rt_phase(1, 4);
+    bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+    snprintf(rt_why, sizeof rt_why, "undo: ended and its notes taken back %d; redo: %s", a, rt_say(1, 4, bad));
+    ok("table 12a: UNDO while it records ends it first (Record off), takes back its notes and keeps the take's 2 bars, the playhead in phase; REDO the notes back, in phase",
+       a && rt_clip(1, 4, 32) && P.t[1].clip[4].nn == 2 && !Q.rec && !bad, rt_why);
+    rt_begin();
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    a = !Q.rec && !P.t[1].clip[4].used && !P.t[1].clip[4].name[0] && Q.tr[1].clip != 4 && Q.tr[1].queued != 4 && P.t[1].clip_sel == rt_sel0;
+    s1 = Q.tr[1].clip;
+    C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+    snprintf(rt_why, sizeof rt_why, "undo: the slot empty, unplayed, the chosen clip as before, Record off %d (plays %d); redo: %s", a, s1 + 1, rt_say(1, 4, bad));
+    ok("table 12b: UNDO of REC_CLIP's own step while it records: ended first, the slot empty and not played, the chosen clip as before; REDO: the clip, 3 bars, not played",
+       a && rt_clip(1, 4, 48) && !Q.rec && Q.tr[1].clip != 4 && !bad, rt_why);
+    rt_begin();
+    C(FC_NOTE_TOGGLE, 3, 2, 0, 70, 0, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    ok("table 12c: UNDO of another track's edit: the recording goes on", q_rec_slot(1, 0) == 4 && Q.rec && !P.t[3].clip[2].nn, rt_say(1, 4, 0));
+    rt_setup();
+    C(FC_NOTE_TOGGLE, 3, 2, 0, 70, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(bar_s() * 0.3, 0);
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0), C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    a = !P.t[1].clip[4].used;
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0), C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0), C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    snprintf(rt_why, sizeof rt_why, "called off: empty %d; after two undos the other track's note is there: %d", a, P.t[3].clip[2].nn);
+    ok("table 12d: REC_CLIP called off twice on one slot leaves two steps: two undos do not reach the edit before them", a && P.t[3].clip[2].nn == 1, rt_why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* 13-16. a scene's row put in above it, taken out above it, taken out at its own row, pasted over its row */
+    rt_begin();
+    C(FC_SCENE_OP, -1, -1, 1, 2, 0, 0);                 /* (an empty row under row 2: rows 3 on move down one) */
+    a = q_rec_slot(1, 0) == 5 && Q.rec && Q.tr[1].clip == 5;
+    play(bar_s() * 1.0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    play(0.05, 0);
+    bad = rt_same(1, 5, -1, -1, 2, 1, -1);
+    snprintf(rt_why, sizeof rt_why, "followed to row 6: %d; %s", a, rt_say(1, 5, bad));
+    ok("table 13: a row put in above it: the recording follows its clip to row 6 and is cut there (4 bars); no other clip changed", a && rt_clip(1, 5, 64) && !strcmp(P.t[1].clip[5].name, "CLIP 5") && !bad, rt_why);
+    rt_begin();
+    C(FC_SCENE_OP, -1, -1, 1, 3, 0, 0);                 /* (row 2 taken out: rows 3 on move up one) */
+    a = q_rec_slot(1, 0) == 3 && Q.rec && Q.tr[1].clip == 3;
+    play(bar_s() * 1.0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    play(0.05, 0);
+    bad = rt_same(1, 3, -1, -1, 2, -1, 1);
+    snprintf(rt_why, sizeof rt_why, "followed to row 4: %d; %s", a, rt_say(1, 3, bad));
+    ok("table 14: a row taken out above it: the recording follows its clip to row 4 and is cut there; no other clip changed", a && rt_clip(1, 3, 64) && !bad, rt_why);
+    rt_begin();
+    C(FC_SCENE_OP, -1, -1, 4, 3, 0, 0);
+    a = !Q.rec && q_rec_slot(1, 0) < 0;
+    play(bar_s() * 1.0, 0);
+    bad = rt_same(-1, -1, -1, -1, 5, -1, 4);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    snprintf(rt_why, sizeof rt_why, "ended, Record off: %d; other clips changed %d; after the undo: %s", a, bad, rt_say(1, 4, 0));
+    ok("table 15: its own row taken out: the recording ends first (cut to 3 bars), the row goes; one undo gives the row back with the clip as cut", a && !bad && rt_clip(1, 4, 48), rt_why);
+    rt_begin();
+    C(FC_SCENE_OP, -1, -1, 0, 0, 0, 0), C(FC_SCENE_OP, -1, -1, 4, 1, 0, 0);
+    a = !Q.rec && q_rec_slot(1, 0) < 0 && !memcmp(&P.t[1].clip[4], &SNAP[1][0], sizeof SNAP[1][0]);
+    play(bar_s() * 1.0, 0);
+    bad = rt_same(-1, -1, -1, -1, -1, 0, 4);
+    a = a && !memcmp(&P.t[1].clip[4], &SNAP[1][0], sizeof SNAP[1][0]);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    snprintf(rt_why, sizeof rt_why, "ended, the row pasted and left as pasted: %d; other clips changed %d; after the undo: %s", a, bad, rt_say(1, 4, 0));
+    ok("table 16: a row pasted over its row: the recording ends first, the pasted clip is not touched; one undo gives back the clip as cut", a && !bad && rt_clip(1, 4, 48), rt_why);
+    /* 17-19. CLIP_MOVE, CLIP_COPY and CLIP_PUT onto it and from it: refused, the recording goes on */
+    rt_begin();
+    C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
+    a = C(FC_CLIP_MOVE, 1, 0, 1, 4, 0, 0), b = C(FC_CLIP_MOVE, 1, 4, 1, 7, 0, 0);
+    r1 = C(FC_CLIP_COPY, 1, 0, 1, 4, 0, 0), s1 = C(FC_CLIP_COPY, 1, 4, 1, 7, 0, 0);
+    w = C(FC_CLIP_PUT, 1, 4, 0, 0, 0, 0);
+    play(bar_s() * 0.2, 0);
+    bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+    snprintf(rt_why, sizeof rt_why, "move onto %d, from %d; copy onto %d, from %d; paste onto %d; %s", a, b, r1, s1, w, rt_say(1, 4, bad));
+    ok("table 17-19: CLIP_MOVE, CLIP_COPY onto it and from it, and CLIP_PUT onto it are refused; the recording goes on",
+       a == -1000 && b == -1000 && r1 == -1000 && s1 == -1000 && w == -1000 && q_rec_slot(1, 0) == 4 && Q.rec && !bad, rt_why);
+    /* 20. CLIP_OP on it: ended first; deleted it stays empty */
+    rt_begin();
+    C(FC_CLIP_OP, 1, 4, 0, 0, 0, 0);
+    a = !Q.rec && q_rec_slot(1, 0) < 0;
+    play(bar_s() * 1.0, 0);
+    b = !P.t[1].clip[4].used && P.t[1].clip[4].len == 16;
+    bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    snprintf(rt_why, sizeof rt_why, "ended %d, the slot left empty a bar later %d; after the undo: %s", a, b, rt_say(1, 4, bad));
+    ok("table 20: CLIP_OP deletes it: the recording ends first and the slot stays empty; one undo gives back the clip as cut", a && b && !bad && rt_clip(1, 4, 48), rt_why);
+    rt_begin();
+    C(FC_CLIP_OP, 1, 4, 1, 0, 0, 0);
+    play(bar_s() * 1.0, 0);
+    bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+    ok("table 20b: CLIP_OP doubles it: the recording ends first (3 bars), then doubled to 6 and kept so", rt_clip(1, 4, 96) && !Q.rec && !bad, rt_say(1, 4, bad));
+    /* 21-23. TRACK_COPY onto its track and from it, TRACK_TYPE and BAKE on its track */
+    rt_begin();
+    C(FC_TRACK_COPY, 5, -1, 1, 0, 0, 0);
+    a = q_rec_slot(1, 0) == 4 && Q.rec && P.t[5].clip[4].used;
+    C(FC_TRACK_COPY, 1, -1, 3, 0, 0, 0);
+    b = !Q.rec && q_rec_slot(1, 0) < 0;
+    play(bar_s() * 1.0, 0);
+    r1 = !memcmp(&P.t[1].clip[4], &SNAP[3][4], sizeof SNAP[3][4]);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    snprintf(rt_why, sizeof rt_why, "copied from: goes on %d; copied over: ended %d, the copy's slot left as copied %d; its undo: %s", a, b, r1, rt_say(1, 4, 0));
+    ok("table 21: TRACK_COPY from its track: the recording goes on; over its track: it ends first (the track kept for undo holds the clip cut, 48) and the copy's clips are left as copied",
+       a && b && r1 && rt_clip(1, 4, 48), rt_why);
+    rt_begin();
+    C(FC_TRACK_TYPE, 1, -1, 2, 0, 0, 0);
+    play(bar_s() * 1.0, 0);
+    bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+    ok("table 22: TRACK_TYPE on its track: the recording ends first, cut to 3 bars, and is kept so", rt_clip(1, 4, 48) && !Q.rec && !bad, rt_say(1, 4, bad));
+    rt_begin();
+    C(FC_BAKE, 1, 0, 1, 0, 0, 0);
+    play(bar_s() * 1.0, 0);
+    bad = rt_same(1, 4, 1, 0, -1, 0, -1);
+    ok("table 23: BAKE on its track: the recording ends first, cut to 3 bars, and is kept so", rt_clip(1, 4, 48) && !Q.rec && !bad, rt_say(1, 4, bad));
+    /* 24. a project made, and a project refused */
+    rt_begin();
+    C(FC_CLIP_HOLD, 2, 0, 0, 0, 0, 0);
+    a = C(FC_PROJECT_LOAD, -1, -1, 0, 0, 0, 0);
+    b = q_rec_slot(1, 0) == 4 && Q.rec && Q.playing && C(FC_CLIP_PUT, 2, 9, 0, 0, 0, 0) == 0;
+    C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(bar_s() * 1.0, 0);
+    snprintf(rt_why, sizeof rt_why, "a refused load: %d, nothing changed %d; after PROJECT_NEW: slot used %d len %d, Record %d", a, b, P.t[1].clip[4].used, P.t[1].clip[4].len, Q.rec);
+    ok("table 24: a load refused changes nothing (the recording, Record, the clock, the clip held); PROJECT_NEW forgets the recording",
+       a == -1000 && b && !P.t[1].clip[4].used && P.t[1].clip[4].len == 16 && !Q.rec, rt_why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* 25. its loop's first page changed while it records: kept; the growth and the cut keep within CLIP_SPAN's limit */
+    rt_setup();
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    play(bar_s() * 1.5, 0);
+    C(FC_CLIP_SPAN, 1, 4, 1, -1, -1, 0);
+    play(bar_s() * 1.0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    play(0.05, 0);
+    bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+    ok("table 25: the loop's first page moved to 2 while it records: refused, it records on; RECORD 0 at 2.5 bars gives its 3 bars from page 1 (461)",
+       P.t[1].clip[4].la == 0 && rt_clip(1, 4, 48) && P.t[1].clip[4].pages == 3 && !Q.rec && !bad, rt_say(1, 4, bad));
+    rt_setup();
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    C(FC_CLIP_SPAN, 1, 4, 14, -1, -1, 0);
+    play(bar_s() * 4.5, 0);
+    a = P.t[1].clip[4].la * 16 + P.t[1].clip[4].len;
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    play(0.05, 0);
+    snprintf(rt_why, sizeof rt_why, "loop from page 15: it reached step %d while recording; cut: %s", a, rt_say(1, 4, 0));
+    ok("table 25b: from page 15 it grows no further than CLIP_SPAN lets a clip reach (step 256), and is cut within it", a <= FD_NS && P.t[1].clip[4].la * 16 + P.t[1].clip[4].len <= FD_NS, rt_why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* 26. LAUNCH AT the bar, the beat, at once: RECORD 2 ends it on its own clip's bar line */
+    for (int lat = 2; lat >= 0; lat--) {
+        rt_setup();
+        C(FC_LAUNCH_AT, -1, -1, lat, 0, 0, 0);
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        play(bar_s() * 0.3, 0);                         /* the clip begins at 1.0 (bar), 0.5 (beat) or 0.3 (at once) of the clock's bars */
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        play(bar_s() * 2.4, 0);                         /* (the clock at 2.7: its own 1.7, 2.2 or 2.4) */
+        C(FC_RECORD, -1, -1, 2, 0, 0, 0);
+        play(bar_s() * 0.4, 0);                         /* the clock at 3.1, past its own bar line */
+        a = Q.rec;
+        play(bar_s() * (lat == 2 ? 0.0 : lat == 1 ? 0.45 : 0.25), 0);       /* past its own line: 4.0 (bar), 3.5 (beat), 3.3 (at once) */
+        snprintf(rt_why, sizeof rt_why, "LAUNCH AT %s: Record on past the clock's line %d; then %s", lat == 2 ? "the bar" : lat == 1 ? "the beat" : "once", a, rt_say(1, 4, 0));
+        ok(lat == 2 ? "table 26a: LAUNCH AT the bar: RECORD 2 ends it on its own bar line, its whole bars kept"
+           : lat == 1 ? "table 26b: LAUNCH AT the beat: RECORD 2 ends it on its own bar line, not the clock's; its whole bars kept"
+                      : "table 26c: LAUNCH AT once: RECORD 2 ends it on its own bar line, not the clock's; its whole bars kept",
+           (lat == 2 || a) && rt_clip(1, 4, lat == 2 ? 32 : 48) && !Q.rec && Q.tr[1].clip == 4, rt_why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        C(FC_LAUNCH_AT, -1, -1, 2, 0, 0, 0);
+    }
+    /* Q9a. REC_CLIP on an empty slot its track's player already runs on (its clip deleted under it), ended before its bar: empty again */
+    rt_setup();
+    C(FC_NOTE_TOGGLE, 1, 4, 0, 72, 0, 0);
+    SNAP[1][4] = P.t[1].clip[4];
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 4, 1, 0, 0, 0);
+    play(bar_s() * 1.2, 0);
+    C(FC_CLIP_OP, 1, 4, 0, 0, 0, 0);
+    a = Q.tr[1].clip == 4;
+    play(bar_s() * 0.3, 0);
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    play(bar_s() * 0.3, 0);
+    b = P.t[1].clip[4].len;
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    play(0.05, 0);
+    snprintf(rt_why, sizeof rt_why, "the player on the emptied slot %d; before its bar the clip was %d steps; after RECORD 0: used %d len %d, Record %d",
+             a, b, P.t[1].clip[4].used, P.t[1].clip[4].len, Q.rec);
+    ok("table Q9a: REC_CLIP on an empty slot its player runs on, ended before its bar: nothing grown, empty again", a && b == 16 && !P.t[1].clip[4].used && P.t[1].clip[4].len == 16 && !Q.rec, rt_why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* Q3. RECORD 2 before its clip began: at the line the slot is empty again, its wait withdrawn, what was playing plays on */
+    rt_setup();
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    play(bar_s() * 0.3, 0);
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 2, 0, 0, 0);
+    play(bar_s() * 1.0, 0);
+    bad = rt_same(-1, -1, -1, -1, -1, 0, -1);
+    snprintf(rt_why, sizeof rt_why, "after the line: slot used %d, plays %d, waits %d, chosen %d, Record %d, other clips changed %d",
+             P.t[1].clip[4].used, Q.tr[1].clip + 1, Q.tr[1].queued, P.t[1].clip_sel + 1, Q.rec, bad);
+    ok("table Q3: RECORD 2 before its clip began: at the line the slot is empty, its wait withdrawn, clip 1 plays on and is the chosen clip",
+       !P.t[1].clip[4].used && Q.tr[1].clip == 0 && Q.tr[1].queued == -1 && P.t[1].clip_sel == 0 && !Q.rec && !bad, rt_why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* Q12a, Q12b. REC_CLIP is refused on an own clip's slot (16 and up) and on a used clip with nothing in it but its length */
+    rt_setup();
+    C(FC_CLIP_SPAN, 1, 9, -1, 32, -1, 0);
+    a = C(FC_REC_CLIP, 1, 20, 0, 0, 0, 0), b = C(FC_REC_CLIP, 1, 9, 0, 0, 0, 0);
+    snprintf(rt_why, sizeof rt_why, "slot 21: %d; a used clip of 32 steps and no notes: %d, now len %d name '%s'; Record %d", a, b, P.t[1].clip[9].len, P.t[1].clip[9].name, Q.rec);
+    ok("table Q12: REC_CLIP refused on an own clip's slot and on a used clip with no notes; that clip kept as it was", a == -1000 && b == -1000 && P.t[1].clip[9].len == 32 && !P.t[1].clip[9].name[0] && !Q.rec, rt_why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+}
+
+/* ------------------------------------------------------------------ a move's undo and the chosen clip, a wait kept, the history's limit (BETA-18-REVIEW-6 Q7, Q8, Q10, docs/M0-AUDIT.md 386-388) */
+static void test_move_more(void)
+{
+    char why[600];
+    int i, sel_u, sel_r, q2, plays2, both, at0, at5, items_r, src_r, own;
+    /* Q7: a move within the track undone and redone: the chosen clip goes with the clip */
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0);
+    C(FC_LAUNCH, 1, 0, 4, 0, 0, 0);                     /* (clip 1 chosen) */
+    C(FC_CLIP_MOVE, 1, 0, 1, 5, 0, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    sel_u = P.t[1].clip_sel;
+    C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    sel_r = P.t[1].clip_sel;
+    P.sclip[0][0].used = 1;                             /* .. and a return's: its clip 1 a clip, chosen, moved to 4 (399: a real move) */
+    C(FC_LAUNCH, FD_NT, 0, 4, 0, 0, 0);
+    i = C(FC_CLIP_MOVE, FD_NT, 0, FD_NT, 3, 0, 0);
+    q2 = P.ssel[0] == 3 && P.sclip[0][3].used && !P.sclip[0][0].used;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "chosen after the undo %d (clip 1 back there), after the redo %d; return A's move %d (chosen 4 and moved %d), its chosen after the undo %d",
+             sel_u + 1, sel_r + 1, i, q2, P.ssel[0] + 1);
+    ok("an undo of a move within a track puts the chosen clip back with the clip, a redo takes it again; a return's the same", sel_u == 0 && sel_r == 5 && i == 0 && q2 && P.ssel[0] == 0, why);
+    /* 398 (b): clip 1 moved onto slot 3 while slot 3 (another clip) is chosen: the undo gives back the chosen clip as it was before the move, slot 3 */
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0), C(FC_NOTE_TOGGLE, 1, 2, 0, 62, 0, 0);
+    C(FC_LAUNCH, 1, 2, 4, 0, 0, 0);
+    C(FC_CLIP_MOVE, 1, 0, 1, 2, 0, 0);
+    i = P.t[1].clip_sel;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "chosen 3, clip 1 moved onto it: chosen %d; after the undo: chosen %d, slot 3 holds its own clip again %d", i + 1, P.t[1].clip_sel + 1, P.t[1].clip[2].nn && P.t[1].clip[2].n[0].pitch == 62);
+    ok("398 (b): an undo of a move onto the chosen slot gives back the chosen clip as before the move", i == 2 && P.t[1].clip_sel == 2 && P.t[1].clip[2].n[0].pitch == 62, why);
+    /* .. the redo of the timeline's items and an own clip's session clip */
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0);
+    C(FC_ARR_LAY, 1, -1, 0, 16, 0, 0), C(FC_ARR_LAY, 1, -1, 32, 16, 0, 0);
+    own = C(FC_ARR_EDIT, 1, -1, 32, 6, 0, 0);
+    C(FC_CLIP_MOVE, 1, 0, 1, 9, 0, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0), C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    items_r = P.t[1].na >= 1 && P.t[1].arr[0].clip == 9;
+    src_r = own >= FD_NC && P.t[1].clip[own].src == 9;
+    snprintf(why, sizeof why, "after the redo: the item plays clip %d, the own clip %d is made from %d", P.t[1].arr[0].clip + 1, own, own >= FD_NC ? P.t[1].clip[own].src + 1 : -1);
+    ok("a redo of a move within a track takes the timeline's items and an own clip's session clip with it again", items_r && src_r, why);
+    /* Q8: a playing clip moved to another track while another clip of its track waits: the wait is kept */
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0), C(FC_NOTE_TOGGLE, 1, 2, 0, 62, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    play(bar_s() * 0.3, 0);
+    C(FC_LAUNCH, 1, 2, 0, 0, 0, 0);
+    C(FC_CLIP_MOVE, 1, 0, 2, 4, 0, 0);
+    q2 = Q.tr[1].queued == 2;
+    play(bar_s() * 0.8, 0);
+    plays2 = Q.tr[1].clip == 2;
+    snprintf(why, sizeof why, "after the move the track waits for %d (clip 3: 2); at the bar it plays %d", Q.tr[1].queued, Q.tr[1].clip + 1);
+    ok("a playing clip moved to another track keeps another clip's wait on the track it left; that clip starts at the bar", q2 && plays2, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* Q10: a move at the history's limit: its joined steps leave the history together, never half of it */
+    fresh();
+    for (i = 0; i < 3; i++)
+        C(FC_NOTE_TOGGLE, 1, 0, i * 4, 60 + i, 0, 0);
+    C(FC_CLIP_MOVE, 1, 0, 1, 5, 0, 0);                  /* two steps, joined */
+    for (i = 0; i < 11; i++)
+        C(FC_NOTE_TOGGLE, 3, i, 0, 70, 0, 0);           /* eleven more: the history (12) overflows by one */
+    for (i = 0; i < 14; i++)
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    at0 = P.t[1].clip[0].nn, at5 = P.t[1].clip[5].nn;
+    both = at0 && at5;
+    snprintf(why, sizeof why, "after every undo: clip 1 holds %d notes, clip 6 %d", at0, at5);
+    ok("a move at the history's limit leaves it whole: every undo leaves the clip in one slot, never in both", !both && (at0 == 3) != (at5 == 3), why);
+}
+
+/* ------------------------------------------------------------------ the clip held: its locks by the devices as they were, its sound in use; the locks a move or a paste
+ * leaves (BETA-18-REVIEW-6 Q11 a, b, S9, docs/M0-AUDIT.md 389-390) */
+static void test_held_more(void)
+{
+    char why[600];
+    int r_other, r_same, n_other, n_same, ok_other, slot, m_none, m_kind, nl_none;
+    /* Q11a: a clip with a lock on track 2's DRIVE held; DRIVE then swapped for EQ; pasted onto track 3 (a DRIVE) and onto track 2 (none now) */
+    fresh();
+    w_insadd(1, -1, IN_DRIVE), w_insadd(2, -1, IN_DRIVE);
+    C(FC_NOTE_PUT, 1, 0, 0, 48, 100, 0);
+    lock_at(1, 0, DV_INS1, 0, 0, 0.2f);
+    C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
+    C(FC_INSERT_SET, 1, -1, 0, IN_EQ, 0, 0);
+    r_other = C(FC_CLIP_PUT, 2, 5, 0, 0, 0, 0), n_other = P.t[2].clip[5].nl;
+    ok_other = n_other == 1 && P.t[2].clip[5].l[0].inst == P.t[2].id_ins[0];
+    r_same = C(FC_CLIP_PUT, 1, 6, 0, 0, 0, 0), n_same = P.t[1].clip[6].nl;
+    snprintf(why, sizeof why, "onto track 3 (a DRIVE): answer %d, locks %d, on its DRIVE %d; onto track 2 (its DRIVE now an EQ): answer %d, locks %d (naming %u, its EQ %u)",
+             r_other, n_other, ok_other, r_same, n_same, n_same ? P.t[1].clip[6].l[0].inst : 0, P.t[1].id_ins[0]);
+    ok("a held clip's locks go by the devices as they were when it was held: onto another track's DRIVE kept; onto its own track, whose DRIVE is gone, not pasted and counted",
+       r_other == 0 && ok_other && r_same == 1 && n_same == 0, why);
+    /* S9: the answer of a move to another track: the locks that did not fit */
+    fresh();
+    w_insadd(1, -1, IN_DRIVE), w_insadd(2, -1, IN_DRIVE);
+    C(FC_NOTE_PUT, 1, 0, 0, 48, 100, 0), C(FC_NOTE_PUT, 1, 1, 0, 48, 100, 0);
+    lock_at(1, 0, DV_INS1, 0, 0, 0.2f), lock_at(1, 0, DV_INS1, 0, 4, 0.4f);
+    lock_at(1, 1, DV_INS1, 0, 0, 0.2f);
+    m_none = C(FC_CLIP_MOVE, 1, 0, 3, 3, 0, 0), nl_none = P.t[3].clip[3].nl;
+    m_kind = C(FC_CLIP_MOVE, 1, 1, 2, 3, 0, 0);
+    snprintf(why, sizeof why, "two locks onto track 4 (no DRIVE): answer %d, locks there %d; one onto track 3 (a DRIVE): answer %d", m_none, nl_none, m_kind);
+    ok("CLIP_MOVE to another track answers with how many locks did not fit", m_none == 2 && nl_none == 0 && m_kind == 0, why);
+    /* Q11b: an audio clip held (cut): its sound's place is in use, a recording does not go over it */
+    fresh();
+    C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);
+    P.t[3].clip[0].used = 1, P.t[3].clip[0].au = 1;     /* (as if recorded into the track's first place) */
+    C(FC_CLIP_HOLD, 3, 0, 0, 0, 0, 0), C(FC_CLIP_OP, 3, 0, 0, 0, 0, 0);
+    slot = C(FC_AUDIO_REC, 3, 1, 1, RS_IN, 0, 0);
+    C(FC_AUDIO_REC, 3, 1, 2, 0, 0, 0);
+    snprintf(why, sizeof why, "the held clip plays place 1; a new recording goes into place %d", slot + 1);
+    ok("a held audio clip's sound is in use: a recording on its track takes another place", slot >= 1, why);
+    /* Q12f: the engine's own growth and cut of a recording, made while it plays and not by a command, reach the clients and the save */
+    {
+        uint32_t r0, r1, r2, r3;
+        int len1, mk;
+        fresh();
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        r0 = fd_rev();
+        play(bar_s() * 1.5, 0);
+        r1 = fd_rev(), len1 = P.t[1].clip[4].len;
+        C(FC_RECORD, -1, -1, 2, 0, 0, 0);
+        r2 = fd_rev();
+        play(bar_s() * 0.6, 0);
+        r3 = fd_rev();
+        {
+            fd_dirty d;
+            fd_dirty_take(&d);
+            mk = (int)(d.clip[1][0] >> 4 & 1);
+        }
+        snprintf(why, sizeof why, "the clients' count: %u after REC_CLIP, %u after it grew to %d steps; %u at RECORD 2, %u after its cut to %d; the clip marked changed %d",
+                 r0, r1, len1, r2, r3, P.t[1].clip[4].len, mk);
+        ok("a recording's growth and its cut at the bar line count as changes of the project: the count moves on and the clip is marked changed",
+           r1 > r0 && len1 > 16 && r3 > r2 && P.t[1].clip[4].len == 32 && mk, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+}
+
+/* ------------------------------------------------------------------ the reader's findings on 8977293 (docs/M0-AUDIT.md 392): B a launch of the clip being recorded
+ * into, and a restart; C an undo's length; D a bake; E the player and the chosen clip before; F a triplet feel; G RECORD 2 at a count-in's end */
+static int KT(int op, int t, int b, const char *text)
+{
+    const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, -1, -1, -1, 0, b, 0, 0 };
+    fd_reply r;
+    return fd_cmd_apply(&k, text, text ? (int)strlen(text) : 0, &r) ? r.result : -1000;
+}
+static void test_rec_reader(void)
+{
+    char why[700];
+    int a, b, pos0, pos1, q, bad;
+    /* B1. its own slot launched, and its row's scene with no note in it yet: nothing changes, no restart */
+    for (int note_in = 0; note_in < 2; note_in++) {
+        rt_setup();
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        if (note_in)
+            play(0.25, 0), note(1, 60, 0.2), play(bar_s() * 2.0 - 0.45, 0);
+        else
+            play(bar_s() * 2.0, 0);
+        pos0 = Q.tr[1].pos;
+        C(FC_LAUNCH, 1, 4, 1, 0, 0, 0), C(FC_SCENE, -1, -1, 4, 0, 0, 0), C(FC_LAUNCH, 1, 4, 0, 0, 0, 0);
+        q = Q.tr[1].queued;
+        play(bar_s() * 1.1, 0);
+        pos1 = Q.tr[1].pos;
+        a = q_rec_slot(1, 0) == 4 && Q.rec && Q.tr[1].clip == 4;
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+        play(0.05, 0);
+        bad = rt_same(1, 4, -1, -1, -1, 0, -1);
+        snprintf(why, sizeof why, "%s; after its launch at once, its row's scene and its launch: waits %d; a bar on its step %d (was %d), recording %d; RECORD 0: %s",
+                 note_in ? "a note in it" : "nothing in it yet", q, pos1, pos0, a, rt_say(1, 4, bad));
+        ok(note_in ? "B1: the clip being recorded into (a note in it) launched, at once and at the bar, and its row's scene: nothing changes, it plays on and records; 4 bars"
+                   : "B1: the clip being recorded into (nothing in it yet) launched and its row's scene: nothing changes, not stopped; 4 bars",
+           q == -1 && pos1 > pos0 && a && rt_clip(1, 4, 64) && !bad, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* B2. what starts its playhead again ends it first, cut: PLAY a 2, a sequencer put on */
+    rt_begin();
+    C(FC_PLAY, -1, -1, 2, 0, 0, 0);
+    a = !Q.rec && q_rec_slot(1, 0) < 0 && rt_clip(1, 4, 48);
+    play(bar_s() * 1.0, 0);
+    ok("B2: PLAY a 2 (all again from the start) ends the recording first: 3 bars, Record off, kept so", a && rt_clip(1, 4, 48) && !Q.rec, rt_say(1, 4, 0));
+    rt_begin();
+    C(FC_SEQ_TYPE, 1, -1, SQ_TUMBLE, 0, 0, 0);
+    a = !Q.rec && rt_clip(1, 4, 48);
+    play(bar_s() * 1.0, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    ok("B2: SEQ_TYPE on its track ends it first: 3 bars, Record off; the sequencer's undo leaves the clip as cut", a && rt_clip(1, 4, 48) && !Q.rec, rt_say(1, 4, 0));
+    rt_setup();                                         /* .. and while it waits to begin, where no playhead of its starts again: called off by SEQ_TYPE itself (399) */
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    play(bar_s() * 0.3, 0);
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    C(FC_SEQ_TYPE, 1, -1, SQ_TUMBLE, 0, 0, 0);
+    a = !Q.rec && q_rec_slot(1, 0) < 0 && !P.t[1].clip[4].used;
+    play(bar_s() * 1.0, 0);
+    snprintf(why, sizeof why, "called off %d; a bar on: slot used %d, plays %d", a, P.t[1].clip[4].used, Q.tr[1].clip + 1);
+    ok("B2: SEQ_TYPE while the recording waits to begin calls it off: the slot empty, clip 1 plays on", a && !P.t[1].clip[4].used && Q.tr[1].clip == 0, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* .. a kit, a synth's chain onto a kit track (conversion), an effects rack: the track kept for undo holds the clip as cut */
+    for (int how = 0; how < 3; how++) {
+        size_t n;
+        char *text;
+        int r;
+        fresh();
+        C(FC_TRACK_TYPE, 1, -1, 2, 0, 0, 0);            /* track 2 a kit, track 3 a synth with an effect */
+        C(FC_INSERT_SET, 2, -1, 0, IN_DRIVE, 0, 0);
+        text = how == 0 ? st_kit_text(&P, 1, "KIT", &n, 0) : how == 1 ? st_kit_text(&P, 2, "SYN", &n, 1) : st_kit_text(&P, 2, "RACK", &n, 3);
+        settle();
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        play(bar_s() * 2.5, 0);
+        r = how == 0 ? KT(FC_KIT_LOAD, 1, 0, text) : how == 1 ? KT(FC_PRESET_LOAD, 1, 3, text) : KT(FC_KIT_LOAD, 1, 4, text);
+        a = !Q.rec && rt_clip(1, 4, 48);
+        play(bar_s() * 1.0, 0);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        snprintf(why, sizeof why, "loaded: %d; ended, cut, Record off: %d; after its undo: %s", r, a, rt_say(1, 4, 0));
+        ok(how == 0 ? "B2: KIT_LOAD on its track ends it first; its undo gives back the track with the clip as cut"
+           : how == 1 ? "B2: a synth's chain onto its kit track (the track converted) ends it first; its undo gives back the clip as cut"
+                      : "B2: an effects rack onto its track ends it first; its undo gives back the clip as cut",
+           r != -1000 && a && rt_clip(1, 4, 48) && !Q.rec, why);
+        free(text);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* .. the kit browser's try with the Move's plain Record on: as at 3d12b29 */
+    {
+        size_t n;
+        char *text;
+        int r, u, len0;
+        fresh();
+        C(FC_TRACK_TYPE, 1, -1, 2, 0, 0, 0);
+        C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0);
+        text = st_kit_text(&P, 1, "KIT", &n, 0);
+        C(FC_NOTE_TOGGLE, 1, 0, 0, 36, 0, 0);
+        settle();
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+        C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+        play(bar_s() * 1.5, 0);
+        len0 = P.t[1].clip[0].len;
+        r = KT(FC_KIT_LOAD, 1, 0, text);
+        play(0.2, 0);
+        {
+            const fd_cmd k = { FC_UNDO, 0, 0, 1, -1, -1, -1, 0, 1, 0, 0 };
+            fd_reply rr;
+            u = fd_cmd_apply(&k, 0, 0, &rr) ? rr.result : -1000;
+        }
+        play(0.2, 0);
+        snprintf(why, sizeof why, "plain Record: loaded %d, tried off %d; Record %d, plays clip %d, its length %d (was %d), notes %d", r, u, Q.rec, Q.tr[1].clip + 1, P.t[1].clip[0].len, len0, P.t[1].clip[0].nn);
+        ok("the kit browser's try with the Move's plain Record on is as at 3d12b29: the kit tried and taken off, Record on, the clip playing as it was",
+           r >= 0 && u == 1 && Q.rec && Q.tr[1].clip == 0 && P.t[1].clip[0].len == len0 && P.t[1].clip[0].nn == 1, why);
+        free(text);
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0), C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* C. a note in bar 1, UNDO in bar 1: the clip left is a bar (the bars begun), not as far as it had grown; its redo the same length with the note */
+    rt_setup();
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    play(0.2, 0), note(1, 60, 0.15), play(bar_s() * 0.3, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    a = P.t[1].clip[4].len, b = P.t[1].clip[4].nn;
+    C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    snprintf(why, sizeof why, "after the undo: len %d, notes %d; after the redo: len %d, notes %d; Record %d", a, b, P.t[1].clip[4].len, P.t[1].clip[4].nn, Q.rec);
+    ok("C: an undo reaching the recording leaves the clip at the bars begun (16), and its redo brings the note back at that length", a == 16 && b == 0 && P.t[1].clip[4].len == 16 && P.t[1].clip[4].nn == 1 && !Q.rec, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* D. BAKE on its own slot, waiting and begun: the recording ends (or is called off) before anything else, the bake refused (nothing to bake) */
+    rt_setup();
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(bar_s() * 0.3, 0);
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    a = C(FC_BAKE, 1, 4, 1, 0, 0, 0);
+    b = !Q.rec && !P.t[1].clip[4].used && q_rec_slot(1, 0) < 0;
+    C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    play(bar_s() * 2.0, 0);
+    snprintf(why, sizeof why, "waiting: bake %d, called off %d; two bars later the slot used %d len %d", a, b, P.t[1].clip[4].used, P.t[1].clip[4].len);
+    ok("D: BAKE on the slot waiting to be recorded: the recording called off first, the slot empty and kept so", a == -1000 && b && !P.t[1].clip[4].used && P.t[1].clip[4].len == 16, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    rt_begin();
+    a = C(FC_BAKE, 1, 4, 1, 0, 0, 0);
+    play(bar_s() * 1.0, 0);
+    snprintf(why, sizeof why, "begun: bake %d; %s", a, rt_say(1, 4, 0));
+    ok("D: BAKE on the slot being recorded: ended first, cut to 3 bars, Record off, kept so", a == -1000 && rt_clip(1, 4, 48) && !Q.rec, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    rt_begin();                                         /* 398 (a): the refusals that need no run change nothing: bars out of range, no MIDI effect on */
+    a = C(FC_BAKE, 1, 0, 0, 0, 0, 0), b = C(FC_BAKE, 1, 0, 1, 1, 0, 0);
+    snprintf(why, sizeof why, "BAKE of 0 bars %d, after the MIDI effects with none on %d; recording %d, Record %d", a, b, q_rec_slot(1, 0) == 4, Q.rec);
+    ok("398 (a): a BAKE refused before its run (bars, no MIDI effect) leaves the recording on its track as it was", a == -1000 && b == -1000 && q_rec_slot(1, 0) == 4 && Q.rec, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* E. the player's clip and the chosen clip before REC_CLIP follow their rows: a row put in above them, their own row taken out; in a count-in and running */
+    for (int how = 0; how < 3; how++) {
+        rt_setup();
+        if (how < 2) {                                  /* in a count-in: clip 6 on the player, chosen, the clock stopped */
+            C(FC_LAUNCH, 1, 5, 2, 0, 0, 0);
+            C(FC_HOST_SET, -1, -1, 2, 1, 0, 0), C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+        } else {
+            C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 5, 1, 0, 0, 0);
+            play(bar_s() * 0.3, 0);
+        }
+        C(FC_REC_CLIP, 1, 1, 0, 0, 0, 0);               /* row 2: above the clip it held */
+        C(FC_SCENE_OP, -1, -1, how == 1 ? 5 : 2, how == 1 ? 3 : 2, 0, 0);      /* a row put in under row 3; or row 6 taken out */
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+        play(0.05, 0);
+        snprintf(why, sizeof why, "%s: after RECORD 0 the player %d, chosen %d (clip 6's notes now in slot %d)", how == 0 ? "count-in, a row put in" : how == 1 ? "count-in, its row taken out" : "running, a row put in",
+                 Q.tr[1].clip + 1, P.t[1].clip_sel + 1, P.t[1].clip[6].nn ? 7 : P.t[1].clip[5].nn ? 6 : 0);
+        ok(how == 0 ? "E: in a count-in, a row put in above the player's clip: called off, the player and the chosen clip on that clip in its new row (7)"
+           : how == 1 ? "E: in a count-in, the player's clip's own row taken out: called off, the player stopped, the chosen clip where a row's delete leaves it (6)"
+                      : "E: running, a row put in above the playing clip: called off, it plays on in row 7 and is chosen",
+           how == 1 ? Q.tr[1].clip == -1 && P.t[1].clip_sel == 5 : Q.tr[1].clip == 6 && P.t[1].clip_sel == 6 && P.t[1].clip[6].nn == 1, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0), C(FC_HOST_SET, -1, -1, 2, 0, 0, 0);
+    }
+    /* F. a triplet feel: a bar of the clip is its page of 12 live steps. Its FEEL can no longer be set while it records (461), so the feel is put on
+     * the clip's data directly, as no command can, to keep the count's own check */
+    rt_setup();
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    a = set(1, 4, DV_SEQ, CL_FEEL, 1);
+    P.t[1].clip[4].feel = 1;
+    play(bar_s() * 2.5, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    play(0.05, 0);
+    snprintf(why, sizeof why, "FEEL set while it records: taken %d; a triplet feel, two and a half bars: %s", a, rt_say(1, 4, 0));
+    ok("F: FEEL set while it records is refused; with a triplet feel the recording counts its bars by its pages as they play: 3 begun", !a && P.t[1].clip[4].feel && P.t[1].clip[4].len == 48, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* F2. its speed changed while it records: the recording ends first, cut to its bars at the speed it had (2 begun at 1.5 bars), then the speed
+     * changes; by a command, and by a change no command made (the engine finds it on its next stretch) */
+    for (int how = 0; how < 2; how++) {
+        rt_setup();
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        play(bar_s() * 1.5, 0);
+        if (how == 0)
+            set(1, 4, DV_SEQ, CL_SPEED, 4);
+        else
+            P.t[1].clip[4].speed = 4;
+        play(0.05, 0);
+        a = !Q.rec && q_rec_slot(1, 0) < 0;
+        play(bar_s() * 1.0, 0);
+        snprintf(why, sizeof why, "%s at 1.5 bars: ended %d; a bar on: %s, speed %d", how ? "speed set with no command" : "SPEED set (PARAM_SET)", a, rt_say(1, 4, 0), P.t[1].clip[4].speed);
+        if (how)
+            ok("F2: its speed changed by no command: ended on the next stretch, cut to the 2 bars begun at the speed it had",
+               a && rt_clip(1, 4, 32) && P.t[1].clip[4].pages == 2 && P.t[1].clip[4].speed == 4, why);
+        else
+            ok("F2: SPEED set while it records is refused (461): it records on at its speed",
+               !a && q_rec_slot(1, 0) == 4 && Q.rec && P.t[1].clip[4].speed == 5 && P.t[1].clip[4].len >= 32, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* .. with the Move's plain Record on and no REC_CLIP: a speed change changes Record and the clip as at 3d12b29 */
+    fresh();
+    C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0);
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0);
+    settle();
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 0, 1, 0, 0, 0), C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    play(bar_s() * 1.5, 0);
+    set(1, 0, DV_SEQ, CL_SPEED, 4);
+    play(bar_s() * 1.0, 0);
+    snprintf(why, sizeof why, "plain Record: Record %d, plays %d, len %d, speed %d", Q.rec, Q.tr[1].clip + 1, P.t[1].clip[0].len, P.t[1].clip[0].speed);
+    ok("F2: with the Move's plain Record a speed change leaves Record on and the clip as it was but its speed, as at 3d12b29", Q.rec && Q.tr[1].clip == 0 && P.t[1].clip[0].len == 16 && P.t[1].clip[0].speed == 4, why);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0), C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* G. RECORD 2 in the stretch where the count-in's end is reached and the clock not yet started */
+    {
+        int found = 0, tries = 0;
+        for (int bpm = 120; bpm < 160 && !found; bpm++, tries++) {
+            rt_setup();
+            w_bpm((float)bpm);
+            C(FC_HOST_SET, -1, -1, 2, 1, 0, 0), C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+            C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+            for (int k = 0; k < 4000 && !Q.playing; k++) {
+                w_render(128);
+                if (!Q.playing && q_counting() <= 0) {
+                    found = 1;
+                    break;
+                }
+            }
+            if (!found)
+                C(FC_PLAY, -1, -1, 0, 0, 0, 0), C(FC_HOST_SET, -1, -1, 2, 0, 0, 0);
+        }
+        if (found) {
+            C(FC_RECORD, -1, -1, 2, 0, 0, 0);
+            play(bar_s() * 1.0, 0);
+            snprintf(why, sizeof why, "found at the %d-th tempo; after RECORD 2: playing %d, Record %d, slot used %d", tries, Q.playing, Q.rec, P.t[1].clip[4].used);
+            ok("G: RECORD 2 at a count-in's very end calls it off: the clock does not start, Record off, the slot empty", !Q.playing && !Q.rec && !P.t[1].clip[4].used, why);
+        } else
+            ok("G: RECORD 2 at a count-in's very end (the stretch was not reached at any tempo tried)", 0, "not reached");
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0), C(FC_HOST_SET, -1, -1, 2, 0, 0, 0);
+    }
+}
+
+/* ------------------------------------------------------------------ an audio track's clips across tracks (S10's third part, J, docs/M0-AUDIT.md 393) */
+static void test_audio_across(void)
+{
+    char why[900], *t1;
+    int cp, pt, mv, onto, within, heard, saved, src_kept, wi_au, left, aa, sp, sm;
+    fresh();
+    C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);                /* track 4 audio: its clip 1 plays its first sound place */
+    P.t[3].clip[0].used = 1, P.t[3].clip[0].au = 1;
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0);               /* track 2 a synth, a note in its clip 1 */
+    cp = C(FC_CLIP_COPY, 3, 0, 1, 7, 0, 0);             /* audio onto the synth: copy, paste, move */
+    C(FC_CLIP_HOLD, 3, 0, 0, 0, 0, 0);
+    pt = C(FC_CLIP_PUT, 1, 8, 0, 0, 0, 0);
+    onto = C(FC_CLIP_COPY, 1, 0, 3, 5, 0, 0);           /* the synth's onto the audio track */
+    within = C(FC_CLIP_COPY, 3, 0, 3, 4, 0, 0);         /* within the audio track */
+    wi_au = P.t[3].clip[4].au;
+    left = !P.t[1].clip[7].used && !P.t[1].clip[8].used && !P.t[3].clip[5].used;
+    settle();
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 7, 1, 0, 0, 0);
+    play(bar_s() * 1.0, 0);
+    heard = (int)total(1);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    t1 = clips_of(1);
+    saved = strstr(t1, "\"au\":[1") != 0;
+    free(t1);
+    mv = C(FC_CLIP_MOVE, 3, 0, 1, 9, 0, 0);
+    src_kept = P.t[3].clip[0].used && P.t[3].clip[0].au == 1;
+    C(FC_TRACK_TYPE, 5, -1, 3, 0, 0, 0);                /* another audio track; and the synth's clip pasted and moved onto the audio track (399) */
+    aa = C(FC_CLIP_COPY, 3, 0, 5, 2, 0, 0);
+    C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
+    sp = C(FC_CLIP_PUT, 3, 6, 0, 0, 0, 0), sm = C(FC_CLIP_MOVE, 1, 0, 3, 7, 0, 0);
+    left = left && !P.t[5].clip[2].used && !P.t[3].clip[6].used && !P.t[3].clip[7].used && P.t[1].clip[0].nn == 1;
+    snprintf(why, sizeof why, "audio onto the synth: copy %d (its clip 8 names place %d), paste %d (clip 9 place %d), move %d (the audio track keeps its clip %d); the synth's clip onto the audio track: %d"
+             " (clip 6 place %d, notes %d); within the audio track: %d (place %d). The synth's copy played: %d notes heard; saved with its place: %d",
+             cp, P.t[1].clip[7].au, pt, P.t[1].clip[8].au, mv, src_kept, onto, P.t[3].clip[5].au, P.t[3].clip[5].nn, within, wi_au, heard, saved);
+    snprintf(why + strlen(why), sizeof why - strlen(why), "; onto another audio track %d; the synth's pasted onto audio %d, moved onto audio %d", aa, sp, sm);
+    ok("an audio track's clip is copied, pasted and moved within its own track only; no other track's clip goes onto an audio track",
+       cp == -1000 && pt == -1000 && mv == -1000 && onto == -1000 && aa == -1000 && sp == -1000 && sm == -1000 && src_kept && within == 0 && wi_au == 1 && left
+       && heard == 0 && !saved, why);
+}
+
+/* ------------------------------------------------------------------ the second reader's findings on 8977293..da3b7dc (docs/M0-AUDIT.md 395-399) */
+static void test_rec_reader2(void)
+{
+    char why[800];
+    int a, b, c0;
+    /* 395 (1): its loop moved to page 16 and back while it records, 5 bars begun, UNDO: the clip put back whole, within 256 steps */
+    rt_setup();
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    C(FC_CLIP_SPAN, 1, 4, 15, -1, -1, 0), C(FC_CLIP_SPAN, 1, 4, 0, -1, -1, 0);
+    play(bar_s() * 4.5, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    a = P.t[1].clip[4].la * 16 + P.t[1].clip[4].len;
+    snprintf(why, sizeof why, "after the undo: la %d len %d pages %d: it reaches step %d", P.t[1].clip[4].la, P.t[1].clip[4].len, P.t[1].clip[4].pages, a);
+    ok("395 (1): an undo reaching the recording puts back a clip whole: its loop within 256 steps, its pages no more than 16", a <= FD_NS && P.t[1].clip[4].pages <= FD_NPAGE && !Q.rec, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* 395 (2): REC_CLIP into a used blank slot (track 5's first, as a new track has it), 2.5 bars, nothing played, UNDO: the slot as it was, not played,
+     * nothing waits, the chosen clip as before; and REC_CLIP is taken there again */
+    rt_setup();
+    {
+        static fd_clip before;
+        const int sel = P.t[4].clip_sel;
+        before = P.t[4].clip[0];
+        c0 = before.used;
+        C(FC_REC_CLIP, 4, 0, 0, 0, 0, 0);
+        play(bar_s() * 2.5, 0);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        a = !memcmp(&P.t[4].clip[0], &before, sizeof before) && Q.tr[4].clip != 0 && Q.tr[4].queued == -1 && P.t[4].clip_sel == sel && !Q.rec;
+        snprintf(why, sizeof why, "the slot used %d before; after the undo: as it was, stopped, no wait, chosen as before %d (len %d, plays %d, waits %d, chosen %d, was %d, Record %d)",
+                 c0, a, P.t[4].clip[0].len, Q.tr[4].clip + 1, Q.tr[4].queued, P.t[4].clip_sel + 1, sel + 1, Q.rec);
+        b = C(FC_REC_CLIP, 4, 0, 0, 0, 0, 0);
+        snprintf(why + strlen(why), sizeof why - strlen(why), "; REC_CLIP again: %d", b);
+        ok("395 (2): the undo of REC_CLIP into a used blank slot puts the slot back exactly, stops it, clears the wait, the chosen clip as before; it records there again",
+           c0 && a && b == 0, why);
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0), C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* 453: undo and redo never change the shape of a clip through a step kept while REC_CLIP recorded into it: the take's length stays and its
+     * playhead in phase. A note in bar 1 or bar 2 of a 2-bar take, a step toggled, a knob's lock: ended, then undo, redo, undo */
+    for (int how = 0; how < 4; how++) {
+        int u1l, u1n, r1l, r1n, u2l, ph = 1, want = how < 2 ? 32 : 16;
+        rt_setup();
+        if (how == 3)
+            w_insadd(1, -1, IN_DRIVE);
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        if (how < 2) {
+            play(bar_s() * (how ? 1.25 : 0.25), 0), note(1, 60, 0.15);
+            play(bar_s() * 1.6 - bar_s() * (how ? 1.25 : 0.25) - 0.15, 0);
+        } else {
+            play(bar_s() * 0.5, 0);
+            if (how == 2)
+                C(FC_NOTE_TOGGLE, 1, 4, 2, 64, 0, 0);
+            else
+                set(1, -1, DV_INS1, 0, 0.3f);           /* a knob turned with Record on: a lock on the step playing */
+            play(bar_s() * 0.3, 0);
+        }
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+        play(0.05, 0);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0), u1l = P.t[1].clip[4].len, u1n = P.t[1].clip[4].nn + P.t[1].clip[4].nl, ph &= rt_phase(1, 4);
+        play(0.1, 0), ph &= rt_phase(1, 4);
+        C(FC_UNDO, -1, -1, 1, 0, 0, 0), r1l = P.t[1].clip[4].len, r1n = P.t[1].clip[4].nn + P.t[1].clip[4].nl, ph &= rt_phase(1, 4);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0), u2l = P.t[1].clip[4].len, ph &= rt_phase(1, 4);
+        snprintf(why, sizeof why, "%s; ended at %d steps: undo len %d (notes and locks %d); redo len %d (%d); undo len %d; the playhead in phase throughout %d",
+                 how == 0 ? "a note in bar 1" : how == 1 ? "a note in bar 2" : how == 2 ? "a step toggled in bar 1" : "a knob's lock in bar 1", want, u1l, u1n, r1l, r1n, u2l, ph);
+        if (how == 2) {                                 /* (a step toggled while it records is refused now, 461: its own check below) */
+            C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+            continue;
+        }
+        ok(how == 0 ? "453: a note in bar 1 of a 2-bar take, ended, undone, redone, undone: 32 steps throughout, in phase"
+           : how == 1 ? "453: a note in bar 2 of a 2-bar take: 32 steps throughout, in phase"
+           : how == 2 ? "453: a step toggled while it records, ended at a bar: undo, redo, undo keep its 16 steps, in phase"
+                      : "453: a knob's lock recorded while it records, ended at a bar: undo, redo, undo keep its 16 steps, in phase",
+           u1l == want && u1n == 0 && r1l == want && r1n == 1 && u2l == want && ph, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* 463: a live undo where the step's clip had grown further than the cut: its first note in bar 2, UNDO at 1.6 bars while it records */
+    rt_setup();
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    play(bar_s() * 1.25, 0), note(1, 60, 0.15), play(bar_s() * 0.35 - 0.15, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    a = P.t[1].clip[4].len == 32 && P.t[1].clip[4].nn == 0 && rt_phase(1, 4) && !Q.rec;
+    play(0.1, 0);
+    a = a && rt_phase(1, 4);
+    C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    snprintf(why, sizeof why, "undone while it records: 32 steps, no note, in phase %d; redone: %s, in phase %d", a, rt_say(1, 4, 0), rt_phase(1, 4));
+    ok("463: a live undo of a note in bar 2: the take's 2 bars kept (the step had 48), in phase; its redo the same with the note",
+       a && P.t[1].clip[4].len == 32 && P.t[1].clip[4].nn == 1 && rt_phase(1, 4), why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* 453 (b): CLIP_LEN and the clip's LENGTH value while it records: shape commands, the recording ends first */
+    for (int how = 0; how < 2; how++) {
+        rt_setup();
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        play(bar_s() * 1.5, 0);
+        if (how)
+            set(1, 4, DV_SEQ, CL_LEN, 24);
+        else
+            C(FC_CLIP_LEN, 1, 4, 24, 0, 0, 0);
+        a = !Q.rec && q_rec_slot(1, 0) < 0;
+        play(bar_s() * 1.0, 0);
+        snprintf(why, sizeof why, "%s 24 at 1.5 bars: ended %d; a bar on: len %d, recording %d", how ? "LENGTH set" : "CLIP_LEN", a, P.t[1].clip[4].len, q_rec_slot(1, 0) >= 0);
+        ok(how ? "461: the clip's LENGTH set while it records is refused: it records on" : "461: CLIP_LEN while it records is refused: it records on",
+           !a && P.t[1].clip[4].len >= 32 && q_rec_slot(1, 0) == 4 && Q.rec, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* 454: the move's undo reverses only what the move did to the chosen clip */
+    for (int how = 0; how < 2; how++) {
+        int u, r2, u2;
+        fresh();
+        C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0), C(FC_NOTE_TOGGLE, 1, 5, 0, 62, 0, 0), C(FC_NOTE_TOGGLE, 1, 7, 0, 64, 0, 0);
+        C(FC_LAUNCH, 1, 5, 4, 0, 0, 0);                 /* clip 6 chosen */
+        C(FC_CLIP_MOVE, 1, 0, 1, 2, 0, 0);              /* clip 1 to slot 3: the chosen clip stays 6 */
+        C(FC_LAUNCH, 1, how ? 7 : 2, 4, 0, 0, 0);       /* then the moved clip (3), or clip 8, chosen */
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0), u = P.t[1].clip_sel;
+        C(FC_UNDO, -1, -1, 1, 0, 0, 0), r2 = P.t[1].clip_sel;
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0), u2 = P.t[1].clip_sel;
+        snprintf(why, sizeof why, "clip 6 chosen, clip 1 moved to 3, then %s chosen: undo %d, redo %d, undo %d", how ? "clip 8" : "the moved clip", u + 1, r2 + 1, u2 + 1);
+        ok(how ? "454: a clip chosen after the move that it did not touch stays chosen through undo, redo and undo"
+               : "454: the moved clip chosen at its new slot follows it back on undo, forth on redo, back again",
+           how ? u == 7 && r2 == 7 && u2 == 7 : u == 0 && r2 == 2 && u2 == 0, why);
+    }
+    /* 455: CLIP_LEN and an audio recording's landing keep the clip within its 256 steps, its loop moved on first */
+    fresh();
+    C(FC_CLIP_SPAN, 1, 9, 8, -1, -1, 0);
+    C(FC_CLIP_LEN, 1, 9, 256, 0, 0, 0);
+    a = P.t[1].clip[9].la * 16 + P.t[1].clip[9].len;
+    C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);
+    C(FC_CLIP_SPAN, 3, 2, 8, -1, -1, 0);
+    b = C(FC_AUDIO_REC, 3, 2, 1, RS_MIX, 0, 0);
+    play(bar_s() * 20.0, 0);
+    c0 = C(FC_AUDIO_REC, 3, 2, 0, 0, 0, 0);
+    play(bar_s() * 1.0, 0);
+    snprintf(why, sizeof why, "CLIP_LEN 256 with the loop from page 9: it reaches step %d, pages %d; an audio recording of 20 bars landed (begun %d, ended %d) in a slot whose loop is from page 9: "
+             "la %d len %d, it reaches step %d, pages %d, plays place %d", a, P.t[1].clip[9].pages, b, c0, P.t[3].clip[2].la, P.t[3].clip[2].len,
+             P.t[3].clip[2].la * 16 + P.t[3].clip[2].len, P.t[3].clip[2].pages, P.t[3].clip[2].au);
+    snprintf(why + strlen(why), sizeof why - strlen(why), "; its sound from %.3f to %.3f of the take", (double)P.t[3].clip[2].as, (double)P.t[3].clip[2].ae);
+    ok("455, 462: CLIP_LEN keeps a step clip within 256 steps; an audio landing keeps its whole stretch (256 steps for 20 bars, its sound's span untouched) and brings its loop's page down",
+       a <= FD_NS && P.t[1].clip[9].pages <= FD_NPAGE && P.t[3].clip[2].au && P.t[3].clip[2].len == 256 && P.t[3].clip[2].la == 0
+       && P.t[3].clip[2].ae > P.t[3].clip[2].as && P.t[3].clip[2].pages <= FD_NPAGE, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* 456: REC_CLIP into the chosen used blank slot, called off before it began: the slot as it was, its used mark too */
+    rt_setup();
+    {
+        static fd_clip before;
+        C(FC_LAUNCH, 4, 0, 4, 0, 0, 0);
+        before = P.t[4].clip[0];
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        play(bar_s() * 0.3, 0);
+        a = C(FC_REC_CLIP, 4, 0, 0, 0, 0, 0);
+        b = q_rec_clip(4) == 0;
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+        snprintf(why, sizeof why, "used %d before; REC_CLIP taken %d, recording %d; called off: as it was %d (used %d), chosen %d", before.used, a, b,
+                 !memcmp(&P.t[4].clip[0], &before, sizeof before), P.t[4].clip[0].used, P.t[4].clip_sel + 1);
+        ok("456: REC_CLIP into the chosen used blank slot, called off before it began: the slot as it was, used, still chosen",
+           a == 0 && b && before.used && !memcmp(&P.t[4].clip[0], &before, sizeof before) && P.t[4].clip_sel == 0, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* 457: the guard itself, on four bad clips */
+    {
+        static fd_clip k4[4];
+        int good = 0;
+        for (int i = 0; i < 4; i++)
+            m_clip_init(&k4[i]);
+        k4[0].la = 16, k4[1].len = 0, k4[2].la = 15, k4[2].len = 80, k4[3].pages = 24;
+        for (int i = 0; i < 4; i++) {
+            m_clip_bound(&k4[i]);
+            good += k4[i].la < FD_NPAGE && k4[i].len >= 1 && k4[i].la * 16 + k4[i].len <= FD_NS && k4[i].pages <= FD_NPAGE && k4[i].pages * 16 >= k4[i].la * 16 + k4[i].len;
+        }
+        snprintf(why, sizeof why, "la 16 -> %d; len 0 -> %d; la 15 len 80 -> len %d; pages 24 -> %d: %d of 4 within", k4[0].la, k4[1].len, k4[2].len, k4[3].pages, good);
+        ok("457: m_clip_bound brings a loop past page 16, a length of 0, a loop past step 256 and 24 pages within", good == 4, why);
+        m_clip_init(&k4[0]);                            /* 462: an audio clip (as an undo would put one back) with its loop from page 9 and a stretch of 256 */
+        k4[0].au = 1, k4[0].la = 8, k4[0].len = 256, k4[0].as = 0.1f, k4[0].ae = 0.9f;
+        m_clip_bound(&k4[0]);
+        snprintf(why, sizeof why, "an audio clip, loop from page 9, stretch 256: la %d len %d, its sound %.1f to %.1f, pages %d", k4[0].la, k4[0].len, (double)k4[0].as, (double)k4[0].ae, k4[0].pages);
+        ok("462: m_clip_bound never cuts an audio clip's stretch: its loop's page comes down", k4[0].la == 0 && k4[0].len == 256 && k4[0].ae > 0.89f && k4[0].pages <= FD_NPAGE, why);
+    }
+    /* 457: 395 (2) with a used blank slot that is not the chosen one: its undo gives the chosen clip back */
+    rt_setup();
+    {
+        static fd_clip before;
+        const int sel = P.t[4].clip_sel;
+        P.t[4].clip[3].used = 1;
+        before = P.t[4].clip[3];
+        C(FC_REC_CLIP, 4, 3, 0, 0, 0, 0);
+        play(bar_s() * 2.5, 0);
+        a = P.t[4].clip_sel == 3;
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        snprintf(why, sizeof why, "chosen 4 while it recorded %d; after the undo: the slot as it was %d, plays %d, chosen %d (was %d)", a, !memcmp(&P.t[4].clip[3], &before, sizeof before),
+                 Q.tr[4].clip + 1, P.t[4].clip_sel + 1, sel + 1);
+        ok("457: the undo of REC_CLIP into a used blank slot that was not chosen: the slot as it was, stopped, the chosen clip the one before",
+           a && !memcmp(&P.t[4].clip[3], &before, sizeof before) && Q.tr[4].clip != 3 && P.t[4].clip_sel == sel, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* 461: while it records (waiting to begin, and at 1.5 bars) every command that would change the clip's content or shape is refused, and leaves the
+     * clip, the older clip, the chosen clip, Record, the recording and the journal as they were; a CLIP_SPAN to the shape it has is taken; then RECORD 0
+     * gives the right bars */
+    for (int when = 0; when < 2; when++) {
+        static fd_clip cl0, older;
+        static const struct { int op, a, b, d; float v; const char *name; } R461[] = {
+            { FC_NOTE_TOGGLE, 2, 64, 0, 0, "NOTE_TOGGLE" }, { FC_NOTE_PUT, 2, 64, 100, 0, "NOTE_PUT" }, { FC_NOTE_DEL, -1, -1, 0, 0, "NOTE_DEL" },
+            { FC_NOTE_SET, 2, 64, 90, -1, "NOTE_SET" }, { FC_NOTE_EDIT, 2, -1, 0, 50, "NOTE_EDIT" }, { FC_NOTE_MOVE, 2, 64, 48, 0, "NOTE_MOVE" },
+            { FC_STEP_CLEAR, 2, 0, 0, 0, "STEP_CLEAR" }, { FC_TRIG_SET, 2, 0, 0, 50, "TRIG_SET" }, { FC_STEP_UNSET, 2, 0, 0, 0, "STEP_UNSET" },
+            { FC_STEP_TOOL, 0, 64, 5, 0, "STEP_TOOL" }, { FC_FN, 0, 0, 1, 0, "FN" }, { FC_LANE_SET, 0, 0, 8, 0, "LANE_SET" },
+            { FC_LANE_MODE, 0, 1, 7, 0, "LANE_MODE" }, { FC_PARAM_UNLOCK, 0, 2, 0, 0, "PARAM_UNLOCK" }, { FC_CAPTURE, 0, 0, 0, 0, "CAPTURE" },
+            { FC_CLIP_SPAN, 1, -1, -1, 0, "CLIP_SPAN" }, { FC_CLIP_LEN, 24, 0, 0, 0, "CLIP_LEN" },
+        };
+        int bad461 = 0, n = 0, span_same, ended;
+        char list[400] = "";
+        rt_setup();
+        if (when == 0) {
+            C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+            play(bar_s() * 0.3, 0);
+        }
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        if (when)
+            play(bar_s() * 1.5, 0);
+        for (size_t i = 0; i < sizeof R461 / sizeof R461[0] + 5; i++) {
+            const int sel = P.t[1].clip_sel, rec = Q.rec, rc = q_rec_clip(1), dep = u_depth();
+            int res;
+            const char *nm;
+            cl0 = P.t[1].clip[4], older = P.t[1].clip[0];
+            if (i < sizeof R461 / sizeof R461[0])
+                res = C(R461[i].op, 1, 4, R461[i].a, R461[i].b, R461[i].d, R461[i].v), nm = R461[i].name;
+            else if (i - sizeof R461 / sizeof R461[0] < 4) {
+                static const int ID[4] = { CL_SPEED, CL_FEEL, CL_LEN, CL_DIR };
+                static const char *const NM[4] = { "SPEED", "FEEL", "LENGTH", "DIRECTION" };
+                const int j = (int)(i - sizeof R461 / sizeof R461[0]);
+                const fd_cmd k = { FC_PARAM_SET, 0, 0, 1, 4, DV_SEQ, -1, ID[j], -1, 0, j == 0 ? 3.0f : j == 2 ? 24.0f : 1.0f };
+                fd_reply rr;
+                res = fd_cmd_apply(&k, 0, 0, &rr) ? rr.result : -1000, nm = NM[j];
+            } else
+                res = lock_at(1, 4, DV_MIX, MX_LEVEL, 3, 0.5f) ? 0 : -1000, nm = "a lock put on a step";
+            n++;
+            if (res != -1000 || memcmp(&P.t[1].clip[4], &cl0, sizeof cl0) || memcmp(&P.t[1].clip[0], &older, sizeof older) || P.t[1].clip_sel != sel || Q.rec != rec
+                || q_rec_clip(1) != rc || u_depth() != dep) {
+                bad461++;
+                snprintf(list + strlen(list), sizeof list - strlen(list), " %s", nm);
+            }
+        }
+        span_same = C(FC_CLIP_SPAN, 1, 4, P.t[1].clip[4].la, P.t[1].clip[4].len, P.t[1].clip[4].pages, 0) != -1000 && q_rec_clip(1) == 4;
+        play(bar_s() * (when ? 1.0 : 1.2), 0);
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+        play(0.05, 0);
+        ended = rt_clip(1, 4, when ? 48 : 16) && !Q.rec;
+        snprintf(why, sizeof why, "%s: %d commands, %d not refused or changed something:%s; CLIP_SPAN to its own shape taken %d; RECORD 0 then: %s",
+                 when ? "at 1.5 bars" : "waiting to begin", n, bad461, list, span_same, rt_say(1, 4, 0));
+        ok(when ? "461: at 1.5 bars every edit of the clip's content or shape is refused and changes nothing; its own shape is taken; it ends with its 3 bars"
+                : "461: waiting to begin, every edit of the clip's content or shape is refused and changes nothing; its own shape is taken; it ends with its bar",
+           !bad461 && span_same && ended, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* 466: a value that cannot be locked, sent with the recording clip and a step (as the page sends every value while a step is chosen): taken, the
+     * device's own value set, the clip untouched; a value that can be locked: refused */
+    rt_setup();
+    w_insadd(1, -1, IN_DRIVE);
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    play(bar_s() * 1.5, 0);
+    {
+        static fd_clip cl466;
+        const float auto0 = dev_get(1, DV_INS1, 5);
+        cl466 = P.t[1].clip[4];
+        a = lock_at(1, 4, DV_INS1, 5, 3, auto0 > 0.5f ? 0.0f : 1.0f);
+        b = !memcmp(&P.t[1].clip[4], &cl466, sizeof cl466) && fabsf(dev_get(1, DV_INS1, 5) - auto0) > 0.5f;
+        c0 = lock_at(1, 4, DV_INS1, 0, 3, 0.5f);
+        snprintf(why, sizeof why, "AUTO (no lock) with a step: taken %d, its value set and the clip untouched %d; DRIVE (a lock) with a step: taken %d; recording %d", a, b, c0, q_rec_slot(1, 0) == 4);
+        ok("466: with the recording clip and a step, a value that cannot be locked is set as ever; only a real lock into it is refused", a && b && !c0 && q_rec_slot(1, 0) == 4 && Q.rec, why);
+    }
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* 467: a command on the recording clip that would change nothing does nothing: no step kept, the redo kept; one whose cast changes it refused */
+    rt_setup();
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    play(bar_s() * 1.5, 0);
+    C(FC_NOTE_TOGGLE, 3, 2, 0, 70, 0, 0), C(FC_UNDO, -1, -1, 0, 0, 0, 0);       /* (a redo waiting) */
+    {
+        static fd_clip cl467;
+        const int dep = u_depth(), rdo = u_redo_depth();
+        const fd_clip *cl = &P.t[1].clip[4];
+        int taken = 0, still;
+        cl467 = *cl;
+        taken += C(FC_CLIP_SPAN, 1, 4, cl->la, cl->len, cl->pages, 0) != -1000;
+        taken += C(FC_CLIP_LEN, 1, 4, cl->len, 0, 0, 0) != -1000;
+        taken += set(1, 4, DV_SEQ, CL_SPEED, cl->speed), taken += set(1, 4, DV_SEQ, CL_FEEL, cl->feel);
+        taken += set(1, 4, DV_SEQ, CL_LEN, cl->len), taken += set(1, 4, DV_SEQ, CL_DIR, cl->dir);
+        still = !memcmp(cl, &cl467, sizeof cl467) && u_depth() == dep && u_redo_depth() == rdo;
+        a = C(FC_CLIP_SPAN, 1, 4, -1, 65552, -1, 0), b = C(FC_CLIP_SPAN, 1, 4, -1, 65536, -1, 0);
+        snprintf(why, sizeof why, "six commands to its own values: %d taken; clip, undo depth (%d) and redo (%d) unchanged %d; CLIP_SPAN b 65552: %d, b 65536: %d",
+                 taken, dep, rdo, still, a, b);
+        ok("467: a command to the recording clip's own shape or values does nothing (no step, the redo kept); a length that casts to another is refused",
+           taken == 6 && still && a == -1000 && b == -1000 && q_rec_slot(1, 0) == 4, why);
+    }
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* 471: the cast told apart: a clip grown to 256 steps while it records, CLIP_SPAN b 65552 (an int clamp reads it as 256, the command's cast as 16) */
+    rt_setup();
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    play(bar_s() * 16.5, 0);
+    a = P.t[1].clip[4].len;
+    b = C(FC_CLIP_SPAN, 1, 4, -1, 65552, -1, 0);
+    snprintf(why, sizeof why, "grown to %d; CLIP_SPAN b 65552: %d, then len %d", a, b, P.t[1].clip[4].len);
+    ok("471: on a clip grown to 256 while it records, CLIP_SPAN b 65552 is judged by the command's own cast: refused, the length kept", a == 256 && b == -1000 && P.t[1].clip[4].len == 256, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* 471: 466's other place, a device that keeps its own values named by its id (a kit pad's routing, RL_STRIP): a lockable value with the recording slot
+     * and a step refused, the clip, the chosen pad and layer as they were; a value of it that cannot be locked taken */
+    {
+        static fd_clip clk;
+        fd_inst list[FD_NINST];
+        int n, i, at = -1, lockable = -1, plain = -1, ra = -1000, rb = -1000, pad0, lay0, same = 0, set_ok = 0;
+        rt_setup();
+        C(FC_TRACK_TYPE, 1, -1, 2, 0, 0, 0);
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        play(bar_s() * 1.5, 0);
+        n = r_list(&P, 1, list, FD_NINST);
+        for (i = 0; i < n && at < 0; i++)
+            if (list[i].role == RL_STRIP && list[i].at == 3)
+                at = i;
+        if (at >= 0)
+            for (i = 0; i < list[at].ty->dev->npar; i++) {
+                const fd_param *q = &list[at].ty->dev->par[i];
+                if ((q->flags & PF_LOCK) && list[at].ty->lock && lockable < 0) lockable = q->id;
+                if (!(q->flags & PF_LOCK) && q->kind == K_CHOICE && plain < 0) plain = q->id;
+            }
+        P.t[1].pad_sel = 6, P.t[1].lay_sel = 0;
+        pad0 = P.t[1].pad_sel, lay0 = P.t[1].lay_sel;
+        clk = P.t[1].clip[4];
+        if (at >= 0 && lockable >= 0) {
+            const fd_cmd k = { FC_PARAM_SET, 0, 0, 1, 4, -1, -1, lockable, 3, (int)list[at].id, 0.3f };
+            fd_reply rr;
+            ra = fd_cmd_apply(&k, 0, 0, &rr) ? rr.result : -1000;
+            same = !memcmp(&P.t[1].clip[4], &clk, sizeof clk) && P.t[1].pad_sel == pad0 && P.t[1].lay_sel == lay0;
+        }
+        if (at >= 0 && plain >= 0) {
+            const fd_param *q = dev_param(list[at].ty->dev, plain);
+            const float to = q ? (float)q->max : 1;
+            const fd_cmd k = { FC_PARAM_SET, 0, 0, 1, 4, -1, -1, plain, 3, (int)list[at].id, to };
+            fd_reply rr;
+            rb = fd_cmd_apply(&k, 0, 0, &rr) ? rr.result : -1000;
+            set_ok = rb != -1000 && !memcmp(&P.t[1].clip[4], &clk, sizeof clk);
+        }
+        snprintf(why, sizeof why, "pad 4's routing (by its id): a lockable value %d -> %d, the clip, pad and layer kept %d; a value that cannot be locked %d -> %d, the clip untouched %d",
+                 lockable, ra, same, plain, rb, set_ok);
+        ok("471: 466 at the by-id place: a lock into the recording clip refused, the chosen pad and layer put back; a value that cannot be locked set",
+           lockable >= 0 && ra == -1000 && same && (plain < 0 || set_ok), why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* 468: an audio take saved with its loop from page 9 and a stretch of 256 (possible at 3d12b29) loads with its whole stretch, its loop's page down */
+    {
+        size_t n;
+        char *text;
+        fresh();
+        C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);
+        P.t[3].clip[2].used = 1, P.t[3].clip[2].au = 1, P.t[3].clip[2].as = 0.1f, P.t[3].clip[2].ae = 0.9f;
+        P.t[3].clip[2].la = 8, P.t[3].clip[2].len = 256, P.t[3].clip[2].pages = 16;
+        text = st_to_text(&P, &n);
+        fresh();
+        {
+            const fd_cmd k = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+            fd_reply rr;
+            a = fd_cmd_apply(&k, text, (int)n, &rr);
+        }
+        snprintf(why, sizeof why, "loaded %d: la %d len %d au %d, its sound %.1f to %.1f", a, P.t[3].clip[2].la, P.t[3].clip[2].len, P.t[3].clip[2].au, (double)P.t[3].clip[2].as, (double)P.t[3].clip[2].ae);
+        ok("468: an audio clip read from a file keeps its stretch (256), its loop's page brought down", a && P.t[3].clip[2].au == 1 && P.t[3].clip[2].len == 256 && P.t[3].clip[2].la == 0, why);
+        free(text);
+    }
+    /* 469: with a note played and a knob's lock recorded in the clip, each edit addressed to them is refused, the Move's form (FD_CF_CONT) too, and
+     * the clip's bytes stay; TUMBLE refused; LANE_SET b 4 (its pad's pitch, the track's) taken; CAPTURE of notes held from a stopped clock refused;
+     * the note and the lock land */
+    {
+        static fd_clip cl469;
+        int st, pi, ls, bad = 0, n = 0, lane4, capn, capr;
+        char list[300] = "";
+        rt_setup();
+        w_insadd(1, -1, IN_DRIVE);
+        C(FC_PAD, 1, -1, 72, 100, 0, 0), play(0.1, 0), C(FC_PAD, 1, -1, 72, 0, 0, 0);     /* (played with the clock stopped: kept for CAPTURE) */
+        capn = q_capture_n(1);
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        play(0.25, 0), note(1, 60, 0.2), set(1, -1, DV_INS1, 0, 0.3f), play(bar_s() * 1.5 - 0.45, 0);
+        st = P.t[1].clip[4].nn ? P.t[1].clip[4].n[0].step : 0, pi = P.t[1].clip[4].nn ? P.t[1].clip[4].n[0].pitch : 60;
+        ls = P.t[1].clip[4].nl ? P.t[1].clip[4].l[0].step : 0;
+        for (int fl = 0; fl < 2; fl++) {
+            const struct { int op, a, b, d; float v; const char *name; } R[] = {
+                { FC_NOTE_MOVE, st, pi, (st + 2) * 24, 0, "NOTE_MOVE" }, { FC_NOTE_DEL, st, pi, 0, 0, "NOTE_DEL" }, { FC_NOTE_SET, st, pi, 30, -1, "NOTE_SET" },
+                { FC_STEP_CLEAR, st, 0, 0, 0, "STEP_CLEAR" }, { FC_STEP_UNSET, st, 7, 0, 0, "STEP_UNSET" }, { FC_NOTE_EDIT, st, pi, 0, 33, "NOTE_EDIT" },
+                { FC_TRIG_SET, st, 0, 0, 40, "TRIG_SET" }, { FC_PARAM_UNLOCK, 0, ls, (int)P.t[1].id_ins[0], 0, "PARAM_UNLOCK" }, { FC_TUMBLE, 0, 64, 0, 0, "TUMBLE" },
+                { FC_NOTE_TOGGLE, st, pi, 0, 0, "NOTE_TOGGLE" }, { FC_NOTE_PUT, st, pi, 20, 0, "NOTE_PUT" },
+            };
+            for (size_t i = 0; i < sizeof R / sizeof R[0]; i++) {
+                const fd_cmd k = { (uint16_t)R[i].op, (uint16_t)(fl ? FD_CF_CONT : 0), 0, 1, 4, -1, -1, R[i].a, R[i].b, R[i].d, R[i].v };
+                fd_reply rr;
+                int res;
+                cl469 = P.t[1].clip[4];
+                res = fd_cmd_apply(&k, 0, 0, &rr) ? rr.result : -1000;
+                n++;
+                if (res != -1000 || memcmp(&P.t[1].clip[4], &cl469, sizeof cl469)) {
+                    bad++;
+                    snprintf(list + strlen(list), sizeof list - strlen(list), " %s%s", R[i].name, fl ? "(cont)" : "");
+                }
+            }
+        }
+        lane4 = C(FC_LANE_SET, 1, 4, 0, 4, 62, 0);
+        capr = C(FC_CAPTURE, 1, 4, 0, 0, 0, 0);
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+        play(0.05, 0);
+        snprintf(why, sizeof why, "a note on step %d and a lock on step %d; %d edits of them, %d not refused or changed it:%s; LANE_SET b 4 %d; CAPTURE of %d held notes %d; then notes %d locks %d len %d",
+                 st, ls, n, bad, list, lane4, capn, capr, P.t[1].clip[4].nn, P.t[1].clip[4].nl, P.t[1].clip[4].len);
+        ok("469: edits of a played note and a recorded lock, plain and the Move's form, are refused and leave the clip's bytes; TUMBLE and CAPTURE refused; LANE_SET b 4 taken; the note and lock land",
+           P.t[1].clip[4].nn == 1 && P.t[1].clip[4].nl >= 1 && !bad && lane4 != -1000 && capn > 0 && capr == -1000 && P.t[1].clip[4].len == 32, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        C(FC_CAPTURE, 1, 0, 1, 0, 0, 0);                 /* (what was held for CAPTURE forgotten: the next check starts with none) */
+    }
+    /* 473: every refusal sentence this branch added or changed reaches the reply whole: within the 63 characters a reply's words hold */
+    {
+        static const char *const W[6] = { "That clip is being recorded. Edit it when the recording ends", "A new clip is recorded into a slot of the session",
+                                          "A recording is ending at the bar", "Nothing is copied from or onto a slot being recorded into",
+                                          "Nothing is pasted onto a slot being recorded into", "An audio track's clips are sound, and stay on their own track" };
+        char got[6][80];
+        int whole = 0;
+        fd_reply rr;
+        memset(got, 0, sizeof got);
+        rt_setup();
+        C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);
+        P.t[3].clip[0].used = 1, P.t[3].clip[0].au = 1;
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        play(bar_s() * 0.3, 0);
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        {
+            const fd_cmd k[6] = {
+                { FC_NOTE_TOGGLE, 0, 0, 1, 4, -1, -1, 2, 64, 0, 0 }, { FC_REC_CLIP, 0, 0, 1, 20, -1, -1, 0, 0, 0, 0 }, { FC_NOP, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 },
+                { FC_CLIP_COPY, 0, 0, 1, 0, -1, -1, 1, 4, 0, 0 }, { FC_CLIP_PUT, 0, 0, 1, 4, -1, -1, 0, 0, 0, 0 }, { FC_CLIP_COPY, 0, 0, 3, 0, -1, -1, 1, 9, 0, 0 },
+            };
+            C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
+            for (int i = 0; i < 6; i++) {
+                if (i == 2) {                           /* (a RECORD 2 end waiting, then REC_CLIP on another track) */
+                    C(FC_RECORD, -1, -1, 2, 0, 0, 0);
+                    {
+                        const fd_cmd k2 = { FC_REC_CLIP, 0, 0, 2, 6, -1, -1, 0, 0, 0, 0 };
+                        memset(&rr, 0, sizeof rr), fd_cmd_apply(&k2, 0, 0, &rr);
+                    }
+                } else
+                    memset(&rr, 0, sizeof rr), fd_cmd_apply(&k[i], 0, 0, &rr);
+                snprintf(got[i], sizeof got[i], "%s", rr.err);
+                whole += !strcmp(rr.err, W[i]) && strlen(W[i]) < sizeof rr.err;
+            }
+        }
+        snprintf(why, sizeof why, "%d of 6 whole: '%s' / '%s' / '%s' / '%s' / '%s' / '%s'", whole, got[0], got[1], got[2], got[3], got[4], got[5]);
+        ok("473: every refusal this branch added reaches the page and the Move whole (63 characters at most)", whole == 6, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* 461: the Move's plain Record, no REC_CLIP: a step toggled, LENGTH, SPEED and Capture on the playing clip as at 3d12b29 */
+    {
+        int tg, ln, sp, cp;
+        fresh();
+        C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0);
+        C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0);
+        settle();
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0), C(FC_LAUNCH, 1, 0, 1, 0, 0, 0), C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+        play(bar_s() * 0.5, 0);
+        tg = C(FC_NOTE_TOGGLE, 1, 0, 4, 62, 0, 0);
+        set(1, 0, DV_SEQ, CL_LEN, 32), ln = P.t[1].clip[0].len;
+        set(1, 0, DV_SEQ, CL_SPEED, 4), sp = P.t[1].clip[0].speed;
+        cp = C(FC_CAPTURE, 1, 0, 0, 0, 0, 0);
+        snprintf(why, sizeof why, "plain Record: toggle %d (notes %d), LENGTH %d, SPEED %d, Capture %d; Record %d", tg, P.t[1].clip[0].nn, ln, sp, cp, Q.rec);
+        ok("461: with the Move's plain Record a step toggled, LENGTH, SPEED and Capture on the playing clip are as at 3d12b29", tg != -1000 && P.t[1].clip[0].nn == 2 && ln == 32 && sp == 4 && cp == -1000 && Q.rec, why);
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0), C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* 396 (a): another clip, or the track's stop, waits on the recording track; a launch of the recording clip, or its row's scene, withdraws that
+     * wait and it records on; the scene's other tracks launch as before */
+    for (int how = 0; how < 2; how++) {
+        int q1, pos0;
+        rt_setup();
+        C(FC_NOTE_TOGGLE, 3, 4, 0, 69, 0, 0);           /* track 4's row 5 holds a clip; track 3's row 5 nothing */
+        C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+        play(bar_s() * 2.5, 0);
+        C(FC_LAUNCH, 1, how ? -1 : 0, 0, 0, 0, 0);
+        q1 = Q.tr[1].queued;
+        pos0 = Q.tr[1].pos;
+        if (how)
+            C(FC_SCENE, -1, -1, 4, 0, 0, 0);
+        else
+            C(FC_LAUNCH, 1, 4, 0, 0, 0, 0);
+        a = Q.tr[1].queued == -1;
+        play(bar_s() * 1.0, 0);
+        b = q_rec_slot(1, 0) == 4 && Q.rec && Q.tr[1].clip == 4 && Q.tr[1].pos > pos0 - 16;
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+        play(0.05, 0);
+        snprintf(why, sizeof why, "%s waited (%d); after %s: withdrawn %d; a bar on: still recording on its clip %d; track 4 plays %d, track 3 plays %d; RECORD 0: len %d",
+                 how ? "a stop" : "clip 1", q1, how ? "its row's scene" : "its launch", a, b, Q.tr[3].clip + 1, Q.tr[2].clip + 1, P.t[1].clip[4].len);
+        ok(how ? "396 (a): a stop waiting on the recording track: its row's scene withdraws it, it records on; the scene's other tracks launch as before"
+               : "396 (a): another clip waiting on the recording track: a launch of the recording clip withdraws it, it records on",
+           (how ? q1 == -2 : q1 == 0) && a && b && P.t[1].clip[4].len == 64 && (!how || (Q.tr[3].clip == 4 && Q.tr[2].clip == -1)), why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* 396 (b), 399: a plain launch of the recording clip chooses it, as a choose-only one does; no restart */
+    rt_begin();
+    C(FC_LAUNCH, 1, 2, 4, 0, 0, 0);                     /* clip 3 chosen only */
+    a = P.t[1].clip_sel == 2;
+    C(FC_LAUNCH, 1, 4, 0, 0, 0, 0);
+    b = P.t[1].clip_sel == 4 && Q.tr[1].queued == -1;
+    C(FC_LAUNCH, 1, 2, 4, 0, 0, 0), C(FC_LAUNCH, 1, 4, 4, 0, 0, 0);
+    snprintf(why, sizeof why, "clip 3 chosen %d; a launch of the recording clip: chosen, nothing waits %d; a choose-only launch of it: chosen %d; recording %d",
+             a, b, P.t[1].clip_sel + 1, q_rec_slot(1, 0) == 4 && Q.rec);
+    ok("396 (b): a plain launch of the recording clip chooses it, and so does a choose-only one; it records on", a && b && P.t[1].clip_sel == 4 && q_rec_slot(1, 0) == 4 && Q.rec, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* 397 (a): the held clip's kind is what it was when held */
+    {
+        int p1, p2, p3, p4;
+        fresh();
+        C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);
+        P.t[3].clip[0].used = 1, P.t[3].clip[0].au = 1;
+        C(FC_CLIP_HOLD, 3, 0, 0, 0, 0, 0);
+        C(FC_TRACK_TYPE, 3, -1, 0, 0, 0, 0);            /* the audio track made a synth after the hold */
+        p1 = C(FC_CLIP_PUT, 1, 7, 0, 0, 0, 0), p2 = C(FC_CLIP_PUT, 3, 7, 0, 0, 0, 0);
+        C(FC_NOTE_TOGGLE, 5, 0, 0, 60, 0, 0);
+        C(FC_CLIP_HOLD, 5, 0, 0, 0, 0, 0);
+        C(FC_TRACK_TYPE, 5, -1, 3, 0, 0, 0);            /* a synth's note clip held, its track then made audio */
+        p3 = C(FC_CLIP_PUT, 5, 7, 0, 0, 0, 0), p4 = C(FC_CLIP_PUT, 1, 9, 0, 0, 0, 0);
+        snprintf(why, sizeof why, "an audio clip held, its track then a synth: onto a synth %d, onto its own track %d; a note clip held, its track then audio: onto it %d, onto a synth %d",
+                 p1, p2, p3, p4);
+        ok("397 (a): a held clip is judged as it was held: an audio clip only onto its own track while it is still audio; a note clip never onto an audio track, onto a synth yes",
+           p1 == -1000 && p2 == -1000 && p3 == -1000 && p4 == 0 && P.t[1].clip[9].nn == 1, why);
+    }
+    /* 397 (b): CLEAN UNUSED leaves the sound the held clip plays */
+    fresh();
+    C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);
+    snprintf(P.t[3].slot[0].path, sizeof P.t[3].slot[0].path, "proj:held.wav");
+    P.t[3].clip[0].used = 1, P.t[3].clip[0].au = 1;
+    C(FC_CLIP_HOLD, 3, 0, 0, 0, 0, 0), C(FC_CLIP_OP, 3, 0, 0, 0, 0, 0);
+    C(FC_SOUNDS_CLEAN, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "after CLEAN UNUSED the place the held clip plays holds '%s'", P.t[3].slot[0].path);
+    ok("397 (b): CLEAN UNUSED counts what the held clip plays as in use", !strcmp(P.t[3].slot[0].path, "proj:held.wav"), why);
+    /* 397 (c): two DRIVEs, a lock on each on step 1, held; the first DRIVE taken out; pasted onto the same track: the first lock not pasted (counted),
+     * never moved onto the second, and never two locks of one step and value */
+    fresh();
+    w_insadd(1, -1, IN_DRIVE), w_insadd(1, -1, IN_DRIVE);
+    C(FC_NOTE_PUT, 1, 0, 0, 48, 100, 0);
+    lock_at(1, 0, DV_INS1, 0, 0, 0.2f);
+    lock_at(1, 0, DV_INS1 + 1, 0, 0, 0.7f);
+    C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
+    a = P.t[1].clip[0].nl;
+    C(FC_INSERT_SET, 1, -1, 0, IN_NONE, 0, 0);
+    b = C(FC_CLIP_PUT, 1, 6, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "held with %d locks; the first DRIVE out; pasted on its track: answer %d, locks %d, the one kept %.1f on the DRIVE left %d",
+             a, b, P.t[1].clip[6].nl, P.t[1].clip[6].nl ? (double)P.t[1].clip[6].l[0].v : -1.0, P.t[1].clip[6].nl && P.t[1].clip[6].l[0].inst == P.t[1].id_ins[0]);
+    ok("397 (c): pasted on its own track, a lock whose device is gone is dropped and counted, never moved to the other of its kind",
+       a == 2 && b == 1 && P.t[1].clip[6].nl == 1 && fabsf(P.t[1].clip[6].l[0].v - 0.7f) < 1e-4f && P.t[1].clip[6].l[0].inst == P.t[1].id_ins[0], why);
+    /* .. and two locks that land on one step, device and value are never both written: a clip holding a lock on its DRIVE and one naming track 3's
+     * DRIVE (as a file may), pasted onto track 3: the first is carried onto track 3's DRIVE, the second would be the same lock again */
+    fresh();
+    w_insadd(1, -1, IN_DRIVE), w_insadd(2, -1, IN_DRIVE);
+    C(FC_NOTE_PUT, 1, 0, 0, 48, 100, 0);
+    lock_at(1, 0, DV_INS1, 0, 0, 0.2f);
+    P.t[1].clip[0].l[1] = P.t[1].clip[0].l[0];
+    P.t[1].clip[0].l[1].inst = P.t[2].id_ins[0], P.t[1].clip[0].l[1].v = 0.7f, P.t[1].clip[0].nl = 2;
+    C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
+    b = C(FC_CLIP_PUT, 2, 6, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "pasted onto track 3: answer %d, locks %d", b, P.t[2].clip[6].nl);
+    ok("397 (c): a paste never writes two locks of one step, device and value: the second is not pasted, and counted", b == 1 && P.t[2].clip[6].nl == 1, why);
+}
+
+/* every test, or with names given only those (fd-seqtest rec_table clip_move: test_rec_table and test_clip_move) */
+static const struct { const char *name; void (*fn)(void); } TESTS[] = {
+    { "arm", test_arm },
+    { "hand", test_hand },
+    { "bake", test_bake },
+    { "swap", test_swap },
+    { "lanes", test_lanes },
+    { "locklanes", test_locklanes },
+    { "timeline", test_timeline },
+    { "ghost", test_ghost },
+    { "storm", test_storm },
+    { "silence", test_silence },
+    { "tumble", test_tumble },
+    { "tumble2", test_tumble2 },
+    { "tools", test_tools },
+    { "routes", test_routes },
+    { "returns", test_returns },
+    { "session", test_session },
+    { "arranger", test_arranger },
+    { "own", test_own },
+    { "lanes_own", test_lanes_own },
+    { "bake_fx", test_bake_fx },
+    { "route_rec", test_route_rec },
+    { "row_delete", test_row_delete },
+    { "row_own", test_row_own },
+    { "row_undo_insert", test_row_undo_insert },
+    { "row_delete_wait", test_row_delete_wait },
+    { "strip_mod_key", test_strip_mod_key },
+    { "strip_mod_key_transport", test_strip_mod_key_transport },
+    { "row_last_guard", test_row_last_guard },
+    { "rec_move", test_rec_move },
+    { "rec_clip", test_rec_clip },
+    { "clip_hold", test_clip_hold },
+    { "clip_move", test_clip_move },
+    { "clip_move_undo", test_clip_move_undo },
+    { "rec_table", test_rec_table },
+    { "move_more", test_move_more },
+    { "held_more", test_held_more },
+    { "rec_reader", test_rec_reader },
+    { "audio_across", test_audio_across },
+    { "rec_reader2", test_rec_reader2 },
+};
+int main(int argc, char **argv)
+{
+    for (size_t i = 0; i < sizeof TESTS / sizeof TESTS[0]; i++) {
+        int want = argc < 2;
+        for (int k = 1; k < argc; k++)
+            want |= !strcmp(argv[k], TESTS[i].name);
+        if (want)
+            TESTS[i].fn();
+    }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }
