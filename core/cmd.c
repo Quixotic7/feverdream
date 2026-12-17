@@ -1751,7 +1751,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     case FC_REC_CLIP: {                                 /* the page's record button on an empty slot (docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365) */
         fd_clip *cl;
-        int sel0, was, used0;
+        int sel0, was, wq, used0;
         if (SXT(t))
             return refuse(r, "A return's clips hold locks: nothing is recorded into them");
         if (c >= FD_NC)                                 /* (an own clip, 16 and up, is the timeline's: 384) */
@@ -1766,7 +1766,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (q_rec_ending())                             /* (a RECORD 2 end waits: 384) */
             return refuse(r, "A recording is ending at the bar");
         rec_end_on(k);                                  /* a second on the same track: the first ends at once, cut to its bars; Record stays on (383, 497) */
-        sel0 = P.t[t].clip_sel, was = Q.tr[t].clip, used0 = cl->used;
+        sel0 = P.t[t].clip_sel, was = Q.tr[t].clip, wq = Q.tr[t].queued, used0 = cl->used;
         u_push(g_name ? g_name : "EDIT", t, c), g_markh[t][c] = clip_hash(cl);     /* always a step of its own, even where the slot is as it was last kept (385) */
         u_mark_rec(sel0);                               /* (its undo stops what plays the slot and gives back the chosen clip: 395) */
         touch_clip(t, c);
@@ -1774,7 +1774,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         cl->used = 1;
         snprintf(cl->name, sizeof cl->name, "CLIP %d", c + 1);
         launch_at(t, c, q_when(t, c));                  /* (its own launch, before it records: a launch of it while it records does nothing, B1, 392) */
-        q_rec_new(t, c, sel0, was, used0);
+        q_rec_new(t, c, sel0, was, wq, used0);
         if (!Q.rec)
             q_rec_pass();
         Q.rec = 1;
@@ -2761,6 +2761,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 m_mac_apply(&P, t2, -1);
             if (u_was_chain)                            /* a track's devices are as they were: nothing rings on from the ones that went, nor from its MIDI effects */
                 q_hush(u_was_track), x_insert_reset(u_was_track), d_all_off(u_was_track);
+            for (t2 = 0; t2 < FD_NT; t2++)              /* a launch waiting on a slot the undo or redo emptied waits no more, as after a move or a delete (H2, 501) */
+                if (Q.tr[t2].queued >= 0 && Q.tr[t2].queued < FD_NCA && !P.t[t2].clip[Q.tr[t2].queued].used)
+                    Q.tr[t2].queued = -1;
             touch_all();
         }
         break;

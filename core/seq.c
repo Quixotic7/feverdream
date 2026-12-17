@@ -1657,6 +1657,7 @@ static uint64_t g_rkept[FD_NT][(FD_NCA + 63) / 64];
 typedef struct {
     int8_t c1;          /* the clip and 1; 0 none */
     int8_t was;         /* the clip the player held before REC_CLIP (with the clock stopped, REC_CLIP puts its clip there at once) */
+    int8_t wq;          /* .. and what waited on it then: a clip, a stop (-2) or nothing (-1) (H1, 501) */
     uint8_t speed;      /* the speed it is recorded at: a change of it ends the recording first (F, 394) */
     uint8_t sel0;       /* the track's chosen clip before REC_CLIP */
     uint8_t used0;      /* the slot's used mark before REC_CLIP (a used blank slot: the chosen one, a new track's first: 456) */
@@ -1701,8 +1702,8 @@ static void rn_end_at(int t, int64_t at)                /* ended at once (by tic
         m_clip_init(&P.t[t].clip[c]);
         P.t[t].clip[c].used = RN[t].used0;              /* (put back as it was, its used mark too: 456) */
         fd_touch_clip(t, c);
-        if (p->queued == c)
-            p->queued = -1;
+        if (p->queued == c)                             /* (the player as it was just before REC_CLIP, its wait included: a stop a move or a delete set waits on: H1, 501) */
+            p->queued = RN[t].wq;
         if (p->clip == c)
             p->clip = RN[t].was;
         if (P.t[t].clip_sel == c && RN[t].sel0 != c) { /* (a chosen clip is always one of the track's clips: its slot marked so, as a row's delete leaves it: E, 392) */
@@ -1724,12 +1725,12 @@ static void rn_off_at(int64_t at)                       /* Record off by itself 
     fd_rec_off();
 }
 static void rn_off(void) { rn_off_at(Q.tick + 1); }
-void q_rec_new(int t, int c, int sel0, int was, int used0)
+void q_rec_new(int t, int c, int sel0, int was, int wq, int used0)
 {
     const fd_play *p = &Q.tr[t];
     if (t < 0 || t >= FD_NT || c < 0 || c >= FD_NC)
         return;
-    RN[t].c1 = (int8_t)(c + 1), RN[t].was = (int8_t)was, RN[t].sel0 = (uint8_t)(sel0 & (FD_NC - 1)), RN[t].used0 = (uint8_t)(used0 != 0);
+    RN[t].c1 = (int8_t)(c + 1), RN[t].was = (int8_t)was, RN[t].wq = (int8_t)(wq == c ? -1 : wq), RN[t].sel0 = (uint8_t)(sel0 & (FD_NC - 1)), RN[t].used0 = (uint8_t)(used0 != 0);
     RN[t].max = -1, RN[t].t0 = -1, RN[t].end = -1, RN[t].speed = P.t[t].clip[c].speed;
     if (Q.playing && p->clip == c && p->queued == -1)  /* (its launch started the clock and the clip with it, just now) */
         RN[t].t0 = p->t0;
@@ -1756,6 +1757,12 @@ void q_rec_shift(int t, int from, int by)
             RN[t].was = -1;
         else if (RN[t].was >= from)
             RN[t].was = (int8_t)(RN[t].was + by >= 0 && RN[t].was + by < FD_NC ? RN[t].was + by : -1);
+    }
+    if (RN[t].wq >= 0 && RN[t].wq < FD_NC) {            /* .. and the wait kept with it, as row_head moves a wait (501) */
+        if (by < 0 && RN[t].wq == from + by)
+            RN[t].wq = -1;
+        else if (RN[t].wq >= from)
+            RN[t].wq = (int8_t)(RN[t].wq + by >= 0 && RN[t].wq + by < FD_NC ? RN[t].wq + by : -1);
     }
     if (RN[t].sel0 >= from && RN[t].sel0 + by >= 0 && RN[t].sel0 + by < FD_NC)
         RN[t].sel0 = (uint8_t)(RN[t].sel0 + by);

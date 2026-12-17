@@ -16991,3 +16991,22 @@ as the recording left it"; "F4: undo then redo of a row put in, its slot chosen 
 "F4: a clip chosen after the undo of a row put in stays chosen through its redo, moving with its row".
 
 Tests: `clip-test` all passed; `make check` exited 0 (no FAIL line; seq-test's ratchet timing check failed once at high load before it, alone, and passed twice when run again); `make golden` "the sound is as recorded".
+
+501, continued: clip-fuzz's round 4 (Builder T, on 2.4 merged), H1 to H3.
+
+- H1 (`core/seq.c`, `core/cmd.c`): a `REC_CLIP` ended before it began gave its player back the clip it held (`RN.was`)
+  and dropped the wait on its slot, so a stop that a move to another track or a delete had set was lost and the track
+  played an emptied slot with nothing waiting. Now `REC_CLIP` keeps what waited before it (`RN.wq`, passed to
+  `q_rec_new`), the rows move it as they move `was`, and the recording ended before it began leaves the player as it
+  was just before the `REC_CLIP`, its wait included.
+- H2 (`core/cmd.c`, UNDO): an undo or redo that empties a slot a launch waits on drops that wait, as a move or a delete
+  does. Tracks only: a strip's player holds its chosen clip, used or not.
+- H3: F4's family (a row put in, its empty slot chosen, then another clip chosen). `b23822e` already gives it back
+  exactly: its pin fails on `a492d42` and passes on `b23822e`.
+
+New `cliptest` checks, each failing on `a492d42`: "H3: undo then redo of a row put in, its empty slot chosen and then
+another, gives the project back exactly"; "H1: a REC_CLIP ended before it began leaves the player as before it: the stop
+a move or a delete set still waits, and the track stops" (both cases; fails on `b23822e` too); "H2: an undo that
+empties a slot a launch waits on drops the wait; what plays plays on" (fails on `b23822e` too).
+
+Tests (H1 to H3): `clip-test` all passed; `make check` exited 0 (no FAIL line); `make golden` "the sound is as recorded".
