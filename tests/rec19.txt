@@ -47,11 +47,13 @@ said Recording a new clip in slot 2 from the next bar
 expect rnew=1
 wait 2100
 expect pclip=1
+led note 85 127         # (Session Mode: the slot being recorded into is red: 538)
 tap 86
 said Recording ends at the bar.
 wait 2100
 said Clip 2 recorded, 1 bar.
 expect rnew=-1
+led note 85 124         # (red no more once it ends; nothing was played, so it is lit as the chosen empty slot is, as any used clip without notes is today)
 expect rec=0
 expect pclip=1          # (it plays on)
 tap 85

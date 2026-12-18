@@ -11,6 +11,9 @@ pad 25 0
 said Clip 1 copied
 expect toast=CLIP 1/COPIED
 cc 60 0                 # let go: the paste waits
+led note 92 3           # (the copied pad blinks white while the paste waits: 538)
+wait 250
+led note 92 120
 pad 25 100              # a plain press on a clip launches it; the wait goes on
 pad 25 0
 said Clip 1
@@ -34,6 +37,9 @@ pad 25 100
 pad 25 0
 cc 60 0
 tap 51                  # Back
+led note 92 3           # (Back: the mark gone, the clip's own light)
+wait 250
+led note 92 3
 pad 9 100
 pad 9 0
 said Track 1 stops

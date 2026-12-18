@@ -1413,7 +1413,7 @@ Other Shift combinations:
 | Shift + wheel turn | at the chain: move the device along its zone | [New] |
 | Shift + Sampling | Grab | [New] |
 | Shift + Loop, held | Fill (section 7.3) | [RemoteFM1] |
-| Shift + Record | RECORD, the record settings: KNOBS INTO (clips or lanes), REC QUANT, COUNT IN (docs/BETA19-SPEC.md 6) | [RemoteFM1] |
+| Shift + Record | RECORD, the record settings: KNOBS (into the clips or the lanes), REC QUANT, COUNT IN (docs/BETA19-SPEC.md 6) | [RemoteFM1] |
 | Shift, double click | Shift latched until Shift is clicked again; the screen's corner shows the Shift symbol | [RemoteFM1 and Melodee] |
 | Undo, held | the list of recent actions; the wheel picks how far back to go | [Melodee] |
 

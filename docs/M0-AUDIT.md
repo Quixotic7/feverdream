@@ -17967,3 +17967,19 @@ Tests: `make check` exit 0; `make golden` as recorded.
   stop with Record on counts in and records a new clip; the values put back).
 
 Tests: `make check` exit 0; `make golden` as recorded.
+
+## 538. The new clip's red pad and the copied clip's blink, after 531; RECORD's KNOBS row (docs/BETA19-SPEC.md 1, 2, 6; answers 6 and 13)
+
+- Merged Builder E's 531 (`b89cb87`, the loop's start on any step) into this branch first.
+- `core/leds.c` (Session Mode's pads): the slot a new clip is being recorded into (`q_rec_clip`) is red (`C_RED`) from
+  its start until it ends; while it waits for its bar it pulses green, as any queued clip. Then its own light again.
+- The copied clip's pad blinks white while Copy is held and while its paste waits (`ccb_wait`), a return's or the
+  master's too; Back, or the paste, ends it.
+- RECORD's first row is named `KNOBS` (was `KNOBS INTO`), so its value, CLIPS or LANES, is drawn in the large face as
+  every value is (answer 13); the spoken words are unchanged. `docs/DESIGN.md` 11 to match.
+- Tests: `tests/rec19.txt` (the recording slot's pad red, then not), `tests/clip19.txt` (the copied pad blinking while
+  the paste waits, steady after Back); `tests/recm19.txt` (the value large).
+- Seen on the simulator: a new clip that ends with nothing played is a used clip with no notes, and Session Mode lights
+  it as an empty slot (`c_clip_has`), as any such clip is lit today. Left as it is: the design session's separate fix.
+
+Tests: `make check` exit 0; `make golden` as recorded.

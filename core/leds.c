@@ -130,10 +130,12 @@ static uint8_t pad_led(int pad, int blink)
         const int tt = col, sc = C.scene_top + 3 - r;
         const fd_play *p = &Q.tr[tt];
         const int used = c_clip_has(tt, sc);
-        if (C.ccb_has && C.ccb_t == tt && C.ccb_c == sc && C.copy.down)
+        if (C.ccb_has && C.ccb_t == tt && C.ccb_c == sc && (C.copy.down || C.ccb_wait))     /* (and while its paste waits: docs/BETA19-SPEC.md 2, 538) */
             return blink ? C_WHITE : FD_TRACK_COL[tt];
         if (Q.playing && p->queued == sc)
             return blink ? C_GREEN : C_DGREEN;                          /* queued: pulsing green */
+        if (Q.playing && p->clip == sc && q_rec_clip(tt) == sc)
+            return C_RED;                                               /* a new clip being recorded (REC_CLIP), from its start until it ends (docs/BETA19-SPEC.md 1, 538) */
         if (Q.playing && p->clip == sc && p->queued != -1)
             return blink ? FD_TRACK_COL[tt] : FD_TRACK_DIM[tt];         /* about to stop */
         if (p->clip == sc && used)
@@ -512,7 +514,7 @@ void leds_update(uint32_t now)
             if (col > 2 || scn >= FD_NC) led_send(0, N_PAD0 + i, C_OFF);
             else {
                 const int has = !m_clip_empty(&P.sclip[col][scn]), pl = Q.playing && Q.sx[col].clip == scn;
-                const int cp = C.ccb_has && C.ccb_t == FD_NT + col && C.ccb_c == scn && C.copy.down;     /* the copied clip while Copy is held; one about to stop: as a track's (275) */
+                const int cp = C.ccb_has && C.ccb_t == FD_NT + col && C.ccb_c == scn && (C.copy.down || C.ccb_wait);     /* the copied clip while Copy is held or its paste waits (538); one about to stop: as a track's (275) */
                 led_send(0, N_PAD0 + i, (uint8_t)(cp ? (blink ? C_WHITE : C_LGREY) : Q.playing && Q.sx[col].queued == scn ? (blink ? C_GREEN : C_DGREEN)
                                         : pl && Q.sx[col].queued != -1 ? (blink ? C_LGREY : C_DGREY) : pl ? (blink ? C_WHITE : C_LGREY) : has ? C_LGREY
                                         : col == C.strk && scn == P.ssel[col] ? C_DGREY : C_OFF));

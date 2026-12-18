@@ -195,7 +195,7 @@ void c_ov_item(int i, char *out, int cap)
         else snprintf(out, (size_t)cap, "EXIT");
         break;
     case OV_RECM:
-        if (i == RM_KNOBS) snprintf(out, (size_t)cap, "KNOBS INTO %s", P.rlanes ? "LANES" : "CLIPS");
+        if (i == RM_KNOBS) snprintf(out, (size_t)cap, "KNOBS %s", P.rlanes ? "LANES" : "CLIPS");
         else if (i == RM_QUANT) snprintf(out, (size_t)cap, "REC QUANT %s", C.set_recq ? "ON" : "OFF");
         else snprintf(out, (size_t)cap, "COUNT IN %s", COUNT_NAME[C.set_count % 3]);
         break;
@@ -297,7 +297,7 @@ int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
         return 1;
     }
     if (C.ov == OV_RECM) {                              /* as the settings' rows: the name small, the value large (docs/BETA19-SPEC.md 6) */
-        static const char *const L[RM_N] = { "KNOBS INTO", "REC QUANT", "COUNT IN" };
+        static const char *const L[RM_N] = { "KNOBS", "REC QUANT", "COUNT IN" };     /* (KNOBS, so its value is large: answer 13) */
         snprintf(lab, (size_t)lcap, "%s", L[i >= 0 && i < RM_N ? i : 0]);
         snprintf(val, (size_t)vcap, "%s", i == RM_KNOBS ? (P.rlanes ? "LANES" : "CLIPS") : i == RM_QUANT ? (C.set_recq ? "ON" : "OFF") : COUNT_NAME[C.set_count % 3]);
         return 1;
