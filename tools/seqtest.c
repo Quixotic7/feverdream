@@ -1877,7 +1877,8 @@ static void test_rec_move(void)
              cl->used, cl->len, cl->pages, cl->la, cl->nn, cl->name, cl->nn > 0 ? cl->n[0].step : -1, cl->nn > 1 ? cl->n[1].step : -1, cl->nn > 2 ? cl->n[2].step : -1, Q.rec, Q.tr[1].clip);
     ok("the Move's recording into the chosen clip gives the clip it gave before (365's guard)", cl->used && cl->len == 16 && cl->pages == 1 && cl->la == 0 && cl->nn == 3
        && !cl->name[0] && cl->n[0].step == 3 && cl->n[1].step == 8 && cl->n[2].step == 15 && !Q.rec && Q.tr[1].clip == 5, why);
-    /* .. and with the Move's plain Record on, the playing clip copied, pasted over and moved as at 3d12b29 (no REC_CLIP sent: A, docs/M0-AUDIT.md 392) */
+    /* .. and with the Move's plain Record on (no REC_CLIP sent: A, docs/M0-AUDIT.md 392): the playing clip copied from; copied onto, pasted onto and
+     * moved, refused (the owner's answer 1, 497) */
     {
         int cf, co, po, mf;
         C(FC_NOTE_TOGGLE, 1, 2, 0, 62, 0, 0);
@@ -1889,7 +1890,8 @@ static void test_rec_move(void)
         po = C(FC_CLIP_PUT, 1, 5, 0, 0, 0, 0);
         mf = C(FC_CLIP_MOVE, 1, 5, 1, 11, 0, 0);
         snprintf(why, sizeof why, "Record %d, playing clip %d: copy from it %d, copy onto it %d, paste onto it %d, move from it %d", Q.rec, Q.tr[1].clip + 1, cf, co, po, mf);
-        ok("the Move's plain Record: the playing clip is copied from and onto and pasted onto as at 3d12b29; a move of it refused as then", Q.rec && cf == 0 && co == 0 && po == 0 && mf == -1000, why);
+        ok("the Move's plain Record: the playing clip is copied from; a copy onto it, a paste onto it and a move of it are refused (497)", Q.rec && cf == 0 && co == -1000 && po == -1000
+           && mf == -1000, why);
         C(FC_RECORD, -1, -1, 0, 0, 0, 0);
     }
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
@@ -2064,7 +2066,8 @@ static void test_clip_move(void)
              q7, it9, own, src9, it_back, src_back);
     ok("a waiting clip's wait, the timeline's items and an own clip's session clip follow a move within the track; undo puts them back",
        q7 && it9 && src9 && it_back && src_back, why);
-    /* 4. to another track: the track left stops as DELETE stops it, the other does not start it; its items stay; a wait is dropped */
+    /* 4. to another track: the track left stops as DELETE stops it, the other does not start it; its items play an own clip with its notes (the owner's
+     * answer 6, 498); a wait is dropped */
     C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
     play(0.05, 0);
     C(FC_NOTE_TOGGLE, 1, 3, 0, 69, 0, 0);
@@ -2072,13 +2075,13 @@ static void test_clip_move(void)
     stop1 = Q.tr[1].queued == -2 || Q.tr[1].clip < 0;
     other2 = Q.tr[2].clip != 4 && Q.tr[2].queued != 4;
     notes24 = P.t[2].clip[4].nn == 3 && !P.t[1].clip[0].used;
-    item_left = P.t[1].arr[0].clip == 0;
+    item_left = P.t[1].arr[0].clip >= FD_NC && P.t[1].clip[P.t[1].arr[0].clip].nn == 3 && P.t[1].clip[P.t[1].arr[0].clip].src == 255;
     C(FC_LAUNCH, 1, 3, 0, 0, 0, 0);
     C(FC_CLIP_MOVE, 1, 3, 2, 6, 0, 0);
     wait_drop = Q.tr[1].queued != 3 && Q.tr[1].queued != 6 && Q.tr[2].queued != 6;
-    snprintf(why, sizeof why, "track 2 stops: %d (plays %d, queued %d); track 3 not started: %d; clip on track 3 slot 5 with 3 notes, 1 empty: %d; item stays on clip 1: %d; a wait dropped: %d",
+    snprintf(why, sizeof why, "track 2 stops: %d (plays %d, queued %d); track 3 not started: %d; clip on track 3 slot 5 with 3 notes, 1 empty: %d; item plays an own clip with its notes: %d; a wait dropped: %d",
              stop1, Q.tr[1].clip + 1, Q.tr[1].queued, other2, notes24, item_left, wait_drop);
-    ok("a clip moved to another track: the track it left stops, the other does not start it, its items stay, a wait is dropped",
+    ok("a clip moved to another track: the track it left stops, the other does not start it, its items play an own clip of its notes (498), a wait is dropped",
        stop1 && other2 && notes24 && item_left && wait_drop, why);
     /* 5. a return's clip, within the return and to return B */
     C(FC_LAUNCH, FD_NT, 0, 1, 0, 0, 0);
@@ -2444,17 +2447,19 @@ static void test_rec_table(void)
     C(FC_UNDO, -1, -1, 0, 0, 0, 0);
     snprintf(rt_why, sizeof rt_why, "ended, the row pasted and left as pasted: %d; other clips changed %d; after the undo: %s", a, bad, rt_say(1, 4, 0));
     ok("table 16: a row pasted over its row: the recording ends first, the pasted clip is not touched; one undo gives back the clip as cut", a && !bad && rt_clip(1, 4, 48), rt_why);
-    /* 17-19. CLIP_MOVE, CLIP_COPY and CLIP_PUT onto it and from it: refused, the recording goes on */
+    /* 17-19. CLIP_MOVE onto it and from it, CLIP_COPY and CLIP_PUT onto it: refused, the recording goes on; CLIP_COPY from it: taken, the clip as it
+     * is (the owner's answer 1, 497) */
     rt_begin();
     C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
     a = C(FC_CLIP_MOVE, 1, 0, 1, 4, 0, 0), b = C(FC_CLIP_MOVE, 1, 4, 1, 7, 0, 0);
-    r1 = C(FC_CLIP_COPY, 1, 0, 1, 4, 0, 0), s1 = C(FC_CLIP_COPY, 1, 4, 1, 7, 0, 0);
+    r1 = C(FC_CLIP_COPY, 1, 0, 1, 4, 0, 0);
     w = C(FC_CLIP_PUT, 1, 4, 0, 0, 0, 0);
     play(bar_s() * 0.2, 0);
     bad = rt_same(1, 4, -1, -1, -1, 0, -1);
-    snprintf(rt_why, sizeof rt_why, "move onto %d, from %d; copy onto %d, from %d; paste onto %d; %s", a, b, r1, s1, w, rt_say(1, 4, bad));
-    ok("table 17-19: CLIP_MOVE, CLIP_COPY onto it and from it, and CLIP_PUT onto it are refused; the recording goes on",
-       a == -1000 && b == -1000 && r1 == -1000 && s1 == -1000 && w == -1000 && q_rec_slot(1, 0) == 4 && Q.rec && !bad, rt_why);
+    s1 = C(FC_CLIP_COPY, 1, 4, 1, 7, 0, 0);
+    snprintf(rt_why, sizeof rt_why, "move onto %d, from %d; copy onto %d, from %d (clip 8 used %d); paste onto %d; %s", a, b, r1, s1, P.t[1].clip[7].used, w, rt_say(1, 4, bad));
+    ok("table 17-19: CLIP_MOVE onto it and from it, CLIP_COPY and CLIP_PUT onto it are refused, CLIP_COPY from it taken; the recording goes on",
+       a == -1000 && b == -1000 && r1 == -1000 && s1 == 0 && P.t[1].clip[7].used && w == -1000 && q_rec_slot(1, 0) == 4 && Q.rec && !bad, rt_why);
     /* 20. CLIP_OP on it: ended first; deleted it stays empty */
     rt_begin();
     C(FC_CLIP_OP, 1, 4, 0, 0, 0, 0);
@@ -3409,7 +3414,7 @@ static void test_rec_reader2(void)
     /* 473: every refusal sentence this branch added or changed reaches the reply whole: within the 63 characters a reply's words hold */
     {
         static const char *const W[6] = { "That clip is being recorded. Edit it when the recording ends", "A new clip is recorded into a slot of the session",
-                                          "A recording is ending at the bar", "Nothing is copied from or onto a slot being recorded into",
+                                          "A recording is ending at the bar", "Nothing is copied onto a slot being recorded into",
                                           "Nothing is pasted onto a slot being recorded into", "An audio track's clips are sound, and stay on their own track" };
         char got[6][80];
         int whole = 0;

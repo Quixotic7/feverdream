@@ -16791,3 +16791,367 @@ codes table gains three rows (17 December 2026); every word stays as it was.
 
 Tests: `cmd-test` all passed; `make check` as in 489 (the page's tests wait for Builder P's reader); `make golden`
 matches.
+
+## 497. The recording rules in one place: a class for every command, and `rec_rule` (refactor phase 2.1, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.1. No behaviour change but the owner's answer 1 (17 December 2026).
+
+- `core/cmd.def`: every `FD_CMD` has a recording class after its `needs`. `cmd.h`'s and `cmd.c`'s macros take five
+  fields, so a command with none is no build. `RC_CLIP`: the sixteen of the old `rec_busy` list (`LANE_SET` but b 4,
+  `CAPTURE` but a 1). `RC_SHAPE`: `CLIP_SPAN`, `CLIP_LEN`. `RC_PARAM`: `PARAM_SET`. `RC_MOVE`, `RC_COPY`, `RC_PUT`:
+  `CLIP_MOVE`, `CLIP_COPY`, `CLIP_PUT`. `RC_ENDS`: every command that ended a `REC_CLIP` recording first:
+  `CLIP_OP` (any a, as it did), `SCENE_OP` (b 1 and 3; b 2 moves the recording with its row, as it did), `REC_CLIP`
+  (a second on its track; Record stays on), `UNDO` (one that reaches the clip), the five that called
+  `rec_end_on(t, -1)` and the two more that reached it through `track_keep`: `TRACK_CLEAR`, `TRACK_COPY`, `SEQ_TYPE`, `TRACK_TYPE`,
+  `BAKE`, `KIT_LOAD`, `PRESET_LOAD`, each still under its own condition (another sequencer, another kind of track).
+  `CLIP_HOLD` is `RC_NONE`: a copy from is taken. Every other command `RC_NONE`. The list beyond the spec's (the
+  track-wide commands, `CLIP_OP`'s other a, `SCENE_OP` 2) was put to the design session.
+- New `core/rec_rule.c` (in `core/engine.list`): `rec_rule(k)` answers `RR_ALLOW`, `RR_REFUSE`, `RR_NOTHING` or
+  `RR_END` from the class and `q_rec_clip` / `q_rec_slot`, and changes nothing; `rec_rule_end(k)` ends what `RR_END`
+  says (cut, Record off; `REC_CLIP`'s with Record left on). `fd_cmd_rec_class(op)` gives a command's class. "Being
+  recorded into" is `q_rec_slot` (either kind) for a move's both slots and a copy's and a paste's slot it goes onto;
+  `q_rec_clip` for every other class. `shape_same` and the old `rec_seq_changes` moved here; `span_do` and `len_do`
+  stay in `cmd.c`, no longer static.
+- `core/cmd.c` asks it at every place that tested for itself: `rec_busy` (for `RC_CLIP` and `RC_SHAPE`), `rec_end_on`
+  (now given the command: `track_keep` and `fx_rack_load` pass it on), `row_rec_end` (as `SCENE_OP` b 3 of its row,
+  which is also what the undo of a row put in does), `UNDO`, `REC_CLIP`, `CLIP_COPY`, `CLIP_PUT`, `CLIP_MOVE`, and
+  `PARAM_SET`'s three sites, each still under its own condition (a lock really written, not a knob recorded live; the
+  sequencer's own values), the third asking with the device and the value as it found them.
+- The owner's answer 1: a copy **from** a clip being recorded into (either kind) is taken, the clip as it is; a copy or
+  a paste **onto** the clip the transport's Record writes into is refused with code 2, as onto a `REC_CLIP` slot. The
+  copy's words are the approved `Nothing is copied onto a slot being recorded into` (49).
+- `plat/web/web.c`: `w_rec_rule()` for the command at `w_cmdbuf()`: 0 allow, 1 refuse, 2 nothing to do, 3 end first.
+- `tools/cliptest.c`: Q1's pin follows the answer (below); Q2's passes unchanged. `tools/cmdtest.c`: every command has
+  a class and every class is used; 27 cases, at least one per class and each condition (b 4, a 1, the same length,
+  the same SPEED, another clip, `SCENE_OP` 2, another track), each the rule's answer; then the engine does what it
+  says (refused with code 2 and the project unchanged, a length as it is taken with the recording on, a delete ends it).
+- `tools/seqtest.c` pinned the old behaviour in three places, which follow answer 1 (pins of an answered question follow
+  the answer wherever they are: the design session, 17 December 2026): 473's words list (the copy's new
+  words), "the Move's plain Record" (a copy and a paste onto the playing clip refused, a copy from it taken) and "table
+  17-19" (a copy from the clip being recorded taken).
+
+`cliptest` pins changed (old to new):
+- "Q1: the transport's Record into a playing clip: a move from it is refused, a copy from it and a paste onto it are
+  taken" became "... a move from it, a paste onto it and a copy onto it are refused (code 2); a copy from it is taken".
+- "copy onto the slot being recorded into is refused": the words "Nothing is copied from or onto a slot being recorded
+  into" became "Nothing is copied onto a slot being recorded into".
+- "copy from the slot being recorded into is refused, nothing changed" became "Q1: copy from the slot being recorded
+  into is taken: one step, the recording goes on".
+
+Tests: `clip-test`, `cmd-test` and `seq-test` all passed; `make check` exited 0 (no FAIL line); `make golden` "the sound is
+as recorded".
+
+## 498. `CLIP_MOVE` as one operation in `core/cmd_clip.c`, with undo groups; the owner's answers 3 and 6 for a move to another track (refactor phase 2.2, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.2, with the design session's answers B, D and E (17 December 2026).
+
+- `core/model.c`: `u_group_begin(name)` and `u_group_end()`: every step pushed between them is one group under its name,
+  the first unjoined and the rest joined (`u_room` sets `j`), so undo, redo and the journal's limit take it whole, as
+  they took joined steps. `U_GROUP_MAX` 4 (`core.h`). `u_join_last` is gone: its one caller was the move.
+  `u_mark_sel(t, sel, sela)` marks a group that changed a track's chosen clip; undo gives back `sel` and redo `sela`,
+  where the chosen clip is still as the step left it (answer B, as `u_mark_move` does within a track; `cmd.c`'s UNDO).
+- New `core/cmd_int.h`: the command layer's helpers for its own files (`cx_refuse`, `cx_mark`, `cx_touch_*`,
+  `cx_clip_into`, `cx_launch_at` and the rest: thin wrappers of `cmd.c`'s statics). `SXT` moved there.
+- New `core/cmd_clip.c` (in `core/engine.list`): `clip_move(k, r)`, which `apply()` calls. Every refusal first, in the
+  order they were: the place, track against strip, an empty slot, audio, the recording (`rec_rule`), onto itself;
+  then, to another track, the timeline's hold on the clip and the free own slot it needs. Only then the steps of undo,
+  one group: the slot it goes to, the slot it leaves, the timeline when items or own clips name it, the own slot when
+  items play it (at most four). Then the writes; then the answer.
+- Within a track (and between strips) the move does what it did. `cliptest`'s new check runs five such moves (onto an
+  empty slot; with items and an own clip made from it; chosen and playing, onto a full slot; with a launch waiting;
+  a strip's, playing) and hashes the project's text, every player, the strips' chosen clips and the journal's depth
+  after the move, its undo, its redo and a second of play: the twenty hashes are those the engine gave at `5f2decf`
+  (2.1, before the move left `apply()`), taken by the same code built against that tree. A player left on the slot
+  it left makes the check fail.
+- To another track (tracks only: answer D; strips as they were):
+  - answer 3: the track's chosen clip, if it was the clip moved, becomes the nearest clip above the emptied slot, else
+    the nearest below; with none, the slot stays chosen and is marked a clip again (`used` 1, empty: answer E).
+  - answer 6: the items that played it play one new own clip, `m_own_copy` of the clip before it leaves, its `src`
+    255; every own clip whose `src` named it keeps its notes, `src` 255. With items and no free own slot: refused
+    before anything changes, "No room on the timeline for its copy: take an own clip out" (58).
+  - the player as before: a wait on it dropped, the track stopped at its launch time if nothing else waits.
+
+`cliptest` pins changed (old to new):
+- "Q3: move across tracks leaves the track it left with its chosen clip on the slot it emptied, not used" became "Q3:
+  move across tracks of a track's only clip, chosen: its chosen slot stays, marked as a clip (empty, used)".
+- "Q6: move across tracks leaves the timeline's items of the clip on the emptied slot of the track it left" became
+  "Q6: move across tracks: the items of the clip play one new own clip with its notes, an own clip made from it keeps
+  its own, both from no session clip (255); one undo".
+- New: "Q3: move of the chosen clip to another track: the nearest clip above is chosen, else the nearest below, else
+  its slot, marked as a clip"; "Q3: undo of a move of the chosen clip to another track gives back the chosen clip,
+  redo the nearest one again" (fails with `u_mark_sel` taken out); "Q6: one undo of it takes four steps, one group,
+  ..."; "Q6: move across tracks of a clip items play, with no own slot free: refused, nothing changed"; "Q6: .. while a
+  move within its track is taken"; "a move within its track does what it did before cmd_clip.c".
+- Every journal-limit pin passes unchanged.
+
+`seqtest` pin changed (it pinned answer 6's old behaviour): "a clip moved to another track: the track it left stops, the
+other does not start it, its items stay, a wait is dropped" became "... its items play an own clip of its notes (498),
+a wait is dropped".
+
+Tests: `clip-test`, `seq-test` all passed; `make check` exited 0 (no FAIL line; seq-test's ratchet timing check failed once at high load and passed when run again); `make golden` "the sound is as recorded".
+
+## 499. `CLIP_COPY`, `CLIP_HOLD`/`CLIP_PUT` and `CLIP_OP` in `core/cmd_clip.c`; a delete gets the owner's answers 3, 4 and 6 (refactor phase 2.3, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.3, with the design session's answers B and D and the owner's choice (b) for an own
+clip (17 December 2026).
+
+- `core/cmd_clip.c`: `clip_copy`, `clip_hold`, `clip_put` and `clip_op` (every `a`), which `apply()` calls; each checks
+  every refusal first (in the order it did), then pushes its steps as one group, then writes, then answers. The held
+  clip (`g_held` and the rest) moved here with them; `cmd.c` asks `clip_held_forget()` (a project replaced),
+  `clip_held_plays()` (SOUNDS_CLEAN) and `clip_held_au()` (AUDIO_REC's free place). `AUDIO_STAYS` moved here.
+- Copy, hold and paste do what they did (2.1's rule included): one step if the slot changed since it was kept.
+- `CLIP_OP` a 1, 2 and 3 do what they did. A recording into the clip ends first, for every `a`, as it did (`RC_ENDS`).
+- A delete (`a` 0) of a track's session clip (tracks only: answer D; a return's or the master's as it was):
+  - answer 6: items that play it play one new own clip of its notes (`src` 255; made after the recording, if any, was
+    cut); own clips made from it keep their notes, `src` 255; with items and no free own slot it is refused before
+    anything changes, "No room on the timeline for its copy: take an own clip out". This refusal is tested before the
+    recording is ended, so a refused delete leaves the recording as it was.
+  - answer 4: a launch waiting on it is dropped; if it plays and nothing else waits, its track stops at its launch time.
+  - answer 3: if it was the chosen clip, the nearest clip above, else below, is chosen; with none, its slot stays
+    chosen, an empty clip (`used` 1). Undo gives back the chosen clip, redo the one the delete chose (`u_mark_sel`).
+  - its steps: the clip, and the timeline and the own clip when items or own clips name it (at most three). Where
+    the delete does more than empty the clip (answer 3 or 6), the clip is pushed as a step of its own, whatever its
+    mark, so the steps joined to it have it to join; otherwise `mark` as it was.
+- A delete of an own clip (16 and up) that timeline items play: its notes emptied and kept a clip (`used` 1, as `a` 3
+  does), the items playing an empty clip; one step (the owner's choice b). An own clip no item plays: as it was.
+
+`cliptest` pins changed (old to new):
+- "Q3: delete leaves the track's chosen clip on the slot it emptied, not used" became "Q3: delete of the chosen clip:
+  the nearest clip above is chosen (the starter clip on slot 1); undo gives it back", and new: "Q3: delete of the
+  chosen clip with none above: the nearest below is chosen; with no other clip its slot stays chosen, an empty clip".
+- "Q4: delete of the clip that plays leaves its player on the emptied slot" became "Q4: delete of the clip that plays:
+  its track stops at its launch time", and new: "Q4: delete of a clip waiting to start: the wait is dropped, the clip
+  that plays plays on".
+- "delete leaves a timeline item of the slot in place, on the emptied slot" (answer 6's case for a delete, not named
+  Q6 in 480) became "Q6: delete of a clip items play: they play one new own clip with its notes, from no session clip
+  (255); three steps, one undo", and new: "Q6: delete of a clip items play, with no own slot free: refused, nothing
+  changed"; "Q6: delete of an own clip items play: its notes emptied, it stays a clip (used) they play; one step";
+  "delete of an own clip no item plays: emptied and no longer a clip, as it was".
+
+## 500. The rows move an own clip's session clip; a copied scene forgotten with its project; LINK guarded; `src` 255 saved; a paste keeps a slot items play (refactor phase 2.4, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.4, with clip-fuzz's F1 (Builder T, 17 December 2026).
+
+- The owner's answer 5 (`core/cmd.c`): `row_index` moves every own clip's `src` from the row on with its row, as it
+  moves the items, the players and the chosen clip; one pushed off the session becomes 255. `row_close` gives 255 to
+  every own clip made from the row it takes out. So a scene put in (`SCENE_OP` 2) or taken out (3) moves them, and so
+  do their undo and redo. A row snapshot (`rowsnap`) keeps every track's own clips' `src` before and after the
+  command (`sb`, `sa`), and `u_row_swap` puts the one it reaches back, so undo and redo give the 255s back exactly.
+- The owner's answer 8: `halt` forgets the copied scene (`rows_forget`, `g_rowcb.has` 0), as it forgets a held clip:
+  a project made or opened has no scene to paste.
+- LINK IT TO ITS CLIP AGAIN (`ARR_EDIT` b 7) on an own clip whose `src` is 255 is refused before anything changes,
+  code 1, "Its session clip is gone: there is nothing to link it to" (56). It linked to slot 16 (`src % FD_NC`).
+- `core/store.c`: an own clip's `src` is written as it is (255 among them) and read back as 255; any other value as
+  before (`% FD_NC`).
+- F1: a scene pasted over a row (`SCENE_OP` 1) whose slot the timeline's items play, where the copied row's slot is
+  empty, keeps that slot a clip, empty (`used` 1): the items play an empty clip, as the owner's choice (b) for an own
+  clip. A slot the paste fills with another clip is as before: the items play that clip. Undo and redo exact (the row
+  snapshot keeps the slot as the paste left it).
+- `tools/cmdtest.c`: "no command leans on anything outside the project" replays each command on the project reloaded
+  from its text. A scene's paste is now left out of that replay, as CLIP_PUT was: the row it pastes is kept outside the
+  project, and reloading the project forgets it (answer 8).
+
+`cliptest` pins changed (old to new):
+- "Q8: a scene copied is pasted into the next project (a held clip is forgotten with its project)" became "Q8: a scene
+  copied is forgotten when a project is made: a paste is refused, nothing changed".
+- "Q5: a scene put in above leaves an own clip's session clip (src) where it was, while the session clip moved down"
+  became "Q5: a scene put in above moves an own clip's session clip (src) with its row, as the session clip moved
+  down", and new: "Q5: undo of the scene put in gives the own clip's session clip back"; "Q5: a scene taken out above
+  moves it up; its own row taken out leaves it none (255); undo and redo exact".
+- New: "LINK IT TO ITS CLIP AGAIN on an own clip with no session clip (255) is refused, code 1, nothing changed"; "an
+  own clip's session clip of none (255) is saved and read back as none" (fails with the old reader alone); "F1: a scene
+  pasted over a slot items play, empty in the copied row: it stays a clip, empty, they play; undo and redo exact".
+  Each new pin fails on `c8d83bd` (2.3) but "Q5: undo ... gives back", which passes on both.
+
+Tests (499 and 500): on 2.3 alone, `make check` passed every target but host-test, which hung twice in its relaunch case:
+port 7742, which that case starts its second host on, was held by another session's page server (`web/server.mjs`).
+With the port free again, `make check` on 2.3 and 2.4 together exited 0 (no FAIL line); `make golden` "the sound is as
+recorded".
+
+## 501. Undo then redo made exact: a clip REC_CLIP recorded (F3), a row put in and chosen since (F4) (refactor phase 2.5, Builder E)
+
+docs/REFACTOR-SPEC.md phase 2, step 2.5, from clip-fuzz's findings (Builder T, 17 December 2026). Each has a `cliptest`
+pin that failed on `a492d42` (2.4) and passes now; a third check keeps the fix from overriding a choice made between the
+undo and the redo.
+
+- F3: the undo of `REC_CLIP`'s own step gives back the chosen clip before the recording (395); its redo gave the clip
+  back but left that chosen clip. Now the undo tells the step undone what the chosen clip was (`u_sel_redo`, new in
+  `core/model.c`), and its redo gives it back where the chosen clip is still as the undo left it, by the same path as
+  answer 3's undo (`u_sc_*`, 498).
+- F4: a row put in (`SCENE_OP` 2) and its slot chosen since (a clip now, `row_chosen`): its undo moved the chosen clip
+  onto the clip that came up into the row and marked that one a clip; its redo moved both down with their row. Now the
+  undo keeps, in the row snapshot, each track's and strip's chosen clip and the row's used mark as it found them, the
+  chosen clip as it left it, and whether its `row_chosen` made the clip it left chosen a clip (`row_undo_keep`). The
+  redo, where the chosen clip is still as the undo left it, gives the chosen clip back and takes that mark back
+  (`row_redo_give`); the row's used mark always. A clip chosen between the undo and the redo stays chosen and moves
+  with its row.
+
+New `cliptest` checks: "F3: undo then redo of a clip REC_CLIP recorded gives the project back exactly, its chosen clip
+as the recording left it"; "F4: undo then redo of a row put in, its slot chosen since, gives the project back exactly";
+"F4: a clip chosen after the undo of a row put in stays chosen through its redo, moving with its row".
+
+Tests: `clip-test` all passed; `make check` exited 0 (no FAIL line; seq-test's ratchet timing check failed once at high load before it, alone, and passed twice when run again); `make golden` "the sound is as recorded".
+
+501, continued: clip-fuzz's round 4 (Builder T, on 2.4 merged), H1 to H3.
+
+- H1 (`core/seq.c`, `core/cmd.c`): a `REC_CLIP` ended before it began gave its player back the clip it held (`RN.was`)
+  and dropped the wait on its slot, so a stop that a move to another track or a delete had set was lost and the track
+  played an emptied slot with nothing waiting. Now `REC_CLIP` keeps what waited before it (`RN.wq`, passed to
+  `q_rec_new`), the rows move it as they move `was`, and the recording ended before it began leaves the player as it
+  was just before the `REC_CLIP`, its wait included.
+- H2 (`core/cmd.c`, UNDO): an undo or redo that empties a slot a launch waits on drops that wait, as a move or a delete
+  does. Tracks only: a strip's player holds its chosen clip, used or not.
+- H3: F4's family (a row put in, its empty slot chosen, then another clip chosen). `b23822e` already gives it back
+  exactly: its pin fails on `a492d42` and passes on `b23822e`.
+
+New `cliptest` checks, each failing on `a492d42`: "H3: undo then redo of a row put in, its empty slot chosen and then
+another, gives the project back exactly"; "H1: a REC_CLIP ended before it began leaves the player as before it: the stop
+a move or a delete set still waits, and the track stops" (both cases; fails on `b23822e` too); "H2: an undo that
+empties a slot a launch waits on drops the wait; what plays plays on" (fails on `b23822e` too).
+
+Tests (H1 to H3): `clip-test` all passed; `make check` exited 0 (no FAIL line); `make golden` "the sound is as recorded".
+
+501, continued: H2 widened (the design session, 17 December 2026; clip-fuzz seed 179).
+
+- An undo or redo that empties a track's chosen slot: if that slot was the chosen clip before the command undone (for a
+  redo: as the undo found it), it stays chosen, kept as an empty clip (`used` 1: answer B, the choice as the command
+  found it; the Move's recording undone in `tests/sampling.txt` is this case, unchanged). Otherwise the choice moves
+  as a delete's does (the owner's answer 3): the nearest clip above, else below, else the slot kept as an empty clip;
+  the other way gives it back, where the chosen clip is still as this one left it. Every step keeps each track's
+  chosen clip as it found it (`U[].psel`), and the undo of a group keeps them as it found them (`asel`); `u_sel_before`
+  answers from these. The design session's rule (17 December 2026), after a first form that moved the choice in both
+  cases failed `tests/sampling.txt`.
+- To carry that for more than one track at once, a step's chosen-clip marks are now one a track (`U[].scb[t]`,
+  `sca[t]`; `u_sc_sel[t]`, `u_sc_sela[t]`, -1 none), where they were one per step. `u_mark_sel` marks the group
+  just done or redone, `u_sel_redo` the group just undone; answer 3's undo (498) and F3 use them as before.
+  `cmd_clip.c`'s `clip_chosen_after` and `clip_chosen_set` (answer 3's rule) are shared through `cmd_int.h`.
+- New `cliptest` checks: "H2: an undo that empties the chosen slot chooses the nearest clip below (none above); its redo
+  gives the choice back" (seed 179's case; fails on `f89179c`); "H2: an undo that empties a slot that was chosen before
+  the command keeps it chosen, an empty clip" (fails with the choice made to move always).
+
+Tests (H2 widened): `clip-test` all passed; `tests/sampling.txt` unchanged and passing; `make check` exited 0 (no FAIL line); `make golden` "the sound is as recorded".
+
+## 502. The clip commands in random order: `clip-fuzz` (refactor phase 2, Builder T, 2.6)
+
+`tools/clipfuzz.c`, `make clip-fuzz`, in `make check` after `clip-test`, built as `clip-test` is. 200 fixed seeds, 60
+steps each, about 8 s in all: `REC_CLIP` (start, RECORD 2, RECORD 0), RECORD 1 and 0, `LAUNCH` (at once or at its time),
+a track's stop, `STOP_ALL`, `CLIP_MOVE`, `CLIP_COPY` (an own clip as the source now and then), `CLIP_HOLD`, `CLIP_PUT`,
+`CLIP_OP` 0 (an own clip now and then), `SCENE_OP` 0 to 3, `UNDO`, `REDO`, and time (1 to 400 blocks of 128). Each run:
+a fresh engine, the demo, notes in clips of tracks 6 and 7, five items laid on those two tracks and one own clip on
+each, row 16 copied (today a copied scene outlives the project, Q8, and would reach the next run), Play on.
+
+After every step: every track's player's clip and queued launch is none or a used slot, or its clip is an emptied slot
+while something waits on its launch time; every chosen clip is used; every item names a used clip; every used own
+clip's `src` is a session slot or 255; the recording's slot is a session slot; a refused command changed nothing (the
+project's text, both depths of the journal, the recording through `q_rec_*`, the players byte for byte); an UNDO then a
+REDO gives the project's text back (while no `REC_CLIP` recording runs; where a LAUNCH came after the step undone, the
+chosen clips are left out, audit 454 and answer B). On a failure: the seed, and the shortest sequence that still fails
+(steps taken out one at a time, then each stretch of time shortened). Strips' players are not checked: a strip's player
+holds its chosen clip, used or not.
+
+**What it found on today's engine** (the design session's answers, 17 December 2026, now in the spec):
+
+- F1: a scene pasted over a row empties a slot that the timeline's items play (`SCENE_OP a 1 b 1`, after row 16 is
+  copied). Builder E's 2.4.
+- F2 and G1: a player stays on an emptied slot until what waits on its launch time (a stop, or another clip) happens.
+  By design: the rule allows it.
+- F3: UNDO then REDO of a clip `REC_CLIP` recorded leaves the chosen clip the one before the recording (`REC_CLIP t 5 c
+  3`, a block, `RECORD 0`). Builder E's 2.5.
+- F4: UNDO then REDO of a row put in, the chosen clip on it, loses the chosen clip and the empty clip `row_chosen` made
+  (`SCENE_OP a 1 b 2`, `LAUNCH t 2 c 2 a 0`). Builder E's 2.5.
+- G2: a slot F1 left empty, recorded into and emptied again by a recording ended before it began. Let pass with its
+  cause, on the same track and slot, until the merge.
+- G3: UNDO then REDO of a move within a track gives back the chosen clip as the move left it, over a LAUNCH made since.
+  By design (454): the chosen clips are left out of that comparison when a LAUNCH came after the step undone.
+
+**Expected failures, by name, until Builder E's 2.2 to 2.5 are merged (2.8 removes them):** Q3 (a delete; a move to
+another track), Q4 (a delete of the playing clip), Q6 (a delete of a session clip; a move to another track), an own
+clip that `CLIP_OP` 0 emptied while items play it (the owner's decision: it stays a clip), F1, F3 and F4. Each is let
+pass only on the track of the step that broke it (F1: every track the paste broke), only when that step is the command
+named, and only while it stays broken; or broken again later on the same track and slot (G2). F3 and F4 are let pass
+only when putting back what each changes (the chosen clip; F4 also the used mark of the empty clip, lost or one row
+on; F3 also, where Q3 had left the chosen clip on an empty slot, that slot's used mark) gives the project's text back
+exactly. Nothing else is skipped. Taken out by hand, the Q4 entry makes the check fail at once (seed 22).
+
+Tests: `make check` exit 0; `make golden` matches.
+
+## 503. The page's copy of the recording rule held to the engine's; LINK not offered without a session clip (refactor phase 2, Builder T, 2.7)
+
+On Builder E's 2.1 merged (`5f2decf`, audit 497). `w_rec_rule()` answers for the command at `w_cmdbuf()`: 0 allow, 1
+refuse, 2 nothing to do, 3 end first.
+
+- **`web/test.mjs`, new check:** with a `REC_CLIP` recording running (track 2, clip 6), every command the engine lists
+  (`w_cmds`) whose class in `core/cmd.def` is not `RC_MOVE`, `RC_COPY` or `RC_PUT`, with the fields that matter, is
+  packed into `w_cmdbuf` as the page packs it and asked of `w_rec_rule()`; `busyClip` is asked with the clip as the
+  page's copy has it, as `send1` gives it. The page refuses exactly where the engine answers 1. Fields: the clip being
+  recorded, another clip, another track; `LANE_SET` b 0 to 5; `CAPTURE` a 0 to 2; `PARAM_SET` locks on steps 0, 7
+  and 255 (the sound, the mixer, another clip), values with no step (b -1, -2), the sequencer's other values, and the
+  clip's own SPEED, FEEL, LENGTH and DIRECTION changed, as they are, out of range, with no session clip named (the
+  chosen clip), on an own clip's number and on another clip; `CLIP_LEN` and `CLIP_SPAN` changed, as they are, and out
+  of range. 90 cases are answered other than 0: 55 refused, 15 nothing to do, 20 end first; none disagrees.
+- **Where they disagreed** (the design session's answers D1 to D4, 17 December 2026, in the spec):
+  - D1: a move, a copy and a paste of or onto a slot being recorded into are refused by the engine (code 2, its words)
+    and were never `busyClip`'s; they stay the engine's (the page's own guards in `pasteClip`, `cutClip` and the
+    drops as they were). A second new check: each onto the slot being recorded into is refused with code 2 and its
+    words, the project unchanged.
+  - D2: a shape or one of the clip's own values set to what the clip has already: the engine does nothing (2); the
+    page refused it as being recorded. `busyClip(name, k, q)` now takes the page's copy of the clip and works out, by
+    the engine's arithmetic (`span_do`, `len_do`, `m_clip_bound`, `m_clip_fit`, `seq_changes`), whether anything
+    would change; if not, the page sends it.
+  - D3: `PARAM_SET` is a lock when b is a step, 0 to 255, as the engine reads it, no longer by the page's own `lock`
+    mark. Every record the page builds has b a step exactly when `lock` is set: nothing a player sees changes.
+  - D4: the clip's own values with no session clip named mean the track's chosen clip, as in the engine; `busyClip`
+    names it from the page's copy. `send1` (`web/js/main.js`) gives `busyClip` that copy: the clip named, else the
+    track's chosen one. `CLIP_SPAN` and `CLIP_LEN` left `BUSY` for the shape test.
+  With `cmds.js` as it was before, the check fails (D2 and D4 cases).
+- **The LINK row** (`main.js`, the timeline item's menu): LINK IT TO ITS CLIP AGAIN is not offered for an own clip whose
+  `src` is 255 (its session clip gone: Builder E's 2.4 makes such clips and refuses LINK on them). Its words are said
+  from its answer, through `landSay`, once the page's copy has reached the answer's revision; a refusal says the
+  engine's own words instead.
+
+Tests: `make web`; `make check` exit 0 (`web-test` all passed, the two new checks among them; `clip-fuzz` 0 failing; a first
+run's `seq-test` timing check, "never stall a block", failed at a load of about 5 with a 3.5 ms block and passed alone at
+383 us, then the whole run again exited 0); `make golden` "the sound is as recorded". Self-tests in one page
+(`?fresh&vol=0&selftest`, 1600 by 1000), the 51 numbered tests `edit304` to `x1` in order: 48 passed, `rec474` (the
+page's guard on a clip being recorded into) among them; `sel430`, `keys423` and `kitname` failed, the three that fail on
+the baseline in the full run.
+
+## 504. `clip-fuzz` on the engine with the owner's answers; the page's tests follow them; a check of the LINK row (refactor phase 2, Builder T, 2.8)
+
+On Builder E's 2.2 to 2.5 merged (`a492d42`, `b23822e`; audits 498 to 501).
+
+- **`clip-fuzz`'s expected failures:** Q3 (both), Q4, Q6 (both), the own-clip delete and F1 never fire on 2.2 to 2.4 and
+  left the list; F3 and F4 never fire on 2.5 and left it, and with them the code that let an undo's failure pass for
+  them. H3 (an empty clip a LAUNCH made on a row put in, lost by undo and redo) was part of F4 and is fixed with it.
+- **What the old list had hidden** (the design session's answers, 17 December 2026, in the spec under 2.5):
+  - H1: a recording ended before it began puts its track back on an emptied slot, its stop lost (`LAUNCH t 6 c 1 a 1`, a
+    block, `CLIP_MOVE t 6 c 1 a 7 b 2`, `REC_CLIP t 6 c 4`, `RECORD 0`; or a delete in place of the move).
+  - H2: an undo that empties a slot leaves a launch waiting on it, and the track's choice on it (`CLIP_MOVE t 5 c 0 a 2 b
+    0`, `CLIP_COPY t 5 c 1 a 5 b 0`, `LAUNCH t 5 c 0 a 1`, `UNDO`).
+  Both are Builder E's next step and stay on the list by name until it is merged, each let pass only on its own cause: H1
+  when the step ended the track's `REC_CLIP` recording and its player is left on an emptied slot with nothing waiting;
+  H2 when an UNDO leaves a launch waiting on a slot that holds no clip, or an UNDO or REDO empties the track's chosen
+  slot with the choice left on it. G2's rule (broken again later on the same track and slot) also reaches the undo
+  rule, for the used mark of such an empty chosen slot alone: seed 179, where a row put in, undone and redone marks it.
+  200 seeds, 0 failing, about 8 s: H1 let pass twice, H2 twice, G2 twice.
+- **The page's self-tests:** none pinned today's Q3, Q4 or Q6. On 2.2 to 2.4 merged, the 51 in order (`edit304` to `x1`,
+  1600 by 1000): 48 passed; `sel430`, `keys423` and `kitname` failed in the fields they failed in before the merge.
+- **New self-test `link504`** (the LINK row of 503): an item on BASS made its own offers LINK IT TO ITS CLIP AGAIN; its
+  words are not said when it is picked and are said once its answer has come; the item is linked again; made its own
+  again and its session clip deleted, its own clip's `src` is 255 (answer 6) and the menu has no LINK row; BASS is left
+  as it was found. 2.7's code before it said the words at once and offered the row at `src` 255.
+
+Tests: `make web`; `make check` exit 0 (`clip-fuzz` 0 failing, 7.5 s; `web-test` all passed); `make golden` "the sound is as
+recorded". Self-tests in one page (`?fresh&vol=0&selftest`, 1600 by 1000) on 2.5 merged, the 52 in order (`edit304` to
+`x1`, `link504` after `answer1`): 51 passed, `link504`, `sel430` and `keys423` among them; `kitname` failed (its take-off,
+`offTaken`), as on the baseline. H1 and H2 come off the list with Builder E's next commit.
+
+504, continued: the list emptied, on Builder E's H1 and H2 (`2ca7659`, which holds `f89179c`; more of 501). H1, H2 (both
+names) and G2 left `clip-fuzz`, and with them every line of code that let a failure pass: the list, the causes, the
+per-track and per-slot memory, and the undo rule's allowance for an empty chosen slot's mark. What stays is the undo
+rule's own exception by design (G3: the chosen clips left out of the comparison where a LAUNCH came after the step
+undone). 200 seeds, 0 failing, about 8 s, nothing let pass: seed 179 (H2's launch and chosen clip, and the row put in
+after it) passes on `chosen` and on `undo`; seeds 152, 188 and 196 pass.
+
+Tests: `make web`; `make check` exit 0; `make golden` "the sound is as recorded". `web/js/main.js` is unchanged since the
+self-tests above.

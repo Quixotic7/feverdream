@@ -11,6 +11,7 @@
 #   make bench      how long a block of sound takes here (make bench-move builds the same for the Move)
 #   make cmd-test   the command layer: replay, no hidden state, refusals
 #   make clip-test  the clip operations as they are today (docs/CLIP-OPS-INVENTORY.md)
+#   make clip-fuzz  the clip commands in random order: the rules every step keeps (docs/REFACTOR-SPEC.md 2.6)
 #   make check      all of the checks above, one after another
 TARGET ?= sim
 B := build/$(TARGET)
@@ -36,7 +37,7 @@ vpath %.c core plat/move plat/sim plat/net plat/fm1
 griii-maps-test:
 	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
 
-.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test clip-test seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
+.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test clip-test clip-fuzz seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -147,6 +148,12 @@ build/tools/fd-cliptest: tools/cliptest.c tools/scenes.h $(ENGINE_SRC) $(wildcar
 # the clip operations as they are: move, copy, paste, delete and the scene rows, with undo and redo (docs/CLIP-OPS-INVENTORY.md)
 clip-test: build/tools/fd-cliptest
 	@build/tools/fd-cliptest
+build/tools/fd-clipfuzz: tools/clipfuzz.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/clipfuzz.c $(ENGINE_SRC) -lm
+# the clip commands in random order from fixed seeds: the rules every step keeps (docs/REFACTOR-SPEC.md, phase 2, 2.6)
+clip-fuzz: build/tools/fd-clipfuzz
+	@build/tools/fd-clipfuzz
 build/tools/fd-seqtest: tools/seqtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/seqtest.c $(ENGINE_SRC) -lm
@@ -454,4 +461,4 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test sel-test golden cmd-test clip-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test
+check: test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test

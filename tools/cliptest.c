@@ -139,7 +139,36 @@ static void test_move(void)
     snprintf(why, sizeof why, "result %d; depth %d to %d; undo %s; redo %s; track 3 clip 6: %d notes; track 2's chosen clip %d (used %d)", o.res, o.d0, o.d1,
              o.undo_ok ? "exact" : "DIFFERS", o.redo_ok ? "exact" : "DIFFERS", nn(2, 5), P.t[1].clip_sel + 1, used(1, P.t[1].clip_sel));
     ok("move across tracks onto an empty slot: two joined steps; undo and redo exact", o.res == 0 && o.d1 == o.d0 + 2 && o.undo_ok && o.redo_ok && nn(2, 5) == 3, why);
-    ok("Q3: move across tracks leaves the track it left with its chosen clip on the slot it emptied, not used", P.t[1].clip_sel == 0 && !used(1, 0), why);
+    ok("Q3: move across tracks of a track's only clip, chosen: its chosen slot stays, marked as a clip (empty, used)", P.t[1].clip_sel == 0 && used(1, 0) && nn(1, 0) == 0, why);
+    done(&o);
+    /* .. the chosen clip moved to another track: the nearest clip above becomes the chosen one, else the nearest below (the owner's answer 3, 498) */
+    {
+        int k, sel[3];
+        for (k = 0; k < 3; k++) {
+            fresh();
+            notes(1, 6, 2);                             /* the clip chosen and moved: slot 7 */
+            if (k == 0)
+                notes(1, 2, 1), notes(1, 4, 1), notes(1, 9, 1);     /* above at 3 and 5, below at 10: 5 */
+            else if (k == 1)
+                notes(1, 9, 1), notes(1, 12, 1);        /* none above, below at 10 and 13: 10 */
+            C(FC_LAUNCH, 1, 6, 4, 0, 0, 0);             /* (chosen only) */
+            if (k > 0)
+                C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);        /* (the starter clip on slot 1 out) */
+            C(FC_CLIP_MOVE, 1, 6, 2, 5, 0, 0);
+            sel[k] = P.t[1].clip_sel;
+        }
+        snprintf(why, sizeof why, "with clips above at 3 and 5: chosen %d; none above, below at 10: %d; with no other clip: %d (used %d)", sel[0] + 1, sel[1] + 1, sel[2] + 1,
+                 used(1, sel[2]));
+        ok("Q3: move of the chosen clip to another track: the nearest clip above is chosen, else the nearest below, else its slot, marked as a clip", sel[0] == 4
+           && sel[1] == 9 && sel[2] == 6 && used(1, 6), why);
+    }
+    /* .. and undo gives back the chosen clip as it was before the move, redo as the move left it (498) */
+    fresh();
+    notes(1, 6, 2), notes(1, 2, 1);
+    C(FC_LAUNCH, 1, 6, 4, 0, 0, 0);
+    o = round_trip(FC_CLIP_MOVE, 1, 6, 2, 5);
+    snprintf(why, sizeof why, "undo %s; redo %s; chosen after the redo %d", o.undo_ok ? "exact" : "DIFFERS", o.redo_ok ? "exact" : "DIFFERS", P.t[1].clip_sel + 1);
+    ok("Q3: undo of a move of the chosen clip to another track gives back the chosen clip, redo the nearest one again", o.undo_ok && o.redo_ok && P.t[1].clip_sel == 2, why);
     done(&o);
     /* .. the track it left, playing it: stopped as a deleted clip's is; undo does not start it again */
     fresh();
@@ -180,7 +209,8 @@ static void test_move(void)
     ok("Q2: move's refusal on a recorded slot answers code 2 (FD_E_REC_BUSY) and keeps words of its own", R.result == -1 && R.code == FD_E_REC_BUSY && fd_cmd_rec_busy(&R)
        && strncmp(R.err, "That clip is being recorded", 27), why);
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
-    /* the plain Record's playing clip (the transport's Record over a clip that was there): a move refuses it */
+    /* the plain Record's playing clip (the transport's Record over a clip that was there): a move from it and a copy or paste onto it are refused; a
+     * copy from it is taken (the owner's answer 1, 497) */
     fresh();
     notes(1, 0, 3);
     C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0);
@@ -193,9 +223,15 @@ static void test_move(void)
     {
         char w2[400];
         const int mv = refused(FC_CLIP_MOVE, 1, 0, 1, 9, "That slot is being recorded into. Nothing moves to or from it", w2, sizeof w2);
-        const int cp = C(FC_CLIP_COPY, 1, 0, 1, 9, 0, 0), ps = (C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0), C(FC_CLIP_PUT, 1, 0, 0, 0, 0, 0));
-        snprintf(why + strlen(why), sizeof why - strlen(why), "; move: %s; copy from it %d, paste onto it %d", w2, cp, ps);
-        ok("Q1: the transport's Record into a playing clip: a move from it is refused, a copy from it and a paste onto it are taken", q_rec_slot(1, 0) == 0 && mv && cp == 0 && ps == 0, why);
+        const int cp = C(FC_CLIP_COPY, 1, 0, 1, 9, 0, 0);
+        char w3[400], w4[400];
+        int onto, ps;
+        C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
+        ps = refused(FC_CLIP_PUT, 1, 0, 0, 0, "Nothing is pasted onto a slot being recorded into", w3, sizeof w3) && R.code == FD_E_REC_BUSY;
+        onto = refused(FC_CLIP_COPY, 1, 9, 1, 0, "Nothing is copied onto a slot being recorded into", w4, sizeof w4) && R.code == FD_E_REC_BUSY;
+        snprintf(why + strlen(why), sizeof why - strlen(why), "; move: %s; copy from it %d; paste onto it: %s; copy onto it: %s", w2, cp, w3, w4);
+        ok("Q1: the transport's Record into a playing clip: a move from it, a paste onto it and a copy onto it are refused (code 2); a copy from it is taken",
+           q_rec_slot(1, 0) == 0 && mv && cp == 0 && nn(1, 9) == 3 && ps && onto, why);
     }
     C(FC_RECORD, -1, -1, 0, 0, 0, 0), C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     /* an audio clip across tracks: refused; within its own track: taken */
@@ -279,9 +315,12 @@ static void test_copy(void)
     notes(1, 0, 3);
     C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
     ok("copy onto the slot being recorded into is refused, nothing changed",
-       refused(FC_CLIP_COPY, 1, 0, 1, 4, "Nothing is copied from or onto a slot being recorded into", why, sizeof why), why);
-    ok("copy from the slot being recorded into is refused, nothing changed",
-       refused(FC_CLIP_COPY, 1, 4, 1, 9, "Nothing is copied from or onto a slot being recorded into", why, sizeof why), why);
+       refused(FC_CLIP_COPY, 1, 0, 1, 4, "Nothing is copied onto a slot being recorded into", why, sizeof why), why);
+    {   /* (the owner's answer 1, 497: the clip as it is at that moment, the recording going on) */
+        const int d0 = u_depth(), r = C(FC_CLIP_COPY, 1, 4, 1, 9, 0, 0);
+        snprintf(why, sizeof why, "result %d, depth %d to %d, clip 10 used %d, recording %d", r, d0, u_depth(), used(1, 9), q_rec_clip(1));
+        ok("Q1: copy from the slot being recorded into is taken: one step, the recording goes on", r == 0 && u_depth() == d0 + 1 && used(1, 9) && q_rec_clip(1) == 4, why);
+    }
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     /* audio */
     fresh();
@@ -404,17 +443,55 @@ static void test_delete(void)
     snprintf(why, sizeof why, "depth %d to %d; undo %s; redo %s; used %d, chosen %d", o.d0, o.d1, o.undo_ok ? "exact" : "DIFFERS", o.redo_ok ? "exact" : "DIFFERS", used(1, 3),
              P.t[1].clip_sel);
     ok("delete: one step; undo and redo exact", o.d1 == o.d0 + 1 && o.undo_ok && o.redo_ok && !used(1, 3) && nn(1, 3) == 0, why);
-    ok("Q3: delete leaves the track's chosen clip on the slot it emptied, not used", P.t[1].clip_sel == 3 && !used(1, 3), why);
+    ok("Q3: delete of the chosen clip: the nearest clip above is chosen (the starter clip on slot 1); undo gives it back", P.t[1].clip_sel == 0 && !used(1, 3), why);
     done(&o);
-    /* the clip that plays, deleted: its player is left on the slot */
+    /* .. none above: the nearest below; none at all: its slot, marked as a clip (the owner's answer 3, 499) */
+    {
+        int k, sel[2], u2;
+        for (k = 0; k < 2; k++) {
+            fresh();
+            notes(1, 3, 3);
+            if (k == 0)
+                notes(1, 8, 1), notes(1, 12, 1);
+            C(FC_LAUNCH, 1, 3, 4, 0, 0, 0);
+            C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);            /* (the starter clip on slot 1 out) */
+            C(FC_CLIP_OP, 1, 3, 0, 0, 0, 0);
+            sel[k] = P.t[1].clip_sel;
+        }
+        u2 = used(1, 3);
+        snprintf(why, sizeof why, "below at 9 and 13: chosen %d; no other clip: chosen %d, used %d, %d notes", sel[0] + 1, sel[1] + 1, u2, nn(1, 3));
+        ok("Q3: delete of the chosen clip with none above: the nearest below is chosen; with no other clip its slot stays chosen, an empty clip", sel[0] == 8
+           && sel[1] == 3 && u2 && nn(1, 3) == 0, why);
+    }
+    /* the clip that plays, deleted: its track stops at its launch time, as a move to another track stops it (the owner's answer 4, 499) */
     fresh();
-    notes(1, 0, 3);
+    notes(1, 0, 3), notes(1, 5, 1);
     C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
     C(FC_PLAY, -1, -1, 1, 0, 0, 0);
     play(0.01);
-    C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);
-    snprintf(why, sizeof why, "playing %d, waiting %d", Q.tr[1].clip, Q.tr[1].queued);
-    ok("Q4: delete of the clip that plays leaves its player on the emptied slot", Q.tr[1].clip == 0 && Q.tr[1].queued == -1, why);
+    {
+        int q1, pl2;
+        C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);
+        q1 = Q.tr[1].queued;
+        play(2.5);
+        pl2 = Q.tr[1].clip;
+        snprintf(why, sizeof why, "after the delete: waiting %d; at its launch time: playing %d", q1, pl2);
+        ok("Q4: delete of the clip that plays: its track stops at its launch time", q1 == -2 && pl2 == -1, why);
+    }
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* .. and a launch waiting on the clip deleted is dropped */
+    fresh();
+    notes(1, 0, 3), notes(1, 5, 1);
+    C(FC_LAUNCH, 1, 5, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.01);
+    C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+    {
+        const int q0 = Q.tr[1].queued;
+        C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);
+        snprintf(why, sizeof why, "waiting %d before, %d after; playing %d", q0, Q.tr[1].queued, Q.tr[1].clip);
+        ok("Q4: delete of a clip waiting to start: the wait is dropped, the clip that plays plays on", q0 == 0 && Q.tr[1].queued == -1 && Q.tr[1].clip == 5, why);
+    }
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     /* the slot being recorded into: not refused; the recording ends first and Record goes off */
     fresh();
@@ -426,13 +503,51 @@ static void test_delete(void)
         ok("delete of the slot being recorded into is taken: the recording ends first, Record off", r == 0 && q_rec_clip(1) == -1 && !Q.rec && !used(1, 4), why);
     }
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
-    /* a timeline item of the slot: left pointing at it */
+    /* a timeline item of the slot: it plays one new own clip holding the notes, one undo (the owner's answer 6, 499) */
+    fresh();
+    notes(1, 0, 3), notes(1, 4, 1);
+    C(FC_LAUNCH, 1, 4, 4, 0, 0, 0);
+    C(FC_ARR_PUT, 1, -1, 0, 1, 0, 0);
+    o = round_trip(FC_CLIP_OP, 1, 0, 0, 0);
+    {
+        const int it = P.t[1].na ? P.t[1].arr[0].clip : -1;
+        snprintf(why, sizeof why, "undo %s; redo %s; depth %d to %d; items %d, the first plays clip %d (%d notes, from %d)", o.undo_ok ? "exact" : "DIFFERS",
+                 o.redo_ok ? "exact" : "DIFFERS", o.d0, o.d1, P.t[1].na, it, it >= FD_NC ? nn(1, it) : -1, it >= FD_NC ? P.t[1].clip[it].src : -1);
+        ok("Q6: delete of a clip items play: they play one new own clip with its notes, from no session clip (255); three steps, one undo", o.undo_ok && o.redo_ok
+           && o.d1 == o.d0 + 3 && it >= FD_NC && nn(1, it) == 3 && P.t[1].clip[it].src == 255 && !used(1, 0), why);
+    }
+    done(&o);
+    /* .. with no own slot free: refused, nothing changed */
     fresh();
     notes(1, 0, 3);
     C(FC_ARR_PUT, 1, -1, 0, 1, 0, 0);
-    C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);
-    snprintf(why, sizeof why, "items %d, the first plays clip %d", P.t[1].na, P.t[1].na ? P.t[1].arr[0].clip : -1);
-    ok("delete leaves a timeline item of the slot in place, on the emptied slot", P.t[1].na >= 1 && P.t[1].arr[0].clip == 0, why);
+    {
+        int i;
+        for (i = FD_NC; i < FD_NCA; i++)
+            P.t[1].clip[i].used = 1;
+        ok("Q6: delete of a clip items play, with no own slot free: refused, nothing changed",
+           refused(FC_CLIP_OP, 1, 0, 0, 0, "No room on the timeline for its copy: take an own clip out", why, sizeof why), why);
+    }
+    /* an own clip (16 and up) items play, deleted: its notes emptied, it stays a clip they play; one that no item plays: deleted as it was (the owner's
+     * choice b, 17 December 2026, 499) */
+    fresh();
+    notes(1, 0, 3);
+    C(FC_ARR_PUT, 1, -1, 0, 1, 0, 0);
+    {
+        const int own = C(FC_ARR_EDIT, 1, -1, 0, 6, 0, 0);
+        int r2;
+        o = round_trip(FC_CLIP_OP, 1, own, 0, 0);
+        snprintf(why, sizeof why, "own clip %d: used %d, %d notes, the item plays %d; depth %d to %d; undo %s; redo %s", own, own >= FD_NC ? used(1, own) : -1,
+                 own >= FD_NC ? nn(1, own) : -1, P.t[1].arr[0].clip, o.d0, o.d1, o.undo_ok ? "exact" : "DIFFERS", o.redo_ok ? "exact" : "DIFFERS");
+        ok("Q6: delete of an own clip items play: its notes emptied, it stays a clip (used) they play; one step", own >= FD_NC && used(1, own) && nn(1, own) == 0
+           && P.t[1].arr[0].clip == own && o.d1 == o.d0 + 1 && o.undo_ok && o.redo_ok, why);
+        done(&o);
+        C(FC_ARR_DEL, 1, -1, 0, 0, 0, 0);               /* (no item plays it now) */
+        notes(1, own, 2);
+        r2 = C(FC_CLIP_OP, 1, own, 0, 0, 0, 0);
+        snprintf(why, sizeof why, "result %d; used %d, %d notes", r2, used(1, own), nn(1, own));
+        ok("delete of an own clip no item plays: emptied and no longer a clip, as it was", r2 == 0 && !used(1, own) && nn(1, own) == 0, why);
+    }
 }
 
 /* ------------------------------------------------------------------ the scene row commands (SCENE_OP) */
@@ -473,13 +588,10 @@ static void test_rows(void)
              nn(1, 5), nn(2, 5));
     ok("paste a scene over another: row 6 holds row 3's clips; undo and redo exact", o.d1 == o.d0 + 1 && o.undo_ok && o.redo_ok && nn(1, 5) == 3 && nn(2, 5) == 0, why);
     done(&o);
-    /* a copied scene outlives its project, as a held clip does not */
+    /* a copied scene is forgotten with its project, as a held clip is (the owner's answer 8, 500) */
     C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
-    {
-        const int r = C(FC_SCENE_OP, -1, -1, 5, 1, 0, 0);
-        snprintf(why, sizeof why, "paste after a new project: result %d \"%s\"; row 6 track 2: %d notes", r, R.err, nn(1, 5));
-        ok("Q8: a scene copied is pasted into the next project (a held clip is forgotten with its project)", r == 0 && nn(1, 5) == 3, why);
-    }
+    ok("Q8: a scene copied is forgotten when a project is made: a paste is refused, nothing changed",
+       refused(FC_SCENE_OP, -1, -1, 5, 1, "No scene is copied yet", why, sizeof why), why);
     /* refusals */
     fresh();
     ok("insert a scene at the sixteenth is refused", refused(FC_SCENE_OP, -1, -1, FD_NC - 1, 2, "Scene 16 is not empty: there is no room to put a scene in", why, sizeof why), why);
@@ -501,16 +613,219 @@ static void test_rows(void)
             src1 = P.t[1].clip[own].src;
         item1 = P.t[1].na ? P.t[1].arr[0].clip : -1;
         snprintf(why, sizeof why, "own clip %d, made from clip %d; after a scene put in above: from %d (the session clip is now clip %d), the item plays %d", own, src0, src1, 5, item1);
-        ok("Q5: a scene put in above leaves an own clip's session clip (src) where it was, while the session clip moved down", own >= FD_NC && src0 == 4 && src1 == 4
+        ok("Q5: a scene put in above moves an own clip's session clip (src) with its row, as the session clip moved down", own >= FD_NC && src0 == 4 && src1 == 5
            && nn(1, 5) == 3, why);
+        UNDO();
+        snprintf(why, sizeof why, "after the undo: from %d", own >= FD_NC ? P.t[1].clip[own].src : -1);
+        ok("Q5: undo of the scene put in gives the own clip's session clip back", own >= FD_NC && P.t[1].clip[own].src == 4, why);
+        REDO();
+        C(FC_SCENE_OP, -1, -1, 1, 3, 0, 0);             /* the scene put in taken out again: it moves back up */
+        src1 = own >= FD_NC ? P.t[1].clip[own].src : -1;
+        o = round_trip(FC_SCENE_OP, -1, -1, 4, 3);      /* its own row taken out: none */
+        snprintf(why, sizeof why, "a scene taken out above: from %d; its own row taken out: from %d; undo %s; redo %s", src1, own >= FD_NC ? P.t[1].clip[own].src : -1,
+                 o.undo_ok ? "exact" : "DIFFERS", o.redo_ok ? "exact" : "DIFFERS");
+        ok("Q5: a scene taken out above moves it up; its own row taken out leaves it none (255); undo and redo exact", src1 == 4 && own >= FD_NC
+           && P.t[1].clip[own].src == 255 && o.undo_ok && o.redo_ok, why);
+        done(&o);
+        {
+            const int lk = refused(FC_ARR_EDIT, 1, -1, 0, 7, "Its session clip is gone: there is nothing to link it to", why, sizeof why);     /* (the item at sixteenth 0) */
+            ok("LINK IT TO ITS CLIP AGAIN on an own clip with no session clip (255) is refused, code 1, nothing changed", lk && R.code == FD_E_REFUSED, why);
+        }
+        {   /* .. and a session clip of none is saved as 255 and read back as 255 */
+            size_t n;
+            char *x = st_to_text(&P, &n);
+            fd_cmd k = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+            int ld;
+            ld = fd_cmd_apply(&k, x, (int)n, &R);
+            snprintf(why, sizeof why, "loaded %d; own clip %d from %d", ld, own, own >= FD_NC ? P.t[1].clip[own].src : -1);
+            ok("an own clip's session clip of none (255) is saved and read back as none", ld && own >= FD_NC && P.t[1].clip[own].src == 255, why);
+            free(x);
+        }
     }
-    /* move across tracks: the items and own clips of the track it left stay on the emptied slot */
+    /* a scene pasted over a row whose slot items play, the copied row's slot empty: the slot stays a clip, empty (F1, 500) */
+    fresh();
+    notes(1, 1, 3);
+    C(FC_ARR_PUT, 1, -1, 0, 1, 1, 0);
+    C(FC_SCENE_OP, -1, -1, 5, 0, 0, 0);                 /* (an empty row copied) */
+    o = round_trip(FC_SCENE_OP, -1, -1, 1, 1);
+    snprintf(why, sizeof why, "undo %s; redo %s; track 2 slot 2: used %d, %d notes; the item plays %d", o.undo_ok ? "exact" : "DIFFERS", o.redo_ok ? "exact" : "DIFFERS",
+             used(1, 1), nn(1, 1), P.t[1].na ? P.t[1].arr[0].clip : -1);
+    ok("F1: a scene pasted over a slot items play, empty in the copied row: it stays a clip, empty, they play; undo and redo exact", o.undo_ok && o.redo_ok
+       && used(1, 1) && nn(1, 1) == 0 && P.t[1].arr[0].clip == 1, why);
+    done(&o);
+    /* move across tracks: the items of the clip on the track it left play one new own clip holding its notes; an own clip made from it keeps its notes, its
+     * session clip none (the owner's answer 6, 498) */
+    fresh();
+    notes(1, 0, 3);
+    C(FC_ARR_PUT, 1, -1, 0, 1, 0, 0), C(FC_ARR_PUT, 1, -1, 2, 1, 0, 0), C(FC_ARR_PUT, 1, -1, 4, 1, 0, 0);
+    {
+        const int was = C(FC_ARR_EDIT, 1, -1, 4 * 16, 6, 0, 0);     /* the third item made its own: an own clip whose session clip is 1 */
+        int it0, it1, it2, d1;
+        notes(1, 3, 1);
+        C(FC_LAUNCH, 1, 3, 4, 0, 0, 0);                 /* (another clip chosen: answer 3 has its own checks) */
+        C(FC_NOTE_TOGGLE, 1, was, 7, 70, 0, 0);         /* (its notes its own now: 4) */
+        o = round_trip(FC_CLIP_MOVE, 1, 0, 2, 5);
+        it0 = P.t[1].arr[0].clip, it1 = P.t[1].arr[1].clip, it2 = P.t[1].arr[2].clip;
+        snprintf(why, sizeof why, "result %d; depth %d to %d; undo %s; redo %s; items play %d, %d, %d; the new own clip: %d notes, from %d; the own clip made before: %d notes, "
+                 "from %d", o.res, o.d0, o.d1, o.undo_ok ? "exact" : "DIFFERS", o.redo_ok ? "exact" : "DIFFERS", it0, it1, it2, it0 >= FD_NC ? nn(1, it0) : -1,
+                 it0 >= FD_NC ? P.t[1].clip[it0].src : -1, was >= FD_NC ? nn(1, was) : -1, was >= FD_NC ? P.t[1].clip[was].src : -1);
+        ok("Q6: move across tracks: the items of the clip play one new own clip with its notes, an own clip made from it keeps its own, both from no session clip "
+           "(255); one undo", o.res == 0 && o.undo_ok && o.redo_ok && it0 >= FD_NC && it1 == it0 && it2 == was && nn(1, it0) == 3
+           && P.t[1].clip[it0].src == 255 && nn(1, was) == 4 && P.t[1].clip[was].src == 255 && !used(1, 0), why);
+        d1 = o.d1;
+        done(&o);
+        UNDO();
+        snprintf(why, sizeof why, "after one undo: items play %d, %d, %d; clip 1 %d notes; depth %d to %d", P.t[1].arr[0].clip, P.t[1].arr[1].clip, P.t[1].arr[2].clip, nn(1, 0),
+                 d1, u_depth());
+        ok("Q6: one undo of it takes four steps, one group, and gives back the clip, its items and the own clip's session clip", d1 - u_depth() == 4
+           && P.t[1].arr[0].clip == 0 && P.t[1].arr[1].clip == 0 && P.t[1].arr[2].clip == was && nn(1, 0) == 3 && P.t[1].clip[was].src == 0, why);
+    }
+    /* .. and with no own slot free for the copy: refused, nothing changed */
     fresh();
     notes(1, 0, 3);
     C(FC_ARR_PUT, 1, -1, 0, 1, 0, 0);
-    C(FC_CLIP_MOVE, 1, 0, 2, 5, 0, 0);
-    snprintf(why, sizeof why, "items %d, the first plays clip %d (used %d)", P.t[1].na, P.t[1].na ? P.t[1].arr[0].clip : -1, used(1, 0));
-    ok("Q6: move across tracks leaves the timeline's items of the clip on the emptied slot of the track it left", P.t[1].na >= 1 && P.t[1].arr[0].clip == 0 && !used(1, 0), why);
+    {
+        int i;
+        for (i = FD_NC; i < FD_NCA; i++)                /* (every own slot taken) */
+            P.t[1].clip[i].used = 1;
+        ok("Q6: move across tracks of a clip items play, with no own slot free: refused, nothing changed",
+           refused(FC_CLIP_MOVE, 1, 0, 2, 5, "No room on the timeline for its copy: take an own clip out", why, sizeof why), why);
+        ok("Q6: .. while a move within its track is taken", C(FC_CLIP_MOVE, 1, 0, 1, 5, 0, 0) == 0 && P.t[1].arr[0].clip == 5, "");
+    }
+}
+
+/* ------------------------------------------------------------------ undo then redo exact (refactor phase 2.5, clip-fuzz's F3 and F4, docs/M0-AUDIT.md 501) */
+static void test_exact(void)
+{
+    char why[400];
+    char *a, *b;
+    int sel;
+    /* F3: a clip REC_CLIP recorded, its recording ended: undo takes it out and gives back the chosen clip before it; redo gives back the clip and the
+     * chosen clip as the recording left it */
+    fresh();
+    C(FC_REC_CLIP, 5, 3, 0, 0, 0, 0);
+    w_render(128);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    a = text(), sel = P.t[5].clip_sel;
+    UNDO();
+    REDO();
+    b = text();
+    snprintf(why, sizeof why, "chosen %d after the recording, %d after undo and redo; the project %s", sel + 1, P.t[5].clip_sel + 1, same(a, b) ? "as it was" : "DIFFERS");
+    ok("F3: undo then redo of a clip REC_CLIP recorded gives the project back exactly, its chosen clip as the recording left it", sel == 3 && P.t[5].clip_sel == 3 && same(a, b), why);
+    free(a), free(b);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* F4: a row put in, then its empty slot chosen (a clip now): undo then redo gives the chosen clip and that empty clip back */
+    fresh();
+    C(FC_SCENE_OP, -1, -1, 1, 2, 0, 0);
+    C(FC_LAUNCH, 2, 2, 0, 0, 0, 0);
+    a = text(), sel = P.t[2].clip_sel;
+    UNDO();
+    REDO();
+    b = text();
+    snprintf(why, sizeof why, "chosen %d after the launch, %d after undo and redo (used %d); the project %s", sel + 1, P.t[2].clip_sel + 1, used(2, 2),
+             same(a, b) ? "as it was" : "DIFFERS");
+    ok("F4: undo then redo of a row put in, its slot chosen since, gives the project back exactly", sel == 2 && P.t[2].clip_sel == 2 && used(2, 2) && same(a, b), why);
+    free(a), free(b);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* .. while a clip chosen after the undo stays chosen through the redo */
+    fresh();
+    notes(2, 9, 1);
+    C(FC_SCENE_OP, -1, -1, 1, 2, 0, 0);
+    C(FC_LAUNCH, 2, 2, 4, 0, 0, 0);
+    UNDO();
+    C(FC_LAUNCH, 2, 9, 4, 0, 0, 0);                     /* (the clip with a note: on row 10 again while the row put in is undone) */
+    REDO();
+    snprintf(why, sizeof why, "chosen %d after the redo", P.t[2].clip_sel + 1);
+    ok("F4: a clip chosen after the undo of a row put in stays chosen through its redo, moving with its row", P.t[2].clip_sel == 10 && nn(2, 10) == 1, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* H3 (F4's family): a row put in, its empty slot chosen (a clip now), then another clip chosen: undo then redo gives the project back exactly */
+    fresh();
+    C(FC_SCENE_OP, -1, -1, 1, 2, 0, 0);
+    C(FC_LAUNCH, 0, 2, 0, 0, 0, 0);
+    C(FC_LAUNCH, 0, 1, 0, 0, 0, 0);
+    a = text();
+    UNDO();
+    REDO();
+    b = text();
+    snprintf(why, sizeof why, "slot 3 used %d, chosen %d after undo and redo; the project %s", used(0, 2), P.t[0].clip_sel + 1, same(a, b) ? "as it was" : "DIFFERS");
+    ok("H3: undo then redo of a row put in, its empty slot chosen and then another, gives the project back exactly", same(a, b), why);
+    free(a), free(b);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* H1: the clip that plays moved to another track, so its track's stop waits; a REC_CLIP on another slot ended before it began: the player is as it
+     * was just before the REC_CLIP, its wait (the stop) included (501) */
+    {
+        int k, pl[2], qd[2], pl2[2];
+        for (k = 0; k < 2; k++) {
+            fresh();
+            notes(6, 1, 3), notes(6, 5, 1);
+            C(FC_LAUNCH, 6, 1, 1, 0, 0, 0);
+            C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+            w_render(128);
+            if (k == 0)
+                C(FC_CLIP_MOVE, 6, 1, 7, 2, 0, 0);
+            else
+                C(FC_CLIP_OP, 6, 1, 0, 0, 0, 0);
+            C(FC_REC_CLIP, 6, 4, 0, 0, 0, 0);
+            C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+            pl[k] = Q.tr[6].clip, qd[k] = Q.tr[6].queued;
+            play(2.5);
+            pl2[k] = Q.tr[6].clip;
+            C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        }
+        snprintf(why, sizeof why, "after a move: plays %d, waits %d, at its launch time plays %d; after a delete: %d, %d, %d", pl[0], qd[0], pl2[0], pl[1], qd[1], pl2[1]);
+        ok("H1: a REC_CLIP ended before it began leaves the player as before it: the stop a move or a delete set still waits, and the track stops", pl[0] == 1
+           && qd[0] == -2 && pl2[0] == -1 && pl[1] == 1 && qd[1] == -2 && pl2[1] == -1, why);
+    }
+    /* H2: a launch waits on a slot a copy filled; the undo of the copy empties it: the wait is dropped, as a move or a delete drops it (501) */
+    fresh();
+    notes(5, 1, 2), notes(5, 3, 1);
+    C(FC_LAUNCH, 5, 3, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    w_render(128);
+    C(FC_CLIP_COPY, 5, 1, 5, 7, 0, 0);                  /* (slot 8 was empty) */
+    C(FC_LAUNCH, 5, 7, 0, 0, 0, 0);
+    {
+        const int q0 = Q.tr[5].queued;
+        UNDO();
+        snprintf(why, sizeof why, "waiting %d before the undo, %d after; slot 8 used %d; playing %d", q0, Q.tr[5].queued, used(5, 7), Q.tr[5].clip);
+        ok("H2: an undo that empties a slot a launch waits on drops the wait; what plays plays on", q0 == 7 && !used(5, 7) && Q.tr[5].queued == -1
+           && Q.tr[5].clip == 3, why);
+    }
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* .. and an undo that empties the chosen slot moves the choice as a delete does (answer 3): nearest above, else below; its redo gives it back
+     * (clip-fuzz seed 179, 501) */
+    fresh();
+    notes(5, 1, 2), notes(5, 4, 1);
+    C(FC_CLIP_MOVE, 5, 0, 2, 0, 0, 0);                  /* (the starter clip on slot 1 to another track) */
+    C(FC_CLIP_COPY, 5, 1, 5, 0, 0, 0);
+    C(FC_LAUNCH, 5, 0, 1, 0, 0, 0);
+    a = text();
+    {
+        int s1, u1;
+        UNDO();
+        s1 = P.t[5].clip_sel, u1 = used(5, 0);
+        REDO();
+        b = text();
+        snprintf(why, sizeof why, "after the undo: chosen %d, slot 1 used %d; after the redo: chosen %d, the project %s", s1 + 1, u1, P.t[5].clip_sel + 1,
+                 same(a, b) ? "as it was" : "DIFFERS");
+        ok("H2: an undo that empties the chosen slot chooses the nearest clip below (none above); its redo gives the choice back", s1 == 1 && !u1
+           && P.t[5].clip_sel == 0 && same(a, b), why);
+        free(a), free(b);
+    }
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* .. but a slot that was chosen before the command undone stays chosen, an empty clip (answer B: the choice as the command found it; the Move's
+     * recording undone, tests/sampling.txt, is this case). (Its slot unused while chosen, as the Move's recording leaves it, set by hand) */
+    fresh();
+    notes(5, 1, 2), notes(5, 4, 1);
+    P.t[5].clip_sel = 7;
+    C(FC_CLIP_COPY, 5, 1, 5, 7, 0, 0);
+    {
+        int s1, u1, n1;
+        UNDO();
+        s1 = P.t[5].clip_sel, u1 = used(5, 7), n1 = nn(5, 7);
+        snprintf(why, sizeof why, "after the undo: chosen %d, used %d, %d notes", s1 + 1, u1, n1);
+        ok("H2: an undo that empties a slot that was chosen before the command keeps it chosen, an empty clip", s1 == 7 && u1 && n1 == 0, why);
+    }
 }
 
 /* ------------------------------------------------------------------ refusals whose words a reply once could not hold whole (Q7: the owner's words, 490) */
@@ -601,13 +916,121 @@ static void test_limit(void)
     }
 }
 
+/* ------------------------------------------------------------------ a move within its track, as it was (refactor phase 2.2, docs/M0-AUDIT.md 498)
+ * "Within a track, the move does exactly what it does today": five moves within a track (onto an empty slot; with items and an own clip made from it;
+ * chosen and playing, onto a full slot; with a launch waiting; a strip's, playing), each after it, after its undo, after its redo and after a second
+ * of play: the project's text, every player's clip and wait, the strips' chosen clips and the journal's depth, hashed. WANT is what the engine gave
+ * before CLIP_MOVE left apply() (5f2decf, 2.1). A change of the file's text for another reason changes them too: then they are taken again from an
+ * engine before cmd_clip.c, never from this one */
+static uint32_t wt_fnv(const char *s, uint32_t h)
+{
+    for (; s && *s; s++)
+        h = (h ^ (uint8_t)*s) * 16777619u;
+    return h;
+}
+static void wt_cmd(int op, int t, int c, int a, int b)
+{
+    const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, (int16_t)c, -1, -1, a, b, 0, 0 };
+    fd_reply r;
+    fd_cmd_apply(&k, 0, 0, &r);
+}
+static void wt_cmdd(int op, int t, int c, int a, int b, int d)
+{
+    const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, (int16_t)c, -1, -1, a, b, d, 0 };
+    fd_reply r;
+    fd_cmd_apply(&k, 0, 0, &r);
+}
+static uint32_t wt_state(uint32_t h)                    /* the project's text, the players and the depth of the journal */
+{
+    size_t n;
+    char *x = st_to_text(&P, &n), extra[200];
+    int i;
+    h = wt_fnv(x, h);
+    free(x);
+    for (i = 0; i < FD_NT; i++) {
+        snprintf(extra, sizeof extra, "%d:%d:%d;", i, Q.tr[i].clip, Q.tr[i].queued);
+        h = wt_fnv(extra, h);
+    }
+    for (i = 0; i < 3; i++) {
+        snprintf(extra, sizeof extra, "s%d:%d:%d:%d;", i, Q.sx[i].clip, Q.sx[i].queued, P.ssel[i]);
+        h = wt_fnv(extra, h);
+    }
+    snprintf(extra, sizeof extra, "d%d", u_depth());
+    return wt_fnv(extra, h);
+}
+static void wt_play(double seconds)
+{
+    long i;
+    for (i = 0; i < (long)(seconds * FD_SR / 128); i++)
+        w_render(128);
+}
+/* five within-track moves, each: after it, after undo, after redo, and after a second of play (the player following) */
+static void within_trace(uint32_t out[5][4])
+{
+    int s, j;
+    for (s = 0; s < 5; s++) {
+        w_init();
+        wt_cmd(FC_PROJECT_NEW, -1, -1, 0, 0);
+        for (j = 0; j < 3; j++)
+            wt_cmd(FC_NOTE_TOGGLE, 1, 2, j, 60 + j);
+        wt_cmd(FC_NOTE_TOGGLE, 1, 7, 0, 50);
+        if (s >= 1) {                                   /* its items, and an own clip made from it */
+            wt_cmdd(FC_ARR_PUT, 1, -1, 0, 1, 2), wt_cmdd(FC_ARR_PUT, 1, -1, 2, 1, 2), wt_cmdd(FC_ARR_PUT, 1, -1, 4, 1, 7);
+            wt_cmd(FC_ARR_EDIT, 1, -1, 2 * 16, 6);
+        }
+        if (s >= 2) {                                   /* chosen and playing, a launch waiting on another */
+            wt_cmd(FC_LAUNCH, 1, 2, 1, 0), wt_cmd(FC_PLAY, -1, -1, 1, 0);
+            wt_play(0.3);
+            if (s == 3)
+                wt_cmd(FC_LAUNCH, 1, 7, 0, 0);
+        }
+        if (s == 4) {                                   /* a strip's clip within its strip, playing */
+            wt_cmd(FC_CLIP_OP, FD_NT, 3, 1, 0);        /* (doubled: a clip of the strip) */
+            wt_cmdd(FC_SCLIP, -1, -1, 0, 2, 3);         /* chosen */
+            wt_cmdd(FC_SCLIP, -1, -1, 0, 0, 3);         /* launched */
+            wt_play(0.2);
+            wt_cmd(FC_CLIP_MOVE, FD_NT, 3, FD_NT, 9);
+        } else
+            wt_cmd(FC_CLIP_MOVE, 1, 2, 1, s == 2 ? 7 : 11);     /* (onto a full slot in the third) */
+        out[s][0] = wt_state(2166136261u);
+        wt_cmd(FC_UNDO, -1, -1, 0, 0);
+        out[s][1] = wt_state(2166136261u);
+        wt_cmd(FC_UNDO, -1, -1, 1, 0);
+        out[s][2] = wt_state(2166136261u);
+        wt_play(1.0);
+        out[s][3] = wt_state(2166136261u);
+        wt_cmd(FC_PLAY, -1, -1, 0, 0);
+    }
+}
+static void test_within(void)
+{
+    static const uint32_t WANT[5][4] = {
+        { 0x44dd78a1u, 0x3ffab233u, 0x44dd78a1u, 0x44dd78a1u },
+        { 0x5f299dc3u, 0xd9e56a9bu, 0x5f299dc3u, 0x5f299dc3u },
+        { 0x89446276u, 0xb2d45449u, 0x89446276u, 0x89446276u },
+        { 0x87db1227u, 0x08f35d73u, 0x87db1227u, 0x87db1227u },
+        { 0xfee8aeccu, 0xad6cd379u, 0xfee8aeccu, 0xfee8aeccu },
+    };
+    uint32_t got[5][4];
+    char why[400];
+    int s, same = 1, at = 0;
+    within_trace(got);
+    for (s = 0; s < 5; s++) {
+        same &= !memcmp(got[s], WANT[s], sizeof got[s]);
+        at += snprintf(why + at, sizeof why - (size_t)at, "%s%08x %08x %08x %08x", s ? "; " : "", got[s][0], got[s][1], got[s][2], got[s][3]);
+    }
+    ok("a move within its track does what it did before cmd_clip.c: the project, the players and the journal after it, its undo, its redo and play", same, why);
+}
+
 int main(void)
 {
+    test_within();
     test_move();
     test_copy();
     test_paste();
     test_delete();
     test_rows();
+    test_exact();
     test_words();
     test_limit();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);

@@ -457,7 +457,8 @@ const send1 = (f, ...a) => {
   if ((f === "w_pad" && a[2] > 0) || (f === "w_midiin" && (a[1] & 0xf0) === 0x90 && a[3] > 0)) zHandAt = performance.now();     // a note played by hand: ZONES' chosen zone follows it (zonesFollow)
   const m = command(f, a, { lock: { t: loT(), c: loC(), step: lockStep }, sel, inst: instOf, arm: !noRec && ui.arm !== false });     // (the chosen step's owner, the lane owner: a return's step locks only the return's values, BETA-18-REVIEW-2 R3, 306)        // the call as a command (js/cmds.js): what it means is all in the record
   if (!m) return;
-  { const bc = busyClip(m.name, m.k); if (bc >= 0 && recSlot(m.k.t, bc)) { recBusy(m.k.t, bc); return false; } }     // (its clip being recorded into: not sent, 474)
+  { const t0 = m.k.t, i0 = !model || !(t0 >= 0 && t0 < 8) ? -1 : m.k.c >= 0 && m.k.c < 16 ? m.k.c : model.tracks[t0].clip | 0;     // the page's copy of its clip; with no session clip named, the track's chosen one (503)
+    const bc = busyClip(m.name, m.k, i0 >= 0 ? { ...clipOf(model, t0, i0), i: i0 } : null); if (bc >= 0 && recSlot(m.k.t, bc)) { recBusy(m.k.t, bc); return false; } }     // (its clip being recorded into: not sent, 474)
   let flags = null;
   if (arrange && ui.tab === 1 && isClipEdit(m.name, m.k) && m.k.c >= 0 && m.k.c < 16) {      // the first change to a linked item's notes, opened from the timeline: it becomes its own (the arranger's notes 1), one step of undo with the change
     const it = arrChosen();
@@ -4458,7 +4459,10 @@ function itemMenu(t, it, at) {
       if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
       if (at <= it.at || at >= it.at + it.len) return say("A SPLIT FALLS INSIDE THE ITEM: THE GRID LINE NEAREST THE POINTER IS AT ITS EDGE.");
       send("w_arredit", t, it.at, 3, at); say(label + " IS SPLIT AT " + posWords(at).toUpperCase() + "."); } },
-    ...(it.own ? [{ label: "LINK IT TO ITS CLIP AGAIN", tip: "Play its session clip again, " + clipName(t, (clipOf(model, t, it.clip).src | 0)) + "; its own clip is thrown away. Undo brings it back", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", t, it.at, 7, 0); say(label + " ON THE TIMELINE IS LINKED TO ITS SESSION CLIP AGAIN."); } }]
+    ...(it.own ? ((clipOf(model, t, it.clip).src | 0) === 255 ? [] : [{ label: "LINK IT TO ITS CLIP AGAIN", tip: "Play its session clip again, " + clipName(t, (clipOf(model, t, it.clip).src | 0)) + "; its own clip is thrown away. Undo brings it back", pick: () => {     // (not offered when its session clip is gone, src 255: the engine refuses it, docs/REFACTOR-SPEC.md 2.4)
+      if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
+      const s0 = sentId, src = clipOf(model, t, it.clip).src | 0; send("w_arredit", t, it.at, 7, 0);
+      landSay(sentId !== s0 ? sentId : 0, t, src, 0, label + " ON THE TIMELINE IS LINKED TO ITS SESSION CLIP AGAIN"); } }])     // (said from its answer: a refusal says its own words, docs/M0-AUDIT.md 503)
       : [{ label: "MAKE IT ITS OWN", tip: "Give this item a copy of its clip that is its alone: a change to it is heard here only", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrMakeOwn(t, it); } }]),
     { label: "DELETE", tip: "Take it off the timeline" + (it.own ? ", its own clip with it" : "") + ". Undo brings it back", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", t, it.at, 5, 0); selArr = null; say(w + " IS DELETED."); } }]);
 }
@@ -8519,6 +8523,38 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.leftAsFound = U(t) === u0 && U(kt) === k0 && sel.t === was.t && sel.c === was.c && showMaster === was.sm;
     out.ok = out.ordinary && out.bothWait && out.secondSaid && out.refusalSaid && out.idsDiffer && out.noneLeft && out.leftAsFound;
     window.fdSelfTest.answer1Result = out; console.log("EVERY COMMAND ANSWERED BY ITS ID page check", JSON.stringify(out));
+    return out;
+  },
+  // LINK IT TO ITS CLIP AGAIN (docs/M0-AUDIT.md 503, 504). An item on BASS made its own: the item's menu offers the row, and its words are
+  // said only once its answer has come, not when it is picked. Made its own again, then its session clip deleted: the own clip's session clip
+  // is gone (src 255, the owner's answer 6), and the menu has no LINK row. -> fdSelfTest.link504Result
+  link504: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
+    const t = 1, U = () => tr(t).used | madeOf(t), u0 = U(), n0 = (model.tracks[t].items || []).length, e = [...Array(16).keys()].find((q) => q > 0 && !(U() >> q & 1));
+    const bar = 60, at = bar * 16, item = () => arrParse()[t].find((i) => i.at === at), rows = () => (menu ? menu.items.filter((q) => !q.sep).map((q) => q.label) : []);
+    const linked = (l0) => PAGE_LOG.slice(l0).some((l) => /IS LINKED TO ITS SESSION CLIP AGAIN/.test(l));
+    try {
+      send("w_toggle", t, e, 0, 60); await wait(300);
+      send("w_arrput", t, bar, 1, e); await wait(300);
+      send("w_arredit", t, at, 6, 0); await wait(400);
+      let it = item();
+      out.own = !!it && !!it.own && (clipOf(model, t, it.clip).src | 0) === e;
+      itemMenu(t, it, at); out.offered = rows().includes("LINK IT TO ITS CLIP AGAIN");
+      { const q = menu && menu.items.find((r) => r.label === "LINK IT TO ITS CLIP AGAIN"), l0 = PAGE_LOG.length; menu = null;
+        if (q) q.pick(); out.notYet = !linked(l0); await wait(500); out.saidAfter = linked(l0); }
+      it = item(); out.linkedAgain = !!it && !it.own && it.clip === e;
+      send("w_arredit", t, at, 6, 0); await wait(400);
+      send("w_clipop", t, e, 0); await wait(400);
+      it = item(); out.src255 = !!it && !!it.own && (clipOf(model, t, it.clip).src | 0) === 255;
+      itemMenu(t, it, at); out.hidden = !rows().includes("LINK IT TO ITS CLIP AGAIN") && rows().includes("DELETE"); menu = null;
+    } finally {
+      menu = null;
+      if (item()) { send("w_arredit", t, at, 5, 0); await wait(300); }
+      if (U() >> e & 1 && !(u0 >> e & 1)) { send("w_clipop", t, e, 0); await wait(300); }
+    }
+    out.leftAsFound = U() === u0 && (model.tracks[t].items || []).length === n0;
+    out.ok = out.own && out.offered && out.notYet && out.saidAfter && out.linkedAgain && out.src255 && out.hidden && out.leftAsFound;
+    window.fdSelfTest.link504Result = out; console.log("LINK IT TO ITS CLIP AGAIN page check", JSON.stringify(out));
     return out;
   },
   // Item 1 of docs/PAGE-CLIPS-SPEC.md, a clip dragged to another slot (docs/M0-AUDIT.md 369). Ordinary first: a press on a clip's slot that does not

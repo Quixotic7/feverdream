@@ -11,7 +11,8 @@
 #include <stdint.h>
 
 enum { N0, NT, NTC };
-#define FD_CMD(name, num, needs, doc) FC_##name = num,
+enum { RC_NONE, RC_CLIP, RC_SHAPE, RC_PARAM, RC_MOVE, RC_COPY, RC_PUT, RC_ENDS };     /* a command's recording class (cmd.def, core/rec_rule.c) */
+#define FD_CMD(name, num, needs, rc, doc) FC_##name = num,
 enum {
 #include "cmd.def"
     FC_END
@@ -61,6 +62,13 @@ void fd_cmd_undo_name(const char *what);
 /* blob: the bytes a few commands carry (a name, a project, a sound), or 0. r may be 0. Returns 1 if it was done */
 int fd_cmd_apply(const fd_cmd *c, const void *blob, int nblob, fd_reply *r);
 int fd_cmd_rec_busy(const fd_reply *r);                 /* was it refused because its clip is being recorded into by REC_CLIP (docs/M0-AUDIT.md 461, 470)? */
+
+/* The recording rules, in one place (core/rec_rule.c, docs/REFACTOR-SPEC.md 2.1, docs/M0-AUDIT.md 497): what a REC_CLIP recording or the
+ * transport's Record does to command k, from its class in cmd.def. It changes nothing. Ends: what RR_END says ends, ended */
+enum { RR_ALLOW = 0, RR_REFUSE = 1, RR_NOTHING = 2, RR_END = 3 };
+int rec_rule(const fd_cmd *k);
+void rec_rule_end(const fd_cmd *k);
+int fd_cmd_rec_class(int op);                           /* its class, RC_*; RC_NONE for no such command */
 
 /* A command in three steps, for a host where the thread that asks is not the one that makes the sound (cross.h).
  *   fd_cmd_prepare  by the asker: whatever of the command takes time or memory. A project's text is parsed into a

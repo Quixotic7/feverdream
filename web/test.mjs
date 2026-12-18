@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CALLS, command, gesture, sender } from "./js/cmds.js";
+import { CALLS, busyClip, command, gesture, opsFrom, pack, sender } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 import { clipOf, derive, state as stateOf, stepsCut, stepsPut, stepsTake } from "./js/view.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words } from "./js/devices.js";
@@ -2431,6 +2431,57 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     sq.sent.length === 0 && got2.some((q) => q.link === "old") && !got2.some((q) => q.link === "up") && old.length === 2 && old.map((q) => q.id).join() === "7,8"
       && old.every((q) => q.code === 4 && q.words === "This page is older than the engine it found. Reload the page"), "sent " + sq.sent.length + "; " + JSON.stringify(old));
   globalThis.setTimeout = realTimeout;
+}
+// ---------------------------------------------------------------- the page's copy of the recording rule (docs/REFACTOR-SPEC.md 2.7, docs/M0-AUDIT.md 503)
+{ // cmds.js' busyClip, which keeps the page from sending an edit of a clip being recorded into, against the engine's own rule
+  // (core/rec_rule.c, w_rec_rule: 0 allow, 1 refuse, 2 nothing to do, 3 end first), with a REC_CLIP recording running: every
+  // command of cmd.def, with the fields that matter. busyClip is the copy: where they differ, it follows the engine
+  const x = engine();
+  x.w_new(); x.w_play(1);
+  const T = 1, RC = 5;
+  x.w_recclip(T, RC); x.play(20);
+  const ops = opsFrom(x.str(x.w_cmds()));
+  const cls = {};                                       // each command's recording class, as cmd.def declares it
+  for (const m of readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../core/cmd.def"), "latin1").matchAll(/^FD_CMD\((\w+),\s*\d+,\s*\w+,\s*(RC_\w+),/gm)) cls[m[1]] = m[2];
+  const rule = (name, k) => { pack(new DataView(x.memory.buffer), x.w_cmdbuf(), ops[name], 1, 0, k); return x.w_rec_rule(); };
+  const K = (o) => ({ t: T, c: RC, dv: -1, pad: -1, a: 0, b: -1, d: 0, v: 0, ...o });
+  const M = x.model(), clip = M.tracks[T].clips.find((q) => q.i === RC) || {};
+  const copyOf = (k) => { const i = !(k.t >= 0 && k.t < 8) ? -1 : k.c >= 0 && k.c < 16 ? k.c : M.tracks[k.t].clip | 0; return i >= 0 ? { ...clipOf(M, k.t, i), i } : null; };     // (as main.js' send1 gives it)
+  const cases = (name) => {
+    const o = [K({}), K({ c: 3 }), K({ t: 2 })];
+    if (name === "LANE_SET") for (const b of [0, 1, 2, 3, 4, 5]) o.push(K({ b }));
+    if (name === "CAPTURE") for (const a of [0, 1, 2]) o.push(K({ a }));
+    if (name === "PARAM_SET") {
+      for (const step of [0, 7, 255]) o.push(K({ dv: 2, a: 1, b: step, lock: true }), K({ dv: 3, a: 0, b: step, lock: true }), K({ c: 3, dv: 2, a: 1, b: step, lock: true }));
+      o.push(K({ dv: 2, a: 1 }), K({ dv: 2, a: 1, b: -2 }), K({ dv: 1, a: 2 }));
+      const now = { 8: clip.speed, 9: clip.feel, 10: clip.len, 11: clip.dir };
+      for (const a of [8, 9, 10, 11])                   // the clip's own SPEED .. DIRECTION: changed, as it is, out of range; no session clip named (the chosen one); another clip
+        o.push(K({ dv: 1, a, v: a === 10 ? now[a] + 16 : (now[a] + 1) % 2 }), K({ dv: 1, a, v: now[a] }), K({ dv: 1, a, v: 999 }), K({ dv: 1, a, v: -5 }),
+          K({ dv: 1, a, c: -1, v: a === 10 ? now[a] + 16 : (now[a] + 1) % 2 }), K({ dv: 1, a, c: -1, v: now[a] }), K({ dv: 1, a, c: 20, v: now[a] + 1 }), K({ dv: 1, a, c: 3, v: 2 }));
+    }
+    if (name === "CLIP_LEN") o.push(K({ a: clip.len + 16 }), K({ a: clip.len }), K({ a: 0 }), K({ a: 999 }));     // a shape changed, as it is, and out of range
+    if (name === "CLIP_SPAN") o.push(K({ a: -1, b: clip.len + 16, d: -1 }), K({ a: -1, b: -1, d: -1 }), K({ a: clip.la, b: clip.len, d: clip.pages }), K({ a: 1, b: -1, d: -1 }),
+      K({ a: -1, b: -1, d: 1 }), K({ a: -1, b: -1, d: clip.pages + 2 }), K({ a: 99, b: 999, d: 99 }));
+    return o;
+  };
+  const off = [], cnt = {};
+  for (const name of Object.keys(ops)) {
+    const c0 = cls[name];
+    if (!c0) { off.push(name + ": no class in cmd.def"); continue; }
+    if (c0 === "RC_MOVE" || c0 === "RC_COPY" || c0 === "RC_PUT") continue;     // (the clip commands: refused by the engine with its words, the page's own guards apart: D1)
+    for (const k of cases(name)) {
+      const e = rule(name, k), bc = busyClip(name, k, copyOf(k)), p = bc >= 0 && k.t === T && bc === RC;
+      cnt[e] = (cnt[e] || 0) + 1;
+      if (p !== (e === 1)) off.push(name + " " + JSON.stringify(k) + ": engine " + e + ", page " + (p ? "refuses" : "sends"));
+    }
+  }
+  ok("busyClip agrees with the engine's rule (w_rec_rule) for every command and the fields that matter, a REC_CLIP recording running",
+    !off.length && Object.keys(ops).length > 100 && cnt[1] > 20 && cnt[2] > 5, off.length ? off.join("; ") : JSON.stringify(cnt) + " (answers: count)");
+  // a move, a copy and a paste onto the slot being recorded into are the engine's to refuse (busyClip leaves them): code 2, the engine's words
+  x.w_toggle(T, 0, 0, 60); x.w_cliphold(T, 0);
+  const d0 = x.text(), mv = (x.w_clipmove(T, 0, T, RC), x.last), cp = (x.w_clipcopy(T, 0, T, RC), x.last), pt = (x.w_clipput(T, RC), x.last);
+  ok("a move, a copy and a paste onto the slot being recorded into are refused by the engine with code 2 and its words, nothing changed",
+    [mv, cp, pt].every((r) => !r.ok && r.code === 2 && r.err.length > 0) && x.text() === d0, JSON.stringify([mv, cp, pt].map((r) => [r.ok, r.code, r.err])));
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);
