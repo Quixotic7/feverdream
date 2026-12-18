@@ -18179,3 +18179,25 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, three ordered runs on one freshly loaded page: 68 of
 68, 68 of 68 and 68 of 68, `restored.ok` true for every test of all three.
+
+## 556. The arranger zoomed in until one bar fills it, its grid lines, and the page turned by the playhead (docs/ARRANGER-FEEDBACK-SPEC.md 1)
+
+- `web/js/main/05-session.js`: the largest zoom is one bar as wide as the timeline as last drawn (`arrGW`), never under 96;
+  the smallest stays 12. One clamp, `arrZClamp`, for the ruler's drag, the wheel, Cmd and the wheel, and the frame's own
+  check of `ui.abwd` (a window made narrower shows the bar at its new width). `+` past 96 goes to that zoom and `-` from
+  there to 96. The project is still sent the nearest of its four steps (`arrZStep`).
+- The rows' lines (`drawArrange`): every 4 bars as before; every bar from 48 dots a bar, every beat from 24 dots a beat,
+  every sixteenth from 12 dots a sixteenth: bars `GREY`, beats `GREY` at half strength, sixteenths at a quarter (`fade`;
+  the design session's answer 4). The ruler numbers beats 2 to 4 (`5.2`) from 32
+  dots a beat, and its beat marks stand where the rows' lines do (they were a quarter of the bar's width rounded down).
+- The follow: once the playhead is out of the view, the view moves so it is at the left eighth. Before, a bar's width was
+  kept free at the right, so with a bar as wide as the view it was moved every frame. While the session is written to
+  the timeline the playhead is put in the middle, as before. A drag pauses it, as before.
+- Self-test `zoom556`: the buttons past 96 and their tips, the project's step kept; the lines at 47, 48, 95, 96, 191 and 192
+  dots a bar, read off the picture; the beats' numbers at 127 and 128; playing with a bar the width of the view, the
+  playhead put at the left eighth, the view then still, turned only as the playhead leaves. `zoom513` checks the new
+  largest zoom in place of 96.
+- `docs/WEB.md`: the zoom, the lines, the follow; the ordered run is 69 (`zoom556` after `menu542`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 69 of
+69 and 69 of 69, `restored.ok` true for every test of both.

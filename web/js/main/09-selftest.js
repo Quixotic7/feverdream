@@ -2831,7 +2831,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     await dragBy(px, ry, 0, 300); out.min12 = BWD === 12 && heard() === "A BAR IS 12 DOTS WIDE.";
     await dragBy(px, ry, 0, -10, true); out.middleIn = BWD > 12;
     ui.abwd = 48; frame1(); arrX = 400; frame1(); t0 = atA(px); await dragBy(px, ry, 0, -20, true); out.middleKept = BWD > 48 && Math.abs(atA(px) - t0) < 2 / BWD;      // (where the timeline is wider than the room: at 12 dots a bar all of it shows, and nothing moves along)
-    await dragBy(px, ry, 0, -300, true); out.max96 = BWD === 96 && zoomI() === 3;
+    await dragBy(px, ry, 0, -300, true); out.maxFull = BWD === arrGW && arrGW === ruler.w + 88 && BWD > 96 && zoomI() === 3;      // (in until one bar fills the timeline: 556)
+    ui.abwd = 96; frame1(); arrX = 400; frame1();
     const x0 = Math.round(arrX); t0 = atA(px); await dragBy(px, ry, -60, 0); out.sideways = BWD === 96 && Math.round(arrX) === x0 + 60;
     const h0 = heard(), bw0 = BWD; await dragBy(px, ry, -30, 0); out.sidewaysQuiet = heard() === h0 && BWD === bw0;
     t0 = atA(px); await wheel(px, ry, 100); out.wheelOut = BWD < 96 && Math.abs(atA(px) - t0) < 2 / BWD; await wait(450); out.wheelSaid = heard() === "A BAR IS " + BWD + " DOTS WIDE.";
@@ -2861,7 +2862,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       out.marksStay = hits.some((q) => /^The loop's end: step \d+\./.test(q.tip || ""));
     }
     send("w_clipop", t, k, 0); await wait(400);
-    out.ok = out.start24 && out.rulerTip && out.upIn && out.projectStep && out.downOut && out.min12 && out.middleIn && out.middleKept && out.max96 && out.sideways && out.sidewaysQuiet && out.wheelOut && out.wheelSaid
+    out.ok = out.start24 && out.rulerTip && out.upIn && out.projectStep && out.downOut && out.min12 && out.middleIn && out.middleKept && out.maxFull && out.sideways && out.sidewaysQuiet && out.wheelOut && out.wheelSaid
       && out.gridScrolls && out.cmdZoom && out.plusTip && out.plus && out.minus && out.clickSeeks && out.noteRuler && out.noteIn && out.note48 && out.noteMiddleOut && out.note2 && out.noteWheel
       && out.noteWheelSaid && out.noteCmd && out.noteScrolls && out.dblFit && out.marksStay;
     window.fdSelfTest.zoom513Result = out; console.log("ZOOM page check", JSON.stringify(out));
@@ -3331,6 +3332,47 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.ok = out.made && out.ruler && out.outsideNone && out.title && out.rows && out.tips && out.newClip && out.newChosen && out.newSaid && out.sourceKept
       && out.cropped && out.cropSaid && out.again && out.undo && out.full;
     window.fdSelfTest.menu542Result = out; console.log("THE LOOP'S LIST page check", JSON.stringify(out));
+    return out;
+  },
+  // Zoomed in until one bar fills the timeline (docs/M0-AUDIT.md 556): past 96, + goes there and - back to 96, the project keeping
+  // its step 3; down the rows a line at every 4th bar, from 48 dots a bar at every bar, from 96 at every beat, from 192 at every
+  // sixteenth; from 128 the ruler's beats numbered; and with a bar the width of the view, the playhead out of sight turns the page to
+  // put it at the view's left eighth, the view then still until it leaves again. -> fdSelfTest.zoom556Result
+  zoom556: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const click = async (x, y) => { ev("pointermove", x, y); ev("pointerdown", x, y); ev("pointerup", x, y); await wait(300); frame1(); };
+    const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const arrX0 = arrX;
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 96; setArrange(true); send("w_arrgrid", 0, 3); send("w_arrloop16", 0, 0); await wait(500); arrX = 0; frame1(); frame1();
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, gw = arrGW, zb = (w) => hits.find((q) => (q.tip || "").startsWith(w));
+    // the buttons past 96
+    let b = zb("Zoom in: a bar"); out.plusTip = !!b && b.tip === "Zoom in: a bar " + gw + " dots wide (now 96)"; if (b) await click(b.x + 3, b.y + 3);
+    out.plusFull = gw > 96 && BWD === gw && ui.abwd === gw && zoomI() === 3 && heard() === "A BAR IS " + gw + " DOTS WIDE.";
+    b = zb("Zoom in: a bar"); const h0 = flash; if (b) await click(b.x + 3, b.y + 3); out.plusEnd = BWD === gw && flash === h0;
+    b = zb("Zoom out: a bar"); out.minusTip = !!b && b.tip === "Zoom out: a bar 96 dots wide (now " + gw + ")"; if (b) await click(b.x + 3, b.y + 3); out.minus96 = BWD === 96 && zoomI() === 3;
+    // the lines down the rows, read on a row with nothing on it
+    const row = [...Array(ANR).keys()].find((t) => !arrParse()[t].length && ARY[t] + ARH < TABY), y = ARY[row] + 3;
+    const line = (bw, p, c) => { ui.abwd = bw; arrX = 0; mouse = { x: W + ox0 - 2, y: H - 2 }; frame1(); return is(gx + Math.round(p * bw / 16), y, c); };
+    const B = fade(GREY, 0.5), X = fade(GREY, 0.25);      // (a beat's line, a sixteenth's)
+    out.at47 = line(47, 64, GREY) && line(47, 16, PAPER); out.at48 = line(48, 16, GREY) && line(48, 4, PAPER);
+    out.at95 = line(95, 4, PAPER); out.at96 = line(96, 4, B) && line(96, 16, GREY) && line(96, 1, PAPER);
+    out.at191 = line(191, 1, PAPER) && line(191, 4, B); out.at192 = line(192, 1, X) && line(192, 15, X) && line(192, 4, B) && line(192, 16, GREY);
+    const label = (bw) => { ui.abwd = bw; arrX = 0; frame1(); const x = gx + Math.round(4 * bw / 16) + 3; for (let i = 0; i < 12; i++) for (let j = 2; j < 10; j++) if (is(x + i, SY + LSH + j, DIM)) return true; return false; };
+    out.beatWords = label(128) && !label(127);
+    // the follow: one bar fills the view
+    ui.abwd = gw; arrX = 0; frame1(); send("w_arrseek16", 64); await wait(200); send("w_play", 1); await wait(400); arrX = 0; frame1();
+    const px = () => (S.state[9] + S.state[12]) * BWD - arrX;
+    out.turned = Math.abs(px() - gw / 8) < 2; const x1 = arrX, p1 = px(); await wait(300); frame1();
+    out.still = arrX === x1 && px() > p1 + 8;
+    let turns = 0, last = arrX, seen = true; const t1 = performance.now();
+    while (performance.now() - t1 < 4000) { await wait(40); frame1(); if (arrX !== last) { turns++; last = arrX; } const q = px(); if (q < 0 || q >= gw) seen = false; }
+    out.turns = turns; out.pages = turns >= 1 && turns <= 4 && seen;
+    send("w_play", 0); await wait(300); arrX = arrX0;
+    out.ok = out.plusTip && out.plusFull && out.plusEnd && out.minusTip && out.minus96 && out.at47 && out.at48 && out.at95 && out.at96 && out.at191 && out.at192 && out.beatWords && out.turned && out.still && out.pages;
+    window.fdSelfTest.zoom556Result = out; console.log("A BAR THE WIDTH OF THE VIEW page check", JSON.stringify(out));
     return out;
   },
   strips: async () => {
@@ -4234,7 +4276,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
