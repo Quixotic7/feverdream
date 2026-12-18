@@ -2756,6 +2756,47 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.loop514Result = out; console.log("THE LOOP READ page check", JSON.stringify(out));
     return out;
   },
+  // The arranger's loop strip (docs/M0-AUDIT.md 512): over the ruler, 6 dots tall, the tracks 6 dots lower. A drag where
+  // there is no loop draws one, on, in the loop's colour; its right end, its left end and its middle are dragged; a click
+  // on it turns it off (grey, where it was) and on; off, a drag moves it and it stays off, unsaid; the LOOP switch does the same; each is said (the loop's change is no step of undo, as before: answer 10);
+  // the ruler's drag and double-click leave the loop alone. -> fdSelfTest.loop512Result
+  loop512: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const dragX = async (x0, x1, y) => { ev("pointermove", x0, y); ev("pointerdown", x0, y); for (let i = 1; i <= 6; i++) { ev("pointermove", x0 + Math.round((x1 - x0) * i / 6), y); frame1(); } ev("pointerup", x1, y); await wait(400); frame1(); };
+    const click = async (x, y) => { ev("pointermove", x, y); ev("pointerdown", x, y); ev("pointerup", x, y); await wait(500); frame1(); };
+    const loop = () => [S.state[10] | 0, S.state[11] | 0], is = (a, n) => loop()[0] === a && loop()[1] === n;
+    const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), near = (d, c) => { const e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    if (showMaster) { showMaster = false; strip = -1; }
+    ui.bopen = false; setArrange(true); send("w_arrgrid", 0, -1); send("w_arrloop16", 0, 0); lastLoop = [0, 64]; await wait(500); arrX = 0; frame1(); frame1();
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, bx = (p) => gx + Math.round(p * BWD / 16) - Math.round(arrX), sy = SY + 3, mid = (a, n) => bx(a + n / 2);
+    out.tracksLower = ARY[0] === SY + LSH + HEAD;
+    out.tipEmpty = (hits.find((q) => q.y === SY && q.h === LSH && q.x === gx) || {}).tip === "The loop. Drag along here to draw it";
+    out.offGrey = near(window.fdSelfTest.dot(mid(0, 64), sy), GREY) && near(window.fdSelfTest.dot(bx(100), sy), WELL);
+    await dragX(bx(128) + 2, bx(192) + 2, sy); out.drawn = is(128, 64) && heard() === "THE LOOP IS ON, FROM BAR 9 TO THE END OF BAR 12.";
+    out.onColour = near(window.fdSelfTest.dot(mid(128, 64), sy), HEADC);
+    const bt = hits.filter((q) => q.y === SY && q.h === LSH && q.x === bx(128)).pop();
+    out.tipLoop = !!bt && bt.tip === "The loop, from bar 9 to the end of bar 12. Drag its ends or its middle to change it; click to turn it off";
+    await dragX(bx(192) - 2, bx(224) - 2, sy); out.rightEnd = is(128, 96);
+    await dragX(bx(128) + 1, bx(144) + 1, sy); out.leftEnd = is(144, 80) && heard() === "THE LOOP IS ON, FROM BAR 10 TO THE END OF BAR 14.";
+    await dragX(mid(144, 80), mid(144, 80) - 2 * BWD, sy); out.middle = is(112, 80);
+    await click(mid(112, 80), sy); out.clickOff = loop()[1] === 0 && heard() === "THE LOOP IS OFF." && near(window.fdSelfTest.dot(mid(112, 80), sy), GREY);
+    const h0 = heard(); await dragX(mid(112, 80), mid(112, 80) + 3 * BWD, sy);
+    out.offMoved = loop()[1] === 0 && lastLoop[0] === 160 && lastLoop[1] === 80 && heard() === h0 && near(window.fdSelfTest.dot(mid(160, 80), sy), GREY);
+    await click(mid(160, 80), sy); out.clickOn = is(160, 80) && heard() === "THE LOOP IS ON, FROM BAR 11 TO THE END OF BAR 15.";
+    const sw = () => hits.find((q) => q.x === ox0 && q.y === SY + LSH && /^The loop is (on|off)\. Click to turn it (off|on)$/.test(q.tip || ""));
+    const s1 = sw(); out.switchTipOn = !!s1 && s1.tip === "The loop is on. Click to turn it off" && near(window.fdSelfTest.dot(ox0 + 10, SY + LSH + 2), HEADC);
+    if (s1) await click(s1.x + 5, s1.y + 5); const s2 = sw();
+    out.switchOff = loop()[1] === 0 && heard() === "THE LOOP IS OFF." && !!s2 && s2.tip === "The loop is off. Click to turn it on" && near(window.fdSelfTest.dot(ox0 + 10, SY + LSH + 2), OFF);
+    if (s2) await click(s2.x + 5, s2.y + 5); out.switchOn = is(160, 80);
+    const ry = SY + LSH + 5;
+    await dragX(bx(40), bx(80), ry); out.rulerNoLoop = is(160, 80);
+    await click(bx(40), ry); await click(bx(40), ry); out.rulerDblNoLoop = is(160, 80);
+    out.ok = out.tracksLower && out.tipEmpty && out.offGrey && out.drawn && out.onColour && out.tipLoop && out.rightEnd && out.leftEnd && out.middle && out.clickOff && out.offMoved && out.clickOn
+      && out.switchTipOn && out.switchOff && out.switchOn && out.rulerNoLoop && out.rulerDblNoLoop;
+    window.fdSelfTest.loop512Result = out; console.log("THE LOOP STRIP page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -3657,7 +3698,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

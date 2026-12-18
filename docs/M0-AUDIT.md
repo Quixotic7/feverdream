@@ -17355,3 +17355,33 @@ design session tried it.
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 56 of
 56 and 56 of 56, `restored.ok` true for every test of both.
+
+## 512. The arranger's loop strip (the owner's feedback of 18 December, docs/PAGE-FEEDBACK-SPEC.md 3, answers 2-4, 9, 10)
+
+The loop was set by a drag along the ruler, which the zoom (513) now takes; a strip over the ruler holds it, as Live's.
+
+- `web/js/main/05-session.js` (`drawArrange`): the strip, `LSH` (6) dots over the ruler across the timeline's width,
+  ground `WELL`; the tracks, the ruler, the LOOP switch, MASTER, GRID and `-`/`+` 6 dots lower (`RY`), the 6 dots over
+  the tracks' column left empty. The loop a block the strip's height from its first to its last sixteenth, whole dots
+  (`x16`), `HEADC` while on, `GREY` while off at `lastLoop`. On the GRID: a drag on the strip draws a loop, on; a drag on
+  the block's middle moves it, on an end (3 dots inside its edge, on a block 8 dots wide or more) moves that end; a
+  click turns it on or off (`loopTurn`, the corner's old behaviour, `lastLoop` kept). While off, a drag on the block
+  moves `lastLoop` only: no command, nothing said (answer 2). While on, a drag sends `w_arrloop16` as it goes and says
+  at the let-go `THE LOOP IS ON, FROM {START} TO THE END OF {END}.` (`loopSaid`, answer 3); turned on or off it says
+  that or `THE LOOP IS OFF.`. `{start}` and `{end}` as `posWords` writes them, a bar's sixteenth 16 as the bar alone
+  (`loopEndWords`, answer 9). The corner's NO LOOP text is the LOOP switch: a block of `HEADC` with LOOP while on, dark
+  while off, its tip `The loop is {on/off}. Click to turn it {off/on}`. The ruler: its drag no longer sets the loop
+  and its double-click no longer takes it off; a click moves the playhead (its tip loses "drag along to set the loop;
+  double-click to take the loop off"). The loop dithered under the ruler is gone: the strip shows it.
+- The loop's change is no step of undo, as it is not today: `ARR_LOOP` keeps no undo record (`core/cmd.c`). The spec
+  said otherwise and is corrected (answer 10); an undo step for it is a later engine change.
+- Self-test `loop512`: the tracks 6 dots lower; the strip's tip; the off block grey, the ground `WELL`; a drag where
+  there is none draws one, on, in `HEADC`, said; the block's tip; its right end, its left end (said) and its middle
+  moved; a click turns it off (grey, said) and, after a drag of the off block that moves `lastLoop` alone, unsaid, on
+  where it now is; the LOOP switch's tip and colour, off and on; a drag and a double-click on the ruler leave the loop.
+- `docs/WEB.md`: the arranger's loop; the ordered run is 57 (`loop512` after `loop514`).
+
+Tests: `make check` exit 0 (a first run lost `lock-test`'s timing check, "a minute of sound from a page is taken in
+while the blocks keep their time", a 22 ms block at a load of about 6; the whole run again exited 0); `make golden` as
+recorded. Self-tests, two ordered runs on one freshly loaded page: 57 of 57 and 57 of 57, `restored.ok` true for every
+test of both.

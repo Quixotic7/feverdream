@@ -754,11 +754,14 @@ nameIn.addEventListener("blur", () => renameEnd(true));
 // ---------------------------------------------------------------- the arrange view: the tracks' clips along a timeline
 // Each track is a row and time runs across in bars. An item is one of the track's clips for a number of bars. Drag
 // across an empty stretch to lay the track's chosen clip there (its C button chooses which); drag an item to move it
-// and its right edge to change its length; Delete takes the chosen one out. On the ruler a click moves the playhead
-// and a drag sets the loop. While this view is up the timeline plays, not the session's launches.
+// and its right edge to change its length; Delete takes the chosen one out. On the ruler a click moves the playhead.
+// Over the ruler, the loop strip (docs/M0-AUDIT.md 512): the loop drawn in it, dragged by its ends or its middle, or
+// drawn anew where there is none; a click on it, or on the LOOP switch at the ruler's left, turns it on or off. While
+// this view is up the timeline plays, not the session's launches.
 // The timeline counts in sixteenths, sixteen to a bar (docs/mockups/arranger/NOTES.md 3). GRID: what laying, moving,
 // trimming, splitting, the loop, the playhead's click and a lane's points land on. BWD: a bar's width in dots, 12 to
 // 96 by the zoom. The track list is 14 dots wider than it was, for each track's lanes button (5).
+const LSH = 6;                                          // the loop strip's height, over the ruler (512)
 const TLW = 135, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
 const AGRID = [16, 8, 4, 2, 1], AGRIDW = ["BAR", "HALF BAR", "BEAT", "1/8", "1/16"], AZOOM = [12, 24, 48, 96];
 let BWD = 24;
@@ -938,8 +941,18 @@ function arrPaste(t, at) {                              // the copied item laid 
 }
 function chainSign(x, y, c) { box(x, y + 1, 5, 5, c); box(x + 3, y + 1, 5, 5, c); }      // the chain: an item that plays its session clip
 function laneSign(x, y, c, open) { for (let i = 0; i < 3; i++) { if (open) rect(x + 1 + i, y + 2 + i, 6 - 2 * i, 1, c); else rect(x + 3 + i, y + i, 1, 7 - 2 * i, c); } }
+// The loop turned on or off (512), by its switch or a click on it: off, it keeps its place in lastLoop, as before
+// (a loop's end: its last sixteenth as posWords writes it, but a bar's sixteenth 16 is the bar alone, as a bar's first is; answer 9)
+const loopEndWords = (p) => p % 16 === 15 ? "bar " + (Math.floor(p / 16) + 1) : posWords(p);
+const arrLoopWords = (a, n) => "THE LOOP IS ON, FROM " + posWords(a).toUpperCase() + " TO THE END OF " + loopEndWords(a + n - 1).toUpperCase() + ".";
+let loopNow = [0, 0, 0, 0];                             // the loop a drag in the strip has sent last: start, length, on, and whether it sent any (for its words at the let-go)
+function loopTurn(la, ln) {
+  if (ln) { lastLoop = [la, ln]; send("w_arrloop16", la, 0); say("THE LOOP IS OFF."); }
+  else { send("w_arrloop16", lastLoop[0], lastLoop[1]); say(arrLoopWords(lastLoop[0], lastLoop[1])); }
+}
+function loopSaid() { if (loopNow[3]) { loopNow[3] = 0; say(arrLoopWords(loopNow[0], loopNow[1])); } }
 function drawArrange() {
-  const s = S.state, items = arrParse(), top = SY + HEAD, ox = OX, gx = TLW, gw = W - gx, playing = s[0] > 0, abar = s[9], frac = s[12], la = s[10], ln = s[11], writing = arrWriting();
+  const s = S.state, RY = SY + LSH, items = arrParse(), top = RY + HEAD, ox = OX, gx = TLW, gw = W - gx, playing = s[0] > 0, abar = s[9], frac = s[12], la = s[10], ln = s[11], writing = arrWriting();
   BWD = AZOOM[zoomI()];
   const pw = BWD / 16, lanes = [0, 1, 2, 3, 4, 5, 6, 7].map(arrLanes), lh = lanes.map((l) => l.reduce((n, q) => n + q.h, 0));
   ARH = Math.max(14, Math.min(30, Math.floor((TABY - top - lh.reduce((a, b) => a + b, 0)) / 8)));
@@ -950,16 +963,15 @@ function drawArrange() {
   const sx = Math.round(arrX), x16 = (p) => gx + Math.round(p * pw) - sx, bx = (b) => x16(b * 16), posAt = (p) => Math.max(0, Math.floor((p.x - ox - gx + sx) / pw));
   const mp = mouse.x - ox >= gx ? posAt(mouse) : -1;
   // the corner: the loop, or while the session is written here WRITING; and the way to the master's devices
-  if (writing) { rect(3, SY + 4, 5, 5, REC); text(12, SY + 3, "WRITING", REC); hit(0, SY, 64, HEAD, { tip: WRITING_WHY }); }
-  else {
-    const lt = ln ? "LOOP " + (la % 16 || ln % 16 ? (posWords(la) + "-").replace("bar ", "") : Math.floor(la / 16) + 1 + "-") + Math.ceil((la + ln) / 16) : "NO LOOP";
-    const ol = hit(0, SY, 64, HEAD, { tip: ln ? "The loop is from " + posWords(la) + " to the end of " + posWords(la + ln - 1) + ". Click to take it off" : "No loop. Click to bring the last one back, or drag along the ruler",
-      click: () => { if (ln) { lastLoop = [la, ln]; send("w_arrloop16", la, 0); } else send("w_arrloop16", lastLoop[0], lastLoop[1]); } });
-    text(3, SY + 3, lt.slice(0, 10), ol ? PAL[sel.t] : INK);
+  if (writing) { rect(3, RY + 4, 5, 5, REC); text(12, RY + 3, "WRITING", REC); hit(0, RY, 64, HEAD, { tip: WRITING_WHY }); }
+  else {                                                // the LOOP switch: a block of the loop's colour while it is on, dark while it is off (512)
+    const ol = hit(0, RY, 64, HEAD, { tip: "The loop is " + (ln ? "on" : "off") + ". Click to turn it " + (ln ? "off" : "on"), click: () => loopTurn(la, ln) });
+    fillr(2, RY + 1, 60, 11, ln ? HEADC : OFF); if (ol) box(2, RY + 1, 60, 11, INK);
+    text(2 + ((60 - tw("LOOP")) >> 1), RY + 3, "LOOP", ln ? PAPER : INK);
   }
-  button(66, SY + 1, 40, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
+  button(66, RY + 1, 40, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
     click: () => { if (showMaster) select(sel.t, sel.c); else { selectStrip(2); ui.tab = 0; } } });
-  rect(0, SY + HEAD - 1, W, 1, LINE);
+  rect(0, RY + HEAD - 1, W, 1, LINE);
   rect(gx - 1, SY, 1, TABY - SY, LINE);
   // the tracks, down the left
   for (let t = 0; t < 8; t++) {
@@ -1004,16 +1016,35 @@ function drawArrange() {
     const every = BWD >= 24 ? 1 : 2;
     for (let b = Math.floor(sx / BWD); bx(b) < W; b++) {
       const x = bx(b);
-      rect(x, SY + (b % 4 ? 8 : 0), 1, b % 4 ? HEAD - 9 : HEAD - 1, b % 4 ? GREY : INK);
-      if (b % every === 0 && (BWD >= 12 + 4 * String(b + 1).length || b % 4 === 0)) text(x + 3, SY + 3, b + 1, b % 4 ? DIM : INK);
-      if (BWD >= 48) for (let q = 1; q < 4; q++) rect(x + q * (BWD >> 2), SY + HEAD - 4, 1, 3, GREY);
+      rect(x, RY + (b % 4 ? 8 : 0), 1, b % 4 ? HEAD - 9 : HEAD - 1, b % 4 ? GREY : INK);
+      if (b % every === 0 && (BWD >= 12 + 4 * String(b + 1).length || b % 4 === 0)) text(x + 3, RY + 3, b + 1, b % 4 ? DIM : INK);
+      if (BWD >= 48) for (let q = 1; q < 4; q++) rect(x + q * (BWD >> 2), RY + HEAD - 4, 1, 3, GREY);
       if (b % 4 === 0) rect(x, top, 1, gridH, GREY);
     }
   }
-  if (ln) { dith(x16(la), SY + HEAD - 5, Math.round(ln * pw), 4, "d50", HEADC); rect(x16(la), SY + HEAD - 6, 1, 5, HEADC); rect(x16(la + ln) - 1, SY + HEAD - 6, 1, 5, HEADC); }
-  hit(gx, SY, gw - 88, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here; drag along to set the loop; double-click to take the loop off" : "",
-    start: (p) => asnap(posAt(p)), click: (p) => send("w_arrseek16", asnap(posAt(p))), dbl: () => send("w_arrloop16", la, 0),
-    drag: (d, p0) => { const e = asnap(posAt(mouse)); if (e !== p0) send("w_arrloop16", Math.min(p0, e), Math.abs(e - p0)); } });
+  { // the loop strip (512): the loop as a block from its first to its last sixteenth, the loop's colour while it is on and
+    // a shade lighter than the strip while it is off, where it was (lastLoop). On the GRID: a drag where there is no loop
+    // draws a new one, on; a drag on an end moves that end, on its middle the whole loop; a click turns it on or off
+    const A = ln ? la : lastLoop[0], N = ln ? ln : lastLoop[1], lx = x16(A), lw = Math.max(1, x16(A + N) - lx), g16 = agrid();
+    const span = (a, n) => { a = Math.max(0, a); n = Math.max(g16, n); if (a !== loopNow[0] || n !== loopNow[1] || !loopNow[2]) { loopNow = [a, n, 1, 1]; send("w_arrloop16", a, n); } };
+    rect(gx, SY, gw, LSH, WELL);
+    rect(lx, SY, lw, LSH, ln ? HEADC : GREY);
+    hit(gx, SY, gw, LSH, { tip: "The loop. Drag along here to draw it", start: (p) => { loopNow = [A, N, ln ? 1 : 0, 0]; return asnap(posAt(p)); },
+      drag: (d, p0) => { const e = asnap(posAt(mouse)); if (e !== p0) span(Math.min(p0, e), Math.abs(e - p0)); }, end: () => loopSaid() });
+    const tip = "The loop, from " + posWords(A) + " to the end of " + loopEndWords(A + N - 1) + ". Drag its ends or its middle to change it; click to turn it " + (ln ? "off" : "on");
+    const move = (a, n) => { if (ln) return span(a, n); lastLoop = [Math.max(0, a), Math.max(g16, n)]; };      // (off: only the kept loop moves, no step of undo, nothing said: answer 2)
+    const ends = lw >= 8, start0 = () => { loopNow = [A, N, ln ? 1 : 0, 0]; return 0; };
+    hit(lx, SY, lw, LSH, { tip, cursor: "move", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
+      drag: (d) => move(asnap(A + d.dx / pw), N) });
+    if (ends) {
+      hit(lx, SY, 3, LSH, { tip, cursor: "ew-resize", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
+        drag: (d) => { const a = Math.max(0, Math.min(A + N - g16, asnap(A + d.dx / pw))); move(a, A + N - a); } });
+      hit(lx + lw - 3, SY, 3, LSH, { tip, cursor: "ew-resize", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
+        drag: (d) => { const e = Math.max(A + g16, asnap(A + N + d.dx / pw)); move(A, e - A); } });
+    }
+  }
+  hit(gx, RY, gw - 88, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here" : "",
+    click: (p) => send("w_arrseek16", asnap(posAt(p))) });
   for (let t = 0; t < 8; t++) {                         // the rows of items
     const y = ARY[t], c = PAL[t], name = names[t] || "", bc = brush(t), two = AR >= 22;
     { let ly = y + AR; lanes[t].forEach(({ id, h }) => { arrLane(t, id, ly, h, gx, gw, x16(0), pw, 0, 1e9, writing ? WRITING_WHY : null); ly += h; }); }
@@ -1062,18 +1093,18 @@ function drawArrange() {
     }
   }
   const px = Math.round(bx(abar) + frac * BWD), pc = writing ? REC : HEADC;      // the playhead: red while the session is written here
-  rect(px, SY, 1, gridH + HEAD, pc); rect(px - 3, SY, 7, 4, pc);
+  rect(px, RY, 1, gridH + HEAD, pc); rect(px - 3, RY, 7, 4, pc);
   g.restore(); clip = null;
   { // GRID and the zoom, over the ruler's right end (answer 3)
     const x = W - 86, gi = gridI(), zi = zoomI();
-    rect(x - 2, SY, 88, HEAD - 1, PAPER);
-    const go = hit(x, SY + 1, 58, 11, { tip: "Grid: " + AGRIDW[gi].toLowerCase() + ". Laying, moving, trimming, splitting, the loop, the playhead's click and a lane's points land on it. Kept with the project, as the zoom is. Click to choose",
-      click: () => openMenu(ox + x, SY + 13, "GRID", AGRIDW.map((w, i) => ({ label: w, on: i === gi, pick: () => { send("w_arrgrid", i, -1); say("THE TIMELINE'S GRID: " + w + "."); } }))) });
-    fillr(x, SY + 1, 58, 11, OFF); if (go) box(x, SY + 1, 58, 11, INK);
-    text(x + 4, SY + 3, "GRID", DIM); text(x + 30, SY + 3, fitw(AGRIDW[gi], 27), INK);
+    rect(x - 2, RY, 88, HEAD - 1, PAPER);
+    const go = hit(x, RY + 1, 58, 11, { tip: "Grid: " + AGRIDW[gi].toLowerCase() + ". Laying, moving, trimming, splitting, the loop, the playhead's click and a lane's points land on it. Kept with the project, as the zoom is. Click to choose",
+      click: () => openMenu(ox + x, RY + 13, "GRID", AGRIDW.map((w, i) => ({ label: w, on: i === gi, pick: () => { send("w_arrgrid", i, -1); say("THE TIMELINE'S GRID: " + w + "."); } }))) });
+    fillr(x, RY + 1, 58, 11, OFF); if (go) box(x, RY + 1, 58, 11, INK);
+    text(x + 4, RY + 3, "GRID", DIM); text(x + 30, RY + 3, fitw(AGRIDW[gi], 27), INK);
     const zoom = (dz) => { const z = Math.max(0, Math.min(3, zi + dz)); if (z === zi) return; const mid = (arrX + gw / 2) / BWD; send("w_arrgrid", -1, z); BWD = AZOOM[z]; arrX = Math.max(0, mid * AZOOM[z] - gw / 2); say("A BAR IS " + AZOOM[z] + " DOTS WIDE."); };
-    button(x + 60, SY + 1, 12, 11, "-", false, { tip: "Zoom out: a bar " + AZOOM[Math.max(0, zi - 1)] + " dots wide (now " + BWD + ")", click: () => zoom(-1) });
-    button(x + 73, SY + 1, 12, 11, "+", false, { tip: "Zoom in: a bar " + AZOOM[Math.min(3, zi + 1)] + " dots wide (now " + BWD + ")", click: () => zoom(1) });
+    button(x + 60, RY + 1, 12, 11, "-", false, { tip: "Zoom out: a bar " + AZOOM[Math.max(0, zi - 1)] + " dots wide (now " + BWD + ")", click: () => zoom(-1) });
+    button(x + 73, RY + 1, 12, 11, "+", false, { tip: "Zoom in: a bar " + AZOOM[Math.min(3, zi + 1)] + " dots wide (now " + BWD + ")", click: () => zoom(1) });
   }
   hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy) => { arrX += Math.abs(dx) > Math.abs(dy) ? dx : dy; }, pan: { start: () => arrX, drag: (d, v0) => { arrX = v0 - d.dx; } } });
 }
