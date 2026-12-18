@@ -400,11 +400,14 @@ static void on_cc(int cc, int v)
     case CC_COPY:
         if (down) {
             press(&C.copy);
-            C.cb_hold = 0;
+            C.cb_hold = 0, C.ccb_hold = 0;
             say("Copy");
         } else {
             if (C.cb_hold && (C.mode == MODE_NOTE || c_sx_strip() >= 0))     /* (a return's page in Session Mode shows its clip's steps too: BETA-18-REVIEW C13, 303) */
                 C.cb_armed = 1;
+            if (C.ccb_hold)                             /* a clip copied in this hold: the paste waits for the next plain press on an empty slot (docs/BETA19-SPEC.md 2) */
+                C.ccb_wait = 1;
+            C.ccb_hold = 0;
             C.copy.down = 0, C.cb_hold = 0, C.tcb = 0, C.scb = 0;
         }
         break;
@@ -439,10 +442,10 @@ static void on_cc(int cc, int v)
         }
         if (down) {
             press(&C.del);
-            C.cb_cut = 0;
+            C.cb_cut = 0, C.ccb_cut = 0;
             say("Delete");
         } else
-            C.del.down = 0, C.cb_cut = 0;
+            C.del.down = 0, C.cb_cut = 0, C.ccb_cut = 0;     /* (a clip cut stays in the clipboard; only Copy held and an empty slot pastes it: answer 1) */
         break;
     case CC_SAMPLE:
         if (!down)

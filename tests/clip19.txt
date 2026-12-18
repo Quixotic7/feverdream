@@ -1,0 +1,86 @@
+# Clip paste like step paste, and a cut (docs/BETA19-SPEC.md 2, the owner's answer 1, docs/M0-AUDIT.md 536): Copy held + a clip holds it as
+# it is now (CLIP_HOLD); let go, the paste waits for the next plain press on an empty slot; a press on a clip launches it and the wait goes on;
+# Back ends the wait, the clipboard stays. Delete held + a clip cuts it (one undo step, CUT CLIP); with Delete still held an empty slot pastes
+# it; Delete let go, only Copy held + an empty slot does.
+speech 1
+step 1                  # track 1: a step in its clip 1
+tap 50                  # Session Mode
+cc 60 127               # Copy held + track 1's clip 1
+pad 25 100
+pad 25 0
+said Clip 1 copied
+expect toast=CLIP 1/COPIED
+cc 60 0                 # let go: the paste waits
+pad 25 100              # a plain press on a clip launches it; the wait goes on
+pad 25 0
+said Clip 1
+nosaid pasted
+pad 17 100              # the next plain press on an empty slot pastes there
+pad 17 0
+said Clip pasted to slot 2
+expect toast=CLIP 2/PASTED
+pad 9 100               # the wait is over: an empty slot is chosen and its track stops, as before
+pad 9 0
+said Track 1 stops
+nosaid pasted
+tap 85                  # (the clock, to see the pasted clip launch)
+pad 17 100              # slot 2 holds the clip
+pad 17 0
+said Clip 2 queued
+tap 85
+# Back ends the wait and the mark; the clipboard stays
+cc 60 127
+pad 25 100
+pad 25 0
+cc 60 0
+tap 51                  # Back
+pad 9 100
+pad 9 0
+said Track 1 stops
+nosaid pasted
+cc 60 127               # Copy held + an empty slot: still pasted
+pad 1 100
+pad 1 0
+cc 60 0
+said Clip pasted to slot 4
+# a cut: Delete held + a clip; with Delete held an empty slot pastes it, a move in one hold
+cc 119 127
+pad 9 100               # (an empty slot with nothing cut in this hold: nothing)
+pad 9 0
+nosaid Clip
+pad 25 100
+pad 25 0
+said Clip 1 cut
+expect toast=CLIP 1/CUT
+pad 9 100
+pad 9 0
+said Clip pasted to slot 3
+pad 26 100              # another empty slot in the same hold (track 2's slot 1): pasted too, as steps are (answer 5)
+pad 26 0
+said Clip pasted to slot 1
+cc 119 0
+tap 56                  # Undo: the pastes
+said UNDO PASTE CLIP
+tap 56
+said UNDO PASTE CLIP
+tap 56                  # Undo: the cut, one step, the clip back
+said UNDO CUT CLIP
+pad 25 100              # slot 1 holds its clip again
+pad 25 0
+said Clip 1
+nosaid stops
+# Delete let go after a cut: the cut stays in the clipboard, and the next plain press does not paste it
+cc 119 127
+pad 17 100
+pad 17 0
+said Clip 2 cut
+cc 119 0
+pad 9 100
+pad 9 0
+said Track 1 stops
+nosaid pasted
+cc 60 127               # only Copy held + an empty slot pastes it
+pad 9 100
+pad 9 0
+cc 60 0
+said Clip pasted to slot 3

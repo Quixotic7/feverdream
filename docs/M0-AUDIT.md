@@ -17878,3 +17878,29 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 The red recording pad of Session Mode comes in its own commit after Builder E's 531 (answer 6).
 
 Tests: `make check` exit 0; `make golden` as recorded.
+
+## 536. Clip paste like step paste, and a cut, on the Move (docs/BETA19-SPEC.md 2, the owner's answer 1)
+
+- `core/ctl_session.c` (`session_pad`): Copy held + a clip sends `CLIP_HOLD` (t, c): the clip as it is now, into the
+  engine's held clip, one with the page's. Shown `CLIP n` / `COPIED`, said "Clip n copied"; several in one hold, the last
+  wins. Copy held + an empty slot sends `CLIP_PUT` (undo "PASTE CLIP"), shown `CLIP n` / `PASTED` (with dropped locks
+  `CLIP n PASTED` / `n LOCKS DROPPED`), said "Clip pasted to slot n" (", n locks dropped").
+- Copy let go after copying a clip (`ccb_hold`): the paste waits (`ccb_wait`). The next plain press on an empty slot
+  pastes there and the wait ends; a plain press on a clip launches it and the wait goes on; Back ends the wait (and the
+  steps' marks, `back_click`), the clipboard staying.
+- Delete held + a clip: a cut. `CLIP_HOLD`, then today's delete (a playing clip stopped at once first) under one step
+  of undo, "CUT CLIP"; shown `CLIP n` / `CUT`, said "Clip n cut". With Delete still held an empty slot pastes it
+  (`CLIP_PUT`, "PASTE CLIP"). Delete let go: the cut stays held; only Copy held + an empty slot pastes it. An empty slot
+  with Delete held and nothing cut in that hold does nothing. After a cut, each empty slot pressed in the same hold
+  pastes it, as steps do (answer 5).
+- The Move's own track-and-return mismatch check is gone: `CLIP_PUT`'s refusals are said as any refusal is
+  ("Clips paste between tracks, or between returns and master").
+- `docs/DESIGN.md` 7.7: the Session Mode table.
+- Tests: `tests/clip19.txt` (copy; the wait; a press on a clip while it waits; the paste; Back ending the wait; Copy +
+  an empty slot after Back; the cut with Delete held and its paste, twice in one hold; undo of the pastes and of the
+  cut; Delete let go
+  after a cut, the next plain press not pasting, Copy + an empty slot pasting); `tests/sxpad275.txt` to the new words.
+
+The copied pad blinking white while the paste waits comes in its own commit after Builder E's 531 (answer 6).
+
+Tests: `make check` exit 0; `make golden` as recorded.

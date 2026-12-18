@@ -60,17 +60,17 @@ said Return A stops
 cc 60 127               # Copy and return A's clip 1: copied; Copy and return B's empty slot 2: pasted
 pad 25 100
 pad 25 0
-said Clip copied
+said Clip 1 copied
 pad 18 100
 pad 18 0
 said Clip pasted
 cc 60 0
 led note 85 118         # (return B's slot 2 holds the clip now: lit as a clip that holds something)
-cc 119 127              # Delete and return B's slot 2: deleted
+cc 119 127              # Delete and return B's slot 2: cut (docs/BETA19-SPEC.md 2)
 pad 18 100
 pad 18 0
 cc 119 0
-said CLIP
+said Clip 2 cut
 led note 85 0
 cc 49 127               # to the tracks, still in Session Mode: Copy and track 1's empty slot: refused in the page's words
 tap 50
@@ -79,7 +79,7 @@ cc 60 127
 pad 17 100
 pad 17 0
 cc 60 0
-said A clip of Return A holds locks only: it is pasted onto a return or the master
+said Clips paste between tracks, or between returns and master
 expect toast=NOT DONE/-
 expect bh=0/0/16/1/0
 tap 50                  # Note Mode, track 1: step 1 on and copied, then an effect copied: the next step after Copy is let go is no paste
@@ -99,7 +99,7 @@ expect mode=session
 cc 60 127
 pad 25 100
 pad 25 0
-said Clip copied
+said Clip 1 copied
 cc 60 0
 cc 49 127
 tap 50
@@ -108,5 +108,5 @@ cc 60 127
 pad 17 100
 pad 17 0
 cc 60 0
-said A clip of a track holds notes: it is pasted onto a track. Return A's clips hold locks only
+said Clips paste between tracks, or between returns and master
 expect sxp=-1/0/0

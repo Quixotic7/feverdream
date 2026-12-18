@@ -1225,12 +1225,16 @@ In Session Mode:
 
 | Held | Then | Does |
 |---|---|---|
-| Copy | a clip | copied, dashed while it waits |
+| Copy | a clip | copied as it is now (the engine's held clip, one with the page's); its pad blinks white |
 | Copy | an empty slot | the clip pasted there; the buffer stays |
-| Copy | another clip, while one waits | replaced by it |
-| Delete | a clip | deleted at the press, crossed until Delete is let go; one Undo brings it back |
-| Delete | an empty slot | nothing: Delete never pastes a clip |
-| Copy let go | | nothing waits: the next plain press launches |
+| Copy | another clip, in the same hold | replaced by it |
+| Copy let go after copying | | the paste waits: the next plain press on an empty slot pastes there; a press on a clip launches it, the wait going on; Back ends the wait |
+| Delete | a clip | cut at the press: into the buffer, gone; one Undo brings it back |
+| Delete | an empty slot, after a cut in the same hold | the cut pasted there: a move in one hold |
+| Delete | an empty slot, nothing cut | nothing |
+| Delete let go after a cut | | the cut stays in the buffer; only Copy held + an empty slot pastes it |
+
+(Beta 19, docs/BETA19-SPEC.md 2: clips follow the steps' rules, with a clipboard of their own.)
 
 Pages in Loop Mode have a clipboard of their own and follow the step rules (section 7.4). Tracks and devices are
 copied with Copy held and deleted with Delete held (sections 4 and 6); a deleted track or device comes back with one

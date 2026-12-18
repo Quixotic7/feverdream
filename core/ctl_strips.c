@@ -844,8 +844,8 @@ void back_click(void)
     else if (C.trig_view) C.trig_view = 0;
     else if (C.pads_view) C.pads_view = 0;
     else if (C.loop_latch) C.loop_latch = 0;
-    else if (C.cb_armed || C.cb_mark[0] | C.cb_mark[1] | C.cb_mark[2] | C.cb_mark[3] | C.cb_mark[4] | C.cb_mark[5] | C.cb_mark[6] | C.cb_mark[7])
-        marks_clear();
+    else if (C.cb_armed || C.ccb_wait || C.cb_mark[0] | C.cb_mark[1] | C.cb_mark[2] | C.cb_mark[3] | C.cb_mark[4] | C.cb_mark[5] | C.cb_mark[6] | C.cb_mark[7])
+        marks_clear(), C.ccb_wait = 0;                  /* (a clip's paste waiting too: its mark goes, the clipboard stays, docs/BETA19-SPEC.md 2) */
     else if (C.mode == MODE_NOTE && C.indev[t]) C.indev[t] = 0;
     else return;
     say_view();

@@ -127,6 +127,7 @@ typedef struct {
     int cb_n, cb_hold, cb_cut, cb_armed, cb_trk, cb_clip;
     uint32_t cb_mark[8];                /* the steps marked as copied, a bit a step */
     int ccb_has, ccb_t, ccb_c;
+    int ccb_hold, ccb_wait, ccb_cut;    /* a clip copied in this hold of Copy; the paste waits for the next plain press on an empty slot; a clip cut in this hold of Delete (docs/BETA19-SPEC.md 2) */
     int pcb_has;
     /* the last notes: what a click on an empty step enters */
     uint8_t last[FD_NT][FD_CHORD], lastv[FD_NT][FD_CHORD], nlast[FD_NT], chording[FD_NT];
