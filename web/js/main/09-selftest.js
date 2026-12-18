@@ -3143,6 +3143,32 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.lanes528Result = out; console.log("LANES OF ANY VALUE page check", JSON.stringify(out));
     return out;
   },
+  // Knob moves into the lanes, by Touch (docs/M0-AUDIT.md 529): the switch beside KNOB MOVES, into the clips at first, its tip; clicked,
+  // into the lanes, said, the project's; with Record on and the clock running, a knob of a track that follows its arrangement pressed,
+  // turned and let go writes points into that value's lane (made for it), and no lock into the clip; clicked again, into the clips, said. -> fdSelfTest.rec529Result
+  rec529: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const sw = () => hits.find((q) => q.tip === "Knob moves go into the playing clip as locks" || q.tip === "Knob moves go into the timeline's lanes");
+    if (showMaster) { showMaster = false; strip = -1; }
+    const t = 1; select(t, 0); setArrange(false); ui.tab = 0; ui.arm = true; send("w_arrback"); await wait(400); frame1();
+    const s0 = sw(); out.startClips = !model.rlanes && !!s0 && s0.tip === "Knob moves go into the playing clip as locks";
+    if (s0) s0.click(); await wait(400); frame1();
+    const s1 = sw(); out.intoLanes = !!model.rlanes && heard() === "KNOB MOVES ARE WRITTEN INTO THE LANES." && !!s1 && s1.tip === "Knob moves go into the timeline's lanes";
+    const kh = hits.find((q) => q.par && q.pdv === 2 && q.drag && q.par.lock && q.par.kind === 0);
+    const inst = instOf(t, 2) >>> 0, id = kh ? kh.par.id : -1, locks0 = (clipOf(model, t, sel.c).locks || []).length, n0 = laneOf(t, inst, id);
+    out.knob = !!kh && n0 < 0;
+    send("w_rec", 1); send("w_play", 1); await wait(600);
+    if (kh) { const x = kh.x + (kh.w >> 1), y = kh.y + (kh.h >> 1); ev("pointermove", x, y); ev("pointerdown", x, y); for (let i = 1; i <= 12; i++) { await wait(80); ev("pointermove", x, y - i * 2); } await wait(300); ev("pointerup", x, y - 24); }
+    await wait(400); send("w_play", 0); send("w_rec", 0); await wait(500); frame1();
+    const n1 = laneOf(t, inst, id);
+    out.written = n1 >= 0 && lanePts(t, n1).length > 0 && (clipOf(model, t, sel.c).locks || []).length === locks0;
+    const s2 = sw(); if (s2) s2.click(); await wait(400); frame1();
+    out.intoClips = !model.rlanes && heard() === "KNOB MOVES ARE WRITTEN INTO THE CLIPS.";
+    out.ok = out.startClips && out.intoLanes && out.knob && out.written && out.intoClips;
+    window.fdSelfTest.rec529Result = out; console.log("KNOB MOVES INTO THE LANES page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -4044,7 +4070,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

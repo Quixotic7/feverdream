@@ -314,6 +314,7 @@ function hit(x, y, w, h, o) {
   }
   const q = { ...o, x: x + OX, y, w, h }, mp = o && o.menu && o.menu.par;
   if (mp) {                                             // a value's key or list (pmenu): its lock is said in its help, and Alt-click takes it off the chosen step, as on a knob
+    q.par = mp; q.pdv = o.menu.dv;                      // (the value it is, for Touch: held while pressed, 529)
     if (typeof q.tip === "string") q.tip += lockTipOf(mp, "Set it");
     if (typeof q.click === "function") { const f = q.click, dv = o.menu.dv; q.click = (...a) => (altHeld && lockStep >= 0 && mp.lock === 2 ? unlockPar(dv, mp) : f(...a)); }
   }
@@ -844,7 +845,7 @@ function turn(dv, p, x, y, w, h, what, idle) {    // drag up or right to turn it
   if (cl) return cl.over;
   return hit(x, y, w, h, { tip, start: () => ({ v: p.v, u: 0 }),      // Shift: ten times finer, from where it is (no jump when Shift goes down in a drag)
     drag: (d, s) => { const u = upOf(d); s.v = clamp(s.v + (u - s.u) / (mods.shift ? 1100 : 110)); s.u = u; setPar(dv, p, s.v); },
-    click: () => { if (altHeld && lockStep >= 0 && p.lock) unlockPar(dv, p); }, dbl: () => resetPar(dv, p), menu: (pt) => modWithMenu(dv, p, pt) });
+    click: () => { if (altHeld && lockStep >= 0 && p.lock) unlockPar(dv, p); }, dbl: () => resetPar(dv, p), menu: (pt) => modWithMenu(dv, p, pt), par: p, pdv: dv });      // (par, pdv: the value it is, for Touch: 529)
 }
 
 // ---------------------------------------------------------------- values that follow a source (docs/M0-AUDIT.md 80)
@@ -3490,17 +3491,24 @@ function drawTop() {
     button(256, 5, 22, 13, (cc) => { [9, 9, 8, 7, 6, 5, 4, 4, 5, 6, 7, 7, 7, 7].forEach((yy, i) => rect(260 + i, 5 + yy, 1, 1, cc)); rect(260, 13, 2, 2, cc); rect(266, 8, 2, 2, cc); rect(272, 11, 2, 2, cc); }, arm,
       { tip: arm ? "Knob moves are written: with Record on, a knob turned while its clip plays is written into that clip, a lock on every step it passes. Click: off, and a knob can be turned freely while recording" : "Knob moves are not written: recording takes notes and clips only, and a knob can be turned freely. Click: with Record on, a knob turned while its clip plays is written into that clip",
         click: () => { ui.arm = !arm; keep(); say(arm ? "KNOB MOVES ARE NOT WRITTEN: RECORDING TAKES NOTES ONLY." : "KNOB MOVES ARE WRITTEN WHILE RECORD IS ON."); } }, c);
+    // beside it, where knob moves go (docs/ARRANGER-STRIPS-SPEC.md 7, audit 529): into the timeline's lanes (a lane's line with
+    // points) or into the playing clip as locks (a step with a lock's diamond, the start). The project's ("rlanes")
+    const rl = !!(model && model.rlanes);
+    button(280, 5, 18, 13, (cc) => { if (rl) { rect(283, 14, 12, 1, cc); rect(284, 9, 2, 2, cc); rect(288, 12, 2, 2, cc); rect(292, 8, 2, 2, cc); rect(285, 11, 3, 1, cc); rect(289, 10, 3, 1, cc); }
+      else { rect(283, 13, 4, 1, cc); rect(286, 9, 1, 4, cc); rect(286, 9, 4, 1, cc); rect(289, 9, 1, 5, cc); rect(289, 13, 4, 1, cc); rect(292, 8, 1, 1, cc); rect(291, 9, 3, 1, cc); rect(292, 10, 1, 1, cc); } }, rl,
+      { tip: rl ? "Knob moves go into the timeline's lanes" : "Knob moves go into the playing clip as locks",
+        click: () => { send("w_reclanes", rl ? 0 : 1); say(rl ? "KNOB MOVES ARE WRITTEN INTO THE CLIPS." : "KNOB MOVES ARE WRITTEN INTO THE LANES."); } }, c);
   }
   const bpm = s[1].toFixed(1);
-  button(284, 5, 46, 13, bpm, false, { tip: "Tempo " + bpm + " beats a minute. Drag up or right for more, down or left for less", start: () => s[1], drag: (d, v0) => send("w_bpm", Math.round((v0 + upOf(d) / 3) * 2) / 2) });
+  button(304, 5, 46, 13, bpm, false, { tip: "Tempo " + bpm + " beats a minute. Drag up or right for more, down or left for less", start: () => s[1], drag: (d, v0) => send("w_bpm", Math.round((v0 + upOf(d) / 3) * 2) / 2) });
   const metro = (s[8] & 4) > 0;
-  button(336, 5, 18, 13, (cc) => icon(342, 8, "metro", cc), metro, { tip: metro ? "The metronome is on: a click on every beat while it plays. Click to turn it off" : "Metronome: a click on every beat while it plays", click: () => send("w_metro", metro ? 0 : 1) });
+  button(356, 5, 18, 13, (cc) => icon(362, 8, "metro", cc), metro, { tip: metro ? "The metronome is on: a click on every beat while it plays. Click to turn it off" : "Metronome: a click on every beat while it plays", click: () => send("w_metro", metro ? 0 : 1) });
   // LAUNCH AT after the metronome, where Live has its own; FILL after the position (docs/mockups/session/NOTES.md 1)
   const lat = (s[8] >> 13) & 3, fillOn = (s[8] & 4096) > 0;
-  button(357, 5, 30, 13, (cc) => { tri(361, 9, playing ? cc : DIM); text(368, 8, LATW[lat], cc); }, false, { tip: "Launch at: " + LATL[lat].toLowerCase() + ". When a clip, a scene, a track's stop and STOP ALL take effect. Click to choose",
-    click: () => openMenu(357, 22, "LAUNCH AT", LATL.map((nm, i) => ({ label: nm, on: i === lat, pick: () => { send("w_launchat", i); say("LAUNCH AT " + nm + "."); } }))) });
-  if (arrange) text(394, 8, (s[9] + 1) + "." + (Math.floor(s[12] * 4) + 1) + "." + (Math.floor(s[12] * 16) % 4 + 1));      // where the timeline is
-  else text(394, 8, playing ? (s[2] + 1) + "." + (s[3] + 1) + "." + (s[4] + 1) : "1.1.1");   // the clock runs on while stopped
+  button(377, 5, 30, 13, (cc) => { tri(381, 9, playing ? cc : DIM); text(388, 8, LATW[lat], cc); }, false, { tip: "Launch at: " + LATL[lat].toLowerCase() + ". When a clip, a scene, a track's stop and STOP ALL take effect. Click to choose",
+    click: () => openMenu(377, 22, "LAUNCH AT", LATL.map((nm, i) => ({ label: nm, on: i === lat, pick: () => { send("w_launchat", i); say("LAUNCH AT " + nm + "."); } }))) });
+  if (arrange) text(414, 8, (s[9] + 1) + "." + (Math.floor(s[12] * 4) + 1) + "." + (Math.floor(s[12] * 16) % 4 + 1));      // where the timeline is
+  else text(414, 8, playing ? (s[2] + 1) + "." + (s[3] + 1) + "." + (s[4] + 1) : "1.1.1");   // the clock runs on while stopped
   const root = s[13] | 0, scale = s[14] | 0, rn = NOTEN[root] || "C", sn0 = SCALEN[scale] || "";
   // From the right: the Move, the audio thread's load, the two views, and LISTEN left of them. On a narrow screen
   // (640 dots, a window under about 1500 points wide) the two halves of the bar would run into each other: there
@@ -3509,15 +3517,15 @@ function drawTop() {
   // LISTEN keeps its place when clicked: SPK, shown while it listens, comes to its right, or on a narrow screen to its left.
   // Where FILL and the key and scale do not fit as they are, FILL is its sign (the FILL condition's filled square) and
   // the key and the scale are one button (the session's notes, answer 3)
-  const leftEnd = 498 + tw(sn0) + 8, tight = W - 231 - (engine ? 78 : 0) - 6 < leftEnd, xm = W - 50, xc = xm - 30;
+  const leftEnd = 518 + tw(sn0) + 8, tight = W - 231 - (engine ? 78 : 0) - 6 < leftEnd, xm = W - 50, xc = xm - 30;
   const VW = tight ? [30, 30, 24] : [46, 46, 30], xs = xc - (tight ? 4 : 26) - (VW[0] + VW[1] + VW[2] + 3), vx = (i) => xs + (i ? VW[0] + 1 : 0) + (i > 1 ? VW[1] + 1 : 0);     // the three views; shorter words on a narrow screen
   const lw = tight ? 18 : 50, lx = tight ? xs - 2 - lw : xs - 78, spx = tight ? lx - 26 : lx + 52, rightStart = !engine ? xs : tight && lis.want ? spx : lx;
-  const small = leftEnd > rightStart - 6, kx0 = small ? 442 : 474;
+  const small = leftEnd > rightStart - 6, kx0 = small ? 462 : 494;
   const fillTip = { tip: (fillOn ? "FILL is on" : "FILL") + ": held, every step whose condition is FILL plays and every NOT FILL step does not, on every track, in the session and the arranger alike. Let go, it is off",
     start: () => { send("w_fill", 1); say("FILL ON."); }, end: () => { send("w_fill", 0); say("FILL OFF."); }, click: () => {} };
-  if (small) button(424, 5, 15, 13, (cc) => rect(429, 9, 5, 5, cc), fillOn, fillTip);
-  else button(424, 5, 30, 13, "FILL", fillOn, fillTip);
-  if (fillOn) box(424, 5, small ? 15 : 30, 13, INK);    // held: a lit block with a white edge
+  if (small) button(444, 5, 15, 13, (cc) => rect(449, 9, 5, 5, cc), fillOn, fillTip);
+  else button(444, 5, 30, 13, "FILL", fillOn, fillTip);
+  if (fillOn) box(444, 5, small ? 15 : 30, 13, INK);    // held: a lit block with a white edge
   const keyMenu = () => openMenu(kx0, 22, "THE KEY'S NOTE", NOTEN.map((nm, i) => ({ label: nm, on: i === root, pick: () => send("w_key", i, scale) })));
   const scaleMenu = () => openMenu(kx0, 22, "THE SCALE", SCALEN.map((nm, i) => ({ label: nm, on: i === scale, pick: () => send("w_key", root, i) })));
   if (small) {                                          // the key and the scale, one button: a click gives the key's note, then the scale
@@ -3526,9 +3534,9 @@ function drawTop() {
     if (kx0 + 22 + 2 <= rightStart) button(kx0, 5, 22, 13, rn, false, { tip: "The key is " + rn + " " + sn0 + ". Click to choose its note, then its scale",
       click: () => openMenu(kx0, 22, "THE KEY", [{ label: "NOTE: " + rn, pick: () => setTimeout(keyMenu, 0) }, { label: "SCALE: " + sn0, pick: () => setTimeout(scaleMenu, 0) }]) });
   } else {
-    const sn = tw(sn0) + 8 > rightStart - 6 - 498 ? fitw(sn0, rightStart - 6 - 498 - 7) : sn0;
-    button(474, 5, 22, 13, rn, false, { tip: "The key's note is " + rn + ". Click to choose. The clip editor marks the notes outside the key", click: keyMenu });
-    button(498, 5, tw(sn) + 8, 13, sn, false, { tip: "The scale is " + sn0 + ". Click to choose", click: scaleMenu });
+    const sn = tw(sn0) + 8 > rightStart - 6 - 518 ? fitw(sn0, rightStart - 6 - 518 - 7) : sn0;
+    button(494, 5, 22, 13, rn, false, { tip: "The key's note is " + rn + ". Click to choose. The clip editor marks the notes outside the key", click: keyMenu });
+    button(518, 5, tw(sn) + 8, 13, sn, false, { tip: "The scale is " + sn0 + ". Click to choose", click: scaleMenu });
   }
   const cpu = Math.max(0, Math.min(1, S.cpu || 0));
   if (engine) {                                         // left of the views: hear the engine's host on this page
@@ -3550,7 +3558,7 @@ function drawTop() {
   well(xc, 7, 24, 9); for (let i = 0; i < 7; i++) rect(xc + 2 + i * 3, 9, 2, 5, i < Math.round(cpu * 7) ? (cpu > 0.8 ? REC : ACC.ok) : tight && dear ? ACC.warn : OFF);
   [["SESSION", "SESS"], ["ARRANGE", "ARR"], ["MIX", "MIX"]].forEach(([nm, sh], i) => {
     const on = i === 2 ? mixView : i === 1 ? arrange : !arrange && !mixView;
-    button(vx(i), 5, VW[i], 13, tight ? sh : nm, on, { tip: on ? nm + " view is shown" : ["The session view: clips to launch by hand", "The arrange view: the clips along a timeline, which then plays", "The mix view: the mixer in place of the clips, every track's fader, sends and pan the whole height, with the In/Out section if it is shown"][i],
+    button(vx(i), 5, VW[i], 13, tight ? sh : nm, on, { tip: on ? nm + " view is shown" : ["The session view: clips to launch by hand", "The arrange view: the clips along a timeline", "The mix view: the mixer in place of the clips, every track's fader, sends and pan the whole height, with the In/Out section if it is shown"][i],
       click: () => { lastHalf = "upper"; if (i === 2) setMix(); else setArrange(i === 1); } }, ACC.top);
   });
   if (s[8] & 8) { const ax = vx(1) + VW[1] - 7; rect(ax + 1, 7, 3, 5, REC); rect(ax, 8, 5, 3, REC); }      // the session is being written into the arrangement
@@ -4546,6 +4554,17 @@ function afolWatch() {                                  // a row taken to its se
   const a = afol(), gone = afolSaid & ~a & AFOL_ALL;
   afolSaid = (afolSaid | a) & ~gone;                    // (a row back on its arrangement may be told of again)
   if (gone && arrange) { const w = []; for (let t = 0; t < 11; t++) if (gone >> t & 1) w.push(trackName(t < 8 ? t : -1 - (t - 8)) + " PLAYS ITS SESSION. BACK TO ARRANGEMENT TAKES IT BACK."); say(w.join(" ")); }
+}
+// Knob moves into the lanes, by Touch (docs/ARRANGER-STRIPS-SPEC.md 7, audit 529): with "rlanes" on, a value's control pressed
+// is the value held (LANE_TOUCH 1), let go at the release (0), for the track (or the return or the master) shown; the engine
+// writes its lane while Record is on and the track follows its arrangement. Into the clips, nothing is sent
+let laneHeld = null;                                    // the value held: { t, dv, id }
+function laneTouch(r, on) {
+  if (on) {
+    if (!r || !r.par || r.pdv == null || !model || !model.rlanes) return;
+    laneHeld = { t: showMaster && strip >= 0 ? 8 + strip : sel.t, dv: r.pdv, id: r.par.id };
+    send("w_lanetouch", laneHeld.t, 1, laneHeld.dv, laneHeld.id);
+  } else if (laneHeld) { const h = laneHeld; laneHeld = null; send("w_lanetouch", h.t, 0, h.dv, h.id); }
 }
 function backSign(x, y, c) { rect(x + 6, y, 1, 7, c); rect(x, y + 3, 5, 1, c); rect(x + 3, y + 1, 1, 5, c); rect(x + 2, y + 2, 1, 3, c); }      // BACK TO ARRANGEMENT: an arrow back into a bar
 const arrWriting = () => !!(S && (S.state[8] & 8));
@@ -10274,6 +10293,32 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.lanes528Result = out; console.log("LANES OF ANY VALUE page check", JSON.stringify(out));
     return out;
   },
+  // Knob moves into the lanes, by Touch (docs/M0-AUDIT.md 529): the switch beside KNOB MOVES, into the clips at first, its tip; clicked,
+  // into the lanes, said, the project's; with Record on and the clock running, a knob of a track that follows its arrangement pressed,
+  // turned and let go writes points into that value's lane (made for it), and no lock into the clip; clicked again, into the clips, said. -> fdSelfTest.rec529Result
+  rec529: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const sw = () => hits.find((q) => q.tip === "Knob moves go into the playing clip as locks" || q.tip === "Knob moves go into the timeline's lanes");
+    if (showMaster) { showMaster = false; strip = -1; }
+    const t = 1; select(t, 0); setArrange(false); ui.tab = 0; ui.arm = true; send("w_arrback"); await wait(400); frame1();
+    const s0 = sw(); out.startClips = !model.rlanes && !!s0 && s0.tip === "Knob moves go into the playing clip as locks";
+    if (s0) s0.click(); await wait(400); frame1();
+    const s1 = sw(); out.intoLanes = !!model.rlanes && heard() === "KNOB MOVES ARE WRITTEN INTO THE LANES." && !!s1 && s1.tip === "Knob moves go into the timeline's lanes";
+    const kh = hits.find((q) => q.par && q.pdv === 2 && q.drag && q.par.lock && q.par.kind === 0);
+    const inst = instOf(t, 2) >>> 0, id = kh ? kh.par.id : -1, locks0 = (clipOf(model, t, sel.c).locks || []).length, n0 = laneOf(t, inst, id);
+    out.knob = !!kh && n0 < 0;
+    send("w_rec", 1); send("w_play", 1); await wait(600);
+    if (kh) { const x = kh.x + (kh.w >> 1), y = kh.y + (kh.h >> 1); ev("pointermove", x, y); ev("pointerdown", x, y); for (let i = 1; i <= 12; i++) { await wait(80); ev("pointermove", x, y - i * 2); } await wait(300); ev("pointerup", x, y - 24); }
+    await wait(400); send("w_play", 0); send("w_rec", 0); await wait(500); frame1();
+    const n1 = laneOf(t, inst, id);
+    out.written = n1 >= 0 && lanePts(t, n1).length > 0 && (clipOf(model, t, sel.c).locks || []).length === locks0;
+    const s2 = sw(); if (s2) s2.click(); await wait(400); frame1();
+    out.intoClips = !model.rlanes && heard() === "KNOB MOVES ARE WRITTEN INTO THE CLIPS.";
+    out.ok = out.startClips && out.intoLanes && out.knob && out.written && out.intoClips;
+    window.fdSelfTest.rec529Result = out; console.log("KNOB MOVES INTO THE LANES page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -11175,7 +11220,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -19149,6 +19194,7 @@ cv.addEventListener("pointerdown", (e) => {
   gridFocus = !menu && !!S && view === "main" && p.x >= TOPX && p.y >= SY + HEAD && p.y < MIXY && !arrange && !onBig;
   try { cv.setPointerCapture(e.pointerId); } catch {}
   mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey; altHeld = e.altKey;
+  laneTouch(r, 1);                                      // a value pressed: held, for knob moves into the lanes by Touch (529)
   drag = { r, p, v0: r.start ? r.start(p) : 0, moved: false, id: r.id, cx: e.clientX, cy: e.clientY, t0: performance.now(), held: false, pid: e.pointerId, finger,
     list: lst && { pan: lst.pan, v0: lst.pan.start() } };
   setTimeout(holdWatch, 310);                           // the hold comes on time though no frame is drawn just then
@@ -19188,6 +19234,7 @@ function release(cancelled) {                           // a click, a second cli
     else { lastClick = { key, t }; if (r.click) r.click(d.p); }
   }
   if (r.end) r.end();
+  laneTouch(r, 0);                                      // .. and let go (529)
   if (recTurn) {                                        // values turned while Record was on: their locks are on the steps that played, and each device's own value comes back
     const pc = S ? tr(sel.t).clip : -1;
     recTurn = false; send("w_lockrecend");

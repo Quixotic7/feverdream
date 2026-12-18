@@ -244,7 +244,7 @@ function turn(dv, p, x, y, w, h, what, idle) {    // drag up or right to turn it
   if (cl) return cl.over;
   return hit(x, y, w, h, { tip, start: () => ({ v: p.v, u: 0 }),      // Shift: ten times finer, from where it is (no jump when Shift goes down in a drag)
     drag: (d, s) => { const u = upOf(d); s.v = clamp(s.v + (u - s.u) / (mods.shift ? 1100 : 110)); s.u = u; setPar(dv, p, s.v); },
-    click: () => { if (altHeld && lockStep >= 0 && p.lock) unlockPar(dv, p); }, dbl: () => resetPar(dv, p), menu: (pt) => modWithMenu(dv, p, pt) });
+    click: () => { if (altHeld && lockStep >= 0 && p.lock) unlockPar(dv, p); }, dbl: () => resetPar(dv, p), menu: (pt) => modWithMenu(dv, p, pt), par: p, pdv: dv });      // (par, pdv: the value it is, for Touch: 529)
 }
 
 // ---------------------------------------------------------------- values that follow a source (docs/M0-AUDIT.md 80)

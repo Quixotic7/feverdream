@@ -17799,3 +17799,26 @@ After the merge of Builder E's 519 and 520 (`be48fd3`).
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 64 of
 64 and 64 of 64, `restored.ok` true for every test of both.
+
+## 529. Recording knob moves into the lanes, by Touch: the switch beside KNOB MOVES (docs/ARRANGER-STRIPS-SPEC.md 7, answer 19)
+
+- `web/js/main/04-library.js` (the top bar): beside KNOB MOVES, at x 280, 18 by 13, the switch of the project's `"rlanes"`:
+  lit, a lane's line with three points (into the lanes); dark, a step with a lock's diamond (into the clips, the start).
+  Its tip `Knob moves go into the timeline's lanes` / `Knob moves go into the playing clip as locks`; a click sends
+  `REC_LANES` (`w_reclanes`) and says `KNOB MOVES ARE WRITTEN INTO THE LANES.` / `KNOB MOVES ARE WRITTEN INTO THE CLIPS.`.
+  What came after KNOB MOVES (the tempo, the metronome, LAUNCH AT, the clock, FILL, the key and the scale) is 20 dots
+  further right, the narrow screen's arithmetic with it (answer 19). The ARRANGE button's tip loses ", which then plays"
+  (the view decides nothing heard since 527; answer 19).
+- Touch (`laneTouch`, `web/js/main/05-session.js`): a control that is a value (its hit carries `par` and `pdv`: `turn`'s
+  knobs in `web/js/main/02-devices.js`, and every `pmenu` control, tagged in `hit`, `web/js/main/01-drawing.js`) pressed
+  while `"rlanes"` is on sends `LANE_TOUCH` 1 (`w_lanetouch`: the track, or `8 + s` while a return or the master is shown;
+  the device by its number dv; the value's id), and its release (`release`, `web/js/main/18-phone-frame-fingers.js`) sends
+  `LANE_TOUCH` 0. The turns are the `PARAM_SET` they were; the engine writes the lane while Record is on and the track
+  follows its arrangement (Builder E's 518). Into the clips, nothing more is sent.
+- Self-test `rec529`: the switch dark, its tip; clicked, into the lanes, said, its tip; with Record on and the clock
+  running on a track that follows its arrangement, the instrument's first value knob pressed, turned for a second and
+  let go writes points into its lane, made for it, and no lock into the clip; clicked again, into the clips, said.
+- `docs/WEB.md`: recording knob moves into the lanes; the ordered run is 65 (`rec529` after `lanes528`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 65 of
+65 and 65 of 65, `restored.ok` true for every test of both.

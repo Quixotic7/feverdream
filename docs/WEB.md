@@ -43,9 +43,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 
 `?fresh&vol=0&selftest` gives the page `window.fdSelfTest`: one check a function, each answering an object with `ok`
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
-without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527` and `lanes528`, in the order they are
+without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528` and `rec529`, in the order they are
 written in `web/js/main/09-selftest.js`, then `strips()` (the order of `stKeepNames` there); a change lands when two
-such runs, one after the other on one freshly loaded page, both pass, 64 of 64, every `restored.ok` true.
+such runs, one after the other on one freshly loaded page, both pass, 65 of 65, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -62,10 +62,10 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
    (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 64 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+5. With `Runtime.evaluate`, run the 65 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 64 takes about 7 minutes.
+A run of the 65 takes about 7 minutes.
 
 ## How it is built
 
@@ -140,6 +140,13 @@ named by both, `FILTER CUTOFF`, its points in the value's own units; its device 
 as last seen with ` (GONE)`. A lane's right-click has DELETE THE LANE. A lane is 18 to 432 dots tall; the wheel over the
 track list scrolls the arranger's rows up and down when they are taller than the room. Double-clicked, a strip's
 timeline-only item opens its clip in the clip editor, as a strip's session clip opens.
+
+**Recording knob moves into the lanes.** Beside KNOB MOVES in the top bar, a switch: knob moves go into the timeline's
+lanes (a lane's line with points) or into the playing clip as locks (a step with a lock's diamond, the start). It is the
+project's, and the Move's knobs follow it. Into the lanes, with Record on: a value of a track that follows its
+arrangement is written into its lane (made for it) where the playhead is, a point each sixteenth, by Touch: the lane's
+points are replaced only while the knob is held (the mouse button down on it); let go, the lane plays what it had. No clip
+and no lock is written. A track that plays its session records locks into its clip, as before.
 
 **The lanes on the timeline** are read as the engine keeps them (format 5): a timeline's `alanes` (each lane a device's
 id, 0 for the mixer, and a value's id; whether it shows; its height), `alfold`, and `apts` (sixteenth, lane, value). The

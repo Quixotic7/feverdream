@@ -314,6 +314,7 @@ function hit(x, y, w, h, o) {
   }
   const q = { ...o, x: x + OX, y, w, h }, mp = o && o.menu && o.menu.par;
   if (mp) {                                             // a value's key or list (pmenu): its lock is said in its help, and Alt-click takes it off the chosen step, as on a knob
+    q.par = mp; q.pdv = o.menu.dv;                      // (the value it is, for Touch: held while pressed, 529)
     if (typeof q.tip === "string") q.tip += lockTipOf(mp, "Set it");
     if (typeof q.click === "function") { const f = q.click, dv = o.menu.dv; q.click = (...a) => (altHeld && lockStep >= 0 && mp.lock === 2 ? unlockPar(dv, mp) : f(...a)); }
   }

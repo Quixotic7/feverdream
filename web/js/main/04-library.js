@@ -1110,17 +1110,24 @@ function drawTop() {
     button(256, 5, 22, 13, (cc) => { [9, 9, 8, 7, 6, 5, 4, 4, 5, 6, 7, 7, 7, 7].forEach((yy, i) => rect(260 + i, 5 + yy, 1, 1, cc)); rect(260, 13, 2, 2, cc); rect(266, 8, 2, 2, cc); rect(272, 11, 2, 2, cc); }, arm,
       { tip: arm ? "Knob moves are written: with Record on, a knob turned while its clip plays is written into that clip, a lock on every step it passes. Click: off, and a knob can be turned freely while recording" : "Knob moves are not written: recording takes notes and clips only, and a knob can be turned freely. Click: with Record on, a knob turned while its clip plays is written into that clip",
         click: () => { ui.arm = !arm; keep(); say(arm ? "KNOB MOVES ARE NOT WRITTEN: RECORDING TAKES NOTES ONLY." : "KNOB MOVES ARE WRITTEN WHILE RECORD IS ON."); } }, c);
+    // beside it, where knob moves go (docs/ARRANGER-STRIPS-SPEC.md 7, audit 529): into the timeline's lanes (a lane's line with
+    // points) or into the playing clip as locks (a step with a lock's diamond, the start). The project's ("rlanes")
+    const rl = !!(model && model.rlanes);
+    button(280, 5, 18, 13, (cc) => { if (rl) { rect(283, 14, 12, 1, cc); rect(284, 9, 2, 2, cc); rect(288, 12, 2, 2, cc); rect(292, 8, 2, 2, cc); rect(285, 11, 3, 1, cc); rect(289, 10, 3, 1, cc); }
+      else { rect(283, 13, 4, 1, cc); rect(286, 9, 1, 4, cc); rect(286, 9, 4, 1, cc); rect(289, 9, 1, 5, cc); rect(289, 13, 4, 1, cc); rect(292, 8, 1, 1, cc); rect(291, 9, 3, 1, cc); rect(292, 10, 1, 1, cc); } }, rl,
+      { tip: rl ? "Knob moves go into the timeline's lanes" : "Knob moves go into the playing clip as locks",
+        click: () => { send("w_reclanes", rl ? 0 : 1); say(rl ? "KNOB MOVES ARE WRITTEN INTO THE CLIPS." : "KNOB MOVES ARE WRITTEN INTO THE LANES."); } }, c);
   }
   const bpm = s[1].toFixed(1);
-  button(284, 5, 46, 13, bpm, false, { tip: "Tempo " + bpm + " beats a minute. Drag up or right for more, down or left for less", start: () => s[1], drag: (d, v0) => send("w_bpm", Math.round((v0 + upOf(d) / 3) * 2) / 2) });
+  button(304, 5, 46, 13, bpm, false, { tip: "Tempo " + bpm + " beats a minute. Drag up or right for more, down or left for less", start: () => s[1], drag: (d, v0) => send("w_bpm", Math.round((v0 + upOf(d) / 3) * 2) / 2) });
   const metro = (s[8] & 4) > 0;
-  button(336, 5, 18, 13, (cc) => icon(342, 8, "metro", cc), metro, { tip: metro ? "The metronome is on: a click on every beat while it plays. Click to turn it off" : "Metronome: a click on every beat while it plays", click: () => send("w_metro", metro ? 0 : 1) });
+  button(356, 5, 18, 13, (cc) => icon(362, 8, "metro", cc), metro, { tip: metro ? "The metronome is on: a click on every beat while it plays. Click to turn it off" : "Metronome: a click on every beat while it plays", click: () => send("w_metro", metro ? 0 : 1) });
   // LAUNCH AT after the metronome, where Live has its own; FILL after the position (docs/mockups/session/NOTES.md 1)
   const lat = (s[8] >> 13) & 3, fillOn = (s[8] & 4096) > 0;
-  button(357, 5, 30, 13, (cc) => { tri(361, 9, playing ? cc : DIM); text(368, 8, LATW[lat], cc); }, false, { tip: "Launch at: " + LATL[lat].toLowerCase() + ". When a clip, a scene, a track's stop and STOP ALL take effect. Click to choose",
-    click: () => openMenu(357, 22, "LAUNCH AT", LATL.map((nm, i) => ({ label: nm, on: i === lat, pick: () => { send("w_launchat", i); say("LAUNCH AT " + nm + "."); } }))) });
-  if (arrange) text(394, 8, (s[9] + 1) + "." + (Math.floor(s[12] * 4) + 1) + "." + (Math.floor(s[12] * 16) % 4 + 1));      // where the timeline is
-  else text(394, 8, playing ? (s[2] + 1) + "." + (s[3] + 1) + "." + (s[4] + 1) : "1.1.1");   // the clock runs on while stopped
+  button(377, 5, 30, 13, (cc) => { tri(381, 9, playing ? cc : DIM); text(388, 8, LATW[lat], cc); }, false, { tip: "Launch at: " + LATL[lat].toLowerCase() + ". When a clip, a scene, a track's stop and STOP ALL take effect. Click to choose",
+    click: () => openMenu(377, 22, "LAUNCH AT", LATL.map((nm, i) => ({ label: nm, on: i === lat, pick: () => { send("w_launchat", i); say("LAUNCH AT " + nm + "."); } }))) });
+  if (arrange) text(414, 8, (s[9] + 1) + "." + (Math.floor(s[12] * 4) + 1) + "." + (Math.floor(s[12] * 16) % 4 + 1));      // where the timeline is
+  else text(414, 8, playing ? (s[2] + 1) + "." + (s[3] + 1) + "." + (s[4] + 1) : "1.1.1");   // the clock runs on while stopped
   const root = s[13] | 0, scale = s[14] | 0, rn = NOTEN[root] || "C", sn0 = SCALEN[scale] || "";
   // From the right: the Move, the audio thread's load, the two views, and LISTEN left of them. On a narrow screen
   // (640 dots, a window under about 1500 points wide) the two halves of the bar would run into each other: there
@@ -1129,15 +1136,15 @@ function drawTop() {
   // LISTEN keeps its place when clicked: SPK, shown while it listens, comes to its right, or on a narrow screen to its left.
   // Where FILL and the key and scale do not fit as they are, FILL is its sign (the FILL condition's filled square) and
   // the key and the scale are one button (the session's notes, answer 3)
-  const leftEnd = 498 + tw(sn0) + 8, tight = W - 231 - (engine ? 78 : 0) - 6 < leftEnd, xm = W - 50, xc = xm - 30;
+  const leftEnd = 518 + tw(sn0) + 8, tight = W - 231 - (engine ? 78 : 0) - 6 < leftEnd, xm = W - 50, xc = xm - 30;
   const VW = tight ? [30, 30, 24] : [46, 46, 30], xs = xc - (tight ? 4 : 26) - (VW[0] + VW[1] + VW[2] + 3), vx = (i) => xs + (i ? VW[0] + 1 : 0) + (i > 1 ? VW[1] + 1 : 0);     // the three views; shorter words on a narrow screen
   const lw = tight ? 18 : 50, lx = tight ? xs - 2 - lw : xs - 78, spx = tight ? lx - 26 : lx + 52, rightStart = !engine ? xs : tight && lis.want ? spx : lx;
-  const small = leftEnd > rightStart - 6, kx0 = small ? 442 : 474;
+  const small = leftEnd > rightStart - 6, kx0 = small ? 462 : 494;
   const fillTip = { tip: (fillOn ? "FILL is on" : "FILL") + ": held, every step whose condition is FILL plays and every NOT FILL step does not, on every track, in the session and the arranger alike. Let go, it is off",
     start: () => { send("w_fill", 1); say("FILL ON."); }, end: () => { send("w_fill", 0); say("FILL OFF."); }, click: () => {} };
-  if (small) button(424, 5, 15, 13, (cc) => rect(429, 9, 5, 5, cc), fillOn, fillTip);
-  else button(424, 5, 30, 13, "FILL", fillOn, fillTip);
-  if (fillOn) box(424, 5, small ? 15 : 30, 13, INK);    // held: a lit block with a white edge
+  if (small) button(444, 5, 15, 13, (cc) => rect(449, 9, 5, 5, cc), fillOn, fillTip);
+  else button(444, 5, 30, 13, "FILL", fillOn, fillTip);
+  if (fillOn) box(444, 5, small ? 15 : 30, 13, INK);    // held: a lit block with a white edge
   const keyMenu = () => openMenu(kx0, 22, "THE KEY'S NOTE", NOTEN.map((nm, i) => ({ label: nm, on: i === root, pick: () => send("w_key", i, scale) })));
   const scaleMenu = () => openMenu(kx0, 22, "THE SCALE", SCALEN.map((nm, i) => ({ label: nm, on: i === scale, pick: () => send("w_key", root, i) })));
   if (small) {                                          // the key and the scale, one button: a click gives the key's note, then the scale
@@ -1146,9 +1153,9 @@ function drawTop() {
     if (kx0 + 22 + 2 <= rightStart) button(kx0, 5, 22, 13, rn, false, { tip: "The key is " + rn + " " + sn0 + ". Click to choose its note, then its scale",
       click: () => openMenu(kx0, 22, "THE KEY", [{ label: "NOTE: " + rn, pick: () => setTimeout(keyMenu, 0) }, { label: "SCALE: " + sn0, pick: () => setTimeout(scaleMenu, 0) }]) });
   } else {
-    const sn = tw(sn0) + 8 > rightStart - 6 - 498 ? fitw(sn0, rightStart - 6 - 498 - 7) : sn0;
-    button(474, 5, 22, 13, rn, false, { tip: "The key's note is " + rn + ". Click to choose. The clip editor marks the notes outside the key", click: keyMenu });
-    button(498, 5, tw(sn) + 8, 13, sn, false, { tip: "The scale is " + sn0 + ". Click to choose", click: scaleMenu });
+    const sn = tw(sn0) + 8 > rightStart - 6 - 518 ? fitw(sn0, rightStart - 6 - 518 - 7) : sn0;
+    button(494, 5, 22, 13, rn, false, { tip: "The key's note is " + rn + ". Click to choose. The clip editor marks the notes outside the key", click: keyMenu });
+    button(518, 5, tw(sn) + 8, 13, sn, false, { tip: "The scale is " + sn0 + ". Click to choose", click: scaleMenu });
   }
   const cpu = Math.max(0, Math.min(1, S.cpu || 0));
   if (engine) {                                         // left of the views: hear the engine's host on this page
@@ -1170,7 +1177,7 @@ function drawTop() {
   well(xc, 7, 24, 9); for (let i = 0; i < 7; i++) rect(xc + 2 + i * 3, 9, 2, 5, i < Math.round(cpu * 7) ? (cpu > 0.8 ? REC : ACC.ok) : tight && dear ? ACC.warn : OFF);
   [["SESSION", "SESS"], ["ARRANGE", "ARR"], ["MIX", "MIX"]].forEach(([nm, sh], i) => {
     const on = i === 2 ? mixView : i === 1 ? arrange : !arrange && !mixView;
-    button(vx(i), 5, VW[i], 13, tight ? sh : nm, on, { tip: on ? nm + " view is shown" : ["The session view: clips to launch by hand", "The arrange view: the clips along a timeline, which then plays", "The mix view: the mixer in place of the clips, every track's fader, sends and pan the whole height, with the In/Out section if it is shown"][i],
+    button(vx(i), 5, VW[i], 13, tight ? sh : nm, on, { tip: on ? nm + " view is shown" : ["The session view: clips to launch by hand", "The arrange view: the clips along a timeline", "The mix view: the mixer in place of the clips, every track's fader, sends and pan the whole height, with the In/Out section if it is shown"][i],
       click: () => { lastHalf = "upper"; if (i === 2) setMix(); else setArrange(i === 1); } }, ACC.top);
   });
   if (s[8] & 8) { const ax = vx(1) + VW[1] - 7; rect(ax + 1, 7, 3, 5, REC); rect(ax, 8, 5, 3, REC); }      // the session is being written into the arrangement

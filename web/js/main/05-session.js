@@ -969,6 +969,17 @@ function afolWatch() {                                  // a row taken to its se
   afolSaid = (afolSaid | a) & ~gone;                    // (a row back on its arrangement may be told of again)
   if (gone && arrange) { const w = []; for (let t = 0; t < 11; t++) if (gone >> t & 1) w.push(trackName(t < 8 ? t : -1 - (t - 8)) + " PLAYS ITS SESSION. BACK TO ARRANGEMENT TAKES IT BACK."); say(w.join(" ")); }
 }
+// Knob moves into the lanes, by Touch (docs/ARRANGER-STRIPS-SPEC.md 7, audit 529): with "rlanes" on, a value's control pressed
+// is the value held (LANE_TOUCH 1), let go at the release (0), for the track (or the return or the master) shown; the engine
+// writes its lane while Record is on and the track follows its arrangement. Into the clips, nothing is sent
+let laneHeld = null;                                    // the value held: { t, dv, id }
+function laneTouch(r, on) {
+  if (on) {
+    if (!r || !r.par || r.pdv == null || !model || !model.rlanes) return;
+    laneHeld = { t: showMaster && strip >= 0 ? 8 + strip : sel.t, dv: r.pdv, id: r.par.id };
+    send("w_lanetouch", laneHeld.t, 1, laneHeld.dv, laneHeld.id);
+  } else if (laneHeld) { const h = laneHeld; laneHeld = null; send("w_lanetouch", h.t, 0, h.dv, h.id); }
+}
 function backSign(x, y, c) { rect(x + 6, y, 1, 7, c); rect(x, y + 3, 5, 1, c); rect(x + 3, y + 1, 1, 5, c); rect(x + 2, y + 2, 1, 3, c); }      // BACK TO ARRANGEMENT: an arrow back into a bar
 const arrWriting = () => !!(S && (S.state[8] & 8));
 const WRITING_WHY = "The session is being written here: the timeline is for looking until the writing ends (its button in the top bar)";

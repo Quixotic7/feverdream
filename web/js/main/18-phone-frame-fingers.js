@@ -384,6 +384,7 @@ cv.addEventListener("pointerdown", (e) => {
   gridFocus = !menu && !!S && view === "main" && p.x >= TOPX && p.y >= SY + HEAD && p.y < MIXY && !arrange && !onBig;
   try { cv.setPointerCapture(e.pointerId); } catch {}
   mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey; altHeld = e.altKey;
+  laneTouch(r, 1);                                      // a value pressed: held, for knob moves into the lanes by Touch (529)
   drag = { r, p, v0: r.start ? r.start(p) : 0, moved: false, id: r.id, cx: e.clientX, cy: e.clientY, t0: performance.now(), held: false, pid: e.pointerId, finger,
     list: lst && { pan: lst.pan, v0: lst.pan.start() } };
   setTimeout(holdWatch, 310);                           // the hold comes on time though no frame is drawn just then
@@ -423,6 +424,7 @@ function release(cancelled) {                           // a click, a second cli
     else { lastClick = { key, t }; if (r.click) r.click(d.p); }
   }
   if (r.end) r.end();
+  laneTouch(r, 0);                                      // .. and let go (529)
   if (recTurn) {                                        // values turned while Record was on: their locks are on the steps that played, and each device's own value comes back
     const pc = S ? tr(sel.t).clip : -1;
     recTurn = false; send("w_lockrecend");
