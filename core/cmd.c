@@ -467,9 +467,12 @@ int fd_cmd_rec_busy(const fd_reply *r) { return r && r->result == -1 && r->code 
 void span_do(fd_clip *cl, const fd_cmd *k)
 {
     int top;
-    if (k->a >= 0)
-        cl->la = (uint16_t)(k->a >= FD_NPAGE ? FD_NPAGE - 1 : k->a);
-    top = (FD_NPAGE - cl->la) * 16;
+    if (k->a >= 0) {                                    /* another first page: the loop from its first step; the same page keeps its step (531) */
+        const uint16_t la = (uint16_t)(k->a >= FD_NPAGE ? FD_NPAGE - 1 : k->a);
+        if (la != cl->la)
+            cl->la = la, cl->lo = 0;
+    }
+    top = FD_NS - m_clip_start(cl);
     if (k->b >= 0)
         cl->len = (uint16_t)(k->b < 1 ? 1 : k->b);
     if (cl->len > top)
@@ -478,6 +481,15 @@ void span_do(fd_clip *cl, const fd_cmd *k)
         cl->pages = (uint16_t)(k->d < 1 ? 1 : k->d > FD_NPAGE ? FD_NPAGE : k->d);
     cl->used = 1;
     m_clip_bound(cl);                                   /* (the one guard: 395) */
+}
+/* CLIP_LOOP's: the loop from step a, b steps long, within step 256; the pages grow to its end (531) */
+void loop_do(fd_clip *cl, const fd_cmd *k)
+{
+    const int a = k->a < 0 ? 0 : k->a >= FD_NS ? FD_NS - 1 : k->a;
+    cl->la = (uint16_t)(a / 16), cl->lo = (uint8_t)(cl->au ? 0 : a % 16);
+    cl->len = (uint16_t)(k->b < 1 ? 1 : k->b > FD_NS - m_clip_start(cl) ? FD_NS - m_clip_start(cl) : k->b);
+    cl->used = 1;
+    m_clip_bound(cl);
 }
 void len_do(fd_clip *cl, const fd_cmd *k)
 {
@@ -1231,7 +1243,7 @@ int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 static int sx_clip_op(const fd_cmd *k)
 {
     switch (k->op) {
-    case FC_CLIP_SPAN: case FC_STEP_CLEAR: case FC_NOTE_PUT: case FC_CLIP_OP: case FC_TRIG_SET: case FC_NOTE_EDIT: case FC_NOTE_DEL:
+    case FC_CLIP_SPAN: case FC_CLIP_LOOP: case FC_STEP_CLEAR: case FC_NOTE_PUT: case FC_CLIP_OP: case FC_TRIG_SET: case FC_NOTE_EDIT: case FC_NOTE_DEL:
     case FC_NOTE_TOGGLE: case FC_STEP_UNSET: case FC_PARAM_UNLOCK: case FC_UNDO_MARK: case FC_LOCK_CARRY: case FC_LANE_MODE:     /* (the page's steps on a strip, 266; its lanes' play modes, 271) */
     case FC_LAUNCH: case FC_CLIP_LAUNCH: case FC_CLIP_COPY: case FC_CLIP_NAME: case FC_CLIP_LEN:     /* (its clips launched, set, copied, named and made, as a track's: 274) */
     case FC_CLIP_HOLD: case FC_CLIP_PUT:                /* (its clip copied or cut and pasted by the keys, as a track's: 366) */
@@ -2719,9 +2731,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No such thing to do to that clip");
         if (!(k->flags & FD_CF_CONT))                   /* a step of undo, as a track's clip's edit is */
             sx_keep(g_name ? g_name : "EDIT", s, P.ssel[s]);
-        if (op == 3) cl->len = (uint16_t)(dd < 1 ? 1 : dd > (FD_NPAGE - cl->la) * 16 ? (FD_NPAGE - cl->la) * 16 : dd);
+        if (op == 3) cl->len = (uint16_t)(dd < 1 ? 1 : dd > FD_NS - m_clip_start(cl) ? FD_NS - m_clip_start(cl) : dd);
         else if (op == 4) cl->speed = (uint8_t)(dd < 0 ? 0 : dd > 7 ? 7 : dd);
-        else if (op == 5) cl->la = (uint16_t)(dd < 0 ? 0 : dd >= FD_NPAGE ? FD_NPAGE - 1 : dd);
+        else if (op == 5) {                             /* (another first page: from its first step, as CLIP_SPAN's rule, 531) */
+            const uint16_t la2 = (uint16_t)(dd < 0 ? 0 : dd >= FD_NPAGE ? FD_NPAGE - 1 : dd);
+            if (la2 != cl->la)
+                cl->la = la2, cl->lo = 0;
+        }
         else if (op == 6) cl->dir = (uint8_t)((dd < 0 ? 0 : dd) % DIR_N);
         else if (op == 7) cl->nl = 0;
         else if (op == 8) {
@@ -2732,8 +2748,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         } else if (op == 9)
             m_clip_double(cl);
         cl->used = 1;
-        if (cl->len > (FD_NPAGE - cl->la) * 16)
-            cl->len = (uint16_t)((FD_NPAGE - cl->la) * 16);
+        if (cl->len > FD_NS - m_clip_start(cl))
+            cl->len = (uint16_t)(FD_NS - m_clip_start(cl));
         m_clip_fit(cl);
         touch_project();
         break;
@@ -2798,7 +2814,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (tool >= TL_N)
                 return refuse(r, "No such tool");
             if (pg >= 1) {
-                const int end = cl->la * 16 + cl->len, full = cl->pages * 16, reach = end > full - 16 ? end : full;
+                const int end = m_clip_start(cl) + cl->len, full = cl->pages * 16, reach = end > full - 16 ? end : full;
                 a0 = (pg - 1) * 16;
                 if (a0 >= reach || a0 >= FD_NS)
                     return refuse(r, "No such page");
@@ -3579,7 +3595,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (k->a == CL_SPEED) cl->speed = (uint8_t)(iv < 0 ? 0 : iv > FD_NSPEED - 1 ? FD_NSPEED - 1 : iv);
             else if (k->a == CL_FEEL) cl->feel = (uint8_t)(iv != 0);
             else if (k->a == CL_DIR) cl->dir = (uint8_t)((iv < 0 ? 0 : iv) % DIR_N);
-            else if (k->a == CL_LEN) cl->len = (uint16_t)(iv < 1 ? 1 : iv > (FD_NPAGE - cl->la) * 16 ? (FD_NPAGE - cl->la) * 16 : iv);
+            else if (k->a == CL_LEN) cl->len = (uint16_t)(iv < 1 ? 1 : iv > FD_NS - m_clip_start(cl) ? FD_NS - m_clip_start(cl) : iv);
             cl->used = 1;
             m_clip_fit(cl);
             break;
@@ -4598,7 +4614,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             touch_clip(t, c);
         else
             edit(k, t, c);
-        cl->nn = 0, cl->nf = 0, cl->speed = 5, cl->feel = 0, cl->dir = DIR_FWD, cl->la = 0, cl->len = (uint16_t)steps, cl->used = 1;
+        cl->nn = 0, cl->nf = 0, cl->speed = 5, cl->feel = 0, cl->dir = DIR_FWD, cl->la = 0, cl->lo = 0, cl->len = (uint16_t)steps, cl->used = 1;
         for (i = 0; i < FD_NS; i++)
             m_trig_default(&cl->t[i]);
         memset(cl->lane, 0, sizeof cl->lane);
@@ -4625,6 +4641,17 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         fd_clip *cl = SXCL(t, c);                       /* (a strip's too, 274) */
         edit(k, t, c);
         len_do(cl, k);
+        break;
+    }
+    case FC_CLIP_LOOP: {                                /* the loop by the step (531): a strip's too, as CLIP_SPAN */
+        fd_clip *cl = SXCL(t, c);
+        edit(k, t, c);
+        if (!SXT(t) && P.t[t].type == TY_AUDIO) {      /* (an audio clip's loop stays on pages: 531) */
+            fd_cmd k2 = *k;
+            k2.a = k->a < 0 ? 0 : k->a / 16 * 16;
+            loop_do(cl, &k2);
+        } else
+            loop_do(cl, k);
         break;
     }
     case FC_AUDIO_CLIP: {
@@ -4797,7 +4824,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         {
             int a0 = -1, n0 = 0;
             if (k->v >= 1.0f) {                         /* one page alone: its sixteen steps, or as far as the clip goes on it */
-                const int end = cl->la * 16 + cl->len, full = cl->pages * 16, reach = end > full - 16 ? end : full;
+                const int end = m_clip_start(cl) + cl->len, full = cl->pages * 16, reach = end > full - 16 ? end : full;
                 a0 = ((int)k->v - 1) * 16;
                 if (a0 >= reach || a0 >= FD_NS)
                     return refuse(r, "No such page");

@@ -78,7 +78,7 @@ static int64_t quant_beat(void)                         /* the next beat, from w
 }
 int64_t q_loop_ticks(const fd_clip *c)
 {
-    const int a = c->la * 16;
+    const int a = m_clip_start(c);
     int s, n = 0;
     for (s = 0; s < c->len; s++)                        /* (a triplet page's fourth steps are not there) */
         n += !m_dead(c, a + s);
@@ -946,7 +946,7 @@ static void wrap(fd_play *p, int n, int pend)
 
 static void move(fd_play *p, const fd_clip *c, int by)
 {
-    const int n = c->len, a = c->la * 16;
+    const int n = c->len, a = m_clip_start(c);
     int guard = 4;
     if (c->dir == DIR_RND && by == 1)
         p->pos = (int)(rnd() % (uint32_t)n);
@@ -1178,7 +1178,7 @@ static void do_step(int t)
     fd_play *p = QP(t);
     fd_clip *c = QC(t, p->clip);
     const int tk = t < FD_NT;                           /* a track's play head, or a strip's (242) */
-    const int a = c->la * 16, n = c->len;
+    const int a = m_clip_start(c), n = c->len;
     const int64_t at = p->next;
     const fd_trig *g;
     int s, dur, plays, fn, amt, guard = 4;
@@ -1317,7 +1317,7 @@ static void audio_advance(int t, int64_t until, int frames)
         return;
     p->started = 1;
     p->pos = (int)(((until - AU0[t]) % loop) / unit);
-    X[t].cur = c->la * 16 + p->pos;
+    X[t].cur = m_clip_start(c) + p->pos;
     if (!(P.t[t].off & OFF_SEQ) && q_plays(t))
         d_loop_drive(t, p->clip, end, (double)P.bpm * (FD_STEP * 4) / 60.0 / FD_SR, frames);
 }
@@ -1751,14 +1751,14 @@ int q_capture_write(int t, int ci, const uint8_t *in, int n)
         int steps = 16;
         while (steps < top + 1 && steps < FD_NS)
             steps *= 2;
-        c->la = 0, c->len = (uint16_t)steps, c->pages = (uint16_t)((steps + 15) / 16);
+        c->la = 0, c->lo = 0, c->len = (uint16_t)steps, c->pages = (uint16_t)((steps + 15) / 16);
         m_clip_fit(c);
     }
     for (i = 0; i < n; i++, in += 8) {
         const int raw = (int16_t)(in[0] | in[1] << 8), pitch = in[2] & 127, vel = in[3] & 127, semis = (int8_t)in[4];
         const int span = c->len ? c->len : 16;
         int s, at, micro = (int8_t)in[5], len = in[6] | in[7] << 8;
-        s = raw >= 0 ? c->la * 16 + (raw - c->la * 16 + 16 * FD_NS) % span : c->la * 16 + (-1 - raw) % span;
+        s = raw >= 0 ? m_clip_start(c) + (raw - m_clip_start(c) + 16 * FD_NS) % span : m_clip_start(c) + (-1 - raw) % span;
         micro = micro < -23 ? -23 : micro > 23 ? 23 : micro;
         len = len < 2 ? 2 : len > 64 * FD_SUB ? 64 * FD_SUB : len;
         if (!vel)
@@ -1800,7 +1800,7 @@ void q_pad(int t, int pitch, int vel)
                 int64_t off = Q.tick - X[t].cur_t;
                 s = X[t].cur;
                 if (off > X[t].dur / 2)
-                    s = c->la * 16 + p->pos, off -= X[t].dur;
+                    s = m_clip_start(c) + p->pos, off -= X[t].dur;
                 micro = (int)(off / FD_MICRO);
                 micro = micro < -23 ? -23 : micro > 23 ? 23 : micro;
             }
@@ -1852,7 +1852,7 @@ static int64_t g_recend = -1;                           /* RECORD 2: Record goes
 static int64_t rn_barlen(int t)                         /* a bar of it: one page of the clip as it plays (a triplet feel's page is 12 live steps: F, 392) */
 {
     const fd_clip *cl = &P.t[t].clip[RN[t].c1 - 1];
-    const int a = cl->la * 16, st = FD_SPEED_TICKS[RN[t].speed & 7];     /* (at the speed it was recorded at: F, 394) */
+    const int a = m_clip_start(cl), st = FD_SPEED_TICKS[RN[t].speed & 7];     /* (at the speed it was recorded at: F, 394) */
     int s, n = 0;
     for (s = 0; s < 16; s++)
         n += !m_dead(cl, a + s);
@@ -2085,7 +2085,7 @@ static void rn_after(int t)
     cl = &P.t[t].clip[p->clip];
     if (p->pos > RN[t].max)
         RN[t].max = p->pos;
-    if (p->pos >= cl->len - 16 && cl->la * 16 + cl->len + 16 <= FD_NS) {
+    if (p->pos >= cl->len - 16 && m_clip_start(cl) + cl->len + 16 <= FD_NS) {
         cl->len = (uint16_t)(cl->len + 16);
         m_clip_fit(cl);
         fd_touch_clip(t, p->clip);
@@ -2111,7 +2111,7 @@ static void rec_take(int t, int pitch, int vel)
     }
     {
             fd_clip *c = &P.t[t].clip[p->clip];
-            const int a = c->la * 16;
+            const int a = m_clip_start(c);
             int64_t off = Q.tick - X[t].cur_t;
             int s = X[t].cur, micro;
             if (off > X[t].dur / 2) {

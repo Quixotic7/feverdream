@@ -21,6 +21,7 @@
 
 void span_do(fd_clip *cl, const fd_cmd *k);            /* cmd.c: CLIP_SPAN's and CLIP_LEN's change of a clip's shape */
 void len_do(fd_clip *cl, const fd_cmd *k);
+void loop_do(fd_clip *cl, const fd_cmd *k);
 
 int fd_cmd_rec_class(int op)
 {
@@ -41,7 +42,7 @@ static int shape_same(const fd_clip *cl, void (*f)(fd_clip *, const fd_cmd *), c
     static fd_clip tmp;                                 /* (a clip is large: the file's own temporary, 391) */
     tmp = *cl;
     f(&tmp, k);
-    return tmp.la == cl->la && tmp.len == cl->len && tmp.pages == cl->pages;
+    return tmp.la == cl->la && tmp.lo == cl->lo && tmp.len == cl->len && tmp.pages == cl->pages;
 }
 /* PARAM_SET of the clip's own SPEED, FEEL, LENGTH or DIRECTION: would it change clip c? v as the sequencer's value takes it */
 static int seq_changes(int t, int c, int id, float v)
@@ -60,7 +61,7 @@ static int seq_changes(int t, int c, int id, float v)
     case CL_SPEED: return cl->speed != (uint8_t)iv;
     case CL_FEEL: return cl->feel != (uint8_t)iv;
     case CL_DIR: return cl->dir != (uint8_t)iv;
-    case CL_LEN: return cl->len != (uint16_t)(iv > (FD_NPAGE - cl->la) * 16 ? (FD_NPAGE - cl->la) * 16 : iv);
+    case CL_LEN: return cl->len != (uint16_t)(iv > FD_NS - m_clip_start(cl) ? FD_NS - m_clip_start(cl) : iv);
     default: return 0;
     }
 }
@@ -87,7 +88,7 @@ int rec_rule(const fd_cmd *k)
     case RC_SHAPE:
         if (!track(t) || c < 0 || c >= FD_NCA || rc != c)
             return RR_ALLOW;
-        return shape_same(&P.t[t].clip[c], k->op == FC_CLIP_SPAN ? span_do : len_do, k) ? RR_NOTHING : RR_REFUSE;
+        return shape_same(&P.t[t].clip[c], k->op == FC_CLIP_SPAN ? span_do : k->op == FC_CLIP_LOOP ? loop_do : len_do, k) ? RR_NOTHING : RR_REFUSE;
     case RC_PARAM:                                      /* (PARAM_SET's three sites ask with the device and value they found: cmd.c) */
         if (!track(t) || rc < 0)
             return RR_ALLOW;

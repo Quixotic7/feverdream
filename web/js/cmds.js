@@ -232,34 +232,40 @@ export const isClipEdit = (name, k) => SEDIT(name, k) || (EDITS.has(name) && nam
 const BUSY = new Set(["NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "TUMBLE", "STEP_TOOL", "NOTE_PUT", "NOTE_DEL", "NOTE_EDIT", "STEP_CLEAR", "FN", "NOTE_MOVE", "LANE_MODE", "STEP_UNSET", "PARAM_UNLOCK"]);
 const CL_SPEED = 8, CL_FEEL = 9, CL_LEN = 10, CL_DIR = 11, NS = 256, NPAGE = 16;     // (core/core.h: a clip's own values on the sequencer; FD_NS steps, FD_NPAGE pages)
 const SEQ_RANGE = { [CL_SPEED]: [0, 7], [CL_FEEL]: [0, 1], [CL_LEN]: [1, NS], [CL_DIR]: [0, 3] };     // (core/devices.c: FD_NSPEED, the two feels, FD_NS, DIR_N)
-// would CLIP_SPAN or CLIP_LEN leave the clip's shape as it is? By the engine's arithmetic (core/cmd.c span_do and len_do, core/model.c m_clip_bound and m_clip_fit)
+// would CLIP_SPAN, CLIP_LOOP or CLIP_LEN leave the clip's shape as it is? By the engine's arithmetic (core/cmd.c span_do, loop_do and len_do, core/model.c
+// m_clip_bound and m_clip_fit). lo: the loop's step on its first page, absent in the clip's text when 0 (format 6, 531)
 function shapeSame(name, k, q) {
-  const la0 = q.la | 0, len0 = q.len | 0, pages0 = q.pages | 0;
-  let la = la0, len = len0, pages = pages0;
+  const la0 = q.la | 0, lo0 = q.lo | 0, len0 = q.len | 0, pages0 = q.pages | 0;
+  let la = la0, lo = lo0, len = len0, pages = pages0;
   if (name === "CLIP_SPAN") {
-    if (k.a >= 0) la = Math.min(k.a, NPAGE - 1);
+    if (k.a >= 0) { const la2 = Math.min(k.a, NPAGE - 1); if (la2 !== la) la = la2, lo = 0; }     // (another page: from its first step; the same keeps lo)
     if (k.b >= 0) len = Math.max(1, k.b);
-    len = Math.min(len, (NPAGE - la) * 16);
+    len = Math.min(len, NS - (la * 16 + lo));
     if (k.d >= 0) pages = Math.min(NPAGE, Math.max(1, k.d));
+  } else if (name === "CLIP_LOOP") {
+    const a = Math.min(NS - 1, Math.max(0, k.a));
+    la = a >> 4, lo = q.au ? 0 : a & 15;
+    len = Math.min(NS - (la * 16 + lo), Math.max(1, k.b));
   } else len = Math.min(NS, Math.max(1, k.a));
+  if (lo > 15 || q.au) lo = lo > 15 && !q.au ? 15 : 0;
   if (len < 1) len = 1;
-  if (q.au) { len = Math.min(len, NS); while (la > 0 && la * 16 + len > NS) la--; } else if (la * 16 + len > NS) len = NS - la * 16;
-  pages = Math.min(NPAGE, Math.max(pages, Math.floor((la * 16 + len + 15) / 16)));
-  pages = Math.max(pages, la + Math.floor((len + 15) / 16));
-  return la === la0 && len === len0 && pages === pages0;
+  if (q.au) { len = Math.min(len, NS); while (la > 0 && la * 16 + lo + len > NS) la--; } else if (la * 16 + lo + len > NS) len = NS - (la * 16 + lo);
+  pages = Math.min(NPAGE, Math.max(pages, Math.floor((la * 16 + lo + len + 15) / 16)));
+  pages = Math.max(pages, Math.floor((la * 16 + lo + len - 1) / 16) + 1);
+  return la === la0 && lo === lo0 && len === len0 && pages === pages0;
 }
 // would PARAM_SET of the clip's own SPEED .. DIRECTION leave it as it is? v as the sequencer's value takes it (core/rec_rule.c seq_changes)
 function seqSame(id, v, q) {
   const [lo, hi] = SEQ_RANGE[id];
   const iv = Math.round(v === v ? Math.min(hi, Math.max(lo, v)) : v);
-  return id === CL_SPEED ? (q.speed | 0) === iv : id === CL_FEEL ? (q.feel | 0) === iv : id === CL_DIR ? (q.dir | 0) === iv : (q.len | 0) === Math.min(iv, (NPAGE - (q.la | 0)) * 16);
+  return id === CL_SPEED ? (q.speed | 0) === iv : id === CL_FEEL ? (q.feel | 0) === iv : id === CL_DIR ? (q.dir | 0) === iv : (q.len | 0) === Math.min(iv, NS - ((q.la | 0) * 16 + (q.lo | 0)));
 }
 export function busyClip(name, k, q = null) {
   if (!(k.t >= 0 && k.t < 8)) return -1;                // (a track's: a return's or the master's clip is never recorded into)
   if (BUSY.has(name)) return k.c;
   if (name === "LANE_SET") return k.b !== 4 ? k.c : -1;      // (field 4 is its pad's pitch: the track's, not the clip's, 469)
   if (name === "CAPTURE") return k.a !== 1 ? k.c : -1;      // (a 1 only forgets what was played)
-  if (name === "CLIP_SPAN" || name === "CLIP_LEN") return q && q.i === k.c && shapeSame(name, k, q) ? -1 : k.c;     // (its shape as it is: nothing to do, 467)
+  if (name === "CLIP_SPAN" || name === "CLIP_LOOP" || name === "CLIP_LEN") return q && q.i === k.c && shapeSame(name, k, q) ? -1 : k.c;     // (its shape as it is: nothing to do, 467)
   if (name === "PARAM_SET") {
     if (k.b >= 0 && k.b < NS) return k.c;                // a lock by hand on a step of it: its step in b, as the engine reads it (503)
     if (k.dv !== DV_SEQ || !(k.a >= CL_SPEED && k.a <= CL_DIR)) return -1;

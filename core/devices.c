@@ -2002,7 +2002,7 @@ void dev_set(int track, int dv, int id, float v)
         case CL_SPEED: c->speed = (uint8_t)i, c->used = 1; break;
         case CL_FEEL: c->feel = (uint8_t)i, c->used = 1; break;
         case CL_LEN:
-            c->len = (uint16_t)(i > (FD_NPAGE - c->la) * 16 ? (FD_NPAGE - c->la) * 16 : i);
+            c->len = (uint16_t)(i > FD_NS - m_clip_start(c) ? FD_NS - m_clip_start(c) : i);
             c->used = 1;
             m_clip_fit(c);
             break;

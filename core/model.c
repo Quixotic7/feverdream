@@ -2117,7 +2117,7 @@ int m_lmode_set(fd_clip *c, uint32_t inst, int param, int mode)
 }
 int m_lanes_at(const fd_clip *c, int step, float frac, fd_lock *out, uint8_t *rel)
 {
-    const int a = c->la * 16, n = c->len < 1 ? 1 : c->len;
+    const int a = m_clip_start(c), n = c->len < 1 ? 1 : c->len;
     int i, j, k = 0;
     frac = frac < 0 ? 0 : frac > 1 ? 1 : frac;
     for (i = 0; i < c->nlm && i < FD_NLM; i++) {
@@ -2171,11 +2171,11 @@ int m_locks_at(const fd_clip *c, int step, fd_lock *out, int lanes)
 }
 
 /* ------------------------------------------------------------------ pages and the loop */
-int m_clip_end(const fd_clip *c) { return c->la + (c->len + 15) / 16 - 1; }
+int m_clip_end(const fd_clip *c) { return (m_clip_start(c) + (c->len < 1 ? 1 : c->len) - 1) / 16; }     /* (from a step mid-page: 531) */
 /* How many steps the loop's last page has, 1 to 16. It is the clip's own, kept as the loop is moved: whichever page the
  * loop ends on is that long (the owner's: 4 pages with a last page of 3 steps, page 2 looped alone is 3 steps, and
  * the whole clip again ends on a page 4 of 3). */
-int m_clip_tail(const fd_clip *c) { return c->len < 1 ? 16 : (c->len - 1) % 16 + 1; }
+int m_clip_tail(const fd_clip *c) { return c->len < 1 ? 16 : (m_clip_start(c) + c->len - 1) % 16 + 1; }
 int m_clip_lastlen(const fd_clip *c) { return (c->len - 1) % 16 + 1; }
 
 /* ------------------------------------------------------------------ a clip's live functions
@@ -2264,17 +2264,19 @@ void m_clip_bound(fd_clip *c)
     int end;
     if (c->la >= FD_NPAGE)
         c->la = FD_NPAGE - 1;
+    if (c->lo > 15 || c->au)                            /* (an audio clip's loop stays on pages: 531) */
+        c->lo = c->lo > 15 && !c->au ? 15 : 0;
     if (c->len < 1)
         c->len = 1;
     if (c->au) {                                        /* an audio clip: its len is its sound's stretch, which it plays whole: never cut; its loop's first page, which
                                                            the sound does not use, comes down until it fits (462) */
         if (c->len > FD_NS)
             c->len = FD_NS;
-        while (c->la > 0 && c->la * 16 + c->len > FD_NS)
+        while (c->la > 0 && m_clip_start(c) + c->len > FD_NS)
             c->la--;
-    } else if (c->la * 16 + c->len > FD_NS)
-        c->len = (uint16_t)(FD_NS - c->la * 16);
-    end = (c->la * 16 + c->len + 15) / 16;
+    } else if (m_clip_start(c) + c->len > FD_NS)
+        c->len = (uint16_t)(FD_NS - m_clip_start(c));
+    end = (m_clip_start(c) + c->len + 15) / 16;
     if (c->pages < end)
         c->pages = (uint16_t)end;
     if (c->pages > FD_NPAGE)
@@ -2312,7 +2314,7 @@ int m_tool(const fd_track *k, fd_clip *c, int tool, int pitch, int amt, int vel,
 int m_tool_span(const fd_track *k, fd_clip *c, int tool, int pitch, int amt, int vel, int notelen, int a0, int n0)
 {
     const int lane = a0 < 0 && k->type == TY_KIT && pitch >= 36 && pitch < 36 + FD_NLANE && m_lane_own(k, c, pitch - 36);
-    const int a = a0 >= 0 ? a0 : lane ? 0 : c->la * 16, n = a0 >= 0 ? n0 : lane ? m_lane_len(c, pitch - 36) : c->len;     /* a lane with a length of its own is worked over that length */
+    const int a = a0 >= 0 ? a0 : lane ? 0 : m_clip_start(c), n = a0 >= 0 ? n0 : lane ? m_lane_len(c, pitch - 36) : c->len;     /* a lane with a length of its own is worked over that length */
     int i, s;
 #define TO(st) (tool == TL_ROTATE ? a + ((((st) - a + amt) % n) + n) % n : tool == TL_SHIFT ? ((st) + amt >= a && (st) + amt < a + n ? (st) + amt : -1) : a + n - 1 - ((st) - a))
 #define MINE(q) ((q).step >= a && (q).step < a + n && (pitch < 0 || (q).pitch == pitch))
@@ -2401,7 +2403,7 @@ int m_dead(const fd_clip *c, int step) { return c->feel && step % 4 == 3; }
 /* the loop twice as long, what is in it copied after it (Shift + Step 15) */
 void m_clip_double(fd_clip *c)
 {
-    const int a = c->la * 16, n = c->len;
+    const int a = m_clip_start(c), n = c->len;
     int i, nn = c->nn, nl = c->nl, s;
     if (a + 2 * n > FD_NS)
         return;
@@ -3092,7 +3094,7 @@ static const char *u_swap(int i)
         U[i].snap = u_tmp;
         if (U[i].rshape)                                /* kept while REC_CLIP recorded into it: its content as kept, its shape as it is now, all three together, so the take's
                                                            length and its playhead's phase stay; the other side keeps the live clip whole (453) */
-            live->la = u_tmp.la, live->len = u_tmp.len, live->pages = u_tmp.pages;
+            live->la = u_tmp.la, live->lo = u_tmp.lo, live->len = u_tmp.len, live->pages = u_tmp.pages;
         m_clip_bound(live);                             /* (a clip put back is within its bounds, whatever it was kept as: 395) */
     }
     return U[i].what;

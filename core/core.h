@@ -325,6 +325,7 @@ typedef struct {
     uint16_t pages;             /* how many pages the clip has */
     uint16_t la;                /* the loop's first page */
     uint16_t len;               /* the loop's length in steps: its last page may be short */
+    uint8_t lo;                 /* the loop's first step within its first page, 0..15: it starts at step la * 16 + lo (m_clip_start; beta 19, 531) */
     uint16_t nn, nl;
     fd_note n[FD_NN];
     fd_trig t[FD_NS];
@@ -758,6 +759,7 @@ const fd_map *mm_map_held(const fd_mm *t, uint32_t inst, int param);
 fd_mm *m_mm(fd_project *p, int t);                     /* a track's (0..7) or a strip's (FD_NT + s) mappings, macros and modulators (248) */
 void m_map_copy(fd_project *p, int t, uint32_t from, uint32_t to);          /* a device copied: the copy follows what the first follows */
 uint32_t m_src_inst(const fd_track *t, int pad);        /* the device a note sounds: a kit's pad, else the track's sound */
+static inline int m_clip_start(const fd_clip *c) { return c->la * 16 + c->lo; }     /* the loop's first step (531) */
 int m_clip_end(const fd_clip *c);                       /* the loop's last page */
 int m_clip_tail(const fd_clip *c);                      /* how many steps that page has, 1 to 16: kept as the loop is moved */
 int m_fn_add(fd_clip *c, int kind);                     /* at the end of the chain, with its usual amount. -1: full */

@@ -946,7 +946,7 @@ static uint32_t wt_state(uint32_t h)                    /* the project's text, t
     size_t n;
     char *x = st_to_text(&P, &n), extra[200], *fm;
     int i;
-    if ((fm = strstr(x, "\"feverdream\":5")))           /* (the text as format 4 wrote it, whose pins these are: format 5 adds the strips' timelines, 515) */
+    if ((fm = strstr(x, "\"feverdream\":6")))           /* (the text as format 4 wrote it, whose pins these are: format 5 adds the strips' timelines, 515) */
         fm[13] = '4';
     {   /* .. and a track with no lanes as format 4 wrote it (format 5's lanes, 516: none here) */
         static const char NEW[] = "\"alanes\":[],\"alfold\":0,\"apts\":[],", OLD[] = "\"aview\":[0,0,18,18,18,18,18],";
@@ -1240,14 +1240,14 @@ static void test_strips(void)
         const fd_cmd ld = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
         fd_cmd_apply(&ld, (const uint8_t *)t1, (int)strlen(t1), &rr);
         t2 = text();
-        a = same(t1, t2) && strstr(t1, "\"feverdream\":5") && strstr(t1, "\"stl\":[");
+        a = same(t1, t2) && strstr(t1, "\"feverdream\":6") && strstr(t1, "\"stl\":[");
         snprintf(why, sizeof why, "the same text after reading it back %d; own clip 17 of return A used %d", same(t1, t2), P.sclip[0][FD_NC].used);
         ok("format 5: a project with the strips' timelines and own clips is read back exactly", a && P.sclip[0][FD_NC].used, why);
         fresh();
         free(t1);
         t1 = text();
         four = strdup(t1);
-        memcpy(strstr(four, "\"feverdream\":5"), "\"feverdream\":4", 14);
+        memcpy(strstr(four, "\"feverdream\":6"), "\"feverdream\":4", 14);
         fd_cmd_apply(&ld, (const uint8_t *)four, (int)strlen(four), &rr);
         free(t2);
         t2 = text();
@@ -1447,7 +1447,7 @@ static void test_lanes(void)
         lo = strlen(OLD);
         four = malloc(strlen(t1) + lo + 8);
         strcpy(four, t1);
-        memcpy(strstr(four, "\"feverdream\":5"), "\"feverdream\":4", 14);
+        memcpy(strstr(four, "\"feverdream\":6"), "\"feverdream\":4", 14);
         at = strstr(strstr(four, "\"tracks\""), "\"alanes\":[],\"alfold\":0,\"apts\":[],");
         {
             const size_t ln = strlen("\"alanes\":[],\"alfold\":0,\"apts\":[],");
@@ -1551,7 +1551,7 @@ static void test_follow(void)
         t2 = text();
         b = P.afol;
         free(t2);
-        memcpy(strstr(t1, "\"feverdream\":5"), "\"feverdream\":4", 14);
+        memcpy(strstr(t1, "\"feverdream\":6"), "\"feverdream\":4", 14);
         fd_cmd_apply(&ld, (const uint8_t *)t1, (int)strlen(t1), &rr);
         snprintf(why, sizeof why, "saved %x, read back %x; as format 4 %x", a, b, P.afol);
         ok("which follow their arrangement is saved with a format 5 project; a format 4 file's every one follows", a != FD_AFOL_ALL && a == b && P.afol == FD_AFOL_ALL, why);

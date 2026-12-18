@@ -20,7 +20,9 @@
  * Format 5 ("feverdream":5, docs/ARRANGER-STRIPS-SPEC.md, docs/M0-AUDIT.md 515) is format 4 with the strips' timelines: return A's, return B's and the
  * master's items, lanes and their view, in "stl" ({"items", "aview", "alane"} each, as a track's), and their own clips in "sclips" at places 16 to
  * 79, as a track's. A format 4 file is read as before, its strips with empty timelines. A timeline's lanes are "alanes", "alfold" and "apts"
- * (516); which tracks and strips follow their arrangement, "afol" (517: a format 4 file, every one); knob moves into the lanes, "rlanes" (518). */
+ * (516); which tracks and strips follow their arrangement, "afol" (517: a format 4 file, every one); knob moves into the lanes, "rlanes" (518).
+ * Format 6 ("feverdream":6, docs/BETA19-SPEC.md 4, docs/M0-AUDIT.md 531) is format 5 whose clips' loops may start on any step: a clip's "lo", the
+ * loop's step on its first page, written only when not 0. A format 5 file reads as lo 0 and plays as before. A build from before it refuses the file. */
 /* FD_NO_FS: built where there are no files (the page's WebAssembly): the folder, the sample list and the autosave are
  * left out. The project as text in memory (st_to_text, st_from_text) is in every build: it is what a client is sent. */
 #ifndef FD_NO_FS
@@ -273,7 +275,7 @@ static void write_head(FILE *f, const fd_project *p)
     fd_inst in[FD_NPINST];                              /* the returns' first places, the master, the strips' further places (227) and their modulators (285) */
     const int n = r_list((fd_project *)p, -1, in, FD_NPINST);
     int i;
-    fprintf(f, "\"feverdream\":5,\"name\":");
+    fprintf(f, "\"feverdream\":6,\"name\":");
     wstr(f, p->name);
     if (p->col)
         fprintf(f, ",\"col\":%d", p->col & 15);
@@ -465,6 +467,8 @@ static void write_clip(FILE *f, const fd_clip *q, int c)
                 wstr(f, q->name);
                 fprintf(f, "%s\"i\":%d,\"speed\":%d,\"feel\":%d,\"dir\":%d,\"pages\":%d,\"la\":%d,\"len\":%d,", ",",
                         c, q->speed, q->feel, q->dir, q->pages, q->la, q->len);
+                if (q->lo)                              /* the loop's step on its first page: written only when not 0 (format 6, 531) */
+                    fprintf(f, "\"lo\":%d,", q->lo);
                 fprintf(f, "\"mode\":%d,\"lat\":%d,\"fol\":%d,\"after\":%d,", q->mode, q->lat, q->fol, q->after);
                 if (c >= FD_NC)                         /* an own clip: the session clip it was made from, 255 none (500) */
                     fprintf(f, "\"src\":%d,", q->src);      /* how it launches: always written, since a file without it is read as TOGGLE */
@@ -1769,7 +1773,8 @@ static void read_clip(const jn *x, fd_clip *c, int fmt)
     }
     c->pages = (uint16_t)jnum(x, "pages", 1), c->la = (uint16_t)jnum(x, "la", 0), c->len = (uint16_t)jnum(x, "len", 16);
     if (c->la >= FD_NPAGE) c->la = 0;
-    if (c->len < 1 || c->len > (c->au ? FD_NS : (FD_NPAGE - c->la) * 16)) c->len = 16;     /* (a valid clip is within either way: only one past the bound reads otherwise) */
+    c->lo = (uint8_t)(c->au ? 0 : jnum(x, "lo", 0) < 0 || jnum(x, "lo", 0) > 15 ? 0 : jnum(x, "lo", 0));     /* (format 6; a format 5 file's: 0, 531) */
+    if (c->len < 1 || c->len > (c->au ? FD_NS : FD_NS - m_clip_start(c))) c->len = 16;     /* (a valid clip is within either way: only one past the bound reads otherwise) */
     if (c->pages < 1 || c->pages > FD_NPAGE) c->pages = 1;
     m_clip_bound(c);                            /* (the one guard: for an audio clip its loop's page comes down, 462) */
     {
@@ -1906,12 +1911,12 @@ static int parse(fd_project *p, char *text, long sz)
     g_p = text;
     root = jval();
     fmt = root && root->type == '{' ? (int)jnum(root, "feverdream", 0) : 0;
-    if (fmt < 1 || fmt > 5) {
+    if (fmt < 1 || fmt > 6) {
         free(g_pool), free(text);
         return 0;
     }
     raw = fmt;
-    if (fmt >= 4)                                       /* (5: format 4 with the strips' timelines, read where they are: 515) */
+    if (fmt >= 4)                                       /* (5: format 4 with the strips' timelines, read where they are: 515; 6: format 5 with a loop's step, "lo", 531) */
                                                         /* (4: format 3 brought over to DRY/WET, review: a build before it refuses it, so cannot write it back
                                                            without the mark and have it brought over again) */
         fmt = 3;
