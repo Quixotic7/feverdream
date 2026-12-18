@@ -89,7 +89,7 @@ engine.
 | Project files, sounds | `core/store.c`, `core/sounds.c` |
 | Move host, desk simulator | `plat/move/`, `plat/sim/` |
 | The server for pages, the FM-1 link | `plat/net/`, `plat/fm1/` |
-| The page | `web/` ([docs/WEB.md](docs/WEB.md)) |
+| The page | `web/` ([docs/WEB.md](docs/WEB.md)); its program's source is the parts in `web/js/main/`, which `make web` joins into `web/js/main.js`: edit a part, never `main.js` |
 
 The words for every view are spoken by Schwung's screen reader (`plat/move/voice.c`). Audio and control share one
 lock for now, where `docs/ARCHITECTURE.md` asks for lock-free queues (its section 0).

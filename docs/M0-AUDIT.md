@@ -17170,3 +17170,32 @@ earlier green builds were luck in where the block landed.
 
 Tests: in the image, 10 runs of 10 pass (37 checks, all passed) and the AddressSanitizer and UndefinedBehaviorSanitizer
 build is clean; on the Mac, `audio-test` all passed.
+
+## 508. The page's program in parts: `web/js/main/`, joined by `make web` into `main.js`, byte for byte (refactor phase 3, step 1 for the page, Builder J)
+
+`web/js/main.js` (18,721 lines) was one file that every builder of the page edited. It is now 18 parts in
+`web/js/main/`, cut at its section banners, which `make web` (and so `make serve`) joins in name order into `main.js`:
+each part's own copy of the project's notice taken off, but the first's, and nothing else. `main.js` stays in the repository and is still the one file the page loads and the
+Move gets.
+
+- `web/js/main/`: `01-drawing.js` (602 lines), `02-devices.js` (1,110), `03-boot.js` (658), `04-library.js` (1,202),
+  `05-session.js` (1,202), `06-browser.js` (775), `07-device-bar.js` (1,105), `08-quartet.js` (262),
+  `09-selftest.js` (3,601), `10-quartet-back-waves.js` (1,236), `11-fm-tone-elasticat.js` (969),
+  `12-multi-zones-inserts.js` (723), `13-basics-midi-fx.js` (1,199), `14-group5.js` (578), `15-step.js` (587),
+  `16-tabs.js` (1,164), `17-routes-lower.js` (1,062), `18-phone-frame-fingers.js` (737). Each begins with the
+  project's three-line notice, as every source file does, then its banner, but 01 (the notice and the imports), 09
+  and 10: the self-tests are one object, `window.fdSelfTest`, 3,565 lines inside QUARTET's section with no banner in
+  it, so they are a part of their own, cut out of QUARTET at its own top-level comments (QUARTET's front in 08, its
+  back with WAVES in 10). 09 is the one part over about 2,000 lines (the design session's word). Each part is valid
+  JavaScript on its own, cut only between top-level statements (each parsed alone as a module).
+- `web/build.mjs`: joins the parts first, taking exactly the notice off every part but the first; `node web/build.mjs
+  --main` joins them alone, without the engine's build.
+- `tools/mainline.mjs N`: the part and line of the joined file's line `N`, for a console error.
+- `docs/WEB.md`, `README.md`: the page's program is `web/js/main/`; edit a part, never `main.js`.
+
+Tests: the joined `main.js` is byte for byte `e7db46c`'s (`git show e7db46c:web/js/main.js | cmp - web/js/main.js`);
+`make check` exit 0 (a first run lost `seq-test`'s timing check, "never stall a block", at a load of about 4 with a 5.1 ms
+block; the whole run again exited 0). Self-tests (`?fresh&vol=0&selftest`, 1600 by 1000, the 52 in order and
+`strips()`): in the browser
+pane 50 of 52, `sel430` (`stillChosen`, `chosenLanded`) and `keys423` (`recRefused`) failing and `strips()` false as on
+the baseline, `kitname` passing this time (it is known to depend on timing); see 509 for why.

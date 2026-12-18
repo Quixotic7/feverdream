@@ -25,7 +25,17 @@ make host-test      # that socket, checked with the page's own client code
 make check          # every check above, one after another
 ```
 
-`make web` needs `emcc` (Emscripten) on the path. The page itself has no dependencies and no build step.
+`make web` needs `emcc` (Emscripten) on the path. The page itself has no dependencies and no build step but one:
+its program, `web/js/main.js`, is made from its parts.
+
+**Edit a part in `web/js/main/`, never `web/js/main.js`.** The parts (`01-drawing.js`, `02-devices.js`, ...) are
+`main.js` cut along its section banners, each beginning with the project's three-line notice, as every source file
+does, then its banner. `make web` (and so `make serve`) joins them in name order into `main.js`, taking exactly that
+notice off every part but the first and adding or taking out nothing else, and `main.js` stays the one file the page
+loads and the one the Move gets. Each part is valid JavaScript on its own: cut only between top-level statements.
+`node web/build.mjs --main` joins them alone, without the engine's build, for the quick round of editing a part and
+reloading. Commit the joined `main.js` with the part: GitHub's release build fails if `make web` changes a file. A
+console error names a line of the joined file; `node tools/mainline.mjs N` names the part and its line.
 
 Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps nothing in the browser.
 
@@ -48,7 +58,7 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 | The page's commands | `web/js/cmds.js` | Turns each thing the page does into a command record. The web checks send through the same table. |
 | The page's copy of the project | `web/js/model.js`, `web/js/view.js` | The project as the engine last described it: sent whole once, then kept by the pieces that change. The session, the clip editors and the arrange view are drawn from it. |
 | The audio thread | `web/js/worklet.js` | Runs the engine in blocks of 128, takes the page's commands between blocks, sends the project's changes and, once, the catalog of devices; about thirty times a second it sends what moves: the clock, playheads, meters, scopes. Nothing of the project is in that. |
-| The page | `web/js/main.js` | One canvas, drawn whole every frame. Every control registers the rectangle it was drawn in, so the picture and the controls cannot disagree. |
+| The page | `web/js/main/*.js`, joined into `web/js/main.js` | One canvas, drawn whole every frame. Every control registers the rectangle it was drawn in, so the picture and the controls cannot disagree. |
 | The server | `web/server.mjs` | Static files; with `--lan`, HTTPS for the local network, because a browser only allows the audio thread on a secure page. |
 | Another engine as the page's | `web/js/remote.js` | Stands in for the audio thread's port when the page finds an engine at `GET ./engine`: the Move, or `fd-host` on a desk. The page sends the same messages either way; here they go over a WebSocket. |
 | The engine's server | `plat/net/net.c`, `plat/net/serve.c` | HTTP and the WebSocket at `/ws`, on the Move at port 7730 and in `fd-host` at 7740. Numbered binary messages: 1 to 11 from a page (a command, focus, save, load, listen, the Move's projects, FM-1 bytes), 129 to 141 to it (hello, snapshot, delta, telemetry, refused, a file, MIDI, FM-1 bytes). It keeps its own copy of the project and reaches the engine through the crossing. |
