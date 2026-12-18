@@ -1,0 +1,21 @@
+# Empty steps inside the loop lit in the track's own colour, exact (docs/BETA19-SPEC.md 3, docs/M0-AUDIT.md 539): FD_TRACK_RGB at
+# STEP_EMPTY_F (20 of 256, the kit's pad not heard), through led_rgb. Notes white, the playhead green, outside the clip dim grey, as before.
+# And what a track change costs the lights while the playhead runs: the ring holds 1024 packets, the Move sends 20 an audio block.
+speech 1
+tap 43                  # track 1: orange (255, 110, 20)
+rgb note 16 130801      # an empty step inside the loop: 19, 8, 1
+step 3
+led note 18 120         # a step with a note: white, as before
+rgb note 17 130801
+tap 42                  # track 2: amber (255, 170, 0)
+rgb note 16 130D00
+tap 41                  # track 3: yellow (255, 230, 30)
+rgb note 16 131102
+tap 43
+tap 85                  # the playhead running
+wait 300
+ledburst 42 400         # track 2 chosen while it runs: the frame's packets (131 when written; 56 before 539)
+wait 200
+ledburst 43 400         # and back to track 1, a kit: its pads exact too (286; 216 before)
+ledburst 40 400         # track 4 (127; 52 before)
+tap 85

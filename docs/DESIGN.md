@@ -979,8 +979,8 @@ As Move [9.5], with RemoteFM1's refinements, which the owner judges right (secti
 - Only Play starts and stops the transport. (Move starts it on the first note in an empty clip; this is RemoteFM1's
   rule and a small departure.)
 
-Step lights: white is a note, dim track colour an empty step in the clip, grey outside the loop, green the playhead
-[M]. Added: full track colour for a held step, blinking white for a copied step, and dark for the dead steps of a
+Step lights: white is a note, the track's own colour at a low level an empty step in the loop (exact RGB, as a kit's
+pad not heard: docs/BETA19-SPEC.md 3), grey outside the loop, green the playhead [M]. Added: full track colour for a held step, blinking white for a copied step, and dark for the dead steps of a
 triplet page. Left and Right move between pages, without wrapping. On kits the steps show the selected pad only [M].
 
 ### 7.2 Holding a step

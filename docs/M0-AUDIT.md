@@ -17983,3 +17983,22 @@ Tests: `make check` exit 0; `make golden` as recorded.
   it as an empty slot (`c_clip_has`), as any such clip is lit today. Left as it is: the design session's separate fix.
 
 Tests: `make check` exit 0; `make golden` as recorded.
+
+## 539. Empty steps lit in the track's own colour, exact (docs/BETA19-SPEC.md 3)
+
+- `core/leds.c` (`step_led`, `lo_send`): an empty step inside the loop of a track's clip returns `LC_EMPTY`, which
+  `lo_send` lights with `led_rgb`: `FD_TRACK_RGB[track]` at `STEP_EMPTY_F` of 256, one named constant, 20 (the level
+  `kit_pad_rgb` gives a pad not heard), to be tuned once the owner has looked. A step with only its own velocity,
+  length or offset stays lit as an empty one. Nothing else changes: notes white, locks and functions full track
+  colour, the playhead green, outside the loop and past the clip dim grey, dead steps dark, Shift's own lights; a
+  return's or the master's empty steps keep their own dim (`SX_RGB` / 5); Loop Mode's pads keep `LC_DIM`.
+- `docs/DESIGN.md` 7.1's step lights line.
+- The lights' room (`plat/sim/plat_sim.c`, new `ledburst CC MAX`: the packets one frame queues for a click of a
+  control): with the playhead running, a track change queues 131 packets (56 before), 286 onto a kit, whose pads are
+  exact colours too (216 before), 127 onto track 4 (52 before). The ring holds 1024; the Move sends 20 an audio block
+  (about 230 a frame of 33 ms), so the largest is sent within two frames and never fills the ring; `led_rgb` waits
+  for the next frame where there is no room. Seen on the simulator only: the level is the owner's to judge on the Move.
+- Tests: `tests/steps19.txt` (an empty step's exact colour on tracks 1 to 3, a note white, the bursts above at most
+  400); `tests/pgate.txt` and `tests/quartet917.txt` to the exact colour.
+
+Tests: `make check` exit 0; `make golden` as recorded.

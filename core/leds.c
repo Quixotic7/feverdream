@@ -76,10 +76,20 @@ static void pages_led(int pad)
  * chosen track's colour, or a strip's own (the page's, part 36, at half, as its steps are: 236) */
 #define LC_COL 250
 #define LC_DIM 251
+#define LC_EMPTY 252                                    /* an empty step inside the loop: the track's own colour, exact, at STEP_EMPTY_F (docs/BETA19-SPEC.md 3, 539) */
+/* the level of an empty step inside the loop, of 256: the kit's pad not heard (kit_pad_rgb's 20). One place, to be tuned once the owner has seen it */
+#define STEP_EMPTY_F 20
 static const uint8_t SX_RGB[3][3] = { { 61, 82, 108 }, { 89, 78, 122 }, { 117, 115, 106 } };     /* A #7AA5D8, B #B29CF5, the MASTER #EAE6D4, at half */
 static void lo_send(int n, int v)
 {
     const int lo = c_lo();
+    if (v == LC_EMPTY && lo < FD_NT) {                  /* (exact RGB, as the strips' steps are: the palette's dim entries read as off on the step buttons) */
+        const uint8_t *k = FD_TRACK_RGB[C.trk];
+        led_rgb(0, n, k[0] * STEP_EMPTY_F / 256, k[1] * STEP_EMPTY_F / 256, k[2] * STEP_EMPTY_F / 256);
+        return;
+    }
+    if (v == LC_EMPTY)                                  /* a strip's: its own dim, as before */
+        v = LC_DIM;
     if (v == LC_COL || v == LC_DIM) {
         if (lo >= FD_NT) {
             const uint8_t *k = SX_RGB[(lo - FD_NT) % 3];
@@ -477,7 +487,7 @@ static uint8_t step_led(int i, int blink, int fast, int shift)
             return LC_COL;
         if (C.spage[lo] >= c->pages)
             return C_DGREY;
-        return in ? LC_DIM : C_DGREY;
+        return in ? LC_EMPTY : C_DGREY;
     }
 }
 

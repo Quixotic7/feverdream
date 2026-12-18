@@ -18,7 +18,7 @@ cc 14 8                 # TUNE, MIX, FILTER, ENVS, LFO, DELAY, ATTEN, ARP SEQ
 expect page=8
 wait 300
 shot qt8-arpseq
-led note 29 79          # MODE at ARP: the steps are the clip's (an empty step, the track's dim colour)
+rgb note 29 130D00       # MODE at ARP: the steps are the clip's (an empty step, the track's colour at 20 of 256: 539)
 cc 72 1                 # knob 2, MODE: six clicks a choice
 cc 72 1
 cc 72 1
@@ -66,4 +66,4 @@ cc 72 127
 cc 72 127
 cc 72 127
 wait 300
-led note 29 79
+rgb note 29 130D00
