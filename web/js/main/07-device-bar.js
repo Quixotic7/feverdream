@@ -5,8 +5,8 @@
 const DH = 12, DEVH = 156;                              // a device's header; the height every device is made for
 function hbtn(x, y, w, label, o) {                  // a button on a device's header
   const over = hit(x, y, w, 9, o);                      // (nine high from the header's second line: clear of the edge a chosen device is given)
-  rect(x, y, w, 9, PAPER); box(x, y, w, 9, over ? PAL[sel.t] : GREY);
-  text(x + ((w - tw(label)) >> 1), y + 1, label, over ? PAL[sel.t] : INK);
+  rect(x, y, w, 9, PAPER); box(x, y, w, 9, over ? tcol(sel.t) : GREY);
+  text(x + ((w - tw(label)) >> 1), y + 1, label, over ? tcol(sel.t) : INK);
 }
 // A device is one thing in the track's chain, with its own box. Its header: fold it away (left corner), its name,
 // then on the right what is its own (presets, load), a swap button that lists what could stand in its place, and its
@@ -29,7 +29,7 @@ function drawMenu(again) {                              // a list to choose from
   if (!menu) return;
   // A divider ({ sep: true }) is a thin line between groups, 5 dots high, and is not a choice
   // Opened by a finger, a row is up to twice as tall, as much as the screen's height allows
-  const SEPH = 5, rows = menu.items, c = PAL[sel.t], w = Math.max(tw(menu.title) + 8, ...rows.filter((i) => !i.sep && !i.seg).map((i) => tw(i.label) + 20), ...rows.filter((i) => i.seg).map((i) => i.seg.reduce((a, l) => a + tw(l) + 16, 6))), nr = rows.filter((i) => !i.sep).length, ns = rows.length - nr;
+  const SEPH = 5, rows = menu.items, c = tcol(sel.t), w = Math.max(tw(menu.title) + 8, ...rows.filter((i) => !i.sep && !i.seg).map((i) => tw(i.label) + 20), ...rows.filter((i) => i.seg).map((i) => i.seg.reduce((a, l) => a + tw(l) + 16, 6))), nr = rows.filter((i) => !i.sep).length, ns = rows.length - nr;
   const RH = menu.finger ? Math.max(11, Math.min(22, Math.floor((H - STAT - SY - 18 - ns * SEPH) / Math.max(1, nr)))) : 11, TY = (RH - 7) >> 1, h = 14 + rows.reduce((a, i) => a + (i.sep ? SEPH : RH), 0);
   const x = Math.max(2, Math.min(FW - w - 2, menu.x)), y = Math.max(SY, Math.min(H - STAT - h - 1, menu.y));
   hitm(0, 0, FW, H, { tip: "Click away to shut the list", click: () => { menu = null; } });
@@ -74,7 +74,7 @@ let paintBox = null;
 function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   const wk = title.split("  ")[0];
   w += devWiden.get(wk) || 0;
-  const c = PAL[sel.t], acc = o.acc || ACC.dev, closed = shut[fkey(key)], on = !o.power || o.power.on, me = (seldev === key || seldev === "track") && (!showMaster || key.startsWith("s")), edge = me ? acc : fade(acc, 0.5);
+  const c = tcol(sel.t), acc = o.acc || ACC.dev, closed = shut[fkey(key)], on = !o.power || o.power.on, me = (seldev === key || seldev === "track") && (!showMaster || key.startsWith("s")), edge = me ? acc : fade(acc, 0.5);
   if (me) devHeadAt = { x: x + OX + 10, y: y + 1 };
   if (closed) {
     panel(x, y, 16, h, me ? acc : GREY);
@@ -246,10 +246,10 @@ function knobCell(dv, p, x, y, label, cw = 38, idle = "", n = 13, what = "") {  
   const hb = heldBy(dv, p), bd = bandOf(dv, p), mine = bd && bd.mine;      // held by a macro; and its reach under the source in view
   const l = fitw(label || p.label, cw - 2), v = mine ? fitv(bd.words, cw - 2) : fitv(cw < 36 ? p.text.replace(" DB", "") : p.text, cw - 2);
   text(x + ((cw - tw(l)) >> 1), y, l, mine ? bd.c : idle ? GREY : over ? INK : DIM);
-  knob(kx, y + 10, p.v, hb >= 0 ? MACC : idle ? GREY : over || (drag && drag.id === dv + ":" + p.id) ? PAL[sel.t] : INK, n);
+  knob(kx, y + 10, p.v, hb >= 0 ? MACC : idle ? GREY : over || (drag && drag.id === dv + ":" + p.id) ? tcol(sel.t) : INK, n);
   if (mapCan(dv, p)) box(kx - 3, y + 8, n + 6, n + 5, INK);      // a source being mapped can reach it: a white box round the knob (11.12)
   if (bd) band(kx, y + 10, n, bd);
-  text(x + ((cw - tw(v)) >> 1), y + n + 13, v, mine ? bd.c : idle ? GREY : p.lock === 2 ? PAL[sel.t] : INK);
+  text(x + ((cw - tw(v)) >> 1), y + n + 13, v, mine ? bd.c : idle ? GREY : p.lock === 2 ? tcol(sel.t) : INK);
   if (hb >= 0) { const s = String(hb + 1); text(Math.min(kx + n + (bd ? 5 : 2), x + cw - tw(s)), y + 10, s, MACC); }      // a macro's: its colour and its number, whether the macros are open or not
   else lockSign(p, kx + n + 2, y + 10);                  // locked on the chosen step, or somewhere in the clip
 }
@@ -257,7 +257,7 @@ function fader(dv, p, x, y, label) {
   if (!p) return;
   const over = turn(dv, p, x, y, 28, 58, p.label);
   rect(x + 12, y, 3, 36, WELL);
-  fillr(x + 9, y + 32 - Math.round(p.v * 32), 9, 4, over ? PAL[sel.t] : INK);
+  fillr(x + 9, y + 32 - Math.round(p.v * 32), 9, 4, over ? tcol(sel.t) : INK);
   text(x + 12, y + 40, label);
   const v = fitw(p.text.split(" ")[0], 24);
   text(x + ((28 - tw(v)) >> 1), y + 49, v);
@@ -302,7 +302,7 @@ function grab(hx, hy, dv, px, py, w, h, tip, quiet = false) {      // quiet: no 
   if (by) rect(hx, hy - Math.round((clamp(by.hi) - py.v) * h), 1, Math.round((clamp(by.hi) - clamp(by.lo)) * h) + 1, by.c);
   const over = mapping && lockStep < 0 ? mapPic(hx - 5, hy - 5, 11, 11, dv, px, py, w, h, String(tip).split(". ")[0])
     : hit(hx - 5, hy - 5, 11, 11, { tip, start: () => [px ? px.v : 0, py ? py.v : 0], drag: (d, v0) => { if (px) setPar(dv, px, v0[0] + d.dx / w); if (py) setPar(dv, py, v0[1] - d.dy / h); } });
-  if (!quiet) mark(hx, hy, over ? PAL[sel.t] : held ? MACC : (bx && bx.mine) || (by && by.mine) ? (bx && bx.mine ? bx : by).c : INK);
+  if (!quiet) mark(hx, hy, over ? tcol(sel.t) : held ? MACC : (bx && bx.mine) || (by && by.mine) ? (bx && bx.mine ? bx : by).c : INK);
 }
 function mark(hx, hy, c = INK) { rect(hx - 2, hy - 2, 5, 5, c); rect(hx - 1, hy - 1, 3, 3, PAPER); }      // a breakpoint on a picture
 function area(x, y, w, h, fn, c = FG) {                         // a shape standing on its base: filled faintly, its top edge bright. fn(u) is its height, 0..1
@@ -313,7 +313,7 @@ function area(x, y, w, h, fn, c = FG) {                         // a shape stand
   g.globalAlpha = 1;
   for (let i = 0; i < w; i++) { const top = tops[i]; if (py === null) py = top; rect(x + i, Math.min(py, top), 1, Math.abs(py - top) + 1, c); py = top; }
 }
-function choice(x, y, w, dv, p, words, col = PAL[sel.t]) {      // a choice as a row of words; col: what the chosen one is lit in (a MIDI effect's own colour)
+function choice(x, y, w, dv, p, words, col = tcol(sel.t)) {      // a choice as a row of words; col: what the chosen one is lit in (a MIDI effect's own colour)
   if (!p) return;
   const cw = Math.floor(w / words.length), cur = val(p) - p.min, cl = claimed(dv, p, x, y, w, 11, p.label, undefined, false);      // (being mapped, or a macro's: the row is one value to give or to leave)
   words.forEach((wd, i) => cl ? (fillr(x + i * cw, y, cw - 1, 11, i === cur ? fade(col, 0.6) : OFF), text(x + i * cw + ((cw - 1 - tw(wd)) >> 1), y + 2, wd, i === cur ? PAPER : DIM))
@@ -328,7 +328,7 @@ const envSeen = new Map();                             // each envelope picture'
 // a time as a knob words it ("36 MS", "1.20 S"), in seconds; -1: it does not read as a time
 function secsOf(p) { const m = p && /(-?[\d.]+)\s*(MS|S)\b/.exec(String(p.text).toUpperCase()); return m ? +m[1] * (m[2] === "MS" ? 0.001 : 1) : -1; }
 function envPic(x, y, w, h, a, d, s, r, lv, dv, ps, secs) {      // secs: its four times in seconds, where its knobs do not word them as times           // an envelope; lv: where the newest voice is on it; ps: its four parameters, for the handles
-  const seg = (w - 20) / 3, xs = [a * seg + 2, d * seg + 2, 16, r * seg + 2], c = PAL[sel.t];
+  const seg = (w - 20) / 3, xs = [a * seg + 2, d * seg + 2, 16, r * seg + 2], c = tcol(sel.t);
   const at = (k) => k < xs[0] ? k / xs[0] : k < xs[0] + xs[1] ? 1 - (1 - s) * (k - xs[0]) / xs[1] : k < xs[0] + xs[1] + xs[2] ? s : Math.max(0, s * (1 - (k - xs[0] - xs[1] - xs[2]) / xs[3]));
   area(x, y, w, h, (u) => at(u * (w - 1)));
   rect(x, y + h - 1, w, 1, fade(FG, 0.5));
@@ -384,7 +384,7 @@ function resp(u, cut, res, type) {
   return (Math.max(-30, Math.min(18, 20 * Math.log10(Math.max(m, 1e-4)))) + 30) / 48;
 }
 function filterPic(x, y, w, h, dv, cut, res, type, liveCut) {
-  const c = PAL[sel.t];
+  const c = tcol(sel.t);
   const cv = liveCut >= 0 ? Math.max(0, Math.min(1, liveCut)) : cut.v;      // where a sounding note's envelope, key and LFO have the cutoff now: the curve itself goes there, as ELASTICAT's does
   area(x, y, w, h, (u) => resp(u, cv, res.v, type));
   rect(x, y + h, w, 1, fade(FG, 0.5));
@@ -394,7 +394,7 @@ function filterPic(x, y, w, h, dv, cut, res, type, liveCut) {
 }
 
 function drawSub(x, y) {
-  const P = (i) => par.get(i), c = PAL[sel.t], L = S.live;
+  const P = (i) => par.get(i), c = tcol(sel.t), L = S.live;
   if (!P(26)) return;
   section(x, y, 190, "OSC", ACC.dev);                 // the two oscillators and the sub as one wave, beating as they detune
   const w1 = val(P(0)), w2 = val(P(1)), oct = Math.pow(2, val(P(2))), mixv = P(4).v, sub = P(5).v, pw = 0.05 + 0.9 * P(26).v, drift = now / 1000 * (0.15 + P(3).v * 3);
@@ -434,7 +434,7 @@ function drawSub(x, y) {
 // made (saw, pulse and sub added, the pulse's width moving with what moves it), the filter's curve, the envelope with
 // its handles, the LFO, the chorus as its two buttons, and PLAY. Ids are core/june.h's JU_*.
 function drawJune(x, y) {
-  const P = (i) => par.get(i), c = PAL[sel.t], L = S.live;
+  const P = (i) => par.get(i), c = tcol(sel.t), L = S.live;
   if (!P(29)) return;
   section(x, y, 154, "DCO", ACC.dev);
   const by = val(P(5)), hz = 0.1 * Math.pow(300, P(0).v), lfo = 4 * Math.abs(lfoPh(0, hz) - 0.5) - 1;      // (a triangle, as the engine's)
@@ -498,7 +498,7 @@ function drawJune(x, y) {
 let vsScale = null;                                     // a slider's scale, where it is not the plain one: [sections, lines in each] (QUARTET's envelopes: 7 of 4, as the instrument's own panel)
 function vslider(dv, p, x, y, h, label, show, set, get) {     // show: the words under it (p.text); set/get: a value it stands for another way (ENV's size)
   if (!p) return;
-  const c = PAL[sel.t], th = h - 22, ty = y + 11, v = get ? get(p.v) : p.v, cl = claimed(dv, p, x, y, 26, h, p.label);
+  const c = tcol(sel.t), th = h - 22, ty = y + 11, v = get ? get(p.v) : p.v, cl = claimed(dv, p, x, y, 26, h, p.label);
   const over = cl ? cl.over : hit(x, y, 26, h, { tip: p.label + " " + (show || p.text) + ". Drag up or down along it. Double-click for its first value", start: () => v,
     drag: (d, v0) => { const nv = clamp(v0 - d.dy / th); if (set) set(nv); else setPar(dv, p, nv); }, dbl: () => resetPar(dv, p), menu: pmenu(dv, p),
     click: () => { if (altHeld && lockStep >= 0 && p.lock) unlockPar(dv, p); } });
@@ -516,7 +516,7 @@ function vslider(dv, p, x, y, h, label, show, set, get) {     // show: the words
   if (hb < 0) lockSign(p, x + 21, ty);
 }
 function litKeys(dv, p, x, y, w, words, cur, pick) {       // keys with a light over them: the one in use lit
-  const c = PAL[sel.t], kw = Math.floor((w - (words.length - 1) * 2) / words.length);
+  const c = tcol(sel.t), kw = Math.floor((w - (words.length - 1) * 2) / words.length);
   words.forEach((wd, i) => {
     const on = cur(i);
     rect(x + i * (kw + 2) + (kw >> 1) - 1, y, 3, 3, on ? c : GREY);
@@ -524,12 +524,12 @@ function litKeys(dv, p, x, y, w, words, cur, pick) {       // keys with a light 
   });
 }
 function slideSwitch(dv, p, x, y, w, words, label) {     // a switch of places one over another, the one in use lit
-  const c = PAL[sel.t], cur = val(p) - p.min;
+  const c = tcol(sel.t), cur = val(p) - p.min;
   if (label) text(x, y, label, DIM);
   words.forEach((wd, i) => button(x, y + (label ? 10 : 0) + i * 12, w, 11, wd, i === cur, { tip: p.label + ": " + wd + (i === cur ? ", as it is" : ". Click for it"), click: () => setPar(dv, p, i / Math.max(1, p.max - p.min)), menu: pmenu(dv, p) }, c));
 }
 function juneModules() {
-  const P = (i) => par.get(i), c = PAL[sel.t], L = S.live, SH = 108;
+  const P = (i) => par.get(i), c = tcol(sel.t), L = S.live, SH = 108;
   const hz = 0.1 * Math.pow(300, P(0).v), lfo = 4 * Math.abs(lfoPh(0, hz) - 0.5) - 1;
   const by = val(P(5)), env = L && L[3] >= 0 ? clamp(L[4]) : 0, pw = 0.5 - 0.45 * P(4).v * (by === 2 ? 1 : by === 1 ? env : 0.5 + 0.5 * lfo);
   const S_ = (id, x, y, l, show) => vslider(2, P(id), x, y, SH, l, show);
@@ -626,7 +626,7 @@ function drawJuneBig(x, top, Wd, h) {
   g.restore(); clip = was;
 }
 function drawFM(x, y) {
-  const P = (i) => par.get(i), c = PAL[sel.t];
+  const P = (i) => par.get(i), c = tcol(sel.t);
   if (!P(17)) return;
   section(x, y, 100, "OPERATORS", ACC.dev);                    // the stack: each modulator pours into the one below it
   const bx = x + 14, o2 = y + 12, o1 = y + 56, oc = y + 100;
@@ -674,7 +674,7 @@ function drawFM(x, y) {
 }
 
 function drawPluck(x, y) {
-  const P = (i) => par.get(i), c = PAL[sel.t];
+  const P = (i) => par.get(i), c = tcol(sel.t);
   if (!P(9)) return;
   const SW = 272;                                       // (the string's picture: 92 dots wider than it was, the panel with it)
   section(x, y, SW, "STRING", ACC.dev, 74);                       // the string, moving as loud as the track is; the mark is where it is picked
@@ -700,7 +700,7 @@ function drawPluck(x, y) {
 }
 
 function drawDrum(x, y) {
-  const D = (i) => par.get(i), c = PAL[sel.t];
+  const D = (i) => par.get(i), c = tcol(sel.t);
   if (!D(10) || D(13)) return;                          // (a sampler's values, still there for a moment after the pad is given a drum synth: it has more than DRUM's thirteen)
   section(x, y, 170, "SHAPE", ACC.dev, 92);           // the hit over time: the tone's body, the noise over it, the pitch's fall above
   const w = 170, h = 76, py = y + 12, hh = h - 22, ta = 0.03 + D(4).v * 0.6, tn = 0.02 + D(6).v * 0.6, ts = 0.01 + D(3).v * 0.4, lvl = D(10).v, nz = D(5).v, sw = D(2).v;
@@ -768,7 +768,7 @@ function numCell(dv, p, x, y, w, label, col, idle = "", what = "") {      // a v
   else if (over) rect(x, y + 17, tw(v), 1, INK);
 }
 function drawSmpControls(M, x, y, w) {
-  const c = PAL[sel.t], top = y + 13, py = y + 23, ph = 34, ny = y + 60, filt = val(M(15)), noF = filt ? "" : "the filter is off", ox = OX;      // (ox: where the rack stands now, for a list opened later)
+  const c = tcol(sel.t), top = y + 13, py = y + 23, ph = 34, ny = y + 60, filt = val(M(15)), noF = filt ? "" : "the filter is off", ox = OX;      // (ox: where the rack stands now, for a list opened later)
   // the filter: its shape, as its kind, frequency and resonance make it
   text(x, top, "FILTER", filt ? INK : DIM);
   fillr(x, py, 80, ph, WELL);
@@ -909,7 +909,7 @@ function libMenu(rel, isFolder, label) {                  // a right-click in yo
     { label: "NEW FOLDER HERE...", tip: "Make a folder in " + (here ? here.toUpperCase() : "MY SAMPLES") + ", the folder shown", pick: () => setTimeout(() => libFolderAsk(here), 0) }];
 }
 function drawSmpFx(M, x, y) {
-  const c = PAL[sel.t], kind = Math.max(0, Math.min(SFX.length - 1, val(M(20)))), K = SFX[kind], a = M(21).v, b = M(22).v, w = 82, py = y + 30, ph = 62, TAU = 2 * Math.PI, ox = OX;
+  const c = tcol(sel.t), kind = Math.max(0, Math.min(SFX.length - 1, val(M(20)))), K = SFX[kind], a = M(21).v, b = M(22).v, w = 82, py = y + 30, ph = 62, TAU = 2 * Math.PI, ox = OX;
   section(x, y, w, "FX", ACC.dev);
   const over = button(x, y + 12, w, 13, K[0], kind > 0, { tip: (kind ? K[3] : "The sampler's own effect: none chosen") + ". Click to choose" + (lockStep >= 0 ? ": with step " + (lockStep + 1) + " chosen, the kind is locked on that step" : " another. A step can lock which effect its note has"),
     click: () => openMenu(x + ox, y + 26, "FX", SFX.map((q, i) => ({ label: q[0], on: i === kind, tip: q[3], pick: () => { setPar(2, M(20), i / (SFX.length - 1)); say("FX " + q[0] + (lockStep >= 0 ? " ON STEP " + (lockStep + 1) + "." : ".")); } }))) }, c);
@@ -932,7 +932,7 @@ function drawSmpFx(M, x, y) {
   knobCell(2, M(21), x, y + 98, K[1], 40, idle, 13, kind ? K[0] + " " + K[1] : ""); knobCell(2, M(22), x + 42, y + 98, K[2], 40, idle, 13, kind ? K[0] + " " + K[2] : "");
 }
 function drawSampler(x, y) {
-  const M = (i) => par.get(i), c = PAL[sel.t], CW = 58, wx = x + CW + 6, w = 362 - CW - 6, h = 44, py = y + 12, wv = S.wave, ax = wx + OX, LC = ACC.clip;
+  const M = (i) => par.get(i), c = tcol(sel.t), CW = 58, wx = x + CW + 6, w = 362 - CW - 6, h = 44, py = y + 12, wv = S.wave, ax = wx + OX, LC = ACC.clip;
   if (!M(18)) return;
   const key = sel.t + ":" + (tr(sel.t).type === 2 ? curSlot(sel.t) : 0);
   if (wz.key !== key) { wz.key = key; waveWin(0, 1); }  // another sound: the whole of it
@@ -1049,7 +1049,7 @@ function drawPlain(x, y, dv, m) {
 // node before each effect and one past the last: the pad's sound comes in at the bright node and passes what lies to
 // the right of it. Under it, the pad's choke group, and what the pad sends to the returns by itself.
 function drawPadStrip(x, y, dv, m) {
-  const P = (i) => m.get(i), c = PAL[sel.t], t = sel.t;
+  const P = (i) => m.get(i), c = tcol(sel.t), t = sel.t;
   if (!P(3)) return;
   const fxn = [4, 5, 10, 11].map((d) => devAt(t, d)).filter(Boolean).map((d) => (CAT.byType.get(d.type) || { name: "?" }).name), n = fxn.length;
   const entry = Math.min(val(P(1)), n), setTo = (p, k) => setPar(dv, p, (k - p.min) / (p.max - p.min)), gw = Math.min(38, Math.floor(132 / (n + 0.6)));

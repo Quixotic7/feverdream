@@ -131,7 +131,7 @@ for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) { const d = Ma
 let qtHold = null, qtLastLit = null;
 const qtSeen = {};                                      // each view's points as last drawn (for the page's own check, ?selftest)                                      // what is in the hand: { view, k (-1 new), out (the kind it would go into), from (the key it hangs from), x, y, seat, seatAt, target }
 function qtPatch(view, pts, clipR, floor) {
-  const c = PAL[sel.t], cs = qtCables(), now = performance.now(), mx = mouse.x - OX, my = mouse.y;
+  const c = tcol(sel.t), cs = qtCables(), now = performance.now(), mx = mouse.x - OX, my = mouse.y;
   const vis = (p) => !clipR || (p.x >= clipR.x && p.x < clipR.x + clipR.w && p.y >= clipR.y && p.y < clipR.y + clipR.h);
   pts.forEach((p) => { p.vis = vis(p); });
   qtSeen[view] = { pts, ox: OX };

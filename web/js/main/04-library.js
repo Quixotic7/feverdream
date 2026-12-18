@@ -1087,7 +1087,7 @@ function viewMenu(x) {
     { label: "THE USUAL SIZES", tip: "Put the browser, the mixer and the lower part back to their usual sizes", pick: () => { ui.mixH = null; ui.botH = 212; ui.bw = 150; keep(); } }]);
 }
 function drawTop() {
-  const s = S.state, playing = s[0] > 0, rec = (s[8] & 2) > 0, c = PAL[sel.t];
+  const s = S.state, playing = s[0] > 0, rec = (s[8] & 2) > 0, c = tcol(sel.t);
   [5, 11, 7, 13, 9].forEach((hh, i) => rect(3 + i * 2, 11 - (hh >> 1), 1, hh, projCol() ? PROJ_RGB[projCol()] : ACC.top));     // the mark: a burst of sound
   text(15, 8, "FEVER"); text(45, 8, "DREAM", ACC.top);
   hit(1, 3, 72, 16, { tip: "Feverdream: about it, and SAVE REPORT", click: () => helpMenu(2) });     // the app's own menu, where Live keeps About Live

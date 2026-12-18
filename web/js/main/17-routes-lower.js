@@ -57,7 +57,7 @@ function routeSound(t, d, on) {                         // one place a track's s
     : on ? name + " NO LONGER GOES INTO " + far + (outs || !toMaster(k) ? "." : ": IT GOES TO THE MASTER.") : name + " ALSO GOES INTO " + far + (tr(d).type === 3 ? ", WHICH RECORDS IT." : "."));
 }
 function drawIO(t, x, y0) {
-  const T = tr(t), k = model && model.tracks[t], c = PAL[t], name = trackName(t), audio = T.type === 3, w = CW - 5, mx = Math.min(x, W - 130) + OX;
+  const T = tr(t), k = model && model.tracks[t], c = tcol(t), name = trackName(t), audio = T.type === 3, w = CW - 5, mx = Math.min(x, W - 130) + OX;
   rect(x, y0, CW, 1, LINE);
   if (!k || T.type === 4) return;
   // a field that opens a list. ch: the channel under it, as Live stacks them (a field of its own); light: MIDI From's light at its left
@@ -111,8 +111,8 @@ function drawRoutes() {
   const lx = 92, nx = lx + 9 * cw + 12, lgx = nx + 8 * cw + 2, kx = lgx + lw, kcx = kx + sw, ox2 = kcx + chw + 10, ocx = ox2 + sw, ix = ocx + chw + 10, mx2 = ix + fw + 2, ty = (rh - 9) >> 1, port = (t, k2) => t * 4 + k2;
   const RX = OX;                                        // (where this is drawn: a list opened from it opens under the cell, wherever the browser's edge is)
   text(lx, y0, "ITS SOUND GOES TO", DIM); text(nx, y0, "ITS NOTES ALSO PLAY", DIM); text(lgx, y0, "MIDI FROM", DIM); text(ox2, y0, "MIDI TO", DIM);
-  for (let d = 0; d <= 8; d++) text(lx + d * cw + (d ? ((cw - 8) >> 1) : 1), y0 + 10, d ? d : cw >= 22 ? "MST" : "M", d ? PAL[d - 1] : INK);
-  for (let d = 1; d <= 8; d++) text(nx + (d - 1) * cw + ((cw - 8) >> 1), y0 + 10, d, PAL[d - 1]);
+  for (let d = 0; d <= 8; d++) text(lx + d * cw + (d ? ((cw - 8) >> 1) : 1), y0 + 10, d ? d : cw >= 22 ? "MST" : "M", d ? tcol(d - 1) : INK);
+  for (let d = 1; d <= 8; d++) text(nx + (d - 1) * cw + ((cw - 8) >> 1), y0 + 10, d, tcol(d - 1));
   text(kx + 2, y0 + 10, "SOURCE", INK); text(kcx + 2, y0 + 10, "CH", INK); text(ox2 + 2, y0 + 10, "DEVICE", INK); text(ocx + 2, y0 + 10, "CH", INK); text(ix, y0, "ITS INPUT", DIM); text(ix + 2, y0 + 10, "AUDIO FROM", INK); text(mx2 + 2, y0 + 10, "MON", INK);
   const cell = (cx, y, w, label, lit, c, o) => {
     const over = hit(cx, y, w - 2, rh - 2, o);
@@ -121,7 +121,7 @@ function drawRoutes() {
     if (label) text(cx + 3, y + ty, fitw(label, w - 6), lit ? PAPER : over ? INK : DIM);
   };
   for (let t = 0; t < 8; t++) {
-    const y = y0 + 21 + t * rh, k = model.tracks[t], name = names[t] || "TRACK " + (t + 1), c = PAL[t], outs = outsOf(k), mst = toMaster(k), evs = evsOf(k), audio = k.type === 3, mo = k.mo | 0, mi = k.mi | 0;
+    const y = y0 + 21 + t * rh, k = model.tracks[t], name = names[t] || "TRACK " + (t + 1), c = tcol(t), outs = outsOf(k), mst = toMaster(k), evs = evsOf(k), audio = k.type === 3, mo = k.mo | 0, mi = k.mi | 0;
     ntext(4, y + ty, (t + 1) + " " + name.slice(0, 11), t === sel.t ? INK : c);
     for (let d = 0; d <= 8; d++) {
       const cx = lx + d * cw, me = d ? ((outs >> (d - 1)) & 1) > 0 : mst, far = d ? names[d - 1] || "TRACK " + d : "";
@@ -164,7 +164,7 @@ function drawRoutes() {
 // ---------------------------------------------------------------- the lower part: the devices, or the clip's notes
 // Its top row holds the two tabs and is the handle that sizes it.
 function drawBottom() {
-  const c = showMaster ? SCOL[strip] : PAL[sel.t], what = showMaster ? SNAME[strip] + "  " + sclipName(strip, sselOf(strip)) : (names[sel.t] || "") + "  CLIP " + (sel.c + 1);
+  const c = showMaster ? SCOL[strip] : tcol(sel.t), what = showMaster ? SNAME[strip] + "  " + sclipName(strip, sselOf(strip)) : (names[sel.t] || "") + "  CLIP " + (sel.c + 1);
   kitPads = kit;
   rect(0, TABY, W, 1, LINE);
   dith(0, TABY + 1, W, TABH - 1, "d25");
@@ -267,7 +267,7 @@ function sliceToKit(t, c, n, to) {
   say("CLIP " + (c + 1) + " OF " + trackName(t) + " IS " + n + " SLICES ON THE FIRST " + n + " PADS OF " + trackName(to) + ", AND CLIP " + (c2 + 1) + " THERE PLAYS THEM IN ORDER.");
 }
 function drawAudioClip() {
-  const t = sel.t, c = sel.c, T = tr(t), col = PAL[t], y0 = BARY, y1 = BOT, name = names[t] || "", q = clipOf(model, t, c), len = q.len, on = T.clip === c, IW = 88;
+  const t = sel.t, c = sel.c, T = tr(t), col = tcol(t), y0 = BARY, y1 = BOT, name = names[t] || "", q = clipOf(model, t, c), len = q.len, on = T.clip === c, IW = 88;
   FG = INK;
   rect(IW - 1, y0, 1, y1 - y0, LINE);
   rect(3, y0 + 4, IW - 8, 11, col); ntext(6, y0 + 6, clipName(t, c) + " " + name, PAPER, IW - 13);
@@ -407,7 +407,7 @@ function loopMenu(t, c) {
 function drawClip() {
   const isx = showMaster && strip >= 0 && !!model;
   if (!isx && tr(sel.t).type === 3 && model) return drawAudioClip();
-  const t = isx ? sxT(strip) : sel.t, c = isx ? sselOf(strip) : sel.c, T = tr(t), col = isx ? SCOL[strip] : PAL[t], isKit = T.type === 2, y0 = BARY, y1 = BOT, R = S.roll, name = isx ? SNAME[strip] : names[t] || "", ox = OX;
+  const t = isx ? sxT(strip) : sel.t, c = isx ? sselOf(strip) : sel.c, T = tr(t), col = isx ? SCOL[strip] : tcol(t), isKit = T.type === 2, y0 = BARY, y1 = BOT, R = S.roll, name = isx ? SNAME[strip] : names[t] || "", ox = OX;
   if (!isx && (!R || S.at !== t * 128 + c)) return;      // the audio thread has not answered for this clip yet
   const V = isx ? sxView(strip) : null, len = Math.max(1, isx ? V.steps[0] | V.steps[1] << 8 : R[0] | R[1] << 8), notes = [], play = T.clip === c ? T.step : -1, on = T.clip === c;
   const cnm = isx ? sclipName(strip, c) : clipName(t, c);
@@ -974,7 +974,7 @@ const KEYLAYW = ["only the scale's notes, a row three of its steps above the row
 function drawKeys() {
   const KH = keysH();
   if (!KH) return;
-  const t = sel.t, T = tr(t), c = PAL[t], y = BOT + 3, rh = keyRH(), x0 = 62, scw = Math.max(24, Math.min(64, Math.floor((W - x0 - 2) / 16))), wid = scw * 16, kit = T.type === 2, hgt = 3 * rh - 2, ox = OX;
+  const t = sel.t, T = tr(t), c = tcol(t), y = BOT + 3, rh = keyRH(), x0 = 62, scw = Math.max(24, Math.min(64, Math.floor((W - x0 - 2) / 16))), wid = scw * 16, kit = T.type === 2, hgt = 3 * rh - 2, ox = OX;
   rect(0, BOT, W, KH, PAPER); rect(0, BOT, W, 1, LINE);
   hit(0, BOT, W, KH, {});
   for (const kt of keyHeld.values()) if (kt !== t) { keysLet(); break; }      // another track chosen: its held keys are let go
@@ -1076,7 +1076,7 @@ function drawStatus() {
     if (!PHONE) { fillr(2, H - STAT + 2, 12, STAT - 3, on ? ACC.browser : ov ? GREY : OFF); text(5, H - 10, "?", on ? PAPER : INK); }
   }
   if (!PHONE) {                                         // beside it: the switch of the keyboard on the screen, a small keyboard
-    const kon = !!ui.keys, kc = PAL[sel.t], kov = hit(15, H - STAT + 1, 18, STAT - 2, { tip: kon ? "Shut the keyboard on the screen" : "Open the keyboard on the screen, under the steps: the Move's pad layouts drawn as wide as the page, for a mouse or fingers in place of the computer's keys",
+    const kon = !!ui.keys, kc = tcol(sel.t), kov = hit(15, H - STAT + 1, 18, STAT - 2, { tip: kon ? "Shut the keyboard on the screen" : "Open the keyboard on the screen, under the steps: the Move's pad layouts drawn as wide as the page, for a mouse or fingers in place of the computer's keys",
       click: () => { ui.keys = !kon; if (kon) keysLet(); keep(); say(kon ? "THE KEYBOARD IS SHUT." : "THE KEYBOARD IS OPEN, UNDER THE STEPS."); } });
     fillr(16, H - STAT + 2, 16, STAT - 3, kon ? kc : kov ? GREY : OFF);
     for (let i = 0; i < 4; i++) rect(18 + i * 3, H - STAT + 4, 2, 7, kon ? PAPER : INK);
@@ -1094,13 +1094,13 @@ function drawStatus() {
     const along = carry.smove != null ? (showMaster && strip >= 0 ? strip : -1) : -2;     // a return's effect moved along its own lane: the lane's colour and no frame, as a track's device moved along the track's (BETA-18-REVIEW-4 Z4, 345)
     const t = carry.clip || sd >= 0 || along > -2 ? -1 : carry.pad != null ? (overPad ? sel.t : -1) : carry.move != null ? (insertAt() >= 0 ? sel.t : -1) : carry.mmove != null ? (mfxAt() >= 0 ? sel.t : -1) : dropTrack();     // (a MIDI effect moved along its lane: as a device moved, no frame: E, 351)
     const big = carryBrowsed() && inBig();               // (inside a large view: round the large view, in the lane owner's colour: X2, 351)
-    if (big && (sd >= 0 || t >= 0)) box(TOPX, SY, W - TOPX, TABY - SY, sd >= 0 ? SCOL[sd] : PAL[t]);
+    if (big && (sd >= 0 || t >= 0)) box(TOPX, SY, W - TOPX, TABY - SY, sd >= 0 ? SCOL[sd] : tcol(t));
     else if (sd >= 0) { if (mouse.y < TABY) box(TOPX + (8 + sd) * CW, SY, CW - 1, TABY - SY, SCOL[sd]); else box(BWID, TABY, W - BWID, H - STAT - TABY, SCOL[sd]); }
-    if (t >= 0 && !big && carry.move == null && carry.mmove == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(TOPX, ARY[t], W - TOPX, ARH - 1, PAL[t]); else if (mouse.y < TABY) box(TOPX + t * CW, SY, CW - 1, TABY - SY, PAL[t]); else box(BWID, TABY, W - BWID, H - STAT - TABY, PAL[t]); }
-    const cc = carry.clip ? (carry.clip.t < 0 ? SCOL[-1 - carry.clip.t] : PAL[carry.clip.t]) : null;     // a clip carried: the slot under the pointer framed in its colour, and only that (369)
+    if (t >= 0 && !big && carry.move == null && carry.mmove == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(TOPX, ARY[t], W - TOPX, ARH - 1, tcol(t)); else if (mouse.y < TABY) box(TOPX + t * CW, SY, CW - 1, TABY - SY, tcol(t)); else box(BWID, TABY, W - BWID, H - STAT - TABY, tcol(t)); }
+    const cc = carry.clip ? (carry.clip.t < 0 ? SCOL[-1 - carry.clip.t] : tcol(carry.clip.t)) : null;     // a clip carried: the slot under the pointer framed in its colour, and only that (369)
     if (cc) { const to = slotAt(); if (to && !(to.t === carry.clip.t && to.k === carry.clip.k)) box(TOPX + (to.t < 0 ? 7 - to.t : to.t) * CW + 1, rowY(to.k), CW - 3, ROW - 1, cc); }
     const tag = ((carry.pad != null || carry.clip) && cmdHeld && !carry.clip ? "+ LAYER " : (carry.pad != null || carry.clip) && altHeld ? "+ " : "") + carry.label;      // (a copy, while Alt is held; more layers for the pad under it, while Cmd or Ctrl is)
-    rect(mouse.x + 8, mouse.y + 6, tw(tag) + 8, 11, cc || (sd >= 0 ? SCOL[sd] : along >= 0 ? SCOL[along] : t >= 0 ? PAL[t] : INK));
+    rect(mouse.x + 8, mouse.y + 6, tw(tag) + 8, 11, cc || (sd >= 0 ? SCOL[sd] : along >= 0 ? SCOL[along] : t >= 0 ? tcol(t) : INK));
     text(mouse.x + 12, mouse.y + 8, tag, PAPER);
   }
 }

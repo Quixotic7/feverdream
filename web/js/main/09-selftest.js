@@ -359,7 +359,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const added = stripPlaces(0).length < 1;
     if (added) { send("w_stripfx", 0, 0, 1); await wait(400); }
     select(1, 0); frame1();
-    const T = hex(PAL[sel.t]), A = hex(SCOL[0]);
+    const T = hex(tcol(sel.t)), A = hex(SCOL[0]);
     out.headPressed = stFxHead(0, 0); frame1();                       // return A's lane shown, its first effect chosen by its title
     carry = { label: "Z4", smove: 0 }; drag = { moved: true, r: {} }; mouse = { x: BWID + 120, y: TABY + 60 }; frame1();
     out.tagA = col(mouse.x + 10, mouse.y + 8) === A;
@@ -2286,21 +2286,21 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const colX = (k) => TOPX + k * CW + (CW >> 1), gy = SY + HEAD + 2 * ROW + 4;
     // 1. the session shown: a row on track 4's column loads on track 4; on return B's column on return B (as before)
     { const n3 = nIns(3), n1 = nIns(1);
-      const f = carryRow("AUDIO FX", "DELAY", colX(3), gy, () => [col(TOPX + 3 * CW, gy), hx(PAL[3])]); await wait(500); frame1();
+      const f = carryRow("AUDIO FX", "DELAY", colX(3), gy, () => [col(TOPX + 3 * CW, gy), hx(tcol(3))]); await wait(500); frame1();
       out.colFrame = !!f && f[0] === f[1]; out.onT4 = nIns(3) === n3 + 1 && nIns(1) === n1; }
     { const nB = nFx(1), n1 = nIns(1);
       carryRow("AUDIO FX", "DELAY", colX(9), gy); await wait(500); frame1();
       out.onRB = nFx(1) === nB + 1 && nIns(1) === n1; out.rbWords = heard(); }
     select(1, 0); frame1();
     // E, the ordinary case: a browser row carried over the chosen track's lane is framed in its colour (let go over the browser: nothing loads)
-    { const a0 = all(); const h = row("AUDIO FX", "DELAY"), f = h ? (() => { ev("pointermove", h.x + 30, h.y + 5); ev("pointerdown", h.x + 30, h.y + 5); ev("pointermove", h.x + 42, h.y + 5); ev("pointermove", BWID + 200, TABY + 40); ev("pointermove", BWID + 201, TABY + 40); const l = [col(BWID, TABY + 30), hx(PAL[1])]; ev("pointermove", 30, SY + 60); ev("pointerup", 30, SY + 60); return l; })() : null; await wait(300); frame1();
+    { const a0 = all(); const h = row("AUDIO FX", "DELAY"), f = h ? (() => { ev("pointermove", h.x + 30, h.y + 5); ev("pointerdown", h.x + 30, h.y + 5); ev("pointermove", h.x + 42, h.y + 5); ev("pointermove", BWID + 200, TABY + 40); ev("pointermove", BWID + 201, TABY + 40); const l = [col(BWID, TABY + 30), hx(tcol(1))]; ev("pointermove", 30, SY + 60); ev("pointerup", 30, SY + 60); return l; })() : null; await wait(300); frame1();
       out.laneFramed = !!f && f[0] === f[1]; out.laneNothing = all() === a0; }
     // 2. a track's large view: a row let go over track 6's column lands on the chosen track (track 2), track 6 untouched; framed round the large view
     { select(1, 0); frame1();
       const b = find(/^Open the large view: every row of the steps/); if (b) mid(b); frame1();
       out.tBig = bigOver() && bigKey === "seq";
       const n1 = nIns(1), n5 = nIns(5);
-      const f = carryRow("AUDIO FX", "DELAY", colX(5), gy, () => [col(W - 1, gy), col(TOPX + 5 * CW, gy), hx(PAL[1]), hx(PAL[5])]); await wait(500); frame1();
+      const f = carryRow("AUDIO FX", "DELAY", colX(5), gy, () => [col(W - 1, gy), col(TOPX + 5 * CW, gy), hx(tcol(1)), hx(tcol(5))]); await wait(500); frame1();
       out.tBigFrame = !!f && f[0] === f[2] && f[1] !== f[3]; out.tFrame = JSON.stringify(f);
       out.tOnOwner = nIns(1) === n1 + 1 && nIns(5) === n5; out.tWords = heard();
       bigKey = ""; frame1(); }
@@ -2325,7 +2325,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const r = devRects.find((d) => d.kind === "mfx" && d.slot === 0);
       let f = null;
       const mx = Math.max(r ? r.x : 0, BWID + 4) + 30;     // (its title where the lane shows it, past the browser)
-      if (r) f = carryFrom(mx, r.y + 3, mx + 40, r.y + 20, () => [col(BWID, TABY + 30), hx(PAL[1]), !!carry && carry.mmove === 0]);
+      if (r) f = carryFrom(mx, r.y + 3, mx + 40, r.y + 20, () => [col(BWID, TABY + 30), hx(tcol(1)), !!carry && carry.mmove === 0]);
       await wait(300); frame1();
       out.mfxCarried = !!f && f[2]; out.mfxNoFrame = !!f && f[0] !== f[1]; out.mfxFrame = JSON.stringify(f); }
     // the page as found: every load undone, the browser, the view
@@ -3423,6 +3423,26 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.pan557Result = out; console.log("THE ARRANGER PANNED BOTH WAYS page check", JSON.stringify(out));
     return out;
   },
+  // The tracks' colours, the Move's eight (docs/M0-AUDIT.md 558): each track's row in the arranger numbered in its colour, the chosen
+  // one's filled with it; the chosen track's header in the session filled with it. -> fdSelfTest.colour558Result
+  colour558: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), hex = (d) => "#" + d.map((v) => v.toString(16).padStart(2, "0")).join("");
+    const want = ["#ff6e14", "#ffaa00", "#ffe61e", "#96eb28", "#1edcbe", "#3caaff", "#8282ff", "#b45aff"], arrY0 = arrY, dot = (x, y) => hex(window.fdSelfTest.dot(x, y));
+    if (showMaster) { showMaster = false; strip = -1; }
+    ui.bopen = false; setArrange(true); arrY = 0; await wait(300); frame1();
+    const ox = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x;
+    out.rows = []; out.heads = [];
+    for (let t = 0; t < 8; t++) {
+      select((t + 1) % 8, 0); mouse = { x: -1, y: -1 }; frame1(); const a = dot(ox + 3, ARY[t] + ((ARH - 8) >> 1));
+      select(t, 0); frame1(); out.rows.push(a === want[t] && dot(ox + 1, ARY[t] + 1) === want[t]);
+    }
+    setArrange(false); await wait(300);
+    for (let t = 0; t < 8; t++) { select(t, 0); mouse = { x: -1, y: -1 }; frame1(); out.heads.push(dot(ox + t * CW + 8, SY + 2) === want[t]); }
+    arrY = arrY0;
+    out.ok = out.rows.every((v) => v) && out.heads.every((v) => v);
+    window.fdSelfTest.colour558Result = out; console.log("THE TRACKS' COLOURS page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -4324,7 +4344,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

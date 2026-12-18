@@ -18219,3 +18219,17 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 70 of
 70 and 70 of 70, `restored.ok` true for every test of both.
+
+## 558. The page's track colours are the Move's eight, asked for in one place (docs/ARRANGER-FEEDBACK-SPEC.md 2, the defaults; answers 1 and 2)
+
+- `web/js/main/01-drawing.js`: `PAL` is the eight of `FD_TRACK_RGB` (`core/model.c`): orange `#ff6e14`, amber `#ffaa00`, yellow
+  `#ffe61e`, chartreuse `#96eb28`, turquoise `#1edcbe`, sky `#3caaff`, periwinkle `#8282ff`, purple `#b45aff`. Every place that
+  colours a track asks `tcol(t)`, in all the parts; it answers track t's default, a track's own colour to come with the engine's.
+- Three places used `PAL` for something that is no track: the ZONES panel's groups and its frames keep the eight colours
+  they had (`ZPAL`), and one synth panel's green (`10-quartet-back-waves.js`) is written out, as its neighbours are.
+- The self-tests that read `PAL`: `z4`, and `x2`'s four colour checks of a device carried, ask `tcol`.
+- Self-test `colour558`: each track's row in the arranger and its header in the session, read off the picture.
+- `docs/DESIGN-LOOK.md`: the tracks' colours. `docs/WEB.md`: the ordered run is 71 (`colour558` after `pan557`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 71 of
+71 and 71 of 71, `restored.ok` true for every test of both.

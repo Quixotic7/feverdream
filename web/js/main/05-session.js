@@ -296,7 +296,7 @@ function drawSession() {
   const blink = Math.floor(now / 180) % 2, tall = MIXH >= 80, by = tall ? TABY - 19 : MIXY + 18, ty = (ROW - 8) >> 1;
   const fy = MIXY + 7, fh = by - 8 - fy;              // a tall mixer's meter and fader
   for (let t = 0; t < 8; t++) {
-    const x = t * CW, T = tr(t), c = PAL[t], isSel = t === sel.t, name = names[t] || "";
+    const x = t * CW, T = tr(t), c = tcol(t), isSel = t === sel.t, name = names[t] || "";
     hit(x, SY, CW, HEAD, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it; right-click for more", click: () => select(t, T.clip >= 0 ? T.clip : sel.t === t ? sel.c : 0), dbl: () => rename(t, Math.min(t * CW, W - 88), SY),
       menu: () => trackMenu(t) });
     fillr(x + 1, SY + 1, CW - 3, HEAD - 2, isSel ? c : OFF);      // a track's header: a block of its colour when it is the chosen one, else a dark block with its name in its colour
@@ -439,7 +439,7 @@ function drawSession() {
     }
     const overF = hit(fx0, fy, 20, fh, { tip: "Volume " + vol + ". Drag up or down", start: () => s[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 - d.dy / (fh - 4)))) });
     rect(fx0 + 8, fy, 3, fh, WELL);
-    fillr(fx0 + 3, fy + fh - 5 - Math.round(s[7] * (fh - 5)), 13, 5, overF ? PAL[sel.t] : INK);
+    fillr(fx0 + 3, fy + fh - 5 - Math.round(s[7] * (fh - 5)), 13, 5, overF ? tcol(sel.t) : INK);
     text(fx0 + 22, fy + fh - 7, vol);
   } else {
     const vol = Math.round(S.state[7] * 100) + "", mw = W - x - 6 - 28;      // a short mixer: the output's meter, and its volume as a number
@@ -449,7 +449,7 @@ function drawSession() {
   // the line between the clips and the mixer is a handle (in MIX the mixer has the whole height: no handle)
   if (mixView) return;
   const overM = grip(0, MIXY - 3, W, 7, { tip: "Drag to resize the mixer. Double-click to let it size itself", cursor: "ns-resize", start: () => MIXH, drag: (d, v0) => { ui.mixH = Math.max(44, v0 - d.dy); }, dbl: () => { ui.mixH = null; } });
-  if (overM || (drag && drag.r.cursor === "ns-resize" && drag.p.y < TABY)) rect(0, MIXY, W, 1, PAL[sel.t]);
+  if (overM || (drag && drag.r.cursor === "ns-resize" && drag.p.y < TABY)) rect(0, MIXY, W, 1, tcol(sel.t));
 }
 // What a right-click opens: on a track's header, a scene, a clip. Each begins with its name
 // A return's and the master's column (t below 0) have the track's rows that mean something there (the design session, 276):
@@ -690,7 +690,7 @@ function audioPlace(t, c) {
 let pendingFit = null;                                  // a clip whose length waits to be fitted to its sound, once the engine has said how long that is
 function drawEdit() {                                   // a name being typed: over its track's header, wide enough for all of it
   if (!edit) return;
-  const t = edit.t, c = edit.scene !== undefined ? ACC.top : PAL[t], ex = edit.x, ey = edit.y, v = nameIn.value;
+  const t = edit.t, c = edit.scene !== undefined ? ACC.top : tcol(t), ex = edit.x, ey = edit.y, v = nameIn.value;
   const a = nameIn.selectionStart == null ? v.length : nameIn.selectionStart, b = nameIn.selectionEnd == null ? a : nameIn.selectionEnd;
   const ew = edit.max ? 28 + edit.max * 6 : 87;
   rect(ex, ey, ew, HEAD - 1, PAPER); box(ex, ey, ew, HEAD - 1, c);
@@ -820,7 +820,7 @@ const ALH = 18, ALN = ["LEVEL", "PAN", "SEND A", "SEND B", "MUTE"];
 let ARY = Array.from({ length: 11 }, (_, t) => 34 + t * 20);
 // The arranger's rows (docs/ARRANGER-STRIPS-SPEC.md 3, audit 526): the eight tracks, then RETURN A, RETURN B and MASTER
 // (rows 8, 9, 10: the engine's FD_NT + s). A strip's row is the lane owner -1 - s to the rest of the page
-const ANR = 11, rowPT = (t) => (t < 8 ? t : -1 - (t - 8)), rowCol = (t) => (t < 8 ? PAL[t] : SCOL[t - 8]), rowName = (t) => (t < 8 ? names[t] || "" : SNAME[t - 8]);
+const ANR = 11, rowPT = (t) => (t < 8 ? t : -1 - (t - 8)), rowCol = (t) => (t < 8 ? tcol(t) : SCOL[t - 8]), rowName = (t) => (t < 8 ? names[t] || "" : SNAME[t - 8]);
 const rowClip = (t, c) => clipName(rowPT(t), c), rowAudio = (t) => t < 8 && tr(t).type === 3, rowKind = (t) => (t < 8 ? 0 : 1);
 const rowMix = (t) => (t < 8 ? [0, 1, 2, 3, 4] : t < 10 ? [0, 1, 4] : [0]);      // the mixer's values a row's lanes can be: a return's level, pan and mute; the master's level
 const rowTl = (t) => (!model ? null : t < 8 ? model.tracks[t] : (model.stl && model.stl[t - 8]) || null);      // a row's timeline: a track's (t 0 to 7), a strip's (8 + s)

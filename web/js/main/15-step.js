@@ -117,7 +117,7 @@ function seqG() {
     return { t, c, col: SCOL[SQS], len, play, p0: pg * 16, D: seqData(t, c) };
   }
   const t = sel.t, c = sel.c, T = tr(t), len = S.steps[0] | S.steps[1] << 8, play = T.clip === c ? T.step : -1, pg = stepPage(len, play);
-  return { t, c, col: PAL[t], len, play, p0: pg * 16, D: seqData(t, c) };
+  return { t, c, col: tcol(t), len, play, p0: pg * 16, D: seqData(t, c) };
 }
 // One of a step's values set. kind 1 velocity, 2 length (24ths of a step), 3 nudge: every note of the step. 4 chance,
 // 5 condition, 6 ratchet, 7 function, 8 its amount, 9 slide, 10 muted: the step's trig
@@ -517,7 +517,7 @@ function seqKinds(x, y, kind) {                           // the bar over the st
     return;
   }
   segBar(x, y, SEQK.map((l) => tw(l) + 8), SEQK, kind, SEQK.map((l, i) => "The columns show " + SEQKN[i].toLowerCase() + (i ? ": drag in a column to set it" : ": click a step to fill or clear it")),
-    (i) => { ui.seqKind = i; keep(); say("THE COLUMNS SHOW " + SEQKN[i].toUpperCase() + "."); }, PAL[sel.t]);
+    (i) => { ui.seqKind = i; keep(); say("THE COLUMNS SHOW " + SEQKN[i].toUpperCase() + "."); }, tcol(sel.t));
 }
 const seqChosen = (len) => [...lockSet].filter((s) => s < len).sort((a, b) => a - b);
 // The notes in hand, as board 1 has them, and which step is chosen. It stays where it is with the card open or shut

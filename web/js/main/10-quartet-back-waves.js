@@ -83,7 +83,7 @@ function qtWheelBar(x, y, h, label, key, a, spring) {    // KEYS PITCH and MOD: 
   fillr(x - 8, y, 16, h, WELL); box(x - 8, y, 16, h, over ? INK : GREY);
   for (let k = 1; k < h / 6; k++) rect(x - 5, y + k * 6, 10, 1, fade(GREY, 0.5));
   const hy = y + 2 + Math.round((1 - v) * (h - 8));
-  fillr(x - 6, hy, 12, 5, over ? PAL[sel.t] : INK); rect(x - 4, hy + 2, 8, 1, PAPER);
+  fillr(x - 6, hy, 12, 5, over ? tcol(sel.t) : INK); rect(x - 4, hy + 2, 8, 1, PAPER);
   text(x - (tw(label) >> 1), y + h + 5, label, DIM);
 }
 function qtTap(t) {                                     // KEYS TAP: three or more taps in a row set the project's tempo, one step of undo (the lead, 9.17 #13)
@@ -368,7 +368,7 @@ function wvPlace(t, o) {
 // the largest swing of n values from i0: tables are matched by loudness, so each is drawn by its own peak
 const wvPeak = (V, i0, n) => { let m = 1e-6; for (let i = 0; i < n; i++) m = Math.max(m, Math.abs(V[i0 + i])); return m; };
 function wvStack(x, y, w, h, o, big) {
-  const P = (i) => par.get(i), c = PAL[sel.t], V = S.wview, b = WVOFF(o), N = 12, sx = big ? 10 : 4, sy = big ? 9 : 2;
+  const P = (i) => par.get(i), c = tcol(sel.t), V = S.wview, b = WVOFF(o), N = 12, sx = big ? 10 : 4, sy = big ? 9 : 2;
   const fw = w - (N - 1) * sx, fh = h - (N - 1) * sy, has = V && V[0] > 0 && V[b + 3] > 0;
   const frame = (k, pts, n, col, d) => { const ox = x + Math.round(d * sx), oy = y + (N - 1) * sy - Math.round(d * sy); let py = null; for (let i = 0; i < fw; i++) { const v = Math.max(-1, Math.min(1, pts(Math.floor(i * n / fw)))), yy = Math.round(oy + (fh - 1) * (0.5 - v * 0.47)); if (py === null) py = yy; rect(ox + i, Math.min(py, yy), 1, Math.abs(py - yy) + 1, col); py = yy; } };
   if (!has) { text(x + 4, y + (h >> 1) - 4, val(P(o * 12)) >= WVBUILT ? "NO SOUND IN THAT PLACE" : "MAKING THE TABLE...", DIM); }
@@ -380,7 +380,7 @@ function wvStack(x, y, w, h, o, big) {
   return pad2(x, y, w, h, 2, P(o * 12 + 3), P(o * 12 + 1), "Oscillator " + "AB"[o] + ", " + wvTabName(val(P(o * 12))) + ", seen from the side. Drag up and down for its position " + P(o * 12 + 1).text + ", across for its warp's amount " + P(o * 12 + 3).text + (has ? ", " + V[b + 3] + " frames" : ""));
 }
 function wvTableChip(x, y, w, o) {                       // its table's name: click for the large view's table browser; the arrows step through them
-  const P = (i) => par.get(i), c = PAL[sel.t], k = val(P(o * 12)), nm = fitw(wvTabName(k), w - 34);
+  const P = (i) => par.get(i), c = tcol(sel.t), k = val(P(o * 12)), nm = fitw(wvTabName(k), w - 34);
   const step = (d) => wvSetTab(o, (k + d + WVTAB.length) % WVTAB.length);
   button(x, y, 12, 11, "<", false, { tip: "The table before: " + wvTabName((k + WVTAB.length - 1) % WVTAB.length), click: () => step(-1) }, c);
   const over = hit(x + 14, y, w - 30, 11, { tip: "Oscillator " + "AB"[o] + "'s table, " + wvTabName(k) + ". Click to choose among all " + WVTAB.length + " in the large view; a sound file dropped here becomes its table",
@@ -410,7 +410,7 @@ function wvKeys(p, x, y, words, col, w) {                 // a row of keys, the 
   words.forEach((wd, i) => { const bw = w || tw(wd) + 8, on = val(p) - p.min === i; button(bx, y, bw, 10, wd, on, { tip: p.label + ": " + wd + (on ? ", as it is" : ". Click for it"), click: () => setInt(2, p, p.min + i), menu: pmenu(2, p) }, col); bx += bw + 2; });
 }
 function drawWaves(x, y) {
-  const P = (i) => par.get(i), c = PAL[sel.t], K = (id, cx, ly, l, cw = 36) => knobCell(2, P(id), Math.round(x + cx - cw / 2), y + ly, l, cw), L = S.live;
+  const P = (i) => par.get(i), c = tcol(sel.t), K = (id, cx, ly, l, cw = 36) => knobCell(2, P(id), Math.round(x + cx - cw / 2), y + ly, l, cw), L = S.live;
   if (!P(88)) return;
   const DEVC = ACC.dev, VI = "#9b7bff", GN = "#4bd26b", O = "#f07a28", Yc = "#f2d22e";
   wvDropAt = [];
@@ -482,7 +482,7 @@ function drawWaves(x, y) {
 // oscillator, its table and its frames
 const wvHead = () => { const o = wvOsc, V = S.wview, off = WVOFF(o), P = (i) => par.get(i); if (!P(88)) return ""; return "OSC " + "AB"[o] + ": " + wvTabName(val(P(o * 12))) + (V && V[off + 3] ? ", " + V[off + 3] + " FRAMES" : ""); };
 function drawWavesBig(x, top, Wd, h) {
-  const P = (i) => par.get(i), c = PAL[sel.t], DEVC = ACC.dev;
+  const P = (i) => par.get(i), c = tcol(sel.t), DEVC = ACC.dev;
   if (!P(88)) return;
   const o = wvOsc, b = o * 12, V = S.wview, off = WVOFF(o), col = o ? "#9b7bff" : DEVC, sw = Math.min(600, Math.floor(Wd * 0.5)), sh = Math.max(80, Math.min(175, h - 40));
   FG = col;
@@ -550,7 +550,7 @@ const stOff = (s) => 1 + 6 + s * 28;                    // string s's numbers in
 function stPluck(s, vel, at = 0) { trig = now; send("w_pad", sel.t, s, Math.max(1, Math.min(127, vel | 0)), at); send("w_pad", sel.t, s, 0); }      // at: where it is picked, 1..100 (a click's place on the string)
 // the strings, low at the bottom, as the engine has them moving; a string the chord leaves out dashed
 function stStrings(x, y, w, h) {
-  const P = (i) => par.get(i), c = PAL[sel.t], V = S.sview, tu = val(P(0)), ns = tu === 6 ? 4 : 6, sp = h / 6, capo = val(P(1));
+  const P = (i) => par.get(i), c = tcol(sel.t), V = S.sview, tu = val(P(0)), ns = tu === 6 ? 4 : 6, sp = h / 6, capo = val(P(1));
   const row = (yy) => Math.max(0, Math.min(ns - 1, Math.floor((y + h - yy) / sp)));
   hit(x, y, w, h, {
     tip: "The strings. Click one to pluck it; drag across them to strum, harder the faster you go",
@@ -615,7 +615,7 @@ function stShapeWords() {                               // SHAPE: how the chord 
 // the rack's strings (mock-up 14): six across a framed well, the low one on top and thickest, as the engine has them
 // moving; clicked, one is plucked; dragged across, they are strummed, harder the faster
 function stRackStrings(x, y, w, h) {
-  const P = (i) => par.get(i), c = PAL[sel.t], V = S.sview, tu = val(P(0)), ns = tu === 6 ? 4 : 6, sp = (h - 12) / 5;
+  const P = (i) => par.get(i), c = tcol(sel.t), V = S.sview, tu = val(P(0)), ns = tu === 6 ? 4 : 6, sp = (h - 12) / 5;
   const row = (yy) => Math.max(0, Math.min(ns - 1, Math.round((yy - y - 6) / sp)));
   hit(x, y, w, h, {
     tip: "The strings. Click one to pluck it; drag across them to strum, harder the faster you go",
@@ -643,9 +643,9 @@ function stRackStrings(x, y, w, h) {
 // (the strings well, the seven chord keys, TUNING, CAPO and SHAPE, MUTE ALL and STRUM ALL at that line's end); STRING;
 // PICK with FORCE BY; BODY with MIX and DRIVE under SIZE and AMP; STRUM; and the CHORD box (11.1) at the right end
 function drawStrum(x, y) {
-  const P = (i) => par.get(i), c = PAL[sel.t], K = (id, kx, ky, l, cw = 38) => knobCell(2, P(id), kx, ky, l, cw);
+  const P = (i) => par.get(i), c = tcol(sel.t), K = (id, kx, ky, l, cw = 38) => knobCell(2, P(id), kx, ky, l, cw);
   if (!P(27)) return;
-  const DEVC = ACC.dev, GN = PAL[2] || "#4bd26b", Y = "#f2d22e", O = "#f07a28", PK = "#f25fa7";
+  const DEVC = ACC.dev, GN = "#4bd26b", Y = "#f2d22e", O = "#f07a28", PK = "#f25fa7";
   const keys = (kx, ky, p, words, col, w, pad = 8) => {  // a row of keys, the one in use lit (brow); each as wide as its word and pad, or w
     let bx = kx;
     words.forEach((wd, i) => { const bw = w || tw(wd) + pad, on = val(p) - p.min === i;
@@ -761,7 +761,7 @@ function stMore(x, y) {                                  // MORE (11.14): its va
   }
 }
 function drawStrumBig(x, top, Wd, h) {
-  const P = (i) => par.get(i), c = PAL[sel.t], V = S.sview, SH = S.sshapes, DEVC = ACC.dev, O = "#f07a28";
+  const P = (i) => par.get(i), c = tcol(sel.t), V = S.sview, SH = S.sshapes, DEVC = ACC.dev, O = "#f07a28";
   if (!P(27)) return;
   FG = DEVC;
   const Y0 = top - 16, tu = val(P(0)), ns = tu === 6 ? 4 : 6, ch = val(P(16)), capo = val(P(1));
