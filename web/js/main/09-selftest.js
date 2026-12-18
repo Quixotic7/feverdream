@@ -2836,7 +2836,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const x0 = Math.round(arrX); t0 = atA(px); await dragBy(px, ry, -60, 0); out.sideways = BWD === 96 && Math.round(arrX) === x0 + 60;
     const h0 = heard(), bw0 = BWD; await dragBy(px, ry, -30, 0); out.sidewaysQuiet = heard() === h0 && BWD === bw0;
     t0 = atA(px); await wheel(px, ry, 100); out.wheelOut = BWD < 96 && Math.abs(atA(px) - t0) < 2 / BWD; await wait(450); out.wheelSaid = heard() === "A BAR IS " + BWD + " DOTS WIDE.";
-    const gy = ARY[0] + 3, bw1 = BWD, ax1 = arrX; await wheel(px, gy, 100); out.gridScrolls = BWD === bw1 && arrX !== ax1;
+    const gy = ARY[0] + 3, bw1 = BWD, ax1 = arrX; await wheel(px, gy, 100); out.gridRows = BWD === bw1 && arrX === ax1; await wheel(px, gy, 100, { shiftKey: true }); out.gridScrolls = BWD === bw1 && arrX === ax1 + 50;      // (the plain wheel scrolls the rows, with Shift time: 557)
     t0 = atA(px); await wheel(px, gy, -100, MAC ? { metaKey: true } : { ctrlKey: true }); out.cmdZoom = BWD > bw1 && Math.abs(atA(px) - t0) < 2 / BWD; await wait(450);
     ui.abwd = 30; frame1(); const zb = (w) => hits.find((q) => (q.tip || "").startsWith(w));
     let b = zb("Zoom in: a bar"); out.plusTip = !!b && b.tip === "Zoom in: a bar 48 dots wide (now 30)"; if (b) await click(b.x + 3, b.y + 3); out.plus = BWD === 48 && zoomI() === 2;
@@ -2863,7 +2863,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     }
     send("w_clipop", t, k, 0); await wait(400);
     out.ok = out.start24 && out.rulerTip && out.upIn && out.projectStep && out.downOut && out.min12 && out.middleIn && out.middleKept && out.maxFull && out.sideways && out.sidewaysQuiet && out.wheelOut && out.wheelSaid
-      && out.gridScrolls && out.cmdZoom && out.plusTip && out.plus && out.minus && out.clickSeeks && out.noteRuler && out.noteIn && out.note48 && out.noteMiddleOut && out.note2 && out.noteWheel
+      && out.gridRows && out.gridScrolls && out.cmdZoom && out.plusTip && out.plus && out.minus && out.clickSeeks && out.noteRuler && out.noteIn && out.note48 && out.noteMiddleOut && out.note2 && out.noteWheel
       && out.noteWheelSaid && out.noteCmd && out.noteScrolls && out.dblFit && out.marksStay;
     window.fdSelfTest.zoom513Result = out; console.log("ZOOM page check", JSON.stringify(out));
     return out;
@@ -3373,6 +3373,54 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_play", 0); await wait(300); arrX = arrX0;
     out.ok = out.plusTip && out.plusFull && out.plusEnd && out.minusTip && out.minus96 && out.at47 && out.at48 && out.at95 && out.at96 && out.at191 && out.at192 && out.beatWords && out.turned && out.still && out.pages;
     window.fdSelfTest.zoom556Result = out; console.log("A BAR THE WIDTH OF THE VIEW page check", JSON.stringify(out));
+    return out;
+  },
+  // The arranger panned both ways, and its wheel (docs/M0-AUDIT.md 557): the middle button dragged over the timeline and over the
+  // track list, and two fingers over each, move time and the rows together; over the ruler the middle button still zooms; a plain
+  // wheel over the timeline scrolls the rows, by fractions too, with Shift or sideways time, with Cmd or Ctrl it zooms; the
+  // playhead's follow waits while two fingers or the middle button hold the view; another project begins at the top of the rows.
+  // -> fdSelfTest.pan557Result
+  pan557: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const mid = { button: 1, buttons: 4 }, wheel = (x, y, dx, dy, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new WheelEvent("wheel", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, deltaX: dx, deltaY: dy, bubbles: true, cancelable: true, ...o })); frame1(); };
+    const fin = (id, type, x, y) => ev(type, x, y, { pointerId: id, pointerType: "touch", isPrimary: id === 11 });
+    const arrX0 = arrX, arrY0 = arrY, t = 1, from = (x = 300, y = 120) => { arrX = x; arrY = y; frame1(); };
+    const moved = (dx, dy) => Math.round(arrX) === 300 + dx && Math.round(arrY) === 120 + dy;
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 96; setArrange(true); send("w_arrview", t, 0, 0); send("w_arrview", t, 1, 0, 1); await wait(400);
+    send("w_arrview", t, 2, 0, 432, laneOf(t, 0, 0)); await wait(400); frame1(); frame1();
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, X = gx + 200, Y = SY + LSH + HEAD + 100, TX = ox0 + 30, ry = SY + LSH + 5;
+    from(); out.tall = moved(0, 0);
+    // the middle button
+    const drag2 = (x, y, dx, dy) => { ev("pointermove", x, y, mid); ev("pointerdown", x, y, mid); for (let i = 1; i <= 4; i++) { ev("pointermove", x + dx * i / 4, y + dy * i / 4, mid); frame1(); } };
+    const up = (x, y) => { ev("pointerup", x, y, { button: 1, buttons: 0 }); frame1(); };
+    drag2(X, Y, -40, -24); out.midTimeline = moved(40, 24); up(X - 40, Y - 24);
+    from(); drag2(TX, Y, 40, 24); out.midList = moved(-40, -24); up(TX + 40, Y + 24);
+    from(); drag2(X, ry, 0, -20); out.midRuler = BWD > 96 && Math.round(arrY) === 120; up(X, ry - 20); await wait(300); ui.abwd = 96; send("w_arrgrid", -1, 3); await wait(200);
+    // two fingers
+    const two2 = (x, y, dx, dy) => { fin(11, "pointerdown", x - 10, y); fin(12, "pointerdown", x + 10, y); for (let i = 1; i <= 4; i++) { fin(11, "pointermove", x - 10 + dx * i / 4, y + dy * i / 4); fin(12, "pointermove", x + 10 + dx * i / 4, y + dy * i / 4); frame1(); } };
+    const lift = (x, y) => { fin(11, "pointerup", x - 10, y); fin(12, "pointerup", x + 10, y); frame1(); };
+    from(); two2(X, Y, -40, -24); out.twoTimeline = moved(40, 24); lift(X - 40, Y - 24);
+    from(); two2(TX, Y, 40, -24); out.twoList = moved(-40, 24); lift(TX + 40, Y - 24); out.twoDone = two === null && zoom.z === 1;
+    // the wheel
+    from(); wheel(X, Y, 0, 60); out.wheelRows = moved(0, 30);
+    from(); for (let i = 0; i < 8; i++) wheel(X, Y, 0, 1); out.wheelSmall = moved(0, 4);
+    from(); wheel(X, Y, 0, 60, { shiftKey: true }); out.wheelShift = moved(30, 0);
+    from(); wheel(X, Y, 60, 2); out.wheelSide = moved(30, 0);
+    from(); wheel(TX, Y, 0, 60); out.wheelList = moved(0, 30);
+    from(); wheel(X, Y, 0, -60, MAC ? { metaKey: true } : { ctrlKey: true }); out.wheelZoom = BWD > 96 && Math.round(arrY) === 120; await wait(450); ui.abwd = 96;
+    // the follow waits: the playhead out of sight to the left, the view held
+    send("w_arrloop16", 0, 0); send("w_arrseek16", 0); await wait(200); send("w_play", 1); await wait(300);
+    from(600); const px = () => (S.state[9] + S.state[12]) * BWD - arrX; out.follows = px() >= 0;
+    two2(X, Y, -600, 0); await wait(200); frame1(); out.twoHolds = px() < 0; lift(X - 600, Y); frame1(); out.twoBack = px() >= 0;
+    drag2(X, Y, -600, 0); await wait(200); frame1(); out.midHolds = px() < 0; up(X - 600, Y); out.midBack = px() >= 0;
+    send("w_play", 0); await wait(300);
+    from(); projectGone(); out.topAgain = arrY === 0;
+    arrX = arrX0; arrY = arrY0;
+    out.ok = ["tall", "midTimeline", "midList", "midRuler", "twoTimeline", "twoList", "twoDone", "wheelRows", "wheelSmall", "wheelShift", "wheelSide", "wheelList", "wheelZoom", "follows", "twoHolds", "twoBack", "midHolds", "midBack", "topAgain"].every((k) => out[k]);
+    window.fdSelfTest.pan557Result = out; console.log("THE ARRANGER PANNED BOTH WAYS page check", JSON.stringify(out));
     return out;
   },
   strips: async () => {
@@ -4276,7 +4324,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

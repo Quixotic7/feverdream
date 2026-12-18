@@ -1139,11 +1139,11 @@ function drawArrange() {
   BWD = ui.abwd >= 12 ? arrZClamp(ui.abwd | 0) : AZOOM[zoomI()];
   const pw = BWD / 16, lanes = [...Array(ANR).keys()].map(arrLanes), lh = lanes.map((l) => l.reduce((n, q) => n + q.h, 0)), LR = ANR - 1;
   ARH = Math.max(14, Math.min(30, Math.floor((TABY - top - lh.reduce((a, b) => a + b, 0)) / ANR)));
-  const allH = ARH * ANR + lh.reduce((a, b) => a + b, 0), room = TABY - top;      // rows taller than the room: scrolled up and down by the wheel over the track list (528, answer 16)
-  arrY = Math.max(0, Math.min(Math.max(0, allH - room), arrY | 0));
-  { let y = top - arrY; ARY = lanes.map((l, t) => { const at = y; y += ARH + lh[t]; return at; }); }
+  const allH = ARH * ANR + lh.reduce((a, b) => a + b, 0), room = TABY - top;      // rows taller than the room: scrolled up and down by the wheel (528, answer 16; 557)
+  arrY = Math.max(0, Math.min(Math.max(0, allH - room), arrY));      // (a fraction kept: a trackpad's small turns add up, 557)
+  { let y = top - Math.round(arrY); ARY = lanes.map((l, t) => { const at = y; y += ARH + lh[t]; return at; }); }
   const AR = ARH, gridH = Math.min(room, ARY[LR] + AR + lh[LR] - top), last16 = Math.max(256, ...items.flat().map((i) => i.at + i.len), ...[...Array(ANR).keys()].map((t) => { const a = (rowTl(t) && rowTl(t).apts) || []; let m = 0; for (let i = 0; i < a.length; i += 3) m = Math.max(m, a[i]); return m; })) + 256;
-  if (playing && !drag) { const at = (abar + frac) * BWD, px = at - arrX; if (px < 0 || px >= gw) arrX = at - (writing ? gw / 2 : gw / 8); }      // keep the playhead in sight: once it leaves the view, the view turns so it is at its left eighth, as Live turns the page (556; while written, in its middle)
+  if (playing && !drag && !two) { const at = (abar + frac) * BWD, px = at - arrX; if (px < 0 || px >= gw) arrX = at - (writing ? gw / 2 : gw / 8); }      // keep the playhead in sight: once it leaves the view, the view turns so it is at its left eighth, as Live turns the page (556; while written, in its middle); not while a hand drags, or two fingers are down (557)
   arrX = Math.max(0, Math.min(Math.max(0, last16 * pw - gw), arrX));
   const sx = Math.round(arrX), x16 = (p) => gx + Math.round(p * pw) - sx, bx = (b) => x16(b * 16), posAt = (p) => Math.max(0, Math.floor((p.x - ox - gx + sx) / pw));
   const mp = mouse.x - ox >= gx ? posAt(mouse) : -1;
@@ -1338,9 +1338,10 @@ function drawArrange() {
     button(x + 60, RY + 1, 12, 11, "-", false, { tip: "Zoom out: a bar " + zOut + " dots wide (now " + BWD + ")", click: () => zoom(zOut) });
     button(x + 73, RY + 1, 12, 11, "+", false, { tip: "Zoom in: a bar " + zIn + " dots wide (now " + BWD + ")", click: () => zoom(zIn) });
   }
-  hits.push({ x: ox, y: top, w: gx, h: room, wheel: (dx, dy) => { arrY += dy; } });      // the track list: the wheel scrolls the rows up and down (answer 16)
+  const pan = { start: () => [arrX, arrY], drag: (d, v0) => { arrX = v0[0] - d.dx; arrY = v0[1] - d.dy; } };      // the middle button, or two fingers: both ways (557)
+  hits.push({ x: ox, y: top, w: gx, h: room, wheel: (dx, dy) => { arrY += dy; }, pan });      // the track list: the wheel scrolls the rows up and down (answer 16)
   const atX = () => (mouse.x - ox - gx + arrX) / BWD;     // (the time under the pointer, in bars)
-  hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); arrX += Math.abs(dx) > Math.abs(dy) ? dx : dy; }, pan: { start: () => arrX, drag: (d, v0) => { arrX = v0 - d.dx; } } });
+  hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else if (e && e.shiftKey) arrX += dy; else arrY += dy; }, pan });      // the timeline, Live's way: the wheel scrolls the rows; with Shift, or sideways, it moves time (557)
   hits.push({ x: ox + gx, y: RY, w: gw - 88, h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
     pan: { cursor: "move", start: () => zStart(mouse), drag: zDrag, end: zEnd } });
 }

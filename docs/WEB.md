@@ -43,9 +43,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 
 `?fresh&vol=0&selftest` gives the page `window.fdSelfTest`: one check a function, each answering an object with `ok`
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
-without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541`, `menu542` and `zoom556`, in the order they are
+without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541`, `menu542`, `zoom556` and `pan557`, in the order they are
 written in `web/js/main/09-selftest.js`, then `strips()` (the order of `stKeepNames` there); a change lands when two
-such runs, one after the other on one freshly loaded page, both pass, 69 of 69, every `restored.ok` true.
+such runs, one after the other on one freshly loaded page, both pass, 70 of 70, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -62,10 +62,10 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
    (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 69 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+5. With `Runtime.evaluate`, run the 70 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 69 takes about 7 minutes.
+A run of the 70 takes about 7 minutes.
 
 ## How it is built
 
@@ -161,7 +161,10 @@ page names a lane by its number among them and sends `ARR_LANE` and `ARR_VIEW` w
 **Zoom.** On the arranger's ruler (the bar numbers) and the clip editor's (the step numbers over its notes), a drag
 up with the left or the middle button zooms in and down zooms out; sideways it moves along the time; the time under
 the pointer stays under it. The wheel over a ruler zooms too (sideways, it moves along), and with Cmd (Mac) or Ctrl
-held it zooms anywhere over the arranger's timeline or the clip editor's notes; without, over them, it scrolls. A
+held it zooms anywhere over the arranger's timeline or the clip editor's notes; without, over the notes it scrolls, and
+over the timeline it scrolls the rows up and down, with Shift, or turned sideways, it moves along the time (Live's way,
+557). The middle button dragged over the timeline or the track list, or two fingers there, carry both ways; over the
+ruler the middle button zooms and moves along. Another project opened begins at the top of the rows. A
 click on a ruler does what it did, and the clip editor's loop marks are still dragged where they stand. The arranger:
 a bar any whole number of dots wide from 12 until one bar fills the timeline (never under 96), kept by the page; `-` and
 `+` go to the next of 12, 24, 48 and 96, and past 96 `+` goes to the bar that fills the view; the project keeps the nearest of those, from which a project opened or a page loaded starts. The clip editor: a
@@ -174,7 +177,7 @@ WIDE.` (a wheel's once it has been still 300 ms).
 dots a bar at every bar, from 24 dots a beat at every beat, from 12 dots a sixteenth at every sixteenth, each fainter than the one before; the ruler
 numbers the beats (`5.2`) from 32 dots a beat. While it plays, the playhead leaving the view turns the page: the view
 moves so the playhead is at its left eighth (in its middle while the session is being written there); not while a hand
-drags.
+drags or two fingers are down.
 
 **The clip's loop by step or by bar** (beta 19, audit 541). The clip editor's two loop marks follow its zoom: with a
 step drawn under 8 dots wide they land on bar lines (a page, 16 steps), at 8 dots or wider on any step; with Shift,

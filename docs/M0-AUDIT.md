@@ -18201,3 +18201,21 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, three ordered
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 69 of
 69 and 69 of 69, `restored.ok` true for every test of both.
+
+## 557. The arranger panned both ways, and the wheel Live's way (docs/ARRANGER-FEEDBACK-SPEC.md 3; answer 3)
+
+- `web/js/main/05-session.js` (`drawArrange`): the timeline and the track list share one `pan`, `arrX` and `arrY` together, so the
+  middle button and two fingers carry both ways over either; the ruler keeps its own (zoom and move along).
+- The wheel over the timeline: up and down scrolls the rows; with Shift, or more sideways than up and down, it moves
+  time; with Cmd or Ctrl it zooms, as before. Over the track list and the ruler it does what it did.
+- `arrY` keeps its fraction and is rounded where the rows are placed: cut to a whole dot every frame, a trackpad's
+  turns of under two points never moved the rows.
+- The playhead's follow waits while two fingers are down (`two`), as it does for a drag.
+- `web/js/main/04-library.js` (`projectGone`): `arrY` back to 0 for another project.
+- Self-test `pan557`: each of those, with a lane 432 dots tall so the rows have somewhere to go; the follow held under two
+  fingers and the middle button and back after them. `zoom513` expects the plain wheel over the timeline to leave time
+  where it is and Shift's to move it.
+- `docs/WEB.md`: the wheel, the pan; the ordered run is 70 (`pan557` after `zoom556`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 70 of
+70 and 70 of 70, `restored.ok` true for every test of both.
