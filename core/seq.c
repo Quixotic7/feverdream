@@ -711,8 +711,9 @@ void q_retrigger(void)
 void q_launch_at(int t, int c, int when)                /* a track's play head, or a strip's at FD_NT + s (274) */
 {
     fd_play *p = QP(t);
-    if (t >= 0 && t < FD_NT && c >= 0 && q_rec_clip(t) == c) {     /* the clip being recorded into launched again: no restart, and a wait on its track for
-                                                                     * another clip or a stop withdrawn, so it records on; its own first launch's wait stays (B1, 392, 396) */
+    if (t >= 0 && t < FD_NT && c >= 0 && q_rec_clip(t) == c && (q_rec_begun(t) || p->queued == c)) {     /* the clip being recorded into launched again: no restart, and a
+                                                                     * wait on its track for another clip or a stop withdrawn, so it records on; its own first launch's wait
+                                                                     * stays (B1, 392, 396). One not begun whose wait another launch took: launched as any clip is (552) */
         if (p->queued != c)
             p->queued = -1;
         return;
@@ -1921,6 +1922,7 @@ void q_rec_new(int t, int c, int sel0, int was, int wq, int used0)
     if (Q.playing && p->clip == c && p->queued == -1)  /* (its launch started the clock and the clip with it, just now) */
         RN[t].t0 = p->t0;
 }
+int q_rec_begun(int t) { return t >= 0 && t < FD_NT && RN[t].c1 && RN[t].t0 >= 0; }
 int q_rec_clip(int t) { return t >= 0 && t < FD_NT && RN[t].c1 ? RN[t].c1 - 1 : -1; }
 int q_rec_sel0(int t) { return t >= 0 && t < FD_NT ? RN[t].sel0 : 0; }
 /* a clip of track t moved within it, from slot `from` to `to`, while a new clip is being recorded on it: what the recording keeps of the track

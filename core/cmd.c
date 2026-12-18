@@ -1857,7 +1857,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (P.t[t].clip_sel != cc)
                 P.t[t].clip_sel = (uint8_t)cc, touch_track(t);
             if (!(k->a & 4))
-                q_launch_at(t, cc, LAT_ONCE);
+                q_launch_at(t, cc, k->a & 1 ? LAT_ONCE : q_when(t, cc));     /* (when: for one not begun whose wait another launch took, 552) */
             break;
         }
         if (k->a & 24) {                                /* a press or a release of the clip: its MODE says what it does (docs/mockups/session/NOTES.md 2) */

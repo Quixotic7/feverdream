@@ -18267,3 +18267,19 @@ failing; `make move` builds.
   clip's too, and leaves it as it was.
 
 Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; `make move` builds.
+
+## 552. A new clip waiting to be recorded, launched again after another took its place, waits again (clip-fuzz's seed 2295)
+
+- The cause: a launch of the clip being recorded into withdraws whatever else waits on its track and leaves its playhead
+  (396). That rule was written for a recording that has begun. Where the recording still waited for its bar and another launch
+  had taken that wait, a launch of it left nothing waiting: it was not recorded but withdrawn at the next stretch of sound,
+  and, until then, a track whose own clip had been moved away meanwhile stood on an emptied slot with nothing waiting.
+- The fix, by 396's rule (a launch of it does everything a launch does but restart its playhead, and the recording goes
+  on): one that has not begun and no longer waits is launched as any clip is, at its LAUNCH AT (`core/seq.c` `q_launch_at`,
+  `q_rec_begun`; `core/cmd.c`, LAUNCH gives the time). One that has begun, and one whose own wait still stands, are as before.
+- Tests: `tools/cliptest.c` `test_pins552` (it waits for its bar again and is recorded); `tools/clipfuzz.c`: seed 2295's five steps
+  pinned. Both fail before the fix and pass after it. The fault is older than the round: the same on `b501df1`.
+- clip-fuzz over 5,000 seeds: two others fail, 3165 and 4569, both on `b501df1` too; told to the design session, not changed here.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; clip-fuzz, 1,000 seeds, 0
+failing; `make move` builds.

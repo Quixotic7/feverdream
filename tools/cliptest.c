@@ -2245,6 +2245,28 @@ static void test_pins534(void)
     free(a), free(b);
 }
 
+static void test_pins552(void)
+{
+    char why[400];
+    int a, b, c, d;
+    /* a new clip waiting for its bar to be recorded, another clip launched in its place, then the new clip launched again before the next stretch: the launch is
+     * its own first launch again, and the recording goes on (396's rule; clip-fuzz's seed 2295, whose player was left on an emptied slot with nothing waiting) */
+    fresh();
+    notes(1, 0, 4), notes(1, 1, 4);
+    C(FC_LAUNCH, 1, 0, 1, 0, 0, 0), play(0.3);
+    C(FC_REC_CLIP, 1, 4, 0, 0, 0, 0);
+    a = Q.tr[1].queued == 4 && q_rec_clip(1) == 4;
+    C(FC_LAUNCH, 1, 1, 0, 0, 0, 0);
+    b = Q.tr[1].queued == 1 && q_rec_clip(1) == 4;
+    C(FC_LAUNCH, 1, 4, 0, 0, 0, 0);
+    c = Q.tr[1].clip == 0 && Q.tr[1].queued == 4 && Q.tr[1].qtick > Q.tick && q_rec_clip(1) == 4;      /* (at its bar, as it waited before) */
+    play(2.5);
+    d = Q.tr[1].clip == 4 && q_rec_clip(1) == 4 && Q.rec && P.t[1].clip_sel == 4;
+    snprintf(why, sizeof why, "waits %d, another in its place %d, its own wait again %d, recorded into from its bar %d (clip %d, queued %d, recording %d)", a, b, c, d, Q.tr[1].clip,
+             Q.tr[1].queued, q_rec_clip(1));
+    ok("a new clip waiting to be recorded, another clip launched, then it: it waits for its bar again, and is recorded (552)", a && b && c && d, why);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+}
 static void test_pins546(void)
 {
     char why[200];
@@ -2283,6 +2305,7 @@ int main(void)
     test_pins533();
     test_pins534();
     test_pins546();
+    test_pins552();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }
