@@ -421,23 +421,88 @@ static void silence(void)
  * While Q.arr is set the timeline chooses each track's clip: at every bar the track plays the item that covers it, from
  * that clip's start when the item begins there, and rests where there is none. An item entered part way through (the
  * transport started inside it, or the loop jumped into it) plays its clip from the start, not from the middle. */
-/* what a timeline's lanes of devices' values (not its mixer's) hold at pos, as locks: how many (516) */
-static int tl_locks(const fd_tline *tl, float pos, fd_lock *out)
+/* Touch (core.h, 518): the values the hand holds while knob moves go into the lanes */
+#define NTOUCH 16
+static struct { int8_t on, h; uint8_t param; uint32_t inst; float v; int last; } TCH[NTOUCH];
+static int fol(int h);
+static void touch_write(int i)                         /* its lane at the playhead: the points since the last it wrote taken out, one put there */
+{
+    fd_tline *tl = m_tl(&P, TCH[i].h);
+    const int lane = m_al_find(tl, TCH[i].inst, TCH[i].param), pos = Q.apos;
+    if (lane < 0 || !Q.playing || !fol(TCH[i].h))
+        return;
+    m_apt_clear(tl, lane, TCH[i].last >= 0 && TCH[i].last < pos ? TCH[i].last + 1 : pos, pos + 1);
+    m_apt_set(tl, pos, lane, TCH[i].v);
+    TCH[i].last = pos;
+    Q.touched_arr |= (uint16_t)(1u << TCH[i].h);
+}
+int q_touching(int h, uint32_t inst, int param)
+{
+    int i;
+    for (i = 0; i < NTOUCH; i++)
+        if (TCH[i].on && TCH[i].h == h && TCH[i].inst == inst && TCH[i].param == param)
+            return 1;
+    return 0;
+}
+void q_touch(int h, uint32_t inst, int param, float v, int on)
+{
+    int i, free_at = -1;
+    for (i = 0; i < NTOUCH; i++) {
+        if (TCH[i].on && TCH[i].h == h && TCH[i].inst == inst && TCH[i].param == param)
+            break;
+        if (!TCH[i].on && free_at < 0)
+            free_at = i;
+    }
+    if (!on) {
+        if (i < NTOUCH)
+            TCH[i].on = 0;
+        return;
+    }
+    if (i == NTOUCH) {
+        if (free_at < 0)
+            return;
+        i = free_at, TCH[i].on = 1, TCH[i].h = (int8_t)h, TCH[i].inst = inst, TCH[i].param = (uint8_t)param, TCH[i].last = -1;
+    }
+    TCH[i].v = v;
+    touch_write(i);                                     /* (heard and written at once, then each sixteenth while it is held) */
+}
+void q_touch_end(void) { memset(TCH, 0, sizeof TCH); }
+static int mix_touched(int h)                           /* its mixer's values the hand holds, a bit each (MX_*) */
+{
+    int i, m = 0;
+    for (i = 0; i < NTOUCH; i++)
+        if (TCH[i].on && TCH[i].h == h && !TCH[i].inst && TCH[i].param <= MX_LMUTE)
+            m |= 1 << TCH[i].param;
+    return m;
+}
+static void touch_all(void)
+{
+    int i;
+    for (i = 0; i < NTOUCH; i++)
+        if (TCH[i].on)
+            touch_write(i);
+}
+static int tl_touched(int h, const fd_alane *a) { return q_touching(h, a->inst, a->param); }
+/* what a timeline's lanes of devices' values (not its mixer's) hold at pos, as locks: how many (516); a value the hand holds is the hand's (518) */
+static int tl_locks(int h, const fd_tline *tl, float pos, fd_lock *out)
 {
     int i, n = 0, has;
     for (i = 0; i < tl->nal; i++)
-        if (tl->al[i].inst) {
+        if (tl->al[i].inst && !tl_touched(h, &tl->al[i])) {
             const float v = m_apt_value(tl, i, pos, tl->al[i].jump, &has);
             if (has)
                 out[n].inst = tl->al[i].inst, out[n].param = tl->al[i].param, out[n].step = 0, out[n].v = v, n++;
         }
     return n;
 }
-static void arr_now(int64_t at, int force)             /* (the strips' timelines too, at FD_NT + s: 515) */
+static int fol(int h) { return P.afol >> h & 1; }       /* track (or strip) h follows its arrangement (517) */
+static void arr_now(int64_t at, int force)             /* (the strips' timelines too, at FD_NT + s: 515; those that follow it, 517) */
 {
     int t;
     for (t = 0; t < FD_NT + 3; t++) {
         fd_play *p = QP(t);
+        if (!fol(t))
+            continue;
         const fd_tline *tl = m_tl(&P, t);
         const int i = m_arr_at(tl, Q.apos), want = i < 0 ? -1 : tl->arr[i].clip;
         if (want < 0 && p->clip < 0 && p->queued == -1)
@@ -459,6 +524,8 @@ static void arr_rec(int64_t from)                      /* from: the tick this si
         const fd_play *pl = QP(t);
         const int clip = pl->clip;
         int i;
+        if (fol(t))                                     /* (one that follows its arrangement plays it, and it is left as it is: answer 10, 517) */
+            continue;
         if (m_arr_at(k, Q.apos) >= 0 || clip >= 0)
             Q.touched_arr |= (uint16_t)(1u << t);
         m_arr_clear(k, Q.apos, 1);
@@ -478,7 +545,7 @@ static void arr_rec(int64_t from)                      /* from: the tick this si
 int q_arr_pos(float *pos)
 {
     float p;
-    if (!Q.playing || (!Q.arr && !Q.arec))
+    if (!Q.playing)                                     /* (the arrangement's clock runs whenever the clock does: 517) */
         return 0;
     p = (float)Q.apos + 1.0f - (float)(g_anext - Q.tick) / (float)FD_STEP;
     *pos = p < 0 ? 0 : p;
@@ -486,30 +553,60 @@ int q_arr_pos(float *pos)
 }
 void q_arr_rec(int on)
 {
-    Q.arec = on != 0;
-    if (Q.arec && Q.playing && !Q.arr) {                /* from the next sixteenth */
-        const int64_t d = Q.tick - g_origin, nx = g_origin + (d + FD_STEP - 1) / FD_STEP * FD_STEP;
-        g_anext = nx > Q.tick ? nx : Q.tick + FD_STEP;
-        Q.apos--;                                       /* (q_process steps it on as it reaches that sixteenth) */
-    }
+    Q.arec = on != 0;                                   /* (the clock runs on as it was: written from the sixteenth it comes to next, 517) */
 }
 void q_arr_seek16(int pos)
 {
     Q.apos = pos < 0 ? 0 : pos > FD_ARR_END ? FD_ARR_END : pos;
-    if (Q.playing && Q.arr)
+    if (Q.playing)
         arr_now(Q.tick, 1), g_anext = Q.tick + FD_STEP;
 }
 void q_arr_seek(int bar) { q_arr_seek16(bar * 16); }
+void q_arr_follow(int h, int on)
+{
+    const uint16_t was = P.afol;
+    if (h < 0 || h >= FD_NT + 3)
+        return;
+    P.afol = (uint16_t)(on ? P.afol | 1u << h : P.afol & ~(1u << h));
+    Q.arr = P.afol != 0;
+    if (on && !(was >> h & 1) && Q.playing) {           /* back on its arrangement: from where the playhead is, at once */
+        fd_play *p = QP(h);
+        const fd_tline *tl = m_tl(&P, h);
+        const int i = m_arr_at(tl, Q.apos), want = i < 0 ? -1 : tl->arr[i].clip;
+        p->queued = (int8_t)(want < 0 ? -2 : want), p->qtick = Q.tick;
+        p->qoff = i < 0 ? 0 : (int64_t)(Q.apos - (int)tl->arr[i].at + tl->arr[i].off) * FD_STEP + (Q.tick - (g_anext - FD_STEP));
+        if (p->qoff < 0)
+            p->qoff = 0;
+    }
+}
+/* a timeline changed under a track (or strip) that follows it, while playing: its player at once to what it holds under the playhead, from the
+ * playhead's place, as ARR_BACK does; what it plays or waits for already, as it is (the design session's answer 14, 517) */
+void q_arr_resync(int h)
+{
+    fd_play *p;
+    const fd_tline *tl;
+    int i, want;
+    if (h < 0 || h >= FD_NT + 3 || !fol(h) || !Q.playing)
+        return;
+    p = QP(h), tl = m_tl(&P, h);
+    i = m_arr_at(tl, Q.apos), want = i < 0 ? -1 : tl->arr[i].clip;
+    if (p->queued != -1 ? p->queued == (want < 0 ? -2 : want) : p->clip == want)
+        return;
+    p->queued = (int8_t)(want < 0 ? -2 : want), p->qtick = Q.tick;
+    p->qoff = i < 0 ? 0 : (int64_t)(Q.apos - (int)tl->arr[i].at + tl->arr[i].off) * FD_STEP + (Q.tick - (g_anext - FD_STEP));
+    if (p->qoff < 0)
+        p->qoff = 0;
+}
 void q_arr_mode(int on)
 {
-    Q.arr = on != 0;
-    if (Q.playing && Q.arr)
-        arr_now(Q.tick, 1), g_anext = Q.tick + FD_STEP;
+    int h;
+    for (h = 0; h < FD_NT + 3; h++)
+        q_arr_follow(h, on);
 }
 float q_arr_frac(void)                                  /* how far through its bar the timeline is */
 {
     const float f = ((float)(Q.apos & 15) + 1.0f - (float)(g_anext - Q.tick) / (float)FD_STEP) / 16.0f;
-    return Q.playing && Q.arr ? (f < 0 ? 0 : f > 1 ? 1 : f) : 0;
+    return Q.playing ? (f < 0 ? 0 : f > 1 ? 1 : f) : 0;
 }
 
 /* The host's own (docs/M0-AUDIT.md 100). A count-in: with Record on, Play is answered by so many bars of the
@@ -543,33 +640,34 @@ void q_play(int on)
         mo_put(-1, on ? 0xFA : 0xFC, 0, 0, 1);
     if (on) {
         g_origin = Q.tick;
-        if (Q.arr) {                                    /* from the sixteenth the arrangement is on, each item from where the song is in it (the strips' too: 515) */
-            for (t = 0; t < FD_NT + 3; t++) {
-                const fd_tline *tl = m_tl(&P, t);
-                fd_play *p = QP(t);
-                const int i = m_arr_at(tl, Q.apos);
-                p->clip = (int8_t)(i < 0 ? -1 : tl->arr[i].clip), p->queued = -1;
-                p->qoff = i < 0 ? 0 : (int64_t)(Q.apos - (int)tl->arr[i].at + tl->arr[i].off) * FD_STEP;
-            }
-            g_anext = Q.tick + FD_STEP;
+        for (t = 0; t < FD_NT + 3; t++) {               /* from the sixteenth the arrangement is on, each item from where the song is in it (the strips' too: 515);
+                                                           those that follow it (517). The others pick up their session's clips */
+            const fd_tline *tl = m_tl(&P, t);
+            fd_play *p = QP(t);
+            const int i = m_arr_at(tl, Q.apos);
+            if (!fol(t))
+                continue;
+            p->clip = (int8_t)(i < 0 ? -1 : tl->arr[i].clip), p->queued = -1;
+            p->qoff = i < 0 ? 0 : (int64_t)(Q.apos - (int)tl->arr[i].at + tl->arr[i].off) * FD_STEP;
         }
+        g_anext = Q.tick + FD_STEP;
         for (t = 0; t < FD_NT; t++) {
             if (Q.tr[t].queued >= 0)
                 Q.tr[t].clip = Q.tr[t].queued;
             Q.tr[t].queued = -1;
             d_lay_rewind(t);                            /* a pad's layers take their turns from the first again: the same from every start */
-            start_at(t, Q.tick, Q.arr ? Q.tr[t].qoff : 0);
+            start_at(t, Q.tick, fol(t) ? Q.tr[t].qoff : 0);
             Q.tr[t].qoff = 0;
         }
         for (t = 0; t < 3; t++) {                       /* the strips' clips from their first step too (230) */
             if (Q.sx[t].queued >= 0)
                 Q.sx[t].clip = Q.sx[t].queued;
             Q.sx[t].queued = -1;
-            sx_start_at(t, Q.tick, Q.arr ? Q.sx[t].qoff : 0);
+            sx_start_at(t, Q.tick, fol(FD_NT + t) ? Q.sx[t].qoff : 0);
             Q.sx[t].qoff = 0;
         }
-        if (Q.arec && !Q.arr)                           /* the session, written down from its first sixteenth */
-            arr_rec(Q.tick), g_anext = Q.tick + FD_STEP;
+        if (Q.arec)                                     /* the session, written down from its first sixteenth */
+            arr_rec(Q.tick);
         Q.playing = 1;
     } else {
         rn_stopped();                                   /* a new clip being recorded ends where it got to, and Record with it (365) */
@@ -753,7 +851,7 @@ static void follow(int t, int64_t until)                /* (a strip's too, at FD
     const fd_clip *c;
     int64_t at;
     int k, n = 0, list[FD_NC], me = -1, to = -2;
-    if (Q.arr || p->clip < 0 || p->clip >= FD_NC || p->queued != -1)
+    if (fol(t) || p->clip < 0 || p->clip >= FD_NC || p->queued != -1)     /* (one that follows its arrangement: 517) */
         return;
     c = QC(t, p->clip);
     if (c->fol == CF_NONE || c->fol >= CF_N)
@@ -1326,8 +1424,8 @@ void q_process(float *l, float *r, int frames)
                 if (g_origin + b0 * FD_STEP * 4 < t1)
                     d_click(b0 % 4 == 0);
             }
-            const int recbar = Q.arec && !Q.arr && g_anext < t1;
-            if (Q.arr && g_anext < t1) {                /* the arrangement's next sixteenth, or back to the loop's first */
+            const int recbar = Q.arec && g_anext < t1;
+            if (g_anext < t1 && !recbar) {              /* the arrangement's next sixteenth, or back to the loop's first (while it is written, after the launches: below) */
                 Q.apos++;
                 if (P.loop_n && Q.apos == (int)(P.loop_a + P.loop_n)) {
                     Q.apos = (int)P.loop_a;
@@ -1335,6 +1433,7 @@ void q_process(float *l, float *r, int frames)
                 } else
                     arr_now(g_anext, 0);
                 g_anext += FD_STEP;
+                touch_all();                            /* (the values the hand holds, written at the new sixteenth: 518) */
             }
             rn_before(t1);                              /* a new clip's recording ended on this bar line (365) */
             for (t = 0; t < FD_NT; t++) {
@@ -1367,16 +1466,23 @@ void q_process(float *l, float *r, int frames)
                     sx_holds(s2, t1);
                 }
             }
-            if (recbar)                                 /* after the launches that fell on this bar have happened */
-                Q.apos++, arr_rec(g_anext), g_anext += FD_STEP;
+            if (recbar) {                               /* after the launches that fell on this bar have happened; those that follow, as ever (517) */
+                Q.apos++;
+                if (P.loop_n && Q.apos == (int)(P.loop_a + P.loop_n))
+                    Q.apos = (int)P.loop_a, arr_now(g_anext, 1);
+                else
+                    arr_now(g_anext, 0);
+                arr_rec(g_anext), g_anext += FD_STEP;
+                touch_all();
+            }
         }
         fire(t1);
         {                                               /* the timeline's lanes of devices' values, while the arrangement plays: under the clips' own lanes (516) */
             float ap = 0;
-            const int on = Q.arr && q_arr_pos(&ap);
+            const int on = q_arr_pos(&ap);
             for (t = 0; t < FD_NT; t++) {               /* (an effect's to its own layer, x_tlanes; the instrument's and a kit pad's through the lanes, d_lanes) */
                 fd_lock tk[FD_NAL], fx[FD_NAL], in[FD_NAL];
-                const int n = on ? tl_locks(&P.t[t].tl, ap, tk) : 0;
+                const int n = on && fol(t) ? tl_locks(t, &P.t[t].tl, ap, tk) : 0;     /* (while it follows its arrangement: 517) */
                 int i, s, nf = 0, ni = 0;
                 for (i = 0; i < n; i++) {
                     for (s = 0; s < FD_NINS && !(P.t[t].ins[s] != IN_NONE && P.t[t].id_ins[s] == tk[i].inst); s++)
@@ -1411,7 +1517,7 @@ void q_process(float *l, float *r, int frames)
             {                                           /* .. its timeline's lanes of its effects' values, under them (516) */
                 fd_lock tk[FD_NAL];
                 float ap = 0;
-                const int tn = Q.arr && q_arr_pos(&ap) ? tl_locks(&P.stl[t], ap, tk) : 0;
+                const int tn = fol(FD_NT + t) && q_arr_pos(&ap) ? tl_locks(FD_NT + t, &P.stl[t], ap, tk) : 0;
                 int i, j;
                 for (i = 0; i < tn; i++) {
                     for (j = 0; j < n && !(ek[j].inst == tk[i].inst && ek[j].param == tk[i].param); j++)
@@ -1428,11 +1534,11 @@ void q_process(float *l, float *r, int frames)
         }
         {                                               /* and a track's lanes on the timeline, while the arrangement plays (core.h, fd_apt) */
             float ap = 0, av[MX_LMUTE + 1];
-            const int on = Q.arr && q_arr_pos(&ap);
-            for (t = 0; t < FD_NT; t++)
-                x_mix_arr(t, on && P.t[t].napt ? m_apt_all(&P.t[t].tl, ap, av) : 0, av);
+            const int on = q_arr_pos(&ap);
+            for (t = 0; t < FD_NT; t++)                 /* (while it follows its arrangement: 517; a value the hand holds, the hand's: 518) */
+                x_mix_arr(t, on && fol(t) && P.t[t].napt ? m_apt_all(&P.t[t].tl, ap, av) & ~mix_touched(t) : 0, av);
             for (t = 0; t < 3; t++)                     /* (a strip's: its level, a return's pan and mute, 515) */
-                x_smix_arr(t, on && P.stl[t].napt ? m_apt_all(&P.stl[t], ap, av) : 0, av);
+                x_smix_arr(t, on && fol(FD_NT + t) && P.stl[t].napt ? m_apt_all(&P.stl[t], ap, av) & ~mix_touched(FD_NT + t) : 0, av);
         }
         z_tick(Q.tick, t1);                             /* the MIDI effects that play by themselves: an arp, a repeat, a late note (docs/DEVICES-PLAN.md 1.1) */
         mods_tick(n);                                   /* the modulators, once the stretch's notes have begun (1.2) */
@@ -1813,6 +1919,19 @@ void q_rec_new(int t, int c, int sel0, int was, int wq, int used0)
 }
 int q_rec_clip(int t) { return t >= 0 && t < FD_NT && RN[t].c1 ? RN[t].c1 - 1 : -1; }
 int q_rec_sel0(int t) { return t >= 0 && t < FD_NT ? RN[t].sel0 : 0; }
+/* a clip of track t moved within it, from slot `from` to `to`, while a new clip is being recorded on it: what the recording keeps of the track
+ * before it (the chosen clip, what its player held, the wait it had) follows that clip, as the rows move them (the design session's answer 15, 517) */
+void q_rec_moved(int t, int from, int to)
+{
+    if (t < 0 || t >= FD_NT || !RN[t].c1 || from < 0 || from >= FD_NC || to < 0 || to >= FD_NC)
+        return;
+    if (RN[t].sel0 == from)
+        RN[t].sel0 = (uint8_t)to;
+    if (RN[t].was == from)
+        RN[t].was = (int8_t)to;
+    if (RN[t].wq == from)
+        RN[t].wq = (int8_t)to;
+}
 void q_rec_cut(int t, int off)
 {
     if (t >= 0 && t < FD_NT)

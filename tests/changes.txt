@@ -35,15 +35,15 @@ pad 1 100               # a note played, nothing recording
 pad 1 0
 changed -
 tap 50
-pad 18 100              # Session Mode: an empty slot of track 2 chosen
+pad 18 100              # Session Mode: an empty slot of track 2 chosen (a press is a launch: the track to its session, the project's, 517)
 pad 18 0
-changed track:2
+changed project,track:2
 pad 26 100              # its clip launched
 pad 26 0
 changed track:2
 tap 85
 wait 300
 tap 85
-changed -
+changed project         # (the Move's Play launches the chosen clips of the tracks on an empty arrangement: answer 13, 517)
 tap 56                  # Undo
 changed all

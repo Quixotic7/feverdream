@@ -155,6 +155,8 @@ int clip_move(const fd_cmd *k, fd_reply *r)            /* a clip dragged to anot
             p->clip = (int8_t)b;                        /* (its step and its start kept: it plays on) */
         if (p->queued == c)
             p->queued = (int8_t)b;
+        if (!sx)                                        /* (what a new clip's recording keeps of the track before it, too: answer 15, 517) */
+            q_rec_moved(t, c, b);
         fd_tline *const tl = m_tl(&P, t);
         fd_clip *const cl = m_tclips(&P, t);
         if (sx) {
