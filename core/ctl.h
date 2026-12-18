@@ -164,7 +164,7 @@ typedef struct {
     char *dcb;                          /* a device copied (docs/M0-AUDIT.md 127): its preset's text, from malloc; 0 none */
     int dcb_n, dcb_kind, dcb_what;      /* its length; DC_*; the instrument (EN_*) or the kind of effect it is */
     char dcb_name[16];
-    uint8_t trow[8];                    /* the track's list: what each row is, TR_* */
+    uint8_t trow[12];                   /* the track's list: what each row is, TR_* */
     uint8_t trow_sx;                    /* .. shown for a return or the master (Shift + step 3 among them, 281): 1 + its strip; 0 a track's */
     uint8_t mm_row[FD_NMAP];            /* MAPPINGS (a modulator's): each row's mapping, its place in the track's */
     int mapv, map_src[ML_N];            /* the knobs set how far the page's values follow a source: 1 a random one, 2 the hand, 3 a macro, 4 a modulator; and the source chosen of each */
@@ -352,6 +352,8 @@ int c_map_amount(int enc, float *amt);          /* the mapping view: 1 when that
 void c_map_title(char *out, int cap);           /* .. and the source chosen, for the title */
 extern const uint8_t FD_PROJ_RGB[16][3];        /* a project's colours, for a light */
 extern const char *const FD_PROJ_COL[16];
+int c_trow_colour(int i);                        /* row i of the open list is a track's COLOUR (549) */
+const char *c_track_colour_said(int t, char *out, int cap);
 int c_padfn_pack(void);                         /* how the pads answer the hand, as one number for the settings file */
 void c_padfn_set(int packed);                          /* the pad layouts' list: the layout a row is */
 

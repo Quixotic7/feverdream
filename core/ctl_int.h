@@ -42,7 +42,7 @@ int recm_n(int row);
 void recm_put(int row, int v);
 void recm_say(int row);
 enum { ST_SPEECH, ST_SOUND, ST_METRO, ST_RECQ, ST_GRAB, ST_COUNT, ST_CLOCK, ST_FM1, ST_WHEEL, ST_PAGE, ST_REPORT, ST_ABOUT, ST_BETA, ST_EXIT, ST_N };
-enum { TR_NAME, TR_COPY, TR_WIPE, TR_REMOVE, TR_ADD, TR_PRESETS, TR_LOADR, TR_SAVER, TR_SAVEFX, TR_N };
+enum { TR_NAME, TR_COPY, TR_WIPE, TR_REMOVE, TR_ADD, TR_PRESETS, TR_LOADR, TR_SAVER, TR_SAVEFX, TR_COLOUR, TR_N };
 #define NM_MACRO 101                                    /* .. and the kit's macro turned last (docs/M0-AUDIT.md 100) */
 #define NM_TRACK 100                                    /* what a name being written is for, beside the PROJ_*: the chosen track */
 
@@ -66,6 +66,7 @@ extern int g_heldby, g_heldby_t;
 extern const char *const GRAB_NAME[4], *const METRO_NAME[3];     /* ctl_steps.c */
 extern const char *const COUNT_NAME[3];
 extern const char *const TR_ROW[TR_N];
+void trow_colour_turn(int n, int wrap);                 /* the COLOUR row of a track's list (549) */
 extern const char *const SEQ_NAME[SQ_N];                /* ctl_lists.c */
 extern const char *const PT_NAME[PT_N];
 extern int g_baking;

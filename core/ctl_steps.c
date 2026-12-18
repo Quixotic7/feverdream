@@ -930,7 +930,7 @@ void c_report_done(int ok, const char *name)
     }
 }
 /* The track's own list (a press of the wheel on its settings, docs/M0-AUDIT.md 99): what can be done with the track whole */
-const char *const TR_ROW[TR_N] = { "NAME", "COPY TO", "CLEAR", "REMOVE", "ADD", "PRESETS", "LOAD RACK", "SAVE RACK", "SAVE FX RACK" };
+const char *const TR_ROW[TR_N] = { "NAME", "COPY TO", "CLEAR", "REMOVE", "ADD", "PRESETS", "LOAD RACK", "SAVE RACK", "SAVE FX RACK", "COLOUR" };
 /* how many audio effects track or strip t has: an effects rack is saved only of one that has some (281) */
 int fx_count(int t)
 {

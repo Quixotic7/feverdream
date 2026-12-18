@@ -18205,3 +18205,21 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, three ordered
 
 Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; clip-fuzz, 1,000 seeds, 0
 failing; `make move` builds.
+
+## 549. The Move's COLOUR row; the FM-1's screen in the tracks' colours (docs/ARRANGER-FEEDBACK-SPEC.md 2, the Move's part; answers 5 and 6)
+
+- `core/ctl_lists.c`, `core/ctl_pages.c`, `core/ctl_sampling.c`: a track's list (Shift + Step 3, then a click) has `COLOUR`,
+  last, on every kind of track; a return's and the master's have none. As the project's COLOUR row: the name small, the
+  value beside it, the switch cursor; knob 1 changes it, a colour in six clicks, to the list's ends; the wheel's click gives the
+  next one, round after PURPLE, and the list stays. Said "Track 2 is now turquoise"; reached by the wheel, "Colour: turquoise".
+  A run of turns is one step of undo.
+- `core/leds.c`: while the row is chosen every pad is lit in the track's colour, at half, as the project's is.
+- `core/ctl.h`: `trow` holds twelve rows (a synth with an effect has nine; it held eight).
+- `core/fm1.c`: the FM-1's own table of the tracks' colours (`TRK_HEX`, the page's old ones) is gone; it asks `m_track_rgb`,
+  so it looks as the page and the Move do, its defaults now the Move's eight.
+- `docs/DESIGN.md` 3.2 and 11 (Step 3's list).
+- Tests: `tests/col549.txt` (the row, its words, knob 1, the click round, the end, the pads, one undo for the run);
+  `tests/track92.txt` and `tests/fxrack281.txt` count one row more; `tools/fm1linktest.c` (track 1); `tools/fm1test.c` (track 1 and 3 in the new colours; track 3
+  given turquoise and let go).
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; `make move` builds.

@@ -203,7 +203,10 @@ void c_ov_item(int i, char *out, int cap)
         if (i == 0) snprintf(out, (size_t)cap, "NAME");
         else snprintf(out, (size_t)cap, "COUNT %d", T()->nmac);
         break;
-    case OV_TRACK: snprintf(out, (size_t)cap, "%s", TR_ROW[C.trow[i & 7] % TR_N]); break;
+    case OV_TRACK:
+        if (C.trow[i % 12] == TR_COLOUR) snprintf(out, (size_t)cap, "COLOUR %s", FD_TRACK_COLNAME[m_track_colour(C.trk)]);     /* (549) */
+        else snprintf(out, (size_t)cap, "%s", TR_ROW[C.trow[i % 12] % TR_N]);
+        break;
     case OV_TRKTO: snprintf(out, (size_t)cap, "%d %.9s", trkto_at(i) + 1, P.t[trkto_at(i) & (FD_NT - 1)].name); break;
     case OV_ROUTE: {
         const int u = C.rt_row[i % (FD_NT + 1)];
@@ -285,6 +288,24 @@ void c_ov_item(int i, char *out, int cap)
 }
 
 /* A row that is a setting: its name and its value apart, for a line that shows both at once (docs/M0-AUDIT.md 91) */
+/* row i of the open list is a track's COLOUR (549); its colour in small letters, for the voice; its colour set, n on from what it has
+ * (a knob: to the list's ends; wrap, the wheel's click: round), said. A run of turns is one step of undo (cmd's FD_CF_CONT, 548) */
+int c_trow_colour(int i) { return C.ov == OV_TRACK && !C.trow_sx && i >= 0 && i < C.ov_n && C.trow[i % 12] == TR_COLOUR; }
+const char *c_track_colour_said(int t, char *out, int cap)
+{
+    int i;
+    snprintf(out, (size_t)cap, "%s", FD_TRACK_COLNAME[m_track_colour(t)]);
+    for (i = 0; out[i]; i++)
+        out[i] = (char)tolower((unsigned char)out[i]);
+    return out;
+}
+void trow_colour_turn(int n, int wrap)
+{
+    const int t = C.trk, was = m_track_colour(t), to = wrap ? (was + n + FD_NTCOL) % FD_NTCOL : clampi(was + n, 0, FD_NTCOL - 1);
+    char cn[16];
+    if (to != was && cmd(FC_TRACK_COLOUR, t, -1, to, 0, 0, 0))
+        say("Track %d is now %s", t + 1, c_track_colour_said(t, cn, sizeof cn));
+}
 int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
 {
     if (C.ov == OV_PADFN) {
@@ -355,6 +376,10 @@ int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
         snprintf(val, (size_t)vcap, "%s", rt_on(i) ? "ON" : "OFF");
         return 1;
     }
+    if (c_trow_colour(i)) {                             /* the track's colour (549) */
+        snprintf(lab, (size_t)lcap, "COLOUR"), snprintf(val, (size_t)vcap, "%s", FD_TRACK_COLNAME[m_track_colour(C.trk)]);
+        return 1;
+    }
     if (C.ov == OV_PMENU && i == 8) {
         snprintf(lab, (size_t)lcap, "COLOUR"), snprintf(val, (size_t)vcap, "%s", FD_PROJ_COL[P.col & 15]);
         return 1;
@@ -372,6 +397,8 @@ int c_ov_knob(float *v)
         has = 1, x = (float)setup_get(C.ov_sel) / (float)(setup_n(C.ov_sel) - 1);
     else if (C.ov == OV_RECM)
         has = 1, x = (float)recm_get(C.ov_sel) / (float)(recm_n(C.ov_sel) - 1);
+    else if (c_trow_colour(C.ov_sel))
+        has = 1, x = (float)m_track_colour(C.trk) / (float)(FD_NTCOL - 1);
     else if (C.ov == OV_PMENU && C.ov_sel == 8)
         has = 1, x = (float)(P.col & 15) / 15.0f;
     else if (C.ov == OV_MACRO && C.ov_sel == 1)
@@ -468,7 +495,7 @@ int c_ov_cur(int row)
     case OV_BROWSE: return C.br.kind[row] == BR_BACK ? CUR_BACK : C.br.kind[row] == BR_DIR ? CUR_OPEN : CUR_SOUND;
     case OV_SETUP: return setup_read(row) ? CUR_READ : !setup_do(row) ? CUR_CHOICE : CUR_PRESS;
     case OV_PMENU: return row == 0 ? CUR_USE : row == 5 ? CUR_NEW : row == 3 || row == 4 || row == 6 ? CUR_OPEN : row == 8 ? CUR_CHOICE : CUR_DO;
-    case OV_TRACK: return C.trow[row & 7] == TR_WIPE || C.trow[row & 7] == TR_REMOVE ? CUR_DO : CUR_OPEN;
+    case OV_TRACK: return C.trow[row % 12] == TR_WIPE || C.trow[row % 12] == TR_REMOVE ? CUR_DO : C.trow[row % 12] == TR_COLOUR ? CUR_CHOICE : CUR_OPEN;
     case OV_TRKTO: return CUR_DO;
     case OV_MACRO: return row ? CUR_CHOICE : CUR_OPEN;
     case OV_PROJ: return row == C.nbrowse ? CUR_NEW : row > C.nbrowse ? CUR_DO : !strcmp(C.browse[row % NBROWSE], st_project_name()) ? CUR_USE : CUR_OPEN;
@@ -555,6 +582,10 @@ void ov_say(void)
     }                            /* (the row is EXIT, to fit; the voice has room for all of it) */
     else if (C.ov == OV_PMENU && C.ov_sel == 8)
         say("Colour: %s", FD_PROJ_COL[P.col & 15]);
+    else if (c_trow_colour(C.ov_sel)) {
+        char cn[16];
+        say("Colour: %s", c_track_colour_said(C.trk, cn, sizeof cn));
+    }
     else if (C.ov == OV_PMENU && C.ov_sel == 7)
         say("Copy: a copy of this project is kept beside it");
     else if (C.ov == OV_MACRO && C.ov_sel == 0) {
@@ -567,19 +598,19 @@ void ov_say(void)
         say("Track %d, %s%s", trkto_at(C.ov_sel) + 1, q->name, q->type == TY_EMPTY ? ", empty: it becomes a kit" : q->type == TY_KIT ? ", a kit: its first pads are replaced" : ", not a kit");
     } else if (C.ov == OV_TRKTO)
         say("Track %d, %s%s", trkto_at(C.ov_sel) + 1, P.t[trkto_at(C.ov_sel) & (FD_NT - 1)].name, P.t[trkto_at(C.ov_sel) & (FD_NT - 1)].type == TY_EMPTY ? ", empty" : "");
-    else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_WIPE)
+    else if (C.ov == OV_TRACK && C.trow[C.ov_sel % 12] == TR_WIPE)
         say("Clear: every clip of the track emptied");
-    else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_REMOVE)
+    else if (C.ov == OV_TRACK && C.trow[C.ov_sel % 12] == TR_REMOVE)
         say("Remove: the track left empty, with no instrument, effects or clips");
-    else if (C.ov == OV_TRACK && C.trow_sx && C.trow[C.ov_sel & 7] == TR_LOADR)
+    else if (C.ov == OV_TRACK && C.trow_sx && C.trow[C.ov_sel % 12] == TR_LOADR)
         say("Load rack: one of your effects racks in place of %s's effects, macros and modulators", sx_name((C.trow_sx - 1) % 3));
-    else if (C.ov == OV_TRACK && C.trow_sx && C.trow[C.ov_sel & 7] == TR_SAVER)
+    else if (C.ov == OV_TRACK && C.trow_sx && C.trow[C.ov_sel % 12] == TR_SAVER)
         say("Save rack: %s's effects with its macros and modulators, kept as an effects rack of yours", sx_name((C.trow_sx - 1) % 3));
-    else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_LOADR)
+    else if (C.ov == OV_TRACK && C.trow[C.ov_sel % 12] == TR_LOADR)
         say("Load rack: one of your racks in place of the whole track, its instrument or kit with its effects, MIDI effects, modulators and macros; or an effects rack in place of its effects");
-    else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_SAVER)
+    else if (C.ov == OV_TRACK && C.trow[C.ov_sel % 12] == TR_SAVER)
         say("Save rack: the whole track, its instrument or kit with its effects, MIDI effects, modulators and macros, kept as a rack of yours");
-    else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_SAVEFX)
+    else if (C.ov == OV_TRACK && C.trow[C.ov_sel % 12] == TR_SAVEFX)
         say("Save effects rack: this track's audio effects with its macros and modulators, kept as an effects rack of yours");
     else if (C.ov == OV_SHEET && C.sheet[C.ov_sel % 16] == SH_SAVEF)
         say("Save effects rack: this track's audio effects with its macros and modulators, kept as an effects rack of yours");
@@ -907,6 +938,7 @@ void ov_open(int ov)
             C.trow[C.ov_n++] = TR_SAVER;
         if (fx_count(C.trk))                            /* its audio effects alone, as an effects rack (281) */
             C.trow[C.ov_n++] = TR_SAVEFX;
+        C.trow[C.ov_n++] = TR_COLOUR;                   /* last (docs/ARRANGER-FEEDBACK-SPEC.md 2, 549) */
         break;
     case OV_TRKTO:
         C.ov_n = FD_NT - 1;

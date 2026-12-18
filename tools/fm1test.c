@@ -241,7 +241,7 @@ int main(void)
     step(20);
     ok("linked: said", said("FM-1 connected"));
     ok("the TRACK view first", fm1_view() == FM1_V_TRACK);
-    ok("TRACK: the track's colour top left", at(2, 5) == RGB(0xf07a28));
+    ok("TRACK: the track's colour top left", at(2, 5) == RGB(0xff6e14));
     ok("TRACK: the panel on the navy ground", at(60, 60) != RGB(0x0f1219) && at(119, 119) == RGB(0x0f1219));
     shot("01-track");
 
@@ -249,7 +249,11 @@ int main(void)
     turn(FM1_E_PRESETS, 1), turn(FM1_E_PRESETS, 1);
     ok("PRESETS turns to track 3", P.trk == 2 && C.trk == 2 && said("Track 3"));
     fd_test_cmd(FC_INSERT_ADD, 2, -1, -1, 1), fd_test_cmd(FC_INSERT_ADD, 2, -1, -1, 2), step(20);   /* two effects: three devices */
-    ok("the top bar in track 3's colour", at(2, 5) == RGB(0x4bd26b));
+    ok("the top bar in track 3's colour", at(2, 5) == RGB(0xffe61e));
+    fd_test_cmd(FC_TRACK_COLOUR, 2, -1, 4, 0), step(20);
+    ok(".. and in the colour it is given (TRACK_COLOUR, 549)", at(2, 5) == RGB(0x1edcbe));
+    fd_test_cmd(FC_TRACK_COLOUR, 2, -1, -1, 0), step(20);
+    ok(".. and in its own again", at(2, 5) == RGB(0xffe61e));
     {
         int lit = -1, dim = 0;
         for (int b = 0; b < 10; b++)
@@ -287,7 +291,7 @@ int main(void)
         ev(FM1_EV_KEY, BLACK[lit], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[lit], 0, 0), step(20);
         ok("its key again: the next page, said", said("Page 2"));
         shot("11-page-turned");
-        ok("a page turned: the page dots in the top line for a moment", at(6, 18) == RGB(0x4bd26b) || at(12, 18) == RGB(0x4bd26b));
+        ok("a page turned: the page dots in the top line for a moment", at(6, 18) == RGB(0xffe61e) || at(12, 18) == RGB(0xffe61e));
         step(1600);
         ok("..then the device's name again, no dots", at(6, 18) != at(12, 18) || at(6, 18) != RGB(0x2c3242));
         turn(FM1_E_SELECT, -1);
@@ -536,7 +540,7 @@ int main(void)
         shot("19-eq8");
         int lit = 0;
         for (int x = 6; x < 114; x++)
-            lit += at(x, 40) == RGB(0x4bd26b) || at(x, 41) == RGB(0x4bd26b) || at(x, 42) == RGB(0x4bd26b);
+            lit += at(x, 40) == RGB(0xffe61e) || at(x, 41) == RGB(0xffe61e) || at(x, 42) == RGB(0xffe61e);
         ok("EQ 8: its curve across the well", lit > 50);
         button(FM1_B_SEQ);
     }

@@ -33,18 +33,23 @@
 #define RGB(h) FM1_RGB(h)                /* with the FM-1's own contrast (fm1.h) */
 static const uint16_t INK = RGB(0xeae6d4), PAPER = RGB(0x0f1219), PANEL = RGB(0x1a1e2a), WELL = RGB(0x0b0d13),
                       OFF = RGB(0x2c3242), REC = RGB(0xef4b3f), GREY = RGB(0x3a4256), DIM = RGB(0x9aa1b5);
-static const uint32_t TRK_HEX[8] = {0xf07a28, 0xf2d22e, 0x4bd26b, 0x2cc6d2, 0x4c8df6, 0x9b7bff, 0xf25fa7, 0xa8d24b};
 #define ORANGE RGB(0xf07a28)
 #define YELLOW RGB(0xf2d22e)
 #define GREEN RGB(0x4bd26b)
 #define CYAN RGB(0x2cc6d2)
 
-static uint16_t trk_col(int t) { return RGB(TRK_HEX[t & 7]); }
+/* a track's colour: its own, as the Move's lights and the page have it (m_track_rgb, docs/M0-AUDIT.md 549) */
+static uint32_t trk_hex(int t)
+{
+    const uint8_t *c = m_track_rgb(t);
+    return (uint32_t)c[0] << 16 | (uint32_t)c[1] << 8 | c[2];
+}
+static uint16_t trk_col(int t) { return RGB(trk_hex(t)); }
 /* STEPS among the returns (BETA-18-REVIEW-3 U5, docs/M0-AUDIT.md 328): the steps shown and edited are the lane owner's (c_lo: the chosen
  * track, or a return or the master wherever the Move shows its steps), its clip c_clip(), exactly as the Move's steps are; never P.t
  * indexed with FD_NT + s. A return's step plays no note: its pitch and velocity are dark and refused in the Move's words */
 static const uint32_t SX_HEX[3] = {0x7aa5d8, 0xb29cf5, 0xeae6d4};     /* return A, return B, the master: the Move's own (core/leds.c SX_RGB) */
-static uint32_t lo_hex(int lo) { return lo >= FD_NT ? SX_HEX[(lo - FD_NT) % 3] : TRK_HEX[lo & 7]; }
+static uint32_t lo_hex(int lo) { return lo >= FD_NT ? SX_HEX[(lo - FD_NT) % 3] : trk_hex(lo); }
 static int lo_kit(int lo) { return lo < FD_NT && P.t[lo].type == TY_KIT; }
 static float lo_meter(int lo) { return lo < FD_NT ? d_meter(lo) : lo >= FD_NT + 2 ? d_meter(FD_NT) : x_ret_meter(lo - FD_NT); }
 static const char *lo_name(int lo) { static const char *const N[3] = {"RETURN A", "RETURN B", "MASTER"}; return N[(lo - FD_NT) % 3]; }
@@ -2485,9 +2490,9 @@ static void draw_session(void)
                 for (int dd = 0; dd < 4; dd++)
                     rect(x + 4 + dd, y + 2 + dd, 1, 8 - 2 * dd, INK);
             } else if (queued) {
-                fillr(x, y, 12, 12, mix565(TRK_HEX[k], 0x0b0d13, 0.4f)), box(x, y, 12, 12, INK);
+                fillr(x, y, 12, 12, mix565(trk_hex(k), 0x0b0d13, 0.4f)), box(x, y, 12, 12, INK);
             } else
-                fillr(x, y, 12, 12, mix565(TRK_HEX[k], 0x0b0d13, stopping ? 0.55f : 0.25f));
+                fillr(x, y, 12, 12, mix565(trk_hex(k), 0x0b0d13, stopping ? 0.55f : 0.25f));
         }
     for (int k = 0; k < FD_NT; k++)
         rect(5 + k * 14, 24, 12, 2, k == t ? INK : PANEL);
@@ -2732,7 +2737,7 @@ static void draw_stepview(int which)    /* 0 B11, 1 F1, 2 F2 */
     if (kit) {
         for (int i = 0; i < 16; i++) {                  /* the pads, one over each white key: the chosen one white */
             const int pad = (P.t[t].pad_sel & 16) + i;
-            fillr(4 + i * 7, 65, 6, 32, pad == (P.t[t].pad_sel & (FD_NPAD - 1)) ? INK : mix565(TRK_HEX[t & 7], 0x0b0d13, 0.25f));
+            fillr(4 + i * 7, 65, 6, 32, pad == (P.t[t].pad_sel & (FD_NPAD - 1)) ? INK : mix565(trk_hex(t), 0x0b0d13, 0.25f));
         }
         steps_row(102, 14, t, c, hue, 0);
         return;
@@ -2809,7 +2814,7 @@ static void draw_layout(int l)
         text(4, 15, s, hue, F_SILK, 1);
         for (int i = 0; i < 16; i++) {
             const int k = WHITE[i];
-            fillr(4 + i * 7, 30, 6, 60, F.key[k] ? INK : mix565(TRK_HEX[t & 7], 0x0b0d13, 0.25f));
+            fillr(4 + i * 7, 30, 6, 60, F.key[k] ? INK : mix565(trk_hex(t), 0x0b0d13, 0.25f));
         }
         return;
     }
