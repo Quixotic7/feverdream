@@ -450,7 +450,7 @@ void c_proj_done(int what, int ok, const char *text)
     }
     if (what == PROJ_OPEN || what == PROJ_NEW) {
         int t;
-        C.sampling = 0, C.rec_seen = 0, C.rec_pad = -1, C.mixer = 0, C.mix_from = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0, C.ov = OV_NONE;
+        C.sampling = 0, C.rec_seen = 0, C.rnew = 0, C.rec_pad = -1, C.mixer = 0, C.mix_from = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0, C.ov = OV_NONE;
         C.mapv = C.grab = C.tcb = 0;
         free(C.dcb), C.dcb = 0, C.dcb_kind = DC_NONE;   /* (a device copied names sounds the project it left stores) */
         C.tset = 0;                                     /* (nothing of the hand's on the project before stays: its settings page, where its pitches stood, its last notes) */

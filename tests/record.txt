@@ -7,7 +7,8 @@ expect nn=0
 tap 86                  # Record on, the clock stopped
 said Record on
 expect rec=1
-tap 85                  # Play: the chosen clip starts though it is empty, to be played into
+tap 85                  # Play: a new clip recorded in the empty chosen slot (REC_CLIP since beta 19, docs/BETA19-SPEC.md 1)
+said Recording a new clip in slot 1. It grows a bar at a time. Record again to end it.
 expect play=1
 expect pclip=0
 wait 300
@@ -17,9 +18,10 @@ pad 1 0
 wait 200
 expect nn=1             # .. is in the clip
 tap 86
-said Record off
+said Recording ends at the bar.
 tap 85
 expect play=0
+said Clip 1 recorded, 1 bar.
 tap 41                  # track 3, with clips of its own
 tap 50                  # Session Mode: an empty slot of track 3 chosen, which stops the track
 pad 3 100
@@ -31,8 +33,8 @@ expect pclip=-1
 tap 85                  # the clock runs, and track 3 plays nothing
 expect play=1
 expect pclip=-1
-tap 86                  # Record on: its chosen clip starts at the bar
-said Record on. Clip 4 from the next bar
+tap 86                  # Record on: a new clip in its chosen slot, from the bar
+said Recording a new clip in slot 4 from the next bar. It grows a bar at a time. Record again to end it.
 wait 2100
 expect pclip=3
 pad 1 100

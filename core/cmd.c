@@ -507,6 +507,7 @@ static int clip_blank(const fd_clip *cl)
         return same;
     }
 }
+int fd_clip_blank(const fd_clip *cl) { return clip_blank(cl); }     /* (the Move sends REC_CLIP only where this would take it: beta 19's answer 10, 535) */
 void rows_forget(void);
 static void halt(void)
 {

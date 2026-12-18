@@ -113,12 +113,65 @@ static void capture_now(void)                          /* what was just played, 
 /* The Move has no arranger, so its Play and its Record count as a launch where needed (the owner's choice, answer 13, 517): each track and strip
  * that follows its arrangement with nothing on its timeline at the playhead launches its chosen clip, which takes it to its session, as any
  * launch does. One with something under the playhead plays it on. a: LAUNCH's a (2: with the clock stopped, the clip waits for Play) */
-static void move_launch_empty(int a)
+static void move_launch_but(int a, int skip)
 {
     int h;
     for (h = 0; h < FD_NT + 3; h++)
-        if ((P.afol >> h & 1) && m_arr_at(m_tl(&P, h), Q.apos) < 0)
+        if (h != skip && (P.afol >> h & 1) && m_arr_at(m_tl(&P, h), Q.apos) < 0)
             cmd(FC_LAUNCH, h, h < FD_NT ? P.t[h].clip_sel % FD_NC : P.ssel[h - FD_NT] < FD_NC ? P.ssel[h - FD_NT] : Q.sx[h - FD_NT].clip >= 0 && Q.sx[h - FD_NT].clip < FD_NC ? Q.sx[h - FD_NT].clip : 0, a, 0, 0, 0);
+}
+static void move_launch_empty(int a) { move_launch_but(a, -1); }
+
+/* A new clip recorded, as the page's record button on an empty slot records one (REC_CLIP, docs/BETA19-SPEC.md 1): into the chosen track's chosen
+ * slot, when that track takes notes and the slot holds no clip. It grows a bar at a time while it is played into; Record again ends it at its bar
+ * line (RECORD 2), and once more at once (RECORD 0). The Move says the end of each it began (rnew_watch) */
+static int rec_new_here(void)                           /* as the engine's REC_CLIP takes a slot (fd_clip_blank): a used clip with no notes is a clip, and Record and Play
+                                                           do there what they did before (the design session's answer 10) */
+{
+    return c_lo() < FD_NT && rec_takes(C.trk) && T()->clip_sel < FD_NC && fd_clip_blank(&T()->clip[T()->clip_sel]);
+}
+static int rec_new_any(void)                            /* a new clip is being recorded, on any track: whoever began it */
+{
+    int t;
+    for (t = 0; t < FD_NT; t++)
+        if (q_rec_clip(t) >= 0)
+            return 1;
+    return 0;
+}
+static int rec_new(const char *before)                  /* REC_CLIP sent and said; 0 refused (said once by cmd, nothing of success) */
+{
+    const int t = C.trk, c = T()->clip_sel;
+    char b[16];
+    if (!cmd(FC_REC_CLIP, t, c, 0, 0, 0, 0))
+        return 0;
+    C.rnew = t * 16 + c + 1, C.rnew_seen = 0;
+    snprintf(b, sizeof b, "CLIP %d", c + 1);
+    toast("REC NEW", b);
+    say("%sRecording a new clip in slot %d%s. It grows a bar at a time. Record again to end it.", before ? before : "", c + 1,
+        Q.playing && Q.tr[t].queued == c ? " from the next bar" : "");
+    return 1;
+}
+/* each tick: the new clip the Move began has ended, by whatever ended it, said once with the bars it came to */
+static void rnew_watch(void)
+{
+    const int t = (C.rnew - 1) / 16, c = (C.rnew - 1) % 16;
+    char a[16], b[16];
+    int bars;
+    if (!C.rnew)
+        return;
+    if (q_rec_clip(t) == c) {
+        if (Q.playing && Q.tr[t].clip == c)
+            C.rnew_seen = 1;
+        return;
+    }
+    C.rnew = 0;
+    if (!C.rnew_seen || !P.t[t].clip[c].used)           /* never began: the slot is empty again, and nothing is said (the design session's answer 1) */
+        return;
+    bars = (P.t[t].clip[c].len + 15) / 16;
+    snprintf(a, sizeof a, "CLIP %d", c + 1);
+    snprintf(b, sizeof b, "%d BAR%s", bars, bars == 1 ? "" : "S");
+    toast(a, b);
+    say("Clip %d recorded, %d bar%s.", c + 1, bars, bars == 1 ? "" : "s");
 }
 static void on_cc(int cc, int v)
 {
@@ -214,6 +267,20 @@ static void on_cc(int cc, int v)
                 const int s2 = c_lo() - FD_NT;
                 if (!Q.playing && !c_ssview() && Q.sx[s2].clip < 0 && (!m_clip_empty(c_clip()) || Q.rec))     /* (as a track's: and with record on, an empty one; in Session Mode nothing launched, as a track's: 289) */
                     cmd(FC_LAUNCH, FD_NT + s2, P.ssel[s2], 2, 0, 0, 0);     /* (the track's, on its address: 275) */
+            } else if (!Q.playing && !q_counting() && Q.rec && rec_new_here()) {     /* from a stop with Record on, an empty slot: a new clip, which starts the
+                                                                                       clock itself, counted in as Play is (docs/BETA19-SPEC.md 1) */
+                char ci[24] = "";
+                move_launch_but(2, C.trk);              /* (the others first, waiting for the clock the new clip starts: all start together) */
+                if (C.set_count)
+                    snprintf(ci, sizeof ci, "Count in, %d bar%s. ", C.set_count, C.set_count == 1 ? "" : "s");
+                if (!rec_new(ci) && !Q.playing && !q_counting()) {     /* refused (said): Play as it was before beta 19, the chosen clip launched in Note Mode */
+                    if (C.mode == MODE_NOTE && Q.tr[C.trk].clip < 0)
+                        cmd(FC_LAUNCH, C.trk, T()->clip_sel, 2, 0, 0, 0);
+                    cmd(FC_PLAY, -1, -1, 1, 0, 0, 0);
+                    if (q_counting()) say("Count in, %d bar%s", C.set_count, C.set_count == 1 ? "" : "s");
+                    else say(Q.playing ? "Playing" : "Stopped");
+                }
+                break;
             } else if (!Q.playing && C.mode == MODE_NOTE && Q.tr[C.trk].clip < 0 && (c_clip_has(C.trk, T()->clip_sel) || (Q.rec && rec_takes(C.trk))))
                 cmd(FC_LAUNCH, C.trk, T()->clip_sel, 2, 0, 0, 0);
             if (q_counting()) {                         /* Play while it counts in: nothing starts */
@@ -229,6 +296,22 @@ static void on_cc(int cc, int v)
         }
         break;
     case CC_REC:
+        if (down && rec_new_any() && Q.playing) {      /* a new clip grows: Record ends it at its bar line; pressed again while it waits, at once (docs/BETA19-SPEC.md 1) */
+            if (q_rec_ending()) {
+                cmd(FC_RECORD, -1, -1, 0, 0, 0, 0);
+                if (!C.rnew)                            /* (one the Move began is said as it ends: rnew_watch) */
+                    say("Record off");
+            } else if (cmd(FC_RECORD, -1, -1, 2, 0, 0, 0)) {
+                toast("REC ENDS", "AT THE BAR");
+                say("Recording ends at the bar.");
+            }
+            break;
+        }
+        if (down && !Q.rec && Q.playing && rec_new_here()) {     /* Record on, the clock running, the chosen slot empty: a new clip there, in place of RECORD 1 */
+            if (rec_new(0))
+                move_launch_empty(0);                   /* (answer 13: every other track and strip as Record does) */
+            break;
+        }
         if (down) {
             cmd(FC_RECORD, -1, -1, !Q.rec, 0, 0, 0);
             /* Record on while the clock runs and the track in hand plays nothing: its chosen clip starts at the bar, to
@@ -705,6 +788,7 @@ void c_tick(uint32_t now)
     sel_sync();
     fad_tick();
     rec_watch();
+    rnew_watch();
     br_tick();
     multi_tick();
     zones_tick();
@@ -842,7 +926,7 @@ void c_describe(char *out, int cap)
     snprintf(out, (size_t)cap,
              "mode=%s trk=%d bank=%d dev=%d in=%d page=%d spage=%d play=%d rec=%d step=%d clip=%d pclip=%d loop=%d "
              "ov=%d mixer=%d trig=%d shift=%d nn=%d nl=%d la=%d len=%d pages=%d speed=%d feel=%d bpm=%.1f voices=%d "
-             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d snd=%s osel=%d prev=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d io=%d/%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d rts=%u/%d/%u ret=%d/%d tset=%d cur=%d toast=%s/%s mfx=%d%d%d%d moff=%d mods=%d%d%d%d%d%d%d%d modoff=%d nmap=%d mapv=%d zn=%d/%d/%d/%d/%d xp=%d bh=%d/%d/%d/%d/%d sxp=%d/%d/%d sxs=%d/%d/%d sxn=%d/%d/%d afol=%x",
+             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d snd=%s osel=%d prev=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d io=%d/%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d rts=%u/%d/%u ret=%d/%d tset=%d cur=%d toast=%s/%s mfx=%d%d%d%d moff=%d mods=%d%d%d%d%d%d%d%d modoff=%d nmap=%d mapv=%d zn=%d/%d/%d/%d/%d xp=%d bh=%d/%d/%d/%d/%d sxp=%d/%d/%d sxs=%d/%d/%d sxn=%d/%d/%d afol=%x rnew=%d rend=%d",
              C.mode == MODE_NOTE ? "note" : "session", C.trk + 1, C.bank, C.dev[C.trk], C.indev[C.trk],
              C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
              Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
@@ -859,5 +943,5 @@ void c_describe(char *out, int cap)
              T()->nzone, T()->zsel, (int)T()->zone[T()->zsel % FD_NZONE][ZF_LO], (int)T()->zone[T()->zsel % FD_NZONE][ZF_HI], (int)T()->zone[T()->zsel % FD_NZONE][ZF_ROOT],     /* ZONES: how many, the chosen one, its keys */
              (int)lroundf(md_expr(C.trk, XS_PRESS) * 127),      /* the hand's pressure on the chosen track (JUNE, docs/DEVICES-PLAN.md 5.1) */
              c_trk_clip()->nn, c_trk_clip()->nl, c_trk_clip()->len, c_trk_clip()->pages, Q.tr[C.trk].clip,      /* the chosen track's own clip, whatever the steps show: the track behind the strips (256) */
-             Q.sx[0].clip, Q.sx[1].clip, Q.sx[2].clip, Q.sxcur[0], Q.sxcur[1], Q.sxcur[2], m_sx_n(&P, 0), m_sx_n(&P, 1), m_sx_n(&P, 2), (unsigned)P.afol);     /* (afol: which follow their arrangement, 517) */     /* (.. and how many effects each holds: 264) */          /* the strips' playing clips, and the step each plays */
+             Q.sx[0].clip, Q.sx[1].clip, Q.sx[2].clip, Q.sxcur[0], Q.sxcur[1], Q.sxcur[2], m_sx_n(&P, 0), m_sx_n(&P, 1), m_sx_n(&P, 2), (unsigned)P.afol, q_rec_clip(C.trk), q_rec_ending());     /* (afol: which follow their arrangement, 517) */     /* (.. and how many effects each holds: 264) */          /* the strips' playing clips, and the step each plays */
 }

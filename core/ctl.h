@@ -192,6 +192,7 @@ typedef struct {
     int sampling, rec_src;              /* the layer is up; what it records from, RS_* */
     int rec_ask, rec_t, rec_c;          /* asked of app.c, which may take the time: a recording begun. One more than its source; the track and the clip */
     int rec_seen, rec_wt, rec_wc, rec_au;       /* a recording seen under way: where, and what its clip played before */
+    int rnew, rnew_seen;                        /* a new clip the Move's Record began (REC_CLIP): track * 16 + slot + 1, 0 none; seen playing (beta 19 1) */
     int rec_pad;                        /* the pad that began the recording, while it is still down; -1 */
     int rec_slot;                       /* asked of app.c with rec_ask: a kit's pad to record into; -1: an audio track's clip */
     uint32_t rec_pad_t, howl_until;     /* when that pad went down; until when a second press lets the input be heard beside the speaker */

@@ -17846,3 +17846,35 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 66 of
 66 and 66 of 66, `restored.ok` true for every test of both.
+
+## 535. The Move records a new clip that grows: Record on an empty chosen slot (docs/BETA19-SPEC.md 1)
+
+- `core/ctl_buttons.c` (`CC_REC`): Record pressed, turning Record on, with the clock running, on a track that takes notes
+  (`rec_takes`, not among the returns) whose chosen slot holds no clip (`rec_new_here`, `!c_clip_has`): `REC_CLIP` (t,
+  the chosen slot) in place of `RECORD 1`, then answer 13's `move_launch_empty(0)` for the others. The slot is the chosen
+  track's chosen one: in Session Mode the empty pad pressed, in Note Mode the clip edited. Shown `REC NEW` / `CLIP n`,
+  said "Recording a new clip in slot n[ from the next bar]. It grows a bar at a time. Record again to end it." (the
+  words "from the next bar" when its launch waits for the bar).
+- Record pressed while any new clip grows (`q_rec_clip`) and the clock runs: `RECORD 2`, shown `REC ENDS` / `AT THE
+  BAR`, said "Recording ends at the bar."; pressed again while that end waits (`q_rec_ending`): `RECORD 0`, ending it
+  now. Every other case is today's toggle.
+- `CC_PLAY` from a stop with Record on and the same conditions: `REC_CLIP` in place of today's launch of the chosen
+  clip, the other tracks' launches first (`move_launch_but(2, the chosen track)`), so all start with the clock the new
+  clip starts. With COUNT IN set it is counted in, as Play is ("Count in, n bars. " before the words).
+- `rnew_watch` (each tick): the end of a new clip the Move began, by whatever ended it, shown `CLIP n` / `n BARS` and said
+  "Clip n recorded, n bars.". One that never began (emptied again) is not said.
+- The slot is taken as the engine's REC_CLIP takes one (`fd_clip_blank`, `core/cmd.c`, made callable: the design
+  session's answer 10): a used slot with no notes is a clip, and Record and Play do there what they did before beta 19,
+  with no refusal. Any other refusal of `REC_CLIP` is said once (`cmd`), nothing of success: on Record nothing else;
+  on Play, Play as before.
+- The design session's answers 1 to 7 (spec answer 7): an end before it began says nothing; one bar is `1 BAR` / "1
+  bar"; the end is said only for a clip the Move began; Record during the count-in is today's "Record off".
+- Shift + Step 14 is unchanged. `c_describe`: `rnew=` (the chosen track's new clip, -1 none), `rend=` (an end waits).
+- Tests: `tests/rec19.txt` (Record on an empty slot with the clock running, in Note Mode and in Session Mode; Record
+  again and a third time; letting it end on its bar line; Play from a stop with Record on; a used slot with no notes,
+  as before); `tests/record.txt` to the new words; `tests/rec338.txt` (Record is off once a new clip's track stops:
+  one toggle fewer); seq-test `rec_clip_count` (REC_CLIP from a stop with Record on, counted in, then growing).
+
+The red recording pad of Session Mode comes in its own commit after Builder E's 531 (answer 6).
+
+Tests: `make check` exit 0; `make golden` as recorded.
