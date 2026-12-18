@@ -17591,3 +17591,30 @@ both.
   step of undo giving the project back as before the take; a mixer's value with no lane; a track on its session records
   locks; `ARR_SPAN` exact, and refused for a lane the track has not); `tools/cmdtest.c` (the three commands); `wt_state`
   leaves `"rlanes"` out with `"afol"`.
+
+## 519. Lanes on effects heard; a strip's timeline-only clip chosen; clip-fuzz's 1,000 seeds (answers 12, 14, 15, 17)
+
+- `core/fx.c`: a clip's own lanes on a track's effects (its locks that play by themselves, `LNM`) now reach the sound:
+  `x_lanes` keeps their values apart (`LNV`, before they wrote the step locks' `LKV`), and `x_insert_one` takes a step's
+  lock, then a clip's own lane, then the timeline's lane, then the knob (answer 9). `x_lock_held` and the effect's
+  values as they play give the same. The timeline's lanes on effects were in the sound since 516; the strips' effects
+  already took both (`sl_vals`). Test `test_heard` measures the output: the knob open 0.0254; a timeline lane shutting
+  the filter 0.0003; a clip's own lane 0.0003 (0.0254 before: fails on be719fb's `fx.c`); the clip's lane over the
+  timeline's 0.0003.
+- Answer 17 (`core/cmd.c`, `core/seq.c`, `core/store.c`, `core/devices.c`, `core/ctl_core.c`): `SCLIP` 2 chooses a
+  strip's timeline-only clip (16 to 79, one that is there; else "No such clip"), saved in `"ssel"` as it is; `SCLIP` 3 to
+  11, `SLOCK` and a strip's `PARAM_SET` work on the chosen clip, own or not. It is for editing: the strip's player keeps
+  its session clip (a project opened with one chosen plays its first). The Move's `c_lo_sel` reads it whole; its Play
+  launches the strip's last session clip.
+- Answers 14 and 15 pinned (`test_pins519`): seed 47 (an undo of a following track's timeline: its player at once);
+  seed 196 (undo and redo leave no track on an emptied clip with nothing waiting); seed 171 (the chosen clip a recording
+  gives back follows a clip moved within its track: `q_rec_moved`, built in 517).
+- clip-fuzz at 1,000 seeds, the four left after 517: three this round caused or that involve a strip, fixed and pinned:
+  427 and 701 (LINK to a session slot a row's paste emptied, a strip's: now refused "Its session clip is gone: there is
+  nothing to link it to", for tracks too), 911 (a recording withdrawn gave back a wait on a clip a move took to another
+  track, and left its track on an emptied clip: `q_rec_gone` drops the wait, and the withdrawal stops a track left on
+  an emptied clip at its launch time). Left, older and tracks-only (fails the same on `b79af18`), for the owner's fix
+  round: seed 253, REC_CLIP t 0 c 6, ARR_LAY t 0 from sixteenth 112 for 16 of clip 6 (the slot being recorded counts as
+  a clip), RECORD 0 (the recording withdrawn empties the slot): the item names an unused clip.
+- Answer 12: a scene takes every track and strip to its session, those with nothing in its row too; `tools/cmdtest.c`
+  pins it (scene 16, an empty row).

@@ -45,6 +45,8 @@ void clip_chosen_set(int t, int c, int sel)
 static void player_leave(int t, int c)
 {
     fd_play *const p = SXT(t) ? &Q.sx[t - FD_NT] : &Q.tr[t];
+    if (!SXT(t))
+        q_rec_gone(t, c);                               /* (a wait a new clip's recording keeps on it, too: clip-fuzz's seed 911, 519) */
     if (p->queued == c)
         p->queued = -1;
     if (p->clip == c && p->queued == -1)

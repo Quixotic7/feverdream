@@ -774,7 +774,7 @@ void q_sx_home(void)
 {
     int s;
     for (s = 0; s < 3; s++) {
-        Q.sx[s].clip = (int8_t)(P.ssel[s] & (FD_NC - 1)), Q.sx[s].queued = -1;
+        Q.sx[s].clip = (int8_t)(P.ssel[s] < FD_NC ? P.ssel[s] : 0), Q.sx[s].queued = -1;     /* (a timeline-only clip chosen is for editing: its first session clip, 519) */
         sx_start(s, Q.tick);
     }
 }
@@ -1888,6 +1888,9 @@ static void rn_end_at(int t, int64_t at)                /* ended at once (by tic
             p->queued = RN[t].wq;
         if (p->clip == c)
             p->clip = RN[t].was;
+        if (p->queued == -1 && p->clip >= 0 && p->clip < FD_NCA && !P.t[t].clip[p->clip].used)
+            q_launch_at(t, -1, q_when(t, -1));          /* (what it plays was emptied meanwhile, and nothing waits: it stops at its launch time, as a delete's does:
+                                                           answers 4 and 15; clip-fuzz's seed 911, 519) */
         if (P.t[t].clip_sel == c && RN[t].sel0 != c) { /* (a chosen clip is always one of the track's clips: its slot marked so, as a row's delete leaves it: E, 392) */
             P.t[t].clip_sel = RN[t].sel0 % FD_NC, fd_touch_track(t);
             if (!P.t[t].clip[P.t[t].clip_sel].used)
@@ -1921,6 +1924,11 @@ int q_rec_clip(int t) { return t >= 0 && t < FD_NT && RN[t].c1 ? RN[t].c1 - 1 : 
 int q_rec_sel0(int t) { return t >= 0 && t < FD_NT ? RN[t].sel0 : 0; }
 /* a clip of track t moved within it, from slot `from` to `to`, while a new clip is being recorded on it: what the recording keeps of the track
  * before it (the chosen clip, what its player held, the wait it had) follows that clip, as the rows move them (the design session's answer 15, 517) */
+void q_rec_gone(int t, int c)                           /* clip c left track t (moved away, deleted) while it records a new clip: a wait the recording keeps on it is dropped (519) */
+{
+    if (t >= 0 && t < FD_NT && RN[t].c1 && RN[t].wq == c)
+        RN[t].wq = -1;
+}
 void q_rec_moved(int t, int from, int to)
 {
     if (t < 0 || t >= FD_NT || !RN[t].c1 || from < 0 || from >= FD_NC || to < 0 || to >= FD_NC)

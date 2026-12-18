@@ -1514,7 +1514,8 @@ void q_rec_pass(void);                                  /* Record goes on: a new
 void q_rec_new(int t, int c, int sel0, int was, int wq, int used0);        /* clip c of track t is a new clip being recorded: it grows, and is cut when Record ends (REC_CLIP, docs/M0-AUDIT.md 365); sel0 the chosen clip before, was the clip its player held */
 int q_rec_clip(int t);                                  /* the new clip track t is recording, -1 none (383) */
 int q_rec_sel0(int t);
-void q_rec_moved(int t, int from, int to);              /* a clip moved within track t while it records a new clip: what the recording keeps follows it (517) */                                  /* .. and the track's chosen clip before it */
+void q_rec_moved(int t, int from, int to);
+void q_rec_gone(int t, int c);                          /* .. clip c left it: a wait the recording keeps on it is dropped (519) */              /* a clip moved within track t while it records a new clip: what the recording keeps follows it (517) */                                  /* .. and the track's chosen clip before it */
 void q_rec_cut(int t, int off);                         /* track t's ends at once, cut to the bars begun (empty if none began); off 1: Record goes off with it, and every other (383) */
 void q_rec_shift(int t, int from, int by);              /* a row moved: the recording on track t of row from or below follows its clip by `by` rows (383) */
 int q_count_on(void);                                   /* a count-in is under way, its end perhaps reached and the clock not yet started (G, 392) */

@@ -118,7 +118,7 @@ static void move_launch_empty(int a)
     int h;
     for (h = 0; h < FD_NT + 3; h++)
         if ((P.afol >> h & 1) && m_arr_at(m_tl(&P, h), Q.apos) < 0)
-            cmd(FC_LAUNCH, h, h < FD_NT ? P.t[h].clip_sel % FD_NC : P.ssel[h - FD_NT] % FD_NC, a, 0, 0, 0);
+            cmd(FC_LAUNCH, h, h < FD_NT ? P.t[h].clip_sel % FD_NC : P.ssel[h - FD_NT] < FD_NC ? P.ssel[h - FD_NT] : Q.sx[h - FD_NT].clip >= 0 && Q.sx[h - FD_NT].clip < FD_NC ? Q.sx[h - FD_NT].clip : 0, a, 0, 0, 0);
 }
 static void on_cc(int cc, int v)
 {

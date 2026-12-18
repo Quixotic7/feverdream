@@ -311,6 +311,17 @@ static void session(void)
     cmd(FC_LANE_TOUCH, 1, -1, DV_MIX, -1, 0, MX_LEVEL, 0, 0, 0, 0, 0);
     cmd(FC_ARR_SPAN, 1, -1, -1, 0, 0, 0, 64, 0, 0, 0, 0);
     C(FC_REC_LANES, -1, -1, 0, 0, 0, 0);
+    C(FC_SCLIP, -1, -1, 0, 2, FD_NC, 0);                /* return A's timeline-only clip chosen, to be edited (answer 17, 519), its length set; its first again */
+    C(FC_SCLIP, -1, -1, 0, 3, 12, 0);
+    C(FC_SCLIP, -1, -1, 0, 2, 0, 0);
+    {   /* a scene takes EVERY track and strip to its session, those with nothing in its row too (answer 12, 517) */
+        char d[120];
+        C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+        C(FC_SCENE, -1, -1, 15, 0, 0, 0);
+        snprintf(d, sizeof d, "after scene 16 (its row empty): afol %x", P.afol);
+        ok("a scene takes every track and strip to its session, whether or not its row holds their clip", P.afol == 0, d);
+        C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+    }
     C(FC_LAUNCH, 7, 2, 0, 0, 0, 0);
     C(FC_LAUNCH, 6, 4, 4, 0, 0, 0);
     C(FC_LAUNCH, 6, 5, 2, 0, 0, 0);

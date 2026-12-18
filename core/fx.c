@@ -1674,6 +1674,7 @@ void x_insert_reset(int t) { memset(LKM[t], 0, sizeof LKM[t]), memset(LNM[t], 0,
 void x_lock_clear(int t) { memset(LKM[t], 0, sizeof LKM[t]), MKM[t] = 0; }
 /* what the timeline's lanes hold on a track's effects (516): a layer of its own, under a step's lock and a clip's own lane (TLM above) */
 static float TLV[FD_NT][FD_NINS][FD_INSP], XHV[FD_NT][FD_NINS][FD_INSP];
+static float LNV[FD_NT][FD_NINS][FD_INSP];              /* what a clip's own lanes hold on the effects (LNM), apart from a step's locks (LKV): 519 */
 void x_tlanes(int t, const fd_lock *k, int n)
 {
     const fd_track *tr = &P.t[t &= FD_NT - 1];
@@ -1686,18 +1687,18 @@ void x_tlanes(int t, const fd_lock *k, int n)
 }
 int x_lock_held(int t, int slot, const float **v)
 {
-    uint32_t lk, tm;
+    uint32_t lk, ln, tm;
     int i;
     t &= FD_NT - 1, slot &= FD_NINS - 1;
-    lk = LKM[t][slot] | LNM[t][slot], tm = TLM[t][slot] & ~lk;
-    if (!tm) {
+    lk = LKM[t][slot], ln = LNM[t][slot] & ~lk, tm = TLM[t][slot] & ~lk & ~ln;
+    if (!ln && !tm) {
         *v = LKV[t][slot];
         return (int)lk;
     }
-    for (i = 0; i < FD_INSP; i++)                       /* (the timeline's under the clip's: 516) */
-        XHV[t][slot][i] = (tm >> i & 1u) ? TLV[t][slot][i] : LKV[t][slot][i];
+    for (i = 0; i < FD_INSP; i++)                       /* a step's lock, then a clip's own lane, then the timeline's (answer 9: 516, 519) */
+        XHV[t][slot][i] = (ln >> i & 1u) ? LNV[t][slot][i] : (tm >> i & 1u) ? TLV[t][slot][i] : LKV[t][slot][i];
     *v = XHV[t][slot];
-    return (int)(lk | tm);
+    return (int)(lk | ln | tm);
 }
 void x_mix_arr(int t, int mask, const float *v)
 {
@@ -1720,7 +1721,7 @@ void x_lanes(int t, const fd_lock *k, const uint8_t *rel, int n)
     const fd_track *tr = &P.t[t &= FD_NT - 1];
     int i, s, nx_was = 0;
     for (s = 0; s < FD_NINS; s++)
-        nx_was |= (tr->ins[s] == IN_SCOPE && ((LNM[t][s] >> SC_SHAPE) & 1u) && (int)lroundf(LKV[t][s][SC_SHAPE]) == 1) << s;
+        nx_was |= (tr->ins[s] == IN_SCOPE && ((LNM[t][s] >> SC_SHAPE) & 1u) && (int)lroundf(LNV[t][s][SC_SHAPE]) == 1) << s;
     memset(LNM[t], 0, sizeof LNM[t]), MLM[t] = 0;
     for (i = 0; i < n; i++, k++) {
         if (rel[i])
@@ -1731,10 +1732,10 @@ void x_lanes(int t, const fd_lock *k, const uint8_t *rel, int n)
         }
         for (s = 0; s < FD_NINS && k->param < FD_INSP; s++)
             if (tr->ins[s] != IN_NONE && tr->id_ins[s] == k->inst)
-                LNM[t][s] |= 1u << k->param, LKV[t][s][k->param] = k->v;
+                LNM[t][s] |= 1u << k->param, LNV[t][s][k->param] = k->v;     /* (its own values, apart from a step's locks: 519) */
     }
     for (s = 0; s < FD_NINS; s++) {                     /* a lane has brought a SCOPE's SHAPE to NEXT: counted once, as it comes */
-        const int is = tr->ins[s] == IN_SCOPE && ((LNM[t][s] >> SC_SHAPE) & 1u) && (int)lroundf(LKV[t][s][SC_SHAPE]) == 1;
+        const int is = tr->ins[s] == IN_SCOPE && ((LNM[t][s] >> SC_SHAPE) & 1u) && (int)lroundf(LNV[t][s][SC_SHAPE]) == 1;
         if (is && !((nx_was >> s) & 1))
             SCNX[t][s]++;
     }
@@ -1788,9 +1789,12 @@ const float *x_ins_now(int t, int s)
         return sl_vals(st, s, m_sx_vals(&P, st, s), NOWS[st][s]);
     }
     t &= FD_NT - 1, s &= FD_NINS - 1;
-    o = NOWV[t][s], m = LKM[t][s] | LNM[t][s];
-    for (i = 0; i < FD_INSP; i++)
-        o[i] = (m >> i) & 1u ? LKV[t][s][i] : P.t[t].insp[s][i];
+    {
+        const float *hv;
+        o = NOWV[t][s], m = (uint32_t)x_lock_held(t, s, &hv);     /* (a step's lock, a clip's lane, the timeline's: 519) */
+        for (i = 0; i < FD_INSP; i++)
+            o[i] = (m >> i) & 1u ? hv[i] : P.t[t].insp[s][i];
+    }
     return o;
 }
 /* a place, for its picture: a track's (t 0..7), a return's first (FD_NT, FD_NT + 1), or a strip's (FD_PT_STRIP(0..2),
@@ -2555,12 +2559,14 @@ void x_insert_one(int t, int s, float *l, float *r, int n)
         return;
     memcpy(held, p, sizeof held);
     i = md_mod(t, tr->id_ins[s], held, FD_INSP);        /* where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2) */
-    if (LKM[t][s] || TLM[t][s] || i) {                  /* a step's locks hold some of its values, over that; the timeline's lanes under a step's lock and a
-                                                           clip's own lane (516) */
+    if (LKM[t][s] || LNM[t][s] || TLM[t][s] || i) {     /* a step's locks hold some of its values, over that; then a clip's own lanes, then the timeline's
+                                                           (answer 9: 516; a clip's lane heard, 519) */
         for (i = 0; i < FD_INSP; i++)
             if ((LKM[t][s] >> i) & 1u)
                 held[i] = LKV[t][s][i];
-            else if ((TLM[t][s] >> i & 1u) && !(LNM[t][s] >> i & 1u))
+            else if (LNM[t][s] >> i & 1u)
+                held[i] = LNV[t][s][i];
+            else if (TLM[t][s] >> i & 1u)
                 held[i] = TLV[t][s][i];
         p = held;
     }

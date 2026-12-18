@@ -2103,7 +2103,7 @@ static int parse(fd_project *p, char *text, long sz)
         double ss[3] = { 0, 0, 0 };
         jarr(jget(root, "ssel"), ss, 3);
         for (s2 = 0; s2 < 3; s2++)
-            p->ssel[s2] = (uint8_t)((int)ss[s2] & (FD_NC - 1));
+            p->ssel[s2] = (uint8_t)((int)ss[s2] >= 0 && (int)ss[s2] < FD_NCA ? (int)ss[s2] : 0);     /* (a timeline-only clip chosen to be edited: answer 17, 519) */
         for (sx2 = sa ? sa->child : 0, s2 = 0; sx2 && s2 < 3; sx2 = sx2->next, s2++)
             for (x2 = sx2->child; x2; x2 = x2->next) {
                 const int ci = (int)jnum(x2, "i", -1);
