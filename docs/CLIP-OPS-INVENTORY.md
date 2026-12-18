@@ -147,6 +147,7 @@ The page's delete and cut (`w_clipop`), the Move's cut (`core/ctl.c:6055`). `a` 
   the source unchanged. Nothing else: no player, wait, chosen clip or timeline item changes; a playing clip keeps its
   place (`pos` counts from the loop's start).
 - Refusals, in order: `No such clip`; (5) `No such place to copy to`; `An audio clip is sound: its loop is not cut out`;
+  (5) `That slot holds no clip: there is no loop to copy` (533);
   code 2, `That clip is being recorded. Edit it when the recording ends` (either kind of recording, `rec_rule`; nothing
   ends); `In triplet feel the loop must start on a beat to be cropped`; (5) `That slot holds a clip: the loop goes into
   an empty slot`; (4) `That clip is its loop already: there is nothing to crop`.

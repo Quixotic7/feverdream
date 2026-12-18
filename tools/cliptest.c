@@ -2060,6 +2060,8 @@ static void test_crop(void)
         P.t[0].clip[2].feel = 0;
         r3 = C(FC_CLIP_OP, 0, 2, 5, 4, 0, 0) == -1000 && !strcmp(R.err, "That slot holds a clip: the loop goes into an empty slot");
         r3 = r3 && C(FC_CLIP_OP, 0, 5, 4, 0, 0, 0) == -1000 && !strcmp(R.err, "That clip is its loop already: there is nothing to crop");
+        m_clip_init(&P.t[0].clip[6]);
+        r3 = r3 && C(FC_CLIP_OP, 0, 6, 5, 9, 0, 0) == -1000 && !strcmp(R.err, "That slot holds no clip: there is no loop to copy") && !used(0, 9);
         P.t[0].clip[2].feel = 1;
         b = text();
         C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);            /* an audio track's clip */
@@ -2081,7 +2083,7 @@ static void test_crop(void)
         r5 = r5 && q_rec_slot(0, 0) == 2 && C(FC_CLIP_OP, 0, 2, 4, 0, 0, 0) == -1000 && R.code == FD_E_REC_BUSY
           && C(FC_CLIP_OP, 0, 2, 5, 11, 0, 0) == -1000 && R.code == FD_E_REC_BUSY && !P.t[0].clip[11].used && Q.rec;
         C(FC_RECORD, -1, -1, 0, 0, 0, 0);
-        snprintf(why, sizeof why, "triplet off the beat %d %d; onto a used slot, and the loop already the clip %d; audio %d; recording %d; nothing changed %d", r1, r2, r3, r4, r5, same(a, b));
+        snprintf(why, sizeof why, "triplet off the beat %d %d; onto a used slot, the loop already the clip, from an empty slot %d; audio %d; recording %d; nothing changed %d", r1, r2, r3, r4, r5, same(a, b));
         ok("532: crop and the loop into a new clip are refused in the spec's words, changing nothing; on a clip being recorded into with code 2, the recording going on",
            r1 && r2 && r3 && r4 && r5 && same(a, b), why);
         free(a), free(b);
@@ -2123,6 +2125,46 @@ static void test_crop(void)
     }
 }
 
+/* ------------------------------------------------------------------ clip-fuzz's seeds after beta 19's sequences (533, 534, 546) */
+static int plays_empty(int t) { const fd_play *p = &Q.tr[t]; return p->clip >= 0 && p->clip < FD_NCA && !used(t, p->clip) && p->queued == -1; }
+static void test_pins533(void)
+{
+    char why[300];
+    int a, b;
+    /* seed 394: a track plays on a clip moved away while the arrangement's launch waits; that launch's clip deleted, the wait dropped: it stops */
+    fresh();
+    notes(1, 0, 4), notes(1, 3, 4);
+    C(FC_ARR_PUT, 1, -1, 0, 4, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    C(FC_LAUNCH, 1, 3, 0, 0, 0, 0);
+    play(0.05);
+    C(FC_ARR_MODE, -1, -1, 1, 0, 0, 0);                 /* (every track to its arrangement: clip 0 waits) */
+    C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
+    a = Q.tr[1].clip == 3 && Q.tr[1].queued == 0;
+    C(FC_CLIP_MOVE, 1, 3, 2, 1, 0, 0);
+    C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);
+    b = !plays_empty(1);
+    play(2.5);
+    snprintf(why, sizeof why, "set up %d; after the delete plays %d (used %d) waits %d; at its launch time plays %d", a, Q.tr[1].clip, Q.tr[1].clip >= 0 ? used(1, Q.tr[1].clip) : -1,
+             Q.tr[1].queued, Q.tr[1].clip);
+    ok("533, seed 394: a dropped wait that let a track play on an emptied slot stops the track at its launch time", a && b && Q.tr[1].clip == -1, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* seed 693: the same, the wait dropped by its row taken out */
+    fresh();
+    notes(1, 0, 4), notes(1, 3, 4);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+    play(0.05);
+    C(FC_LAUNCH, 1, 3, 2, 0, 0, 0);                     /* (at the bar: it waits) */
+    C(FC_CLIP_MOVE, 1, 0, 2, 1, 0, 0);
+    a = Q.tr[1].clip == 0 && Q.tr[1].queued == 3 && !used(1, 0);
+    C(FC_SCENE_OP, -1, -1, 3, 3, 0, 0);
+    b = !plays_empty(1);
+    snprintf(why, sizeof why, "set up %d; after row 4 is taken out plays %d (used %d) waits %d", a, Q.tr[1].clip, Q.tr[1].clip >= 0 ? used(1, Q.tr[1].clip) : -1, Q.tr[1].queued);
+    ok("533, seed 693: a wait dropped by its row taken out, that let a track play on an emptied slot, stops the track at its launch time", a && b, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+}
+
 int main(void)
 {
     test_within();
@@ -2142,6 +2184,7 @@ int main(void)
     test_pins519();
     test_sclip_own();
     test_crop();
+    test_pins533();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

@@ -393,6 +393,8 @@ int cx_clip_into(const fd_clip *src, int from, int t, int c, const fd_lkind *kl,
 int cx_audio_cross(int from, int to) { return audio_cross(from, to); }
 void cx_launch_at(int t, int c, int when) { launch_at(t, c, when); }
 void cx_rec_end_on(const fd_cmd *k) { rec_end_on(k); }
+static int clip_blank(const fd_clip *cl);
+int cx_clip_blank(const fd_clip *cl) { return clip_blank(cl); }
 
 /* a name from a blob: as much as fits, ended */
 static void name_from(char *out, size_t cap, const void *blob, int n)
@@ -1506,8 +1508,12 @@ static void row_swap_in(rowsnap *q)                     /* what is kept and row 
 static void row_stop(int h, int k)
 {
     fd_play *p = h < FD_NT ? &Q.tr[h] : &Q.sx[(h - FD_NT) % 3];
-    if (p->queued == k)                                 /* a wait for the row ends; one for another row's clip still starts (V2, 330) */
+    if (p->queued == k) {                               /* a wait for the row ends; one for another row's clip still starts (V2, 330) */
         p->queued = -1;
+        if (h < FD_NT && p->clip >= 0 && p->clip != k && p->clip < FD_NCA && !P.t[h].clip[p->clip].used)
+            launch_at(h, -1, q_when(h, -1));            /* (.. and a track whose wait was all that let it play on a slot emptied before stops at its launch time, as
+                                                           a delete's does: clip-fuzz's seed 693, 533) */
+    }
     if (p->clip == k)
         q_stop_now(h);
 }

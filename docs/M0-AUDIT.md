@@ -17923,3 +17923,19 @@ names no refusal for it.
 Tests: `make check` exit 0 (clip-fuzz's 200 seeds, 0 failing); `make golden` as recorded; `make bench` no block over
 70 % (p99 at most 5.9 %). clip-fuzz at 1,000 seeds: 5 failing (223, 394, 416, 879, 933); with the new commands made no-ops, all five fail the
 same way on the engine of `cea6054`, so they were there before (531's note); they are fixed in 533, 534, 546 and 547.
+
+## 533. A dropped wait stops a track left on an emptied slot (clip-fuzz's seeds 394 and 693)
+
+- The cause: a track may play on a slot emptied under it while a launch waits (the design session's answers to F2 and
+  G1). When that wait was then dropped, by its clip deleted or moved away (`player_leave`, `core/cmd_clip.c`) or by its
+  row taken out (`row_stop`, `core/cmd.c`), nothing stopped the track: it played an empty slot with nothing waiting.
+- The fix, by the rule a delete has (Q8, 387; answers 4 and 15): where a wait is dropped and what the track plays is an
+  emptied slot, it stops at its launch time. A strip's player, which always holds its chosen clip, is left as it was.
+- `tools/cliptest.c` `test_pins533`: seed 394 (a clip moved away while the arrangement's launch waits, that launch's
+  clip then deleted) and seed 693 (the wait's row taken out); both fail before the fix and pass after it.
+- With it (the design session's answer 12, closing 532's open point): `CLIP_OP` 5 from a slot holding nothing a person
+  made (`clip_blank`, its used mark aside; now `cx_clip_blank` for `cmd_clip.c`) is refused, "That slot holds no clip:
+  there is no loop to copy", after the audio refusal. `test_crop` checks it, slot `b` left empty.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench` no block over 70 %. clip-fuzz at 1,000 seeds: 4
+failing (223, 416, 879, 933: 534, 546, 547).

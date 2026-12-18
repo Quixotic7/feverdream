@@ -41,7 +41,7 @@ void clip_chosen_set(int t, int c, int sel)
 /* ------------------------------------------------------------------ a clip that leaves its track (the owner's answers 4 and 6) */
 
 /* what plays slot c of track or strip t, the slot emptied: a launch waiting on it is dropped; if it plays and nothing else waits, the track stops at its
- * launch time (Q8, 387) */
+ * launch time (Q8, 387). So does a track whose dropped wait was all that let it play on a slot emptied before (clip-fuzz's seeds 394 and 693, 533) */
 static void player_leave(int t, int c)
 {
     fd_play *const p = SXT(t) ? &Q.sx[t - FD_NT] : &Q.tr[t];
@@ -49,7 +49,7 @@ static void player_leave(int t, int c)
         q_rec_gone(t, c);                               /* (a wait a new clip's recording keeps on it, too: clip-fuzz's seed 911, 519) */
     if (p->queued == c)
         p->queued = -1;
-    if (p->clip == c && p->queued == -1)
+    if (p->queued == -1 && p->clip >= 0 && (p->clip == c || (!SXT(t) && p->clip < FD_NCA && !cx_clip(t, p->clip)->used)))
         cx_launch_at(t, -1, q_when(t, -1));
 }
 /* the timeline's hold on session clip c of track t (or strip, FD_NT + s: 515), which is about to leave it: how many items play it, how many own clips
@@ -281,6 +281,8 @@ static int clip_crop(const fd_cmd *k, fd_reply *r)
     cl = cx_clip(t, c);
     if (cl->au || (!sx && P.t[t].type == TY_AUDIO))
         return cx_refuse(r, "An audio clip is sound: its loop is not cut out");
+    if (into && cx_clip_blank(cl))                      /* (a slot with nothing in it: the design session's answer 12) */
+        return cx_refuse(r, "That slot holds no clip: there is no loop to copy");
     if (rec_rule(k) == RR_REFUSE)                       /* it, or (5) the clip it is taken from, being recorded into, either kind: nothing ends (answer 8) */
         return cx_refuse_code(r, FD_E_REC_BUSY, REC_BUSY_LOOP);
     if (cl->feel && m_clip_start(cl) % 4)

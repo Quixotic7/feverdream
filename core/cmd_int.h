@@ -24,6 +24,7 @@ int cx_clip_into(const fd_clip *src, int from, int t, int c, const fd_lkind *kl,
 int cx_audio_cross(int from, int to);
 void cx_launch_at(int t, int c, int when);
 void cx_rec_end_on(const fd_cmd *k);
+int cx_clip_blank(const fd_clip *cl);                   /* a slot holding nothing a person made, its used mark aside (532, answer 12) */
 
 int clip_move(const fd_cmd *k, fd_reply *r);           /* cmd_clip.c: CLIP_MOVE, CLIP_COPY, CLIP_HOLD, CLIP_PUT, CLIP_OP */
 int clip_copy(const fd_cmd *k, fd_reply *r);
