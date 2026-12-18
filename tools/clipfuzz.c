@@ -34,7 +34,10 @@
  *             track's chosen clip back as the command found or left it (audit 454, answer B): where a LAUNCH came after
  *             the step undone, the chosen clips are left out of the comparison (G3). When each step was made is kept
  *             by the test beside the journal, from its depths (a push onto a full journal is taken to be any clip
- *             command, REC_CLIP or row command that took, or time that made a step)
+ *             command, REC_CLIP or row command that took, or time that made a step). The used marks of the chosen slots
+ *             compared there are put back as they were before the undo (547)
+ *
+ * Before the seeds, the shortest sequences of seeds that once failed by the test's own fault are run (pins, 547).
  *
  * Nothing is let pass. While Builder E's phase 2 was being merged, the rules today's engine broke on purpose (the owner's
  * answers 3, 4 and 6, the own-clip delete) and this test's findings (F1, F3, F4, H1 to H3) were let pass by name; each
@@ -297,17 +300,22 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy)
         for (t = 0; t < FD_NT; t++)
             recording |= q_rec_clip(t) >= 0;
         if (!recording) {
+            static uint8_t um[FD_NT + 3][FD_NCA];       /* every slot's used mark before the undo (547) */
             char *a = text(), *b;
-            int sel[FD_NT + 3];
-            for (t = 0; t < FD_NT + 3; t++)             /* (a strip's chosen clip too, as a track's: 515) */
+            int sel[FD_NT + 3], ci;
+            for (t = 0; t < FD_NT + 3; t++) {           /* (a strip's chosen clip too, as a track's: 515) */
                 sel[t] = t < FD_NT ? P.t[t].clip_sel : P.ssel[t - FD_NT];
+                for (ci = 0; ci < FD_NCA; ci++)
+                    um[t][ci] = m_tclips(&P, t)[ci].used;
+            }
             C(FC_UNDO, -1, -1, 0, 0, 0, 0);
             C(FC_UNDO, -1, -1, 1, 0, 0, 0);
             b = text();
             if (!same(a, b) && nu > 0 && chose > ust[nu - 1]) {
                 /* G3: a LAUNCH came after the step undone: the chosen clips left out of the comparison */
                 /* .. and the used mark of an empty slot that is or was chosen: the choice's own (row_chosen), not content (the design session's
-                 * answer 7, 515) */
+                 * answer 7, 515): put back as it was before the undo. Not guessed from the slot being empty: an empty clip may be a clip (a copy of one),
+                 * and a strip's chosen slot is never marked (clip-fuzz's seeds 933 and 720, 547) */
                 int moved = 0, now[FD_NT + 3], mk[FD_NT + 3][2];
                 char *c2 = 0;
                 for (t = 0; t < FD_NT + 3; t++) {
@@ -316,10 +324,10 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy)
                     if ((now[t] = *cs) != sel[t]) {
                         fd_clip *const q0 = &m_tclips(&P, t)[sel[t] % FD_NCA], *q1 = &m_tclips(&P, t)[now[t] % FD_NCA];
                         *cs = (uint8_t)sel[t], moved = 1;
-                        if (m_clip_empty(q1))           /* (the one the redo chose: its mark as it was before, unused) */
-                            mk[t][1] = q1->used, q1->used = 0;
-                        if (m_clip_empty(q0))           /* (the one chosen before: its mark as a chosen slot's) */
-                            mk[t][0] = q0->used, q0->used = 1;
+                        if (m_clip_empty(q1))           /* (the one the redo chose: its mark as it was before) */
+                            mk[t][1] = q1->used, q1->used = um[t][now[t] % FD_NCA];
+                        if (m_clip_empty(q0))           /* (the one chosen before: its mark as it was) */
+                            mk[t][0] = q0->used, q0->used = um[t][sel[t] % FD_NCA];
                     }
                 }
                 if (moved && same(a, c2 = text()))
@@ -469,12 +477,29 @@ static int shrink(step *seq, int n, int rule)
     return n;
 }
 
+/* the shortest sequences of seeds that once failed by the test's own fault, run before the seeds (547): G3's used marks put back as they were
+ * (seed 720 of 531's sequences: a strip's chosen slot; 933: an empty clip that is a clip, a copy; 827: the chosen clip after a move and a LAUNCH) */
+static const step PIN720[] = { { S_SCENE, 0, 0, 0, 2, 0 }, { S_SPAN, FD_NT, 1, 16, -1, 41 }, { S_MOVE, FD_NT, 1, FD_NT, 14, 0 }, { S_LAUNCH, FD_NT, 1, 0, 0, 0 } };
+static const step PIN933[] = { { S_LAUNCH, 5, 3, 1, 0, 0 }, { S_COPY, 5, 0, 5, 2, 0 }, { S_DELETE, 5, 3, 0, 0, 0 }, { S_LAY, 7, 2, 0, 2, 48 }, { S_UNDO, 0, 0, 0, 0, 0 },
+                               { S_LAUNCH, 5, 3, 0, 0, 0 } };
+static const step PIN827[] = { { S_LAUNCH, 4, 2, 0, 0, 0 }, { S_MOVE, 4, 2, 4, 12, 0 }, { S_LAUNCH, 4, 2, 0, 0, 0 } };
+static int pins(void)
+{
+    static const struct { const char *name; const step *seq; int n; } PIN[] = { { "720", PIN720, 4 }, { "933", PIN933, 6 }, { "827", PIN827, 3 } };
+    int i, k, rule, fails = 0;
+    char why[600];
+    for (i = 0; i < (int)(sizeof PIN / sizeof PIN[0]); i++)
+        if ((k = run(PIN[i].seq, PIN[i].n, &rule, why, sizeof why)) >= 0)
+            fails++, printf("FAIL pinned seed %s: rule %s after step %d (%s)\n", PIN[i].name, R_NAME[rule], k + 1, why);
+    return fails;
+}
+
 int main(int argc, char **argv)
 {
     static step seq[NSTEP];
     const int nseed = argc > 1 ? atoi(argv[1]) : NSEED, first = argc > 2 ? atoi(argv[2]) : 1;     /* how many seeds, from which */
     const clock_t c0 = clock();
-    int seed, fails = 0;
+    int seed, fails = pins();
     for (seed = first; seed < first + nseed; seed++) {
         int rule, k, n, i;
         char why[600];

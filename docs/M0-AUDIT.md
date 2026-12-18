@@ -17975,3 +17975,18 @@ the sequences do).
 
 Tests: `make check` exit 0; `make golden` as recorded; `make bench` no block over 70 %. clip-fuzz at 1,000 seeds: 2
 failing (827 and 933: 547).
+
+## 547. clip-fuzz's comparison of chosen clips after a LAUNCH puts back the used marks as they were (seeds 720, 827, 933)
+
+- No fault of the engine's: these failed by the test's own. Where a LAUNCH came after the step an UNDO and REDO take
+  (G3), clip-fuzz leaves the chosen clips out of its comparison and puts back the used marks of the slots chosen before
+  and after: it guessed them from the slot being empty (the one chosen before a clip, the other not). An empty clip may
+  be a clip (a copy of one: seed 933), and a strip's chosen slot is never marked (seed 720 of 531's sequences); seed
+  827 (a move, then a LAUNCH of the slot it left) is the same. The guess made the texts differ where the engine was
+  right.
+- The fix, in `tools/clipfuzz.c` only: every slot's used mark is kept before the UNDO, and the two slots' marks are put
+  back as they were. The shortest sequences of the three seeds are run before the seeds (`pins`); with the old guess
+  all three fail, with the fix none.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench` no block over 70 %. clip-fuzz at 1,000 seeds: 0
+failing.
