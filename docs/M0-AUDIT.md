@@ -17155,3 +17155,18 @@ after it) passes on `chosen` and on `undo`; seeds 152, 188 and 196 pass.
 
 Tests: `make web`; `make check` exit 0; `make golden` "the sound is as recorded". `web/js/main.js` is unchanged since the
 self-tests above.
+
+## 505. `audio-test` reads no frame before its recording: a crash on Linux since WARP's check was written (refactor phase 2's release build)
+
+GitHub's release build of `98c67b6` (phase 2 merged) passed only on `make check`'s retry: the first run stopped with
+`audio-test`, "Segmentation fault", before it printed a line. In the Move's build image (Linux, on the container's own
+disk) it crashed 25 times in 25, and on the code before phase 2 (`f0fb6f0`) 10 in 10: not phase 2's. AddressSanitizer:
+a read before the start of the recording (`OUT`), `tools/audiotest.c:349`, WARP's check of how a hit dies away: for each
+onset it sums the frames from 200 before it, and the first onset is at frame 0. A Mac's allocator leaves memory there,
+so the read went unnoticed; Linux's puts a large block on pages of its own, and the page before is often not mapped. The
+earlier green builds were luck in where the block landed.
+
+- `tools/audiotest.c`: the window starts at the first frame at most. Test only; the engine is not changed.
+
+Tests: in the image, 10 runs of 10 pass (37 checks, all passed) and the AddressSanitizer and UndefinedBehaviorSanitizer
+build is clean; on the Mac, `audio-test` all passed.

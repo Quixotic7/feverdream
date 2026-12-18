@@ -346,7 +346,7 @@ int main(void)
             n = onsets(0, nout, peak(0, nout) * 0.2f, 2000, on, 64);
             for (i = 0; i < n && on[i] + 6000 < nout; i++) {
                 double all = 0, after = 0;
-                for (j = on[i] - 200; j < on[i] + 6000; j++)
+                for (j = on[i] > 200 ? on[i] - 200 : 0; j < on[i] + 6000; j++)     /* (from the first frame at most: before it is not the recording's, M0-AUDIT 505) */
                     all += (double)OUT[j] * OUT[j], after += j > on[i] + 600 ? (double)OUT[j] * OUT[j] : 0;
                 sum += after / all, cnt++;
             }
