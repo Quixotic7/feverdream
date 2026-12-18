@@ -17939,3 +17939,22 @@ same way on the engine of `cea6054`, so they were there before (531's note); the
 
 Tests: `make check` exit 0; `make golden` as recorded; `make bench` no block over 70 %. clip-fuzz at 1,000 seeds: 4
 failing (223, 416, 879, 933: 534, 546, 547).
+
+## 534. A row's delete undone gives back the chosen clips (clip-fuzz's seeds 416 and 223)
+
+- The cause: `SCENE_OP` 3 takes row `k` out and the rows below move up; a track whose chosen clip was row `k` keeps the
+  number `k`. Its undo opens the row again and every chosen clip from row `k` on moves down one (`row_index`), so that
+  track then chose the clip after the one it had chosen. Undo did not put back what was, and the redo of a step under
+  it then disagreed (seed 416); with the first row, every track's chosen clip went to the second (the start of 223).
+- The fix, as the undo of a row put in already does (F4, 501): the delete keeps the chosen clips before it (after any
+  recording into the row has ended, as `row_take` ends it, so a withdrawn recording's choice is the one kept: seed 146
+  of the first try) and as it leaves them, with whether its `row_chosen` marked the one it left chosen. Undone, each
+  chosen clip still as the delete left it goes back to the one before it, and that mark is taken back; redone, each
+  still as the undo left it goes back to the one the delete left.
+- `tools/cliptest.c` `test_pins534`: seed 416 (the chosen row, moved to by a clip's move, deleted, undone, the move's
+  undo and redo, the delete redone), seed 223's start (the first row deleted and undone) and seed 146 (two recordings
+  waiting, one in the row deleted). Each fails before its fix and passes after it.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench` no block over 70 %. clip-fuzz at 1,000 seeds: 3
+failing (879: 546; 827 and 933: 547; 827 fails the same way on `cea6054`, reached since 533's refusal changed what
+the sequences do).

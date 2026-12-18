@@ -1611,7 +1611,31 @@ void u_row_swap(int rs)                                 /* an undo or a redo of 
             row_open(q->k), row_src_put(q->sa), row_redo_give(q, still), q->used = 1;
         }
         break;
-    case 3: if (q->used == 1) row_give(q), row_src_put(q->sb), q->used = 2; else row_take(q), row_src_put(q->sa), q->used = 1; break;
+    case 3: {                                           /* a row's delete: undone, the chosen clips as before it where they are still as it left them; redone, as it left
+                                                           them where they are still as the undo left them (as a row put in, F4 501: clip-fuzz's seed 416, 534) */
+        uint8_t still[FD_NT + 3];
+        int h;
+        if (q->used == 1) {
+            for (h = 0; h < FD_NT + 3; h++)
+                still[h] = *row_sel(h) == q->usela[h];
+            row_give(q), row_src_put(q->sb), q->used = 2;
+            for (h = 0; h < FD_NT + 3; h++)
+                if (still[h]) {
+                    const int was = q->usela[h] % FD_NC, at = was >= q->k ? was + 1 : was;     /* (where row_open moved the slot the delete left chosen) */
+                    if (q->umark[h] && at < FD_NC && at != q->usel[h])
+                        *row_used(h, at) = 0;           /* (the mark the delete's row_chosen gave it, taken back) */
+                    *row_sel(h) = q->usel[h];
+                }
+        } else {
+            for (h = 0; h < FD_NT + 3; h++)
+                still[h] = *row_sel(h) == q->usel[h];
+            row_take(q), row_src_put(q->sa), q->used = 1;
+            for (h = 0; h < FD_NT + 3; h++)
+                if (still[h])
+                    *row_sel(h) = q->usela[h];
+        }
+        break;
+    }
     }
     row_chosen();
     marks_forget();
@@ -1782,8 +1806,14 @@ static int scene_op(int k, int op, fd_reply *r)
         row_src_take(q->sb);
         if (op == 2)
             row_open(q->k);
-        else
+        else {
+            row_rec_end(q->k);                          /* (a recording into the row ends first, as row_take ends it: the chosen clips it gives back are the ones before) */
+            for (t = 0; t < FD_NT + 3; t++)             /* (the chosen clips before the delete, for its undo: 534) */
+                q->usel[t] = *row_sel(t);
             row_take(q);
+            for (t = 0; t < FD_NT + 3; t++)             /* (.. and as it leaves them, and whether its row_chosen marks the one it leaves chosen) */
+                q->usela[t] = *row_sel(t), q->umark[t] = t < FD_NT && !*row_used(t, q->usela[t] % FD_NC);
+        }
         row_src_take(q->sa);
     }
     u_push_row(op == 1 ? "PASTE SCENE" : op == 2 ? "INSERT SCENE" : "DELETE SCENE", rs);

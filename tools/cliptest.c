@@ -2165,6 +2165,60 @@ static void test_pins533(void)
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
 }
 
+static void test_pins534(void)
+{
+    char why[300], *a, *b, *c2;
+    int s1, s2, s3, s4, ur;
+    /* seed 416: a row's delete undone gives back the chosen clip it took (the chosen clip was the row deleted) */
+    fresh();
+    notes(3, 2, 2), notes(3, 5, 1);
+    C(FC_LAUNCH, 3, 2, 0, 0, 0, 0);
+    C(FC_CLIP_MOVE, 3, 2, 3, 1, 0, 0);                  /* (the chosen clip follows it to slot 2) */
+    s1 = P.t[3].clip_sel;
+    a = text();
+    C(FC_SCENE_OP, -1, -1, 1, 3, 0, 0);
+    s2 = P.t[3].clip_sel;
+    UNDO();
+    s3 = P.t[3].clip_sel;
+    c2 = text();
+    ur = same(a, c2);
+    free(c2);
+    UNDO(), REDO();                                     /* (the move undone and redone: the text as it was) */
+    c2 = text();
+    ur = ur && same(a, c2);
+    free(c2);
+    REDO();                                             /* the delete again: as it left the chosen clip */
+    s4 = P.t[3].clip_sel;
+    snprintf(why, sizeof why, "chosen %d; after the delete %d; after its undo %d, the project as before %d; redone %d", s1 + 1, s2 + 1, s3 + 1, ur, s4 + 1);
+    ok("534, seed 416: a row's delete undone gives back the chosen clips as they were before it; redone, as it left them", s1 == 1 && s3 == 1 && ur && s4 == s2, why);
+    free(a);
+    /* seed 223's start: the first row deleted and undone, every track's chosen clip stays the first */
+    fresh();
+    notes(1, 0, 2);
+    a = text();
+    C(FC_SCENE_OP, -1, -1, 0, 3, 0, 0);
+    UNDO();
+    b = text();
+    snprintf(why, sizeof why, "chosen after the undo: tracks %d %d %d %d; the project as before %d", P.t[0].clip_sel + 1, P.t[1].clip_sel + 1, P.t[2].clip_sel + 1,
+             P.t[7].clip_sel + 1, same(a, b));
+    ok("534, seed 223: the first row deleted and undone leaves every chosen clip where it was", same(a, b) && !P.t[0].clip_sel && !P.t[1].clip_sel && !P.t[7].clip_sel, why);
+    free(a), free(b);
+    /* a row deleted while a new clip waits to be recorded into it: the recording withdrawn first; undo and redo give back the chosen clips it left */
+    fresh();
+    notes(1, 0, 2);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    C(FC_REC_CLIP, 6, 6, 0, 0, 0, 0);                   /* (seed 146: a second recording, on another track and row, withdrawn with it) */
+    C(FC_REC_CLIP, 3, 2, 0, 0, 0, 0);
+    C(FC_SCENE_OP, -1, -1, 2, 3, 0, 0);
+    a = text();
+    UNDO(), REDO();
+    b = text();
+    snprintf(why, sizeof why, "track 4's chosen clip %d; undo and redo give the text back %d", P.t[3].clip_sel + 1, same(a, b));
+    ok("534, seed 146: a row deleted while a new clip waits to be recorded into it: its undo and redo give back the chosen clips the withdrawn recording left", same(a, b), why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    free(a), free(b);
+}
+
 int main(void)
 {
     test_within();
@@ -2185,6 +2239,7 @@ int main(void)
     test_sclip_own();
     test_crop();
     test_pins533();
+    test_pins534();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }
