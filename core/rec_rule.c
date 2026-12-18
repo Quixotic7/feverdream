@@ -117,7 +117,10 @@ int rec_rule(const fd_cmd *k)
                 if (q_rec_clip(i) >= 0 && q_rec_clip(i) == k->a)
                     return RR_END;
             return RR_ALLOW;
-        case FC_CLIP_OP:                                /* its clip (383) */
+        case FC_CLIP_OP:                                /* its clip (383); 4 and 5, crop and the loop into a new clip: refused on a clip being recorded into, either
+                                                           kind, and end nothing (the design session's answer 8, 532) */
+            if (k->a == 4 || k->a == 5)
+                return recorded(t, c) || (track(t) && rc >= 0 && rc == c) ? RR_REFUSE : RR_ALLOW;
             return track(t) && rc >= 0 && rc == c ? RR_END : RR_ALLOW;
         default:                                        /* REC_CLIP on its track (a second recording there: 383), and the commands that change or keep
                                                            the whole track (B2, 392): a recording on it */

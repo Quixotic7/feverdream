@@ -9,7 +9,7 @@
  * own clips laid on two tracks by the test. The strips are in it too (docs/ARRANGER-STRIPS-SPEC.md 2, docs/M0-AUDIT.md 515): clips of locks on
  * return A and the master, their items and an own clip; every clip command above names a strip (FD_NT + s) as often as a track, and ARR_LAY (from
  * the same track or strip, or another), ARR_EDIT 0 to 8 and ARR_MODE come into the sequences, on tracks and strips alike; CLIP_LOOP and CLIP_SPAN
- * too (a loop from any step: docs/BETA19-SPEC.md 4, audit 531). After every step the rules below are checked; on a failure, the seed and
+ * too (a loop from any step: docs/BETA19-SPEC.md 4, audit 531), and CLIP_OP 4 and 5 (crop to the loop, the loop into a new clip: 5, 532). After every step the rules below are checked; on a failure, the seed and
  * the shortest sequence that still fails (steps taken out one at a time while it fails). `fd-clipfuzz n first`: n seeds
  * from seed first; CLIPFUZZ_DUMP=folder writes the two texts an undo failure compared there.
  *
@@ -53,10 +53,10 @@ int u_redo_depth(void);
 #define NSTEP 60
 
 enum { S_REC_START, S_REC_BAR, S_REC_NOW, S_RECORD_ON, S_RECORD_OFF, S_LAUNCH, S_STOP, S_STOP_ALL, S_MOVE, S_COPY, S_HOLD,
-       S_PUT, S_DELETE, S_SCENE, S_UNDO, S_REDO, S_TIME, S_LAY, S_EDIT, S_MODE, S_LOOP, S_SPAN, S_N };
+       S_PUT, S_DELETE, S_SCENE, S_UNDO, S_REDO, S_TIME, S_LAY, S_EDIT, S_MODE, S_LOOP, S_SPAN, S_CROP, S_NEWLOOP, S_N };
 static const char *const S_NAME[S_N] = { "REC_CLIP", "RECORD 2 (end at the bar)", "RECORD 0 (end now)", "RECORD 1", "RECORD 0",
     "LAUNCH", "LAUNCH -1 (stop)", "STOP_ALL", "CLIP_MOVE", "CLIP_COPY", "CLIP_HOLD", "CLIP_PUT", "CLIP_OP 0", "SCENE_OP",
-    "UNDO", "REDO", "time", "ARR_LAY", "ARR_EDIT", "ARR_MODE", "CLIP_LOOP", "CLIP_SPAN" };
+    "UNDO", "REDO", "time", "ARR_LAY", "ARR_EDIT", "ARR_MODE", "CLIP_LOOP", "CLIP_SPAN", "CLIP_OP 4 (crop)", "CLIP_OP 5 (the loop into a new clip)" };
 typedef struct { uint8_t kind; int8_t t, c, a, b; int16_t n; } step;
 
 enum { R_PLAYER, R_CHOSEN, R_ITEM, R_SRC, R_RECSLOT, R_REFUSAL, R_UNDO, R_SPLAYER, R_LOOP, R_N };
@@ -157,6 +157,8 @@ static int apply(const step *s)
     case S_MODE: return C(FC_ARR_MODE, -1, -1, s->a, 0, 0, 0);
     case S_LOOP: return C(FC_CLIP_LOOP, s->t, s->c, s->n, s->a, 0, 0);
     case S_SPAN: return C(FC_CLIP_SPAN, s->t, s->c, s->a, s->n, s->b, 0);
+    case S_CROP: return C(FC_CLIP_OP, s->t, s->c, 4, 0, 0, 0);
+    case S_NEWLOOP: return C(FC_CLIP_OP, s->t, s->c, 5, s->b, 0, 0);
     }
     return 1;
 }
@@ -252,7 +254,7 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy)
                 for (k = 0; k < d1 - d0 && nr > 0; k++)
                     ust[nu++] = rst[--nr];
             else if (d1 != d0 || rd1 != rd0 || (took && d0 == d1 && rd1 == 0 && (s->kind == S_MOVE || s->kind == S_COPY || s->kind == S_PUT
-                     || s->kind == S_DELETE || s->kind == S_REC_START || (s->kind == S_SCENE && s->b) || s->kind == S_LAY || s->kind == S_EDIT)))
+                     || s->kind == S_DELETE || s->kind == S_CROP || s->kind == S_NEWLOOP || s->kind == S_REC_START || (s->kind == S_SCENE && s->b) || s->kind == S_LAY || s->kind == S_EDIT)))
             {
                 int add = d1 - d0 + (d0 == d1 ? 1 : 0), drop;
                 if (d1 < d0)
@@ -403,7 +405,9 @@ static void make(int seed, step *seq, int n)
             s->a = (int8_t)(pick(8) ? (s->t >= FD_NT ? FD_NT + pick(3) : pick(FD_NT)) : pick(FD_NT + 3));
         } else if (w < 90) s->kind = S_MODE, s->a = (int8_t)pick(2);
         else if (w < 93) s->kind = S_LOOP, s->n = (int16_t)(pick(4) ? pick(64) : pick(FD_NS + 8) - 4), s->a = (int8_t)(pick(4) ? 1 + pick(64) : pick(120) - 2);     /* (now and then past the ends) */
-        else if (w < 95) s->kind = S_SPAN, s->a = (int8_t)(pick(3) - 1 + (pick(2) ? 0 : pick(16))), s->n = (int16_t)(pick(3) ? 1 + pick(64) : -1), s->b = (int8_t)(pick(3) ? -1 : 1 + pick(16));
+        else if (w < 96) s->kind = S_CROP;
+        else if (w < 97) s->kind = S_NEWLOOP, s->b = (int8_t)(pick(8) ? slot() : pick(FD_NC + 2) - 1);
+        else if (w < 98) s->kind = S_SPAN, s->a = (int8_t)(pick(3) - 1 + (pick(2) ? 0 : pick(16))), s->n = (int16_t)(pick(3) ? 1 + pick(64) : -1), s->b = (int8_t)(pick(3) ? -1 : 1 + pick(16));
         else s->kind = S_TIME, s->n = (int16_t)(1 + pick(pick(4) ? 40 : 400));
     }
 }
@@ -420,6 +424,8 @@ static void show(const step *s)
     case S_MODE: printf("%s %d", S_NAME[s->kind], s->a); break;
     case S_LOOP: printf("%s t %d c %d from step %d for %d", S_NAME[s->kind], s->t, s->c, s->n, s->a); break;
     case S_SPAN: printf("%s t %d c %d page %d len %d pages %d", S_NAME[s->kind], s->t, s->c, s->a, s->n, s->b); break;
+    case S_CROP: printf("%s t %d c %d", S_NAME[s->kind], s->t, s->c); break;
+    case S_NEWLOOP: printf("%s t %d c %d into slot %d", S_NAME[s->kind], s->t, s->c, s->b); break;
     case S_TIME: printf("%s: %d blocks of 128", S_NAME[s->kind], s->n); break;
     default: printf("%s", S_NAME[s->kind]);
     }
