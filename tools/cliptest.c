@@ -2219,6 +2219,22 @@ static void test_pins534(void)
     free(a), free(b);
 }
 
+static void test_pins546(void)
+{
+    char why[200];
+    /* seed 879: a new clip waiting to be recorded, the rows above it taken out until it is where the chosen clip before it was; Record off withdraws it:
+       the chosen clip is a clip, marked so */
+    fresh();
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    C(FC_REC_CLIP, 7, 2, 0, 0, 0, 0);
+    C(FC_SCENE_OP, -1, -1, 1, 3, 0, 0);
+    C(FC_SCENE_OP, -1, -1, 0, 3, 0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "recording %d; track 8 chooses clip %d, used %d", q_rec_clip(7), P.t[7].clip_sel + 1, used(7, P.t[7].clip_sel));
+    ok("546, seed 879: a recording withdrawn before it began leaves its track's chosen clip one of its clips, whatever rows were taken out", q_rec_clip(7) < 0 && used(7, P.t[7].clip_sel), why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+}
+
 int main(void)
 {
     test_within();
@@ -2240,6 +2256,7 @@ int main(void)
     test_crop();
     test_pins533();
     test_pins534();
+    test_pins546();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

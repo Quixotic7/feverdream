@@ -1892,11 +1892,11 @@ static void rn_end_at(int t, int64_t at)                /* ended at once (by tic
         if (p->queued == -1 && p->clip >= 0 && p->clip < FD_NCA && !P.t[t].clip[p->clip].used)
             q_launch_at(t, -1, q_when(t, -1));          /* (what it plays was emptied meanwhile, and nothing waits: it stops at its launch time, as a delete's does:
                                                            answers 4 and 15; clip-fuzz's seed 911, 519) */
-        if (P.t[t].clip_sel == c && RN[t].sel0 != c) { /* (a chosen clip is always one of the track's clips: its slot marked so, as a row's delete leaves it: E, 392) */
+        if (P.t[t].clip_sel == c && RN[t].sel0 != c)
             P.t[t].clip_sel = RN[t].sel0 % FD_NC, fd_touch_track(t);
-            if (!P.t[t].clip[P.t[t].clip_sel].used)
-                P.t[t].clip[P.t[t].clip_sel].used = 1, fd_touch_clip(t, P.t[t].clip_sel);
-        }
+        if (!P.t[t].clip[P.t[t].clip_sel % FD_NC].used)  /* (a chosen clip is always one of the track's clips: its slot marked so, as a row's delete leaves it: E, 392;
+                                                           also where rows taken out made the one before the recording its own slot: clip-fuzz's seed 879, 546) */
+            P.t[t].clip[P.t[t].clip_sel % FD_NC].used = 1, fd_touch_clip(t, P.t[t].clip_sel % FD_NC);
     } else
         rn_cut(t, rn_bars(t, at));
     RN[t].c1 = 0, RN[t].end = -1;

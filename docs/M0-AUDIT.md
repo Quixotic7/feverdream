@@ -17958,3 +17958,20 @@ failing (223, 416, 879, 933: 534, 546, 547).
 Tests: `make check` exit 0; `make golden` as recorded; `make bench` no block over 70 %. clip-fuzz at 1,000 seeds: 3
 failing (879: 546; 827 and 933: 547; 827 fails the same way on `cea6054`, reached since 533's refusal changed what
 the sequences do).
+
+## 546. A recording withdrawn leaves its track's chosen clip a clip (clip-fuzz's seed 879; 223's end)
+
+(Audits 535 to 545 are Builders M's and P's for beta 19; the design session gave the engine's fixes 546 and 547.)
+
+- The cause: a `REC_CLIP` recording withdrawn before it began (Record off) empties its slot and gives the track's
+  chosen clip back to the one before it (`sel0`, Q3, 384), marking it a clip. Rows above taken out meanwhile move the
+  recording's slot and `sel0` up together; when the row of `sel0` itself was taken out, `sel0` became the recording's
+  own slot. The chosen clip then stayed on the slot just emptied, not marked a clip: a chosen clip that is not one of
+  the track's clips.
+- The fix, by the rule a row's delete has (E, 392): after a withdrawal, the chosen slot is always marked a clip, the
+  case above included (`core/seq.c`, the withdrawal in the recording's end).
+- `tools/cliptest.c` `test_pins546`: seed 879 (a recording waiting in row 3, rows 2 and 1 taken out, Record off); it
+  fails before the fix and passes after it.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench` no block over 70 %. clip-fuzz at 1,000 seeds: 2
+failing (827 and 933: 547).
