@@ -17990,3 +17990,116 @@ failing (827 and 933: 547).
 
 Tests: `make check` exit 0; `make golden` as recorded; `make bench` no block over 70 %. clip-fuzz at 1,000 seeds: 0
 failing.
+## 535. The Move records a new clip that grows: Record on an empty chosen slot (docs/BETA19-SPEC.md 1)
+
+- `core/ctl_buttons.c` (`CC_REC`): Record pressed, turning Record on, with the clock running, on a track that takes notes
+  (`rec_takes`, not among the returns) whose chosen slot holds no clip (`rec_new_here`, `!c_clip_has`): `REC_CLIP` (t,
+  the chosen slot) in place of `RECORD 1`, then answer 13's `move_launch_empty(0)` for the others. The slot is the chosen
+  track's chosen one: in Session Mode the empty pad pressed, in Note Mode the clip edited. Shown `REC NEW` / `CLIP n`,
+  said "Recording a new clip in slot n[ from the next bar]. It grows a bar at a time. Record again to end it." (the
+  words "from the next bar" when its launch waits for the bar).
+- Record pressed while any new clip grows (`q_rec_clip`) and the clock runs: `RECORD 2`, shown `REC ENDS` / `AT THE
+  BAR`, said "Recording ends at the bar."; pressed again while that end waits (`q_rec_ending`): `RECORD 0`, ending it
+  now. Every other case is today's toggle.
+- `CC_PLAY` from a stop with Record on and the same conditions: `REC_CLIP` in place of today's launch of the chosen
+  clip, the other tracks' launches first (`move_launch_but(2, the chosen track)`), so all start with the clock the new
+  clip starts. With COUNT IN set it is counted in, as Play is ("Count in, n bars. " before the words).
+- `rnew_watch` (each tick): the end of a new clip the Move began, by whatever ended it, shown `CLIP n` / `n BARS` and said
+  "Clip n recorded, n bars.". One that never began (emptied again) is not said.
+- The slot is taken as the engine's REC_CLIP takes one (`fd_clip_blank`, `core/cmd.c`, made callable: the design
+  session's answer 10): a used slot with no notes is a clip, and Record and Play do there what they did before beta 19,
+  with no refusal. Any other refusal of `REC_CLIP` is said once (`cmd`), nothing of success: on Record nothing else;
+  on Play, Play as before.
+- The design session's answers 1 to 7 (spec answer 7): an end before it began says nothing; one bar is `1 BAR` / "1
+  bar"; the end is said only for a clip the Move began; Record during the count-in is today's "Record off".
+- Shift + Step 14 is unchanged. `c_describe`: `rnew=` (the chosen track's new clip, -1 none), `rend=` (an end waits).
+- Tests: `tests/rec19.txt` (Record on an empty slot with the clock running, in Note Mode and in Session Mode; Record
+  again and a third time; letting it end on its bar line; Play from a stop with Record on; a used slot with no notes,
+  as before); `tests/record.txt` to the new words; `tests/rec338.txt` (Record is off once a new clip's track stops:
+  one toggle fewer); seq-test `rec_clip_count` (REC_CLIP from a stop with Record on, counted in, then growing).
+
+The red recording pad of Session Mode comes in its own commit after Builder E's 531 (answer 6).
+
+Tests: `make check` exit 0; `make golden` as recorded.
+
+## 536. Clip paste like step paste, and a cut, on the Move (docs/BETA19-SPEC.md 2, the owner's answer 1)
+
+- `core/ctl_session.c` (`session_pad`): Copy held + a clip sends `CLIP_HOLD` (t, c): the clip as it is now, into the
+  engine's held clip, one with the page's. Shown `CLIP n` / `COPIED`, said "Clip n copied"; several in one hold, the last
+  wins. Copy held + an empty slot sends `CLIP_PUT` (undo "PASTE CLIP"), shown `CLIP n` / `PASTED` (with dropped locks
+  `CLIP n PASTED` / `n LOCKS DROPPED`), said "Clip pasted to slot n" (", n locks dropped").
+- Copy let go after copying a clip (`ccb_hold`): the paste waits (`ccb_wait`). The next plain press on an empty slot
+  pastes there and the wait ends; a plain press on a clip launches it and the wait goes on; Back ends the wait (and the
+  steps' marks, `back_click`), the clipboard staying.
+- Delete held + a clip: a cut. `CLIP_HOLD`, then today's delete (a playing clip stopped at once first) under one step
+  of undo, "CUT CLIP"; shown `CLIP n` / `CUT`, said "Clip n cut". With Delete still held an empty slot pastes it
+  (`CLIP_PUT`, "PASTE CLIP"). Delete let go: the cut stays held; only Copy held + an empty slot pastes it. An empty slot
+  with Delete held and nothing cut in that hold does nothing. After a cut, each empty slot pressed in the same hold
+  pastes it, as steps do (answer 5).
+- The Move's own track-and-return mismatch check is gone: `CLIP_PUT`'s refusals are said as any refusal is
+  ("Clips paste between tracks, or between returns and master").
+- `docs/DESIGN.md` 7.7: the Session Mode table.
+- Tests: `tests/clip19.txt` (copy; the wait; a press on a clip while it waits; the paste; Back ending the wait; Copy +
+  an empty slot after Back; the cut with Delete held and its paste, twice in one hold; undo of the pastes and of the
+  cut; Delete let go
+  after a cut, the next plain press not pasting, Copy + an empty slot pasting); `tests/sxpad275.txt` to the new words.
+
+The copied pad blinking white while the paste waits comes in its own commit after Builder E's 531 (answer 6).
+
+Tests: `make check` exit 0; `make golden` as recorded.
+
+## 537. RECORD, the record settings, on Shift + Record (docs/BETA19-SPEC.md 6, answer 4)
+
+- `core/ctl_buttons.c` (`CC_REC`): Shift + Record opens `OV_RECM` (another list open is left as Back leaves it first);
+  Shift + Record again, or Back, closes it. That press never toggles Record.
+- Built as the settings list is (`core/ctl_lists.c`, `core/ctl_pages.c`, `core/ctl_sampling.c`, `core/ctl_steps.c`):
+  titled `RECORD`, drawn from the top, each row its name small and its value large (`c_ov_split`), the switch cursor;
+  the wheel chooses a row, its click the next value round, knob 1 turns it.
+  - KNOBS INTO: CLIPS or LANES, the project's `REC_LANES` (`recm_put`). Said "Knob moves recorded into the clips" /
+    "Knob moves recorded into the arrangement's lanes".
+  - REC QUANT and COUNT IN: the settings' own rows (`ST_RECQ`, `ST_COUNT`) through `setup_get` / `setup_put`, the same
+    values, said as there. Both stay in the settings list.
+- Opening it says "Record settings", then its first row. `docs/DESIGN.md` 11: the Shift + Record line, "mode" dropped.
+- KNOBS INTO's CLIPS and LANES are drawn in the small face: beside the name the large one has no room, as SOUND OUT's
+  BROWSER in the settings list.
+- `c_describe`: `rlanes=`, `recq=`, `count=`.
+- Tests: `tests/recm19.txt` (Shift + Record opens it and Record stays off; each row by the wheel's click and by knob 1;
+  Shift + Record again closes it; the settings list shows the same values; Back closes it; with COUNT IN 1, Play from a
+  stop with Record on counts in and records a new clip; the values put back).
+
+Tests: `make check` exit 0; `make golden` as recorded.
+
+## 538. The new clip's red pad and the copied clip's blink, after 531; RECORD's KNOBS row (docs/BETA19-SPEC.md 1, 2, 6; answers 6 and 13)
+
+- Merged Builder E's 531 (`b89cb87`, the loop's start on any step) into this branch first.
+- `core/leds.c` (Session Mode's pads): the slot a new clip is being recorded into (`q_rec_clip`) is red (`C_RED`) from
+  its start until it ends; while it waits for its bar it pulses green, as any queued clip. Then its own light again.
+- The copied clip's pad blinks white while Copy is held and while its paste waits (`ccb_wait`), a return's or the
+  master's too; Back, or the paste, ends it.
+- RECORD's first row is named `KNOBS` (was `KNOBS INTO`), so its value, CLIPS or LANES, is drawn in the large face as
+  every value is (answer 13); the spoken words are unchanged. `docs/DESIGN.md` 11 to match.
+- Tests: `tests/rec19.txt` (the recording slot's pad red, then not), `tests/clip19.txt` (the copied pad blinking while
+  the paste waits, steady after Back); `tests/recm19.txt` (the value large).
+- Seen on the simulator: a new clip that ends with nothing played is a used clip with no notes, and Session Mode lights
+  it as an empty slot (`c_clip_has`), as any such clip is lit today. Left as it is: the design session's separate fix.
+
+Tests: `make check` exit 0; `make golden` as recorded.
+
+## 539. Empty steps lit in the track's own colour, exact (docs/BETA19-SPEC.md 3)
+
+- `core/leds.c` (`step_led`, `lo_send`): an empty step inside the loop of a track's clip returns `LC_EMPTY`, which
+  `lo_send` lights with `led_rgb`: `FD_TRACK_RGB[track]` at `STEP_EMPTY_F` of 256, one named constant, 20 (the level
+  `kit_pad_rgb` gives a pad not heard), to be tuned once the owner has looked. A step with only its own velocity,
+  length or offset stays lit as an empty one. Nothing else changes: notes white, locks and functions full track
+  colour, the playhead green, outside the loop and past the clip dim grey, dead steps dark, Shift's own lights; a
+  return's or the master's empty steps keep their own dim (`SX_RGB` / 5); Loop Mode's pads keep `LC_DIM`.
+- `docs/DESIGN.md` 7.1's step lights line.
+- The lights' room (`plat/sim/plat_sim.c`, new `ledburst CC MAX`: the packets one frame queues for a click of a
+  control): with the playhead running, a track change queues 131 packets (56 before), 286 onto a kit, whose pads are
+  exact colours too (216 before), 127 onto track 4 (52 before). The ring holds 1024; the Move sends 20 an audio block
+  (about 230 a frame of 33 ms), so the largest is sent within two frames and never fills the ring; `led_rgb` waits
+  for the next frame where there is no room. Seen on the simulator only: the level is the owner's to judge on the Move.
+- Tests: `tests/steps19.txt` (an empty step's exact colour on tracks 1 to 3, a note white, the bursts above at most
+  400); `tests/pgate.txt` and `tests/quartet917.txt` to the exact colour.
+
+Tests: `make check` exit 0; `make golden` as recorded.

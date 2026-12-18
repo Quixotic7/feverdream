@@ -39,7 +39,7 @@ cc 14 1                 # the wheel: no second page, PATTERN is on no knob
 expect page=0
 tap 51                  # out to the chain: the steps are the clip's again
 expect in=0
-led note 20 79
+rgb note 20 130D00      # (an empty step in the loop: the track's colour, exact, at 20 of 256: 539)
 step 5                  # .. a step into the clip
 said Step 5 on
 tap 3                   # back in: the pattern as it was left

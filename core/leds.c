@@ -76,10 +76,20 @@ static void pages_led(int pad)
  * chosen track's colour, or a strip's own (the page's, part 36, at half, as its steps are: 236) */
 #define LC_COL 250
 #define LC_DIM 251
+#define LC_EMPTY 252                                    /* an empty step inside the loop: the track's own colour, exact, at STEP_EMPTY_F (docs/BETA19-SPEC.md 3, 539) */
+/* the level of an empty step inside the loop, of 256: the kit's pad not heard (kit_pad_rgb's 20). One place, to be tuned once the owner has seen it */
+#define STEP_EMPTY_F 20
 static const uint8_t SX_RGB[3][3] = { { 61, 82, 108 }, { 89, 78, 122 }, { 117, 115, 106 } };     /* A #7AA5D8, B #B29CF5, the MASTER #EAE6D4, at half */
 static void lo_send(int n, int v)
 {
     const int lo = c_lo();
+    if (v == LC_EMPTY && lo < FD_NT) {                  /* (exact RGB, as the strips' steps are: the palette's dim entries read as off on the step buttons) */
+        const uint8_t *k = FD_TRACK_RGB[C.trk];
+        led_rgb(0, n, k[0] * STEP_EMPTY_F / 256, k[1] * STEP_EMPTY_F / 256, k[2] * STEP_EMPTY_F / 256);
+        return;
+    }
+    if (v == LC_EMPTY)                                  /* a strip's: its own dim, as before */
+        v = LC_DIM;
     if (v == LC_COL || v == LC_DIM) {
         if (lo >= FD_NT) {
             const uint8_t *k = SX_RGB[(lo - FD_NT) % 3];
@@ -130,10 +140,12 @@ static uint8_t pad_led(int pad, int blink)
         const int tt = col, sc = C.scene_top + 3 - r;
         const fd_play *p = &Q.tr[tt];
         const int used = c_clip_has(tt, sc);
-        if (C.ccb_has && C.ccb_t == tt && C.ccb_c == sc && C.copy.down)
+        if (C.ccb_has && C.ccb_t == tt && C.ccb_c == sc && (C.copy.down || C.ccb_wait))     /* (and while its paste waits: docs/BETA19-SPEC.md 2, 538) */
             return blink ? C_WHITE : FD_TRACK_COL[tt];
         if (Q.playing && p->queued == sc)
             return blink ? C_GREEN : C_DGREEN;                          /* queued: pulsing green */
+        if (Q.playing && p->clip == sc && q_rec_clip(tt) == sc)
+            return C_RED;                                               /* a new clip being recorded (REC_CLIP), from its start until it ends (docs/BETA19-SPEC.md 1, 538) */
         if (Q.playing && p->clip == sc && p->queued != -1)
             return blink ? FD_TRACK_COL[tt] : FD_TRACK_DIM[tt];         /* about to stop */
         if (p->clip == sc && used)
@@ -475,7 +487,7 @@ static uint8_t step_led(int i, int blink, int fast, int shift)
             return LC_COL;
         if (C.spage[lo] >= c->pages)
             return C_DGREY;
-        return in ? LC_DIM : C_DGREY;
+        return in ? LC_EMPTY : C_DGREY;
     }
 }
 
@@ -512,7 +524,7 @@ void leds_update(uint32_t now)
             if (col > 2 || scn >= FD_NC) led_send(0, N_PAD0 + i, C_OFF);
             else {
                 const int has = !m_clip_empty(&P.sclip[col][scn]), pl = Q.playing && Q.sx[col].clip == scn;
-                const int cp = C.ccb_has && C.ccb_t == FD_NT + col && C.ccb_c == scn && C.copy.down;     /* the copied clip while Copy is held; one about to stop: as a track's (275) */
+                const int cp = C.ccb_has && C.ccb_t == FD_NT + col && C.ccb_c == scn && (C.copy.down || C.ccb_wait);     /* the copied clip while Copy is held or its paste waits (538); one about to stop: as a track's (275) */
                 led_send(0, N_PAD0 + i, (uint8_t)(cp ? (blink ? C_WHITE : C_LGREY) : Q.playing && Q.sx[col].queued == scn ? (blink ? C_GREEN : C_DGREEN)
                                         : pl && Q.sx[col].queued != -1 ? (blink ? C_LGREY : C_DGREY) : pl ? (blink ? C_WHITE : C_LGREY) : has ? C_LGREY
                                         : col == C.strk && scn == P.ssel[col] ? C_DGREY : C_OFF));

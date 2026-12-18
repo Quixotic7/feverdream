@@ -1515,6 +1515,7 @@ void q_capture_clear(void);                             /* all of them forgotten
 int q_armed(int t);                                     /* track t is armed: the chosen one, or one armed as well (docs/mockups/arm/NOTES.md) */
 void q_rec_pass(void);                                  /* Record goes on: a new pass, one step of undo for every clip it writes into */
 void q_rec_new(int t, int c, int sel0, int was, int wq, int used0);        /* clip c of track t is a new clip being recorded: it grows, and is cut when Record ends (REC_CLIP, docs/M0-AUDIT.md 365); sel0 the chosen clip before, was the clip its player held */
+int fd_clip_blank(const fd_clip *cl);                   /* a slot holding nothing a person made, as REC_CLIP takes one (cmd.c) */
 int q_rec_clip(int t);                                  /* the new clip track t is recording, -1 none (383) */
 int q_rec_sel0(int t);
 void q_rec_moved(int t, int from, int to);

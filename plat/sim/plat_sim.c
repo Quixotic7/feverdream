@@ -254,6 +254,26 @@ int main(int argc, char **argv)
                 fd_test_cmd(FC_CLIP_LAUNCH, atoi(b) - 1, atoi(c) - 1, 0, a[0] == 't' && a[1] == 'r' ? CM_TRIGGER : a[0] == 'g' ? CM_GATE : CM_TOGGLE);
             else if (!strcmp(a, "mfxdel")) fd_test_cmd(FC_MIDI_FX, atoi(b) - 1, -1, 0, atoi(c) - 1);      /* page mfxdel T PLACE: the page takes the MIDI effect at that place out (from 1) */      /* page key T NOTE: a key played on the page's keyboard into track T */
             run(40);
+        } else if (!strcmp(cmd, "ledburst")) {          /* ledburst CC MAX: what one frame queues for the lights when control CC is pressed (a track's button: a track
+                                                           change), counted in packets; at most MAX, the ring holding 1024 (docs/BETA19-SPEC.md 3, 539) */
+            uint8_t lp[20][4];
+            int k, got = 0;
+            fd_frame(screen, now);
+            while (fd_leds_take(lp, 20) > 0)
+                ;
+            midi(0xB0, atoi(a), 127);                   /* (a click: pressed and let go, no frame between) */
+            now++, fd_ui_step(now);
+            midi(0xB0, atoi(a), 0);
+            now++, fd_ui_step(now);
+            fd_frame(screen, now);
+            while ((k = fd_leds_take(lp, 20)) > 0)
+                got += k;
+            printf("ledburst %d packets\n", got);
+            if (got > atoi(b)) {
+                printf("FAIL line %d: ledburst %d packets, more than %s\n", ln, got, b);
+                fails++;
+            }
+            run(30);
         } else if (!strcmp(cmd, "rgb")) {               /* a light given an exact colour: rgb note 68 RRGGBB (in sixteens) */
             const int want = 0x1000000 | (int)strtol(c, 0, 16);
             fd_frame(screen, now);

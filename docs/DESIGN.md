@@ -979,8 +979,8 @@ As Move [9.5], with RemoteFM1's refinements, which the owner judges right (secti
 - Only Play starts and stops the transport. (Move starts it on the first note in an empty clip; this is RemoteFM1's
   rule and a small departure.)
 
-Step lights: white is a note, dim track colour an empty step in the clip, grey outside the loop, green the playhead
-[M]. Added: full track colour for a held step, blinking white for a copied step, and dark for the dead steps of a
+Step lights: white is a note, the track's own colour at a low level an empty step in the loop (exact RGB, as a kit's
+pad not heard: docs/BETA19-SPEC.md 3), grey outside the loop, green the playhead [M]. Added: full track colour for a held step, blinking white for a copied step, and dark for the dead steps of a
 triplet page. Left and Right move between pages, without wrapping. On kits the steps show the selected pad only [M].
 
 ### 7.2 Holding a step
@@ -1225,12 +1225,16 @@ In Session Mode:
 
 | Held | Then | Does |
 |---|---|---|
-| Copy | a clip | copied, dashed while it waits |
+| Copy | a clip | copied as it is now (the engine's held clip, one with the page's); its pad blinks white |
 | Copy | an empty slot | the clip pasted there; the buffer stays |
-| Copy | another clip, while one waits | replaced by it |
-| Delete | a clip | deleted at the press, crossed until Delete is let go; one Undo brings it back |
-| Delete | an empty slot | nothing: Delete never pastes a clip |
-| Copy let go | | nothing waits: the next plain press launches |
+| Copy | another clip, in the same hold | replaced by it |
+| Copy let go after copying | | the paste waits: the next plain press on an empty slot pastes there; a press on a clip launches it, the wait going on; Back ends the wait |
+| Delete | a clip | cut at the press: into the buffer, gone; one Undo brings it back |
+| Delete | an empty slot, after a cut in the same hold | the cut pasted there: a move in one hold |
+| Delete | an empty slot, nothing cut | nothing |
+| Delete let go after a cut | | the cut stays in the buffer; only Copy held + an empty slot pastes it |
+
+(Beta 19, docs/BETA19-SPEC.md 2: clips follow the steps' rules, with a clipboard of their own.)
 
 Pages in Loop Mode have a clipboard of their own and follow the step rules (section 7.4). Tracks and devices are
 copied with Copy held and deleted with Delete held (sections 4 and 6); a deleted track or device comes back with one
@@ -1409,7 +1413,7 @@ Other Shift combinations:
 | Shift + wheel turn | at the chain: move the device along its zone | [New] |
 | Shift + Sampling | Grab | [New] |
 | Shift + Loop, held | Fill (section 7.3) | [RemoteFM1] |
-| Shift + Record | record settings: mode, quantize, count-in | [RemoteFM1] |
+| Shift + Record | RECORD, the record settings: KNOBS (into the clips or the lanes), REC QUANT, COUNT IN (docs/BETA19-SPEC.md 6) | [RemoteFM1] |
 | Shift, double click | Shift latched until Shift is clicked again; the screen's corner shows the Shift symbol | [RemoteFM1 and Melodee] |
 | Undo, held | the list of recent actions; the wheel picks how far back to go | [Melodee] |
 

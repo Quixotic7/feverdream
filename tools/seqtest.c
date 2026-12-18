@@ -1897,6 +1897,32 @@ static void test_rec_move(void)
     }
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
 }
+/* The Move's Play from a stop with Record on and an empty chosen slot sends REC_CLIP (docs/BETA19-SPEC.md 1, docs/M0-AUDIT.md 535): it starts the
+ * clock itself, and with a count-in set it is counted in first, as Play is; the new clip begins with the clock and grows */
+static void test_rec_clip_count(void)
+{
+    char why[400];
+    fd_clip *cl;
+    int counting, playing0, began, grown;
+    fresh();
+    C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0);
+    settle();
+    C(FC_HOST_SET, -1, -1, 2, 1, 0, 0);                 /* COUNT IN 1 */
+    C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    cl = &P.t[1].clip[5];
+    C(FC_REC_CLIP, 1, 5, 0, 0, 0, 0);
+    counting = q_counting(), playing0 = Q.playing;
+    play(bar_s() + 0.1, 0);
+    began = Q.playing && Q.tr[1].clip == 5 && q_rec_clip(1) == 5;
+    play(bar_s(), 0);
+    grown = cl->len;
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "at REC_CLIP: counting %d, playing %d; after the bar counted: began %d; a bar on: len %d; stopped: len %d, recording %d",
+             counting, playing0, began, grown, cl->len, q_rec_clip(1));
+    ok("REC_CLIP from a stop with Record on is counted in, then records a clip that grows", counting > 0 && !playing0 && began && grown >= 32 && cl->len >= 16 && q_rec_clip(1) < 0, why);
+    C(FC_HOST_SET, -1, -1, 2, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+}
 static void test_rec_clip(void)
 {
     char why[600];
@@ -3593,6 +3619,7 @@ static const struct { const char *name; void (*fn)(void); } TESTS[] = {
     { "row_last_guard", test_row_last_guard },
     { "rec_move", test_rec_move },
     { "rec_clip", test_rec_clip },
+    { "rec_clip_count", test_rec_clip_count },
     { "clip_hold", test_clip_hold },
     { "clip_move", test_clip_move },
     { "clip_move_undo", test_clip_move_undo },

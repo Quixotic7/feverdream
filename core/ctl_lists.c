@@ -194,6 +194,11 @@ void c_ov_item(int i, char *out, int cap)
         }
         else snprintf(out, (size_t)cap, "EXIT");
         break;
+    case OV_RECM:
+        if (i == RM_KNOBS) snprintf(out, (size_t)cap, "KNOBS %s", P.rlanes ? "LANES" : "CLIPS");
+        else if (i == RM_QUANT) snprintf(out, (size_t)cap, "REC QUANT %s", C.set_recq ? "ON" : "OFF");
+        else snprintf(out, (size_t)cap, "COUNT IN %s", COUNT_NAME[C.set_count % 3]);
+        break;
     case OV_MACRO:
         if (i == 0) snprintf(out, (size_t)cap, "NAME");
         else snprintf(out, (size_t)cap, "COUNT %d", T()->nmac);
@@ -291,6 +296,12 @@ int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
         else snprintf(val, (size_t)vcap, "%s", PF_SENS[C.pf_sens % 3]);
         return 1;
     }
+    if (C.ov == OV_RECM) {                              /* as the settings' rows: the name small, the value large (docs/BETA19-SPEC.md 6) */
+        static const char *const L[RM_N] = { "KNOBS", "REC QUANT", "COUNT IN" };     /* (KNOBS, so its value is large: answer 13) */
+        snprintf(lab, (size_t)lcap, "%s", L[i >= 0 && i < RM_N ? i : 0]);
+        snprintf(val, (size_t)vcap, "%s", i == RM_KNOBS ? (P.rlanes ? "LANES" : "CLIPS") : i == RM_QUANT ? (C.set_recq ? "ON" : "OFF") : COUNT_NAME[C.set_count % 3]);
+        return 1;
+    }
     if (C.ov == OV_SETUP && !setup_do(i)) {
         static const char *const L[9] = { "SPEECH", "SOUND OUT", "METRO", "REC QUANT", "GRAB", "COUNT IN", "CLOCK OUT", "FM-1", "WHEEL" };
         snprintf(lab, (size_t)lcap, "%s", L[i < 9 ? i : 0]);
@@ -359,6 +370,8 @@ int c_ov_knob(float *v)
         has = 1, x = C.ov_sel == 0 ? (float)C.pf_fixed : C.ov_sel == 1 ? (float)C.pf_level / 127.0f : (float)(C.ov_sel == 2 ? C.pf_curve : C.pf_sens) / 2.0f;
     else if (C.ov == OV_SETUP && !setup_do(C.ov_sel))
         has = 1, x = (float)setup_get(C.ov_sel) / (float)(setup_n(C.ov_sel) - 1);
+    else if (C.ov == OV_RECM)
+        has = 1, x = (float)recm_get(C.ov_sel) / (float)(recm_n(C.ov_sel) - 1);
     else if (C.ov == OV_PMENU && C.ov_sel == 8)
         has = 1, x = (float)(P.col & 15) / 15.0f;
     else if (C.ov == OV_MACRO && C.ov_sel == 1)
@@ -379,6 +392,8 @@ const char *c_ov_title(void)
 {
     if (C.ov == OV_PAGES)
         return "PAGES";
+    if (C.ov == OV_RECM)
+        return "RECORD";
     static const char *const N[] = { "", "SETTINGS", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "CLIP TOOLS", "PAD SOUND", "", "", "PROJECTS", "PAD LAYOUT", "INSTRUMENT", "TOOLS", "PAD FUNCTIONS", "PROJECT", "NAME", "ADD DEVICE", "TRACK", "COPY TO" };
     static char tb[20];
     if (C.ov == OV_TRACK) {
@@ -483,6 +498,7 @@ int c_ov_cur(int row)
     case OV_ADDI: return CUR_DO;
     case OV_PADFN: return row == 1 ? CUR_VALUE : CUR_CHOICE;
     case OV_ROUTE: return CUR_CHOICE;
+    case OV_RECM: return CUR_CHOICE;
     default: return CUR_DO;
     }
 }
@@ -512,6 +528,8 @@ void ov_say(void)
         padfn_say(C.ov_sel);
     else if (C.ov == OV_SETUP)
         setup_say(C.ov_sel);
+    else if (C.ov == OV_RECM)
+        recm_say(C.ov_sel);
     else if (C.ov == OV_PATCH && C.ov_edit == 1)
         say("%s", C.ov_sel ? QT_OUT_SAY[C.ov_sel % QO_N] : "Pull the cable out");
     else if (C.ov == OV_PATCH && C.ov_edit == 2)
@@ -867,6 +885,11 @@ void ov_open(int ov)
     C.br.moved = C.now, C.br.dir = 0;                   /* (every list is drawn as the sound browser is, and slides as it does) */
     switch (ov) {
     case OV_SETUP: C.ov_n = ST_N; break;
+    case OV_RECM:                                       /* its own name aloud, as the settings say theirs (docs/BETA19-SPEC.md 6) */
+        C.ov_n = RM_N;
+        say("Record settings");
+        ov_say();
+        return;
     case OV_TRACK:
         C.ov_n = 0;
         if (C.trow_sx) {                                /* a return's or the master's (281): its effects racks; NAME is not there, a return keeps its name */

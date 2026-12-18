@@ -11,7 +11,7 @@
 typedef struct { uint8_t down, held, used; uint32_t t; } btn;
 
 enum { MODE_NOTE, MODE_SESSION };
-enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME, OV_ADDI, OV_TRACK, OV_TRKTO, OV_MACRO, OV_ROUTE, OV_MFX, OV_MFXOPT, OV_MOD, OV_MODOPT, OV_MODMAP, OV_PATCH, OV_WTAB, OV_PAGES };
+enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME, OV_ADDI, OV_TRACK, OV_TRKTO, OV_MACRO, OV_ROUTE, OV_MFX, OV_MFXOPT, OV_MOD, OV_MODOPT, OV_MODMAP, OV_PATCH, OV_WTAB, OV_PAGES, OV_RECM };
 /* what a click on a list's row does, which the cursor at its left shows (docs/M0-AUDIT.md 89) */
 enum { CUR_BACK, CUR_OPEN, CUR_NEW, CUR_USE, CUR_DO, CUR_CHOICE, CUR_VALUE, CUR_SOUND, CUR_PRESS, CUR_READ };
 /* what the controls ask of app.c about the person's own presets and kits, which are files (docs/M0-AUDIT.md 44) */
@@ -127,6 +127,7 @@ typedef struct {
     int cb_n, cb_hold, cb_cut, cb_armed, cb_trk, cb_clip;
     uint32_t cb_mark[8];                /* the steps marked as copied, a bit a step */
     int ccb_has, ccb_t, ccb_c;
+    int ccb_hold, ccb_wait, ccb_cut;    /* a clip copied in this hold of Copy; the paste waits for the next plain press on an empty slot; a clip cut in this hold of Delete (docs/BETA19-SPEC.md 2) */
     int pcb_has;
     /* the last notes: what a click on an empty step enters */
     uint8_t last[FD_NT][FD_CHORD], lastv[FD_NT][FD_CHORD], nlast[FD_NT], chording[FD_NT];
@@ -192,6 +193,7 @@ typedef struct {
     int sampling, rec_src;              /* the layer is up; what it records from, RS_* */
     int rec_ask, rec_t, rec_c;          /* asked of app.c, which may take the time: a recording begun. One more than its source; the track and the clip */
     int rec_seen, rec_wt, rec_wc, rec_au;       /* a recording seen under way: where, and what its clip played before */
+    int rnew, rnew_seen;                        /* a new clip the Move's Record began (REC_CLIP): track * 16 + slot + 1, 0 none; seen playing (beta 19 1) */
     int rec_pad;                        /* the pad that began the recording, while it is still down; -1 */
     int rec_slot;                       /* asked of app.c with rec_ask: a kit's pad to record into; -1: an audio track's clip */
     uint32_t rec_pad_t, howl_until;     /* when that pad went down; until when a second press lets the input be heard beside the speaker */

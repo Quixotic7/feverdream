@@ -450,12 +450,12 @@ void c_proj_done(int what, int ok, const char *text)
     }
     if (what == PROJ_OPEN || what == PROJ_NEW) {
         int t;
-        C.sampling = 0, C.rec_seen = 0, C.rec_pad = -1, C.mixer = 0, C.mix_from = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0, C.ov = OV_NONE;
+        C.sampling = 0, C.rec_seen = 0, C.rnew = 0, C.rec_pad = -1, C.mixer = 0, C.mix_from = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0, C.ov = OV_NONE;
         C.mapv = C.grab = C.tcb = 0;
         free(C.dcb), C.dcb = 0, C.dcb_kind = DC_NONE;   /* (a device copied names sounds the project it left stores) */
         C.tset = 0;                                     /* (nothing of the hand's on the project before stays: its settings page, where its pitches stood, its last notes) */
         memset(C.pbase, 0, sizeof C.pbase), memset(C.lastsemi, 0, sizeof C.lastsemi), memset(C.nlast, 0, sizeof C.nlast);
-        C.cb_n = 0, C.cb_armed = 0, C.ccb_has = 0, C.pcb_has = 0, C.edit_open = 0;
+        C.cb_n = 0, C.cb_armed = 0, C.ccb_has = 0, C.ccb_wait = 0, C.ccb_cut = 0, C.pcb_has = 0, C.edit_open = 0;
         memset(C.cb_mark, 0, sizeof C.cb_mark), memset(C.step, 0, sizeof C.step), memset(C.spage, 0, sizeof C.spage);
         memset(C.page, 0, sizeof C.page), memset(C.indev, 0, sizeof C.indev);
         for (t = 0; t < FD_NT; t++)

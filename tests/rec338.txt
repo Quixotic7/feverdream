@@ -11,8 +11,8 @@ tap 43                  # scene 1's button: nothing of row 1 holds a clip yet, b
 said Scene 1 stops
 wait 2100
 expect pclip=-1         # the recording track stopped, at the bar
+expect rec=0            # (a new clip since beta 19: its track stopping ended it, and Record with it, docs/M0-AUDIT.md 535)
 tap 58
-tap 86
 tap 85
 tap 50                  # Note Mode
 cc 49 127               # among the returns: return A, a step on its clip 1

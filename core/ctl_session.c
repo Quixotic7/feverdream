@@ -582,6 +582,33 @@ static void scene_launch(int sc)                        /* every lane owner's cl
     say(any ? "Scene %d queued" : "Scene %d: all clips stop", sc + 1);
 }
 
+/* a clip copied, cut or pasted (docs/BETA19-SPEC.md 2): shown as "CLIP n" over what was done, and said */
+static void clip_said(int sc, const char *did, const char *says)
+{
+    char a[16];
+    snprintf(a, sizeof a, "CLIP %d", sc + 1);
+    toast(a, did);
+    say("Clip %d %s", sc + 1, says);
+}
+static int clip_paste(int t, int sc)                    /* the engine's held clip onto slot sc: one step of undo; its refusals said as any are */
+{
+    keep("PASTE CLIP");
+    if (!clipx(FC_CLIP_PUT, t, sc, 0, 0, 0, 0))
+        return 0;
+    if (R.result > 0) {                                 /* locks whose kind of device this track has not (261) */
+        char a[24], b[24];
+        snprintf(a, sizeof a, "CLIP %d PASTED", sc + 1);
+        snprintf(b, sizeof b, "%d LOCK%s DROPPED", (int)R.result, R.result == 1 ? "" : "S");
+        toast(a, b);
+        say("Clip pasted to slot %d, %d lock%s dropped", sc + 1, (int)R.result, R.result == 1 ? "" : "s");
+    } else {
+        char a[16];
+        snprintf(a, sizeof a, "CLIP %d", sc + 1);
+        toast(a, "PASTED");
+        say("Clip pasted to slot %d", sc + 1);
+    }
+    return 1;
+}
 static int16_t g_sess_held[32];                         /* a session pad held on a clip it launched: one more than its track * 16 + clip; its release is the clip's (a GATE's stops it) */
 int lo_has(int lo, int c);
 void session_pad(int pad, int vel)
@@ -597,33 +624,33 @@ void session_pad(int pad, int vel)
         snprintf(who, sizeof who, "%s", sx_name(col));
     else
         snprintf(who, sizeof who, "Track %d", col + 1);
-    if (C.copy.down) {
+    if (C.copy.down) {                                  /* Copy held: a clip copied as it is now, or the held one pasted onto an empty slot (docs/BETA19-SPEC.md 2) */
         if (lo_has(t, sc)) {
-            C.ccb_has = 1, C.ccb_t = t, C.ccb_c = sc, cb_unarm();
-            say("Clip copied");
-        } else if (C.ccb_has && (C.ccb_t >= FD_NT) != sx) {     /* between a track and a return or the master: refused, in the page's words (275) */
-            toast("NOT DONE", "");
-            if (sx)
-                say("A clip of a track holds notes: it is pasted onto a track. %s's clips hold locks only", who);
-            else
-                say("A clip of %s holds locks only: it is pasted onto a return or the master", sx_name((C.ccb_t - FD_NT) % 3));
-        } else if (C.ccb_has) {
-            keep("PASTE CLIP");
-            if (clipx(FC_CLIP_COPY, C.ccb_t, C.ccb_c, t, sc, 0, 0) && R.result > 0)     /* locks whose kind of device this track has not (261) */
-                say("Clip pasted, %d lock%s dropped", (int)R.result, R.result == 1 ? "" : "s");
-            else if (!R.err[0])
-                say("Clip pasted");
-        }
+            if (cmd(FC_CLIP_HOLD, t, sc, 0, 0, 0, 0)) {
+                C.ccb_has = 1, C.ccb_t = t, C.ccb_c = sc, C.ccb_hold = 1, C.ccb_wait = 0, cb_unarm();
+                clip_said(sc, "COPIED", "copied");
+            }
+        } else
+            clip_paste(t, sc);
         return;
     }
-    if (C.del.down) {
+    if (C.del.down) {                                   /* Delete held: a clip cut, one step of undo; after a cut in this hold, an empty slot pastes it */
         if (lo_has(t, sc)) {
+            if (!cmd(FC_CLIP_HOLD, t, sc, 0, 0, 0, 0))
+                return;
+            C.ccb_has = 1, C.ccb_t = t, C.ccb_c = sc, C.ccb_wait = 0, C.ccb_cut = 1;
             if (pl->clip == sc)
                 cmd(FC_LAUNCH, t, -1, 3, 0, 0, 0);
-            keep("DELETE CLIP");
-            clipx(FC_CLIP_OP, t, sc, 0, 0, 0, 0);
-            msg("CLIP", "DELETED");
-        }
+            keep("CUT CLIP");
+            if (clipx(FC_CLIP_OP, t, sc, 0, 0, 0, 0))
+                clip_said(sc, "CUT", "cut");
+        } else if (C.ccb_cut)
+            clip_paste(t, sc);
+        return;
+    }
+    if (C.ccb_wait && !c_shift() && !lo_has(t, sc)) {   /* Copy let go after copying: the next plain press on an empty slot pastes there, and the wait ends */
+        if (clip_paste(t, sc))
+            C.ccb_wait = 0;
         return;
     }
     if (sx)

@@ -575,6 +575,9 @@ void ov_press(void)
     case OV_ROUTE:                                      /* a place: on, or off */
         rt_set(C.ov_sel, !rt_on(C.ov_sel));
         return;
+    case OV_RECM:                                       /* a choice: the next, and round, as the settings' (docs/BETA19-SPEC.md 6) */
+        recm_put(C.ov_sel, (recm_get(C.ov_sel) + 1) % recm_n(C.ov_sel));
+        return;
     case OV_SETUP:                                      /* a choice: the next, and round */
         if (C.ov_sel == ST_PAGE) {                      /* where the page is: shown whole, and said */
             char a[20] = "NO PAGE", b[20] = "HERE";
