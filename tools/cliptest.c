@@ -1930,6 +1930,199 @@ static void test_sclip_own(void)
     }
 }
 
+/* ------------------------------------------------------------------ 532: crop to the loop (CLIP_OP 4), the loop into a new clip (5) */
+static uint32_t g_rng = 12345;
+static int rn(int n) { g_rng ^= g_rng << 13, g_rng ^= g_rng >> 17, g_rng ^= g_rng << 5; return (int)(g_rng % (uint32_t)n); }
+static fd_bk g_ev0[4096], g_ev1[4096];
+/* a random clip c of track t: notes anywhere in its 256 steps (micro-offsets, lengths, conditions, ratchets, mutes), locks, a loop from any step */
+static void crop_clip(int t, int c, int feel_ok)
+{
+    fd_clip *const q = &P.t[t].clip[c];
+    const int kit = P.t[t].type == TY_KIT;
+    int i, n = 1 + rn(60), start, len;
+    m_clip_init(q);
+    q->used = 1, q->speed = (uint8_t)(2 + rn(5)), q->dir = (uint8_t)rn(3), q->feel = (uint8_t)(feel_ok && !rn(4));
+    snprintf(q->name, sizeof q->name, "SRC");
+    for (i = 0; i < n; i++) {
+        const int st = rn(FD_NS), at = m_note_add(q, st, kit ? 36 + rn(8) : 48 + rn(24), 1 + rn(127), 1 + rn(4 * FD_SUB), rn(47) - 23);
+        if (at >= 0 && !rn(5))
+            q->n[at].cond = (uint8_t)(1 + rn(9));       /* (a cycle's condition: the same each run) */
+        if (at >= 0 && !rn(6))
+            q->n[at].nrt = (uint8_t)rn(3);
+    }
+    for (i = 0; i < 12; i++)
+        m_lock_set(q, rn(FD_NS), P.t[t].id_src, rn(4), (float)rn(100) / 100.f);
+    for (i = 0; i < 6; i++) {
+        const int st = rn(FD_NS);
+        q->t[st].cond = (uint8_t)rn(4), q->t[st].ratch = (uint8_t)(1 + rn(3)), q->t[st].flags = (uint8_t)(rn(5) ? 0 : TF_MUTE);
+    }
+    start = rn(4) ? rn(FD_NS) : 16 * rn(16);
+    if (q->feel)
+        start -= start % 4;                             /* (triplet feel crops only from a beat: answer 9) */
+    len = 1 + rn(FD_NS - start);
+    if (rn(2) && len > 48)
+        len = 1 + rn(48);
+    q->la = (uint16_t)(start / 16), q->lo = (uint8_t)(start % 16), q->len = (uint16_t)len;
+    q->pages = (uint16_t)((start + len + 15) / 16 + rn(3));
+    m_clip_bound(q);
+}
+static int bake_same(int t, int c0, int c1, char *why, size_t nwhy)
+{
+    const int a = q_bake(t, c0, 8, g_ev0, 4096), b = q_bake(t, c1, 8, g_ev1, 4096);
+    int i;
+    for (i = 0; i < a && i < b; i++)
+        if (g_ev0[i].tick != g_ev1[i].tick || g_ev0[i].pitch != g_ev1[i].pitch || g_ev0[i].vel != g_ev1[i].vel || g_ev0[i].len != g_ev1[i].len)
+            break;
+    if (a == b && i == a)
+        return 1;
+    snprintf(why, nwhy, "%d and %d note events; the first that differs, %d: tick %lld pitch %d against tick %lld pitch %d", a, b, i,
+             i < a ? (long long)g_ev0[i].tick : -1LL, i < a ? g_ev0[i].pitch : -1, i < b ? (long long)g_ev1[i].tick : -1LL, i < b ? g_ev1[i].pitch : -1);
+    return 0;
+}
+static void test_crop(void)
+{
+    static fd_clip orig, made;
+    char why[300] = "";
+    int i, t, bad = 0, runs = 0, refused = 0, notes_heard = 0, own = 0;
+    /* the invariant: the cropped clip played from its start gives the note events the original's loop gave, at the same ticks; op 5's clip is
+       op 4's result, with its slot's own name; the source of op 5 unchanged */
+    fresh();
+    C(FC_TRACK_TYPE, 0, -1, 0, 0, 0, 0);
+    C(FC_TRACK_TYPE, 1, -1, 2, 0, 0, 0);
+    C(FC_SEQ_TYPE, 1, -1, 1, 0, 0, 0);                  /* a kit under LANES: lanes with a length of their own stay as they are (answer 9) */
+    for (i = 0; i < 400 && !bad; i++) {
+        t = i % 2;
+        crop_clip(t, 2, 1);
+        if (t == 1 && rn(2)) {                          /* own lengths for a lane or two */
+            P.t[t].clip[2].lane[rn(8)].len = (uint8_t)(1 + rn(FD_LANE_MAX));
+            P.t[t].clip[2].lane[rn(8)].len = (uint8_t)(1 + rn(FD_LANE_MAX));
+            own++;
+        }
+        m_clip_init(&P.t[t].clip[9]);
+        m_clip_init(&P.t[t].clip[3]);
+        P.t[t].clip[3] = P.t[t].clip[2];                /* (the original's copy, played beside the cropped one) */
+        orig = P.t[t].clip[2];
+        if (C(FC_CLIP_OP, t, 9, 5, 0, 0, 0) != -1000 || C(FC_CLIP_OP, t, 2, 5, 9, 0, 0) == -1000) {
+            snprintf(why, sizeof why, "run %d: the loop into a new clip refused: %s", i, R.err), bad = 1;
+            break;
+        }
+        made = P.t[t].clip[9];
+        if (memcmp(&orig, &P.t[t].clip[2], sizeof orig)) {
+            snprintf(why, sizeof why, "run %d: op 5 changed its source", i), bad = 1;
+            break;
+        }
+        if (C(FC_CLIP_OP, t, 2, 4, 0, 0, 0) == -1000) { /* the loop already the whole clip: refused, and the same */
+            refused++;
+            if (strcmp(R.err, "That clip is its loop already: there is nothing to crop") || memcmp(&orig, &P.t[t].clip[2], sizeof orig)) {
+                snprintf(why, sizeof why, "run %d: crop refused: %s", i, R.err), bad = 1;
+                break;
+            }
+            m_clip_crop(t == 1 ? &P.t[t] : 0, &orig, &P.t[t].clip[2]);
+        }
+        snprintf(made.name, sizeof made.name, "%s", P.t[t].clip[2].name);
+        if (memcmp(&made, &P.t[t].clip[2], sizeof made) || P.t[t].clip[9].name[0]) {
+            snprintf(why, sizeof why, "run %d (track %d): op 5's clip is not op 4's result (name \"%s\")", i, t + 1, P.t[t].clip[9].name), bad = 1;
+            break;
+        }
+        if (P.t[t].clip[2].la || P.t[t].clip[2].lo || P.t[t].clip[2].len != orig.len || P.t[t].clip[2].pages != (orig.len + 15) / 16) {
+            snprintf(why, sizeof why, "run %d: cropped la %d lo %d len %d pages %d (was len %d)", i, P.t[t].clip[2].la, P.t[t].clip[2].lo, P.t[t].clip[2].len, P.t[t].clip[2].pages, orig.len), bad = 1;
+            break;
+        }
+        if (!bake_same(t, 3, 2, why + snprintf(why, sizeof why, "run %d (track %d, loop from %d for %d, feel %d, dir %d): ", i, t + 1, m_clip_start(&orig), orig.len, orig.feel, orig.dir),
+                       sizeof why - 80)) {
+            bad = 1;
+            break;
+        }
+        notes_heard += q_bake(t, 2, 8, g_ev0, 4096) > 0;
+        runs++;
+    }
+    if (!bad)
+        snprintf(why, sizeof why, "%d random clips and loops on a synth and a kit under LANES (%d with lanes of their own length), %d heard, %d already their loop", runs, own, notes_heard, refused);
+    ok("532: the cropped clip played from its start gives the original loop's note events at the same ticks; op 5's new clip is op 4's result", !bad && notes_heard > runs / 2, why);
+
+    /* the refusals, in the spec's words, each changing nothing */
+    {
+        char *a, *b;
+        int r1, r2, r3, r4, r5;
+        fresh();
+        C(FC_TRACK_TYPE, 0, -1, 0, 0, 0, 0);
+        crop_clip(0, 2, 0);
+        P.t[0].clip[2].la = 0, P.t[0].clip[2].lo = 2, P.t[0].clip[2].len = 20, P.t[0].clip[2].feel = 1;
+        m_clip_bound(&P.t[0].clip[2]);
+        m_clip_init(&P.t[0].clip[4]);
+        P.t[0].clip[4].used = 1;
+        m_clip_init(&P.t[0].clip[5]);
+        P.t[0].clip[5].used = 1, P.t[0].clip[5].len = 20, P.t[0].clip[5].pages = 2;
+        m_note_add(&P.t[0].clip[5], 3, 60, 100, 24, 0);
+        a = text();
+        r1 = C(FC_CLIP_OP, 0, 2, 4, 0, 0, 0) == -1000 && !strcmp(R.err, "In triplet feel the loop must start on a beat to be cropped");
+        r2 = C(FC_CLIP_OP, 0, 2, 5, 9, 0, 0) == -1000 && !strcmp(R.err, "In triplet feel the loop must start on a beat to be cropped");
+        P.t[0].clip[2].feel = 0;
+        r3 = C(FC_CLIP_OP, 0, 2, 5, 4, 0, 0) == -1000 && !strcmp(R.err, "That slot holds a clip: the loop goes into an empty slot");
+        r3 = r3 && C(FC_CLIP_OP, 0, 5, 4, 0, 0, 0) == -1000 && !strcmp(R.err, "That clip is its loop already: there is nothing to crop");
+        P.t[0].clip[2].feel = 1;
+        b = text();
+        C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);            /* an audio track's clip */
+        P.t[3].clip[1].used = 1;
+        r4 = C(FC_CLIP_OP, 3, 1, 4, 0, 0, 0) == -1000 && !strcmp(R.err, "An audio clip is sound: its loop is not cut out")
+          && C(FC_CLIP_OP, 3, 1, 5, 6, 0, 0) == -1000 && !strcmp(R.err, "An audio clip is sound: its loop is not cut out");
+        /* recording into it, either kind: refused with code 2, the recording going on */
+        P.t[0].clip[2].feel = 0;
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        C(FC_REC_CLIP, 0, 7, 0, 0, 0, 0);
+        play(0.3);
+        r5 = C(FC_CLIP_OP, 0, 7, 4, 0, 0, 0) == -1000 && R.code == FD_E_REC_BUSY && q_rec_clip(0) == 7
+          && C(FC_CLIP_OP, 0, 7, 5, 10, 0, 0) == -1000 && R.code == FD_E_REC_BUSY && q_rec_clip(0) == 7 && !P.t[0].clip[10].used;
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+        C(FC_LAUNCH, 0, 2, 0, 0, 0, 0);                 /* the transport's Record into the clip that plays (from its launch time on) */
+        play(2.5);
+        C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+        play(0.1);
+        r5 = r5 && q_rec_slot(0, 0) == 2 && C(FC_CLIP_OP, 0, 2, 4, 0, 0, 0) == -1000 && R.code == FD_E_REC_BUSY
+          && C(FC_CLIP_OP, 0, 2, 5, 11, 0, 0) == -1000 && R.code == FD_E_REC_BUSY && !P.t[0].clip[11].used && Q.rec;
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+        snprintf(why, sizeof why, "triplet off the beat %d %d; onto a used slot, and the loop already the clip %d; audio %d; recording %d; nothing changed %d", r1, r2, r3, r4, r5, same(a, b));
+        ok("532: crop and the loop into a new clip are refused in the spec's words, changing nothing; on a clip being recorded into with code 2, the recording going on",
+           r1 && r2 && r3 && r4 && r5 && same(a, b), why);
+        free(a), free(b);
+    }
+
+    /* one step of undo each, named; a playing clip keeps its place in the loop */
+    {
+        int pos0, pos1, plays, u1, u2, names;
+        char *a, *b, *c2;
+        fresh();
+        C(FC_TRACK_TYPE, 0, -1, 0, 0, 0, 0);
+        crop_clip(0, 2, 0);
+        P.t[0].clip[2].la = 1, P.t[0].clip[2].lo = 4, P.t[0].clip[2].len = 24, P.t[0].clip[2].feel = 0;
+        m_clip_bound(&P.t[0].clip[2]);
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        C(FC_LAUNCH, 0, 2, 0, 0, 0, 0);
+        play(0.7);
+        a = text();
+        pos0 = Q.tr[0].pos;
+        C(FC_CLIP_OP, 0, 2, 4, 0, 0, 0);
+        pos1 = Q.tr[0].pos, plays = Q.tr[0].clip == 2;
+        names = u_newest_is("CROP CLIP", 0);
+        b = text();
+        UNDO();
+        c2 = text();
+        u1 = same(a, c2);
+        REDO();
+        free(c2), c2 = text();
+        u1 = u1 && same(b, c2);
+        free(c2);
+        C(FC_CLIP_OP, 0, 2, 5, 12, 0, 0);
+        names = names && u_newest_is("NEW CLIP FROM LOOP", 0);
+        UNDO();
+        u2 = !P.t[0].clip[12].used;
+        snprintf(why, sizeof why, "place %d then %d, still playing %d; undo and redo of the crop %d, of the new clip %d; undo names %d", pos0, pos1, plays, u1, u2, names);
+        ok("532: a crop and a new clip from the loop are one step of undo each, CROP CLIP and NEW CLIP FROM LOOP; a playing clip keeps its place in the loop",
+           pos0 == pos1 && plays && u1 && u2 && names, why);
+        free(a), free(b);
+    }
+}
+
 int main(void)
 {
     test_within();
@@ -1948,6 +2141,7 @@ int main(void)
     test_heard();
     test_pins519();
     test_sclip_own();
+    test_crop();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

@@ -2426,6 +2426,40 @@ void m_clip_double(fd_clip *c)
     m_clip_fit(c);
 }
 
+/* clip s cropped to its loop, into d (not s): what lies in the loop moved to the clip's start, the rest taken out: the notes on its steps (their
+ * micro-offsets and lengths kept), the locks and the step values on them. The loop then starts at step 0, the clip has ceil(len / 16) pages, its
+ * length as it was; its name, speed, feel, direction and the rest kept. A kit lane under LANES with a length of its own (m_lane_own: k its track,
+ * 0 a strip's) does not follow the loop: its notes are left as they are (docs/BETA19-SPEC.md 5, answer 9, audit 532) */
+void m_clip_crop(const fd_track *k, const fd_clip *s, fd_clip *d)
+{
+    const int s0 = m_clip_start(s), n = s->len < 1 ? 1 : s->len;
+    int i;
+    *d = *s;
+    d->nn = 0, d->nl = 0;
+    for (i = 0; i < s->nn; i++) {
+        const fd_note *q = &s->n[i];
+        if (k && q->pitch >= 36 && q->pitch < 36 + FD_NLANE && m_lane_own(k, s, q->pitch - 36))
+            d->n[d->nn++] = *q;
+        else if (q->step >= s0 && q->step < s0 + n) {
+            d->n[d->nn] = *q;
+            d->n[d->nn++].step = (uint8_t)(q->step - s0);
+        }
+    }
+    for (i = 0; i < s->nl; i++)
+        if (s->l[i].step >= s0 && s->l[i].step < s0 + n) {
+            d->l[d->nl] = s->l[i];
+            d->l[d->nl++].step = (uint8_t)(s->l[i].step - s0);
+        }
+    memset(d->n + d->nn, 0, sizeof d->n[0] * (size_t)(FD_NN - d->nn));     /* (no stray bytes: a clip is compared by its bytes for undo) */
+    memset(d->l + d->nl, 0, sizeof d->l[0] * (size_t)(FD_NL - d->nl));
+    for (i = 0; i < FD_NS; i++)
+        if (i < n)
+            d->t[i] = s->t[s0 + i];
+        else
+            m_trig_default(&d->t[i]);
+    d->la = 0, d->lo = 0, d->len = (uint16_t)n, d->pages = (uint16_t)((n + 15) / 16);
+}
+
 /* ------------------------------------------------------------------ undo */
 #define NUNDO 12
 /* a track's chain of devices: which they are, their values, their ids. A kit's pads are not in it. */

@@ -840,6 +840,7 @@ void u_mark_move(int t, int from, int to, int sel, int sela);       /* the newes
 extern int u_mv_sel, u_mv_sela;
 void u_mark_rec(int sel0);                              /* the newest step is REC_CLIP's own; sel0 the chosen clip before it (395) */
 extern int u_rc_t, u_rc_c, u_rc_sel;                    /* the last undo or redo took back REC_CLIP's own step: its track, slot, the chosen clip before; u_rc_t -1 none */
+void m_clip_crop(const fd_track *k, const fd_clip *s, fd_clip *d);     /* s cropped to its loop, into d: CLIP_OP 4 and 5 (532) */
 void m_clip_bound(fd_clip *c);                          /* its loop within its 256 steps, its pages reaching the loop's end (395) */
 int u_redo_depth(void);                                 /* the steps that can be redone now */
 int u_depth(void);                                      /* the steps that can be undone now */

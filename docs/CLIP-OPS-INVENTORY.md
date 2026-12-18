@@ -139,6 +139,19 @@ The page's delete and cut (`w_clipop`), the Move's cut (`core/ctl.c:6055`). `a` 
   it stay.
 - **Undo and redo:** the clip swapped back whole. The recording that was cut is not resumed.
 
+## Crop to the loop, and the loop into a new clip: CLIP_OP a 4 and 5 (52): `core/cmd_clip.c`, `clip_crop` (audit 532)
+
+- Writes: a 4, clip `c` whole (`m_clip_crop`: the notes, locks and step values in the loop moved to the start, the rest
+  taken out; a kit lane under LANES with a length of its own left as it is; `la` 0, `lo` 0, `ceil(len / 16)` pages).
+  a 5, empty slot `b` of the same track (or strip) with that result, its name empty (the slot's own, CLIP n), `src` 0;
+  the source unchanged. Nothing else: no player, wait, chosen clip or timeline item changes; a playing clip keeps its
+  place (`pos` counts from the loop's start).
+- Refusals, in order: `No such clip`; (5) `No such place to copy to`; `An audio clip is sound: its loop is not cut out`;
+  code 2, `That clip is being recorded. Edit it when the recording ends` (either kind of recording, `rec_rule`; nothing
+  ends); `In triplet feel the loop must start on a beat to be cropped`; (5) `That slot holds a clip: the loop goes into
+  an empty slot`; (4) `That clip is its loop already: there is nothing to crop`.
+- Undo: one step, `CROP CLIP` (clip `c`) or `NEW CLIP FROM LOOP` (slot `b`), unless the sender names it.
+
 ## The scene row commands: SCENE_OP (111): `core/cmd.c:1520`, `scene_op`
 
 `a` the row `k`, `b` the operation. The Move's COPY, PASTE and DELETE (`core/ctl.c:6123`); the page's `w_sceneop`.

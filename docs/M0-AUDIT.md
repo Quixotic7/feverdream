@@ -17889,6 +17889,41 @@ after CLIP_MOVE then CLIP_OP 0, or SCENE_OP 3) and 720 and 933 (rule undo); all 
 `cea6054` with `CLIP_LOOP` made a no-op, so they were there before; the new commands only changed the random sequences
 that reach them. Not fixed here: given to the design session.
 
+## 532. Crop a clip to its loop, or its loop into a new clip: CLIP_OP 4 and 5 (docs/BETA19-SPEC.md 5, engine part; answers 8, 9)
+
+- `core/model.c` `m_clip_crop(k, s, d)`: what lies in the loop of `s` moved to the clip's start, into `d`: the notes on
+  its steps (micro-offsets and lengths kept), the locks and the step values on them; the rest taken out. The loop then
+  starts at step 0 (`la` 0, `lo` 0), the clip has `ceil(len / 16)` pages, its length unchanged; name, speed, feel,
+  direction and the rest kept. A kit lane under LANES with a length of its own (`m_lane_own`) does not follow the loop:
+  its notes are neither moved nor taken out (answer 9).
+- `core/cmd_clip.c` `clip_crop`, reached from `clip_op` for `a` 4 and 5. **4** crops clip `c` in place: one step of
+  undo, "CROP CLIP"; a playing clip keeps its place in the loop (its playhead counts from the loop's start). **5** puts
+  the crop of clip `c` into empty slot `b` (0..15) of the same track or strip, its name empty (the slot's own, CLIP n),
+  the source unchanged: one step of undo, "NEW CLIP FROM LOOP". The result is how many locks were dropped (none: the
+  same track).
+- Refusals, each changing nothing: an audio clip, or any clip of an audio track, "An audio clip is sound: its loop is
+  not cut out" (answer 8); clip `c` being recorded into, by REC_CLIP or the transport's Record (`rec_rule`: `CLIP_OP` 4
+  and 5 refuse, ops 0 to 3 still end the recording, RC_ENDS unchanged), code 2 with REC_BUSY's words, the recording
+  going on (answer 8); a loop in triplet feel whose start is not a multiple of 4, "In triplet feel the loop must start
+  on a beat to be cropped" (answer 9); 5 onto a used slot, "That slot holds a clip: the loop goes into an empty slot";
+  4 on a clip that is its loop already (starting at step 0, its pages its loop's, nothing past it), "That clip is its
+  loop already: there is nothing to crop". `docs/CLIP-OPS-INVENTORY.md` lists them.
+- `tools/cliptest.c` `test_crop`: the tool test of the invariant: 400 random clips (notes anywhere with micro-offsets,
+  lengths, conditions and ratchets, muted steps, locks, speeds, forward, backward and pendulum, triplet feel from a
+  beat) and random loops from any step, on a synth and on a kit under LANES with lanes of their own length: the cropped
+  clip baked from its start (`q_bake`, 8 bars) gives the original's note events at the same ticks, and op 5's clip is
+  op 4's result byte for byte but its name. A change that does not move the step values fails it (tried). Then each
+  refusal in its words, changing nothing, both kinds of recording with code 2; one step of undo each, named; a playing
+  clip's place kept.
+- `tools/clipfuzz.c`: `CLIP_OP` 4 and 5 come into the sequences (5 now and then onto a used slot or past the slots).
+
+Not decided here: `CLIP_OP` 5 from a slot with no clip is not refused (it makes an empty clip in `b`, used); the spec
+names no refusal for it.
+
+Tests: `make check` exit 0 (clip-fuzz's 200 seeds, 0 failing); `make golden` as recorded; `make bench` no block over
+70 % (p99 at most 5.9 %). clip-fuzz at 1,000 seeds: 5 failing (223, 394, 416, 879, 933); with the new commands made no-ops, all five fail the
+same way on the engine of `cea6054`, so they were there before (531's note); they are fixed in 533, 534, 546 and 547.
+
 ## 541. The clip's loop marks by step or by bar, following the zoom (docs/BETA19-SPEC.md 4, page part; answers 2 and 6)
 
 - `web/js/main/17-routes-lower.js` (`drawClip`, the loop's two marks): a mark lands on any step while a step is drawn 8

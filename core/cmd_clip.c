@@ -257,6 +257,59 @@ int clip_put(const fd_cmd *k, fd_reply *r)
     return 1;
 }
 
+/* ------------------------------------------------------------------ CLIP_OP 4 and 5: the clip cropped to its loop, or its loop into a new clip
+ * (docs/BETA19-SPEC.md 5, the design session's answers 8 and 9, audit 532) */
+
+static const char *const REC_BUSY_LOOP = "That clip is being recorded. Edit it when the recording ends";     /* (cmd.c's REC_BUSY's words) */
+/* would cropping change it? Its loop already starts at step 0 and is the whole clip: nothing lies past it that crop would take out */
+static int crop_same(const fd_clip *a, const fd_clip *b)
+{
+    return a->la == b->la && a->lo == b->lo && a->pages == b->pages && a->len == b->len && a->nn == b->nn && a->nl == b->nl
+        && !memcmp(a->n, b->n, sizeof a->n[0] * a->nn) && !memcmp(a->l, b->l, sizeof a->l[0] * a->nl) && !memcmp(a->t, b->t, sizeof a->t);
+}
+static int clip_crop(const fd_cmd *k, fd_reply *r)
+{
+    static fd_clip out;                                 /* (a clip is large: the file's temporary, 391) */
+    const int t = k->t, c = k->c, sx = SXT(t), into = k->a == 5, b = k->b;
+    const fd_clip *cl;
+    const char *nm;
+    /* ---- every refusal */
+    if (c < 0 || c >= FD_NCA)
+        return cx_refuse(r, "No such clip");
+    if (into && (b < 0 || b >= FD_NC))
+        return cx_refuse(r, "No such place to copy to");
+    cl = cx_clip(t, c);
+    if (cl->au || (!sx && P.t[t].type == TY_AUDIO))
+        return cx_refuse(r, "An audio clip is sound: its loop is not cut out");
+    if (rec_rule(k) == RR_REFUSE)                       /* it, or (5) the clip it is taken from, being recorded into, either kind: nothing ends (answer 8) */
+        return cx_refuse_code(r, FD_E_REC_BUSY, REC_BUSY_LOOP);
+    if (cl->feel && m_clip_start(cl) % 4)
+        return cx_refuse(r, "In triplet feel the loop must start on a beat to be cropped");
+    if (into && cx_clip(t, b)->used)
+        return cx_refuse(r, "That slot holds a clip: the loop goes into an empty slot");
+    m_clip_crop(sx ? 0 : &P.t[t], cl, &out);
+    if (!into && crop_same(&out, cl))
+        return cx_refuse(r, "That clip is its loop already: there is nothing to crop");
+    /* ---- the step of undo, then the write */
+    nm = cx_name() ? cx_name() : into ? "NEW CLIP FROM LOOP" : "CROP CLIP";
+    u_group_begin(nm);
+    if (sx)
+        cx_sx_keep(nm, t - FD_NT, into ? b : c);
+    else
+        u_push(nm, t, into ? b : c), cx_kept(t, into ? b : c);
+    u_group_end();
+    if (into) {
+        out.name[0] = 0;                                /* (the slot's own name: CLIP n) */
+        out.src = 0;
+        r->result = cx_clip_into(&out, t, t, b, 0, 0);
+    } else {
+        fd_clip *const w = cx_clip(t, c);
+        *w = out;                                       /* (what plays it keeps its place in the loop: its playhead counts from the loop's start) */
+        cx_touch_clip(t, c);
+    }
+    return 1;
+}
+
 /* ------------------------------------------------------------------ CLIP_OP: a delete (0), doubled (1), notes on their steps (2), emptied kept (3) */
 
 int clip_op(const fd_cmd *k, fd_reply *r)
@@ -268,6 +321,8 @@ int clip_op(const fd_cmd *k, fd_reply *r)
     const char *const nm = cx_name() ? cx_name() : "EDIT";
     tl_hold h = { 0, 0, -1 };
     int sel = -1, i;
+    if (k->a == 4 || k->a == 5)
+        return clip_crop(k, r);
     /* ---- every refusal, and what it will write */
     if (del && tlo) {
         h = tl_hold_of(t, c);                           /* the timeline's items of it become an own clip (the owner's answer 6; a strip's too, 515) */
