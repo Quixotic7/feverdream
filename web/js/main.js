@@ -91,6 +91,7 @@ const FRESH = new URLSearchParams(location.search).has("fresh");       // a look
 if (!FRESH) try { Object.assign(ui, JSON.parse(localStorage.getItem("fd.ui") || "{}")); } catch {}
 if (ui.bcat === "CHAINS") ui.bcat = "RACKS";         // (the browser's CHAINS are RACKS since docs/DEVICES-PLAN.md 1.3)
 if (!Array.isArray(ui.lanes) || ui.lanes.length !== 3) ui.lanes = [0, 1, 2];
+delete ui.abwd;                                         // (a page opened: the arranger's zoom is the project's step, 513)
 let kept = "";
 const keep = () => { const j = JSON.stringify(ui); if (j === kept || FRESH) return; kept = j; try { localStorage.setItem("fd.ui", j); } catch {} };
 
@@ -2869,6 +2870,7 @@ const fakeNo = (m, code, words) => ({ data: { answer: { id: (m && m.id) >>> 0, o
 // (and, as one opened at the Move reaches the page by its epoch: the commands waiting for answers, a kit's take-off and the kit heard,
 // silently, and a drag in progress, dropped with its end not sent; the next edit is a step of undo of its own. Notes held on keys stay)
 function projectGone() {
+  delete ui.abwd;                                       // (another project: the arranger's zoom is its own step again, 513)
   landWaits = []; recNews = []; pending.clear();
   const b = kitBack; kitBack = null; kitOff = null; kitTry = null;
   if (b && b.next) b.next(false);                       // (its waiter told: not taken off, nothing said)
@@ -3531,11 +3533,9 @@ function drawTop() {
   [["SESSION", "SESS"], ["ARRANGE", "ARR"], ["MIX", "MIX"]].forEach(([nm, sh], i) => {
     const on = i === 2 ? mixView : i === 1 ? arrange : !arrange && !mixView;
     button(vx(i), 5, VW[i], 13, tight ? sh : nm, on, { tip: on ? nm + " view is shown" : ["The session view: clips to launch by hand", "The arrange view: the clips along a timeline, which then plays", "The mix view: the mixer in place of the clips, every track's fader, sends and pan the whole height, with the In/Out section if it is shown"][i],
-      click: () => { if (i === 2) setMix(); else setArrange(i === 1); } }, ACC.top);
+      click: () => { lastHalf = "upper"; if (i === 2) setMix(); else setArrange(i === 1); } }, ACC.top);
   });
   if (s[8] & 8) { const ax = vx(1) + VW[1] - 7; rect(ax + 1, 7, 3, 5, REC); rect(ax, 8, 5, 3, REC); }      // the session is being written into the arrangement
-  const keys = "SPACE PLAY   TAB NOTES OR DEVICES   A TO K KEYS", kx = (small ? kx0 + tw(rn + " " + sn0) : 498 + tw(sn0)) + 20;
-  if (rightStart - kx > tw(keys) + 12) text(kx + ((rightStart - kx - tw(keys)) >> 1), 8, keys, DIM);     // only where it fits between the two halves
   rect(0, 23, W, 1, LINE);
 }
 // the project as a file: saved from the audio thread's copy, opened into it
@@ -4314,11 +4314,14 @@ nameIn.addEventListener("blur", () => renameEnd(true));
 // ---------------------------------------------------------------- the arrange view: the tracks' clips along a timeline
 // Each track is a row and time runs across in bars. An item is one of the track's clips for a number of bars. Drag
 // across an empty stretch to lay the track's chosen clip there (its C button chooses which); drag an item to move it
-// and its right edge to change its length; Delete takes the chosen one out. On the ruler a click moves the playhead
-// and a drag sets the loop. While this view is up the timeline plays, not the session's launches.
+// and its right edge to change its length; Delete takes the chosen one out. On the ruler a click moves the playhead.
+// Over the ruler, the loop strip (docs/M0-AUDIT.md 512): the loop drawn in it, dragged by its ends or its middle, or
+// drawn anew where there is none; a click on it, or on the LOOP switch at the ruler's left, turns it on or off. While
+// this view is up the timeline plays, not the session's launches.
 // The timeline counts in sixteenths, sixteen to a bar (docs/mockups/arranger/NOTES.md 3). GRID: what laying, moving,
-// trimming, splitting, the loop, the playhead's click and a lane's points land on. BWD: a bar's width in dots, 12 to
-// 96 by the zoom. The track list is 14 dots wider than it was, for each track's lanes button (5).
+// trimming, splitting, the loop, the playhead's click and a lane's points land on. BWD: a bar's width in dots, any
+// whole number from 12 to 96 (513): the page's own (ui.abwd), the project keeping the nearest of the four steps. The track list is 14 dots wider than it was, for each track's lanes button (5).
+const LSH = 6;                                          // the loop strip's height, over the ruler (512)
 const TLW = 135, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
 const AGRID = [16, 8, 4, 2, 1], AGRIDW = ["BAR", "HALF BAR", "BEAT", "1/8", "1/16"], AZOOM = [12, 24, 48, 96];
 let BWD = 24;
@@ -4327,6 +4330,25 @@ const gridI = () => S ? Math.min(4, (S.state[8] >> 15) & 7) : 0, zoomI = () => S
 const agrid = () => AGRID[gridI()];
 const asnap = (p) => Math.max(0, Math.round(p / agrid()) * agrid());       // the grid line nearest
 const afloor = (p) => Math.max(0, Math.floor(p / agrid()) * agrid());      // the grid line at or before
+// The arranger's zoom (513): dragged up or down on the ruler (left or middle button), the wheel over the ruler, or
+// Cmd or Ctrl with the wheel over the timeline. The time under the pointer stays under it. The width is the page's
+// (ui.abwd), any whole number of dots from 12 to 96; the project keeps the nearest of 12, 24, 48 and 96, sent when a
+// zoom ends (answer 1). A project loaded or a page opened starts from the project's step (projectGone)
+let arrZ0 = null, arrWheel = null;                      // a drag's zoom as it began; a wheel's, until it has been still 300 ms (answer 8)
+function arrZoomAt(bw, at, ax) { const nb = Math.max(12, Math.min(96, Math.round(bw))); ui.abwd = nb; BWD = nb; arrX = Math.max(0, at * nb - ax); }
+function arrZoomEnd(bw0) {
+  if (BWD === bw0) return;
+  keep();
+  const zi = AZOOM.reduce((b, z, i) => (Math.abs(z - BWD) < Math.abs(AZOOM[b] - BWD) ? i : b), 0);
+  if (zi !== zoomI()) send("w_arrgrid", -1, zi);
+  say("A BAR IS " + BWD + " DOTS WIDE.");
+}
+function arrWheelZoom(dy, at, ax) {
+  if (!arrWheel) arrWheel = { f: BWD, bw0: BWD, t: 0 };
+  arrWheel.f = Math.max(12, Math.min(96, arrWheel.f * Math.exp(-dy * 0.004)));
+  arrZoomAt(arrWheel.f, at, ax);
+  clearTimeout(arrWheel.t); arrWheel.t = setTimeout(() => { const w = arrWheel; arrWheel = null; if (w) arrZoomEnd(w.bw0); }, 300);
+}
 const posWords = (p) => "bar " + (Math.floor(p / 16) + 1) + (p % 16 ? ", sixteenth " + (p % 16 + 1) : "");
 let lastPick = "";                                     // what a press or a list's row chose last, where Delete looks first: "point" (a timeline lane's point), "item" (a timeline item), or "" (the design session's P1, P2: docs/M0-AUDIT.md 358)
 let arrange = false, arrX = 0, selArr = null, ghost = null, ARH = 20, lastLoop = [0, 64], arrCopy = null, selPt = null;
@@ -4418,10 +4440,16 @@ const arrClip = new Array(8).fill(-1);
 // The MIX view (the session's own mixer, in the clips' place): the tracks' headers, the In/Out section when it is
 // shown, and the faders the whole height under them, so a small or zoomed window reaches them without resizing.
 let mixView = false;
+// Tab switches what was last worked in (docs/M0-AUDIT.md 510): the upper half (the session's clips, the arranger's
+// timeline, the mixer, the top bar's SESSION / ARRANGE / MIX) or the lower half (the device bar, the devices, the clip
+// tab, the routes tab). A page just opened counts the lower half. lastFlat: SESSION or MIX, whichever was shown last
+// before ARRANGE, where Tab from ARRANGE goes back to
+let lastHalf = "lower", lastFlat = "session";
+function tabViews() { if (!arrange) setArrange(true); else if (lastFlat === "mix") setMix(); else setArrange(false); }
 function setMix() { if (arrange) setArrange(false); mixView = true; say("THE MIXER IS SHOWN IN PLACE OF THE CLIPS."); }
 // While the session is written to the timeline, the arrange view opens to watch it and the writing goes on: the
 // session still drives the tracks (docs/mockups/arranger/NOTES.md 6). Otherwise the timeline drives them
-function setArrange(on) { arrange = on; mixView = false; selArr = null; selPt = null; if (!(on && S && (S.state[8] & 8))) send("w_arrmode", on ? 1 : 0); }
+function setArrange(on) { if (on && !arrange) lastFlat = mixView ? "mix" : "session"; arrange = on; mixView = false; selArr = null; selPt = null; if (!(on && S && (S.state[8] & 8))) send("w_arrmode", on ? 1 : 0); }
 const arrWriting = () => !!(S && (S.state[8] & 8));
 const WRITING_WHY = "The session is being written here: the timeline is for looking until the writing ends (its button in the top bar)";
 function arrParse() {                                   // each track's items: { at, len, clip, off }, in sixteenths (js/view.js)
@@ -4492,9 +4520,19 @@ function arrPaste(t, at) {                              // the copied item laid 
 }
 function chainSign(x, y, c) { box(x, y + 1, 5, 5, c); box(x + 3, y + 1, 5, 5, c); }      // the chain: an item that plays its session clip
 function laneSign(x, y, c, open) { for (let i = 0; i < 3; i++) { if (open) rect(x + 1 + i, y + 2 + i, 6 - 2 * i, 1, c); else rect(x + 3 + i, y + i, 1, 7 - 2 * i, c); } }
+// The loop turned on or off (512), by its switch or a click on it: off, it keeps its place in lastLoop, as before
+// (a loop's end: its last sixteenth as posWords writes it, but a bar's sixteenth 16 is the bar alone, as a bar's first is; answer 9)
+const loopEndWords = (p) => p % 16 === 15 ? "bar " + (Math.floor(p / 16) + 1) : posWords(p);
+const arrLoopWords = (a, n) => "THE LOOP IS ON, FROM " + posWords(a).toUpperCase() + " TO THE END OF " + loopEndWords(a + n - 1).toUpperCase() + ".";
+let loopNow = [0, 0, 0, 0];                             // the loop a drag in the strip has sent last: start, length, on, and whether it sent any (for its words at the let-go)
+function loopTurn(la, ln) {
+  if (ln) { lastLoop = [la, ln]; send("w_arrloop16", la, 0); say("THE LOOP IS OFF."); }
+  else { send("w_arrloop16", lastLoop[0], lastLoop[1]); say(arrLoopWords(lastLoop[0], lastLoop[1])); }
+}
+function loopSaid() { if (loopNow[3]) { loopNow[3] = 0; say(arrLoopWords(loopNow[0], loopNow[1])); } }
 function drawArrange() {
-  const s = S.state, items = arrParse(), top = SY + HEAD, ox = OX, gx = TLW, gw = W - gx, playing = s[0] > 0, abar = s[9], frac = s[12], la = s[10], ln = s[11], writing = arrWriting();
-  BWD = AZOOM[zoomI()];
+  const s = S.state, RY = SY + LSH, items = arrParse(), top = RY + HEAD, ox = OX, gx = TLW, gw = W - gx, playing = s[0] > 0, abar = s[9], frac = s[12], la = s[10], ln = s[11], writing = arrWriting();
+  BWD = ui.abwd >= 12 && ui.abwd <= 96 ? ui.abwd | 0 : AZOOM[zoomI()];
   const pw = BWD / 16, lanes = [0, 1, 2, 3, 4, 5, 6, 7].map(arrLanes), lh = lanes.map((l) => l.reduce((n, q) => n + q.h, 0));
   ARH = Math.max(14, Math.min(30, Math.floor((TABY - top - lh.reduce((a, b) => a + b, 0)) / 8)));
   { let y = top; ARY = lanes.map((l, t) => { const at = y; y += ARH + lh[t]; return at; }); }
@@ -4504,16 +4542,15 @@ function drawArrange() {
   const sx = Math.round(arrX), x16 = (p) => gx + Math.round(p * pw) - sx, bx = (b) => x16(b * 16), posAt = (p) => Math.max(0, Math.floor((p.x - ox - gx + sx) / pw));
   const mp = mouse.x - ox >= gx ? posAt(mouse) : -1;
   // the corner: the loop, or while the session is written here WRITING; and the way to the master's devices
-  if (writing) { rect(3, SY + 4, 5, 5, REC); text(12, SY + 3, "WRITING", REC); hit(0, SY, 64, HEAD, { tip: WRITING_WHY }); }
-  else {
-    const lt = ln ? "LOOP " + (la % 16 || ln % 16 ? (posWords(la) + "-").replace("bar ", "") : Math.floor(la / 16) + 1 + "-") + Math.ceil((la + ln) / 16) : "NO LOOP";
-    const ol = hit(0, SY, 64, HEAD, { tip: ln ? "The loop is from " + posWords(la) + " to the end of " + posWords(la + ln - 1) + ". Click to take it off" : "No loop. Click to bring the last one back, or drag along the ruler",
-      click: () => { if (ln) { lastLoop = [la, ln]; send("w_arrloop16", la, 0); } else send("w_arrloop16", lastLoop[0], lastLoop[1]); } });
-    text(3, SY + 3, lt.slice(0, 10), ol ? PAL[sel.t] : INK);
+  if (writing) { rect(3, RY + 4, 5, 5, REC); text(12, RY + 3, "WRITING", REC); hit(0, RY, 64, HEAD, { tip: WRITING_WHY }); }
+  else {                                                // the LOOP switch: a block of the loop's colour while it is on, dark while it is off (512)
+    const ol = hit(0, RY, 64, HEAD, { tip: "The loop is " + (ln ? "on" : "off") + ". Click to turn it " + (ln ? "off" : "on"), click: () => loopTurn(la, ln) });
+    fillr(2, RY + 1, 60, 11, ln ? HEADC : OFF); if (ol) box(2, RY + 1, 60, 11, INK);
+    text(2 + ((60 - tw("LOOP")) >> 1), RY + 3, "LOOP", ln ? PAPER : INK);
   }
-  button(66, SY + 1, 40, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
+  button(66, RY + 1, 40, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
     click: () => { if (showMaster) select(sel.t, sel.c); else { selectStrip(2); ui.tab = 0; } } });
-  rect(0, SY + HEAD - 1, W, 1, LINE);
+  rect(0, RY + HEAD - 1, W, 1, LINE);
   rect(gx - 1, SY, 1, TABY - SY, LINE);
   // the tracks, down the left
   for (let t = 0; t < 8; t++) {
@@ -4558,16 +4595,39 @@ function drawArrange() {
     const every = BWD >= 24 ? 1 : 2;
     for (let b = Math.floor(sx / BWD); bx(b) < W; b++) {
       const x = bx(b);
-      rect(x, SY + (b % 4 ? 8 : 0), 1, b % 4 ? HEAD - 9 : HEAD - 1, b % 4 ? GREY : INK);
-      if (b % every === 0 && (BWD >= 12 + 4 * String(b + 1).length || b % 4 === 0)) text(x + 3, SY + 3, b + 1, b % 4 ? DIM : INK);
-      if (BWD >= 48) for (let q = 1; q < 4; q++) rect(x + q * (BWD >> 2), SY + HEAD - 4, 1, 3, GREY);
+      rect(x, RY + (b % 4 ? 8 : 0), 1, b % 4 ? HEAD - 9 : HEAD - 1, b % 4 ? GREY : INK);
+      if (b % every === 0 && (BWD >= 12 + 4 * String(b + 1).length || b % 4 === 0)) text(x + 3, RY + 3, b + 1, b % 4 ? DIM : INK);
+      if (BWD >= 48) for (let q = 1; q < 4; q++) rect(x + q * (BWD >> 2), RY + HEAD - 4, 1, 3, GREY);
       if (b % 4 === 0) rect(x, top, 1, gridH, GREY);
     }
   }
-  if (ln) { dith(x16(la), SY + HEAD - 5, Math.round(ln * pw), 4, "d50", HEADC); rect(x16(la), SY + HEAD - 6, 1, 5, HEADC); rect(x16(la + ln) - 1, SY + HEAD - 6, 1, 5, HEADC); }
-  hit(gx, SY, gw - 88, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here; drag along to set the loop; double-click to take the loop off" : "",
-    start: (p) => asnap(posAt(p)), click: (p) => send("w_arrseek16", asnap(posAt(p))), dbl: () => send("w_arrloop16", la, 0),
-    drag: (d, p0) => { const e = asnap(posAt(mouse)); if (e !== p0) send("w_arrloop16", Math.min(p0, e), Math.abs(e - p0)); } });
+  { // the loop strip (512): the loop as a block from its first to its last sixteenth, the loop's colour while it is on and
+    // a shade lighter than the strip while it is off, where it was (lastLoop). On the GRID: a drag where there is no loop
+    // draws a new one, on; a drag on an end moves that end, on its middle the whole loop; a click turns it on or off
+    const A = ln ? la : lastLoop[0], N = ln ? ln : lastLoop[1], lx = x16(A), lw = Math.max(1, x16(A + N) - lx), g16 = agrid();
+    const span = (a, n) => { a = Math.max(0, a); n = Math.max(g16, n); if (a !== loopNow[0] || n !== loopNow[1] || !loopNow[2]) { loopNow = [a, n, 1, 1]; send("w_arrloop16", a, n); } };
+    rect(gx, SY, gw, LSH, WELL);
+    rect(lx, SY, lw, LSH, ln ? HEADC : GREY);
+    hit(gx, SY, gw, LSH, { tip: "The loop. Drag along here to draw it", start: (p) => { loopNow = [A, N, ln ? 1 : 0, 0]; return asnap(posAt(p)); },
+      drag: (d, p0) => { const e = asnap(posAt(mouse)); if (e !== p0) span(Math.min(p0, e), Math.abs(e - p0)); }, end: () => loopSaid() });
+    const tip = "The loop, from " + posWords(A) + " to the end of " + loopEndWords(A + N - 1) + ". Drag its ends or its middle to change it; click to turn it " + (ln ? "off" : "on");
+    const move = (a, n) => { if (ln) return span(a, n); lastLoop = [Math.max(0, a), Math.max(g16, n)]; };      // (off: only the kept loop moves, no step of undo, nothing said: answer 2)
+    const ends = lw >= 8, start0 = () => { loopNow = [A, N, ln ? 1 : 0, 0]; return 0; };
+    hit(lx, SY, lw, LSH, { tip, cursor: "move", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
+      drag: (d) => move(asnap(A + d.dx / pw), N) });
+    if (ends) {
+      hit(lx, SY, 3, LSH, { tip, cursor: "ew-resize", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
+        drag: (d) => { const a = Math.max(0, Math.min(A + N - g16, asnap(A + d.dx / pw))); move(a, A + N - a); } });
+      hit(lx + lw - 3, SY, 3, LSH, { tip, cursor: "ew-resize", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
+        drag: (d) => { const e = Math.max(A + g16, asnap(A + N + d.dx / pw)); move(A, e - A); } });
+    }
+  }
+  // the ruler: a click moves the playhead; a drag up or down zooms and sideways moves along, the time pressed staying
+  // under the pointer (513)
+  const zStart = (p) => (arrZ0 = { bw: BWD, at: (p.x - ox - gx + arrX) / BWD }), zDrag = (d, z0) => arrZoomAt(z0.bw * Math.exp(-d.dy * 0.02), z0.at, mouse.x - ox - gx);
+  const zEnd = () => { const z0 = arrZ0; arrZ0 = null; if (z0) arrZoomEnd(z0.bw); };
+  hit(gx, RY, gw - 88, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" : "",
+    start: zStart, drag: zDrag, end: zEnd, click: (p) => send("w_arrseek16", asnap(posAt(p))) });
   for (let t = 0; t < 8; t++) {                         // the rows of items
     const y = ARY[t], c = PAL[t], name = names[t] || "", bc = brush(t), two = AR >= 22;
     { let ly = y + AR; lanes[t].forEach(({ id, h }) => { arrLane(t, id, ly, h, gx, gw, x16(0), pw, 0, 1e9, writing ? WRITING_WHY : null); ly += h; }); }
@@ -4616,20 +4676,24 @@ function drawArrange() {
     }
   }
   const px = Math.round(bx(abar) + frac * BWD), pc = writing ? REC : HEADC;      // the playhead: red while the session is written here
-  rect(px, SY, 1, gridH + HEAD, pc); rect(px - 3, SY, 7, 4, pc);
+  rect(px, RY, 1, gridH + HEAD, pc); rect(px - 3, RY, 7, 4, pc);
   g.restore(); clip = null;
   { // GRID and the zoom, over the ruler's right end (answer 3)
     const x = W - 86, gi = gridI(), zi = zoomI();
-    rect(x - 2, SY, 88, HEAD - 1, PAPER);
-    const go = hit(x, SY + 1, 58, 11, { tip: "Grid: " + AGRIDW[gi].toLowerCase() + ". Laying, moving, trimming, splitting, the loop, the playhead's click and a lane's points land on it. Kept with the project, as the zoom is. Click to choose",
-      click: () => openMenu(ox + x, SY + 13, "GRID", AGRIDW.map((w, i) => ({ label: w, on: i === gi, pick: () => { send("w_arrgrid", i, -1); say("THE TIMELINE'S GRID: " + w + "."); } }))) });
-    fillr(x, SY + 1, 58, 11, OFF); if (go) box(x, SY + 1, 58, 11, INK);
-    text(x + 4, SY + 3, "GRID", DIM); text(x + 30, SY + 3, fitw(AGRIDW[gi], 27), INK);
-    const zoom = (dz) => { const z = Math.max(0, Math.min(3, zi + dz)); if (z === zi) return; const mid = (arrX + gw / 2) / BWD; send("w_arrgrid", -1, z); BWD = AZOOM[z]; arrX = Math.max(0, mid * AZOOM[z] - gw / 2); say("A BAR IS " + AZOOM[z] + " DOTS WIDE."); };
-    button(x + 60, SY + 1, 12, 11, "-", false, { tip: "Zoom out: a bar " + AZOOM[Math.max(0, zi - 1)] + " dots wide (now " + BWD + ")", click: () => zoom(-1) });
-    button(x + 73, SY + 1, 12, 11, "+", false, { tip: "Zoom in: a bar " + AZOOM[Math.min(3, zi + 1)] + " dots wide (now " + BWD + ")", click: () => zoom(1) });
+    rect(x - 2, RY, 88, HEAD - 1, PAPER);
+    const go = hit(x, RY + 1, 58, 11, { tip: "Grid: " + AGRIDW[gi].toLowerCase() + ". Laying, moving, trimming, splitting, the loop, the playhead's click and a lane's points land on it. Kept with the project, as the zoom is. Click to choose",
+      click: () => openMenu(ox + x, RY + 13, "GRID", AGRIDW.map((w, i) => ({ label: w, on: i === gi, pick: () => { send("w_arrgrid", i, -1); say("THE TIMELINE'S GRID: " + w + "."); } }))) });
+    fillr(x, RY + 1, 58, 11, OFF); if (go) box(x, RY + 1, 58, 11, INK);
+    text(x + 4, RY + 3, "GRID", DIM); text(x + 30, RY + 3, fitw(AGRIDW[gi], 27), INK);
+    const zOut = [...AZOOM].reverse().find((z) => z < BWD) || BWD, zIn = AZOOM.find((z) => z > BWD) || BWD;      // (the next of the four steps either way: 513)
+    const zoom = (z) => { if (z === BWD) return; const mid = (arrX + gw / 2) / BWD; ui.abwd = z; keep(); if (AZOOM.indexOf(z) !== zi) send("w_arrgrid", -1, AZOOM.indexOf(z)); BWD = z; arrX = Math.max(0, mid * z - gw / 2); say("A BAR IS " + z + " DOTS WIDE."); };
+    button(x + 60, RY + 1, 12, 11, "-", false, { tip: "Zoom out: a bar " + zOut + " dots wide (now " + BWD + ")", click: () => zoom(zOut) });
+    button(x + 73, RY + 1, 12, 11, "+", false, { tip: "Zoom in: a bar " + zIn + " dots wide (now " + BWD + ")", click: () => zoom(zIn) });
   }
-  hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy) => { arrX += Math.abs(dx) > Math.abs(dy) ? dx : dy; }, pan: { start: () => arrX, drag: (d, v0) => { arrX = v0 - d.dx; } } });
+  const atX = () => (mouse.x - ox - gx + arrX) / BWD;     // (the time under the pointer, in bars)
+  hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); arrX += Math.abs(dx) > Math.abs(dy) ? dx : dy; }, pan: { start: () => arrX, drag: (d, v0) => { arrX = v0 - d.dx; } } });
+  hits.push({ x: ox + gx, y: RY, w: gw - 88, h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
+    pan: { cursor: "move", start: () => zStart(mouse), drag: zDrag, end: zEnd } });
 }
 
 // ---------------------------------------------------------------- listening: the host's sound, heard on this page
@@ -9589,6 +9653,165 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.t789Result = out; console.log("T7 T8 T9 page check", JSON.stringify(out));
     return out;
   },
+  // Tab switches what was last worked in (docs/M0-AUDIT.md 510): in the lower half DEVICES and CLIP swap; a wheel turn
+  // over the session, a press there, or the top bar's SESSION makes it the upper half, where SESSION and ARRANGE swap;
+  // from MIX Tab goes to ARRANGE and back to MIX; the browser changes nothing. -> fdSelfTest.tab510Result
+  tab510: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const tab = async () => { dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true })); await wait(150); frame1(); };
+    const wheelAt = (x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new WheelEvent("wheel", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, deltaY: 0, bubbles: true, cancelable: true })); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); mixView = false; ui.tab = 0; lastHalf = "lower"; frame1();
+    await tab(); out.lowerToClip = ui.tab === 1 && !arrange; await tab(); out.lowerToDevices = ui.tab === 0 && !arrange;
+    wheelAt(BWID >> 1, TABY - 40); out.browserNothing = lastHalf === "lower";
+    wheelAt(TOPX + 20, SY + HEAD + 4); out.wheelUpper = lastHalf === "upper";
+    await tab(); out.sessToArr = arrange && !mixView && ui.tab === 0; await tab(); out.arrToSess = !arrange && !mixView;
+    wheelAt(W - 40, BOT - 20); out.wheelLower = lastHalf === "lower";
+    const p0 = hits.find((q) => q.y > TABY + 30 && q.x > BWID + 200 && q.click) || { x: W - 60, y: BOT - 30, w: 1, h: 1 };
+    lastHalf = "upper"; window.fdSelfTest.press(p0.x + 1, p0.y + 1); await wait(150); out.pressLower = lastHalf === "lower";
+    lastHalf = "lower"; window.fdSelfTest.press(TOPX + 30, SY + HEAD + 3); await wait(150); out.pressUpper = lastHalf === "upper";
+    lastHalf = "upper"; window.fdSelfTest.press(BWID + 30, TABY + 2); await wait(150); out.pressTabRow = lastHalf === "lower";
+    frame1(); const sb = hits.find((q) => q.y < SY && /^(The session view|SESSION view)/.test(q.tip || ""));
+    lastHalf = "lower"; if (sb) window.fdSelfTest.press(sb.x + 2, sb.y + 2); await wait(150); out.topBarUpper = !!sb && lastHalf === "upper";
+    ui.tab = 0; setMix(); frame1(); lastHalf = "upper";
+    await tab(); out.mixToArr = arrange && !mixView;
+    await tab(); out.arrToMix = mixView && !arrange && heard() === "THE MIXER IS SHOWN IN PLACE OF THE CLIPS.";
+    await tab(); await tab(); out.again = mixView && !arrange && ui.tab === 0;
+    setArrange(false); frame1(); await tab(); await tab(); out.backToSession = !arrange && !mixView;
+    out.ok = out.lowerToClip && out.lowerToDevices && out.browserNothing && out.wheelUpper && out.sessToArr && out.arrToSess && out.wheelLower && out.pressLower && out.pressUpper && out.pressTabRow && out.topBarUpper && out.mixToArr && out.arrToMix && out.again && out.backToSession;
+    window.fdSelfTest.tab510Result = out; console.log("TAB page check", JSON.stringify(out));
+    return out;
+  },
+  // The keys line is gone from the top bar (docs/M0-AUDIT.md 511): nothing the top bar writes says SPACE PLAY, at any width, and the
+  // keys still do what they did (Space plays and stops). -> fdSelfTest.keys511Result
+  keys511: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, seen = [], was = text;
+    text = (x, y, s, ...a) => { if (y < SY) seen.push(String(s)); return was(x, y, s, ...a); };
+    try { draw(performance.now()); } finally { text = was; }
+    out.drawn = seen.length > 0; out.gone = !seen.some((q) => /SPACE PLAY|A TO K KEYS|NOTES OR DEVICES/.test(q));
+    out.notWritten = !/SPACE PLAY|A TO K KEYS/.test(String(drawTop));      // (in a window too narrow for it the line was not drawn either: the top bar no longer writes it at any width)
+    const p0 = S.state[0] > 0;
+    dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true })); await wait(400); out.spacePlays = (S.state[0] > 0) !== p0;
+    dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true })); await wait(400); out.spaceBack = (S.state[0] > 0) === p0;
+    out.ok = out.drawn && out.gone && out.notWritten && out.spacePlays && out.spaceBack;
+    window.fdSelfTest.keys511Result = out; console.log("THE KEYS LINE page check", JSON.stringify(out));
+    return out;
+  },
+  // The arranger's loop as the page reads it (docs/M0-AUDIT.md 514): after w_arrloop16 the page's S.state[10] and [11]
+  // are the engine's loop, as the project's text has it ("loop": [first sixteenth, sixteenths]), on and off. Before,
+  // the page read loopa and loopn, which the text no longer has: NaN, and the arranger drew no loop. -> fdSelfTest.loop514Result
+  loop514: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
+    const engineLoop = async () => { const t = await stProject(); const m = t && /"loop":\[(\d+),(\d+)\]/.exec(new TextDecoder().decode(t)); return m ? [+m[1], +m[2]] : null; };
+    const page = () => [S.state[10], S.state[11]];
+    send("w_arrloop16", 32, 48); await wait(600);
+    const e1 = await engineLoop(); out.engineOn = !!e1 && e1[0] === 32 && e1[1] === 48; out.pageOn = String(page()) === String(e1);
+    send("w_arrloop16", 32, 0); await wait(600);
+    const e2 = await engineLoop(); out.engineOff = !!e2 && e2[1] === 0; out.pageOff = String(page()) === String(e2);
+    out.ok = out.engineOn && out.pageOn && out.engineOff && out.pageOff;
+    window.fdSelfTest.loop514Result = out; console.log("THE LOOP READ page check", JSON.stringify(out));
+    return out;
+  },
+  // The arranger's loop strip (docs/M0-AUDIT.md 512): over the ruler, 6 dots tall, the tracks 6 dots lower. A drag where
+  // there is no loop draws one, on, in the loop's colour; its right end, its left end and its middle are dragged; a click
+  // on it turns it off (grey, where it was) and on; off, a drag moves it and it stays off, unsaid; the LOOP switch does the same; each is said (the loop's change is no step of undo, as before: answer 10);
+  // the ruler's drag and double-click leave the loop alone. -> fdSelfTest.loop512Result
+  loop512: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const dragX = async (x0, x1, y) => { ev("pointermove", x0, y); ev("pointerdown", x0, y); for (let i = 1; i <= 6; i++) { ev("pointermove", x0 + Math.round((x1 - x0) * i / 6), y); frame1(); } ev("pointerup", x1, y); await wait(400); frame1(); };
+    const click = async (x, y) => { ev("pointermove", x, y); ev("pointerdown", x, y); ev("pointerup", x, y); await wait(500); frame1(); };
+    const loop = () => [S.state[10] | 0, S.state[11] | 0], is = (a, n) => loop()[0] === a && loop()[1] === n;
+    const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), near = (d, c) => { const e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    if (showMaster) { showMaster = false; strip = -1; }
+    ui.bopen = false; setArrange(true); send("w_arrgrid", 0, -1); send("w_arrloop16", 0, 0); lastLoop = [0, 64]; await wait(500); arrX = 0; frame1(); frame1();
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, bx = (p) => gx + Math.round(p * BWD / 16) - Math.round(arrX), sy = SY + 3, mid = (a, n) => bx(a + n / 2);
+    out.tracksLower = ARY[0] === SY + LSH + HEAD;
+    out.tipEmpty = (hits.find((q) => q.y === SY && q.h === LSH && q.x === gx) || {}).tip === "The loop. Drag along here to draw it";
+    out.offGrey = near(window.fdSelfTest.dot(mid(0, 64), sy), GREY) && near(window.fdSelfTest.dot(bx(100), sy), WELL);
+    await dragX(bx(128) + 2, bx(192) + 2, sy); out.drawn = is(128, 64) && heard() === "THE LOOP IS ON, FROM BAR 9 TO THE END OF BAR 12.";
+    out.onColour = near(window.fdSelfTest.dot(mid(128, 64), sy), HEADC);
+    const bt = hits.filter((q) => q.y === SY && q.h === LSH && q.x === bx(128)).pop();
+    out.tipLoop = !!bt && bt.tip === "The loop, from bar 9 to the end of bar 12. Drag its ends or its middle to change it; click to turn it off";
+    await dragX(bx(192) - 2, bx(224) - 2, sy); out.rightEnd = is(128, 96);
+    await dragX(bx(128) + 1, bx(144) + 1, sy); out.leftEnd = is(144, 80) && heard() === "THE LOOP IS ON, FROM BAR 10 TO THE END OF BAR 14.";
+    await dragX(mid(144, 80), mid(144, 80) - 2 * BWD, sy); out.middle = is(112, 80);
+    await click(mid(112, 80), sy); out.clickOff = loop()[1] === 0 && heard() === "THE LOOP IS OFF." && near(window.fdSelfTest.dot(mid(112, 80), sy), GREY);
+    const h0 = heard(); await dragX(mid(112, 80), mid(112, 80) + 3 * BWD, sy);
+    out.offMoved = loop()[1] === 0 && lastLoop[0] === 160 && lastLoop[1] === 80 && heard() === h0 && near(window.fdSelfTest.dot(mid(160, 80), sy), GREY);
+    await click(mid(160, 80), sy); out.clickOn = is(160, 80) && heard() === "THE LOOP IS ON, FROM BAR 11 TO THE END OF BAR 15.";
+    const sw = () => hits.find((q) => q.x === ox0 && q.y === SY + LSH && /^The loop is (on|off)\. Click to turn it (off|on)$/.test(q.tip || ""));
+    const s1 = sw(); out.switchTipOn = !!s1 && s1.tip === "The loop is on. Click to turn it off" && near(window.fdSelfTest.dot(ox0 + 10, SY + LSH + 2), HEADC);
+    if (s1) await click(s1.x + 5, s1.y + 5); const s2 = sw();
+    out.switchOff = loop()[1] === 0 && heard() === "THE LOOP IS OFF." && !!s2 && s2.tip === "The loop is off. Click to turn it on" && near(window.fdSelfTest.dot(ox0 + 10, SY + LSH + 2), OFF);
+    if (s2) await click(s2.x + 5, s2.y + 5); out.switchOn = is(160, 80);
+    const ry = SY + LSH + 5;
+    await dragX(bx(40), bx(80), ry); out.rulerNoLoop = is(160, 80);
+    await click(bx(40), ry); await click(bx(40), ry); out.rulerDblNoLoop = is(160, 80);
+    out.ok = out.tracksLower && out.tipEmpty && out.offGrey && out.drawn && out.onColour && out.tipLoop && out.rightEnd && out.leftEnd && out.middle && out.clickOff && out.offMoved && out.clickOn
+      && out.switchTipOn && out.switchOff && out.switchOn && out.rulerNoLoop && out.rulerDblNoLoop;
+    window.fdSelfTest.loop512Result = out; console.log("THE LOOP STRIP page check", JSON.stringify(out));
+    return out;
+  },
+  // Zoom in the arranger and the clip editor (docs/M0-AUDIT.md 513): a drag up or down on a ruler with the left or the
+  // middle button, the wheel over a ruler, Cmd/Ctrl with the wheel over the grid; the time under the pointer kept; the
+  // limits (12 to 96 dots a bar, 2 to 48 a step); the arranger's - and + to the next of its four steps, and the project
+  // keeping the nearest; the clip editor's double-click to fit; each zoom said when it ends. -> fdSelfTest.zoom513Result
+  zoom513: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const dragBy = async (x, y, dx, dy, mid = false) => { const o = mid ? { button: 1, buttons: 4 } : {}; ev("pointermove", x, y, o); ev("pointerdown", x, y, o); for (let i = 1; i <= 8; i++) { ev("pointermove", x + Math.round(dx * i / 8), y + Math.round(dy * i / 8), o); frame1(); } ev("pointerup", x + dx, y + dy, { ...o, buttons: 0 }); await wait(250); frame1(); };
+    const wheel = async (x, y, dy, o = {}) => { const r = cv.getBoundingClientRect(); ev("pointermove", x, y); cv.dispatchEvent(new WheelEvent("wheel", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, deltaY: dy, bubbles: true, cancelable: true, ...o })); frame1(); };
+    const click = async (x, y) => { ev("pointermove", x, y); ev("pointerdown", x, y); ev("pointerup", x, y); await wait(300); frame1(); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    // the arranger
+    ui.bopen = false; delete ui.abwd; setArrange(true); send("w_arrgrid", 0, 1); await wait(500); frame1(); arrX = 240; frame1(); frame1();
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, ry = SY + LSH + 5, px = gx + 300, atA = (x) => (x - gx + Math.round(arrX)) / BWD;
+    out.start24 = BWD === 24;
+    ev("pointermove", px, ry); frame1(); const ruler = hits.find((q) => q.y === SY + LSH && q.x === gx && q.click && q.drag);
+    out.rulerTip = !!ruler && /^Bar \d+(, sixteenth \d+)?\. Click to move the playhead here\. Drag up or down to zoom, sideways to move along$/.test(ruler.tip);
+    let t0 = atA(px); await dragBy(px, ry, 0, -40); out.upIn = BWD > 24 && ui.abwd === BWD && Math.abs(atA(px) - t0) < 2 / BWD && heard() === "A BAR IS " + BWD + " DOTS WIDE.";
+    out.projectStep = zoomI() === AZOOM.reduce((b, z, i) => (Math.abs(z - BWD) < Math.abs(AZOOM[b] - BWD) ? i : b), 0);
+    t0 = atA(px); const bwUp = BWD; await dragBy(px, ry, 0, 30); out.downOut = BWD < bwUp && Math.abs(atA(px) - t0) < 2 / BWD;
+    await dragBy(px, ry, 0, 300); out.min12 = BWD === 12 && heard() === "A BAR IS 12 DOTS WIDE.";
+    await dragBy(px, ry, 0, -10, true); out.middleIn = BWD > 12;
+    ui.abwd = 48; frame1(); arrX = 400; frame1(); t0 = atA(px); await dragBy(px, ry, 0, -20, true); out.middleKept = BWD > 48 && Math.abs(atA(px) - t0) < 2 / BWD;      // (where the timeline is wider than the room: at 12 dots a bar all of it shows, and nothing moves along)
+    await dragBy(px, ry, 0, -300, true); out.max96 = BWD === 96 && zoomI() === 3;
+    const x0 = Math.round(arrX); t0 = atA(px); await dragBy(px, ry, -60, 0); out.sideways = BWD === 96 && Math.round(arrX) === x0 + 60;
+    const h0 = heard(), bw0 = BWD; await dragBy(px, ry, -30, 0); out.sidewaysQuiet = heard() === h0 && BWD === bw0;
+    t0 = atA(px); await wheel(px, ry, 100); out.wheelOut = BWD < 96 && Math.abs(atA(px) - t0) < 2 / BWD; await wait(450); out.wheelSaid = heard() === "A BAR IS " + BWD + " DOTS WIDE.";
+    const gy = ARY[0] + 3, bw1 = BWD, ax1 = arrX; await wheel(px, gy, 100); out.gridScrolls = BWD === bw1 && arrX !== ax1;
+    t0 = atA(px); await wheel(px, gy, -100, MAC ? { metaKey: true } : { ctrlKey: true }); out.cmdZoom = BWD > bw1 && Math.abs(atA(px) - t0) < 2 / BWD; await wait(450);
+    ui.abwd = 30; frame1(); const zb = (w) => hits.find((q) => (q.tip || "").startsWith(w));
+    let b = zb("Zoom in: a bar"); out.plusTip = !!b && b.tip === "Zoom in: a bar 48 dots wide (now 30)"; if (b) await click(b.x + 3, b.y + 3); out.plus = BWD === 48 && zoomI() === 2;
+    ui.abwd = 30; frame1(); b = zb("Zoom out: a bar"); if (b) await click(b.x + 3, b.y + 3); out.minus = BWD === 24 && zoomI() === 1 && heard() === "A BAR IS 24 DOTS WIDE.";
+    arrX = 0; frame1(); await click(bx16(64), ry); await wait(300); out.clickSeeks = (S.state[9] | 0) === 4;
+    function bx16(p) { return gx + Math.round(p * BWD / 16) - Math.round(arrX); }
+    // the clip editor's notes
+    setArrange(false); ui.cw = null;
+    const t = 1, used = () => tr(t).used | madeOf(t), k = [...Array(8).keys()].find((q) => q > 0 && !(used() >> q & 1));
+    newClip(t, k); await wait(400); select(t, k); ui.tab = 1; await wait(500); clipEnd(t, k, 64); await wait(500); frame1(); frame1();
+    const nr = () => hits.find((q) => q.tip === "Drag up or down to zoom, sideways to move along; double-click to fit the clip");
+    const r0 = nr(); out.noteRuler = !!r0;
+    if (r0) {
+      const cw0 = loopGeo.cw, nx = r0.x + Math.round(r0.w * 0.45), ny = r0.y + 4, atN = (x) => (x - loopGeo.ox - loopGeo.gx) / loopGeo.cw + loopGeo.sx;
+      let s0 = atN(nx); await dragBy(nx, ny, 0, -30); out.noteIn = loopGeo.cw > cw0 && ui.cw === loopGeo.cw && Math.abs(atN(nx) - s0) < 1 && heard() === "A STEP IS " + loopGeo.cw + " DOTS WIDE.";
+      await dragBy(nx, ny, 0, -400); out.note48 = loopGeo.cw === 48;
+      s0 = atN(nx); await dragBy(nx, ny, 0, 20, true); out.noteMiddleOut = loopGeo.cw < 48 && Math.abs(atN(nx) - s0) < 1;
+      await dragBy(nx, ny, 0, 400); out.note2 = loopGeo.cw === 2 && heard() === "A STEP IS 2 DOTS WIDE.";
+      const r1 = nr(); const wx = r1.x + 4; await wheel(wx, ny, -150); out.noteWheel = loopGeo.cw > 2; await wait(450); out.noteWheelSaid = heard() === "A STEP IS " + loopGeo.cw + " DOTS WIDE.";
+      const c1 = loopGeo.cw; await wheel(wx, ny + 30, -150, MAC ? { metaKey: true } : { ctrlKey: true }); out.noteCmd = loopGeo.cw > c1; await wait(450);
+      const c2 = loopGeo.cw; await wheel(wx, ny + 30, 60); await wait(450); out.noteScrolls = loopGeo.cw === c2;
+      const r2 = nr(); await click(r2.x + 6, r2.y + 4); await click(r2.x + 6, r2.y + 4); out.dblFit = ui.cw === null && loopGeo.cw === cw0;
+      out.marksStay = hits.some((q) => /^The loop's end: step \d+\./.test(q.tip || ""));
+    }
+    send("w_clipop", t, k, 0); await wait(400);
+    out.ok = out.start24 && out.rulerTip && out.upIn && out.projectStep && out.downOut && out.min12 && out.middleIn && out.middleKept && out.max96 && out.sideways && out.sidewaysQuiet && out.wheelOut && out.wheelSaid
+      && out.gridScrolls && out.cmdZoom && out.plusTip && out.plus && out.minus && out.clickSeeks && out.noteRuler && out.noteIn && out.note48 && out.noteMiddleOut && out.note2 && out.noteWheel
+      && out.noteWheelSaid && out.noteCmd && out.noteScrolls && out.dblFit && out.marksStay;
+    window.fdSelfTest.zoom513Result = out; console.log("ZOOM page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -10490,7 +10713,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -10501,7 +10724,7 @@ const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a messa
 const stProject = () => KEEP ? Promise.resolve(undefined) : stPort({ save: "auto" }, (d) => (d.project && d.why === "auto" ? new Uint8Array(d.project) : undefined));
 const stSame = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
 function stLook() {                                     // what the page has chosen, shows, holds and keeps, outside the project
-  return { t: sel.t, c: sel.c, seldev, showMaster, strip, arrange, mixView, bigKey, focusKind, lastPick, ui: JSON.parse(JSON.stringify(ui)),
+  return { t: sel.t, c: sel.c, seldev, showMaster, strip, arrange, mixView, lastHalf, lastFlat, bigKey, focusKind, lastPick, ui: JSON.parse(JSON.stringify(ui)),
     bc: bcat, bsel, bscroll, kplace, scrollX, clipboard, arrClip: arrClip.slice(), presets: library.presets.slice(), kits: library.kits.slice(),
     samples: new Map(userSamples), play: !!S && S.state[0] > 0, rec: !!S && (S.state[8] & 2) > 0 };
 }
@@ -10519,7 +10742,7 @@ function stLookBack(w) {                                // menus shut, keys and 
   if (arrange !== w.arrange) setArrange(w.arrange);
   for (const k of Object.keys(ui)) if (!(k in w.ui)) delete ui[k];
   Object.assign(ui, JSON.parse(JSON.stringify(w.ui)));
-  mixView = w.mixView; bigKey = w.bigKey; bcat = w.bc; bsel = w.bsel; bscroll = w.bscroll;
+  mixView = w.mixView; lastHalf = w.lastHalf; lastFlat = w.lastFlat; bigKey = w.bigKey; bcat = w.bc; bsel = w.bsel; bscroll = w.bscroll;
   kplace = w.kplace; scrollX = w.scrollX; clipboard = w.clipboard; arrClip.splice(0, 8, ...w.arrClip);
   select(w.t, w.c); showMaster = false; strip = -1; if (w.showMaster && w.strip >= 0) selectStrip(w.strip);
   seldev = w.seldev; focusKind = w.focusKind; lastPick = w.lastPick;
@@ -17363,6 +17586,13 @@ function drawLaunch(t, c, y0, bottom, col, ox, name) {
 // CLIP_SPAN: the pages it has, down as well as up; a loop that reached the end goes with it; one that did not is kept, and cut back only
 // where the new end falls inside it, or moved onto the new last page with its last page's length when it lies wholly past it. Steps past
 // the end are kept. A loop that does not reach the end leaves the end on a page line. Gives the end it set
+// The note editor's zoom (513): a step any whole number of dots wide, 2 to 48, one width for every clip (ui.cw; null:
+// the clip's steps fitted into the room, 8 to 28, as before). Dragged up or down on its ruler (left or middle button),
+// the wheel over the ruler, or Cmd or Ctrl with the wheel over the notes; the step under the pointer stays under it.
+// A double-click on the ruler fits the clip again
+let noteZ0 = null, noteWheel = null;
+function noteZoomAt(c, at, ax) { const nc = Math.max(2, Math.min(48, Math.round(c))); ui.cw = nc; rollX = at - ax / nc; return nc; }
+function noteZoomEnd(c0, c1) { keep(); if (c1 !== c0) say("A STEP IS " + c1 + " DOTS WIDE."); }
 let lenSaid = 0, loopDrag = null, loopGeo = null;     // loopGeo: the note grid as last drawn, which a held loop mark reads (368)     // (what a drag of LENGTH or of a loop's mark has reached, for the words at its let-go)
 const clipLoopsToEnd = (Q, end) => (Q.la | 0) * 16 + Math.max(1, Q.len | 0) >= end;
 function clipEnd(t, c, E) {
@@ -17447,7 +17677,7 @@ function drawClip() {
   const itemC = (() => { const it = arrChosen(); return it && it.t === t && it.clip === c ? it : null; })(), vlen = itemC ? Math.max(len, Math.round(itemC.len / stepLen16(S.steps[2] & 7))) : len;
   const rows = isKit ? NPAD : rowList ? rowList.length : 128, pitchOf = (r) => isKit ? 36 + r : rowList ? rowList[r] : 127 - r;
   const rowOf = (p) => { if (isKit) return p - 36; if (!rowList) return 127 - p; let i = 0; while (i < rowList.length - 1 && rowList[i] > p) i++; return i; };
-  const vis = Math.max(1, Math.min(rows, Math.floor((vy - gy - 1) / RH))), cw = Math.max(8, Math.min(28, Math.floor((W - gx - 8) / vlen))), cols = Math.max(1, Math.min(vlen, Math.floor((W - gx - 8) / cw)));
+  const vis = Math.max(1, Math.min(rows, Math.floor((vy - gy - 1) / RH))), cwFit = Math.max(8, Math.min(28, Math.floor((W - gx - 8) / vlen))), cw = ui.cw >= 2 && ui.cw <= 48 ? ui.cw | 0 : cwFit, cols = Math.max(1, Math.min(vlen, Math.floor((W - gx - 8) / cw)));
   if (rollKey !== S.at + only * 4096) {                 // a clip just chosen, or its rows: its notes in the middle
     if ((rollKey & 4095) !== S.at) rollX = 0;
     rollKey = S.at + only * 4096;
@@ -17494,6 +17724,17 @@ function drawClip() {
   }
   rect(gx, gy - 1, gwid + 1, 1); rect(gx, gy + ghei, gwid + 1, 1); rect(gx + gwid, yg, 1, RUL + ghei);
   if (play >= sx && play < sx + cols) rect(gx + (play - sx) * cw + 1, yg + RUL - 3, cw - 1, 2, col);
+  // the ruler (513): a drag up or down zooms, sideways moves along; a double-click fits the clip. Under the loop's marks,
+  // which are still dragged sideways where they stand
+  const nAt = (x) => (x - ox - gx) / cw + sx, nStart = (p) => (noteZ0 = { cw, at: nAt(p.x) }), nDrag = (d, z0) => { z0.now = noteZoomAt(z0.cw * Math.exp(-d.dy * 0.02), z0.at, mouse.x - ox - gx); };
+  const nEnd = () => { const z0 = noteZ0; noteZ0 = null; if (z0 && z0.now) noteZoomEnd(z0.cw, z0.now); };
+  const nWheel = (dy) => {
+    if (!noteWheel) noteWheel = { f: cw, c0: cw, t: 0 };
+    noteWheel.f = Math.max(2, Math.min(48, noteWheel.f * Math.exp(-dy * 0.004))); noteWheel.now = noteZoomAt(noteWheel.f, nAt(mouse.x), mouse.x - ox - gx);
+    clearTimeout(noteWheel.t); noteWheel.t = setTimeout(() => { const w = noteWheel; noteWheel = null; if (w) noteZoomEnd(w.c0, w.now); }, 300);
+  };
+  hit(gx, yg, gwid, RUL, { tip: "Drag up or down to zoom, sideways to move along; double-click to fit the clip", cursor: "move",
+    start: nStart, drag: nDrag, end: nEnd, dbl: () => { const c0 = cw; ui.cw = null; noteZoomEnd(c0, cwFit); } });
   {   // the loop's two marks, dragged along the ruler: the start onto page lines, the end onto page lines or, with Shift, any step. The end past
       // the clip's last page makes the clip longer, to sixteen pages. One step of undo a let-go; while one is dragged, where it would land is said
     const pagesNow = Math.max(1, Ql.pages | 0), stepAt = () => (mouse.x - loopGeo.ox - loopGeo.gx) / loopGeo.cw + loopGeo.sx;     // (the grid as drawn now: the roll may have panned under a held mark, 368)
@@ -17648,8 +17889,13 @@ function drawClip() {
   if (vis < rows) { const th = Math.max(6, Math.round(ghei * vis / rows)); rect(W - 5, gy + Math.round(top / (rows - vis) * (ghei - th)), 3, th, GREY);
     hit(W - 7, gy, 7, ghei, { tip: "Scroll the notes up and down", start: () => rollTop, drag: (d, v0) => { rollTop = v0 + d.dy * rows / ghei; } }); }
   if (cols < len) { const tw2 = Math.max(6, Math.round(gwid * cols / len)); rect(gx + Math.round(sx / (len - cols) * (gwid - tw2)), y1 - 1, tw2, 1, col); }
-  hits.push({ x: ox + IW, y: yg, w: W - IW, h: y1 - yg, wheel: (dx, dy, e) => { if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) rollX += (dx || dy) / cw; else rollTop += dy / RH; },
+  hits.push({ x: ox + IW, y: yg, w: W - IW, h: y1 - yg, wheel: (dx, dy, e) => {
+      const mx2 = mouse.x - ox;
+      if ((e.metaKey || e.ctrlKey) && mx2 >= gx && mx2 < gx + gwid && mouse.y >= yg && mouse.y < gy + ghei) return nWheel(dy || dx);      // Cmd or Ctrl over the notes: the zoom (513)
+      if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) rollX += (dx || dy) / cw; else rollTop += dy / RH; },
     pan: { start: () => [rollX, rollTop], drag: (d, v0) => { rollX = v0[0] - d.dx / cw; rollTop = v0[1] - d.dy / RH; } } });
+  hits.push({ x: ox + gx, y: yg, w: gwid, h: RUL, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) rollX += dx / cw; else nWheel(dy); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
+    pan: { cursor: "move", start: () => nStart(mouse), drag: nDrag, end: nEnd } });
 }
 // The lanes under a clip's notes: each shows one thing about every step, and its button chooses which. G says where
 // the steps are: n of them, each cw wide from x0 (nothing is drawn left of G.left), the i-th being the clip's step
@@ -18417,6 +18663,7 @@ cv.addEventListener("pointerdown", (e) => {
   const p = at(e);
   mouse = p;
   draw(now);                                            // so the press lands on what is there now, not on the last frame's picture
+  halfAt(p);                                            // (any press in a half makes it the one Tab works in: 510)
   if (S && view === "main" && e.button === 0 && p.y >= TABY && p.x >= BWID) send("w_mark", sel.t, sel.c);     // a clip may be about to change: keep it for undo
   if (e.button === 1) {                                 // the middle button drags a view along: the devices, the notes, the browser
     const r = under(p, (r) => r.pan);
@@ -18503,9 +18750,18 @@ function openListAt(p) {                                // the right-click list 
 cv.addEventListener("pointerup", (e) => { if (touchUp(e)) return; altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey || touchCmd(); release(false); touchEnd(e); });     // (what is held as the thing is let go decides: a copy, or more layers)
 cv.addEventListener("pointercancel", (e) => { if (touchUp(e, true)) return; release(true); touchEnd(e); });
 cv.addEventListener("pointerleave", (e) => { if (!drag && e.pointerType === "mouse") mouse = { x: -1, y: -1 }; });     // (a finger lifted leaves the Info box on what it touched last)
+// the half a press or a wheel turn at p acts in, made the one Tab works in (510): the browser, the Info box, the top
+// bar and a list open change nothing (the top bar's SESSION / ARRANGE / MIX make it the upper half in their own click)
+function halfAt(p) {
+  if (!S || view !== "main" || menu || PHONE) return;
+  if (p.y >= TABY && p.x >= BWID) lastHalf = "lower";
+  else if (p.y >= SY && p.y < TABY && p.x >= TOPX) lastHalf = bigOver() ? "lower" : "upper";      // (a large view lies over the session: it is a device's)
+}
 cv.addEventListener("wheel", (e) => {
   if (drag) { e.preventDefault(); return; }             // a mouse's wheel is also its middle button: rolled a little while it is held, it must not fight the drag
-  const pw = at(e), r = hits.filter((q) => q.wheel && pw.x >= q.x && pw.x < q.x + q.w && pw.y >= q.y && pw.y < q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];     // the smallest thing there that takes the wheel: a picture inside a strip that scrolls
+  const pw = at(e);
+  halfAt(pw);
+  const r = hits.filter((q) => q.wheel && pw.x >= q.x && pw.x < q.x + q.w && pw.y >= q.y && pw.y < q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];     // the smallest thing there that takes the wheel: a picture inside a strip that scrolls
   if (!r) return;
   const unit = (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 300 : 1) / 2;      // some mice count in lines, not points
   r.wheel(e.deltaX * unit, e.deltaY * unit, e);
@@ -18752,7 +19008,7 @@ addEventListener("keydown", (e) => {
     say(on ? trackName(sel.t) + " STOPS." : trackName(sel.t) + ": " + ((cnames[sel.t] && cnames[sel.t][sel.c]) || "SLOT " + (sel.c + 1)) + " LAUNCHED.");
     return;
   }
-  if (e.key === "Tab") { e.preventDefault(); ui.tab = ui.tab ? 0 : 1; keep(); return; }      // the devices, or the clip's notes
+  if (e.key === "Tab") { e.preventDefault(); if (lastHalf === "upper" && !PHONE) tabViews(); else { ui.tab = ui.tab ? 0 : 1; keep(); } return; }      // what was last worked in: SESSION and ARRANGE, or the devices and the clip's notes (510)
   if (e.key === "F2" && sxOn) { e.preventDefault(); say(SNAME[strip] + " KEEPS ITS OWN NAME. ITS CLIPS ARE RENAMED FROM THEIR SLOT'S RIGHT-CLICK."); return; }
   if (e.key === "F2") { e.preventDefault(); if (arrange) rename(sel.t, 0, ARY[sel.t] + ((ARH - HEAD) >> 1)); else rename(sel.t, Math.min(sel.t * CW, W - 88), SY); return; }
   if (sxOn && (e.key === "z" || e.key === "x" || KEYS.includes(e.key.toLowerCase()) || (e.key >= "1" && e.key <= "7"))) {     // the computer's keys play notes: a strip plays none, and never the track behind it (267)

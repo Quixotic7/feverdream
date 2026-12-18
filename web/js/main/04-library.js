@@ -508,6 +508,7 @@ const fakeNo = (m, code, words) => ({ data: { answer: { id: (m && m.id) >>> 0, o
 // (and, as one opened at the Move reaches the page by its epoch: the commands waiting for answers, a kit's take-off and the kit heard,
 // silently, and a drag in progress, dropped with its end not sent; the next edit is a step of undo of its own. Notes held on keys stay)
 function projectGone() {
+  delete ui.abwd;                                       // (another project: the arranger's zoom is its own step again, 513)
   landWaits = []; recNews = []; pending.clear();
   const b = kitBack; kitBack = null; kitOff = null; kitTry = null;
   if (b && b.next) b.next(false);                       // (its waiter told: not taken off, nothing said)
@@ -1170,11 +1171,9 @@ function drawTop() {
   [["SESSION", "SESS"], ["ARRANGE", "ARR"], ["MIX", "MIX"]].forEach(([nm, sh], i) => {
     const on = i === 2 ? mixView : i === 1 ? arrange : !arrange && !mixView;
     button(vx(i), 5, VW[i], 13, tight ? sh : nm, on, { tip: on ? nm + " view is shown" : ["The session view: clips to launch by hand", "The arrange view: the clips along a timeline, which then plays", "The mix view: the mixer in place of the clips, every track's fader, sends and pan the whole height, with the In/Out section if it is shown"][i],
-      click: () => { if (i === 2) setMix(); else setArrange(i === 1); } }, ACC.top);
+      click: () => { lastHalf = "upper"; if (i === 2) setMix(); else setArrange(i === 1); } }, ACC.top);
   });
   if (s[8] & 8) { const ax = vx(1) + VW[1] - 7; rect(ax + 1, 7, 3, 5, REC); rect(ax, 8, 5, 3, REC); }      // the session is being written into the arrangement
-  const keys = "SPACE PLAY   TAB NOTES OR DEVICES   A TO K KEYS", kx = (small ? kx0 + tw(rn + " " + sn0) : 498 + tw(sn0)) + 20;
-  if (rightStart - kx > tw(keys) + 12) text(kx + ((rightStart - kx - tw(keys)) >> 1), 8, keys, DIM);     // only where it fits between the two halves
   rect(0, 23, W, 1, LINE);
 }
 // the project as a file: saved from the audio thread's copy, opened into it

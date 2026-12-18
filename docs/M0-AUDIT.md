@@ -17296,3 +17296,131 @@ Each test's own "left as found" looked only at what it set out to change.
 
 Tests: `make check` exit 0. Self-tests, headless Chrome as above, two ordered runs of the 52 and `strips()` on one
 freshly loaded page: 53 of 53 and 53 of 53, `restored.ok` true for every test of both.
+
+## 510. Tab switches what was last worked in: the devices and the clip, or the session and the arranger (the owner's feedback of 18 December, docs/PAGE-FEEDBACK-SPEC.md 1)
+
+Tab always swapped the lower part between DEVICES and CLIP. The page now keeps which half was last worked in, and Tab
+acts there.
+
+- `web/js/main/05-session.js`: `lastHalf` ("lower" on a page just opened) and `lastFlat` (SESSION or MIX, whichever
+  was shown when ARRANGE came up: `setArrange` sets it). `tabViews()`: from SESSION or MIX to ARRANGE, from ARRANGE
+  back to `lastFlat`, each by the same call as the view's own button, so the words said are its own (MIX's "THE
+  MIXER IS SHOWN IN PLACE OF THE CLIPS."; SESSION and ARRANGE say nothing, as their buttons do).
+- `web/js/main/18-phone-frame-fingers.js`: `halfAt(p)`, called by every press (any button) and every wheel turn on the
+  canvas: below the tabs' edge (`TABY`) and right of the browser, the lower half; between the top bar and that edge
+  and right of the browser's edge (`TOPX`), the upper half, unless a large view lies over the session, which is a
+  device's (the lower half, as `focusKind` already counts it). The browser, the Info box, the top bar and a list
+  open change nothing. Tab: in the upper half `tabViews()`, else DEVICES and CLIP swap as before. The phone's layout
+  keeps today's Tab.
+- `web/js/main/04-library.js`: the top bar's SESSION, ARRANGE and MIX make it the upper half.
+- A key acts on what the last press chose (`focusKind`, `gridFocus`), so a key that acts in a half acts in the one a
+  press already made the last: no key changes `lastHalf` by itself.
+- Self-test `tab510`: in the lower half Tab swaps CLIP and DEVICES; a wheel over the browser changes nothing; a wheel
+  over the session makes it the upper half, where Tab goes to ARRANGE and back; a wheel and a press in the lower part
+  and a press on its tab row make it the lower half, a press in the session the upper; the top bar's SESSION makes it
+  the upper half; from MIX Tab goes to ARRANGE and back to MIX, in MIX's words. `stLook` keeps `lastHalf` and
+  `lastFlat`, so the put-back sets them back.
+- `docs/WEB.md`: Tab; the ordered run is 54 (`tab510` after `x1`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, headless Chrome as docs/WEB.md says, two ordered
+runs on one freshly loaded page: 54 of 54 and 54 of 54, `restored.ok` true for every test of both.
+
+## 511. The top bar's keys line is gone (the owner's feedback of 18 December, docs/PAGE-FEEDBACK-SPEC.md 2)
+
+The line "SPACE PLAY   TAB NOTES OR DEVICES   A TO K KEYS", drawn between the top bar's two halves where it fitted, is
+taken out; the space it left stays empty. The keys do what they did.
+
+- `web/js/main/04-library.js` (`drawTop`): its two lines out. Nothing else in the top bar moves.
+- Self-test `keys511`: nothing the top bar writes says it; `drawTop` no longer holds the words, so no width draws
+  them (at 1600 by 1000 the line did not fit and was not drawn before the change either: the words in `drawTop` are
+  what fails before it); Space still plays and stops.
+- `docs/WEB.md`: the ordered run is 55 (`keys511` after `tab510`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 55 of
+55 and 55 of 55, `restored.ok` true for every test of both.
+
+## 514. The arranger reads the loop again (a fault found building 512)
+
+The page wrote the project's loop over the engine's numbers from `model.loopa` and `model.loopn`, which the project's
+text no longer has: since the loop was kept in sixteenths, `core/store.c` writes `"loop":[first, sixteenths]` (and
+reads `loopa`/`loopn` only from an older file, in bars). So the page's `S.state[10]` and `[11]` were NaN, and the
+arranger always drew no loop, though `w_arrloop16` set it in the engine: the ruler's drag "did not set a loop" when the
+design session tried it.
+
+- `web/js/view.js` (`state()`): the loop from `model.loop`, in sixteenths; a copy without it from `loopa`/`loopn`,
+  times 16, as `core/store.c` reads an older file.
+- Self-test `loop514`: after `w_arrloop16` the page's `S.state[10]` and `[11]` are the loop the engine's project text
+  holds, on and then off. It fails before the fix (NaN) and passes after.
+- `docs/WEB.md`: the ordered run is 56 (`loop514` after `keys511`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 56 of
+56 and 56 of 56, `restored.ok` true for every test of both.
+
+## 512. The arranger's loop strip (the owner's feedback of 18 December, docs/PAGE-FEEDBACK-SPEC.md 3, answers 2-4, 9, 10)
+
+The loop was set by a drag along the ruler, which the zoom (513) now takes; a strip over the ruler holds it, as Live's.
+
+- `web/js/main/05-session.js` (`drawArrange`): the strip, `LSH` (6) dots over the ruler across the timeline's width,
+  ground `WELL`; the tracks, the ruler, the LOOP switch, MASTER, GRID and `-`/`+` 6 dots lower (`RY`), the 6 dots over
+  the tracks' column left empty. The loop a block the strip's height from its first to its last sixteenth, whole dots
+  (`x16`), `HEADC` while on, `GREY` while off at `lastLoop`. On the GRID: a drag on the strip draws a loop, on; a drag on
+  the block's middle moves it, on an end (3 dots inside its edge, on a block 8 dots wide or more) moves that end; a
+  click turns it on or off (`loopTurn`, the corner's old behaviour, `lastLoop` kept). While off, a drag on the block
+  moves `lastLoop` only: no command, nothing said (answer 2). While on, a drag sends `w_arrloop16` as it goes and says
+  at the let-go `THE LOOP IS ON, FROM {START} TO THE END OF {END}.` (`loopSaid`, answer 3); turned on or off it says
+  that or `THE LOOP IS OFF.`. `{start}` and `{end}` as `posWords` writes them, a bar's sixteenth 16 as the bar alone
+  (`loopEndWords`, answer 9). The corner's NO LOOP text is the LOOP switch: a block of `HEADC` with LOOP while on, dark
+  while off, its tip `The loop is {on/off}. Click to turn it {off/on}`. The ruler: its drag no longer sets the loop
+  and its double-click no longer takes it off; a click moves the playhead (its tip loses "drag along to set the loop;
+  double-click to take the loop off"). The loop dithered under the ruler is gone: the strip shows it.
+- The loop's change is no step of undo, as it is not today: `ARR_LOOP` keeps no undo record (`core/cmd.c`). The spec
+  said otherwise and is corrected (answer 10); an undo step for it is a later engine change.
+- Self-test `loop512`: the tracks 6 dots lower; the strip's tip; the off block grey, the ground `WELL`; a drag where
+  there is none draws one, on, in `HEADC`, said; the block's tip; its right end, its left end (said) and its middle
+  moved; a click turns it off (grey, said) and, after a drag of the off block that moves `lastLoop` alone, unsaid, on
+  where it now is; the LOOP switch's tip and colour, off and on; a drag and a double-click on the ruler leave the loop.
+- `docs/WEB.md`: the arranger's loop; the ordered run is 57 (`loop512` after `loop514`).
+
+Tests: `make check` exit 0 (a first run lost `lock-test`'s timing check, "a minute of sound from a page is taken in
+while the blocks keep their time", a 22 ms block at a load of about 6; the whole run again exited 0); `make golden` as
+recorded. Self-tests, two ordered runs on one freshly loaded page: 57 of 57 and 57 of 57, `restored.ok` true for every
+test of both.
+
+## 513. Zoom in the arranger and the clip editor (the owner's feedback of 18 December, docs/PAGE-FEEDBACK-SPEC.md 4, answers 1, 5-8)
+
+- `web/js/main/05-session.js`: `BWD`, a bar's width, any whole number of dots from 12 to 96, the page's (`ui.abwd`);
+  with none, the project's step (`AZOOM[zoomI()]`). `arrZoomAt(width, time, x)`: the width rounded and held to its
+  limits, `arrX` set so the time (in bars) stays at the pointer's x. `arrZoomEnd`: if the width changed, kept, the
+  nearest of the four steps sent to the project (`w_arrgrid`, only when it is another step: answer 1), and `A BAR IS N
+  DOTS WIDE.` said. The ruler: a drag (left button, or the middle one through its own `pan` hit laid over the
+  timeline's) zooms by `exp(-dy x 0.02)` as ELASTICAT's wave does, the time pressed staying under the pointer, so a
+  drag sideways moves along; said at the let-go if the width changed (answer 8); a click still moves the playhead;
+  its tip `{Bar N}. Click to move the playhead here. Drag up or down to zoom, sideways to move along`. The wheel over
+  the ruler zooms (`exp(-dy x 0.004)`, a fraction kept between turns so a trackpad's small turns add up), said when
+  it has been still 300 ms; a turn more sideways than up or down moves along, as the timeline's wheel does. Cmd or
+  Ctrl with the wheel over the timeline zooms there; without, it scrolls as before. `-` and `+`: the next of 12, 24,
+  48 and 96 below or above the width, kept, the project's step set, the middle of the view kept as before.
+- `web/js/main/04-library.js` (`projectGone`) and `01-drawing.js` (the layout read at the page's start): `ui.abwd` let
+  go, so a project opened or a page loaded starts from the project's step (answer 1).
+- `web/js/main/17-routes-lower.js` (`drawClip`, the note editor only: answer 6): a step `ui.cw` dots wide, 2 to 48, one
+  width for every clip (answer 5); with none (null), as before, the clip's steps fitted into the room, 8 to 28. The
+  ruler: a hit under the loop's two marks (which still take a press where they stand), its tip `Drag up or down to
+  zoom, sideways to move along; double-click to fit the clip` (answer 7); a drag (left or middle) zooms, the step
+  pressed staying under the pointer; a double-click sets `ui.cw` to null; the wheel over it zooms; Cmd or Ctrl with the
+  wheel over the notes zooms; `A STEP IS N DOTS WIDE.` at the end, as the arranger's. The roll's own limits still
+  hold: where all the clip's steps fit, nothing moves along.
+- Self-test `zoom513`: the arranger at 24; the ruler's tip; a drag up zooms in, said, the time under the pointer kept,
+  the project's step the nearest; down out; the limit 12, said; the middle button in, and in where the timeline is
+  wider than the room with the time kept; the limit 96, the project's step 3; sideways moves along by the drag, unsaid,
+  the width kept; the wheel over the ruler out, the time kept, said 300 ms later; the wheel over a track scrolls, Cmd
+  or Ctrl with it zooms with the time kept; `+` from 30 to 48 (its tip), `-` from 30 to 24, said, the project's step
+  with them; a click on the ruler moves the playhead. The note editor (a four-page clip): the ruler's tip; up zooms in,
+  said, the step kept; the limit 48; the middle button out, the step kept; the limit 2, said; the wheel over the
+  ruler, said; Cmd or Ctrl with it over the notes; the wheel over the notes without it does not zoom; a double-click
+  fits the clip again; the loop's end mark is still there.
+- `docs/WEB.md`: the zoom; the ordered run is 58 (`zoom513` after `loop512`).
+
+Tests: `make check` exit 0 (a first run lost three of `host-test`'s timing checks, the audio thread's longest turn on
+the server's jobs 3,005 microseconds, at a load of about 4.5; the whole run again exited 0); `make golden` as recorded.
+Self-tests, two ordered runs on one freshly loaded page: 58 of 58 and 58 of 58, `restored.ok` true for every test of
+both.

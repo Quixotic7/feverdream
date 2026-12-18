@@ -43,9 +43,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 
 `?fresh&vol=0&selftest` gives the page `window.fdSelfTest`: one check a function, each answering an object with `ok`
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
-without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, in the order they are written
-in `web/js/main/09-selftest.js`, then `strips()`; a change lands when two such runs, one after the other on one
-freshly loaded page, both pass, 53 of 53, every `restored.ok` true.
+without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512` and `zoom513`, in the order they are
+written in `web/js/main/09-selftest.js`, then `strips()` (the order of `stKeepNames` there); a change lands when two
+such runs, one after the other on one freshly loaded page, both pass, 58 of 58, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -62,10 +62,10 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
    (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 53 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+5. With `Runtime.evaluate`, run the 58 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 53 takes about 7 minutes.
+A run of the 58 takes about 7 minutes.
 
 ## How it is built
 
@@ -101,8 +101,35 @@ the bottom says what is under the mouse and what just happened; it is mirrored t
 the arrange view is up the timeline plays; in the session view clips are launched by hand. EDIT has a switch that
 writes what the session plays onto the timeline, bar by bar, as it plays.
 
+**The arranger's loop** is drawn in a strip 6 dots tall over its ruler, as Live's: a block from the loop's first to
+its last sixteenth, the loop's colour while it is on and grey while it is off, where it was. On the GRID, a drag where
+there is no block draws a new loop, on; a drag on an end of the block moves that end, on its middle the whole loop
+(while it is off, only where it waits moves: it stays off, and nothing is said); a click on it turns it on or off.
+The LOOP switch at the ruler's left, lit while the loop is on, turns it on or off too. A click on the ruler moves the
+playhead; the ruler no longer draws the loop. The loop's change is no step of undo, as before (giving `ARR_LOOP` one is
+a later engine change).
+
+**Zoom.** On the arranger's ruler (the bar numbers) and the clip editor's (the step numbers over its notes), a drag
+up with the left or the middle button zooms in and down zooms out; sideways it moves along the time; the time under
+the pointer stays under it. The wheel over a ruler zooms too (sideways, it moves along), and with Cmd (Mac) or Ctrl
+held it zooms anywhere over the arranger's timeline or the clip editor's notes; without, over them, it scrolls. A
+click on a ruler does what it did, and the clip editor's loop marks are still dragged where they stand. The arranger:
+a bar any whole number of dots wide from 12 to 96, kept by the page; `-` and `+` go to the next of 12, 24, 48 and 96,
+and the project keeps the nearest of those, from which a project opened or a page loaded starts. The clip editor: a
+step 2 to 48 dots wide, one width for every clip, kept as the page keeps its layout; it starts as the clip's steps
+fitted into the room (8 to 28 dots), and a double-click on its ruler goes back to that. Only the note editor zooms,
+not a kit's LANES nor an audio clip's. Each zoom says, when it ends, `A BAR IS N DOTS WIDE.` or `A STEP IS N DOTS
+WIDE.` (a wheel's once it has been still 300 ms).
+
 **The lower part** has two tabs: the chosen track's devices, and the chosen clip's notes. The browser is down the
 left. The browser, the mixer and the lower part are resized by dragging their edges.
+
+**Tab** switches what was last worked in. The page keeps which half that was: the upper half (the session's clips,
+the arranger's timeline, the mixer, the top bar's SESSION, ARRANGE and MIX) or the lower half (the device bar, the
+devices, the clip tab and its editors, the routes tab). A press or a wheel turn in a half makes it the last one; the
+browser, the Info box and the top bar's other buttons change nothing, and a page just opened counts the lower half.
+In the lower half Tab swaps DEVICES and CLIP; in the upper half it swaps SESSION and ARRANGE, and from MIX it goes to
+ARRANGE, then back to whichever of SESSION or MIX was shown last.
 
 **Devices** are separate things in a chain: a sequencer, an instrument, up to four effects, the mix. Each has fold,
 swap and power in its header. A device's kind is changed by swapping it or dragging another in from the browser,

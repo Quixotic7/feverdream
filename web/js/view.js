@@ -95,7 +95,7 @@ export function derive(model, t, c, lanePlay) {
 // which says what kind of effect or instrument a device's type is.
 export function state(tele, model, cat) {
   const s = Float32Array.from(tele);
-  s[1] = model.bpm; s[7] = model.master; s[10] = model.loopa; s[11] = model.loopn; s[13] = model.root; s[14] = model.scale;
+  s[1] = model.bpm; s[7] = model.master; s[10] = model.loop ? model.loop[0] : (model.loopa | 0) * 16; s[11] = model.loop ? model.loop[1] : (model.loopn | 0) * 16; s[13] = model.root; s[14] = model.scale;
   s[8] = (s[8] & ~(4 | 15 << 8)) | (model.metro ? 4 : 0) | ((model.col | 0) & 15) << 8;
   model.tracks.forEach((k, t) => {
     const o = 16 + t * 20;
