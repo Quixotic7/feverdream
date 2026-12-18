@@ -1173,8 +1173,6 @@ function drawTop() {
       click: () => { lastHalf = "upper"; if (i === 2) setMix(); else setArrange(i === 1); } }, ACC.top);
   });
   if (s[8] & 8) { const ax = vx(1) + VW[1] - 7; rect(ax + 1, 7, 3, 5, REC); rect(ax, 8, 5, 3, REC); }      // the session is being written into the arrangement
-  const keys = "SPACE PLAY   TAB NOTES OR DEVICES   A TO K KEYS", kx = (small ? kx0 + tw(rn + " " + sn0) : 498 + tw(sn0)) + 20;
-  if (rightStart - kx > tw(keys) + 12) text(kx + ((rightStart - kx - tw(keys)) >> 1), 8, keys, DIM);     // only where it fits between the two halves
   rect(0, 23, W, 1, LINE);
 }
 // the project as a file: saved from the audio thread's copy, opened into it

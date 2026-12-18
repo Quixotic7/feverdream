@@ -17324,3 +17324,17 @@ acts there.
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, headless Chrome as docs/WEB.md says, two ordered
 runs on one freshly loaded page: 54 of 54 and 54 of 54, `restored.ok` true for every test of both.
+
+## 511. The top bar's keys line is gone (the owner's feedback of 18 December, docs/PAGE-FEEDBACK-SPEC.md 2)
+
+The line "SPACE PLAY   TAB NOTES OR DEVICES   A TO K KEYS", drawn between the top bar's two halves where it fitted, is
+taken out; the space it left stays empty. The keys do what they did.
+
+- `web/js/main/04-library.js` (`drawTop`): its two lines out. Nothing else in the top bar moves.
+- Self-test `keys511`: nothing the top bar writes says it; `drawTop` no longer holds the words, so no width draws
+  them (at 1600 by 1000 the line did not fit and was not drawn before the change either: the words in `drawTop` are
+  what fails before it); Space still plays and stops.
+- `docs/WEB.md`: the ordered run is 55 (`keys511` after `tab510`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 55 of
+55 and 55 of 55, `restored.ok` true for every test of both.

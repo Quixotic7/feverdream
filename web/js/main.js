@@ -3534,8 +3534,6 @@ function drawTop() {
       click: () => { lastHalf = "upper"; if (i === 2) setMix(); else setArrange(i === 1); } }, ACC.top);
   });
   if (s[8] & 8) { const ax = vx(1) + VW[1] - 7; rect(ax + 1, 7, 3, 5, REC); rect(ax, 8, 5, 3, REC); }      // the session is being written into the arrangement
-  const keys = "SPACE PLAY   TAB NOTES OR DEVICES   A TO K KEYS", kx = (small ? kx0 + tw(rn + " " + sn0) : 498 + tw(sn0)) + 20;
-  if (rightStart - kx > tw(keys) + 12) text(kx + ((rightStart - kx - tw(keys)) >> 1), 8, keys, DIM);     // only where it fits between the two halves
   rect(0, 23, W, 1, LINE);
 }
 // the project as a file: saved from the audio thread's copy, opened into it
@@ -9624,6 +9622,21 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.tab510Result = out; console.log("TAB page check", JSON.stringify(out));
     return out;
   },
+  // The keys line is gone from the top bar (docs/M0-AUDIT.md 511): nothing the top bar writes says SPACE PLAY, at any width, and the
+  // keys still do what they did (Space plays and stops). -> fdSelfTest.keys511Result
+  keys511: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, seen = [], was = text;
+    text = (x, y, s, ...a) => { if (y < SY) seen.push(String(s)); return was(x, y, s, ...a); };
+    try { draw(performance.now()); } finally { text = was; }
+    out.drawn = seen.length > 0; out.gone = !seen.some((q) => /SPACE PLAY|A TO K KEYS|NOTES OR DEVICES/.test(q));
+    out.notWritten = !/SPACE PLAY|A TO K KEYS/.test(String(drawTop));      // (in a window too narrow for it the line was not drawn either: the top bar no longer writes it at any width)
+    const p0 = S.state[0] > 0;
+    dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true })); await wait(400); out.spacePlays = (S.state[0] > 0) !== p0;
+    dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true })); await wait(400); out.spaceBack = (S.state[0] > 0) === p0;
+    out.ok = out.drawn && out.gone && out.notWritten && out.spacePlays && out.spaceBack;
+    window.fdSelfTest.keys511Result = out; console.log("THE KEYS LINE page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -10525,7 +10538,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
