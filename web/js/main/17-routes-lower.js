@@ -374,18 +374,35 @@ let noteZ0 = null, noteWheel = null;
 function noteZoomAt(c, at, ax) { const nc = Math.max(2, Math.min(48, Math.round(c))); ui.cw = nc; rollX = at - ax / nc; return nc; }
 function noteZoomEnd(c0, c1) { keep(); if (c1 !== c0) say("A STEP IS " + c1 + " DOTS WIDE."); }
 let lenSaid = 0, loopDrag = null, loopGeo = null;     // loopGeo: the note grid as last drawn, which a held loop mark reads (368)     // (what a drag of LENGTH or of a loop's mark has reached, for the words at its let-go)
-const clipLoopsToEnd = (Q, end) => (Q.la | 0) * 16 + Math.max(1, Q.len | 0) >= end;
+const clipStart = (Q) => (Q.la | 0) * 16 + (Q.lo | 0);     // the loop's first step: la pages and lo steps in (beta 19, 541)
+const clipLoopsToEnd = (Q, end) => clipStart(Q) + Math.max(1, Q.len | 0) >= end;
 function clipEnd(t, c, E) {
-  const Q = clipOf(model, t, c), pages = Math.max(1, Q.pages | 0), la = Q.la | 0, L = Math.max(1, Q.len | 0), le = la * 16 + L, end = Math.min(256, le > (pages - 1) * 16 ? le : pages * 16);
-  const whole = le >= end, tail = ((L - 1) & 15) + 1;
+  const Q = clipOf(model, t, c), pages = Math.max(1, Q.pages | 0), A = clipStart(Q), L = Math.max(1, Q.len | 0), le = A + L, end = Math.min(256, le > (pages - 1) * 16 ? le : pages * 16);
+  const whole = le >= end, tail = ((le - 1) & 15) + 1;      // (the loop's last page's length, as the engine's m_clip_tail: from its first step, 541)
   E = Math.max(1, Math.min(256, whole ? E : Math.ceil(E / 16) * 16));
   const np = Math.ceil(E / 16);
-  let la2 = la, L2 = L;
-  if (whole) { la2 = Math.min(la, np - 1); L2 = E - la2 * 16; }
-  else if (la >= np) { la2 = np - 1; L2 = Math.min(tail, E - la2 * 16); }
-  else if (le > E) L2 = E - la * 16;
-  send("w_clipspan", t, c, la2, L2, np);
+  let A2 = A, L2 = L;
+  if (whole) { if (A >= E) A2 = (np - 1) * 16; L2 = E - A2; }
+  else if (A >= E) { A2 = (np - 1) * 16; L2 = Math.min(tail, E - A2); }
+  else if (le > E) L2 = E - A;
+  if (A2 === A) send("w_clipspan", t, c, -1, L2, np);
+  else { send("w_cliploop", t, c, A2, L2); send("w_clipspan", t, c, -1, -1, np); }      // (a loop from a step mid-page moved back: from the first step of the clip's new last page, 541)
   return E;
+}
+// The right-click list between the loop's marks on the clip editor's ruler (docs/BETA19-SPEC.md 5, docs/M0-AUDIT.md 542): the clip cropped to its
+// loop (CLIP_OP 4), or the loop copied into the next empty slot of the track (CLIP_OP 5), which is then chosen and shown, not played (answer 3).
+// The words are said once the engine has done it; a refusal says the engine's own
+function loopMenu(t, c) {
+  const cn = clipName(t, c).toUpperCase(), tn = trackName(t).toUpperCase();
+  openMenu(mouse.x, mouse.y, cn + " OF " + tn, [
+    { label: "CROP TO THE LOOP", tip: "Keep only what is in the loop, the loop now the whole clip. Undo brings back the rest", pick: () => {
+      const s0 = sentId; send("w_clipop", t, c, 4); landSay(sentId !== s0 ? sentId : 0, t, c, 0, cn + " OF " + tn + " CROPPED TO ITS LOOP"); } },
+    { label: "THE LOOP INTO A NEW CLIP", tip: "A new clip in the next empty slot of this track, holding what is in the loop. This clip stays as it is", pick: () => {
+      const T = tr(t); let k = -1;      // (the next empty slot after this clip's, wrapping, by the used bit, as DUPLICATE THE CLIP; a timeline's own clip: the first empty)
+      for (let i = c < 16 ? 1 : 0; i < 16 && k < 0; i++) { const q = c < 16 ? (c + i) % 16 : i; if (!(T.used >> q & 1)) k = q; }
+      if (k < 0) return say("NO EMPTY SLOT ON " + tn + ": DELETE A CLIP FIRST");
+      const s0 = sentId; send("w_clipop", t, c, 5, k);
+      landSay(sentId !== s0 ? sentId : 0, t, k, 0, "THE LOOP OF " + cn + " IS NOW CLIP " + (k + 1) + " OF " + tn, false, () => select(t, k)); } }]);
 }
 function drawClip() {
   const isx = showMaster && strip >= 0 && !!model;
@@ -495,7 +512,7 @@ function drawClip() {
       }
     }
   }
-  const Ql = clipOf(model, t, c), lpA = (Ql.la | 0) * 16, lpB = Math.min(len, lpA + Math.max(1, Ql.len | 0)), sxOf = (st) => gx + (st - sx) * cw;      // the loop: its first step and the step after its last (docs/PAGE-CLIPS-SPEC.md 4, docs/M0-AUDIT.md 362)
+  const Ql = clipOf(model, t, c), lpA = clipStart(Ql), lpB = Math.min(len, lpA + Math.max(1, Ql.len | 0)), sxOf = (st) => gx + (st - sx) * cw;      // the loop: its first step and the step after its last (docs/PAGE-CLIPS-SPEC.md 4, docs/M0-AUDIT.md 362)
   { const u0 = Math.max(lpA, sx), u1 = Math.min(lpB, sx + cols); if (u1 > u0) rect(sxOf(u0) + 1, yg, (u1 - u0) * cw - 1, RUL, fade(col, 0.35)); }      // (under the ruler's numbers and lines: they are drawn over it)
   for (let i = 0; i <= cols; i++) {                     // the ruler and the upright lines: a page, a beat
     const s = sx + i, x = gx + i * cw;
@@ -514,25 +531,29 @@ function drawClip() {
     clearTimeout(noteWheel.t); noteWheel.t = setTimeout(() => { const w = noteWheel; noteWheel = null; if (w) noteZoomEnd(w.c0, w.now); }, 300);
   };
   hit(gx, yg, gwid, RUL, { tip: "Drag up or down to zoom, sideways to move along; double-click to fit the clip", cursor: "move",
-    start: nStart, drag: nDrag, end: nEnd, dbl: () => { const c0 = cw; ui.cw = null; noteZoomEnd(c0, cwFit); } });
-  {   // the loop's two marks, dragged along the ruler: the start onto page lines, the end onto page lines or, with Shift, any step. The end past
+    start: nStart, drag: nDrag, end: nEnd, dbl: () => { const c0 = cw; ui.cw = null; noteZoomEnd(c0, cwFit); },
+    menu: () => { const st = Math.floor(nAt(mouse.x)); if (st >= lpA && st < lpB) loopMenu(t, c); } });     // (between the loop's marks: its list, 542)
+  {   // the loop's two marks, dragged along the ruler, each by bar or by step as the editor's zoom has it (a step under 8 dots wide: by bar; 8 or
+      // wider, or with Shift: by step, 541). The start keeps the end, the end the start; both are sent as CLIP_LOOP, the loop's first step and length. The end past
       // the clip's last page makes the clip longer, to sixteen pages. One step of undo a let-go; while one is dragged, where it would land is said
     const pagesNow = Math.max(1, Ql.pages | 0), stepAt = () => (mouse.x - loopGeo.ox - loopGeo.gx) / loopGeo.cw + loopGeo.sx;     // (the grid as drawn now: the roll may have panned under a held mark, 368)
     loopGeo = { ox, gx, cw, sx, cols, vlen, gwid };
+    const loopFine = () => mods.shift || shiftHeld || loopGeo.cw >= 8;     // by step: Shift, or a step drawn 8 dots wide or wider; else by bar (beta 19 answer 2, 541)
     const loopWords = (A, B, np) => say("LOOP: " + (A % 16 === 0 && B % 16 === 0 ? (B - A === 16 ? "PAGE " + (A / 16 + 1) : "PAGES " + (A / 16 + 1) + " TO " + B / 16) : "STEPS " + (A + 1) + " TO " + B) + "."
       + (np !== pagesNow ? " " + cnm + " OF " + name + ": " + np + (np === 1 ? " PAGE." : " PAGES.") : ""));
     if (lpA >= sx && lpA <= sx + cols) {
-      const x = sxOf(lpA), om = hit(x - 4, yg, 9, RUL, { cursor: "ew-resize", tip: "The loop's start: page " + (lpA / 16 + 1) + ". Drag it to another page",
-        start: () => (loopDrag = { t, c, p: lpA / 16, le: lpB, moved: false }), loopMark: 1,
-        drag: (d, k) => { const p2 = Math.max(0, Math.min(Math.ceil(k.le / 16) - 1, Math.round(stepAt() / 16))); if (p2 === k.p) return; k.p = p2; k.moved = true; send("w_clipspan", t, c, p2, k.le - p2 * 16, -1); say("THE LOOP'S START: PAGE " + (p2 + 1) + "."); },
-        end: () => { const k = loopDrag; loopDrag = null; if (k && k.moved) loopWords(k.p * 16, k.le, pagesNow); } });
+      const x = sxOf(lpA), om = hit(x - 4, yg, 9, RUL, { cursor: "ew-resize", tip: "The loop's start: step " + (lpA + 1) + ". Drag it; with Shift, by single steps at any zoom",
+        start: () => (loopDrag = { t, c, a: lpA, le: lpB, moved: false }), loopMark: 1,
+        drag: (d, k) => { const st = stepAt(), a2 = loopFine() ? Math.max(0, Math.min(k.le - 1, Math.round(st))) : Math.max(0, Math.min(Math.floor((k.le - 1) / 16) * 16, Math.round(st / 16) * 16));
+          if (a2 === k.a) return; k.a = a2; k.moved = true; send("w_cliploop", t, c, a2, k.le - a2); say("THE LOOP'S START: STEP " + (a2 + 1) + "."); },
+        end: () => { const k = loopDrag; loopDrag = null; if (k && k.moved) loopWords(k.a, k.le, pagesNow); } });
       rect(x, yg, 2, RUL, om ? INK : col);
     }
     if (lpB >= sx && lpB <= sx + cols) {
-      const x = sxOf(lpB), om = hit(x - 4, yg, 9, RUL, { cursor: "ew-resize", tip: "The loop's end: step " + lpB + ". Drag it; with Shift, by single steps",
+      const x = sxOf(lpB), om = hit(x - 4, yg, 9, RUL, { cursor: "ew-resize", tip: "The loop's end: step " + lpB + ". Drag it; with Shift, by single steps at any zoom",
         start: () => (loopDrag = { t, c, e: lpB, a: lpA, p0: pagesNow, np: pagesNow, moved: false }), loopMark: 1,
-        drag: (d, k) => { const fine = mods.shift || shiftHeld, st = stepAt(), e2 = Math.max(k.a + (fine ? 1 : 16), Math.min(256, fine ? Math.round(st) : Math.round(st / 16) * 16));
-          if (e2 === k.e) return; k.e = e2; k.moved = true; k.np = Math.max(k.p0, Math.ceil(e2 / 16)); send("w_clipspan", t, c, -1, e2 - k.a, k.np); say("THE LOOP'S END: STEP " + e2 + "."); },
+        drag: (d, k) => { const fine = loopFine(), st = stepAt(), e2 = fine ? Math.max(k.a + 1, Math.min(256, Math.round(st))) : Math.max(Math.floor(k.a / 16) * 16 + 16, Math.min(256, Math.round(st / 16) * 16));
+          if (e2 === k.e) return; k.e = e2; k.moved = true; k.np = Math.max(k.p0, Math.ceil(e2 / 16)); send("w_cliploop", t, c, k.a, e2 - k.a); say("THE LOOP'S END: STEP " + e2 + "."); },
         end: () => { const k = loopDrag; loopDrag = null; if (k && k.moved) loopWords(k.a, k.e, k.np); } });
       rect(x - 1, yg, 2, RUL, om ? INK : col);
     }
@@ -550,7 +571,7 @@ function drawClip() {
         if (side < 0 ? sx > 0 : sx + cols < vlen) { rollX = Math.max(0, Math.min(vlen - cols, sx + side * 16)); loopGeo.sx = Math.round(rollX); drag.r.drag({ dx: mouse.x - drag.p.x, dy: mouse.y - drag.p.y }, drag.v0); }
         else if (side > 0 && k.e != null) {
           if (k.np >= 16) { if (!k.full) { k.full = true; say(cnm + " OF " + name + " IS SIXTEEN PAGES LONG: THE MOST A CLIP HAS."); } }
-          else { k.np++; k.e = k.np * 16; k.moved = true; send("w_clipspan", t, c, -1, k.e - k.a, k.np); say(cnm + " OF " + name + ": " + k.np + " PAGES."); }
+          else { k.np++; k.e = k.np * 16; k.moved = true; send("w_cliploop", t, c, k.a, k.e - k.a); say(cnm + " OF " + name + ": " + k.np + " PAGES."); }
         }
       }
     }

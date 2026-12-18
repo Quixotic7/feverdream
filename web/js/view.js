@@ -18,10 +18,10 @@ export const clipOf = (model, t, c) => (t < 0 ? ((model.sclips && model.sclips[-
 // Everything about clip c of track t, and the project's lists. lanePlay: the engine's thirty-two lanes of eight bytes,
 // of which only each lane's playhead (the fifth byte) is taken; without it no lane is shown as playing.
 export function derive(model, t, c, lanePlay) {
-  // len: how far the clip's steps reach. Its loop is `la` pages in and `q.len` steps long, and need not be all of it (a
+  // len: how far the clip's steps reach. Its loop is `la` pages and `lo` steps in and `q.len` steps long, and need not be all of it (a
   // page looped alone, as the Move's Loop button does): the loop's end where that is on the clip's last page, else
   // every page it has. With the loop the whole clip, as a clip is made, it is the loop's length
-  const tr = model.tracks[t], q = clipOf(model, t, c), lend = (q.la | 0) * 16 + q.len, pend = (q.pages | 0) * 16, len = Math.min(NS, lend > pend - 16 ? lend : pend), n = Math.min(len, NS);
+  const tr = model.tracks[t], q = clipOf(model, t, c), lend = (q.la | 0) * 16 + (q.lo | 0) + q.len, pend = (q.pages | 0) * 16, len = Math.min(NS, lend > pend - 16 ? lend : pend), n = Math.min(len, NS);
 
   // a step's notes are its first eight, in the order they were put in
   const by = Array.from({ length: n }, () => []);
