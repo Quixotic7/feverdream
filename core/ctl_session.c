@@ -190,7 +190,7 @@ void shift_step(int i)
         }
         return;
     case 14:
-        if (c->la * 16 + 2 * c->len > FD_NS) {
+        if (m_clip_start(c) + 2 * c->len > FD_NS) {
             msg("LOOP", "TOO LONG");
             return;
         }

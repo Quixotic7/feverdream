@@ -159,6 +159,7 @@ static void session(void)
     C(FC_STEP_UNSET, 7, 2, 5, 0, -1, 0);                /* .. a step's chance let go, and its notes' own velocity .. */
     C(FC_STEP_UNSET, 7, 2, 5, 7, -1, 0);
     C(FC_CLIP_SPAN, 7, 2, 1, 40, 5, 0);                 /* .. and where the clip loops */
+    C(FC_CLIP_LOOP, 7, 2, 21, 30, 0, 0);                /* .. and from a step mid-page (531) */
     C(FC_CLIP_LEN, 7, 2, 24, 0, 0, 0);
     cmd(FC_CLIP_NAME, 7, 2, -1, -1, 0, 0, 0, 0, "BELLS", 5, 0);
     C(FC_CLIP_COPY, 7, 2, 6, 4, 0, 0);
@@ -548,6 +549,45 @@ int main(void)
         C(FC_CLIP_SPAN, 1, 0, 15, 100, -1, 0);          /* the last page: one page is all the loop can be */
         snprintf(d, sizeof d, "from page 3 for 20 steps the clip has 4 pages; told to have 9 it has 9; a loop from the last page for 100 steps is %d steps from page %d", cl->len, cl->la + 1);
         ok("a clip's loop and reach are set together, and the clip always reaches its loop's end", !bad && cl->la == 15 && cl->len == 16 && cl->pages == 16, d);
+        {   /* the loop from any step (docs/BETA19-SPEC.md 4, 531) */
+            fd_clip *const w = &P.t[1].clip[0];
+            char *t0, *t1;
+            size_t n0, n1;
+            fd_reply rr;
+            int lo_read, lo_five;
+            bad = 0;
+            C(FC_CLIP_SPAN, 1, 0, 0, 16, 1, 0);
+            C(FC_CLIP_LOOP, 1, 0, 37, 20, 0, 0);        /* from step 38: page 3, its sixth step */
+            bad += !(w->la == 2 && w->lo == 5 && w->len == 20 && w->pages == 4 && m_clip_start(w) == 37 && m_clip_end(w) == 3);
+            C(FC_CLIP_SPAN, 1, 0, 2, 24, -1, 0);        /* the same page: its step kept */
+            bad += !(w->la == 2 && w->lo == 5 && w->len == 24);
+            C(FC_CLIP_SPAN, 1, 0, -1, 20, -1, 0);       /* no page: its step kept */
+            bad += !(w->la == 2 && w->lo == 5 && w->len == 20);
+            C(FC_CLIP_LOOP, 1, 0, 250, 100, 0, 0);      /* within step 256 */
+            bad += !(w->la == 15 && w->lo == 10 && w->len == 6 && w->pages == 16);
+            C(FC_CLIP_SPAN, 1, 0, 14, -1, -1, 0);       /* another page: from its first step */
+            bad += !(w->la == 14 && w->lo == 0 && w->len == 6);
+            C(FC_CLIP_LOOP, 1, 0, 19, 13, 0, 0);
+            t0 = text(&n0);
+            C(FC_CLIP_LOOP, 1, 0, 0, 16, 0, 0);
+            cmd(FC_PROJECT_LOAD, -1, -1, -1, -1, 0, 0, 0, 0, t0, (int)n0, &rr);
+            lo_five = !!strstr(t0, "\"feverdream\":6") && !!strstr(t0, "\"la\":1,\"len\":13,\"lo\":3,");
+            lo_read = P.t[1].clip[0].la == 1 && P.t[1].clip[0].lo == 3 && P.t[1].clip[0].len == 13;
+            memcpy(strstr(t0, "\"feverdream\":6"), "\"feverdream\":5", 14);    /* a format 5 file: no "lo" in it; one past the bound read as 0 */
+            {
+                char *at = strstr(t0, "\"lo\":3,");
+                memmove(at, at + 7, strlen(at + 7) + 1);
+            }
+            cmd(FC_PROJECT_LOAD, -1, -1, -1, -1, 0, 0, 0, 0, t0, (int)strlen(t0), &rr);
+            bad += !(P.t[1].clip[0].la == 1 && P.t[1].clip[0].lo == 0 && P.t[1].clip[0].len == 13);
+            t1 = text(&n1);
+            bad += !!strstr(t1, "\"lo\":");           /* lo 0 is not written */
+            snprintf(d, sizeof d, "la %d lo %d len %d pages %d; format 6 with lo written %d, read back %d; checks failed %d", w->la, w->lo, w->len, w->pages,
+                     lo_five, lo_read, bad);
+            ok("531: a clip's loop starts on any step (CLIP_LOOP); CLIP_SPAN keeps the step on the same page, 0 on another; format 6 keeps it, format 5 reads it as 0",
+               !bad && lo_five && lo_read, d);
+            free(t0), free(t1);
+        }
         C(FC_NOTE_PUT, 1, 0, 3, 55, 100, 0);
         C(FC_NOTE_EDIT, 1, 0, 3, 55, 3, 11);
         C(FC_CLIP_OP, 1, 0, 2, 0, 0, 0);

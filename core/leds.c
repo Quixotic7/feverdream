@@ -460,7 +460,7 @@ static uint8_t step_led(int i, int blink, int fast, int shift)
         return i >= c->la && i <= e ? LC_COL : LC_DIM;
     }
     {                                                   /* the lane owner's steps: a track's, or a strip's in its own colour (LC_COL, LC_DIM: 260) */
-        const int lo = c_lo(), s = C.spage[lo] * 16 + i, a = c->la * 16, in = s >= a && s < a + c->len;
+        const int lo = c_lo(), s = C.spage[lo] * 16 + i, a = m_clip_start(c), in = s >= a && s < a + c->len;
         if (c_step_dead(lo, c, s))                      /* a step with no job is dark (R3) */
             return C_OFF;
         if (C.step[i].down)

@@ -24,7 +24,7 @@ static int in_scope(const fd_note *n) { return LT()->type != TY_KIT || n->pitch 
 void grow(int s)                                 /* a step went in: the clip reaches it (7.4) */
 {
     const fd_clip *c = c_clip();
-    const int page = s / 16, pages = page >= c->pages ? page + 1 : -1, len = page > m_clip_end(c) ? (page - c->la) * 16 + m_clip_tail(c) : -1;
+    const int page = s / 16, pages = page >= c->pages ? page + 1 : -1, len = page > m_clip_end(c) ? page * 16 + m_clip_tail(c) - m_clip_start(c) : -1;
     const int lo = c_lo();
     if (lo >= FD_NT) {                                  /* a strip's: its clip plays, as a track's (255) */
         if (Q.sx[lo - FD_NT].clip < 0 && Q.sx[lo - FD_NT].queued < 0)

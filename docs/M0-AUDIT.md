@@ -17846,3 +17846,45 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 66 of
 66 and 66 of 66, `restored.ok` true for every test of both.
+
+## 531. A clip's loop starts on any step: `lo`, `CLIP_LOOP` 133, project format 6 (docs/BETA19-SPEC.md 4, engine part)
+
+- `core/core.h`: `fd_clip` gains `lo`, the loop's first step within its first page, 0 to 15; the loop starts at step
+  `la * 16 + lo`, read through one helper, `m_clip_start(c)` (inline). Every read of `la * 16` now goes through it:
+  `seq.c` (`q_loop_ticks`, `move`, the step's play, the audio clip's place, a capture's and a pad's step, a new clip's
+  bar and its growth), `model.c` (`m_lanes_at`, `m_tool_span`, `m_clip_double`), `ui.c`'s loop, the Move's step lights
+  (`leds.c`, that read only) and its doubling limit (`ctl_session.c`, that read only). `m_clip_end` is the page of the
+  loop's last step, `m_clip_tail` the steps on that page, both from the start; with `lo` 0 both are as before.
+- The bounds: every length's room is `256 - m_clip_start` (`span_do`, `devices.c`'s LENGTH, `PARAM_SET`'s CL_LEN,
+  `SCLIP` 3, `rec_rule`'s judgement of CL_LEN). `m_clip_bound` keeps `lo` within 0..15, and 0 on an audio clip, whose
+  loop stays on pages; `pages` reach the loop's last step. Undo's kept shape while REC_CLIP records (453) keeps `lo`
+  with `la`, `len` and `pages`. BAKE and a capture into an empty clip set `lo` 0 with `la` 0.
+- `core/cmd.def`, `core/cmd.c`: `CLIP_LOOP` (133, RC_SHAPE, as `CLIP_SPAN`; a strip's clip too): `a` the loop's first
+  step 0..255, `b` its length in steps, within step 256; the pages grow to its end (`loop_do`, judged by `rec_rule` on a
+  copy as `span_do` is). On an audio track the step is taken to its page's first. A step of undo, as `CLIP_SPAN`.
+- `CLIP_SPAN` (`span_do`): given a first page other than the loop's present one, `lo` becomes 0; given the same page,
+  or none, `lo` is kept. `SCLIP` 5 (a strip's clip's first page) follows the same rule.
+- `core/store.c`: project format 6. A clip writes `"lo"` only when it is not 0, after `"len"`. A format 5 file reads
+  `lo` 0 and plays as before; a build before this one refuses format 6. `tools/cliptest.c`, `web/test.mjs` and `web/host-test.mjs` look for
+  `"feverdream":6` where they looked for 5 (the format written now).
+- `web/js/cmds.js` (the page's copy of the engine's recording rule, which `web/test.mjs` holds to the engine's for every
+  command): `shapeSame` reads `lo` (`q.lo | 0`) and judges `CLIP_LOOP` as `loop_do` does, and CLIP_SPAN's rule for `lo`;
+  `seqSame`'s LENGTH room is `256 - start`. Only what that test needs: the page sends no `CLIP_LOOP` yet (Builder P).
+- `tools/cmdtest.c`: the session sends `CLIP_LOOP`; a test of 531: from step 38 for 20 is page 3 step 6, 4 pages;
+  `CLIP_SPAN` on the same page and with none keeps the step, another page sets 0; the end kept within step 256; format 6
+  writes and reads `"lo"`, a format 5 file reads 0, and `lo` 0 is not written.
+- `tools/clipfuzz.c`: `CLIP_LOOP` and `CLIP_SPAN` come into the sequences (now and then past the ends), and a new rule,
+  `loop`: every used clip's `lo` 0..15, its end within step 256 and its pages, at most 16 pages, an audio clip's `lo` 0.
+
+- The Move's loop tools (spec answer 5): `loop_set` (`core/ctl_pages.c`: Loop held + pages, and Back held + Loop's
+  trim) sends `CLIP_LOOP` from the page's first step, `lo` 0, in place of `CLIP_SPAN`. Shift + Step 15 (`CLIP_OP` 1,
+  `m_clip_double`) doubles from the loop's start and keeps `lo`. The tools that move only the end keep `lo` and stay on
+  `CLIP_SPAN`, their length now counted from the start: Loop mode's last-page length (`ctl_pages.c`), a step on a later
+  page (`grow`, `ctl_steps.c`), the jog's length on a strip (`ctl_strips.c`, its room `256 - start`). With `lo` 0 each
+  sends what it sent before.
+
+Tests: `make check` exit 0 (clip-fuzz's 200 seeds, 0 failing); `make golden` as recorded; `make bench` no block over 70 %
+(p99 at most 3.5 %). clip-fuzz at 1,000 seeds: 4 failing, seeds 394 and 693 (rule player: a track plays an emptied slot,
+after CLIP_MOVE then CLIP_OP 0, or SCENE_OP 3) and 720 and 933 (rule undo); all four fail the same way on the engine of
+`cea6054` with `CLIP_LOOP` made a no-op, so they were there before; the new commands only changed the random sequences
+that reach them. Not fixed here: given to the design session.

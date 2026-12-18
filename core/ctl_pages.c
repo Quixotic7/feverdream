@@ -1185,7 +1185,7 @@ static void loop_set(int la, int np, const char *what)     /* the loop: np pages
     const fd_clip *c = c_clip();
     const int t = c_lo(), len = (np - 1) * 16 + m_clip_tail(c);
     keep(what);
-    clip(FC_CLIP_SPAN, la, clampi(len, 1, (FD_NPAGE - la) * 16), -1, 0);
+    clip(FC_CLIP_LOOP, la * 16, clampi(len, 1, (FD_NPAGE - la) * 16), -1, 0);     /* (from the page's first step: the Move's loop is in pages, 531) */
     lanes_follow();
     if (C.spage[t] < c->la || C.spage[t] > m_clip_end(c))
         C.spage[t] = c->la;
@@ -1349,7 +1349,7 @@ void loop_pad(int pad)
     if (r <= 1) {                                       /* the two lower rows: the loop's last page's length */
         const int k = (1 - r) * 8 + col + 1;
         keep("LOOP LENGTH");
-        clip(FC_CLIP_SPAN, -1, (m_clip_end(c) - c->la) * 16 + k, -1, 0);
+        clip(FC_CLIP_SPAN, -1, m_clip_end(c) * 16 + k - m_clip_start(c), -1, 0);     /* (the end alone: the loop's start kept, 531) */
         if (!g_hush)                                    /* (a REC_BUSY refusal: no pop of a length not set; 465, 470) */
             loop_pop();
     } else if (r == 2) {                                /* the speeds */

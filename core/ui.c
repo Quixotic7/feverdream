@@ -47,7 +47,7 @@ static void steps_row_at(gfx *s, int y, int ph)
 {
     const int t = c_lo(), page = C.spage[t];             /* (the lane owner's: a strip's on its Loop screen, 255) */
     const fd_clip *c = c_clip();
-    const int a = c->la * 16;
+    const int a = m_clip_start(c);
     int i;
     for (i = 0; i < 16; i++) {
         const int st = page * 16 + i, x = i * 8;

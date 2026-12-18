@@ -339,7 +339,7 @@ void wheel_turn(int d)
             return;
         }
         keep_once("LOOP LENGTH");
-        clip(FC_CLIP_SPAN, -1, clampi(c->len + d * (c_shift() ? 16 : 1), 1, (FD_NPAGE - c->la) * 16), -1, 0);
+        clip(FC_CLIP_SPAN, -1, clampi(c->len + d * (c_shift() ? 16 : 1), 1, FD_NS - m_clip_start(c)), -1, 0);
         loop_pop();
         return;
     }
