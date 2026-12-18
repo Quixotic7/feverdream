@@ -18223,3 +18223,26 @@ failing; `make move` builds.
   given turquoise and let go).
 
 Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; `make move` builds.
+
+## 550. A row's own height: `ARR_VIEW` 3, `"ah"` (docs/ARRANGER-FEEDBACK-SPEC.md 4, engine part)
+
+- `core/core.h`: `ah` in a timeline's fields, so a track's and a strip's (return A, return B, the master): its row's height in dots,
+  or 0, small, as the page works it out.
+- `core/cmd.def`, `core/cmd.c`: `ARR_VIEW` `a` 3 (`t` 0 to 10): `d` the height, 14 to 432 (14 the least a page draws a small row;
+  432 a lane's most), held to them; 0 or less, small. Kept with the project, no step of undo; an undo of the timeline leaves
+  it as it is. The result is the height.
+- `core/store.c`: `"ah"` beside `alanes` and `alfold`, in the track and in the strip's entry of `stl`, only while not small: a
+  project nobody resizes writes the file it did. The format stays 6: a build from before passes over it. A change's text
+  carries it in `tracks` and in `arrs`.
+- `web/js/model.js`: the page's copy takes `ah` from a change, and drops it when it is gone; a strip with a height
+  alone is not blank (what `web-test` checks: the page draws nothing of it yet).
+- Tests: `tools/cliptest.c` (a track's and a strip's, the ends, small again, no step, kept by an undo and a redo, saved and
+  read); `tools/cmdtest.c` (the session sends it); `web/test.mjs` (the copy kept by deltas, in the random run and step by
+  step); `tools/clipfuzz.c`: it comes into the sequences.
+- clip-fuzz's sequences are others again, and seed 846 of them failed by the test's own fault: where a LAUNCH came after the
+  step undone, the used marks of the chosen slots are put back (547), but not that of an empty slot one LAUNCH chose and the
+  next left. Now they are too; pinned. Over 3,000 seeds one fails, 2295, with none of the round's commands in it, and the
+  same on beta 19's merge (`b501df1`): told to the design session, not changed here.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; clip-fuzz, 1,000 seeds, 0
+failing; `make move` builds.

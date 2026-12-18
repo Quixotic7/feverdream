@@ -254,7 +254,10 @@ static void write_pts(FILE *f, const fd_tline *k)
     fprintf(f, "\"alanes\":[");
     for (i = 0; i < k->nal; i++)
         fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)k->al[i].inst, k->al[i].param, k->al[i].show, k->al[i].h);
-    fprintf(f, "],\"alfold\":%d,\"apts\":[", k->alfold);
+    fprintf(f, "],\"alfold\":%d,", k->alfold);
+    if (k->ah)                                          /* its row's height, where it is not small (550): an older engine passes over it */
+        fprintf(f, "\"ah\":%d,", k->ah);
+    fprintf(f, "\"apts\":[");
     for (i = 0; i < k->napt; i++)
         fprintf(f, "%s%d,%d,%.4f", i ? "," : "", k->apt[i].pos, k->apt[i].lane, (double)k->apt[i].v);
     fprintf(f, "]");
@@ -269,7 +272,7 @@ static void write_tl(FILE *f, const fd_tline *k)
     write_pts(f, k);
     fprintf(f, ",");
 }
-static int tl_blank(const fd_tline *k) { return !k->na && !k->napt && !k->nal && !k->alfold; }      /* nothing on it, no lane, unfolded */
+static int tl_blank(const fd_tline *k) { return !k->na && !k->napt && !k->nal && !k->alfold && !k->ah; }      /* nothing on it, no lane, unfolded, its row small */
 static void write_head(FILE *f, const fd_project *p)
 {
     fd_inst in[FD_NPINST];                              /* the returns' first places, the master, the strips' further places (227) and their modulators (285) */
@@ -1856,6 +1859,8 @@ static void read_clip(const jn *x, fd_clip *c, int fmt)
 /* a timeline's items, lanes and their view, as write_tl writes them: a track's, or a strip's (515) */
 static void read_tl(const jn *tk, fd_tline *k)
 {
+    const int ah = (int)jnum(tk, "ah", 0);
+    k->ah = (uint16_t)(ah <= 0 ? 0 : ah < FD_ARH_MIN ? FD_ARH_MIN : ah > FD_ALH_MAX ? FD_ALH_MAX : ah);      /* (550) */
     {                                               /* the arrangement: in sixteenths; a file before, in bars */
         double av[FD_NARR * 4];
         int ai, an;

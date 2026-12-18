@@ -262,6 +262,7 @@ function engine() {
     padsel: () => x.w_padsel(T(), R(16)), bpm: () => x.w_bpm(60 + R(120)), master: () => x.w_master(Math.random()), key: () => x.w_key(R(12), R(12)), metro: () => x.w_metro(R(2)),
     arrloop: () => x.w_arrloop(R(8), R(9)), scenename: () => x.w_scenename(R(16), name()), arrput: () => x.w_arrput(T(), R(30), 1 + R(8), C()), arrdel: () => x.w_arrdel(T(), R(30)),
     arrset: () => x.w_arrset(T(), R(30), R(30), 1 + R(8)), launch: () => x.w_launch(T(), R(7) - 1), scene: () => x.w_scene(C()), stopall: () => x.w_stopall(),
+    rowh: () => x.w_arrview(R(11), 3, 0, R(3) ? R(500) : 0),
     padrec: () => { x.w_rec(1); x.w_pad(T(), 48 + R(12), 100); x.play(40); x.w_pad(T(), 48, 0); x.w_rec(0); }, undo: () => x.w_undo(R(2)),
     bad: () => { x.w_toggle(R(40), R(40), R(999), 60); x.w_load(new Uint8Array([123, 125])); }, demo: () => x.w_demo(), fresh: () => x.w_new(), reload: () => x.load(x.text()),
   };
@@ -311,7 +312,13 @@ function engine() {
     if (!bad && m.stl) bad = "the copy kept the strips' timelines when the head has none";
     x.w_arrlane(8, 0, 1, 8, 0.25); bad = bad || step("a point on return A's pan lane (its lane made)");
     x.w_arrlane(8, 2, -1); bad = bad || step("return A's points taken out (its lane stays)");
-    ok("a client's copy kept by deltas alone follows the returns' and the master's timelines", !bad, bad || "all six as the project");
+    x.w_new(); delta(); m = fromSnapshot(x.text());     // a row's own height, a return's and a track's, and small again (550)
+    x.w_arrview(9, 3, 0, 120); bad = bad || step("return B's row made taller"); if (!bad && !(m.stl && m.stl[1].ah === 120)) bad = "return B's height is not in the copy";
+    x.w_arrview(9, 3, 0, 0); bad = bad || step("return B's row small again"); if (!bad && m.stl) bad = "the copy kept the strips' timelines for a row made small again";
+    x.w_arrview(2, 3, 0, 200); bad = bad || step("track 3's row made taller"); if (!bad && m.tracks[2].ah !== 200) bad = "track 3's height is not in the copy";
+    x.w_arrput(2, 4, 1, 0); bad = bad || step("an item on it");
+    x.w_arrview(2, 3, 0, 0); bad = bad || step("track 3's row small again"); if (!bad && "ah" in m.tracks[2]) bad = "track 3's copy kept a height";
+    ok("a client's copy kept by deltas alone follows the returns' and the master's timelines, and every row's height", !bad, bad || "all eleven as the project");
   }
 }
 
