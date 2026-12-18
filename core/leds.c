@@ -33,7 +33,7 @@ static uint8_t strum_led(int t, int pad)
             return C_OFF;
         if (C.padpitch[pad] >= 0 || (v[1 + ST_NS + s * ST_VSTR] >= 0 && v[1 + ST_NS + s * ST_VSTR + 2] > 0.02f))
             return C_WHITE;
-        return v[1 + s] < 0 ? C_DGREY : FD_TRACK_COL[t];
+        return v[1 + s] < 0 ? C_DGREY : m_track_col(t);
     }
     {
         const int ch = c_strum_pad(t, pad), now = (int)lroundf(k->synth[ST_CHORD]);
@@ -43,7 +43,7 @@ static uint8_t strum_led(int t, int pad)
             return k->synth[ST_CAPO] > 0.5f ? C_LGREY : C_GREY;
         if (ch == now)
             return C_WHITE;
-        return r == 1 ? FD_TRACK_COL[t] : r == 2 ? C_BLUE : C_AMBER;
+        return r == 1 ? m_track_col(t) : r == 2 ? C_BLUE : C_AMBER;
     }
 }
 /* the page list (docs/mockups/move-screen 24): the mark white; a device there dim grey, a page in the track's colour, dim */
@@ -58,7 +58,7 @@ static void pages_led(int pad)
     }
     if (C.pl_mix) {                                     /* the mixer's (29): the mark white, its pages dim grey, CLIP and a return's pages the chosen track's colour, dim */
         const int col = pad % 8, r = pad / 8, st = c_mx_strip();
-        const uint8_t *c = FD_TRACK_RGB[C.trk];
+        const uint8_t *c = m_track_rgb(C.trk);
         if ((r == 3 && col + 1 == C.pl_dv) || (r == 2 && st >= 0 && col == c_sx_pl_col(st, C.pl_sx)) || (r == 1 && st >= 0 && C.pl_sx >= 1 && col == C.pl_pg)) led_rgb(0, N_PAD0 + pad, 255, 255, 255);
         else if (r == 3) led_rgb(0, N_PAD0 + pad, 40, 40, 40);
         else if ((r == 2 && st >= 0 && col < c_sx_pl_n(st)) || (r == 1 && st >= 0 && col < c_mx_npage())) led_rgb(0, N_PAD0 + pad, c[0] * 80 / 256, c[1] * 80 / 256, c[2] * 80 / 256);
@@ -66,7 +66,7 @@ static void pages_led(int pad)
         return;
     }
     const int col = pad % 8, r = pad / 8, pg = (2 - r) * 8 + col, there = r == 3 ? c_pl_place(col) >= 0 : pg < c_pl_npage(C.pl_t, C.pl_dv);
-    const uint8_t *c = FD_TRACK_RGB[C.pl_t];
+    const uint8_t *c = m_track_rgb(C.pl_t);
     if (r == 3 ? col == c_pl_row() : pg == C.pl_pg) led_rgb(0, N_PAD0 + pad, 255, 255, 255);
     else if (!there) led_rgb(0, N_PAD0 + pad, 0, 0, 0);
     else if (r == 3) led_rgb(0, N_PAD0 + pad, 40, 40, 40);
@@ -84,7 +84,7 @@ static void lo_send(int n, int v)
 {
     const int lo = c_lo();
     if (v == LC_EMPTY && lo < FD_NT) {                  /* (exact RGB, as the strips' steps are: the palette's dim entries read as off on the step buttons) */
-        const uint8_t *k = FD_TRACK_RGB[C.trk];
+        const uint8_t *k = m_track_rgb(C.trk);
         led_rgb(0, n, k[0] * STEP_EMPTY_F / 256, k[1] * STEP_EMPTY_F / 256, k[2] * STEP_EMPTY_F / 256);
         return;
     }
@@ -97,7 +97,7 @@ static void lo_send(int n, int v)
             led_rgb(0, n, k[0] / d, k[1] / d, k[2] / d);
             return;
         }
-        v = v == LC_COL ? FD_TRACK_COL[C.trk] : FD_TRACK_DIM[C.trk];
+        v = v == LC_COL ? m_track_col(C.trk) : m_track_dim(C.trk);
     }
     led_send(0, n, v);
 }
@@ -141,17 +141,17 @@ static uint8_t pad_led(int pad, int blink)
         const fd_play *p = &Q.tr[tt];
         const int used = c_clip_has(tt, sc);
         if (C.ccb_has && C.ccb_t == tt && C.ccb_c == sc && (C.copy.down || C.ccb_wait))     /* (and while its paste waits: docs/BETA19-SPEC.md 2, 538) */
-            return blink ? C_WHITE : FD_TRACK_COL[tt];
+            return blink ? C_WHITE : m_track_col(tt);
         if (Q.playing && p->queued == sc)
             return blink ? C_GREEN : C_DGREEN;                          /* queued: pulsing green */
         if (Q.playing && p->clip == sc && q_rec_clip(tt) == sc)
             return C_RED;                                               /* a new clip being recorded (REC_CLIP), from its start until it ends (docs/BETA19-SPEC.md 1, 538) */
         if (Q.playing && p->clip == sc && p->queued != -1)
-            return blink ? FD_TRACK_COL[tt] : FD_TRACK_DIM[tt];         /* about to stop */
+            return blink ? m_track_col(tt) : m_track_dim(tt);         /* about to stop */
         if (p->clip == sc && used)
-            return Q.playing ? (blink ? C_WHITE : FD_TRACK_COL[tt]) : C_WHITE;
+            return Q.playing ? (blink ? C_WHITE : m_track_col(tt)) : C_WHITE;
         if (used)
-            return FD_TRACK_COL[tt];
+            return m_track_col(tt);
         return P.t[tt].clip_sel == sc && tt == t ? C_DGREY : C_OFF;
     }
     if (c_loop_mode() && c_laning(c_lo())) {            /* a kit under LANES: the pads are the lane's own length, speed and direction (docs/M0-AUDIT.md 92) */
@@ -161,7 +161,7 @@ static uint8_t pad_led(int pad, int blink)
             const int kk = C.spage[t] * 16 + (1 - r) * 8 + col + 1, has = c_step_on(t, c, kk - 1);
             /* a pad a step of the page shown: bright where the step holds a note, so the length is set against
              * what is written (the owner, docs/M0-AUDIT.md 96); the lane's last step white; past it grey */
-            return kk == len ? C_WHITE : kk < len ? (has ? FD_TRACK_COL[t] : FD_TRACK_DIM[t]) : has ? C_LGREY : C_DGREY;
+            return kk == len ? C_WHITE : kk < len ? (has ? m_track_col(t) : m_track_dim(t)) : has ? C_LGREY : C_DGREY;
         }
         if (r == 2)
             return col == sp ? C_WHITE : C_BLUE;
@@ -216,20 +216,20 @@ static uint8_t pad_led(int pad, int blink)
             }
         }
         if (mask >> (pitch % 12) & 1)
-            return pitch % 12 == root ? C_WHITE : FD_TRACK_COL[t];
+            return pitch % 12 == root ? C_WHITE : m_track_col(t);
         return m_t_in_scale(k, pitch) ? C_DGREY : C_OFF;
     }
     if (k->type == TY_KIT) {
         if (col < 4 || m_kit_both(k))
-            return pitch - 36 == k->pad_sel ? FD_TRACK_COL[t] : FD_TRACK_DIM[t];
+            return pitch - 36 == k->pad_sel ? m_track_col(t) : m_track_dim(t);
         if (m_kit_lays(k)) {                            /* the chosen pad's layers: the lower two rows choose one, the upper two play the pad at eight pitches */
             const int i = (r & 1) * 4 + col - 4, has = i < m_lay_n(k, k->pad_sel & (FD_NPAD - 1));
-            return r >= 2 ? FD_TRACK_DIM[t] : !has ? C_OFF : i == k->lay_sel ? C_WHITE : FD_TRACK_COL[t];
+            return r >= 2 ? m_track_dim(t) : !has ? C_OFF : i == k->lay_sel ? C_WHITE : m_track_col(t);
         }
         return (r * 4 + col - 4) >= 12 ? C_LGREY : C_GREY;
     }
     if (((pitch - m_t_root(k)) % 12 + 12) % 12 == 0)
-        return FD_TRACK_COL[t];
+        return m_track_col(t);
     if (k->layout == LY_KEYS)
         return (r & 1) ? C_DGREY : m_t_in_scale(k, pitch) ? C_LGREY : C_GREY;
     return m_t_in_scale(k, pitch) ? C_LGREY : C_DGREY;
@@ -267,7 +267,7 @@ static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
 {
     const int t = C.trk, r = pad / 8, col = pad % 8;
     const fd_track *k = &P.t[t];
-    const uint8_t *c = FD_TRACK_RGB[t];
+    const uint8_t *c = m_track_rgb(t);
     int f = 0, white = 0, hs[16], idx[FD_CHORD], n, i, j;
     if ((C.ov && C.ov != OV_LAYOUT && !(C.ov == OV_LIB && C.lib_kit)) || C.sampling || C.grab || C.mode != MODE_NOTE || c_loop_mode() || k->type != TY_KIT)
         return 0;
@@ -360,7 +360,7 @@ static void fad_led(int pad)
     const int t = pad % 8, r = pad / 8, meter = c_fad_pg() == SP_LEVEL && Q.playing && !c_fad_level(t);     /* stopped, the levels always (the owner, docs/M0-AUDIT.md 219) */
     int dv, id;
     const int has = c_mcol(t, c_fad_pg(), &dv, &id), bank = c_mixbank();
-    const uint8_t *c = meter ? GREEN : bank ? STRIP : FD_TRACK_RGB[t];
+    const uint8_t *c = meter ? GREEN : bank ? STRIP : m_track_rgb(t);
     const float m = bank ? (t == 2 ? d_meter(FD_NT) : x_ret_meter(t)) : d_meter(t);
     float v = !has ? 0 : meter ? (bank ? !((P.rmute >> t & 1) && t < 2) : q_heard(t)) * sqrtf(m > 1 ? 1 : m) : dev_get(t, dv, id);
     if (!has) {                                         /* an empty column of the second bank: dark */
@@ -412,10 +412,10 @@ static uint8_t step_led(int i, int blink, int fast, int shift)
     if (c_pgate(t) >= 0) {                              /* PULSE GATE's page: its PATTERN, an open step lit as a step with a note, a shut one dim; the step it is on green */
         const int sl = c_pgate(t), pat = (int)lroundf(P.t[t].insp[sl][6]) & 0xFFFF;
         if (C.step[i].down)
-            return C.step[i].held ? FD_TRACK_COL[t] : C_WHITE;
+            return C.step[i].held ? m_track_col(t) : C_WHITE;
         if (Q.playing && x_gate_step(t, sl) == i)
             return C_GREEN;
-        return pat >> i & 1 ? C_WHITE : FD_TRACK_DIM[t];
+        return pat >> i & 1 ? C_WHITE : m_track_dim(t);
     }
     if (c_mfx_front(t, MZ_CROOT)) {                     /* CHORALROOT's front: its chord keys, types blue, extensions amber, lit when down (2.4) */
         const int sl = DV_MFX_SLOT(C.dev[t]), k = P.t[t].mblob[sl][0];
@@ -537,7 +537,7 @@ void leds_update(uint32_t now)
         }
         if (c_stut(C.trk) >= 0) {                       /* STUTTER's page: every pad holds it; its track's colour, dim, bright while it repeats, a pad held white */
             const int on = P.t[C.trk].insp[c_stut(C.trk)][0] > 0.5f;
-            led_send(0, N_PAD0 + i, c_stut_held(i) ? C_WHITE : on ? FD_TRACK_COL[C.trk] : FD_TRACK_DIM[C.trk]);
+            led_send(0, N_PAD0 + i, c_stut_held(i) ? C_WHITE : on ? m_track_col(C.trk) : m_track_dim(C.trk));
             continue;
         }
         if (kit_pad_rgb(i, now, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);
@@ -609,7 +609,7 @@ void leds_update(uint32_t now)
             else if (P.t[tt].solo) v = C_BLUE;
             else if (tt == t) v = C_WHITE;
             else if (t % 4 == i && !shift) v = C_LGREY;                       /* selected, in the other bank */
-            else v = P.t[tt].mute ? FD_TRACK_DIM[tt] : FD_TRACK_COL[tt];
+            else v = P.t[tt].mute ? m_track_dim(tt) : m_track_col(tt);
         }
         led_send(1, CC_TRACK1 - i, v);
     }

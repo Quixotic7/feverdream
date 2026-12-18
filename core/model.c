@@ -33,10 +33,16 @@ static const int8_t SCALE[FD_NSCALE][8] = {
     { 0, 2, 4, 6, 7, 9, 11, -1 }, { 0, 1, 3, 5, 7, 8, 10, -1 }, { 0, 1, 3, 5, 6, 8, 10, -1 }, { 0, 2, 3, 5, 7, 8, 11, -1 },
     { 0, 2, 3, 5, 7, 9, 11, -1 }, { 0, 2, 4, 7, 9, -1 }, { 0, 3, 5, 7, 10, -1 }, { 0, 3, 5, 6, 7, 10, -1 } };
 /* warm for 1-4, cool for 5-8 (docs/DESIGN.md 3.2): orange, amber, yellow, chartreuse; turquoise, sky, periwinkle, purple */
-const uint8_t FD_TRACK_COL[FD_NT] = { 3, 8, 40, 9, 15, 16, 21, 23 };
-const uint8_t FD_TRACK_DIM[FD_NT] = { 69, 79, 77, 81, 93, 95, 105, 109 };
-const uint8_t FD_TRACK_RGB[FD_NT][3] = { { 255, 110, 20 }, { 255, 170, 0 }, { 255, 230, 30 }, { 150, 235, 40 },
+const uint8_t FD_TRACK_COL[FD_NTCOL] = { 3, 8, 40, 9, 15, 16, 21, 23 };
+const uint8_t FD_TRACK_DIM[FD_NTCOL] = { 69, 79, 77, 81, 93, 95, 105, 109 };
+const uint8_t FD_TRACK_RGB[FD_NTCOL][3] = { { 255, 110, 20 }, { 255, 170, 0 }, { 255, 230, 30 }, { 150, 235, 40 },
                                          { 30, 220, 190 }, { 60, 170, 255 }, { 130, 130, 255 }, { 180, 90, 255 } };
+const char *const FD_TRACK_COLNAME[FD_NTCOL] = { "ORANGE", "AMBER", "YELLOW", "CHARTREUSE", "TURQUOISE", "SKY", "PERIWINKLE", "PURPLE" };
+int m_track_colour_of(const fd_track *k, int t) { return k->col ? (k->col - 1) % FD_NTCOL : t % FD_NTCOL; }
+int m_track_colour(int t) { return m_track_colour_of(&P.t[t & (FD_NT - 1)], t & (FD_NT - 1)); }
+uint8_t m_track_col(int t) { return FD_TRACK_COL[m_track_colour(t)]; }
+uint8_t m_track_dim(int t) { return FD_TRACK_DIM[m_track_colour(t)]; }
+const uint8_t *m_track_rgb(int t) { return FD_TRACK_RGB[m_track_colour(t)]; }
 
 static int scale_n(void)
 {
@@ -2647,6 +2653,11 @@ void u_push_mix(const char *what, int t, int id)        /* -11: a value of track
     U[i].ps = (int8_t)id, U[i].bpm = dev_get(t, DV_MIX, id);
     u_n++, u_r = 0;
 }
+void u_push_colour(const char *what, int t)             /* -15: track t's colour, kept as ps (548) */
+{
+    U[u_room(what, t, -15)].ps = (int8_t)P.t[t].col;
+    u_n++, u_r = 0;
+}
 static void tl_take(int t, fd_tl *o)                   /* t: a track, or FD_NT + s a strip (515) */
 {
     const fd_tline *k = m_tl(&P, t);
@@ -3051,7 +3062,7 @@ void u_push_chain(const char *what, int t)
 
 static const char *u_swap(int i)
 {
-    u_was_chain = U[i].c < 0 && U[i].c != -7 && U[i].c != -8 && U[i].c != -9 && U[i].c != -10 && U[i].c != -11 && U[i].c != -12 && U[i].c != -13 && U[i].c != -14, u_was_track = U[i].t;
+    u_was_chain = U[i].c < 0 && U[i].c != -7 && U[i].c != -8 && U[i].c != -9 && U[i].c != -10 && U[i].c != -11 && U[i].c != -12 && U[i].c != -13 && U[i].c != -14 && U[i].c != -15, u_was_track = U[i].t;
     u_was_what = U[i].what;
     if (U[i].mt >= 0)
         u_mv_t = U[i].mt, u_mv_from = U[i].mf, u_mv_to = U[i].mto, u_mv_sel = U[i].msel, u_mv_sela = U[i].msela;
@@ -3076,6 +3087,10 @@ static const char *u_swap(int i)
     else if (U[i].c == -11) {                           /* a value of a track's mixer */
         const float w = dev_get(U[i].t, DV_MIX, U[i].ps);
         dev_set(U[i].t, DV_MIX, U[i].ps, U[i].bpm), U[i].bpm = w;
+    }
+    else if (U[i].c == -15) {                           /* a track's colour (548) */
+        const int8_t w = (int8_t)P.t[U[i].t].col;
+        P.t[U[i].t].col = (uint8_t)U[i].ps, U[i].ps = w;
     }
     else if (U[i].c == -9)
         u_row_swap(U[i].ps);

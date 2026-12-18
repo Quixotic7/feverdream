@@ -9,7 +9,8 @@
  * own clips laid on two tracks by the test. The strips are in it too (docs/ARRANGER-STRIPS-SPEC.md 2, docs/M0-AUDIT.md 515): clips of locks on
  * return A and the master, their items and an own clip; every clip command above names a strip (FD_NT + s) as often as a track, and ARR_LAY (from
  * the same track or strip, or another), ARR_EDIT 0 to 8 and ARR_MODE come into the sequences, on tracks and strips alike; CLIP_LOOP and CLIP_SPAN
- * too (a loop from any step: docs/BETA19-SPEC.md 4, audit 531), and CLIP_OP 4 and 5 (crop to the loop, the loop into a new clip: 5, 532). After every step the rules below are checked; on a failure, the seed and
+ * too (a loop from any step: docs/BETA19-SPEC.md 4, audit 531), and CLIP_OP 4 and 5 (crop to the loop, the loop into a new clip: 5, 532); TRACK_COLOUR
+ * (548). After every step the rules below are checked; on a failure, the seed and
  * the shortest sequence that still fails (steps taken out one at a time while it fails). `fd-clipfuzz n first`: n seeds
  * from seed first; CLIPFUZZ_DUMP=folder writes the two texts an undo failure compared there.
  *
@@ -56,10 +57,11 @@ int u_redo_depth(void);
 #define NSTEP 60
 
 enum { S_REC_START, S_REC_BAR, S_REC_NOW, S_RECORD_ON, S_RECORD_OFF, S_LAUNCH, S_STOP, S_STOP_ALL, S_MOVE, S_COPY, S_HOLD,
-       S_PUT, S_DELETE, S_SCENE, S_UNDO, S_REDO, S_TIME, S_LAY, S_EDIT, S_MODE, S_LOOP, S_SPAN, S_CROP, S_NEWLOOP, S_N };
+       S_PUT, S_DELETE, S_SCENE, S_UNDO, S_REDO, S_TIME, S_LAY, S_EDIT, S_MODE, S_LOOP, S_SPAN, S_CROP, S_NEWLOOP, S_COLOUR, S_N };
 static const char *const S_NAME[S_N] = { "REC_CLIP", "RECORD 2 (end at the bar)", "RECORD 0 (end now)", "RECORD 1", "RECORD 0",
     "LAUNCH", "LAUNCH -1 (stop)", "STOP_ALL", "CLIP_MOVE", "CLIP_COPY", "CLIP_HOLD", "CLIP_PUT", "CLIP_OP 0", "SCENE_OP",
-    "UNDO", "REDO", "time", "ARR_LAY", "ARR_EDIT", "ARR_MODE", "CLIP_LOOP", "CLIP_SPAN", "CLIP_OP 4 (crop)", "CLIP_OP 5 (the loop into a new clip)" };
+    "UNDO", "REDO", "time", "ARR_LAY", "ARR_EDIT", "ARR_MODE", "CLIP_LOOP", "CLIP_SPAN", "CLIP_OP 4 (crop)", "CLIP_OP 5 (the loop into a new clip)",
+    "TRACK_COLOUR" };
 typedef struct { uint8_t kind; int8_t t, c, a, b; int16_t n; } step;
 
 enum { R_PLAYER, R_CHOSEN, R_ITEM, R_SRC, R_RECSLOT, R_REFUSAL, R_UNDO, R_SPLAYER, R_LOOP, R_N };
@@ -162,6 +164,7 @@ static int apply(const step *s)
     case S_SPAN: return C(FC_CLIP_SPAN, s->t, s->c, s->a, s->n, s->b, 0);
     case S_CROP: return C(FC_CLIP_OP, s->t, s->c, 4, 0, 0, 0);
     case S_NEWLOOP: return C(FC_CLIP_OP, s->t, s->c, 5, s->b, 0, 0);
+    case S_COLOUR: return C(FC_TRACK_COLOUR, s->t, -1, s->t < FD_NT ? (m_track_colour(s->t) + 1 + s->a) % FD_NTCOL : s->a, 0, 0, 0);     /* (always another than it has: always a step) */
     }
     return 1;
 }
@@ -221,6 +224,9 @@ static void broken(unsigned out[R_N])
 #undef SLOT
 }
 
+/* a clip copied or moved onto the slot it is in: taken, nothing done and no step kept (seed 83 of 548's sequences) */
+static int onto_itself(const step *s) { return (s->kind == S_COPY || s->kind == S_MOVE) && s->t == s->a && s->c == s->b; }
+
 /* one run of a sequence on a fresh engine. Returns the index of the step after which a rule failed, or -1; *rule the
  * rule, why its detail. Nothing is let pass */
 static int run(const step *seq, int n, int *rule, char *why, size_t nwhy)
@@ -256,8 +262,8 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy)
             else if (s->kind == S_REDO)
                 for (k = 0; k < d1 - d0 && nr > 0; k++)
                     ust[nu++] = rst[--nr];
-            else if (d1 != d0 || rd1 != rd0 || (took && d0 == d1 && rd1 == 0 && (s->kind == S_MOVE || s->kind == S_COPY || s->kind == S_PUT
-                     || s->kind == S_DELETE || s->kind == S_CROP || s->kind == S_NEWLOOP || s->kind == S_REC_START || (s->kind == S_SCENE && s->b) || s->kind == S_LAY || s->kind == S_EDIT)))
+            else if (d1 != d0 || rd1 != rd0 || (took && d0 == d1 && rd1 == 0 && !onto_itself(s) && (s->kind == S_MOVE || s->kind == S_COPY || s->kind == S_PUT
+                     || s->kind == S_DELETE || s->kind == S_CROP || s->kind == S_NEWLOOP || s->kind == S_REC_START || (s->kind == S_SCENE && s->b) || s->kind == S_LAY || s->kind == S_EDIT || s->kind == S_COLOUR)))
             {
                 int add = d1 - d0 + (d0 == d1 ? 1 : 0), drop;
                 if (d1 < d0)
@@ -378,7 +384,7 @@ static void make(int seed, step *seq, int n)
         rng = 1;
     for (i = 0; i < n; i++) {
         step *s = &seq[i];
-        const int w = pick(100);
+        const int w = pick(103);
         memset(s, 0, sizeof *s);
         s->t = (int8_t)(pick(3) ? pick(FD_NT) : FD_NT + pick(3)), s->c = (int8_t)slot();     /* (a strip a third of the time: 515) */
         if (w < 7) s->kind = S_REC_START, s->c = (int8_t)(2 + pick(6));
@@ -416,6 +422,7 @@ static void make(int seed, step *seq, int n)
         else if (w < 96) s->kind = S_CROP;
         else if (w < 97) s->kind = S_NEWLOOP, s->b = (int8_t)(pick(8) ? slot() : pick(FD_NC + 2) - 1);
         else if (w < 98) s->kind = S_SPAN, s->a = (int8_t)(pick(3) - 1 + (pick(2) ? 0 : pick(16))), s->n = (int16_t)(pick(3) ? 1 + pick(64) : -1), s->b = (int8_t)(pick(3) ? -1 : 1 + pick(16));
+        else if (w >= 100) s->kind = S_COLOUR, s->a = (int8_t)pick(FD_NTCOL - 1);     /* (a strip has none: refused; 548) */
         else s->kind = S_TIME, s->n = (int16_t)(1 + pick(pick(4) ? 40 : 400));
     }
 }
@@ -434,6 +441,7 @@ static void show(const step *s)
     case S_SPAN: printf("%s t %d c %d page %d len %d pages %d", S_NAME[s->kind], s->t, s->c, s->a, s->n, s->b); break;
     case S_CROP: printf("%s t %d c %d", S_NAME[s->kind], s->t, s->c); break;
     case S_NEWLOOP: printf("%s t %d c %d into slot %d", S_NAME[s->kind], s->t, s->c, s->b); break;
+    case S_COLOUR: printf("%s t %d by %d", S_NAME[s->kind], s->t, s->a); break;
     case S_TIME: printf("%s: %d blocks of 128", S_NAME[s->kind], s->n); break;
     default: printf("%s", S_NAME[s->kind]);
     }
@@ -483,9 +491,10 @@ static const step PIN720[] = { { S_SCENE, 0, 0, 0, 2, 0 }, { S_SPAN, FD_NT, 1, 1
 static const step PIN933[] = { { S_LAUNCH, 5, 3, 1, 0, 0 }, { S_COPY, 5, 0, 5, 2, 0 }, { S_DELETE, 5, 3, 0, 0, 0 }, { S_LAY, 7, 2, 0, 2, 48 }, { S_UNDO, 0, 0, 0, 0, 0 },
                                { S_LAUNCH, 5, 3, 0, 0, 0 } };
 static const step PIN827[] = { { S_LAUNCH, 4, 2, 0, 0, 0 }, { S_MOVE, 4, 2, 4, 12, 0 }, { S_LAUNCH, 4, 2, 0, 0, 0 } };
+static const step PIN83[] = { { S_MOVE, 2, 2, 2, 0, 0 }, { S_LAUNCH, 2, 2, 1, 0, 0 }, { S_COPY, 5, 3, 5, 3, 0 } };     /* (a copy onto itself taken for a step: 548) */
 static int pins(void)
 {
-    static const struct { const char *name; const step *seq; int n; } PIN[] = { { "720", PIN720, 4 }, { "933", PIN933, 6 }, { "827", PIN827, 3 } };
+    static const struct { const char *name; const step *seq; int n; } PIN[] = { { "720", PIN720, 4 }, { "933", PIN933, 6 }, { "827", PIN827, 3 }, { "83", PIN83, 3 } };
     int i, k, rule, fails = 0;
     char why[600];
     for (i = 0; i < (int)(sizeof PIN / sizeof PIN[0]); i++)

@@ -250,6 +250,7 @@ int main(int argc, char **argv)
             else if (!strcmp(a, "device")) fd_test_cmd(74, atoi(b) - 1, -1, atoi(c), 0);
             else if (!strcmp(a, "pad")) fd_test_cmd(35, atoi(b) - 1, -1, atoi(c) - 1, 0);
             else if (!strcmp(a, "key")) fd_test_cmd(FC_PAD, atoi(b) - 1, -1, atoi(c), 100);
+            else if (!strcmp(a, "colour")) fd_test_cmd(FC_TRACK_COLOUR, atoi(b) - 1, -1, atoi(c), 0);     /* page colour T N: track T given colour N, 0 to 7; -1 its default (548) */
             else if (!strcmp(a, "trigger") || !strcmp(a, "gate") || !strcmp(a, "toggle"))      /* page gate T C: clip C of T (from 1; 9 to 11 return A, B, the master) set to that MODE, as the page's MODE list sets it (275) */
                 fd_test_cmd(FC_CLIP_LAUNCH, atoi(b) - 1, atoi(c) - 1, 0, a[0] == 't' && a[1] == 'r' ? CM_TRIGGER : a[0] == 'g' ? CM_GATE : CM_TOGGLE);
             else if (!strcmp(a, "mfxdel")) fd_test_cmd(FC_MIDI_FX, atoi(b) - 1, -1, 0, atoi(c) - 1);      /* page mfxdel T PLACE: the page takes the MIDI effect at that place out (from 1) */      /* page key T NOTE: a key played on the page's keyboard into track T */

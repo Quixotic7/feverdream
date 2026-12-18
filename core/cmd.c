@@ -2177,6 +2177,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         rec_end_on(k);                                  /* (383) */
         ts = track_keep(k, t, ~(uint64_t)0 >> (64 - FD_NSLOT));
         *d = P.t[a];
+        if (d->col == 1 + t)                            /* (a chosen colour comes with it; a default one, or the default of this track, is this track's default: 548) */
+            d->col = 0;
         m_route_fix(d, t);                              /* (it does not send itself its own sound or notes) */
         if (d->mon == MON_IN && d->type != TY_AUDIO)     /* (two tracks do not both play what comes in from outside unasked: the copy hears it while it is chosen) */
             d->mon = MON_AUTO;
@@ -3067,6 +3069,18 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     case FC_TRACK_NAME:
         name_from(P.t[t].name, sizeof P.t[t].name, blob, nblob);
+        touch_track(t);
+        break;
+    case FC_TRACK_COLOUR:                               /* one of the eight, or its number's own (docs/ARRANGER-FEEDBACK-SPEC.md 2, 548) */
+        if (k->a < -1 || k->a >= FD_NTCOL)
+            return refuse(r, "No such colour");
+        i = k->a < 0 || k->a == t ? 0 : 1 + k->a;
+        r->result = k->a < 0 ? t : k->a;
+        if (P.t[t].col == i)                            /* as it is: nothing done, no step kept */
+            break;
+        if (!(k->flags & FD_CF_CONT) || !u_newest_is("TRACK COLOUR", t))     /* (a knob's run through the colours is one step) */
+            u_push_colour("TRACK COLOUR", t);
+        P.t[t].col = (uint8_t)i;
         touch_track(t);
         break;
     case FC_DEVICE_NAME:                                /* (docs/M0-AUDIT.md 64) */

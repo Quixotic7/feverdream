@@ -18179,3 +18179,29 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, three ordered runs on one freshly loaded page: 68 of
 68, 68 of 68 and 68 of 68, `restored.ok` true for every test of all three.
+
+## 548. A track's colour: `col`, `TRACK_COLOUR` 134, every light through it (docs/ARRANGER-FEEDBACK-SPEC.md 2, engine part)
+
+- `core/core.h`, `core/model.c`: a track's `col`: 0 its number's, else 1 + one of the eight track colours, which are today's
+  `FD_TRACK_COL`, `FD_TRACK_DIM` and `FD_TRACK_RGB`, now with names (`FD_TRACK_COLNAME`: ORANGE, AMBER, YELLOW, CHARTREUSE,
+  TURQUOISE, SKY, PERIWINKLE, PURPLE). Track n's default is colour n. Read by `m_track_colour` (0 to 7), `m_track_col`,
+  `m_track_dim`, `m_track_rgb`; `m_track_colour_of` for a track of another project.
+- `core/cmd.def`, `core/cmd.c`: `TRACK_COLOUR` (134, RC_NONE): `t` the track, `a` 0 to 7, or -1 for its default; any other, or
+  a strip, refused. A step of undo, "TRACK COLOUR" (`u_push_colour`, -15 in the journal); with FD_CF_CONT it goes on with
+  the step before where that is this track's colour: a knob's run is one step. The colour it has already: nothing is done
+  and no step is kept. The result is the colour.
+- `core/store.c`: `"col"` in the track, 0 to 7, only where it is not the default: a project with no colour set writes the
+  file it did. The format stays 6: a build from before passes over a name it does not know. A page reads it with
+  the track, in the project's text and in a change's.
+- The colour goes where the track's name goes: COPY TRACK carries one that was set (a track on its default gives the copy
+  the copy's own), REMOVE TRACK puts the default back, a change of kind, a rack, a kit or a preset leaves it; the undo of
+  those gives it back.
+- `core/leds.c`: the 21 places that read a track's colour by its number ask the helpers.
+- Tests: `tools/cmdtest.c` (the session sends it; defaults, set, joined, undone, redone, saved, read, copied, removed,
+  refused); `tests/col548.txt` (the track buttons, the empty steps' exact colour and a kit's, set by a page and let go;
+  `plat/sim/plat_sim.c`: `page colour T N`); `tools/clipfuzz.c`: TRACK_COLOUR in the sequences, a strip's refused.
+- clip-fuzz's sequences are others with it, and seed 83 of them failed by the test's own fault: a clip copied onto itself is
+  taken, does nothing and keeps no step, and the test counted one. It does no longer (`onto_itself`); pinned.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; clip-fuzz, 1,000 seeds, 0
+failing; `make move` builds.

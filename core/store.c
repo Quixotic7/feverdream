@@ -402,6 +402,8 @@ static void write_track(FILE *f, const fd_project *p, int t)
     int i;
     fprintf(f, "\"type\":%d,\"name\":", k->type);
     wstr(f, k->name);
+    if (m_track_colour_of(k, t) != t)                   /* its colour, where it is not its number's (548): a file without it is as it always was, and an older engine passes over it */
+        fprintf(f, ",\"col\":%d", m_track_colour_of(k, t));
     if (k->dname[0]) {                                  /* (a file without it is as it always was) */
         fprintf(f, ",\"dname\":");
         wstr(f, k->dname);
@@ -1997,6 +1999,7 @@ static int parse(fd_project *p, char *text, long sz)
             k->clip[i].used = 0;
         jstr(tk, "name", k->name, sizeof k->name);
         jstr(tk, "dname", k->dname, sizeof k->dname);
+        i = (int)jnum(tk, "col", -1), k->col = (uint8_t)(i >= 0 && i < FD_NTCOL && i != t ? 1 + i : 0);      /* (548) */
         k->layout = (uint8_t)jnum(tk, "layout", 0) % LY_N, k->oct = (int8_t)jnum(tk, "oct", 1);
         k->ssrc = (uint8_t)jnum(tk, "ssrc", 0) % SS_N, k->sroot = (uint8_t)jnum(tk, "sroot", 0) % 12, k->sscale = (uint8_t)jnum(tk, "sscale", 0) % FD_NSCALE;
         if (fmt == 1) {
