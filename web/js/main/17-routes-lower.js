@@ -713,7 +713,8 @@ function drawStepLanes(G) {
       clip = { x: left, y: ly, w: right - left, h: LH };
       g.save(); g.beginPath(); g.rect(left, ly, right - left, LH); g.clip();
       for (let b = Math.ceil(item.at / 16); b * 16 < item.at + item.len; b++) { const bx2 = Math.round(xs + b * 16 * pw); rect(bx2, ly + 1, 1, LH - 2, OFF); text(bx2 + 3, ly + 3, b + 1, DIM); }
-      arrLane(t, tl, ly + 10, LH - 10, left, right - left, xs, pw, item.at, item.at + item.len, arrWriting() ? WRITING_WHY : null);
+      const ln = laneOf(t, 0, tl);                     // (the mixer's value tl: its lane by number, or none yet, 525)
+      arrLane(t, ln >= 0 ? ln : -1 - tl, ly + 10, LH - 10, left, right - left, xs, pw, item.at, item.at + item.len, arrWriting() ? WRITING_WHY : null);
       g.restore(); clip = null;
       continue;
     }

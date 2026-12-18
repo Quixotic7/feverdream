@@ -43,9 +43,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 
 `?fresh&vol=0&selftest` gives the page `window.fdSelfTest`: one check a function, each answering an object with `ok`
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
-without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523` and `items524`, in the order they are
+without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524` and `move525`, in the order they are
 written in `web/js/main/09-selftest.js`, then `strips()` (the order of `stKeepNames` there); a change lands when two
-such runs, one after the other on one freshly loaded page, both pass, 60 of 60, every `restored.ok` true.
+such runs, one after the other on one freshly loaded page, both pass, 61 of 61, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -62,10 +62,10 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
    (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 60 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+5. With `Runtime.evaluate`, run the 61 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 60 takes about 7 minutes.
+A run of the 61 takes about 7 minutes.
 
 ## How it is built
 
@@ -116,7 +116,12 @@ clip is named alone. With Alt (Option on a Mac) held as a drag of an item begins
 where it is let go, as COPY and PASTE HERE would lay it (a timeline-only clip's copy a new clip of its own, the same
 notes); the ghost shows `+ CLIP N` and follows the pointer from row to row, and onto another track's row the copy is a
 clip of that track's own, notes and all. One step of undo; PASTE HERE's refusals (an audio track's items stay on its
-own track).
+own track). Without Alt, a drag onto another track's row moves the item there, as PASTE HERE lays it, and takes it off
+its own row, one step of undo (`ARR_EDIT` 8); its ghost is drawn on the row it would land on.
+
+**The lanes on the timeline** are read as the engine keeps them (format 5): a timeline's `alanes` (each lane a device's
+id, 0 for the mixer, and a value's id; whether it shows; its height), `alfold`, and `apts` (sixteenth, lane, value). The
+page names a lane by its number among them and sends `ARR_LANE` and `ARR_VIEW` with it in `pad`.
 
 **Zoom.** On the arranger's ruler (the bar numbers) and the clip editor's (the step numbers over its notes), a drag
 up with the left or the middle button zooms in and down zooms out; sideways it moves along the time; the time under

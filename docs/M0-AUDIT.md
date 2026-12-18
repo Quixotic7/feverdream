@@ -17566,3 +17566,30 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 60 of
 60 and 60 of 60, `restored.ok` true for every test of both.
+
+## 525. An item dragged onto another track's row moves there; the lanes read as format 5 keeps them (docs/ARRANGER-STRIPS-SPEC.md 4, answer 3; 5's read-back)
+
+After the merge of Builder E's 515 and 516 (`715140c`).
+
+- `web/js/main/05-session.js` (an item's hit): the ghost follows the pointer from row to row with or without Alt.
+  Let go on another track's row without Alt, `arrDragMove` sends `ARR_EDIT` 8 (`w_arredit(t, at, 8, d, to)`): laid there
+  as PASTE HERE lays it and taken off its own row, one step of undo (the engine's, 515). PASTE HERE's refusals first, in
+  their words (the timeline written, an audio track on either end, no own slot). Said: `{ITEM} IS MOVED TO {TRACK},
+  {POSITION}.`; a move along its own row says what it said.
+- `web/js/cmds.js`: `w_arredit` takes `to` (pad); `w_arrlane` and `w_arrview` take `lane` (pad), -1 the mixer's value as
+  before.
+- The lanes (516's read-back, `alanes`/`alfold`/`apts` in place of `aview`/`alane`): `rowTl`, `rowLanes`, `rowFold`,
+  `laneOf`, `alaneAt`, `laneName`, `laneFlip`; `lanePts(t, n)` and `selPt.id` are a lane's number. A point put, moved,
+  taken out, a lane cleared, its height and its showing go to the lane by number. The lanes list (the lanes button's
+  right-click) still lists the mixer's five values, a lane shown or hidden, made by the engine when it has none.
+  `web/js/main/17-routes-lower.js`: the clip editor's view of a timeline lane under an item finds the mixer value's lane
+  by number, or draws none yet (a point put there makes it). What is drawn, said and offered is as before.
+- Self-tests: `items524` loses its check that a drag without Alt stays on its own row (it moves now); `z5`, `p12` and
+  `del419` find the LEVEL lane by number. New `move525`: the ghost on the other row, not a copy's; the item moved, its
+  own clip there, said; one undo puts both back; an audio track's row refuses it in today's words; the PAN lane shown
+  through `ARR_VIEW`, a click in it puts a point by number, said; its height dragged to 38; the lanes list shows it on and
+  hides it, its point kept, said.
+- `docs/WEB.md`: the move between tracks; the lanes' read-back; the ordered run is 61 (`move525` after `items524`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 61 of
+61 and 61 of 61, `restored.ok` true for every test of both.

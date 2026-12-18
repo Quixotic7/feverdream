@@ -53,7 +53,7 @@ export const CALLS = {
   w_devname: ["DEVICE_NAME", (t, name) => F(t, -1, 0, 0, 0, 0, name ? { blob: ascii(name, 11) } : {})],      // what the track's instrument holds, by a name of its own
   w_mute: ["TRACK_MUTE", (t, on) => F(t, -1, on, X && X.arm === false ? -2 : 0)],     // (-2: knob moves are not written, so it puts no point on the timeline)
   // a track's lanes on the timeline, the mixer's moves: what 0 a point of parameter id put at `pos` sixteenths, 1 that point taken out, 2 the whole lane (id -1: every lane)
-  w_arrlane: ["ARR_LANE", (t, what, id, pos = 0, v = 0) => F(t, -1, what, id, pos, v)],
+  w_arrlane: ["ARR_LANE", (t, what, id, pos = 0, v = 0, lane = -1) => F(t, -1, what, id, pos, v, { pad: lane })],     // lane: a lane by its number (516); -1, the mixer's value id
   w_solo: ["TRACK_SOLO", (t, on) => F(t, -1, on)],
   w_arm: ["TRACK_ARM", (t, on) => F(t, -1, on)],       // armed as well, besides the chosen track (docs/mockups/arm/NOTES.md)
   w_padsel: ["PAD_SELECT", (t, pad) => F(t, -1, pad)],
@@ -199,9 +199,9 @@ export const CALLS = {
   w_setinst: ["PARAM_SET", (t, inst, id, v) => F(t, -1, id, -1, inst, v)],     // a value of a device named by its id alone, wherever it sits
   w_arrput: ["ARR_PUT", (t, bar, len, clip) => F(t, -1, bar, len, clip)],
   w_arrlay: ["ARR_LAY", (t, at, len, clip, off = 0, from = -1) => F(t, -1, at, len, clip, off, { pad: from })],     // from: another track's clip, laid here as an own copy     // the timeline by sixteenths (docs/mockups/arranger/NOTES.md): an item, off sixteenths into its clip
-  w_arredit: ["ARR_EDIT", (t, at, op, d) => F(t, -1, at, op, d)],     // the item over sixteenth at: 0 moved to d, 1 d long, 2 its left edge to d, 3 split at d, 4 duplicated, 5 deleted
+  w_arredit: ["ARR_EDIT", (t, at, op, d, to = -1) => F(t, -1, at, op, d, 0, { pad: to })],     // (op 8: moved to track or strip to, from sixteenth d, 515)     // the item over sixteenth at: 0 moved to d, 1 d long, 2 its left edge to d, 3 split at d, 4 duplicated, 5 deleted
   w_arrgrid: ["ARR_GRID", (grid, zoom) => F(-1, -1, grid, zoom)],     // the arrange view's GRID and zoom, kept with the project (-1: as it is)
-  w_arrview: ["ARR_VIEW", (t, a, b, d = 0) => F(t, -1, a, b, d)],     // how a track's lanes show: 0 folded (b 1), 1 lane b shown (d 1), 2 lane b's height d
+  w_arrview: ["ARR_VIEW", (t, a, b, d = 0, lane = -1) => F(t, -1, a, b, d, 0, { pad: lane })],     // how a track's lanes show: 0 folded (b 1), 1 lane b shown (d 1), 2 lane b's height d
   w_arrseek16: ["ARR_SEEK", (pos) => F(-1, -1, pos, 0, 1)],
   w_arrloop16: ["ARR_LOOP", (a, n) => F(-1, -1, a, n, 1)],
   w_arrdel: ["ARR_DEL", (t, bar) => F(t, -1, bar)],
