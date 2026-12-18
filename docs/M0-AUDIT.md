@@ -17170,3 +17170,61 @@ earlier green builds were luck in where the block landed.
 
 Tests: in the image, 10 runs of 10 pass (37 checks, all passed) and the AddressSanitizer and UndefinedBehaviorSanitizer
 build is clean; on the Mac, `audio-test` all passed.
+
+## 506. `core/ctl.c` in eleven parts: the same code in more files (refactor phase 3, Builder C)
+
+`core/ctl.c` (9,785 lines) is cut along its 28 section banners into eleven files and a header, so builders working on
+different parts of the Move's surface edit different files. Nothing changes for a player: no line of logic changed.
+
+| file | lines | sections |
+|---|---|---|
+| `core/ctl_core.c` | 1,332 | what comes before the first banner, what is chosen, toasts, every change is a command, the focus |
+| `core/ctl_steps.c` | 931 | steps, the pads' notes, the clipboard, mappings and macros on the knobs, the host's own settings |
+| `core/ctl_lists.c` | 1,064 | overlays: lists the wheel walks; the sound browser |
+| `core/ctl_tools.c` | 648 | the sequencers and the tools; a name being written |
+| `core/ctl_pages.c` | 1,453 | the page list on a held Capture; the loop and its pages; steps in Note Mode |
+| `core/ctl_session.c` | 724 | the Shift map; tracks; the mixer on the pads; Session Mode |
+| `core/ctl_sampling.c` | 1,302 | encoders, Volume, the wheel (an empty banner); Sampling Mode; Grab |
+| `core/ctl_strips.c` | 999 | the strips; the strips' clips on the Move |
+| `core/ctl_pads.c` | 374 | the pads |
+| `core/ctl_buttons.c` | 841 | buttons |
+| `core/ctl_fm1.c` | 145 | the FM-1 control surface |
+| `core/ctl_int.h` | 303 | what the parts share |
+
+How it was cut, all of it mechanical (a script over clang's syntax tree of `ctl.c`, which names every declaration and
+every use of it by line):
+- Each part is a run of whole sections, in their order, and begins with the licence and one line naming its sections.
+  The three forward declarations just above the strips' banner (`basic_kind`, `spm_say`, `basics_press`) go with the
+  strips, whose functions they are.
+- A name used in one part only stays `static` in it: 171 functions and 31 variables. A name used in more than one, or
+  declared in one part and defined in another (`br_say`, `press`), loses `static` on each of its declarations and has
+  its prototype or `extern` in `ctl_int.h`: 211 functions, 23 variables, and `c_mac_said` (not static, in no header).
+  No declaration line held a shared name beside one used in one part only.
+- Moved into `ctl_int.h` as they were, each under the name of the part it came from: the `#include` lines, the macros
+  more than one part uses (`say`, `LO_STRIP`, `KP`, `NM_MACRO`, `NM_TRACK`), twelve `enum` lines and the `fader`
+  type. Comments above them stay where they were.
+- The two names another file of the engine also has (both `static` in `core/fm1.c`): `pad_off` is `ctl_pad_off` and
+  `step_fill` is `ctl_step_fill`. No other name changed. None of the names made shared is a global of any other file
+  of the Move's program, of the simulator, or of the tools that build all of `core/` (`fm1test`, `fm1linktest`,
+  `libtest`).
+- A check of the text: with `static ` at a line's start and the two renames set aside, the parts in order are
+  `ctl.c`'s lines but for the 33 moved into the header (each found there) and the one `#include "ctl_int.h"`.
+
+Comments in other files that name `ctl.c` (in `core/app.c`, `core/devices.c` and others) are left as they are.
+`core/engine.list` and `web/build.mjs` do not change: the page's engine does not build the controls.
+
+Tests: the Mac's build of the simulator has no warning. `make check` exit 0; `make golden` "the sound is as recorded".
+`make test`'s pictures against those it wrote before the split (on `e7db46c`): in `make check`'s run, 463 of 464 byte
+for byte, `34-trig-page.pgm` (`tests/session.txt`) not; the split's build gave the old picture in 5 runs of 5 of
+`session.txt` alone and in a whole `make test` again, 464 of 464 byte for byte. The simulator runs a thread of its own
+(`core/app.c`); a picture taken under load differing once is the likely cause, not shown.
+Why 464: a fresh `make test` (the folder `build/shots` moved aside first) writes 464 files; a `build/shots` left from
+earlier runs also holds pictures of other targets and of older scripts, which a listing of it counts.
+
+`make move` builds the Move's program; its warnings against those before the split (`e7db46c`), by message and source
+line: 4 new and 8 gone, all `-Wformat-truncation`, the kind 25 of `ctl.c`'s 26 were (26 before, 22 after). No code changed: gcc's ranges for a
+`snprintf` argument depend on what it inlines, and a function shared between parts is no longer inlined where its
+argument's range was known (or the other way round). New: `ctl_sampling.c` `pg_step_up` ("STEP %d", `i + 1`),
+`ctl_session.c` `pad_mute` ("PAD %d", `slot + 1`), `ctl_session.c` "TRACK %d" into `lab` (size 10), `ctl_strips.c`
+"%+d" (`to`). Gone: `toast`'s two `snprintf` (7, in its callers) and one "TRACK %d" (`lab`, output truncated before
+the last character). Accepted by the design session (17 December 2026); no buffer changed and no flag added.
