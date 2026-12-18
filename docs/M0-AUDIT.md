@@ -17618,3 +17618,12 @@ both.
   a clip), RECORD 0 (the recording withdrawn empties the slot): the item names an unused clip.
 - Answer 12: a scene takes every track and strip to its session, those with nothing in its row too; `tools/cmdtest.c`
   pins it (scene 16, an empty row).
+
+## 520. A recording withdrawn keeps a slot the timeline plays (clip-fuzz's seed 253)
+
+- `core/seq.c` (`rn_end_at`, a recording that ends before it began): its slot is put back as it was, and if timeline
+  items play that slot it stays a clip, empty (used 1), the same rule as F1 (500) and the owner's choice (b). Before, the
+  slot went back to unused and an item laid on it meanwhile named an unused clip (REC_CLIP t 0 c 6; ARR_LAY of clip 6;
+  RECORD 0). Older than this round, tracks only; fixed at the design session's word.
+- Test: `tools/cliptest.c`, seed 253's case (fails on 21a893f's `seq.c`: the item names an unused clip, slot 7 used 0).
+  clip-fuzz at 1,000 seeds: 0 failing.

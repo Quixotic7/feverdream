@@ -1882,7 +1882,8 @@ static void rn_end_at(int t, int64_t at)                /* ended at once (by tic
         return;
     if (RN[t].t0 < 0) {                                 /* its wait withdrawn and what played plays on; the chosen clip the one before (Q3, 384) */
         m_clip_init(&P.t[t].clip[c]);
-        P.t[t].clip[c].used = RN[t].used0;              /* (put back as it was, its used mark too: 456) */
+        P.t[t].clip[c].used = (uint8_t)(RN[t].used0 || m_own_refs(&P.t[t].tl, c) > 0);     /* (put back as it was, its used mark too: 456; a slot timeline items play stays a
+                                                           clip, empty, as F1 and the owner's choice b: clip-fuzz's seed 253, 520) */
         fd_touch_clip(t, c);
         if (p->queued == c)                             /* (the player as it was just before REC_CLIP, its wait included: a stop a move or a delete set waits on: H1, 501) */
             p->queued = RN[t].wq;

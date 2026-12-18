@@ -1870,6 +1870,21 @@ static void test_pins519(void)
     snprintf(why, sizeof why, "plays %d (used %d), waits %d (used %d)", a, a >= 0 ? used(1, a) : -1, b, b >= 0 ? used(1, b) : -1);
     ok("seed 911: .. ended by a row's paste, it gives back no wait on the clip that left", !(a >= 0 && !used(1, a) && b == -1) && !(b >= 0 && !used(1, b)), why);
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    {   /* seed 253: a recording withdrawn before it began, its slot laid on the timeline meanwhile: the slot stays a clip, empty (520) */
+        int i, bad = 0;
+        fresh();
+        notes(1, 0, 4);
+        C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        C(FC_REC_CLIP, 1, 6, 0, 0, 0, 0);
+        CX(FC_ARR_LAY, 1, -1, -1, 112, 16, 6, 0);
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+        for (i = 0; i < P.t[1].na; i++)
+            bad += !used(1, P.t[1].arr[i].clip);
+        snprintf(why, sizeof why, "items %d, naming an unused clip %d; slot 7 used %d, %d notes", P.t[1].na, bad, used(1, 6), nn(1, 6));
+        ok("seed 253: a recording withdrawn before it began leaves a slot that timeline items play a clip, empty", P.t[1].na == 1 && !bad && used(1, 6) && nn(1, 6) == 0, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
     /* seeds 427, 701: LINK to a session slot a row pasted over emptied is refused, nothing changed (a strip's here) */
     fresh();
     slock(2, 2, 0, 0, 0.3f);
