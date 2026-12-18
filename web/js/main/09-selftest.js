@@ -3590,6 +3590,78 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   console.log("QUARTET patching check", JSON.stringify(out));
   return out;
 } };
+// Each self-test of the ordered run (the 52, edit304 to x1, and strips) puts back what it changed (refactor phase 3, step 2),
+// also when it fails or throws: before it, the project's text as the engine has it, and what the page has chosen,
+// shows, holds and keeps; after it, the project loaded back by the page's own restore (which empties the undo journal,
+// as it is on a page just opened), then the rest set back as it was. Its result says whether that succeeded:
+// restored.ok, and what was not put back. A test that throws answers { ok: false, threw } with its restored
+const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
+  "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
+  "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "strips"];
+const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
+  const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
+  const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
+  node.port.addEventListener("message", on); node.port.postMessage(ask);
+});
+// (the project's text as the page's own keeping asks for it: with ?fresh, the one page a self-test runs in, the page keeps
+// nothing of it, and its own copy of the project is not touched, as a snapshot asked for would replace it)
+const stProject = () => KEEP ? Promise.resolve(undefined) : stPort({ save: "auto" }, (d) => (d.project && d.why === "auto" ? new Uint8Array(d.project) : undefined));
+const stSame = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
+function stLook() {                                     // what the page has chosen, shows, holds and keeps, outside the project
+  return { t: sel.t, c: sel.c, seldev, showMaster, strip, arrange, mixView, bigKey, focusKind, lastPick, ui: JSON.parse(JSON.stringify(ui)),
+    bc: bcat, bsel, bscroll, kplace, scrollX, clipboard, arrClip: arrClip.slice(), presets: library.presets.slice(), kits: library.kits.slice(),
+    samples: new Map(userSamples), play: !!S && S.state[0] > 0, rec: !!S && (S.state[8] & 2) > 0 };
+}
+function stLookBack(w) {                                // menus shut, keys and gestures let go, kits no longer heard; then all of w set back
+  menu = null; askBox = null; bakeWin = null; nameSpot = null; if (edit) renameEnd(false);
+  carry = null; drag = null; loopDrag = null; selArr = null; selPt = null; ownTo = null; stepsHeld = false; lockStep = -1; lockSet.clear();
+  for (const [k, h] of held) { held.delete(k); send("w_pad", h[0], h[1], 0); }
+  altHeld = cmdHeld = shiftHeld = false; mods = { shift: false, cmd: false }; gest.begin();
+  if (kitHear || kitTry) kitTryEnd(true);
+  library.presets = w.presets.slice(); library.kits = w.kits.slice();
+  for (const k of [...userSamples.keys()]) if (!w.samples.has(k)) userSamples.delete(k);
+  for (const [k, v] of w.samples) userSamples.set(k, v);
+  if (S && (S.state[8] & 2) > 0 !== w.rec) send("w_rec", w.rec ? 1 : 0);
+  if (S && S.state[0] > 0 !== w.play) send("w_play", w.play ? 1 : 0);
+  if (arrange !== w.arrange) setArrange(w.arrange);
+  for (const k of Object.keys(ui)) if (!(k in w.ui)) delete ui[k];
+  Object.assign(ui, JSON.parse(JSON.stringify(w.ui)));
+  mixView = w.mixView; bigKey = w.bigKey; bcat = w.bc; bsel = w.bsel; bscroll = w.bscroll;
+  kplace = w.kplace; scrollX = w.scrollX; clipboard = w.clipboard; arrClip.splice(0, 8, ...w.arrClip);
+  select(w.t, w.c); showMaster = false; strip = -1; if (w.showMaster && w.strip >= 0) selectStrip(w.strip);
+  seldev = w.seldev; focusKind = w.focusKind; lastPick = w.lastPick;
+  draw(performance.now());
+}
+const stLookDiff = (a, b) => Object.keys(a).filter((k) => k !== "play" && k !== "rec" && k !== "samples" ? JSON.stringify(a[k]) !== JSON.stringify(b[k])
+  : k === "samples" ? a[k].size !== b[k].size || [...a[k]].some(([q, v]) => b[k].get(q) !== v) : a[k] !== b[k]);
+if (window.fdSelfTest)
+  for (const k of stKeepNames) {
+    const run = window.fdSelfTest[k];
+    window.fdSelfTest[k] = async (...a) => {
+      const look = stLook(), text = await stProject();
+      let r;
+      try { r = await run(...a); } catch (e) { r = { ok: false, threw: String(e && e.stack || e).slice(0, 600) }; }
+      finally {
+        const restored = { ok: false, project: false, look: [] };
+        try {
+          if (text) {
+            const fl = flash;
+            restored.loaded = !!(await stPort({ load: text.slice(), name: "", why: "restore" }, (d) => (d.loaded !== undefined && d.why === "restore" ? d.loaded : undefined), 8000));
+            flash = fl;                                 // (the restore's own words are not the test's)
+            await new Promise((z) => setTimeout(z, 300));
+          }
+          stLookBack(look);
+          for (let i = 0; i < 20 && S && (S.state[0] > 0 !== look.play || (S.state[8] & 2) > 0 !== look.rec); i++) await new Promise((z) => setTimeout(z, 100));
+          restored.project = stSame(await stProject(), text);
+          restored.look = stLookDiff(look, stLook());
+          restored.ok = restored.project && restored.look.length === 0;
+        } catch (e) { restored.threw = String(e && e.stack || e).slice(0, 300); }
+        if (r && typeof r === "object") r.restored = restored; else r = { ok: false, value: r, restored };
+      }
+      return r;
+    };
+  }
 // The self-tests change the project and the library of this browser as they go: in a page opened with ?fresh nothing of
 // them is kept; without it each refuses, in words, before it touches anything (BETA-18-REVIEW C14, 300)
 const selfTestRefusal = "THE SELF-TEST CHANGES THE PROJECT AND YOUR LIBRARY: OPEN THE PAGE WITH ?fresh TO RUN IT. NOTHING WAS CHANGED.";
