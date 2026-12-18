@@ -17720,7 +17720,7 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
   anything is sent, in the words the engine has for a clip: `CLIPS MOVE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.`
   (a move) and `CLIPS PASTE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.` (a copy or a paste). The lanes list offers a
   strip's own values only.
-- Left for later (answer 17): the clip editor opening a strip's timeline-only clip. The engine chooses a strip's clip
+- Left for later (answer 17; done in 528): the clip editor opening a strip's timeline-only clip. The engine chooses a strip's clip
   with `SCLIP` 2, 0 to 15 only (a double-click on such an item is refused, `NO SUCH CLIP.`). Builder E lets it choose 16
   to 79; the page then opens them, with a check.
 - `web/js/main/09-selftest.js`: the put-back of `arrClip` takes its whole length. New `strips526`: 11 rows under one
@@ -17761,3 +17761,41 @@ After the merge of Builder E's 517 and 518 (`eb573d3`).
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 63 of
 63 and 63 of 63, `restored.ok` true for every test of both.
+
+## 528. Lanes of any value added and taken out by hand; lanes to 432 dots; the strips' own clips in the clip editor (docs/ARRANGER-STRIPS-SPEC.md 5, answers 16, 17)
+
+After the merge of Builder E's 519 and 520 (`be48fd3`).
+
+- `web/js/main/05-session.js`: a lane of a device's value (`inst` not 0) is found as the clip's lanes find theirs
+  (`laneDevOf`, `laneType`, `laneQ`: `laneQOf`), named by device and value (`laneDev` and the value's name, `FILTER
+  CUTOFF`: answer 16), its points in the value's own units (`laneN`, `laneV`), worded by `laneWords`, held from point to
+  point when the value moves in steps. Its device gone (`laneGone`), the lane is named as last seen (`laneNames`) with `
+  (GONE)` after it, in `DIM`; never seen this session, `VALUE (GONE)`.
+- ADD A LANE (`arrAddMenu`): the mixer's values the row can have (`rowMix`) without a lane, then, under each device's name,
+  its values a step can lock without a lane (`arrLaneDevs`: the instrument, the MIDI effects, the effects, a kit's chosen
+  pad's device; a strip's places). Chosen: `ARR_ALANE` 0 (`w_alane`), the lanes unfolded first if folded, said `{VALUE}
+  OF {TRACK} HAS A LANE ON THE TIMELINE.`. None left: `EVERY VALUE THAT A STEP CAN LOCK HAS ITS LANE.` (the clip's own
+  list's words). Opened by a `+` at the right end of the row's first shown lane's name, its tip `Add an automation lane to
+  {TRACK}`; with no lane shown, the lanes button's right-click list begins with ADD A LANE (answer 16).
+- DELETE THE LANE, below CLEAR THE LANE in a lane's and a point's right-click (`arrLaneDel`): `ARR_ALANE` 1, one step of
+  undo; tip `Take out this lane and every point in it`; said `THE {VALUE} LANE OF {TRACK} IS TAKEN OUT.`.
+- `web/js/main/02-devices.js` (`laneRow`, `modWithMenu`): a value's right-click begins with ADD AN AUTOMATION LANE, or SHOW
+  ITS AUTOMATION LANE when it has one, for a value a step can lock: the track's devices (the mixer's level, pan and sends
+  by the lanes' numbers), or a return's or the master's places and MIX while one is shown. Chosen, ARRANGE comes up and
+  the lane is added or shown, said as ADD A LANE says it.
+- Heights 18 to 432 (`ALHMAX`), the drag's tip saying so. The rows scroll up and down (`arrY`) when they are taller than
+  the room: the wheel over the track list (answer 16; over the timeline it stays as it was). The track list and the
+  rows of the timeline are clipped to the rows' room, under the ruler.
+- A strip's timeline-only item double-clicked (or ITS NOTES) chooses its clip, 16 to 79, by `SCLIP` 2 (Builder E's 519):
+  the clip editor opens it as a strip's session clip.
+- Self-tests: `strips526` reads its lanes lists past the ADD A LANE row, and now checks that return B's own item opens
+  below (`editorOwn`). New `lanes528`: with no lane shown, the lanes list begins with ADD A LANE, its tip; its list has
+  PAN and the first device's name; a value chosen from the device's list is a lane, shown, named device and value, said;
+  the `+` is there and opens ADD A LANE; a click in the lane puts a point at bar 3 in the value's units, said in its
+  words; the lane 300 dots tall; the wheel over the track list scrolls the rows; DELETE THE LANE's tip, the lane taken out,
+  said, one undo brings it back with its point; the instrument's value's right-click begins with ADD AN AUTOMATION LANE,
+  which adds it with ARRANGE up, and then SHOW ITS AUTOMATION LANE.
+- `docs/WEB.md`: lanes of any value; the ordered run is 64 (`lanes528` after `back527`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 64 of
+64 and 64 of 64, `restored.ok` true for every test of both.

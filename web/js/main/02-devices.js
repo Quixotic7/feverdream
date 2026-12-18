@@ -571,7 +571,25 @@ function macroMenu(dv, p, pt) {
         send("w_map", sel.t, inst, p.id, ML_MAC, i, 0, far); if (!ui.mac) { ui.mac = true; keep(); } say(mn + " MOVES " + nm + " FROM WHERE IT STOOD."); } };
   }));
 }
+// ADD AN AUTOMATION LANE (or SHOW ITS AUTOMATION LANE) at the head of a value's right-click (docs/ARRANGER-STRIPS-SPEC.md 5, audit
+// 528): the lane of this value on the timeline of the track (or the return or the master) shown, added or shown, and ARRANGE
+// up. The mixer's values by the lanes' own numbers (the device 0); a value a step cannot lock has none
+function laneRow(dv, p) {
+  if (!p || !p.lock || !model) return [];
+  const t = showMaster && strip >= 0 ? 8 + strip : sel.t, s = t - 8;
+  let inst = 0, value = "";
+  if (t >= 8) {
+    if (dv === 52 + s) { if (!rowMix(t).includes(p.id)) return []; value = ALN[p.id]; }      // (a strip's MIX: its level and pan, the master's level)
+    else { const P0 = stripPlaces(s).find((q) => q.dv === dv); if (!P0 || !P0.dev) return []; inst = P0.dev.id >>> 0; }
+  } else if (dv === 3) { if (p.id > 3) return []; value = ALN[p.id]; }      // (the mixer: level, pan and the sends, by the lanes' numbers)
+  else inst = instOf(t, dv) >>> 0;
+  if (!value) { const dev = laneDevOf(t < 8 ? t : -1 - s, inst), type = laneType(dev); if (!type) return []; value = (laneDev({ dev, type }) + " " + (p.name || p.label)).toUpperCase(); }
+  const has = laneOf(t, inst, p.id) >= 0;
+  return [{ label: has ? "SHOW ITS AUTOMATION LANE" : "ADD AN AUTOMATION LANE", tip: (has ? "Show the lane of " : "A lane for ") + value + " on the timeline of " + rowName(t) + ", in ARRANGE",
+    pick: () => { if (!arrange) setArrange(true); arrAddLane(t, inst, p.id, value); } }, { sep: true }];
+}
 function modWithMenu(dv, p, pt) {
+  const lane = laneRow(dv, p);
   const n = modN(), inst = instOf(sel.t, dv), nm = p.label, T = model.tracks[sel.t];
   const cap = p.kind !== 0 ? 0 : dv >= DV_MOD1 ? Math.min(n, dv - DV_MOD1) : n, reach = dv !== 1 && !(dv >= 6 && dv <= 9) && dv !== 16 && dv !== 17 && !(dv === 2 && T.type === 3);
   const mac = !!inst && T.type !== 4 && macReach(dv) ? [{ label: "MAP TO MACRO", tip: "The track's macros: one of them holds " + nm + " and moves it", pick: () => setTimeout(() => macroMenu(dv, p, pt), 0) }] : [];
@@ -579,15 +597,15 @@ function modWithMenu(dv, p, pt) {
   const all = lockStep < 0 ? parLane(dv, p) : null;      // no step chosen: its locks on every step of the clip
   const alt = lockStep >= 0 && p.lock ? [{ label: "REMOVE LOCK", tip: "Take " + nm + "'s lock off " + lockWords().toLowerCase() + ". Alt-click does the same", pick: () => unlockPar(dv, p) }, { sep: true }]
     : all ? [{ label: "REMOVE ALL LOCKS", tip: "Take " + nm + "'s lock off every step of " + clipName(sel.t, sel.c) + ": " + all.locks.size + (all.locks.size > 1 ? " steps" : " step") + ". With a step chosen, only that step's\n- Undo puts them back", pick: () => unlockAll(dv, p) }, { sep: true }] : [];
-  if (!inst || (!reach && !mac.length)) return alt.length ? openMenu(pt.x, pt.y, fitw(nm, 80), alt.slice(0, 1)) : undefined;
-  if (!reach || p.kind !== 0) return mac.length || alt.length ? openMenu(pt.x, pt.y, fitw(nm, 80), [...alt, ...mac].filter((it, i, a) => !(it.sep && i === a.length - 1))) : undefined;
+  if (!inst || (!reach && !mac.length)) return alt.length || lane.length ? openMenu(pt.x, pt.y, fitw(nm, 80), [...lane, ...alt.slice(0, 1)].filter((it, i, a) => !(it.sep && i === a.length - 1))) : undefined;
+  if (!reach || p.kind !== 0) return mac.length || alt.length || lane.length ? openMenu(pt.x, pt.y, fitw(nm, 80), [...lane, ...alt, ...mac].filter((it, i, a) => !(it.sep && i === a.length - 1))) : undefined;
   const items = Array.from({ length: cap }, (_, i) => {
     const m = mapFor(inst, p.id, ML_MOD, i), sn = modName(i);
     return { label: sn + (m ? "  " + pc(m[5]) : ""), on: !!m, tip: m ? sn + " moves " + nm + " " + pc(m[5]) + ". Click to take that away" : "Have " + sn + " move " + nm + " by half its turn: drag the knob while " + sn + " is mapped for another depth",
       pick: () => { send("w_map", sel.t, inst, p.id, ML_MOD, i, m ? 4 : 0, m ? 0 : 0.5); say(m ? nm + " NO LONGER FOLLOWS " + sn + "." : sn + " MOVES " + nm + " +50 %."); } };
   });
   if (!items.length) items.push({ label: "OPEN THE MODULATORS", tip: "This track has no modulator yet: the track bar's second tab holds them", pick: () => { ui.side = "mod"; keep(); say(modWords()); } });
-  openMenu(pt.x, pt.y, alt.length ? fitw(nm, 80) : "MODULATE " + fitw(nm, 80) + " WITH", [...alt, ...mac, ...items]);
+  openMenu(pt.x, pt.y, alt.length ? fitw(nm, 80) : "MODULATE " + fitw(nm, 80) + " WITH", [...lane, ...alt, ...mac, ...items]);
 }
 // LFO: one cycle of its wave as SHAPE and BEND make it, the dot where it is now
 function lfoAt(shape, bend, p) {

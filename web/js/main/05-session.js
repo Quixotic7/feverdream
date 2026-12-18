@@ -791,6 +791,7 @@ function arrWheelZoom(dy, at, ax) {
 }
 const posWords = (p) => "bar " + (Math.floor(p / 16) + 1) + (p % 16 ? ", sixteenth " + (p % 16 + 1) : "");
 let lastPick = "";                                     // what a press or a list's row chose last, where Delete looks first: "point" (a timeline lane's point), "item" (a timeline item), or "" (the design session's P1, P2: docs/M0-AUDIT.md 358)
+let arrY = 0;                                           // how far the arranger's rows are scrolled down, in dots (528)
 let arrAlt = false, arrange = false, arrX = 0, selArr = null, ghost = null, ARH = 20, lastLoop = [0, 64], arrCopy = null, selPt = null;
 // A track's lanes on the timeline (docs/mockups/33-seq-record-buttons.png, and the arranger's notes 5): its mixer's
 // moves, written while the session is recorded into the arrangement with "knob moves are written" on, or drawn here
@@ -812,13 +813,31 @@ const rowFold = (t) => !!(rowTl(t) && rowTl(t).alfold);
 const laneOf = (t, inst, param) => (rowLanes(t).find((l) => l.inst === inst && l.param === param) || { n: -1 }).n;      // a value's lane, or -1
 const alaneAt = (t, n) => (n < 0 ? { n, inst: 0, param: -1 - n, show: false, h: ALH } : rowLanes(t)[n] || { n, inst: 0, param: 0, show: false, h: ALH });      // (n below 0: the mixer's value -1 - n, which has no lane yet: the clip editor's view of the timeline under an item)
 const laneFlip = (L) => L.inst === 0 && L.param === 4;      // the mute's lane: low is muted
-const laneName = (t, n) => { const L = alaneAt(t, n); return L.inst === 0 ? ALN[L.param] || "VALUE" : "VALUE"; };
+// A lane of a device's value (528): its device and value as the clip's lanes find them (laneDevOf, laneType, laneQ), named by
+// both ("FILTER CUTOFF", answer 16); a device taken out leaves the lane asleep, named as last seen with " (GONE)" after it
+const laneNames = new Map();                            // a device lane's name as last seen: "t:inst:param"
+function laneQOf(t, L) {
+  if (!L.inst || !model || !CAT) return null;
+  const dev = laneDevOf(rowPT(t), L.inst), type = laneType(dev), q = laneQ(dev, type, L.param);
+  return q ? { dev, type, q } : null;
+}
+const laneGone = (t, n) => { const L = alaneAt(t, n); return L.inst !== 0 && !laneQOf(t, L); };
+function laneName(t, n) {
+  const L = alaneAt(t, n);
+  if (L.inst === 0) return ALN[L.param] || "VALUE";
+  const D = laneQOf(t, L), key = t + ":" + L.inst + ":" + L.param;
+  if (!D) return (laneNames.get(key) || "VALUE") + " (GONE)";
+  const nm = (laneDev(D) + " " + (D.q.name || D.q.label)).toUpperCase();
+  laneNames.set(key, nm);
+  return nm;
+}
 const aPoints = (t) => ((rowTl(t) && rowTl(t).apts) || []).length > 0;
-const arrLanes = (t) => (rowFold(t) ? [] : rowLanes(t).filter((l) => l.show).map((l) => ({ ...l, id: l.n, h: Math.max(ALH, Math.min(72, l.h)) })));
+const ALHMAX = 432;                                     // a lane's tallest: six times the 72 it was (528)
+const arrLanes = (t) => (rowFold(t) ? [] : rowLanes(t).filter((l) => l.show).map((l) => ({ ...l, id: l.n, h: Math.max(ALH, Math.min(ALHMAX, l.h)) })));
 const arrLanesH = (t) => arrLanes(t).reduce((n, l) => n + l.h, 0);
 const arrRowAt = (y) => { for (let t = 0; t < ANR; t++) if (y >= ARY[t] && y < ARY[t] + ARH) return t; return -1; };
 const mixVal = (id, v) => id === 4 ? (v > 0.5 ? "MUTED" : "ON") : id === 1 ? (Math.abs(v - 0.5) < 0.01 ? "CENTRE" : Math.round(Math.abs(v - 0.5) * 200) + (v < 0.5 ? " LEFT" : " RIGHT")) : Math.round(v * 100) + "%";
-const laneVal = (t, n, v) => { const L = alaneAt(t, n); return mixVal(L.inst === 0 ? L.param : 0, v); };
+const laneVal = (t, n, v) => { const L = alaneAt(t, n); if (L.inst === 0) return mixVal(L.param, v); const D = laneQOf(t, L); return D ? String(laneWords(D.q, v)) : String(v); };
 function lanePts(t, n) { const a = (rowTl(t) && rowTl(t).apts) || [], pts = []; for (let i = 0; i + 2 < a.length; i += 3) if (a[i + 1] === n) pts.push([a[i], a[i + 2]]); return pts.sort((p, q) => p[0] - q[0]); }
 // One lane's row: x0, where the timeline's first sixteenth is drawn, and pw the dots a sixteenth. Worked on by hand: a
 // click on an empty place puts a point there (on the grid in time, at the pointer's height in value); a point is
@@ -826,8 +845,10 @@ function lanePts(t, n) { const a = (rowTl(t) && rowTl(t).apts) || [], pts = []; 
 // While the session is written here the timeline is for looking (writing: why not)
 function arrLane(t, id, y, h, gx, gw, x0, pw, from = 0, to = 1e9, writing = null) {      // id: the lane's number
   const L = alaneAt(t, id), pts = lanePts(t, id), c = rowCol(t), name = rowName(t), flip = laneFlip(L), ih = h - 2, nm = laneName(t, id), put = (at, v) => send("w_arrlane", t, 0, L.param, at, v, id >= 0 ? id : -1);
-  const yv = (v) => y + ih - 2 - Math.round((flip ? 1 - v : v) * (ih - 4));
-  const vOf = (py) => { const v = Math.max(0, Math.min(1, (y + ih - 2 - py) / Math.max(1, ih - 4))); return flip ? (1 - v > 0.5 ? 1 : 0) : v; };
+  const D = laneQOf(t, L), Q = D && D.q, jump = flip || (!!Q && Q.kind !== 0);      // (a device's value in its own units, as a lock's: laneN, laneV; one that moves in steps is held from point to point, 528)
+  const N = (v) => (Q ? laneN(Q, v) : flip ? 1 - v : Math.max(0, Math.min(1, v))), V = (n) => (Q ? laneV(Q, n) : flip ? (1 - n > 0.5 ? 1 : 0) : n);
+  const yv = (v) => y + ih - 2 - Math.round(N(v) * (ih - 4));
+  const vOf = (py) => V(Math.max(0, Math.min(1, (y + ih - 2 - py) / Math.max(1, ih - 4))));
   const pOf = (px) => asnap((px - x0) / pw);
   let k = 0;                                            // the last point at or before the column being drawn
   for (let x = Math.max(gx, x0 + from * pw); x < Math.min(gx + gw, x0 + to * pw); x += 2) {
@@ -835,7 +856,7 @@ function arrLane(t, id, y, h, gx, gw, x0, pw, from = 0, to = 1e9, writing = null
     const p = (x - x0) / pw;
     while (k + 1 < pts.length && pts[k + 1][0] <= p) k++;
     const a0 = pts[k], a1 = pts[k + 1];
-    const v = flip ? (a0[0] <= p ? a0[1] : 0) : a0[0] > p ? a0[1] : !a1 ? a0[1] : a0[1] + (a1[1] - a0[1]) * (p - a0[0]) / (a1[0] - a0[0]);
+    const v = jump ? (a0[0] <= p || !flip ? a0[1] : 0) : a0[0] > p ? a0[1] : !a1 ? a0[1] : a0[1] + (a1[1] - a0[1]) * (p - a0[0]) / (a1[0] - a0[0]);
     const py = yv(v);
     if (py < y + ih - 1) dith(x, py, 2, y + ih - 1 - py, "d25", c);
     rect(x, py, 2, 2, c);
@@ -883,13 +904,45 @@ function arrPointMenu(t, id, p) {
 }
 const arrLaneRows = (t, id) => [
   { label: "CLEAR THE LANE", tip: "Take every point of " + laneName(t, id) + " off the timeline. The track's own " + (laneFlip(alaneAt(t, id)) ? "mute" : "value") + " is heard again", pick: () => { send("w_arrlane", t, 2, alaneAt(t, id).param, 0, 0, id); say("THE " + laneName(t, id) + " LANE OF " + rowName(t).toUpperCase() + " IS CLEARED."); } },
+  { label: "DELETE THE LANE", tip: "Take out this lane and every point in it", pick: () => arrLaneDel(t, id) },
   { label: "CLEAR ALL ITS LANES", tip: "Take every point of every lane of " + rowName(t) + " off the timeline", pick: () => { send("w_arrlane", t, 2, -1); say("EVERY LANE OF " + rowName(t).toUpperCase() + " IS CLEARED."); } }];
+function arrLaneDel(t, id) {                            // a lane and its points taken out, one step of undo (ARR_ALANE 1: 528)
+  const nm = laneName(t, id);
+  send("w_alane", t, 1, 0, 0, id); if (selPt && selPt.t === t && selPt.id === id) selPt = null;
+  say("THE " + nm + " LANE OF " + rowName(t).toUpperCase() + " IS TAKEN OUT.");
+}
+// ADD A LANE (528): the mixer's values without a lane, then each device's values that a step can lock, under the device's name
+function arrAddLane(t, inst, id, value) {
+  if (rowFold(t)) send("w_arrview", t, 0, 0);
+  send("w_alane", t, 0, inst, id);
+  say(value + " OF " + rowName(t).toUpperCase() + " HAS A LANE ON THE TIMELINE.");
+}
+function arrLaneDevs(t) {                               // a row's devices whose values can have a lane: as the clip's ADD A LANE lists them, the mixer apart
+  if (t >= 8) return stripPlaces(t - 8).map((P0) => P0.dev).filter(Boolean);
+  const L = model.tracks[t].devices, out = [];
+  for (const d of [devAt(t, 2), ...[0, 1, 2, 3].map((i) => find(L, "midi", i)), ...[0, 1, 2, 3].map((i) => find(L, "ins", i)), devAt(t, 12)]) if (d && d.role !== "mix" && !out.includes(d)) out.push(d);
+  return out;
+}
+function arrAddMenu(t, x, y) {
+  const name = rowName(t), items = [];
+  for (const id of rowMix(t)) if (laneOf(t, 0, id) < 0) items.push({ label: ALN[id], tip: "A lane for " + ALN[id] + " of " + name, pick: () => arrAddLane(t, 0, id, ALN[id]) });
+  for (const d of arrLaneDevs(t)) {
+    const y2 = laneType(d), qs = y2 ? y2.params.filter((q) => q.lock && laneOf(t, d.id >>> 0, q.id) < 0) : [];
+    if (!qs.length) continue;
+    const nm = laneDev({ dev: d, type: y2 }).toUpperCase();
+    if (items.length) items.push({ sep: true });
+    items.push({ label: nm, tip: "The values of " + nm + " that a step can lock", pick: () => setTimeout(() => openMenu(x, y, nm, qs.map((q) => { const vn = String(q.name || q.label).toUpperCase(); return { label: vn, tip: "A lane for " + vn + " of " + nm, pick: () => arrAddLane(t, d.id >>> 0, q.id, nm + " " + vn) }; })), 0) });
+  }
+  if (!items.length) return say("EVERY VALUE THAT A STEP CAN LOCK HAS ITS LANE.");
+  openMenu(x, y, "ADD A LANE", items);
+}
 function arrLaneMenu(t, id) { openMenu(mouse.x, mouse.y, laneName(t, id) + " OF " + rowName(t).toUpperCase(), arrLaneRows(t, id)); }
 // the lanes button's right-click: the five lanes, each marked when it is shown
 function arrLanesList(t, x, y) {
   const fold = rowFold(t), name = rowName(t).toUpperCase(), shownOf = (id) => { const n = laneOf(t, 0, id); return n >= 0 && alaneAt(t, n).show; };
-  openMenu(x, y, "LANES OF " + name, rowMix(t).map((id) => [ALN[id], id]).map(([nm, id]) => ({ label: nm, on: shownOf(id), tip: (shownOf(id) ? "Hide " : "Show ") + nm + " under " + rowName(t) + ". Hiding deletes nothing: it still plays",
-    pick: () => { const on = !shownOf(id); send("w_arrview", t, 1, id, on ? 1 : 0); if (on && fold) send("w_arrview", t, 0, 0); say(nm + " OF " + name + (on ? " IS SHOWN." : " IS HIDDEN. IT STILL PLAYS.")); } })));
+  const none = !arrLanes(t).length, add = none ? [{ label: "ADD A LANE", tip: "Add an automation lane to " + rowName(t), pick: () => setTimeout(() => arrAddMenu(t, x, y), 0) }, { sep: true }] : [];      // (no lane shows: the way to add one, answer 16)
+  openMenu(x, y, "LANES OF " + name, [...add, ...rowMix(t).map((id) => [ALN[id], id]).map(([nm, id]) => ({ label: nm, on: shownOf(id), tip: (shownOf(id) ? "Hide " : "Show ") + nm + " under " + rowName(t) + ". Hiding deletes nothing: it still plays",
+    pick: () => { const on = !shownOf(id); send("w_arrview", t, 1, id, on ? 1 : 0); if (on && fold) send("w_arrview", t, 0, 0); say(nm + " OF " + name + (on ? " IS SHOWN." : " IS HIDDEN. IT STILL PLAYS.")); } }))]);
 }
 const arrClip = new Array(ANR).fill(-1);
 // The MIX view (the session's own mixer, in the clips' place): the tracks' headers, the In/Out section when it is
@@ -1038,8 +1091,10 @@ function drawArrange() {
   BWD = ui.abwd >= 12 && ui.abwd <= 96 ? ui.abwd | 0 : AZOOM[zoomI()];
   const pw = BWD / 16, lanes = [...Array(ANR).keys()].map(arrLanes), lh = lanes.map((l) => l.reduce((n, q) => n + q.h, 0)), LR = ANR - 1;
   ARH = Math.max(14, Math.min(30, Math.floor((TABY - top - lh.reduce((a, b) => a + b, 0)) / ANR)));
-  { let y = top; ARY = lanes.map((l, t) => { const at = y; y += ARH + lh[t]; return at; }); }
-  const AR = ARH, gridH = ARY[LR] + AR + lh[LR] - top, last16 = Math.max(256, ...items.flat().map((i) => i.at + i.len), ...[...Array(ANR).keys()].map((t) => { const a = (rowTl(t) && rowTl(t).apts) || []; let m = 0; for (let i = 0; i < a.length; i += 3) m = Math.max(m, a[i]); return m; })) + 256;
+  const allH = ARH * ANR + lh.reduce((a, b) => a + b, 0), room = TABY - top;      // rows taller than the room: scrolled up and down by the wheel over the track list (528, answer 16)
+  arrY = Math.max(0, Math.min(Math.max(0, allH - room), arrY | 0));
+  { let y = top - arrY; ARY = lanes.map((l, t) => { const at = y; y += ARH + lh[t]; return at; }); }
+  const AR = ARH, gridH = Math.min(room, ARY[LR] + AR + lh[LR] - top), last16 = Math.max(256, ...items.flat().map((i) => i.at + i.len), ...[...Array(ANR).keys()].map((t) => { const a = (rowTl(t) && rowTl(t).apts) || []; let m = 0; for (let i = 0; i < a.length; i += 3) m = Math.max(m, a[i]); return m; })) + 256;
   if (playing && !drag) { const px = (abar + frac) * BWD - arrX; if (px < 0 || px > gw - BWD) arrX = (abar + frac) * BWD - (writing ? gw / 2 : 0); }      // keep the playhead in sight (while written, the timeline follows it)
   arrX = Math.max(0, Math.min(Math.max(0, last16 * pw - gw), arrX));
   const sx = Math.round(arrX), x16 = (p) => gx + Math.round(p * pw) - sx, bx = (b) => x16(b * 16), posAt = (p) => Math.max(0, Math.floor((p.x - ox - gx + sx) / pw));
@@ -1061,17 +1116,23 @@ function drawArrange() {
     click: () => { if (showMaster) select(sel.t, sel.c); else { selectStrip(2); ui.tab = 0; } } });
   rect(0, RY + HEAD - 1, W, 1, LINE);
   rect(gx - 1, SY, 1, TABY - SY, LINE);
-  // the tracks, down the left; then the returns and the master (526)
+  // the tracks, down the left; then the returns and the master (526); clipped to the rows' room, which scrolls (528)
+  clip = { x: 0, y: top, w: W, h: room };
+  g.save(); g.beginPath(); g.rect(0, top, W, room); g.clip();
   for (let t = 0; t < ANR; t++) {
     const sx3 = t - 8, isStrip = t >= 8, T = isStrip ? null : tr(t), st3 = isStrip ? stripSt(sx3) : null;
     const y = ARY[t], c = rowCol(t), isSel = isStrip ? showMaster && strip === sx3 : t === sel.t && !showMaster, name = rowName(t), ty = (AR - 8) >> 1, bc = brush(t), anyShown = rowLanes(t).some((l) => l.show), shown = lanes[t].length > 0, pts = aPoints(t);
     let ly = y + AR;
-    lanes[t].forEach(({ id, h, param }) => {            // its lanes' names, under it; a lane's lower edge is its height's handle
-      const nm = laneName(t, id);
+    lanes[t].forEach(({ id, h, param }, li) => {        // its lanes' names, under it; a lane's lower edge is its height's handle
+      const nm = laneName(t, id), gone = laneGone(t, id);
       const ov = hit(0, ly, TLW - 1, h - 3, { tip: nm + " of " + name + " on the timeline: the mixer's moves, written while the session was recorded into the arrangement, or drawn by hand\n- Right-click: clear the lane", menu: () => arrLaneMenu(t, id) });
-      text(16, ly + Math.min(5, (h - 8) >> 1), nm, ov ? c : DIM);
-      const hy = ly + h - 1, hov = grip(0, hy - 2, W, 4, { tip: nm + " of " + name + " is " + h + " dots tall. Drag its lower edge for its height, 18 to 72; double-click for 18", cursor: "ns-resize",
-        start: () => h, drag: (d, h0) => { const nh = Math.max(18, Math.min(72, Math.round(h0 + d.dy))); if (nh !== alaneAt(t, id).h) send("w_arrview", t, 2, param, nh, id); }, dbl: () => { send("w_arrview", t, 2, param, 18, id); say(nm + " OF " + name.toUpperCase() + " IS 18 DOTS TALL AGAIN."); } });
+      text(16, ly + Math.min(5, (h - 8) >> 1), fitw(nm, TLW - 32), ov && !gone ? c : DIM);
+      if (li === 0) {                                   // the first lane's: + for ADD A LANE (answer 16)
+        const py = ly + Math.max(0, Math.min(3, (h - 13) >> 1));
+        button(TLW - 15, py, 12, 11, "+", false, { tip: "Add an automation lane to " + name, click: () => arrAddMenu(t, ox + TLW - 15, py + 12) }, c);
+      }
+      const hy = ly + h - 1, hov = grip(0, hy - 2, W, 4, { tip: nm + " of " + name + " is " + h + " dots tall. Drag its lower edge for its height, 18 to 432; double-click for 18", cursor: "ns-resize",
+        start: () => h, drag: (d, h0) => { const nh = Math.max(18, Math.min(ALHMAX, Math.round(h0 + d.dy))); if (nh !== alaneAt(t, id).h) send("w_arrview", t, 2, param, nh, id); }, dbl: () => { send("w_arrview", t, 2, param, 18, id); say(nm + " OF " + name.toUpperCase() + " IS 18 DOTS TALL AGAIN."); } });
       rect(0, hy, W, 1, hov || (drag && drag.r.cursor === "ns-resize" && Math.abs(drag.p.y - hy) < 3) ? INK : t === LR && id === lanes[t][lanes[t].length - 1].id ? INK : GREY);
       ly += h;
     });
@@ -1110,6 +1171,7 @@ function drawArrange() {
     }
     rect(0, y + AR - 1, W, 1, t === LR && !shown ? INK : GREY);
   }
+  g.restore(); clip = null;
   // the timeline: clipped to its own part of the screen
   clip = { x: gx, y: SY, w: gw, h: TABY - SY };
   g.save(); g.beginPath(); g.rect(gx, SY, gw, TABY - SY); g.clip();
@@ -1152,6 +1214,8 @@ function drawArrange() {
   const zEnd = () => { const z0 = arrZ0; arrZ0 = null; if (z0) arrZoomEnd(z0.bw); };
   hit(gx, RY, gw - 88, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" : "",
     start: zStart, drag: zDrag, end: zEnd, click: (p) => send("w_arrseek16", asnap(posAt(p))) });
+  const clip0 = clip; clip = { x: gx, y: top, w: gw, h: room };      // the rows: clipped to their room, which scrolls (528)
+  g.save(); g.beginPath(); g.rect(gx, top, gw, room); g.clip();
   for (let t = 0; t < ANR; t++) {                      // the rows of items (the strips' too: 526)
     const y = ARY[t], c = rowCol(t), name = rowName(t), bc = brush(t), two = AR >= 22;
     { let ly = y + AR; lanes[t].forEach(({ id, h }) => { arrLane(t, id, ly, h, gx, gw, x16(0), pw, 0, 1e9, writing ? WRITING_WHY : null); ly += h; }); }
@@ -1206,6 +1270,7 @@ function drawArrange() {
       rect(x + 2, y + 3, tw(gl) + 4, 9, PAPER); text(x + 4, y + 4, gl, c);
     }
   }
+  g.restore(); clip = clip0;
   const px = Math.round(bx(abar) + frac * BWD), pc = writing ? REC : HEADC;      // the playhead: red while the session is written here
   rect(px, RY, 1, gridH + HEAD, pc); rect(px - 3, RY, 7, 4, pc);
   g.restore(); clip = null;
@@ -1221,6 +1286,7 @@ function drawArrange() {
     button(x + 60, RY + 1, 12, 11, "-", false, { tip: "Zoom out: a bar " + zOut + " dots wide (now " + BWD + ")", click: () => zoom(zOut) });
     button(x + 73, RY + 1, 12, 11, "+", false, { tip: "Zoom in: a bar " + zIn + " dots wide (now " + BWD + ")", click: () => zoom(zIn) });
   }
+  hits.push({ x: ox, y: top, w: gx, h: room, wheel: (dx, dy) => { arrY += dy; } });      // the track list: the wheel scrolls the rows up and down (answer 16)
   const atX = () => (mouse.x - ox - gx + arrX) / BWD;     // (the time under the pointer, in bars)
   hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); arrX += Math.abs(dx) > Math.abs(dy) ? dx : dy; }, pan: { start: () => arrX, drag: (d, v0) => { arrX = v0 - d.dx; } } });
   hits.push({ x: ox + gx, y: RY, w: gw - 88, h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does

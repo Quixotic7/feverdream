@@ -2987,7 +2987,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   // The returns and the master on the arranger (docs/M0-AUDIT.md 526): three rows under the tracks, each headed as the session's
   // column is (its name, its words as the tip, no number box); a return's mute, no solo or arm on any; a clip of return A laid by a drag
   // along its row, drawn in its colour, said in its name; clicked, it is the chosen clip of return A shown below; RENAME first; Alt and a
-  // drag onto return B's row a copy of return B's own; onto a track's row refused in today's words; a drag onto the master's row moves
+  // drag onto return B's row a copy of return B's own, opened below by a double-click (528); onto a track's row refused in today's words; a drag onto the master's row moves
   // it, one undo back; its lanes list return A's three values and the master's one; a point in return A's pan lane. -> fdSelfTest.strips526Result
   strips526: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
@@ -3026,6 +3026,10 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     await dragTo(bx(base) + 8, ry(A), bx(base + 64) + 8, ry(B), { altKey: true });
     const cb = at(B, base + 64);
     out.copyB = !!mid && mid.t === B && !!cb && cb.own && !!at(A, base) && heard() === w0 + " IS COPIED TO RETURN B, BAR " + ((base + 64) / 16 + 1) + ".";
+    frame1(); const hb = hits.find((q) => q.dbl && inRow(q, B) && /Delete takes it out/.test(q.tip || "") && (q.tip || "").includes(" of RETURN B, its own clip,"));
+    if (hb) { hb.dbl(); await wait(500); frame1(); }
+    out.editorOwn = !!hb && !!cb && showMaster && strip === 1 && sselOf(1) === cb.clip && cb.clip >= 16 && ui.tab === 1;      // (its timeline-only clip opened below, as a strip's session clip is: answer 17, 528)
+    ui.tab = 0;
     // onto a track's row: refused
     const n1 = items(1).length;
     await dragTo(bx(base) + 8, ry(A), bx(base + 128) + 8, ry(1));
@@ -3039,14 +3043,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     cmdK("z"); await wait(700); frame1();
     out.undoM = !!at(A, base) && items(M).length === m0;
     // lanes
-    arrLanesList(A, 100, 100); out.listA = !!menu && menu.items.map((r) => r.label).join() === "LEVEL,PAN,MUTE";
+    const own = () => menu.items.filter((r) => !r.sep && r.label !== "ADD A LANE").map((r) => r.label).join();      // (ADD A LANE first while none shows: 528)
+    arrLanesList(A, 100, 100); out.listA = !!menu && own() === "LEVEL,PAN,MUTE";
     const pan = menu && menu.items.find((r) => r.label === "PAN"); menu = null; if (pan) pan.pick(); await wait(500); frame1();
-    arrLanesList(M, 100, 100); out.listM = !!menu && menu.items.map((r) => r.label).join() === "LEVEL"; menu = null;
+    arrLanesList(M, 100, 100); out.listM = !!menu && own() === "LEVEL"; menu = null;
     const pn = laneOf(A, 0, 1), lh = hits.find((q) => q.click && q.menu && (q.tip || "").startsWith("PAN of RETURN A on the timeline:"));
     if (lh) { const lx = bx(base + 32) + 1; ev("pointermove", lx, lh.y + 4); ev("pointerdown", lx, lh.y + 4); ev("pointerup", lx, lh.y + 4); await wait(500); frame1(); }
     out.panPoint = pn >= 0 && !!lh && lanePts(A, pn).some((q) => q[0] === base + 32);
     arrX = arrX0;
-    out.ok = out.rows && out.headA && out.headM && out.muteA && out.noMuteM && out.noSoloArm && out.laid && out.itemTip && out.colour && out.chosen && out.rename && out.copyB && out.refusedMove
+    out.ok = out.rows && out.headA && out.headM && out.muteA && out.noMuteM && out.noSoloArm && out.laid && out.itemTip && out.colour && out.chosen && out.rename && out.copyB && out.editorOwn && out.refusedMove
       && out.refusedCopy && out.movedM && out.undoM && out.listA && out.listM && out.panPoint;
     window.fdSelfTest.strips526Result = out; console.log("THE RETURNS AND THE MASTER ON THE ARRANGER page check", JSON.stringify(out));
     return out;
@@ -3077,6 +3082,65 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const s3 = sw(); out.back = afol() === AFOL_ALL && heard() === "EVERY TRACK PLAYS THE ARRANGEMENT AGAIN." && !!s3 && s3.tip === "Every track plays the arrangement" && near(window.fdSelfTest.dot(s3.x + 1, s3.y + 1), OFF) && !dimIn(p);
     out.ok = out.allStart && out.trackOff && out.viewsNoMode && out.dim && out.lit && out.said && out.count2 && out.back;
     window.fdSelfTest.back527Result = out; console.log("WHAT PLAYS page check", JSON.stringify(out));
+    return out;
+  },
+  // Lanes of any value, added and taken away by hand (docs/M0-AUDIT.md 528): with none shown, the lanes list begins with ADD A LANE;
+  // its list has the mixer's values and the devices' lockable ones under each device's name; one chosen is a lane, shown, named by
+  // device and value, said; the first lane's + opens the list, its tip; a click in the lane puts a point in the value's own units;
+  // DELETE THE LANE takes it out, said, one undo back; a value's right-click begins with ADD AN AUTOMATION LANE (SHOW ITS ..
+  // when it has one), which shows it in ARRANGE; a lane 300 dots tall; the wheel over the track list scrolls the rows. -> fdSelfTest.lanes528Result
+  lanes528: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const cmdK = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: MAC, ctrlKey: !MAC, bubbles: true }));
+    const nextMenu = async () => { await wait(20); frame1(); return menu; };
+    if (showMaster) { showMaster = false; strip = -1; }
+    const t = 1, arrX0 = arrX, arrY0 = arrY; select(t, 0); ui.bopen = false; ui.abwd = 24; setArrange(true); send("w_arrgrid", 4, -1); await wait(400); arrX = 0; arrY = 0; frame1();
+    for (const L of rowLanes(t)) if (L.show) send("w_arrview", t, 1, L.param, 0, L.n);
+    await wait(400); frame1();
+    arrLanesList(t, 200, 200); const first = menu && menu.items[0]; out.addFirst = !!first && first.label === "ADD A LANE" && first.tip === "Add an automation lane to " + names[t];
+    menu = null; if (first) first.pick(); const m1 = await nextMenu();
+    const labels = m1 ? m1.items.filter((r) => !r.sep).map((r) => r.label) : [];
+    const devs = arrLaneDevs(t).map((d) => laneDev({ dev: d, type: laneType(d) }).toUpperCase());
+    out.list = !!m1 && m1.title === "ADD A LANE" && labels.includes("PAN") && devs.length > 0 && labels.includes(devs[0]);
+    const dr = m1 && m1.items.find((r) => r.label === devs[0]); menu = null; if (dr) dr.pick(); const m2 = await nextMenu();
+    const vr = m2 && m2.items[0], d0 = arrLaneDevs(t)[0], y0 = laneType(d0), q0 = y0 && y0.params.find((q) => q.lock && String(q.name || q.label).toUpperCase() === (vr && vr.label));
+    menu = null; if (vr) vr.pick(); await wait(500); frame1();
+    const vname = devs[0] + " " + (vr && vr.label), n0 = q0 ? laneOf(t, d0.id >>> 0, q0.id) : -1;
+    out.added = n0 >= 0 && alaneAt(t, n0).show && laneName(t, n0) === vname && heard() === vname + " OF " + names[t].toUpperCase() + " HAS A LANE ON THE TIMELINE.";
+    const plus = hits.find((q) => q.tip === "Add an automation lane to " + names[t] && q.click);
+    out.plus = !!plus; if (plus) { plus.click(); const m3 = await nextMenu(); out.plusOpens = !!m3 && m3.title === "ADD A LANE"; menu = null; }
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0;
+    const lh = hits.find((q) => q.click && q.menu && (q.tip || "").startsWith(vname + " of " + names[t] + " on the timeline:"));
+    if (lh) { const lx = gx + Math.round(32 * BWD / 16); ev("pointermove", lx, lh.y + 3); ev("pointerdown", lx, lh.y + 3); ev("pointerup", lx, lh.y + 3); await wait(500); frame1(); }
+    const pt = lanePts(t, n0).find((p) => p[0] === 32);
+    out.point = !!pt && !!q0 && (q0.kind === 0 ? pt[1] >= 0 && pt[1] <= 1 : pt[1] >= q0.min && pt[1] <= q0.max) && heard() === vname + " " + laneWords(q0, pt[1]) + " AT BAR 3.";
+    // its height, and the scroll
+    send("w_arrview", t, 2, 0, 300, n0); await wait(400); frame1();
+    out.tall = alaneAt(t, n0).h === 300 && arrLanes(t).some((l) => l.id === n0 && l.h === 300);
+    const top = SY + LSH + HEAD, r0 = ARY[0], wr = cv.getBoundingClientRect();
+    ev("pointermove", ox0 + 40, top + 30); cv.dispatchEvent(new WheelEvent("wheel", { clientX: wr.left + (ox0 + 40.5) * wr.width / FW, clientY: wr.top + (top + 30.5) * wr.height / H, deltaY: 120, bubbles: true, cancelable: true })); frame1();
+    out.scrolled = arrY > 0 && ARY[0] < r0;
+    arrY = 0; frame1();
+    // DELETE THE LANE, and undo
+    const del = arrLaneRows(t, n0).find((r) => r.label === "DELETE THE LANE");
+    out.delTip = !!del && del.tip === "Take out this lane and every point in it";
+    const nl = rowLanes(t).length; if (del) del.pick(); await wait(500); frame1();
+    out.deleted = rowLanes(t).length === nl - 1 && laneOf(t, d0.id >>> 0, q0 ? q0.id : -1) < 0 && heard() === "THE " + vname + " LANE OF " + names[t].toUpperCase() + " IS TAKEN OUT.";
+    cmdK("z"); await wait(600); frame1();
+    out.undone = !!q0 && laneOf(t, d0.id >>> 0, q0.id) >= 0 && lanePts(t, laneOf(t, d0.id >>> 0, q0.id)).length === 1;
+    // a value's right-click
+    setArrange(false); select(t, 0); ui.tab = 0; await wait(300); frame1();
+    const kd = devAt(t, 2), ky = laneType(kd), kq = ky && ky.params.find((q) => q.lock && laneOf(t, kd.id >>> 0, q.id) < 0), kp = kq && { ...kq, v: 0.5 };      // (the instrument's first lockable value with no lane: its knob's right-click, as pmenu opens it)
+    if (kp) modWithMenu(2, kp, { x: 300, y: 300 });
+    const r1 = menu && menu.items[0]; out.rightAdd = !!r1 && r1.label === "ADD AN AUTOMATION LANE";
+    menu = null; if (r1) r1.pick(); await wait(500); frame1();
+    out.rightShown = !!kp && arrange && laneOf(t, kd.id >>> 0, kp.id) >= 0;
+    if (kp) { setArrange(false); await wait(200); modWithMenu(2, kp, { x: 300, y: 300 }); }
+    out.rightShow = !!menu && menu.items[0].label === "SHOW ITS AUTOMATION LANE"; menu = null;
+    arrX = arrX0; arrY = arrY0;
+    out.ok = out.addFirst && out.list && out.added && out.plus && out.plusOpens && out.point && out.tall && out.scrolled && out.delTip && out.deleted && out.undone && out.rightAdd && out.rightShown && out.rightShow;
+    window.fdSelfTest.lanes528Result = out; console.log("LANES OF ANY VALUE page check", JSON.stringify(out));
     return out;
   },
   strips: async () => {
@@ -3980,7 +4044,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -3996,7 +4060,7 @@ function stLook() {                                     // what the page has cho
     samples: new Map(userSamples), play: !!S && S.state[0] > 0, rec: !!S && (S.state[8] & 2) > 0 };
 }
 function stLookBack(w) {                                // menus shut, keys and gestures let go, kits no longer heard; then all of w set back
-  menu = null; askBox = null; bakeWin = null; nameSpot = null; if (edit) renameEnd(false);
+  menu = null; askBox = null; bakeWin = null; nameSpot = null; arrY = 0; if (edit) renameEnd(false);
   carry = null; drag = null; loopDrag = null; selArr = null; selPt = null; ownTo = null; stepsHeld = false; lockStep = -1; lockSet.clear();
   for (const [k, h] of held) { held.delete(k); send("w_pad", h[0], h[1], 0); }
   altHeld = cmdHeld = shiftHeld = false; mods = { shift: false, cmd: false }; gest.begin();
