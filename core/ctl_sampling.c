@@ -815,7 +815,7 @@ static void enc_turned(int i, int d)
             rt_set(C.ov_sel, n > 0);
         return;
     }
-    if (C.ov == OV_PADFN || C.ov == OV_SETUP) {         /* knob 1 is the chosen row's value, with no click: a level by ones, a choice a place in six clicks */
+    if (C.ov == OV_PADFN || C.ov == OV_SETUP || C.ov == OV_RECM) {     /* knob 1 is the chosen row's value, with no click: a level by ones, a choice a place in six clicks */
         int n;
         if (i != 0 || (C.ov == OV_SETUP && setup_do(C.ov_sel)))
             return;
@@ -831,6 +831,10 @@ static void enc_turned(int i, int d)
             return;
         if (C.ov == OV_SETUP) {
             setup_put(C.ov_sel, clampi(setup_get(C.ov_sel) + n, 0, setup_n(C.ov_sel) - 1));
+            return;
+        }
+        if (C.ov == OV_RECM) {
+            recm_put(C.ov_sel, clampi(recm_get(C.ov_sel) + n, 0, recm_n(C.ov_sel) - 1));
             return;
         }
         {

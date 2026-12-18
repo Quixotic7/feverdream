@@ -896,6 +896,29 @@ void setup_put(int row, int v)
     else C.set_grab = v;
     setup_say2(row, 1);
 }
+/* RECORD (Shift + Record, docs/BETA19-SPEC.md 6): built as the settings list is. KNOBS INTO is the project's REC_LANES; REC QUANT and COUNT IN are
+ * the settings' own rows, the same values, not copies */
+int recm_row(int row) { return row == RM_QUANT ? ST_RECQ : row == RM_COUNT ? ST_COUNT : -1; }
+int recm_get(int row) { return recm_row(row) >= 0 ? setup_get(recm_row(row)) : P.rlanes != 0; }
+int recm_n(int row) { return recm_row(row) >= 0 ? setup_n(recm_row(row)) : 2; }
+void recm_say(int row)
+{
+    if (recm_row(row) >= 0)
+        setup_say(recm_row(row));
+    else
+        say(P.rlanes ? "Knob moves recorded into the arrangement's lanes" : "Knob moves recorded into the clips");
+}
+void recm_put(int row, int v)
+{
+    if (v == recm_get(row))
+        return;
+    if (recm_row(row) >= 0) {
+        setup_put(recm_row(row), v);
+        return;
+    }
+    if (cmd(FC_REC_LANES, -1, -1, v != 0, 0, 0, 0))
+        recm_say(row);
+}
 void c_report_done(int ok, const char *name)
 {
     if (ok) {

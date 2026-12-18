@@ -17904,3 +17904,24 @@ Tests: `make check` exit 0; `make golden` as recorded.
 The copied pad blinking white while the paste waits comes in its own commit after Builder E's 531 (answer 6).
 
 Tests: `make check` exit 0; `make golden` as recorded.
+
+## 537. RECORD, the record settings, on Shift + Record (docs/BETA19-SPEC.md 6, answer 4)
+
+- `core/ctl_buttons.c` (`CC_REC`): Shift + Record opens `OV_RECM` (another list open is left as Back leaves it first);
+  Shift + Record again, or Back, closes it. That press never toggles Record.
+- Built as the settings list is (`core/ctl_lists.c`, `core/ctl_pages.c`, `core/ctl_sampling.c`, `core/ctl_steps.c`):
+  titled `RECORD`, drawn from the top, each row its name small and its value large (`c_ov_split`), the switch cursor;
+  the wheel chooses a row, its click the next value round, knob 1 turns it.
+  - KNOBS INTO: CLIPS or LANES, the project's `REC_LANES` (`recm_put`). Said "Knob moves recorded into the clips" /
+    "Knob moves recorded into the arrangement's lanes".
+  - REC QUANT and COUNT IN: the settings' own rows (`ST_RECQ`, `ST_COUNT`) through `setup_get` / `setup_put`, the same
+    values, said as there. Both stay in the settings list.
+- Opening it says "Record settings", then its first row. `docs/DESIGN.md` 11: the Shift + Record line, "mode" dropped.
+- KNOBS INTO's CLIPS and LANES are drawn in the small face: beside the name the large one has no room, as SOUND OUT's
+  BROWSER in the settings list.
+- `c_describe`: `rlanes=`, `recq=`, `count=`.
+- Tests: `tests/recm19.txt` (Shift + Record opens it and Record stays off; each row by the wheel's click and by knob 1;
+  Shift + Record again closes it; the settings list shows the same values; Back closes it; with COUNT IN 1, Play from a
+  stop with Record on counts in and records a new clip; the values put back).
+
+Tests: `make check` exit 0; `make golden` as recorded.

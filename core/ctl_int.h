@@ -35,6 +35,12 @@ enum { RT = 40, RT_OUT = RT, RT_NOTES, RT_MOUT, RT_MIN, RT_IN, RT_FROM, RT_MON, 
 enum { BR_BACK, BR_DIR, BR_SOUND };                     /* a row of the sound browser (below) */
 
 /* ctl_steps.c */
+enum { RM_KNOBS, RM_QUANT, RM_COUNT, RM_N };       /* RECORD, Shift + Record (docs/BETA19-SPEC.md 6): where knob moves go, and two of the settings' own rows */
+int recm_row(int row);                                  /* .. a row's place among the settings' rows, -1 KNOBS INTO */
+int recm_get(int row);
+int recm_n(int row);
+void recm_put(int row, int v);
+void recm_say(int row);
 enum { ST_SPEECH, ST_SOUND, ST_METRO, ST_RECQ, ST_GRAB, ST_COUNT, ST_CLOCK, ST_FM1, ST_WHEEL, ST_PAGE, ST_REPORT, ST_ABOUT, ST_BETA, ST_EXIT, ST_N };
 enum { TR_NAME, TR_COPY, TR_WIPE, TR_REMOVE, TR_ADD, TR_PRESETS, TR_LOADR, TR_SAVER, TR_SAVEFX, TR_N };
 #define NM_MACRO 101                                    /* .. and the kit's macro turned last (docs/M0-AUDIT.md 100) */
