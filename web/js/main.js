@@ -8044,14 +8044,20 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const q = Q(); out.added = (q.pages | 0) >= 4 && (q.pages | 0) <= 6 && (q.len | 0) === (q.pages | 0) * 16 && (q.la | 0) === 0; out.wAdded = heard(); out.addedSpan = span();
       key("z", { metaKey: true }); await wait(500); frame1(); out.oneUndo = span() === "0,48,3";
       // held on to sixteen pages: the roll pans right when the last page goes out of sight; the words of sixteen once
-      em = btn(/^The loop's end: step 48\./); let maxSx = 0, sixteenAt = -1, after = "", g16e = geo();
-      if (em) await hold(em, right, 18000, (i) => { const gi = geo(); if (gi.sx > g16e.sx) g16e = gi; maxSx = Math.max(maxSx, geo().sx); if (sixteenAt < 0 && (Q().pages | 0) === 16 && /SIXTEEN PAGES LONG/.test(heard())) { sixteenAt = i; flash.text = ""; } if (sixteenAt >= 0 && i > sixteenAt + 12) after = after || heard() || "-"; });
-      // the end where the held pointer is, by the zoom's rule (541): on its step while a step is 8 dots wide or more (sixteen pages fitted: 8), else
-      // on the nearest bar line, by the grid as drawn at the last pan right, where the end was last taken to the pointer (once the end is in, the
-      // clip's view ends with it, and the roll comes back). (The grid's edge moved past the held pointer as pages were added, so it need not be step 256)
-      const e16 = Q().len | 0, st16 = (right - g16e.ox - g16e.gx) / g16e.cw + g16e.sx, want16 = Math.min(256, g16e.cw >= 8 ? Math.round(st16) : Math.round(st16 / 16) * 16);
-      out.cw16 = g16e.cw; out.e16 = e16; out.want16 = want16;
-      out.sixteen = (Q().pages | 0) === 16 && (Q().la | 0) === 0 && e16 === want16; out.saidOnce = sixteenAt >= 0 && after === "-"; out.pannedRight = maxSx > 0; out.notNarrower = !narrower;
+      // Each time the held mark's drag takes the end to the pointer (a pan, from the page's own frames as well as the test's), the grid it reads
+      // and the pointer are kept as they are at that call: the grid is redrawn between the test's reads, and once the end is in, the clip's view
+      // ends with it and the roll comes back, so a grid read later is not the one the end was taken by
+      em = btn(/^The loop's end: step 48\./); let maxSx = 0, sixteenAt = -1, after = "", took = null;
+      const watch = () => { const r = drag && drag.r; if (!r || r.took541 || typeof r.drag !== "function") return; const f = r.drag; r.took541 = true;
+        r.drag = (...a) => { const g = { ...loopGeo }, mx = mouse.x, e0 = loopDrag && loopDrag.e, v = f(...a); if (loopDrag && loopDrag.e !== e0) took = { g, mx, a: loopDrag.a, e: loopDrag.e }; return v; }; };
+      if (em) await hold(em, right, 18000, (i) => { watch(); maxSx = Math.max(maxSx, geo().sx); if (sixteenAt < 0 && (Q().pages | 0) === 16 && /SIXTEEN PAGES LONG/.test(heard())) { sixteenAt = i; flash.text = ""; } if (sixteenAt >= 0 && i > sixteenAt + 12) after = after || heard() || "-"; });
+      // the end where the held pointer is, by the zoom's rule (541): on its step while a step is 8 dots wide or more (sixteen pages fitted: 8),
+      // else on the nearest bar line after the start; by the grid and the pointer as they were when the end was last taken to the pointer, and
+      // that end the clip's. (The grid's edge moved past the held pointer as pages were added, so it need not be step 256)
+      const e16 = Q().len | 0, tg = took ? took.g : { ox: 0, gx: 0, cw: 0, sx: 0 }, st16 = took ? (took.mx - tg.ox - tg.gx) / tg.cw + tg.sx : -1;
+      const want16 = !took ? -1 : tg.cw >= 8 ? Math.max(took.a + 1, Math.min(256, Math.round(st16))) : Math.max(Math.floor(took.a / 16) * 16 + 16, Math.min(256, Math.round(st16 / 16) * 16));
+      out.cw16 = tg.cw; out.e16 = e16; out.want16 = want16; out.took16 = took ? took.e : -1;
+      out.sixteen = (Q().pages | 0) === 16 && (Q().la | 0) === 0 && !!took && tg.cw >= 8 && took.e === want16 && e16 === took.e; out.saidOnce = sixteenAt >= 0 && after === "-"; out.pannedRight = maxSx > 0; out.notNarrower = !narrower;
       // the end mark held at the left edge: the roll pans left, the loop's end with the pointer
       frame1(); const sx0 = geo().sx; em = btn(new RegExp("^The loop's end: step " + e16 + "\\."));
       if (em) await hold(em, left, 1150);

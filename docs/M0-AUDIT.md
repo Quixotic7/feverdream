@@ -17984,3 +17984,19 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 68 of
 68 and 68 of 68, `restored.ok` true for every test of both.
+
+## 543. `edge368`'s snap check made steady (the design session's finding on 542)
+
+- In the merged branches' run 1, `edge368` asked for step 236 where the end was 241 (`cw16` 8). Cause: the test read the
+  grid at its own 100 ms ticks, but the page's own frames pan and redraw between them; the pan takes the end to the
+  pointer by the grid as it is at that call, and once the engine has the end in, the clip's view ends with it and the
+  roll comes back, so the grid the test kept was by timing sometimes another than the drag's. Nothing in the page was
+  wrong.
+- `web/js/main/09-selftest.js` (`edge368`): while the end mark is held to sixteen pages the test wraps the held mark's own
+  `drag` and keeps, at each call that moves the end, the grid (`loopGeo`) and the pointer as they are then. It checks
+  the last of them by the rule: a step 8 dots wide or more there, the end on the pointer's step (on the nearest bar
+  line after the start under 8 dots), and that end the clip's. The rule is as strict as before; only where the grid is
+  read changed.
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, three ordered runs on one freshly loaded page: 68 of
+68, 68 of 68 and 68 of 68, `restored.ok` true for every test of all three.
