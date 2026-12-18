@@ -11,6 +11,7 @@
  * Each case: the project's text before, the command, its text after, then UNDO, then REDO. Undo must give the text
  * before, and redo the text after, unless a check says otherwise. A refusal must leave the text and the journal's
  * depth as they were. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -943,8 +944,16 @@ static void wt_cmdd(int op, int t, int c, int a, int b, int d)
 static uint32_t wt_state(uint32_t h)                    /* the project's text, the players and the depth of the journal */
 {
     size_t n;
-    char *x = st_to_text(&P, &n), extra[200];
+    char *x = st_to_text(&P, &n), extra[200], *fm;
     int i;
+    if ((fm = strstr(x, "\"feverdream\":5")))           /* (the text as format 4 wrote it, whose pins these are: format 5 adds the strips' timelines, 515) */
+        fm[13] = '4';
+    {   /* .. and a track with no lanes as format 4 wrote it (format 5's lanes, 516: none here) */
+        static const char NEW[] = "\"alanes\":[],\"alfold\":0,\"apts\":[],", OLD[] = "\"aview\":[0,0,18,18,18,18,18],";
+        char *at;
+        while ((at = strstr(x, NEW)))
+            memmove(at + sizeof OLD - 1, at + sizeof NEW - 1, strlen(at + sizeof NEW - 1) + 1), memcpy(at, OLD, sizeof OLD - 1);
+    }
     h = wt_fnv(x, h);
     free(x);
     for (i = 0; i < FD_NT; i++) {
@@ -1022,6 +1031,424 @@ static void test_within(void)
     ok("a move within its track does what it did before cmd_clip.c: the project, the players and the journal after it, its undo, its redo and play", same, why);
 }
 
+/* ------------------------------------------------------------------ the strips' timelines (docs/ARRANGER-STRIPS-SPEC.md 2, docs/M0-AUDIT.md 515) */
+static int CX(int op, int t, int c, int pad, int a, int b, int d, float v)     /* (with pad: ARR_LAY's track the clip is of) */
+{
+    const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, (int16_t)c, -1, (int16_t)pad, a, b, d, v };
+    return fd_cmd_apply(&k, 0, 0, &R) ? R.result : -1000;
+}
+static int slock(int s, int c, int step, int param, float v)    /* a lock on strip s's MIX, on that step of its clip c */
+{
+    const fd_cmd k = { FC_PARAM_SET, 0, 0, (int16_t)(FD_NT + s), (int16_t)c, -1, -1, param, step, (int32_t)SX_MIX_INST(s), v };
+    return fd_cmd_apply(&k, 0, 0, &R);
+}
+static fd_tline *stl(int s) { return &P.stl[s]; }
+/* a command on a strip, then undo, then redo: exact, and one step (or group) */
+static int strip_round(int op, int t, int c, int pad, int a, int b, int d, float v, char *why, size_t nwhy)
+{
+    char *before = text(), *after, *u, *rd;
+    const int d0 = u_depth(), res = CX(op, t, c, pad, a, b, d, v);
+    int pass;
+    after = text();
+    UNDO();
+    u = text();
+    REDO();
+    rd = text();
+    pass = res != -1000 && !same(before, after) && same(u, before) && same(rd, after) && (u_depth() > d0 || u_depth() == 12);     /* (12: the journal full)*/
+    snprintf(why, nwhy, "result %d (%s); undo %s; redo %s; depth %d to %d", res, res == -1000 ? R.err : "", same(u, before) ? "exact" : "DIFFERS", same(rd, after) ? "exact" : "DIFFERS", d0, u_depth());
+    free(before), free(after), free(u), free(rd);
+    return pass;
+}
+static void test_strips(void)
+{
+    char why[400];
+    int ok1 = 1, i, a, b;
+    static const char *const OPN[8] = { "move", "length", "left edge", "split", "copy after", "delete", "made its own", "linked again" };
+    /* every ARR_* command on each strip, a step of undo each, exact */
+    for (i = 0; i < 3; i++) {
+        fresh();
+        slock(i, 0, 0, 0, 0.3f), slock(i, 0, 4, 0, 0.6f);
+        ok1 = strip_round(FC_ARR_LAY, FD_NT + i, -1, -1, 0, 32, 0, 0, why, sizeof why);
+        ok(i == 0 ? "a return's timeline: ARR_LAY lays its session clip, one step of undo, exact" : i == 1 ? "return B's timeline: ARR_LAY, one step, exact" : "the master's timeline: ARR_LAY, one step, exact",
+           ok1 && stl(i)->na == 1 && stl(i)->arr[0].clip == 0, why);
+    }
+    fresh();
+    slock(0, 0, 0, 0, 0.3f);
+    CX(FC_ARR_LAY, FD_NT, -1, -1, 0, 32, 0, 0);
+    for (b = 0; b < 8; b++) {
+        int d = b == 0 ? 64 : b == 1 ? 16 : b == 2 ? 8 : b == 3 ? 16 : 0;
+        if (b == 7)                                     /* (an own item to link: the one made its own) */
+            CX(FC_ARR_EDIT, FD_NT, -1, -1, 0, 6, 0, 0);
+        a = strip_round(FC_ARR_EDIT, FD_NT, -1, -1, b == 0 || b == 7 ? 0 : 0, b, d, 0, why, sizeof why);
+        {
+            char nm[120];
+            snprintf(nm, sizeof nm, "ARR_EDIT %d (%s) on a return's item: a step of undo, exact", b, OPN[b]);
+            ok(nm, a, why);
+        }
+        UNDO();
+        if (b == 7)
+            UNDO();
+    }
+    slock(2, 0, 0, 0, 0.5f);
+    ok("ARR_PUT, ARR_MOVE and ARR_DEL on a strip: each a step, exact", strip_round(FC_ARR_PUT, FD_NT + 2, -1, -1, 4, 2, 0, 0, why, sizeof why)
+       && strip_round(FC_ARR_MOVE, FD_NT + 2, -1, -1, 4, 6, 1, 0, why, sizeof why) && strip_round(FC_ARR_DEL, FD_NT + 2, -1, -1, 6, 0, 0, 0, why, sizeof why), why);
+    /* lanes: a return's level, pan and mute; the master's level */
+    fresh();
+    a = strip_round(FC_ARR_LANE, FD_NT + 1, -1, -1, 0, 1, 32, 0.25f, why, sizeof why);
+    ok("a return's pan lane: a point, a step of undo, exact", a && stl(1)->napt == 1 && stl(1)->al[stl(1)->apt[0].lane].param == 1 && !stl(1)->al[stl(1)->apt[0].lane].inst, why);
+    ok("a return has no send lanes: refused, nothing changed", refused(FC_ARR_LANE, FD_NT, -1, 0, 2, "A return's lanes on the timeline are its level, its pan and its mute", why, sizeof why), why);
+    ok("the master's lane is its level alone: its pan refused, nothing changed", refused(FC_ARR_LANE, FD_NT + 2, -1, 0, 1, "The master's lane on the timeline is its level", why, sizeof why), why);
+    ok("a strip's lanes shown, folded and their heights (ARR_VIEW): kept, no step of undo", CX(FC_ARR_VIEW, FD_NT + 2, -1, -1, 1, 0, 1, 0) != -1000 && stl(2)->nal == 1 && stl(2)->al[0].show
+       && CX(FC_ARR_VIEW, FD_NT + 2, -1, -1, 2, 0, 50, 0) != -1000 && stl(2)->al[0].h == 50 && u_depth() == 1, "");
+    /* never between a track and a strip */
+    fresh();
+    notes(1, 0, 2);
+    slock(0, 0, 0, 0, 0.3f);
+    {
+        char *before = text();
+        const int d0 = u_depth(), r1 = CX(FC_ARR_LAY, FD_NT, -1, 1, 0, 16, 0, 0), r2 = CX(FC_ARR_LAY, 1, -1, FD_NT, 0, 16, 0, 0);
+        char *after = text();
+        snprintf(why, sizeof why, "a track's clip onto a return %d, a return's onto a track %d (\"%s\"); unchanged %d, depth %d to %d", r1, r2, R.err, same(before, after), d0, u_depth());
+        ok("an item never goes between a track and a strip: refused with the clips' words, nothing changed", r1 == -1000 && r2 == -1000 && !strcmp(R.err, "Clips paste between tracks, or between returns and master")
+           && same(before, after) && u_depth() == d0, why);
+        free(before), free(after);
+    }
+    /* between strips: a clip of the strip's own, its locks carried (the design session's answer 1) */
+    a = strip_round(FC_ARR_LAY, FD_NT + 1, -1, FD_NT, 0, 16, 0, 0, why, sizeof why);
+    b = stl(1)->na == 1 ? stl(1)->arr[0].clip : -1;
+    snprintf(why + strlen(why), sizeof why - strlen(why), "; item plays %d, locks %d, on return B's MIX %d, made from %d", b, b >= 0 ? P.sclip[1][b].nl : -1, b >= 0 && P.sclip[1][b].nl ? P.sclip[1][b].l[0].inst == SX_MIX_INST(1) : 0, b >= 0 ? P.sclip[1][b].src : -1);
+    ok("return A's clip laid on return B's timeline: a clip of return B's own, its locks carried onto return B's MIX, made from none of its own (255)", a && b >= FD_NC && P.sclip[1][b].nl == 1 && P.sclip[1][b].l[0].inst == SX_MIX_INST(1) && P.sclip[1][b].src == 255, why);
+    ok("answer 6: LINK IT TO ITS CLIP AGAIN on that item is refused, nothing changed", refused(FC_ARR_EDIT, FD_NT + 1, -1, 0, 7, "Its session clip is gone: there is nothing to link it to", why, sizeof why), why);
+    ok("answer 5: ARR_LAY of an empty session slot is refused, nothing changed (a strip's)", refused(FC_ARR_LAY, FD_NT + 2, -1, 0, 16, "No such clip, or no length", why, sizeof why), why);
+    {
+        char *before = text(), *after;
+        const int d0 = u_depth(), res = C(FC_ARR_PUT, 1, -1, 0, 1, 9, 0);
+        after = text();
+        snprintf(why, sizeof why, "track 2's clip 10 used %d; result %d, words \"%s\", project %s, depth %d to %d", used(1, 9), res, R.err, same(before, after) ? "unchanged" : "CHANGED", d0, u_depth());
+        ok("answer 5: ARR_PUT of an empty session slot is refused, nothing changed (a track's)", !used(1, 9) && res == -1000 && !strcmp(R.err, "No such clip, or no length") && same(before, after) && u_depth() == d0, why);
+        free(before), free(after);
+    }
+    /* ARR_EDIT 8: an item moved to another track or strip, one step of undo (the design session's answer 3) */
+    fresh();
+    notes(1, 2, 3), notes(4, 0, 1);
+    slock(0, 0, 0, 0, 0.3f);
+    CX(FC_ARR_LAY, 1, -1, -1, 16, 32, 2, 0), CX(FC_ARR_LAY, FD_NT, -1, -1, 0, 16, 0, 0);
+    a = strip_round(FC_ARR_EDIT, 1, -1, 3, 20, 8, 64, 0, why, sizeof why);
+    b = P.t[3].na == 1 ? P.t[3].arr[0].clip : -1;
+    snprintf(why + strlen(why), sizeof why - strlen(why), "; track 2's items %d; track 4's %d at %d, clip %d with %d notes", P.t[1].na, P.t[3].na, P.t[3].na ? (int)P.t[3].arr[0].at : -1, b, b >= 0 ? P.t[3].clip[b].nn : -1);
+    ok("ARR_EDIT 8: an item moved to another track is laid there as PASTE HERE lays it and taken off its own, one step of undo, exact", a && !P.t[1].na && b >= FD_NC && P.t[3].arr[0].at == 64 && P.t[3].clip[b].nn == 3, why);
+    a = strip_round(FC_ARR_EDIT, FD_NT, -1, FD_NT + 2, 0, 8, 32, 0, why, sizeof why);
+    b = stl(2)->na == 1 ? stl(2)->arr[0].clip : -1;
+    ok("ARR_EDIT 8: a return's item moved to the master: a clip of the master's own, its lock carried, one step, exact", a && !stl(0)->na && b >= FD_NC && P.sclip[2][b].nl == 1 && P.sclip[2][b].l[0].inst == SX_MIX_INST(2), why);
+    {
+        char *before = text();
+        const int d0 = u_depth(), r1 = CX(FC_ARR_EDIT, FD_NT + 2, -1, 1, 32, 8, 0, 0);
+        char *after = text();
+        snprintf(why, sizeof why, "result %d \"%s\"; unchanged %d, depth %d to %d", r1, R.err, same(before, after), d0, u_depth());
+        ok("ARR_EDIT 8 from a strip onto a track: refused with the clips' words, nothing changed", r1 == -1000 && !strcmp(R.err, "Clips paste between tracks, or between returns and master") && same(before, after) && u_depth() == d0, why);
+        free(before), free(after);
+    }
+    /* the owner's answer 6 for a strip: its clip moved to another strip, or deleted, while items play it */
+    for (i = 0; i < 2; i++) {
+        char nm[160];
+        fresh();
+        slock(0, 3, 0, 0, 0.3f), slock(0, 3, 2, 0, 0.7f);
+        CX(FC_ARR_LAY, FD_NT, -1, -1, 0, 16, 3, 0), CX(FC_ARR_LAY, FD_NT, -1, -1, 32, 16, 3, 0);
+        CX(FC_ARR_EDIT, FD_NT, -1, -1, 32, 6, 0, 0);    /* (an own clip made from it: its session clip none after) */
+        a = i ? strip_round(FC_CLIP_OP, FD_NT, 3, -1, 0, 0, 0, 0, why, sizeof why) : strip_round(FC_CLIP_MOVE, FD_NT, 3, -1, FD_NT + 1, 5, 0, 0, why, sizeof why);
+        b = stl(0)->arr[m_arr_at(stl(0), 0)].clip;
+        snprintf(why + strlen(why), sizeof why - strlen(why), "; the item plays %d, %d locks, made from %d; the other own clip made from %d", b, P.sclip[0][b].nl, P.sclip[0][b].src,
+                 P.sclip[0][stl(0)->arr[m_arr_at(stl(0), 32)].clip].src);
+        snprintf(nm, sizeof nm, "answer 6 for a strip: its clip %s while an item plays it: the item plays one own clip holding its locks, made from none (255); undo and redo exact", i ? "deleted" : "moved to the other return");
+        ok(nm, a && b >= FD_NC && P.sclip[0][b].nl == 2 && P.sclip[0][b].src == 255 && P.sclip[0][stl(0)->arr[m_arr_at(stl(0), 32)].clip].src == 255, why);
+    }
+    fresh();
+    slock(2, 3, 0, 0, 0.3f);
+    CX(FC_ARR_LAY, FD_NT + 2, -1, -1, 0, 16, 3, 0);
+    a = strip_round(FC_CLIP_MOVE, FD_NT + 2, 3, -1, FD_NT + 2, 9, 0, 0, why, sizeof why);
+    ok("the master's clip moved within the master: its item follows it, undo and redo exact", a && stl(2)->arr[0].clip == 9, why);
+    /* a scene's row: a strip's item follows its clip */
+    fresh();
+    slock(1, 3, 0, 0, 0.3f);
+    CX(FC_ARR_LAY, FD_NT + 1, -1, -1, 0, 16, 3, 0);
+    a = strip_round(FC_SCENE_OP, -1, -1, -1, 1, 2, 0, 0, why, sizeof why);
+    ok("a row put in above a strip's clip: its item follows it to the row below, undo and redo exact", a && stl(1)->arr[0].clip == 4, why);
+    a = strip_round(FC_SCENE_OP, -1, -1, -1, 4, 3, 0, 0, why, sizeof why);
+    ok("its row taken out: the strip's item goes with it, and comes back on undo", a && stl(1)->na == 0, why);
+    /* playing: the arrangement drives the strips as it drives the tracks */
+    fresh();
+    slock(0, 2, 0, 0, 0.3f);
+    slock(0, 5, 0, 0, 0.9f);
+    CX(FC_ARR_LAY, FD_NT, -1, -1, 16, 16, 2, 0);
+    CX(FC_ARR_LAY, FD_NT, -1, -1, 48, 16, 5, 4);
+    C(FC_ARR_MODE, -1, -1, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.2);
+    a = Q.sx[0].clip;
+    C(FC_ARR_SEEK, -1, -1, 20, 0, 1, 0);
+    play(0.05);
+    b = Q.sx[0].clip;
+    C(FC_ARR_SEEK, -1, -1, 50, 0, 1, 0);
+    play(0.05);
+    snprintf(why, sizeof why, "at the start (no item) %d; in the first item %d; in the second %d (wanted -1, 2, 5)", a, b, Q.sx[0].clip);
+    ok("ARR_MODE 1: a return's player plays what its timeline holds at the playhead, and no clip where it holds none", a == -1 && b == 2 && Q.sx[0].clip == 5, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* its lanes play its mixer */
+    fresh();
+    CX(FC_ARR_LANE, FD_NT + 2, -1, -1, 0, 0, 0, 0.2f);
+    CX(FC_ARR_LANE, FD_NT, -1, -1, 0, 4, 0, 1);
+    C(FC_ARR_MODE, -1, -1, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.1);
+    snprintf(why, sizeof why, "the master's level as it plays %.3f (its knob %.3f)", (double)x_smix_now(2, 0), (double)P.master);
+    ok("a strip's lane plays its value as the arrangement plays: the master's level at its point", x_smix_now(2, 0) > 0.19f && x_smix_now(2, 0) < 0.21f, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* recording the session into the arrangement writes the strips */
+    fresh();
+    slock(1, 4, 0, 0, 0.3f);
+    C(FC_LAUNCH, FD_NT + 1, 4, 1, 0, 0, 0);
+    C(FC_ARR_REC, -1, -1, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.6);
+    C(FC_MASTER, -1, -1, 0, 0, 0, 0.4f);
+    play(0.3);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    C(FC_ARR_REC, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "return B's items %d, the first plays %d from %d; the master's points %d", stl(1)->na, stl(1)->na ? stl(1)->arr[0].clip : -1, stl(1)->na ? (int)stl(1)->arr[0].at : -1, stl(2)->napt);
+    ok("ARR_REC writes what a strip plays onto its timeline, and its mixer's moves as lane points", stl(1)->na >= 1 && stl(1)->arr[0].clip == 4 && stl(1)->arr[0].at == 0 && stl(2)->napt >= 1, why);
+    /* the file: format 5 round-trips exactly; a format 4 file reads with empty strip timelines */
+    fresh();
+    slock(0, 0, 0, 0, 0.3f);
+    CX(FC_ARR_LAY, FD_NT, -1, -1, 0, 32, 0, 0), CX(FC_ARR_EDIT, FD_NT, -1, -1, 16, 3, 16, 0), CX(FC_ARR_EDIT, FD_NT, -1, -1, 16, 6, 0, 0);
+    CX(FC_ARR_LANE, FD_NT + 1, -1, -1, 0, 4, 16, 1), CX(FC_ARR_VIEW, FD_NT + 1, -1, -1, 2, 4, 40, 0);
+    {
+        char *t1 = text(), *t2, *four;
+        fd_reply rr;
+        const fd_cmd ld = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+        fd_cmd_apply(&ld, (const uint8_t *)t1, (int)strlen(t1), &rr);
+        t2 = text();
+        a = same(t1, t2) && strstr(t1, "\"feverdream\":5") && strstr(t1, "\"stl\":[");
+        snprintf(why, sizeof why, "the same text after reading it back %d; own clip 17 of return A used %d", same(t1, t2), P.sclip[0][FD_NC].used);
+        ok("format 5: a project with the strips' timelines and own clips is read back exactly", a && P.sclip[0][FD_NC].used, why);
+        fresh();
+        free(t1);
+        t1 = text();
+        four = strdup(t1);
+        memcpy(strstr(four, "\"feverdream\":5"), "\"feverdream\":4", 14);
+        fd_cmd_apply(&ld, (const uint8_t *)four, (int)strlen(four), &rr);
+        free(t2);
+        t2 = text();
+        ok("a format 4 file is read as before: its strips' timelines empty, written back as format 5 and nothing else changed", same(t1, t2) && !stl(0)->na && !stl(1)->napt, "");
+        free(t1), free(t2), free(four);
+    }
+}
+
+/* ------------------------------------------------------------------ lanes of any value (docs/ARRANGER-STRIPS-SPEC.md 5, answer 9, audit 516) */
+static int first_lockable(int t, uint32_t inst, int from)      /* the first value of that device a lane can be of, from `from` */
+{
+    int p;
+    for (p = from; p < 128 && !m_lane_param(&P, t, inst, p); p++)
+        ;
+    return p < 128 ? p : -1;
+}
+static float held_fx(int t, int slot, int id)          /* what a track's effect holds now by a lock or a lane (-1: nothing) */
+{
+    const float *v;
+    const int m = x_lock_held(t, slot, &v);
+    return m >> id & 1 ? v[id] : -1;
+}
+static void test_lanes(void)
+{
+    char why[400];
+    int a, b, i, p0, fx, lane, n;
+    uint32_t ii;
+    /* a lane of an effect's value: added, one step of undo, exact; refused for a value that cannot be locked, nothing changed */
+    fresh();
+    notes(1, 0, 4);
+    fx = C(FC_INSERT_ADD, 1, -1, -1, IN_FILTER, 0, 0);
+    ii = P.t[1].id_ins[fx];
+    p0 = first_lockable(1, ii, 0);
+    a = strip_round(FC_ARR_ALANE, 1, -1, -1, 0, p0, (int)ii, 0, why, sizeof why);
+    snprintf(why + strlen(why), sizeof why - strlen(why), "; the filter's value %d: lanes %d, the first of it %d, shown %d, jump %d", p0, P.t[1].nal, P.t[1].nal ? P.t[1].al[0].inst == ii : 0, P.t[1].nal ? P.t[1].al[0].show : 0, P.t[1].nal ? P.t[1].al[0].jump : -1);
+    ok("ARR_ALANE: a lane of an effect's value, shown, one step of undo, exact", a && p0 >= 0 && P.t[1].nal == 1 && P.t[1].al[0].inst == ii && P.t[1].al[0].param == p0 && P.t[1].al[0].show, why);
+    {
+        char *before = text();
+        const int d0 = u_depth(), r1 = C(FC_ARR_ALANE, 1, -1, 0, p0, (int)ii, 0);
+        char *after = text();
+        ok("ARR_ALANE of a value that has a lane: its number, nothing kept, nothing else changed", r1 == 0 && same(before, after) && u_depth() == d0, "");
+        free(before), free(after);
+    }
+    ok("a value no step could lock has no lane: refused, nothing changed", refused(FC_ARR_ALANE, 1, -1, 0, 120, "That value has no lane: it cannot be automated", why, sizeof why), why);
+    {
+        const fd_cmd k = { FC_ARR_ALANE, 0, 0, 1, -1, -1, -1, 0, 0, (int32_t)P.t[2].id_src, 0 };
+        char *before = text();
+        const int d0 = u_depth(), r1 = fd_cmd_apply(&k, 0, 0, &R);
+        char *after = text();
+        snprintf(why, sizeof why, "result %d \"%s\"; unchanged %d", r1 ? R.result : -1000, R.err, same(before, after) && u_depth() == d0);
+        ok("another track's device has no lane on this one: refused, nothing changed", !r1 && !strcmp(R.err, "That value has no lane: it cannot be automated") && same(before, after) && u_depth() == d0, why);
+        free(before), free(after);
+    }
+    ok("the master's MIX has a lane of its level alone: its pan refused", refused(FC_ARR_ALANE, FD_NT + 2, -1, 0, MX_PAN, "That value has no lane: it cannot be automated", why, sizeof why), why);
+    /* 16 lanes a track: the 17th refused, nothing changed */
+    for (i = 0; i <= MX_LMUTE; i++)
+        C(FC_ARR_ALANE, 1, -1, 0, i, 0, 0);
+    for (b = p0 + 1; P.t[1].nal < FD_NAL && (b = first_lockable(1, ii, b)) >= 0; b++)
+        C(FC_ARR_ALANE, 1, -1, 0, b, (int)ii, 0);
+    for (b = 0; P.t[1].nal < FD_NAL && (b = first_lockable(1, P.t[1].id_src, b)) >= 0; b++)
+        C(FC_ARR_ALANE, 1, -1, 0, b, (int)P.t[1].id_src, 0);
+    b = first_lockable(1, P.t[1].id_src, 0);
+    while (b >= 0 && m_al_find(&P.t[1].tl, P.t[1].id_src, b) >= 0)
+        b = first_lockable(1, P.t[1].id_src, b + 1);
+    {
+        char *before = text();
+        const int d0 = u_depth(), r1 = C(FC_ARR_ALANE, 1, -1, 0, b, (int)P.t[1].id_src, 0);
+        char *after = text();
+        snprintf(why, sizeof why, "lanes %d; the next: %d \"%s\", unchanged %d", P.t[1].nal, r1, R.err, same(before, after) && u_depth() == d0);
+        ok("16 lanes a track: the 17th refused, nothing changed", P.t[1].nal == FD_NAL && r1 == -1000 && !strcmp(R.err, "A track has 16 lanes: delete one first") && same(before, after) && u_depth() == d0, why);
+        free(before), free(after);
+    }
+    /* a lane taken out: its points with it, the later lanes' points follow them, one step of undo */
+    {
+        const fd_cmd k3 = { FC_ARR_LANE, 0, 0, 1, -1, -1, 3, 0, 0, 16, 0.5f }, k5 = { FC_ARR_LANE, 0, 0, 1, -1, -1, 5, 0, 0, 32, 0.25f };
+        fd_reply rr;
+        fd_cmd_apply(&k3, 0, 0, &rr), fd_cmd_apply(&k5, 0, 0, &rr);
+        a = strip_round(FC_ARR_ALANE, 1, -1, 3, 1, 0, 0, 0, why, sizeof why);
+        n = 0;
+        for (i = 0; i < P.t[1].napt; i++)
+            n += P.t[1].apt[i].lane == 4 && P.t[1].apt[i].pos == 32;
+        snprintf(why + strlen(why), sizeof why - strlen(why), "; lanes %d, points %d, the sixth lane's point now the fifth's %d", P.t[1].nal, P.t[1].napt, n);
+        ok("ARR_ALANE 1: a lane taken out with its points, the later lanes' points follow them down, one step of undo, exact", a && P.t[1].nal == FD_NAL - 1 && P.t[1].napt == 1 && n == 1, why);
+    }
+    /* 2,048 points a track, its lanes together: the next refused, nothing changed */
+    fresh();
+    for (i = 0; i < FD_NAPT; i++) {
+        const fd_cmd k = { FC_ARR_LANE, i ? FD_CF_CONT : 0, 0, 2, -1, -1, -1, 0, i % 2 ? MX_PAN : MX_LEVEL, i, 0.5f };
+        fd_reply rr;
+        fd_cmd_apply(&k, 0, 0, &rr);
+    }
+    {
+        char *before = text();
+        const int d0 = u_depth(), r1 = C(FC_ARR_LANE, 2, -1, 0, MX_LEVEL, 60000, 0.5f), r2 = C(FC_ARR_LANE, 2, -1, 0, MX_LEVEL, 0, 0.75f);
+        snprintf(why, sizeof why, "points %d; one more %d \"%s\"; a point there moved: %d", P.t[2].napt, r1, r1 == -1000 ? "refused" : "", r2);
+        ok("2,048 points a track: one more is refused, nothing changed; a point already there still moves", P.t[2].napt == FD_NAPT && r1 == -1000 && r2 == FD_NAPT && d0 >= 1, why);
+        free(before);
+    }
+    /* playing: the lane sets the effect's value as the arrangement plays; a step's lock on it wins; its device gone, it sleeps, and wakes */
+    fresh();
+    notes(1, 0, 4);
+    fx = C(FC_INSERT_ADD, 1, -1, -1, IN_FILTER, 0, 0);
+    ii = P.t[1].id_ins[fx];
+    p0 = first_lockable(1, ii, 0);
+    while (p0 >= 0 && m_lane_param(&P, 1, ii, p0)->kind != K_CONT)
+        p0 = first_lockable(1, ii, p0 + 1);
+    lane = C(FC_ARR_ALANE, 1, -1, 0, p0, (int)ii, 0);
+    {
+        const fd_cmd k1 = { FC_ARR_LANE, 0, 0, 1, -1, -1, (int16_t)lane, 0, 0, 0, 0.1f }, k2 = { FC_ARR_LANE, 0, 0, 1, -1, -1, (int16_t)lane, 0, 0, 64, 0.9f };
+        fd_reply rr;
+        fd_cmd_apply(&k1, 0, 0, &rr), fd_cmd_apply(&k2, 0, 0, &rr);
+    }
+    C(FC_ARR_PUT, 1, -1, 0, 8, 0, 0);
+    C(FC_ARR_MODE, -1, -1, 1, 0, 0, 0);
+    C(FC_ARR_SEEK, -1, -1, 32, 0, 1, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.02);
+    {
+        float ap = 0, h;
+        q_arr_pos(&ap);
+        h = held_fx(1, fx, p0);
+        snprintf(why, sizeof why, "at sixteenth %.2f the filter's value %d holds %.3f (the lane's line there %.3f)", (double)ap, p0, (double)h, (double)(0.1f + 0.8f * ap / 64));
+        ok("a lane of an effect's value plays as the arrangement plays: in a line from point to point", h > 0 && fabsf(h - (0.1f + 0.8f * ap / 64)) < 0.02f, why);
+    }
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    for (i = 0; i < 16; i++)                            /* a lock on every step of the clip the item plays */
+        C(FC_NOTE_TOGGLE, 1, 0, i, 60, 0, 0);
+    {
+        const fd_cmd k = { FC_PARAM_SET, 0, 0, 1, 0, -1, -1, p0, 0, (int32_t)ii, 0.5f };
+        fd_reply rr;
+        int s2;
+        for (s2 = 0; s2 < 16; s2++) {
+            fd_cmd k2 = k;
+            k2.b = s2;
+            fd_cmd_apply(&k2, 0, 0, &rr);
+        }
+    }
+    C(FC_ARR_SEEK, -1, -1, 32, 0, 1, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.05);
+    snprintf(why, sizeof why, "the filter's value holds %.3f (the step's lock 0.5, the lane about %.2f)", (double)held_fx(1, fx, p0), 0.5);
+    ok("a step's lock on the same value wins over the lane on its step", fabsf(held_fx(1, fx, p0) - 0.5f) < 0.001f, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    C(FC_INSERT_SET, 1, -1, fx, 0, 0, 0);               /* the filter taken out: its lane stays, asleep */
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.05);
+    a = P.t[1].nal == 1 && P.t[1].al[0].inst == ii;
+    b = P.t[1].ins[fx] == IN_NONE;
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    UNDO();                                             /* .. and back: the same device, the same id */
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.05);
+    snprintf(why, sizeof why, "taken out: the lane kept %d (the filter gone %d); back: its id %d, it holds %.3f", a, b, P.t[1].id_ins[fx] == ii, (double)held_fx(1, fx, p0));
+    ok("a lane whose device is taken out stays, asleep, and plays again when the device comes back", a && b && P.t[1].id_ins[fx] == ii && held_fx(1, fx, p0) >= 0, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* a copy of the track: its lanes follow its devices' new ids */
+    C(FC_TRACK_COPY, 4, -1, 1, 0, 0, 0);
+    snprintf(why, sizeof why, "track 5's lane names %u, its filter is %u (track 2's %u)", (unsigned)(P.t[4].nal ? P.t[4].al[0].inst : 0), (unsigned)P.t[4].id_ins[fx], (unsigned)ii);
+    ok("TRACK_COPY: a lane of a device follows the copy's own device", P.t[4].nal == 1 && P.t[4].al[0].inst == P.t[4].id_ins[fx] && P.t[4].al[0].inst != ii, why);
+    /* a strip's lane of its effect's value plays: told as a lane's (no modulator's flag) */
+    fresh();
+    ii = P.id_fx[0];
+    p0 = first_lockable(FD_NT, ii, 0);
+    lane = C(FC_ARR_ALANE, FD_NT, -1, 0, p0, (int)ii, 0);
+    {
+        const fd_cmd k1 = { FC_ARR_LANE, 0, 0, FD_NT, -1, -1, (int16_t)lane, 0, 0, 0, 0.3f };
+        fd_reply rr;
+        uint32_t m[64];
+        int got = -1;
+        fd_cmd_apply(&k1, 0, 0, &rr);
+        C(FC_ARR_MODE, -1, -1, 1, 0, 0, 0);
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        play(0.05);
+        x_snow(0, m, 64);
+        for (i = 0; i < (int)m[0]; i++)
+            if (m[1 + 3 * i] == ii && (m[2 + 3 * i] & 1023) == (uint32_t)p0 && !(m[2 + 3 * i] & 1024))
+                memcpy(&b, &m[3 + 3 * i], 4), got = i;
+        snprintf(why, sizeof why, "return A's value %d told as a lane's: %d", p0, got >= 0);
+        ok("a return's lane of its effect's value plays as the arrangement plays", lane == 0 && got >= 0, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* the file: lanes round-trip; a format 4 file's mixer lanes come in as lanes */
+    {
+        char *t1 = text(), *t2;
+        fd_reply rr;
+        const fd_cmd ld = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+        static const char *const OLD = "\"aview\":[3,0,40,18,18,18,18],\"alane\":[0,0,0.2500,16,0,0.7500,8,4,1.0000],";
+        char *four, *at;
+        size_t lo;
+        fd_cmd_apply(&ld, (const uint8_t *)t1, (int)strlen(t1), &rr);
+        t2 = text();
+        ok("format 5: lanes of devices' values and their points read back exactly", same(t1, t2) && P.stl[0].nal == 1, "");
+        free(t2);
+        fresh();
+        free(t1);
+        t1 = text();
+        lo = strlen(OLD);
+        four = malloc(strlen(t1) + lo + 8);
+        strcpy(four, t1);
+        memcpy(strstr(four, "\"feverdream\":5"), "\"feverdream\":4", 14);
+        at = strstr(strstr(four, "\"tracks\""), "\"alanes\":[],\"alfold\":0,\"apts\":[],");
+        {
+            const size_t ln = strlen("\"alanes\":[],\"alfold\":0,\"apts\":[],");
+            memmove(at + lo, at + ln, strlen(at + ln) + 1), memcpy(at, OLD, lo);
+        }
+        fd_cmd_apply(&ld, (const uint8_t *)four, (int)strlen(four), &rr);
+        snprintf(why, sizeof why, "read %d; track 1's lanes %d: %d %d %d / %d %d %d / %d %d %d; points %d", rr.result, P.t[0].nal, P.t[0].al[0].param, P.t[0].al[0].show, P.t[0].al[0].h,
+                 P.t[0].al[1].param, P.t[0].al[1].show, P.t[0].al[1].h, P.t[0].al[2].param, P.t[0].al[2].show, P.t[0].al[2].h, P.t[0].napt);
+        ok("a format 4 file's lanes come in as the mixer's lanes: shown as its bits said, its heights, its points", P.t[0].nal == 3 && P.t[0].al[0].param == MX_LEVEL && P.t[0].al[0].show && P.t[0].al[0].h == 40
+           && P.t[0].al[1].param == MX_PAN && P.t[0].al[1].show && P.t[0].al[2].param == MX_LMUTE && !P.t[0].al[2].show && P.t[0].napt == 3 && P.t[0].al[2].jump, why);
+        free(t1), free(four);
+    }
+}
+
 int main(void)
 {
     test_within();
@@ -1033,6 +1460,8 @@ int main(void)
     test_exact();
     test_words();
     test_limit();
+    test_strips();
+    test_lanes();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

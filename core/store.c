@@ -16,7 +16,10 @@
  * three fixed ones; a track has two sends, and says where its sound and its notes go ("out", "evto"). An older file's
  * third send becomes a chorus on that track (migrate_returns).
  * Format 4 ("feverdream":4) is format 3 whose DELAY, REVERB and CHORUS are DRY/WET ("dw":1, docs/M0-AUDIT.md 233): read
- * as 3. A build from before it refuses the file, and so cannot write it back as one to be brought over again. */
+ * as 3. A build from before it refuses the file, and so cannot write it back as one to be brought over again.
+ * Format 5 ("feverdream":5, docs/ARRANGER-STRIPS-SPEC.md, docs/M0-AUDIT.md 515) is format 4 with the strips' timelines: return A's, return B's and the
+ * master's items, lanes and their view, in "stl" ({"items", "aview", "alane"} each, as a track's), and their own clips in "sclips" at places 16 to
+ * 79, as a track's. A format 4 file is read as before, its strips with empty timelines. */
 /* FD_NO_FS: built where there are no files (the page's WebAssembly): the folder, the sample list and the autosave are
  * left out. The project as text in memory (st_to_text, st_from_text) is in every build: it is what a client is sent. */
 #ifndef FD_NO_FS
@@ -240,12 +243,36 @@ static void write_attic(FILE *f, const fd_project *p, int t)
 /* the project's own values: everything before its tracks, without the braces */
 static void write_clip(FILE *f, const fd_clip *q, int c);
 static void write_maps(FILE *f, const fd_project *p, int t, int kit);
+/* a timeline's items, its lanes and whether they are folded, each ending in a comma; then its lanes' points, if any, ending in a comma: a track's,
+ * or a strip's (515). Its lanes (516): device id (0: the mixer), value id, shown, height; a point: sixteenth, lane, value */
+static void write_pts(FILE *f, const fd_tline *k)
+{
+    int i;
+    fprintf(f, "\"alanes\":[");
+    for (i = 0; i < k->nal; i++)
+        fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)k->al[i].inst, k->al[i].param, k->al[i].show, k->al[i].h);
+    fprintf(f, "],\"alfold\":%d,\"apts\":[", k->alfold);
+    for (i = 0; i < k->napt; i++)
+        fprintf(f, "%s%d,%d,%.4f", i ? "," : "", k->apt[i].pos, k->apt[i].lane, (double)k->apt[i].v);
+    fprintf(f, "]");
+}
+static void write_tl(FILE *f, const fd_tline *k)
+{
+    int i;
+    fprintf(f, "\"items\":[");                         /* the arrangement: sixteenth, sixteenths, clip, sixteenths into the clip, for each item */
+    for (i = 0; i < k->na; i++)
+        fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)k->arr[i].at, k->arr[i].len, k->arr[i].clip, k->arr[i].off);
+    fprintf(f, "],");
+    write_pts(f, k);
+    fprintf(f, ",");
+}
+static int tl_blank(const fd_tline *k) { return !k->na && !k->napt && !k->nal && !k->alfold; }      /* nothing on it, no lane, unfolded */
 static void write_head(FILE *f, const fd_project *p)
 {
     fd_inst in[FD_NPINST];                              /* the returns' first places, the master, the strips' further places (227) and their modulators (285) */
     const int n = r_list((fd_project *)p, -1, in, FD_NPINST);
     int i;
-    fprintf(f, "\"feverdream\":4,\"name\":");
+    fprintf(f, "\"feverdream\":5,\"name\":");
     wstr(f, p->name);
     if (p->col)
         fprintf(f, ",\"col\":%d", p->col & 15);
@@ -264,14 +291,14 @@ static void write_head(FILE *f, const fd_project *p)
     {   /* the strips' clips, where any was edited or chosen (docs/M0-AUDIT.md 230); in the head, so a change of them reaches a page's copy (237): a project without them writes the same file as before */
         int s2, any = 0, c;
         for (s2 = 0; s2 < 3; s2++)
-            for (c = 0; c < FD_NC; c++)
+            for (c = 0; c < FD_NCA; c++)                /* (its timeline's own clips too, 16 to 79: 515) */
                 any |= p->sclip[s2][c].used || p->ssel[s2];
         if (any) {
             fprintf(f, ",\n\"sclips\":[");
             for (s2 = 0; s2 < 3; s2++) {
                 int first = 1;
                 fprintf(f, "%s[", s2 ? "," : "");
-                for (c = 0; c < FD_NC; c++)
+                for (c = 0; c < FD_NCA; c++)
                     if (p->sclip[s2][c].used) {
                         fprintf(f, "%s\n", first ? "" : ",");
                         write_clip(f, &p->sclip[s2][c], c);
@@ -281,6 +308,16 @@ static void write_head(FILE *f, const fd_project *p)
             }
             fprintf(f, "],\n\"ssel\":[%d,%d,%d]", p->ssel[0], p->ssel[1], p->ssel[2]);
         }
+    }
+    if (!tl_blank(&p->stl[0]) || !tl_blank(&p->stl[1]) || !tl_blank(&p->stl[2])) {     /* the strips' timelines, as a track's (515): where any has something */
+        int s2;
+        fprintf(f, ",\n\"stl\":[");
+        for (s2 = 0; s2 < 3; s2++) {
+            fprintf(f, "%s{", s2 ? "," : "");
+            write_tl(f, &p->stl[s2]);
+            fprintf(f, "\"s\":%d}", s2);
+        }
+        fprintf(f, "]");
     }
     {   /* the strips' macros and mappings (part 37; 248), where any strip has a mapping, a macro moved or named: a project without them writes the same file as before */
         int s2, i2, any = 0;
@@ -402,17 +439,7 @@ static void write_track(FILE *f, const fd_project *p, int t)
             }
         }
     }
-    fprintf(f, "\"items\":[");                         /* the arrangement: sixteenth, sixteenths, clip, sixteenths into the clip, for each item */
-    for (i = 0; i < k->na; i++)
-        fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)k->arr[i].at, k->arr[i].len, k->arr[i].clip, k->arr[i].off);
-    fprintf(f, "],");
-    fprintf(f, "\"aview\":[%d,%d,%d,%d,%d,%d,%d],", k->alshow, k->alfold, k->alh[0], k->alh[1], k->alh[2], k->alh[3], k->alh[4]);      /* how its lanes show: which, folded, their heights */
-    if (k->napt) {                                      /* its lanes on the timeline: sixteenth, which of the mixer's, value for each point */
-        fprintf(f, "\"alane\":[");
-        for (i = 0; i < k->napt; i++)
-            fprintf(f, "%s%d,%d,%.4f", i ? "," : "", k->apt[i].pos, k->apt[i].param, (double)k->apt[i].v);
-        fprintf(f, "],");
-    }
+    write_tl(f, &k->tl);
     fprintf(f, "\"deftrig\":[%d,%d,%d,%d,%d,%d],\"deflen\":%d,\n\"devices\":[", k->deftrig.chance, k->deftrig.cond,
             k->deftrig.ratch, k->deftrig.func, k->deftrig.amt, k->deftrig.flags, k->deflen);
     for (i = 0; i < n; i++) {
@@ -548,16 +575,16 @@ char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t
             }
         if (any)
             fprintf(f, "]");
-        for (t = 0, any = 0; t < FD_NT; t++)
-            if ((d->arr & (1u << t)) && !(d->track & (1u << t))) {
+        for (t = 0, any = 0; t < FD_NT + 3; t++)       /* (a strip's at t FD_NT + s: 515) */
+            if ((d->arr & (1u << t)) && !(t < FD_NT && (d->track & (1u << t)))) {
+                const fd_tline *k = t < FD_NT ? &p->t[t].tl : &p->stl[t - FD_NT];
                 int i;
                 fprintf(f, "%s{\"t\":%d,\"items\":[", any++ ? "," : ",\n\"arrs\":[", t);
-                for (i = 0; i < p->t[t].na; i++)
-                    fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)p->t[t].arr[i].at, p->t[t].arr[i].len, p->t[t].arr[i].clip, p->t[t].arr[i].off);
-                fprintf(f, "],\"alane\":[");
-                for (i = 0; i < p->t[t].napt; i++)
-                    fprintf(f, "%s%d,%d,%.4f", i ? "," : "", p->t[t].apt[i].pos, p->t[t].apt[i].param, (double)p->t[t].apt[i].v);
-                fprintf(f, "]}");
+                for (i = 0; i < k->na; i++)
+                    fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)k->arr[i].at, k->arr[i].len, k->arr[i].clip, k->arr[i].off);
+                fprintf(f, "],");
+                write_pts(f, k);                        /* (its lanes, folded or not, and their points: 516) */
+                fprintf(f, "}");
             }
         if (any)
             fprintf(f, "]");
@@ -1818,6 +1845,53 @@ static void read_clip(const jn *x, fd_clip *c, int fmt)
         if (jarr(y, v, 3) == 3 && v[0] > 0 && v[1] >= 0 && v[1] < 256 && v[2] > 0 && v[2] < LANE_NWAY)
             m_lmode_set(c, (uint32_t)v[0], (int)v[1], (int)v[2]);
 }
+/* a timeline's items, lanes and their view, as write_tl writes them: a track's, or a strip's (515) */
+static void read_tl(const jn *tk, fd_tline *k)
+{
+    {                                               /* the arrangement: in sixteenths; a file before, in bars */
+        double av[FD_NARR * 4];
+        int ai, an;
+        k->na = 0;
+        if (jget(tk, "items"))
+            for (an = jarr(jget(tk, "items"), av, FD_NARR * 4), ai = 0; ai + 3 < an; ai += 4)
+                m_arr_lay(k, (int)av[ai], (int)av[ai + 1], (int)av[ai + 2], (int)av[ai + 3]);
+        else
+            for (an = jarr(jget(tk, "arr"), av, FD_NARR * 3), ai = 0; ai + 2 < an; ai += 3)
+                m_arr_put(k, (int)av[ai] * 16, (int)av[ai + 1] * 16, (int)av[ai + 2]);
+    }
+    if (jget(tk, "alanes")) {                           /* its lanes and their points (format 5, 516) */
+        static double lv[FD_NAL * 4], pv[FD_NAPT * 3];
+        const int ln = jarr(jget(tk, "alanes"), lv, FD_NAL * 4), pn = jarr(jget(tk, "apts"), pv, FD_NAPT * 3);
+        int li, pi, w;
+        k->nal = 0, k->napt = 0, k->alfold = (uint8_t)(jnum(tk, "alfold", 0) != 0);
+        for (li = 0; li + 3 < ln; li += 4)
+            if ((w = m_al_add(k, (uint32_t)lv[li], (int)lv[li + 1])) >= 0)
+                k->al[w].show = (uint8_t)(lv[li + 2] != 0), k->al[w].h = (uint16_t)(lv[li + 3] < FD_ALH_MIN ? FD_ALH_MIN : lv[li + 3] > FD_ALH_MAX ? FD_ALH_MAX : lv[li + 3]);
+        for (pi = 0; pi + 2 < pn; pi += 3)
+            m_apt_set(k, (int)pv[pi], (int)pv[pi + 1], (float)pv[pi + 2]);
+        return;
+    }
+    {   /* a file before (format 4): its mixer's five lanes, shown by a bit each, their heights, and points by the mixer's value: a lane each that
+         * shows or has points, in the mixer's order */
+        static double pv[512 * 3];
+        double vv[7];
+        const int pn = jarr(jget(tk, "alane"), pv, 512 * 3), view = jarr(jget(tk, "aview"), vv, 7) == 7;
+        int pi, vi, has[MX_LMUTE + 1] = { 0 };
+        k->nal = 0, k->napt = 0, k->alfold = (uint8_t)(view && vv[1] != 0);
+        for (pi = 0; pi + 2 < pn; pi += 3)
+            if ((int)pv[pi + 1] >= 0 && (int)pv[pi + 1] <= MX_LMUTE)
+                has[(int)pv[pi + 1]] = 1;
+        for (vi = 0; vi <= MX_LMUTE; vi++)
+            if (has[vi] || (view && ((int)vv[0] >> vi & 1))) {
+                const int w = m_al_add(k, 0, vi);
+                k->al[w].show = (uint8_t)(view ? (int)vv[0] >> vi & 1 : 1);
+                k->al[w].h = (uint16_t)(!view || vv[2 + vi] < 18 ? 18 : vv[2 + vi] > 72 ? 72 : vv[2 + vi]);
+            }
+        for (pi = 0; pi + 2 < pn; pi += 3)
+            if ((int)pv[pi + 1] >= 0 && (int)pv[pi + 1] <= MX_LMUTE)
+                m_apt_set(k, (int)pv[pi], m_al_find(k, 0, (int)pv[pi + 1]), (float)pv[pi + 2]);
+    }
+}
 static int parse(fd_project *p, char *text, long sz)
 {
     const jn *root, *tk, *x;
@@ -1831,11 +1905,12 @@ static int parse(fd_project *p, char *text, long sz)
     g_p = text;
     root = jval();
     fmt = root && root->type == '{' ? (int)jnum(root, "feverdream", 0) : 0;
-    if (fmt < 1 || fmt > 4) {
+    if (fmt < 1 || fmt > 5) {
         free(g_pool), free(text);
         return 0;
     }
-    if (fmt == 4)                                       /* (4: format 3 brought over to DRY/WET, review: a build before it refuses it, so cannot write it back
+    if (fmt >= 4)                                       /* (5: format 4 with the strips' timelines, read where they are: 515) */
+                                                        /* (4: format 3 brought over to DRY/WET, review: a build before it refuses it, so cannot write it back
                                                            without the mark and have it brought over again) */
         fmt = 3;
     g_lost = 0, g_top = 0, g_fmt = fmt, g_notes = 0, g_nret = 0;
@@ -1992,40 +2067,7 @@ static int parse(fd_project *p, char *text, long sz)
                     k->slot[si].path[sk] = 0;
                 }
         }
-        {                                               /* the arrangement: in sixteenths; a file before, in bars */
-            double av[FD_NARR * 4];
-            int ai, an;
-            k->na = 0;
-            if (jget(tk, "items"))
-                for (an = jarr(jget(tk, "items"), av, FD_NARR * 4), ai = 0; ai + 3 < an; ai += 4)
-                    m_arr_lay(k, (int)av[ai], (int)av[ai + 1], (int)av[ai + 2], (int)av[ai + 3]);
-            else
-                for (an = jarr(jget(tk, "arr"), av, FD_NARR * 3), ai = 0; ai + 2 < an; ai += 3)
-                    m_arr_put(k, (int)av[ai] * 16, (int)av[ai + 1] * 16, (int)av[ai + 2]);
-        }
-        {                                               /* its lanes on the timeline */
-            static double pv[FD_NAPT * 3];
-            const int pn = jarr(jget(tk, "alane"), pv, FD_NAPT * 3);
-            int pi;
-            k->napt = 0;
-            for (pi = 0; pi + 2 < pn; pi += 3)
-                m_apt_set(k, (int)pv[pi], (int)pv[pi + 1], (float)pv[pi + 2]);
-        }
-        {                                               /* how they show; a file before: each lane with points shows, at 18 dots */
-            double vv[7];
-            int vi;
-            if (jarr(jget(tk, "aview"), vv, 7) == 7) {
-                k->alshow = (uint8_t)((int)vv[0] & 31), k->alfold = (uint8_t)(vv[1] != 0);
-                for (vi = 0; vi <= MX_LMUTE; vi++)
-                    k->alh[vi] = (uint8_t)(vv[2 + vi] < 18 ? 18 : vv[2 + vi] > 72 ? 72 : vv[2 + vi]);
-            } else {
-                k->alshow = 0, k->alfold = 0;
-                for (vi = 0; vi < k->napt; vi++)
-                    k->alshow |= (uint8_t)(1u << (k->apt[vi].param % (MX_LMUTE + 1)));
-                for (vi = 0; vi <= MX_LMUTE; vi++)
-                    k->alh[vi] = 18;
-            }
-        }
+        read_tl(tk, &k->tl);
         n = fmt == 1 ? jarr(jget(tk, "synth"), v, SY_NP) : 0;
         for (i = 0; i < n; i++)
             k->synth[i] = (float)v[i];
@@ -2051,7 +2093,7 @@ static int parse(fd_project *p, char *text, long sz)
         }
         if (!k->clip[k->clip_sel].used)
             k->clip[k->clip_sel].used = 1;
-        m_own_drop(k);                                  /* an own clip no item plays is let go */
+        m_own_drop(&k->tl, k->clip);                    /* an own clip no item plays is let go */
     }
     {   /* the strips' clips (docs/M0-AUDIT.md 230), read as a track's are: their steps and values too since part 37 (242) */
         const jn *sa = jget(root, "sclips"), *sx2, *x2;
@@ -2063,12 +2105,20 @@ static int parse(fd_project *p, char *text, long sz)
         for (sx2 = sa ? sa->child : 0, s2 = 0; sx2 && s2 < 3; sx2 = sx2->next, s2++)
             for (x2 = sx2->child; x2; x2 = x2->next) {
                 const int ci = (int)jnum(x2, "i", -1);
-                if (ci >= 0 && ci < FD_NC)
+                if (ci >= 0 && ci < FD_NCA)              /* (its timeline's own clips too, 16 to 79: 515) */
                     read_clip(x2, &p->sclip[s2][ci], 3);
             }
+        for (sx2 = jget(root, "stl") ? jget(root, "stl")->child : 0; sx2; sx2 = sx2->next) {     /* the strips' timelines (format 5, 515): a format 4 file's are empty */
+            const int s3 = (int)jnum(sx2, "s", -1);
+            if (s3 >= 0 && s3 < 3)
+                read_tl(sx2, &p->stl[s3]);
+        }
+        for (s2 = 0; s2 < 3; s2++)
+            m_own_drop(&p->stl[s2], p->sclip[s2]);     /* an own clip no item plays is let go, as a track's */
         for (sx2 = jget(root, "smm") ? jget(root, "smm")->child : 0, s2 = 0; sx2 && s2 < 3; sx2 = sx2->next, s2++)
             read_maps(sx2, &p->sxm[s2], 0);           /* the strips' macros and mappings, as a track's (248); their modulators are among the project's devices */
     }
+    m_lane_fix(p);                                      /* each lane's way of moving, from its value as the devices now are (516) */
     {                                                   /* no id is ever given twice: the next one is past every one the file holds */
         fd_inst in[FD_NINST];
         uint32_t top = g_top;

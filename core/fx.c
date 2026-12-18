@@ -1669,9 +1669,36 @@ double x_beats(void) { return g_beats; }
 static uint32_t LNM[FD_NT][FD_NINS];
 static uint8_t MKM[FD_NT], MLM[FD_NT], MAM[FD_NT];      /* (MAM: what its lanes on the timeline hold, under the other two) */
 static float MXV[FD_NT][8], MAV[FD_NT][8], MXO[FD_NT][8];
-void x_insert_reset(int t) { memset(LKM[t], 0, sizeof LKM[t]), memset(LNM[t], 0, sizeof LNM[t]); }       /* after the chain is changed: no step's hold is left on a place that now holds another effect */
+static uint32_t TLM[FD_NT][FD_NINS];
+void x_insert_reset(int t) { memset(LKM[t], 0, sizeof LKM[t]), memset(LNM[t], 0, sizeof LNM[t]), memset(TLM[t], 0, sizeof TLM[t]); }       /* after the chain is changed: no step's hold is left on a place that now holds another effect */
 void x_lock_clear(int t) { memset(LKM[t], 0, sizeof LKM[t]), MKM[t] = 0; }
-int x_lock_held(int t, int slot, const float **v) { *v = LKV[t & (FD_NT - 1)][slot & (FD_NINS - 1)]; return LKM[t & (FD_NT - 1)][slot & (FD_NINS - 1)] | LNM[t & (FD_NT - 1)][slot & (FD_NINS - 1)]; }
+/* what the timeline's lanes hold on a track's effects (516): a layer of its own, under a step's lock and a clip's own lane (TLM above) */
+static float TLV[FD_NT][FD_NINS][FD_INSP], XHV[FD_NT][FD_NINS][FD_INSP];
+void x_tlanes(int t, const fd_lock *k, int n)
+{
+    const fd_track *tr = &P.t[t &= FD_NT - 1];
+    int i, s;
+    memset(TLM[t], 0, sizeof TLM[t]);
+    for (i = 0; i < n; i++, k++)
+        for (s = 0; s < FD_NINS && k->param < FD_INSP; s++)
+            if (tr->ins[s] != IN_NONE && tr->id_ins[s] == k->inst)
+                TLM[t][s] |= 1u << k->param, TLV[t][s][k->param] = k->v;
+}
+int x_lock_held(int t, int slot, const float **v)
+{
+    uint32_t lk, tm;
+    int i;
+    t &= FD_NT - 1, slot &= FD_NINS - 1;
+    lk = LKM[t][slot] | LNM[t][slot], tm = TLM[t][slot] & ~lk;
+    if (!tm) {
+        *v = LKV[t][slot];
+        return (int)lk;
+    }
+    for (i = 0; i < FD_INSP; i++)                       /* (the timeline's under the clip's: 516) */
+        XHV[t][slot][i] = (tm >> i & 1u) ? TLV[t][slot][i] : LKV[t][slot][i];
+    *v = XHV[t][slot];
+    return (int)(lk | tm);
+}
 void x_mix_arr(int t, int mask, const float *v)
 {
     MAM[t &= FD_NT - 1] = (uint8_t)mask;
@@ -2528,10 +2555,13 @@ void x_insert_one(int t, int s, float *l, float *r, int n)
         return;
     memcpy(held, p, sizeof held);
     i = md_mod(t, tr->id_ins[s], held, FD_INSP);        /* where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2) */
-    if (LKM[t][s] || i) {                               /* a step's locks hold some of its values, over that */
+    if (LKM[t][s] || TLM[t][s] || i) {                  /* a step's locks hold some of its values, over that; the timeline's lanes under a step's lock and a
+                                                           clip's own lane (516) */
         for (i = 0; i < FD_INSP; i++)
             if ((LKM[t][s] >> i) & 1u)
                 held[i] = LKV[t][s][i];
+            else if ((TLM[t][s] >> i & 1u) && !(LNM[t][s] >> i & 1u))
+                held[i] = TLV[t][s][i];
         p = held;
     }
     q->cls->process(q->st, p, &x, l, r, n);
@@ -2548,6 +2578,17 @@ static uint32_t SLNM[3][FD_NINS];                       /* what a strip's lanes 
 static float SLNV[3][FD_NINS][FD_INSP];
 static uint8_t SMLM[3];                                 /* .. and its MIX (271) */
 static float SMLV[3][4];
+static uint8_t SMAM[3];                                 /* what its lanes on the timeline hold on its MIX, by its values' ids, under the two above (515) */
+static float SMAV[3][4];
+void x_smix_arr(int s, int mask, const float *v)       /* mask, v: by the track's lanes (MX_*): the level, a return's pan and mute */
+{
+    uint8_t m = 0;
+    s %= 3;
+    if (mask >> MX_LEVEL & 1) m |= 1, SMAV[s][0] = v[MX_LEVEL];
+    if (s < 2 && (mask >> MX_PAN & 1)) m |= 2, SMAV[s][1] = v[MX_PAN];
+    if (s < 2 && (mask >> MX_LMUTE & 1)) m |= 8, SMAV[s][3] = v[MX_LMUTE];
+    SMAM[s] = m;
+}
 void x_slanes(int s, const fd_lock *k, const uint8_t *rel, int n)     /* a strip's lanes, every stretch, as x_lanes keeps a track's (271) */
 {
     int i, pl;
@@ -2602,6 +2643,8 @@ float x_smix_now(int s, int id)                        /* a strip's MIX value as
         return SMXV[s][id];
     if (SMLM[s] >> id & 1)                              /* (a lane that plays by itself, under a step's lock: 271) */
         return SMLV[s][id];
+    if (SMAM[s] >> id & 1)                              /* (a lane on the timeline, under both, as a track's: 515) */
+        return SMAV[s][id];
     for (i = 0; i < (s < 2 ? 4 : 3); i++)
         mx[i] = dev_get(0, DV_SMIX0 + s, i);
     md_mod(FD_NT + s, SX_MIX_INST(s), mx, s < 2 ? 4 : 3);
@@ -2692,7 +2735,7 @@ void x_mix(float *l, float *r, int n)
             key_write(FD_NT + bus, g_bus[bus][0], g_bus[bus][1], n);
         {   /* its level and pan, the tracks' laws; muted, its output alone is silent and its effects run on */
             const float lv = x_smix_now(bus, 0), pn = x_smix_now(bus, 1);     /* (its modulators on them, a step's locks over that: 230, 248) */
-            const int mu = SMKM[bus] & 8 ? SMXV[bus][3] > 0.5f : (P.rmute >> bus & 1);
+            const int mu = SMKM[bus] & 8 ? SMXV[bus][3] > 0.5f : SMAM[bus] & 8 ? SMAV[bus][3] > 0.5f : (P.rmute >> bus & 1);     /* (its mute lane on the timeline: 515) */
             const float g = mu ? 0 : (lv * 1.25f) * (lv * 1.25f);
             const float gl = g * cosf(pn * 3.14159265f * 0.5f) * 1.41421356f, gr = g * sinf(pn * 3.14159265f * 0.5f) * 1.41421356f;     /* (exactly unity in the middle: a return from before sounds as it did) */
             float pk = 0;

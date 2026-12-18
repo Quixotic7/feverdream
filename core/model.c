@@ -708,7 +708,7 @@ void mm_mod_move(fd_mm *t, int from, int to)
     mm_mod_remap(t, where);
 }
 /* ------------------------------------------------------------------ the arrangement */
-int m_arr_at(const fd_track *t, int pos)
+int m_arr_at(const fd_tline *t, int pos)
 {
     int i;
     for (i = 0; i < t->na; i++)
@@ -716,14 +716,14 @@ int m_arr_at(const fd_track *t, int pos)
             return i;
     return -1;
 }
-void m_arr_del(fd_track *t, int idx)
+void m_arr_del(fd_tline *t, int idx)
 {
     if (idx < 0 || idx >= t->na)
         return;
     memmove(&t->arr[idx], &t->arr[idx + 1], sizeof(fd_arr) * (size_t)(t->na - idx - 1));
     t->na--;
 }
-void m_arr_clear(fd_track *t, int at, int len)
+void m_arr_clear(fd_tline *t, int at, int len)
 {
     int i;
     for (i = t->na - 1; i >= 0; i--) {
@@ -744,7 +744,7 @@ void m_arr_clear(fd_track *t, int at, int len)
             m_arr_del(t, i);
     }
 }
-int m_arr_lay(fd_track *t, int at, int len, int clip, int off)
+int m_arr_lay(fd_tline *t, int at, int len, int clip, int off)
 {
     int i, end;
     if (at < 0 || at > FD_ARR_END || len < 1 || clip < 0 || clip >= FD_NCA)
@@ -769,43 +769,45 @@ int m_arr_lay(fd_track *t, int at, int len, int clip, int off)
     t->arr[t->na].at = (uint32_t)at, t->arr[t->na].len = (uint16_t)len, t->arr[t->na].clip = (uint8_t)clip, t->arr[t->na].off = (uint16_t)off;
     return t->na++;
 }
-int m_arr_put(fd_track *t, int at, int len, int clip) { return m_arr_lay(t, at, len, clip, 0); }
+int m_arr_put(fd_tline *t, int at, int len, int clip) { return m_arr_lay(t, at, len, clip, 0); }
 /* Own clips (docs/mockups/arranger/NOTES.md 1): slots FD_NC and on, each played by an item. One is in use while an
  * item plays it, and only then (m_own_drop keeps that so): an item taken out, or linked to its session clip again,
  * lets its own clip go, and undo, which puts the item back, takes it up again with what it held */
-int m_own_refs(const fd_track *t, int c)
+int m_own_refs(const fd_tline *t, int c)
 {
     int i, n = 0;
     for (i = 0; i < t->na; i++)
         n += t->arr[i].clip == c;
     return n;
 }
-void m_own_drop(fd_track *t)
+void m_own_drop(const fd_tline *t, fd_clip *cl)
 {
     int c;
     for (c = FD_NC; c < FD_NCA; c++)
-        t->clip[c].used = (uint8_t)(m_own_refs(t, c) > 0);
+        cl[c].used = (uint8_t)(m_own_refs(t, c) > 0);
 }
-int m_own_slot(const fd_track *t)
+int m_own_slot(const fd_tline *t, const fd_clip *cl)
 {
     int c;
     for (c = FD_NC; c < FD_NCA; c++)
-        if (!t->clip[c].used && !m_own_refs(t, c))
+        if (!cl[c].used && !m_own_refs(t, c))
             return c;
     return -1;
 }
-int m_own_copy(fd_track *t, int from)
+int m_own_copy(fd_tline *t, fd_clip *cl, int from)
 {
-    const int c = m_own_slot(t);
+    const int c = m_own_slot(t, cl);
     if (c < 0 || from < 0 || from >= FD_NCA)
         return -1;
-    t->clip[c] = t->clip[from];
-    t->clip[c].used = 1;
-    t->clip[c].src = (uint8_t)(from < FD_NC ? from : t->clip[from].src);
-    if (!t->clip[c].name[0])                            /* it keeps the name it had */
-        snprintf(t->clip[c].name, sizeof t->clip[c].name, "CLIP %d", t->clip[c].src + 1);
+    cl[c] = cl[from];
+    cl[c].used = 1;
+    cl[c].src = (uint8_t)(from < FD_NC ? from : cl[from].src);
+    if (!cl[c].name[0])                                 /* it keeps the name it had */
+        snprintf(cl[c].name, sizeof cl[c].name, "CLIP %d", cl[c].src + 1);
     return c;
 }
+fd_tline *m_tl(fd_project *p, int t) { return t >= FD_NT ? &p->stl[(t - FD_NT) % 3] : &p->t[t & (FD_NT - 1)].tl; }
+fd_clip *m_tclips(fd_project *p, int t) { return t >= FD_NT ? p->sclip[(t - FD_NT) % 3] : p->t[t & (FD_NT - 1)].clip; }
 
 void m_fx_init(fd_project *p)
 {
@@ -1082,7 +1084,7 @@ void m_dw_convert(fd_project *p)
     }
     for (t = 0; t < FD_NT + 3; t++) {                   /* what points at those values: the clips' locks and lanes, the tracks' maps */
         fd_clip *cl = t < FD_NT ? p->t[t].clip : p->sclip[t - FD_NT];
-        const int nc = t < FD_NT ? FD_NCA : FD_NC;
+        const int nc = FD_NCA;                          /* (a strip's timeline's own clips too: 515) */
         for (c = 0; c < nc; c++) {
             for (i = cl[c].nl - 1; i >= 0; i--)
                 if (dw_ref(x, p, &cl[c].l[i].inst, &cl[c].l[i].param, &cl[c].l[i].v, 1))
@@ -1176,7 +1178,8 @@ int m_sx_copy(fd_project *p, int from, int to)
     now[nw++] = SX_MIX_INST(to);
     p->rlv[to] = p->rlv[from], p->rpn[to] = p->rpn[from];
     p->rmute = (uint8_t)((p->rmute & ~(1u << to)) | ((p->rmute >> from & 1u) << to));
-    for (c = 0; c < FD_NC; c++) {
+    p->stl[to] = p->stl[from];                          /* (its timeline and its own clips, as a track copied: 515) */
+    for (c = 0; c < FD_NCA; c++) {
         fd_clip *cl = &p->sclip[to][c];
         *cl = p->sclip[from][c];
         for (i = 0; i < cl->nl; i++)
@@ -1192,6 +1195,12 @@ int m_sx_copy(fd_project *p, int from, int to)
                     break;
                 }
     }
+    for (i = 0; i < p->stl[to].nal; i++)               /* its timeline's lanes of its effects follow them (516) */
+        for (j = 0; j < nw; j++)
+            if (was[j] && p->stl[to].al[i].inst == was[j]) {
+                p->stl[to].al[i].inst = now[j];
+                break;
+            }
     p->ssel[to] = p->ssel[from];
     for (i = 0; i < p->sxm[to].nmap; i++)
         for (j = 0; j < nw; j++)
@@ -1311,7 +1320,7 @@ void m_track_init(fd_track *t, int idx, int type)
     dev_defaults(dev_tumble(), t->seqp, TB_NP);         /* TUMBLE's shape, for when it is chosen */
     t->level = 0.72f, t->pan = 0.5f, t->send[0] = t->send[1] = 0;
     t->layout = LY_INKEY;
-    memset(t->alh, 18, sizeof t->alh);                  /* its lanes on the timeline, 18 dots tall until made taller */
+    t->nal = 0;                                         /* its lanes on the timeline: none until one is added (516) */
     /* as Live's: a track with notes hears MIDI from every device and channel while it is chosen (its monitor AUTO), and
      * takes no sound from outside until one is chosen for it; an audio track takes the input, heard only when asked */
     t->mon = type == TY_AUDIO ? MON_OFF : MON_AUTO, t->afrom = type == TY_AUDIO ? 0 : AF_NONE;
@@ -1736,9 +1745,10 @@ void m_project_init(fd_project *p)
     p->rlv[0] = p->rlv[1] = 0.8f, p->rpn[0] = p->rpn[1] = 0.5f;     /* the returns at unity, in the middle (docs/M0-AUDIT.md 227) */
     {
         int s2, c2;
-        for (s2 = 0; s2 < 3; s2++)                      /* the strips' clips, empty (230) */
-            for (c2 = 0; c2 < FD_NC; c2++)
+        for (s2 = 0; s2 < 3; s2++) {                    /* the strips' clips, empty (230), and their timelines (515) */
+            for (c2 = 0; c2 < FD_NCA; c2++)
                 m_clip_init(&p->sclip[s2][c2]);
+        }
     }
     m_fx_init(p);
     for (i = 0; i < FD_NT; i++)
@@ -1920,60 +1930,144 @@ void m_lock_del(fd_clip *c, int step, uint32_t inst, int param)
         }
 }
 
-/* ---- a track's lanes on the timeline (core.h, fd_apt) */
-int m_apt_set(fd_track *t, int pos, int param, float v)
+/* ---- a timeline's lanes (core.h, fd_alane, fd_apt; audit 516) */
+/* A lane of a device's value (docs/ARRANGER-STRIPS-SPEC.md 5, the design session's answer 9): any value PARAM_SET would lock, of the track's
+ * instrument, a kit pad's device or its routing, an effect; a strip's effects. The mixer's are inst 0 (its own numbers), not this */
+const fd_param *m_lane_param(fd_project *p, int t, uint32_t inst, int param)
+{
+    fd_inst in;
+    const fd_param *q;
+    if (!inst)
+        return 0;
+    if (t >= FD_NT) {
+        const int s = (t - FD_NT) % 3;
+        int pl, mine = 0;
+        for (pl = 0; pl < FD_NINS; pl++)
+            mine |= (s < 2 && pl == 0 ? p->id_fx[s] : p->xid[s][pl]) == inst;
+        if (!mine || !r_find(p, -1, inst, &in) || param >= FD_INSP)
+            return 0;
+    } else {
+        if (!r_find(p, t, inst, &in))
+            return 0;
+        if (!(in.role == RL_SRC || in.role == RL_INS || in.role == RL_PAD || in.role == RL_LAY || in.role == RL_STRIP) || (in.role == RL_SRC && p->t[t].type == TY_KIT))
+            return 0;
+    }
+    q = in.ty && in.ty->dev ? dev_param(in.ty->dev, param) : 0;
+    return q && (q->flags & PF_LOCK) && in.ty->lock ? q : 0;
+}
+void m_lane_fix(fd_project *p)
+{
+    int t, i;
+    for (t = 0; t < FD_NT + 3; t++) {
+        fd_tline *tl = m_tl(p, t);
+        for (i = 0; i < tl->nal; i++)
+            if (tl->al[i].inst) {
+                const fd_param *q = m_lane_param(p, t, tl->al[i].inst, tl->al[i].param);
+                if (q)                                  /* (a lane asleep keeps what it had) */
+                    tl->al[i].jump = (uint8_t)(q->kind != K_CONT);
+            } else
+                tl->al[i].jump = (uint8_t)(tl->al[i].param == MX_LMUTE);
+    }
+}
+int m_al_find(const fd_tline *t, uint32_t inst, int param)
 {
     int i;
-    if (param < 0 || param > MX_LMUTE || pos < 0 || pos > 65535 || !(v == v))
+    for (i = 0; i < t->nal && i < FD_NAL; i++)
+        if (t->al[i].inst == inst && t->al[i].param == param)
+            return i;
+    return -1;
+}
+int m_al_add(fd_tline *t, uint32_t inst, int param)
+{
+    int i = m_al_find(t, inst, param);
+    if (i >= 0)
+        return i;
+    if (t->nal >= FD_NAL || param < 0 || param > 255)
+        return -1;
+    i = t->nal++;
+    memset(&t->al[i], 0, sizeof t->al[i]);
+    t->al[i].inst = inst, t->al[i].param = (uint8_t)param, t->al[i].h = FD_ALH_MIN, t->al[i].jump = (uint8_t)(!inst && param == MX_LMUTE);
+    return i;
+}
+void m_al_del(fd_tline *t, int lane)
+{
+    int i, n = 0;
+    if (lane < 0 || lane >= t->nal)
+        return;
+    for (i = 0; i < t->napt; i++)                       /* its points go; the later lanes' points follow their lanes down */
+        if (t->apt[i].lane != lane) {
+            t->apt[n] = t->apt[i];
+            if (t->apt[n].lane > lane)
+                t->apt[n].lane--;
+            n++;
+        }
+    memset(&t->apt[n], 0, (size_t)(t->napt - n) * sizeof t->apt[0]);
+    t->napt = (uint16_t)n;
+    memmove(&t->al[lane], &t->al[lane + 1], (size_t)(t->nal - lane - 1) * sizeof t->al[0]);
+    t->nal--;
+    memset(&t->al[t->nal], 0, sizeof t->al[0]);
+}
+int m_apt_set(fd_tline *t, int pos, int lane, float v)
+{
+    int i;
+    if (lane < 0 || lane >= t->nal || pos < 0 || pos > 65535 || !(v == v))
         return 0;
-    v = v < 0 ? 0 : v > 1 ? 1 : v;
+    v = v < 0 ? 0 : v > 1 && t->al[lane].inst ? v : v > 1 ? 1 : v;     /* (a mixer's value 0..1; a device's as its lock keeps it) */
     for (i = 0; i < t->napt; i++)
-        if (t->apt[i].pos == pos && t->apt[i].param == param) {
+        if (t->apt[i].pos == pos && t->apt[i].lane == lane) {
             t->apt[i].v = v;
             return 1;
         }
     if (t->napt >= FD_NAPT)
         return 0;
     memset(&t->apt[t->napt], 0, sizeof t->apt[0]);
-    t->apt[t->napt].pos = (uint16_t)pos, t->apt[t->napt].param = (uint8_t)param, t->apt[t->napt].v = v;
+    t->apt[t->napt].pos = (uint16_t)pos, t->apt[t->napt].lane = (uint8_t)lane, t->apt[t->napt].v = v;
     t->napt++;
     return 1;
 }
-void m_apt_clear(fd_track *t, int param, int from, int to)
+void m_apt_clear(fd_tline *t, int lane, int from, int to)
 {
     int i, n = 0;
     for (i = 0; i < t->napt; i++)
-        if (!((param < 0 || t->apt[i].param == param) && t->apt[i].pos >= from && t->apt[i].pos < to))
+        if (!((lane < 0 || t->apt[i].lane == lane) && t->apt[i].pos >= from && t->apt[i].pos < to))
             t->apt[n++] = t->apt[i];
     memset(&t->apt[n], 0, (size_t)(t->napt - n) * sizeof t->apt[0]);
     t->napt = (uint16_t)n;
 }
-int m_apt_all(const fd_track *t, float pos, float *v)
+/* A value moves in a line from point to point, and stays at the first before it and at the last after it; jump: it stays at each point
+ * till the next (the mute, a value that moves in steps) */
+float m_apt_value(const fd_tline *t, int lane, float pos, int jump, int *has)
 {
-    const fd_apt *prev[MX_LMUTE + 1] = { 0 }, *next[MX_LMUTE + 1] = { 0 };
-    int i, m = 0;
+    const fd_apt *prev = 0, *next = 0;
+    int i;
     for (i = 0; i < t->napt; i++) {
         const fd_apt *q = &t->apt[i];
-        const int p = q->param;
-        if (p > MX_LMUTE)
+        if (q->lane != lane)
             continue;
         if ((float)q->pos <= pos) {
-            if (!prev[p] || q->pos > prev[p]->pos)
-                prev[p] = q;
-        } else if (!next[p] || q->pos < next[p]->pos)
-            next[p] = q;
+            if (!prev || q->pos > prev->pos)
+                prev = q;
+        } else if (!next || q->pos < next->pos)
+            next = q;
     }
-    for (i = 0; i <= MX_LMUTE; i++) {
-        if (i == MX_LMUTE ? !prev[i] : !prev[i] && !next[i])
-            continue;
-        if (i == MX_LMUTE || !next[i])
-            v[i] = prev[i]->v;
-        else if (!prev[i])
-            v[i] = next[i]->v;
-        else
-            v[i] = prev[i]->v + (next[i]->v - prev[i]->v) * (pos - (float)prev[i]->pos) / (float)(next[i]->pos - prev[i]->pos);
-        m |= 1 << i;
-    }
+    *has = jump ? prev != 0 : prev || next;
+    if (!*has)
+        return 0;
+    if (jump || !next)
+        return prev->v;
+    if (!prev)
+        return next->v;
+    return prev->v + (next->v - prev->v) * (pos - (float)prev->pos) / (float)(next->pos - prev->pos);
+}
+int m_apt_all(const fd_tline *t, float pos, float *v)
+{
+    int i, m = 0, has;
+    for (i = 0; i < t->nal; i++)
+        if (!t->al[i].inst && t->al[i].param <= MX_LMUTE) {
+            const float x = m_apt_value(t, i, pos, t->al[i].param == MX_LMUTE, &has);
+            if (has)
+                v[t->al[i].param] = x, m |= 1 << t->al[i].param;
+        }
     return m;
 }
 
@@ -2336,7 +2430,7 @@ typedef struct { uint8_t engine, preset, off, seq, ins[FD_NINS]; float insp[FD_N
                  uint8_t mfx[FD_NMFX], moff; float mfxp[FD_NMFX][FD_INSP]; uint32_t id_mfx[FD_NMFX]; int16_t mblob[FD_NMFX][FD_MBLOB], sblob[FD_MBLOB], iblob[FD_NINS][FD_MBLOB];
                  uint8_t mod[FD_NMOD], modoff, nmap; float modp[FD_NMOD][FD_INSP]; uint32_t id_mod[FD_NMOD]; fd_map map[FD_NMAP];
                  uint8_t nzone, zsel; float zone[FD_NZONE][ZF_N], zgrp[FD_NZGRP][ZG_N]; char zpath[FD_NZONE][160]; } fd_chain;      /* (and ZONES's zones with their sounds' names: docs/DEVICES-PLAN.md 4) */      /* (its modulators, and its mappings, which follow their slots: 1.2) */      /* (and its MIDI effects: docs/DEVICES-PLAN.md 1.1) */     /* path, dname: the instrument a MULTI plays, and what it is called; of any other instrument, nothing */
-typedef struct { uint8_t na; fd_arr arr[FD_NARR]; uint16_t napt; fd_apt apt[FD_NAPT]; uint8_t src[FD_NCO]; } fd_tl;      /* a track's timeline, kept for undo; src: each own clip's session clip, which a clip moved within its track changes with its items (docs/M0-AUDIT.md 369) */
+typedef struct { uint8_t na, nal; fd_arr arr[FD_NARR]; uint16_t napt; fd_alane al[FD_NAL]; fd_apt apt[FD_NAPT]; uint8_t src[FD_NCO]; } fd_tl;     /* (its lanes too: a lane added or taken out is a step, 516) */      /* (a strip's too, t FD_NT + s: 515) */      /* a track's timeline, kept for undo; src: each own clip's session clip, which a clip moved within its track changes with its items (docs/M0-AUDIT.md 369) */
 /* the strips' effects, kept for undo (docs/M0-AUDIT.md 234): what each place holds, its values, its id, its data beside them */
 typedef struct { uint8_t ret[2], ret_ins[2], xk[3][FD_NINS], rnone; uint16_t xoff; float retp[2][FD_INSP], xp[3][FD_NINS][FD_INSP], fx[FX_NP];
                  uint32_t id_fx[4], xid[3][FD_NINS]; int16_t xblob[3][FD_NINS][FD_MBLOB]; fd_mm sxm[3]; } fd_strips;
@@ -2516,20 +2610,36 @@ void u_push_mix(const char *what, int t, int id)        /* -11: a value of track
     U[i].ps = (int8_t)id, U[i].bpm = dev_get(t, DV_MIX, id);
     u_n++, u_r = 0;
 }
-static void tl_take(const fd_track *k, fd_tl *o)
+static void tl_take(int t, fd_tl *o)                   /* t: a track, or FD_NT + s a strip (515) */
 {
+    const fd_tline *k = m_tl(&P, t);
+    const fd_clip *cl = m_tclips(&P, t);
     int i;
     o->na = k->na, memcpy(o->arr, k->arr, sizeof o->arr), o->napt = k->napt, memcpy(o->apt, k->apt, sizeof o->apt);
+    o->nal = k->nal, memcpy(o->al, k->al, sizeof o->al);
     for (i = 0; i < FD_NCO; i++)
-        o->src[i] = k->clip[FD_NC + i].src;
+        o->src[i] = cl[FD_NC + i].src;
 }
-static void tl_put(fd_track *k, const fd_tl *o)
+static void tl_put(int t, const fd_tl *o)
 {
+    fd_tline *k = m_tl(&P, t);
+    fd_clip *cl = m_tclips(&P, t);
     int i;
     k->na = o->na, memcpy(k->arr, o->arr, sizeof o->arr), k->napt = o->napt, memcpy(k->apt, o->apt, sizeof o->apt);
+    {   /* its lanes as kept; how each shows (shown, height) as it is now, where it is still there: the view is no step (516) */
+        fd_alane now[FD_NAL];
+        const int nn = k->nal;
+        int j;
+        memcpy(now, k->al, sizeof now);
+        k->nal = o->nal, memcpy(k->al, o->al, sizeof k->al);
+        for (i = 0; i < k->nal; i++)
+            for (j = 0; j < nn; j++)
+                if (now[j].inst == k->al[i].inst && now[j].param == k->al[i].param)
+                    k->al[i].show = now[j].show, k->al[i].h = now[j].h;
+    }
     for (i = 0; i < FD_NCO; i++)
-        k->clip[FD_NC + i].src = o->src[i];
-    m_own_drop(k);
+        cl[FD_NC + i].src = o->src[i];
+    m_own_drop(k, cl);
 }
 static void st_take(const fd_project *p, fd_strips *o)
 {
@@ -2570,7 +2680,7 @@ void u_strips_keep(const char *what, int s)             /* .. and kept as a step
  * and in one of a few places its clips, the one it has chosen, its level, pan and mute. Two at a time: a third drops the
  * oldest such step, which then does nothing, as a track's whole copy does (NTSN) */
 #define NSXN 2
-static struct { uint8_t used; fd_clip c[FD_NC]; uint8_t ssel, mute; float lv, pn; } SXN[NSXN];
+static struct { uint8_t used; fd_clip c[FD_NCA]; fd_tline tl; uint8_t ssel, mute; float lv, pn; } SXN[NSXN];     /* (its timeline and own clips too: 515) */
 static void sxn_swap(int k, int s)
 {
     static fd_clip tmp;
@@ -2578,8 +2688,10 @@ static void sxn_swap(int k, int s)
     uint8_t m;
     float f;
     s %= 3;
-    for (c = 0; c < FD_NC; c++)
+    static fd_tline tl;
+    for (c = 0; c < FD_NCA; c++)
         tmp = P.sclip[s][c], P.sclip[s][c] = SXN[k].c[c], SXN[k].c[c] = tmp;
+    tl = P.stl[s], P.stl[s] = SXN[k].tl, SXN[k].tl = tl;
     m = P.ssel[s], P.ssel[s] = SXN[k].ssel, SXN[k].ssel = m;
     if (s < 2) {
         f = P.rlv[s], P.rlv[s] = SXN[k].lv, SXN[k].lv = f;
@@ -2611,8 +2723,9 @@ void u_push_strip_whole(const char *what, int s)
         k = 0;
     s %= 3;
     SXN[k].used = 1;
-    for (c = 0; c < FD_NC; c++)
+    for (c = 0; c < FD_NCA; c++)
         SXN[k].c[c] = P.sclip[s][c];
+    SXN[k].tl = P.stl[s];
     SXN[k].ssel = P.ssel[s], SXN[k].mute = s < 2 ? (uint8_t)(P.rmute >> s & 1u) : 0;
     SXN[k].lv = s < 2 ? P.rlv[s] : 0, SXN[k].pn = s < 2 ? P.rpn[s] : 0;
     i = u_room(what, s, -14);
@@ -2622,7 +2735,8 @@ void u_push_strip_whole(const char *what, int s)
 void u_push_sclip(const char *what, int s, int ci)     /* -12: strip s's clip ci, as it was (docs/M0-AUDIT.md 230) */
 {
     const int i = u_room(what, s, -12);
-    U[i].ps = (int8_t)ci, U[i].snap = P.sclip[s % 3][ci & (FD_NC - 1)];
+    ci = ci < 0 || ci >= FD_NCA ? 0 : ci;               /* (its timeline's own clips too, 16 to 79: 515) */
+    U[i].ps = (int8_t)ci, U[i].snap = P.sclip[s % 3][ci];
     u_n++, u_r = 0;
 }
 /* the newest step, with the steps joined to it, is a clip moved within track (or strip) t from slot from to slot to: an undo or redo of it
@@ -2684,9 +2798,9 @@ int u_reaches(int redo, int t, int c)
             return 0;
     }
 }
-void u_push_arr(const char *what, int t)                /* -10: track t's timeline */
+void u_push_arr(const char *what, int t)                /* -10: track t's timeline (FD_NT + s: a strip's, 515) */
 {
-    tl_take(&P.t[t], &U[u_room(what, t, -10)].tl);
+    tl_take(t, &U[u_room(what, t, -10)].tl);
     u_n++, u_r = 0;
 }
 void u_push_row(const char *what, int rs)               /* -9: a scene's row, kept by cmd.c as rs */
@@ -2938,13 +3052,13 @@ static const char *u_swap(int i)
         sxn_swap(U[i].ps % NSXN, U[i].t);
     }
     else if (U[i].c == -12) {                           /* a strip's clip (230) */
-        fd_clip *live = &P.sclip[U[i].t % 3][U[i].ps & (FD_NC - 1)];
+        fd_clip *live = &P.sclip[U[i].t % 3][U[i].ps < 0 || U[i].ps >= FD_NCA ? 0 : U[i].ps];
         u_tmp = *live, *live = U[i].snap, U[i].snap = u_tmp;
         m_clip_bound(live);
     }
     else if (U[i].c == -10) {                           /* a track's timeline */
         static fd_tl now;
-        tl_take(&P.t[U[i].t], &now), tl_put(&P.t[U[i].t], &U[i].tl), U[i].tl = now;
+        tl_take(U[i].t, &now), tl_put(U[i].t, &U[i].tl), U[i].tl = now;
     }
     else if (U[i].c == -2)
         u_pad_swap(U[i].ps);

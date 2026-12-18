@@ -262,6 +262,7 @@ static void session(void)
     C(FC_ARR_EDIT, 2, -1, 200, 4, 0, 0);
     C(FC_ARR_EDIT, 2, -1, 200, 1, 12, 0);
     C(FC_ARR_EDIT, 2, -1, 300, 0, 320, 0);
+    C(FC_NOTE_TOGGLE, 2, 1, 2, 62, 0, 0);               /* (a clip in the slot laid: an empty slot is refused, the design session's answer 5, 515) */
     C(FC_ARR_LAY, 2, -1, 400, 16, 1, 0);                /* .. an item made its own, its own clip changed, duplicated (a clip of its own too), and that one linked again */
     C(FC_ARR_EDIT, 2, -1, 400, 6, 0, 0);
     C(FC_NOTE_TOGGLE, 2, FD_NC, 3, 70, 0, 0);
@@ -281,6 +282,29 @@ static void session(void)
     C(FC_ARR_LANE, 1, -1, 0, MX_LEVEL, 16, 0.5f);         /* a point of a lane on the timeline, and how a clip's lane of the mixer plays (docs/M0-AUDIT.md 154) */
     C(FC_ARR_LANE, 1, -1, 0, MX_LMUTE, 24, 1.0f);
     C(FC_LANE_MODE, 1, 0, MX_LEVEL, LANE_GLIDE, (int)P.t[1].id_mix, 0);
+    /* the strips' timelines (docs/ARRANGER-STRIPS-SPEC.md 2, docs/M0-AUDIT.md 515): a return's lock clip laid, split, made its own, copied to the
+     * master and moved to return B; their lanes and their view; an item moved between tracks */
+    cmd(FC_PARAM_SET, FD_NT, 1, -1, -1, 0, 2, (int32_t)SX_MIX_INST(0), 0.4f, 0, 0, 0);
+    C(FC_ARR_LAY, FD_NT, -1, 32, 32, 1, 0);
+    C(FC_ARR_EDIT, FD_NT, -1, 40, 3, 48, 0);
+    C(FC_ARR_EDIT, FD_NT, -1, 50, 6, 0, 0);
+    cmd(FC_ARR_LAY, FD_NT + 2, -1, -1, FD_NT, 0, 16, 1, 0, 0, 0, 0);
+    cmd(FC_ARR_EDIT, FD_NT, -1, -1, FD_NT + 1, 34, 8, 64, 0, 0, 0, 0);
+    C(FC_ARR_LANE, FD_NT + 1, -1, 0, MX_PAN, 8, 0.25f);
+    C(FC_ARR_LANE, FD_NT + 2, -1, 0, MX_LEVEL, 8, 0.6f);
+    C(FC_ARR_VIEW, FD_NT + 1, -1, 2, MX_PAN, 40, 0);
+    cmd(FC_ARR_EDIT, 2, -1, -1, 3, 216, 8, 512, 0, 0, 0, 0);
+    {   /* lanes of any value (516): a lane of track 2's instrument's first value a step could lock, a point in it, the mixer's PAN lane added
+         * and taken out */
+        int pp;
+        for (pp = 0; pp < 64 && !m_lane_param(&P, 1, P.t[1].id_src, pp); pp++)
+            ;
+        C(FC_ARR_ALANE, 1, -1, 0, pp, (int32_t)P.t[1].id_src, 0);
+        cmd(FC_ARR_LANE, 1, -1, -1, P.t[1].nal - 1, 0, 0, 40, 0.7f, 0, 0, 0);
+        C(FC_ARR_ALANE, 1, -1, 0, MX_PAN, 0, 0);
+        cmd(FC_ARR_ALANE, 1, -1, -1, P.t[1].nal - 1, 1, 0, 0, 0, 0, 0, 0);
+        cmd(FC_ARR_VIEW, 1, -1, -1, 0, 2, 0, 300, 0, 0, 0, 0);
+    }
     C(FC_LAUNCH, 7, 2, 0, 0, 0, 0);
     C(FC_LAUNCH, 6, 4, 4, 0, 0, 0);
     C(FC_LAUNCH, 6, 5, 2, 0, 0, 0);

@@ -119,8 +119,10 @@ typedef struct {
     uint8_t all;                /* everything: a new, loaded or undone project */
     uint8_t project;            /* tempo, key, master, the returns' and master's values, loop, scene names */
     uint8_t track;              /* a bit a track: its name, mix, devices and pads */
-    uint8_t arr;                /* a bit a track: its arrangement */
+    uint16_t arr;               /* a bit a track: its arrangement (FD_NT + s: a strip's, 515) */
     uint64_t clip[8][2];        /* a bit a clip, for each track: the session's sixteen and the own ones (FD_NCA) */
+    uint64_t sown[3];           /* a bit a strip's own clip (16 to 79: bit c - 16), changed. Each also marks `project`, whose text holds it; a copy of the
+                                   project's memory (cross.c) takes them, and a strip's timeline (arr), apart from the head (515) */
 } fd_dirty;
 #define FD_DIRTY_HAS(d, t, c) (((d).clip[t][(c) >> 6] >> ((c) & 63)) & 1u)
 #define FD_DIRTY_ANY(d, t) ((d).clip[t][0] | (d).clip[t][1])

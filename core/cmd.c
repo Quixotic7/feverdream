@@ -80,7 +80,7 @@ char *fd_delta_text(size_t *n)
     fd_dirty d;
     int t, any;
     fd_dirty_take(&d);
-    any = d.all || d.project || d.track || d.arr;
+    any = d.all || d.project || d.track || d.arr || d.sown[0] || d.sown[1] || d.sown[2];
     for (t = 0; t < FD_NT; t++)
         any |= FD_DIRTY_ANY(d, t) != 0;
     return any ? st_delta_text(&P, &d, g_rev, n) : 0;
@@ -115,17 +115,20 @@ static int io_reaches(int a, int b)
 }
 static void touch_track(int t) { g_dirty.track |= (uint8_t)(1u << t), g_touched = 1; }
 void fd_touch_track(int t) { if (t >= 0 && t < FD_NT) touch_track(t); }
-static void touch_arr(int t)                           /* (and its own clips: in use while an item plays them) */
+static void touch_clip(int t, int c);
+static void touch_arr(int t)                           /* (and its own clips: in use while an item plays them). t FD_NT + s: a strip's (515) */
 {
+    fd_clip *const cl = m_tclips(&P, t);
+    const fd_tline *tl = m_tl(&P, t);
     int c;
-    g_dirty.arr |= (uint8_t)(1u << t), g_touched = 1;
+    g_dirty.arr |= (uint16_t)(1u << t), g_touched = 1;
     for (c = FD_NC; c < FD_NCA; c++)
-        if ((P.t[t].clip[c].used != 0) != (m_own_refs(&P.t[t], c) > 0))
-            P.t[t].clip[c].used = (uint8_t)!P.t[t].clip[c].used, g_dirty.clip[t][c >> 6] |= 1ull << (c & 63);
+        if ((cl[c].used != 0) != (m_own_refs(tl, c) > 0))
+            cl[c].used = (uint8_t)!cl[c].used, touch_clip(t, c);
 }
 /* A strip's clip is reached by the track's own clip commands at t = FD_NT + s (its lane owner's address, 255): the
  * same handlers, its clip from SXCL and, where a handler asks the track for a default, a plain synth track's (SXTR) */
-static fd_clip *SXCL(int t, int c) { return SXT(t) ? &P.sclip[t - FD_NT][c & (FD_NC - 1)] : &P.t[t].clip[c]; }
+static fd_clip *SXCL(int t, int c) { return SXT(t) ? &P.sclip[t - FD_NT][(unsigned)c < FD_NCA ? c : 0] : &P.t[t].clip[c]; }     /* (its timeline's own clips too: 515) */
 static fd_track *SXTR(int t)
 {
     static fd_track none;
@@ -139,7 +142,11 @@ static fd_track *SXTR(int t)
 static void touch_project(void);
 static void touch_clip(int t, int c)
 {
-    if (SXT(t)) touch_project();                       /* (a strip's clips are saved with the project's head) */
+    if (SXT(t)) {                                       /* (a strip's clips are saved with the project's head; an own one, 16 to 79, is copied by its own mark: 515) */
+        touch_project();
+        if (c >= FD_NC && c < FD_NCA)
+            g_dirty.sown[t - FD_NT] |= 1ull << (c - FD_NC);
+    }
     else if (c >= 0 && c < FD_NCA) g_dirty.clip[t][c >> 6] |= 1ull << (c & 63), g_touched = 1;
 }
 /* a clip changed by the engine itself (a new clip grown or cut as it is recorded: 365). Outside a command it is a change of the project as a command's
@@ -161,31 +168,54 @@ static void rec_end_on(const fd_cmd *k) { rec_rule_end(k); }
 /* A move of a track's mixer while the session is written into the arrangement (core.h, fd_apt): a point where the
  * timeline's clock is, and the lane's older points between the last one this take wrote and this one taken out, so a
  * second take over a stretch replaces the first */
-static int g_alast[FD_NT][MX_LMUTE + 1];
+static int g_alast[FD_NT + 3][MX_LMUTE + 1];           /* (a strip's too, FD_NT + s: 515) */
 static void arr_take(void)
 {
     int t, i;
-    for (t = 0; t < FD_NT; t++)
+    for (t = 0; t < FD_NT + 3; t++)
         for (i = 0; i <= MX_LMUTE; i++)
             g_alast[t][i] = -1;
 }
-static int arr_write(int t, int param, float v)
+static void touch_project(void);
+static void touch_view(int t)                           /* how its lanes show: a track's own values; a strip's, in the project's head, its timeline marked too (515) */
 {
+    if (t < FD_NT)
+        touch_track(t);
+    else
+        touch_project(), g_dirty.arr |= (uint16_t)(1u << t);
+}
+static int arr_write(int t, int param, float v)        /* t: a track, or FD_NT + s a strip (515) */
+{
+    fd_tline *tl;
     float ap;
     int pos;
+    int lane;
     if (!Q.arec || Q.arr || !q_arr_pos(&ap) || param < 0 || param > MX_LMUTE)
         return 0;
     pos = (int)ap;
-    if (g_alast[t][param] >= 0 && pos > g_alast[t][param] + 1)
-        m_apt_clear(&P.t[t], param, g_alast[t][param] + 1, pos);
-    g_alast[t][param] = pos;
-    if (!m_apt_set(&P.t[t], pos, param, v))
+    tl = m_tl(&P, t);
+    if ((lane = m_al_add(tl, 0, param)) < 0)            /* (its mixer's lane, made if it has none: 516) */
         return 0;
-    if (!(P.t[t].alshow >> param & 1))                  /* a lane written to shows (folded or not, as the track is) */
-        P.t[t].alshow |= (uint8_t)(1u << param), touch_track(t);
+    if (g_alast[t][param] >= 0 && pos > g_alast[t][param] + 1)
+        m_apt_clear(tl, lane, g_alast[t][param] + 1, pos);
+    g_alast[t][param] = pos;
+    if (!m_apt_set(tl, pos, lane, v))
+        return 0;
+    if (!tl->al[lane].show)                             /* a lane written to shows (folded or not, as the track is) */
+        tl->al[lane].show = 1, touch_view(t);
     touch_arr(t);
     return 1;
 }
+static const fd_param *lane_param(int t, uint32_t inst, int param) { return m_lane_param(&P, t, inst, param); }
+static uint32_t lane_inst(int t, uint32_t inst)         /* the mixer by its id is the mixer: inst 0 */
+{
+    return SXT(t) ? (inst == SX_MIX_INST(t - FD_NT) ? 0 : inst) : inst == P.t[t].id_mix ? 0 : inst;
+}
+static const char *const NO_LANE_ROOM = "A track has 16 lanes: delete one first";
+/* a strip's lanes (515): its mixer's values as it has them, by the track's numbers. A return: its level (MX_LEVEL), pan (MX_PAN) and mute
+ * (MX_LMUTE); the master: its level. id: the value of DV_SMIX0 + s, 0 the level, 1 a return's pan, 3 a return's mute; -1: none */
+static int sx_lane_ok(int s, int param) { return param == MX_LEVEL || (s < 2 && (param == MX_PAN || param == MX_LMUTE)); }
+static int sx_lane_of(int s, int id) { return id == 0 ? MX_LEVEL : s < 2 && id == 1 ? MX_PAN : s < 2 && id == 3 ? MX_LMUTE : -1; }
 
 /* Undo is a journal of clips as they were. A clip is kept only if it has changed since it was last kept, so a
  * command that changes nothing leaves no step to undo. */
@@ -202,7 +232,7 @@ static uint32_t clip_hash(const fd_clip *c)
  * undo undid). It is the sender's own, not the command's: it does not cross a wire, and it lasts one command */
 static const char *g_what, *g_name;
 void fd_cmd_undo_name(const char *what) { g_what = what; }
-static uint32_t g_markhs[3][FD_NC];
+static uint32_t g_markhs[3][FD_NCA];                   /* (a strip's own clips too: 515) */
 /* every clip's kept mark forgotten, the tracks' and the strips' (after an undo, a scene's row, a project opened): the next edit
  * of any clip is a step of undo again. The strips' were never forgotten (BETA-18-REVIEW B1, docs/M0-AUDIT.md 290) */
 static void marks_forget(void) { memset(g_markh, 0, sizeof g_markh), memset(g_markhs, 0, sizeof g_markhs); }
@@ -210,7 +240,7 @@ static void marks_forget(void) { memset(g_markh, 0, sizeof g_markh), memset(g_ma
  * marked edit compares with what this step will give back (BETA-18-REVIEW-2 T1, docs/M0-AUDIT.md 315) */
 static void sx_keep(const char *what, int s, int ci)
 {
-    s %= 3, ci &= FD_NC - 1;
+    s %= 3, ci = (unsigned)ci < FD_NCA ? ci : 0;
     u_push_sclip(what, s, ci);
     g_markhs[s][ci] = clip_hash(&P.sclip[s][ci]);
 }
@@ -218,8 +248,9 @@ static void mark(int t, int c)
 {
     const uint32_t h = clip_hash(SXCL(t, c));
     if (SXT(t)) {                                       /* a strip's: its own step of undo (255) */
-        if (h != g_markhs[t - FD_NT][c & (FD_NC - 1)])
-            u_push_sclip(g_name ? g_name : "EDIT", t - FD_NT, c & (FD_NC - 1)), g_markhs[t - FD_NT][c & (FD_NC - 1)] = h;
+        const int ci = (unsigned)c < FD_NCA ? c : 0;  /* (its timeline's own clips too: 515) */
+        if (h != g_markhs[t - FD_NT][ci])
+            u_push_sclip(g_name ? g_name : "EDIT", t - FD_NT, ci), g_markhs[t - FD_NT][ci] = h;
         return;
     }
     if (h != g_markh[t][c])
@@ -1159,6 +1190,8 @@ static int sx_clip_op(const fd_cmd *k)
     case FC_LAUNCH: case FC_CLIP_LAUNCH: case FC_CLIP_COPY: case FC_CLIP_NAME: case FC_CLIP_LEN:     /* (its clips launched, set, copied, named and made, as a track's: 274) */
     case FC_CLIP_HOLD: case FC_CLIP_PUT:                /* (its clip copied or cut and pasted by the keys, as a track's: 366) */
     case FC_CLIP_MOVE:                                  /* (its clip dragged to another slot, as a track's: 369) */
+    case FC_ARR_PUT: case FC_ARR_DEL: case FC_ARR_MOVE: case FC_ARR_LANE: case FC_ARR_LAY: case FC_ARR_EDIT: case FC_ARR_VIEW:     /* (its timeline, as a track's: 515) */
+    case FC_ARR_ALANE:                                  /* (its lanes: 516) */
     case FC_TRACK_COPY:                                 /* (a return made a copy of the other whole: 276) */
     case FC_STEP_TOOL:                                  /* (the Move's clip tools on a return's or the master's clip: 278) */
     case FC_KIT_LOAD:                                   /* (an effects rack loaded on a return or the master: 281; any other kit or rack is refused there) */
@@ -1197,8 +1230,6 @@ int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, f
         return refuse(r, "No such command");
     if (DEF[di].needs >= NT && (t < 0 || t >= FD_NT) && !((k->op == FC_MAP || k->op == FC_MACRO || k->op == FC_MOD || sx_clip_op(k)) && SXT(t)))
         return refuse(r, "No such track");             /* (MAP, MACRO and MOD take a strip too, at FD_NT + s: part 37, 248; and its clip's commands, 255) */
-    if (DEF[di].needs == NTC && SXT(t) && (c < 0 || c >= FD_NC))
-        return refuse(r, "No such clip");
     if (DEF[di].needs == NTC && (c < 0 || c >= FD_NCA))
         return refuse(r, "No such clip");
     g_touched = 0;
@@ -1250,7 +1281,7 @@ void fd_rec_off(void) { rl_end(); }
  * clip that moves with its row plays on; the arrangement's items, the clip a track has chosen and what it plays or
  * waits to play follow their clips */
 typedef struct { uint8_t t; fd_arr a; } rowitem;
-typedef struct { int used, op, k; fd_clip clip[FD_NT], sclip[3]; char name[12]; int ni; rowitem item[FD_NT * FD_NARR]; uint8_t sb[FD_NT][FD_NCO], sa[FD_NT][FD_NCO];
+typedef struct { int used, op, k; fd_clip clip[FD_NT], sclip[3]; char name[12]; int ni; rowitem item[(FD_NT + 3) * FD_NARR]; uint8_t sb[FD_NT + 3][FD_NCO], sa[FD_NT + 3][FD_NCO];     /* (item, sb, sa: the strips' timelines too, t FD_NT + s: 515) */
                  uint8_t usel[FD_NT + 3], usela[FD_NT + 3], uused[FD_NT + 3], umark[FD_NT + 3]; } rowsnap;     /* (usel ..: a row put in, as its undo found it: 501) */     /* (sclip: the returns' and the master's clips in the row, as the tracks': BETA-18-REVIEW B2, 292) */
 #define NRSN 13                                         /* (one more than the journal holds: a slot is free whenever one is wanted) */
 static rowsnap RSN[NRSN];
@@ -1260,16 +1291,16 @@ void rows_forget(void) { g_rowcb.has = 0; }             /* a copied scene is for
 static void row_src_take(uint8_t (*o)[FD_NCO])
 {
     int t, i;
-    for (t = 0; t < FD_NT; t++)
+    for (t = 0; t < FD_NT + 3; t++)
         for (i = 0; i < FD_NCO; i++)
-            o[t][i] = P.t[t].clip[FD_NC + i].src;
+            o[t][i] = m_tclips(&P, t)[FD_NC + i].src;
 }
 static void row_src_put(uint8_t (*o)[FD_NCO])
 {
     int t, i;
-    for (t = 0; t < FD_NT; t++)
+    for (t = 0; t < FD_NT + 3; t++)
         for (i = 0; i < FD_NCO; i++)
-            P.t[t].clip[FD_NC + i].src = o[t][i];
+            m_tclips(&P, t)[FD_NC + i].src = o[t][i];
 }
 static int row_holds(int k)                             /* a clip, a name, or an item of the arrangement in row k */
 {
@@ -1279,11 +1310,11 @@ static int row_holds(int k)                             /* a clip, a name, or an
     for (t = 0; t < 3; t++)                             /* (a return's or the master's clip there: 292) */
         if (P.sclip[t][k].used)
             return 1;
-    for (t = 0; t < FD_NT; t++) {
-        if (P.t[t].clip[k].used)
+    for (t = 0; t < FD_NT + 3; t++) {                   /* (a strip's items too: 515) */
+        if (t < FD_NT && P.t[t].clip[k].used)
             return 1;
-        for (i = 0; i < P.t[t].na; i++)
-            if (P.t[t].arr[i].clip == k)
+        for (i = 0; i < m_tl(&P, t)->na; i++)
+            if (m_tl(&P, t)->arr[i].clip == k)
                 return 1;
     }
     return 0;
@@ -1308,22 +1339,29 @@ static void row_head(int h, int from, int by)
             q_stop_now(h);
     }
 }
-static void row_index(int t, int from, int by)          /* every reference to a clip of track t from row `from` on moves by `by` */
+static void row_tl(int t, int from, int by)             /* .. its timeline's: its items and its own clips' session clips (a strip's too, FD_NT + s: 515) */
 {
+    fd_tline *const tl = m_tl(&P, t);
+    fd_clip *const cl = m_tclips(&P, t);
     int i;
-    for (i = 0; i < P.t[t].na; i++)
-        if (row_moves(P.t[t].arr[i].clip, from))        /* (a session clip's; an own clip, 16 and up, is no row's) */
-            P.t[t].arr[i].clip = (uint8_t)(P.t[t].arr[i].clip + by);
+    for (i = 0; i < tl->na; i++)
+        if (row_moves(tl->arr[i].clip, from))           /* (a session clip's; an own clip, 16 and up, is no row's) */
+            tl->arr[i].clip = (uint8_t)(tl->arr[i].clip + by);
     for (i = FD_NC; i < FD_NCA; i++)                    /* an own clip's session clip moves with its row; one pushed off the session is none (the owner's answer 5,
                                                            500) */
-        if (row_moves(P.t[t].clip[i].src, from))
-            P.t[t].clip[i].src = (uint8_t)(P.t[t].clip[i].src + by >= 0 && P.t[t].clip[i].src + by < FD_NC ? P.t[t].clip[i].src + by : 255);
+        if (row_moves(cl[i].src, from))
+            cl[i].src = (uint8_t)(cl[i].src + by >= 0 && cl[i].src + by < FD_NC ? cl[i].src + by : 255);
+}
+static void row_index(int t, int from, int by)          /* every reference to a clip of track t from row `from` on moves by `by` */
+{
+    row_tl(t, from, by);
     row_head(t, from, by);
     if (row_moves(P.t[t].clip_sel, from) && P.t[t].clip_sel + by >= 0 && P.t[t].clip_sel + by < FD_NC)
         P.t[t].clip_sel = (uint8_t)(P.t[t].clip_sel + by);
 }
 static void row_sindex(int s, int from, int by)        /* a strip's references to its clips from row `from` on move by `by`, as a track's (292) */
 {
+    row_tl(FD_NT + s, from, by);
     row_head(FD_NT + s, from, by);
     if (row_moves(P.ssel[s], from) && P.ssel[s] + by >= 0 && P.ssel[s] + by < FD_NC)
         P.ssel[s] = (uint8_t)(P.ssel[s] + by);
@@ -1357,11 +1395,11 @@ static void row_close(int k)                            /* row k out (it holds n
     row_rec_end(k);
     for (t = 0; t < FD_NT + 3; t++)                     /* what plays it stops, whoever takes it out: DELETE, or INSERT A SCENE undone (V1, 329) */
         row_stop(t, k);
-    for (t = 0; t < FD_NT; t++) {                       /* an own clip made from a clip of the row: its session clip none (500) */
+    for (t = 0; t < FD_NT + 3; t++) {                   /* an own clip made from a clip of the row: its session clip none (500; a strip's too, 515) */
         int i;
         for (i = FD_NC; i < FD_NCA; i++)
-            if (P.t[t].clip[i].src == k)
-                P.t[t].clip[i].src = 255;
+            if (m_tclips(&P, t)[i].src == k)
+                m_tclips(&P, t)[i].src = 255;
     }
     for (t = 0; t < FD_NT; t++) {
         memmove(&P.t[t].clip[k], &P.t[t].clip[k + 1], sizeof(fd_clip) * (size_t)(FD_NC - 1 - k));
@@ -1409,18 +1447,19 @@ static void row_take(rowsnap *q)                        /* DELETE: the row and i
     int t, i;
     q->ni = 0;
     row_rec_end(q->k);                                  /* (cut before it is kept: its undo gives back the clip as recorded, 383) */
-    for (t = 0; t < FD_NT; t++) {                       /* (what plays the row is stopped by row_close, V1, 329) */
-        q->clip[t] = P.t[t].clip[q->k];
-        m_clip_init(&P.t[t].clip[q->k]);
-        if (t < 3) {                                    /* (a return's or the master's: kept as a track's, 292) */
-            q->sclip[t] = P.sclip[t][q->k];
-            m_clip_init(&P.sclip[t][q->k]);
+    for (t = 0; t < FD_NT + 3; t++) {                   /* (what plays the row is stopped by row_close, V1, 329) */
+        fd_tline *const tl = m_tl(&P, t);
+        if (t < FD_NT) {
+            q->clip[t] = P.t[t].clip[q->k];
+            m_clip_init(&P.t[t].clip[q->k]);
+        } else {                                        /* (a return's or the master's: kept as a track's, 292; its items too, 515) */
+            q->sclip[t - FD_NT] = P.sclip[t - FD_NT][q->k];
+            m_clip_init(&P.sclip[t - FD_NT][q->k]);
         }
-        for (i = P.t[t].na - 1; i >= 0; i--)
-            if (P.t[t].arr[i].clip == q->k) {
-                q->item[q->ni].t = (uint8_t)t, q->item[q->ni++].a = P.t[t].arr[i];
-                memmove(&P.t[t].arr[i], &P.t[t].arr[i + 1], sizeof(fd_arr) * (size_t)(P.t[t].na - i - 1));
-                P.t[t].na--;
+        for (i = tl->na - 1; i >= 0; i--)
+            if (tl->arr[i].clip == q->k) {
+                q->item[q->ni].t = (uint8_t)t, q->item[q->ni++].a = tl->arr[i];
+                m_arr_del(tl, i);
             }
     }
     memcpy(q->name, P.scene[q->k], sizeof q->name);
@@ -1437,7 +1476,7 @@ static void row_give(rowsnap *q)                        /* DELETE undone: the ro
         P.sclip[t][q->k] = q->sclip[t];
     memcpy(P.scene[q->k], q->name, sizeof q->name);
     for (i = q->ni - 1; i >= 0; i--)
-        m_arr_lay(&P.t[q->item[i].t], (int)q->item[i].a.at, q->item[i].a.len, q->k, q->item[i].a.off);
+        m_arr_lay(m_tl(&P, q->item[i].t), (int)q->item[i].a.at, q->item[i].a.len, q->k, q->item[i].a.off);
 }
 /* A row put in, undone: the chosen clips and the row's used marks as the undo found them (the row may have been chosen, and so made a clip, after it
  * was put in), and as it left them; its redo gives them back where the chosen clip is still as the undo left it (F4, 501). A track's, then a strip's */
@@ -1512,36 +1551,59 @@ static int row_slot(void)
 }
 /* An item, by a sixteenth it covers (docs/mockups/arranger/NOTES.md 4): moved, made longer or shorter, its left edge
  * moved keeping what is heard at every sixteenth, split, duplicated after itself, taken out. Each a step of undo */
-static int arr_edit(int t, int pos, int op, int d, fd_reply *r)
+static int arr_lay(const fd_cmd *k, fd_reply *r);
+static int arr_edit(int t, int pos, int op, int d, int to, fd_reply *r)
 {
-    fd_track *k = &P.t[t];
+    fd_tline *k = m_tl(&P, t);                         /* (a strip's too, FD_NT + s: 515) */
+    fd_clip *const cl = m_tclips(&P, t);
     const int i = m_arr_at(k, pos);
     static const char *const WHAT[8] = { "MOVE ITEM", "ITEM LENGTH", "ITEM START", "SPLIT ITEM", "DUPLICATE ITEM", "DELETE ITEM", "OWN CLIP", "LINK ITEM" };
     fd_arr a;
     int end, own = -1;
     if (i < 0)
         return refuse(r, "No item there");
+    if (op == 8 && to == t)                             /* (to its own row: a move along it) */
+        op = 0;
+    if (op == 8) {                                      /* moved to track or strip `to`, from sixteenth d: laid there as ARR_LAY lays a clip of this track's (PASTE HERE), by its
+                                                           rules and refusals, and taken off here; one step of undo for both (the design session's answer 3, 515) */
+        const fd_arr it = k->arr[i];
+        const fd_cmd lay = { FC_ARR_LAY, 0, 0, (int16_t)to, -1, -1, (int16_t)t, d, it.len, it.clip, (float)it.off };
+        int got;
+        if (to < 0 || to >= FD_NT + 3)
+            return refuse(r, "No such track");
+        u_group_begin(g_name ? g_name : "MOVE ITEM");
+        got = arr_lay(&lay, r);
+        if (got) {
+            const int placed = r->result;
+            u_push_arr("MOVE ITEM", t);
+            m_arr_del(k, i);
+            touch_arr(t);
+            r->result = placed;
+        }
+        u_group_end();
+        return got;
+    }
     if (op < 0 || op > 7)
         return refuse(r, "No such change to an item");
     a = k->arr[i], end = (int)a.at + a.len;
     if ((op == 6 && a.clip >= FD_NC) || (op == 7 && a.clip < FD_NC))
         return refuse(r, op == 6 ? "That item plays a clip of its own already" : "That item plays its session clip already");
-    if (op == 7 && k->clip[a.clip].src >= FD_NC)        /* its session clip moved to another track, deleted or its row taken out (src 255: 500) */
+    if (op == 7 && cl[a.clip].src >= FD_NC)        /* its session clip moved to another track, deleted or its row taken out (src 255: 500) */
         return refuse(r, "Its session clip is gone: there is nothing to link it to");
+    if ((op == 2 && (d >= end || d < 0)) || (op == 3 && (d <= (int)a.at || d >= end)) || (op == 1 && d < 1) || (op == 0 && d < 0))
+        return refuse(r, op == 3 ? "A split falls inside the item" : "The item would have no length");     /* (before its own clip is made: a refusal changes nothing, 515) */
     if (op == 6 || ((op == 3 || op == 4) && a.clip >= FD_NC)) {        /* a clip of its own: for the item, or for the second piece of an own one */
-        if ((own = m_own_copy(k, a.clip)) < 0)
+        if ((own = m_own_copy(k, cl, a.clip)) < 0)
             return refuse(r, "No room for another clip of its own: a track has 64");
         touch_clip(t, own);
     }
-    if ((op == 2 && (d >= end || d < 0)) || (op == 3 && (d <= (int)a.at || d >= end)) || (op == 1 && d < 1) || (op == 0 && d < 0))
-        return refuse(r, op == 3 ? "A split falls inside the item" : "The item would have no length");
     u_push_arr(WHAT[op], t);
     m_arr_del(k, i);
     switch (op) {
     case 0: m_arr_lay(k, d, a.len, a.clip, a.off); break;
     case 1: m_arr_lay(k, (int)a.at, d, a.clip, a.off); break;
     case 2: {                                           /* the clip stays counted from where the item began */
-        const int64_t lt = q_loop_ticks(&k->clip[a.clip]);
+        const int64_t lt = q_loop_ticks(&cl[a.clip]);
         const int loop = (int)((lt + FD_STEP - 1) / FD_STEP);
         int off = (int)a.off + d - (int)a.at;
         if (off < 0 && loop > 0)
@@ -1552,11 +1614,53 @@ static int arr_edit(int t, int pos, int op, int d, fd_reply *r)
     case 3: m_arr_lay(k, (int)a.at, d - (int)a.at, a.clip, a.off), m_arr_lay(k, d, end - d, own >= 0 ? own : a.clip, a.off + d - (int)a.at); break;
     case 4: m_arr_lay(k, (int)a.at, a.len, a.clip, a.off), m_arr_lay(k, end, a.len, own >= 0 ? own : a.clip, a.off); break;
     case 6: m_arr_lay(k, (int)a.at, a.len, own, a.off); break;      /* made its own: a copy of its clip, its alone (docs/mockups/arranger/NOTES.md 1) */
-    case 7: m_arr_lay(k, (int)a.at, a.len, k->clip[a.clip].src % FD_NC, a.off); break;      /* linked again: its own clip is let go */
+    case 7: m_arr_lay(k, (int)a.at, a.len, cl[a.clip].src % FD_NC, a.off); break;      /* linked again: its own clip is let go */
     default: break;
     }
 
     r->result = op == 6 ? own : m_arr_at(k, op == 0 || op == 2 ? d : (int)a.at);       /* (made its own: the slot of its clip) */
+    touch_arr(t);
+    return 1;
+}
+/* ARR_LAY: clip d of track t, or of track (or strip) pad, laid on t's timeline. Another track's clip is laid as a clip of t's own, its notes and all; a
+ * strip's onto another strip as one too, its locks carried onto the same kind of device as CLIP_PUT carries them; never between a track and a strip
+ * (docs/ARRANGER-STRIPS-SPEC.md 2 and its answer 1, 515) */
+static int arr_lay(const fd_cmd *k, fd_reply *r)
+{
+    static fd_clip src;                                 /* (a clip is large: not on apply's stack, which re-enters) */
+    const int t = k->t, sx = SXT(t);
+    const int from = k->pad < 0 || k->pad >= FD_NT + 3 || k->pad == t ? t : (k->pad >= FD_NT) != sx ? -2 : k->pad;      /* pad: the track the clip is of (the owner, audit 183) */
+    fd_tline *const tl = m_tl(&P, t);
+    fd_clip *const cls = m_tclips(&P, t);
+    int cl = k->d;
+    if (from == -2)
+        return refuse(r, "Clips paste between tracks, or between returns and master");
+    if (k->d < 0 || k->d >= FD_NCA || k->b < 1 || k->a < 0 || !m_tclips(&P, from)[k->d].used)     /* (an empty session slot too: the design session's answer 5, 515) */
+        return refuse(r, "No such clip, or no length");
+    if (from != t && !sx && (P.t[from].type == TY_AUDIO || P.t[t].type == TY_AUDIO))
+        return refuse(r, "An audio track's item is pasted on its own track");
+    if (from != t && m_own_slot(tl, cls) < 0)
+        return refuse(r, "No room for another clip of its own: a track has 64");
+    if (from == t && cl >= FD_NC && m_own_slot(tl, cls) < 0)
+        return refuse(r, "No room for another clip of its own: a track has 64");
+    u_push_arr("LAY ITEM", t);
+    if (from != t) {                                    /* another track's: an own copy here, notes and all */
+        const fd_clip *const of = &m_tclips(&P, from)[k->d];
+        cl = m_own_slot(tl, cls);
+        if (sx) {                                       /* (a strip's: its locks carried onto the same kind of device, as CLIP_PUT's) */
+            src = *of;
+            clip_into(&src, from, t, cl, 0, 0);
+        } else
+            cls[cl] = *of;
+        cls[cl].used = 1;
+        if (!cls[cl].name[0])                           /* (named by the clip it was made from, as before) */
+            snprintf(cls[cl].name, sizeof cls[cl].name, "CLIP %d", (k->d < FD_NC ? k->d : of->src) + 1);
+        cls[cl].src = 255;                              /* made from no session clip of this row: LINK is refused (the design session's answer 6, 515) */
+    } else if (cl >= FD_NC)
+        cl = m_own_copy(tl, cls, cl);
+    if (cl != k->d)
+        touch_clip(t, cl);
+    r->result = m_arr_lay(tl, k->a, k->b, cl, (int)k->v);
     touch_arr(t);
     return 1;
 }
@@ -1590,12 +1694,13 @@ static int scene_op(int k, int op, fd_reply *r)
             q->sclip[t] = g_rowcb.sclip[t];
         memcpy(q->name, g_rowcb.name, sizeof q->name);
         row_swap_in(q);
-        for (t = 0; t < FD_NT; t++)                     /* a slot the paste left empty that items play stays a clip, empty: they play an empty clip (F1, 500) */
-            if (!P.t[t].clip[k].used) {
+        for (t = 0; t < FD_NT + 3; t++)                 /* a slot the paste left empty that items play stays a clip, empty: they play an empty clip (F1, 500; a strip's too, 515) */
+            if (!m_tclips(&P, t)[k].used) {
+                const fd_tline *tl = m_tl(&P, t);
                 int i;
-                for (i = 0; i < P.t[t].na; i++)
-                    if (P.t[t].arr[i].clip == k)
-                        P.t[t].clip[k].used = 1, i = P.t[t].na;
+                for (i = 0; i < tl->na; i++)
+                    if (tl->arr[i].clip == k)
+                        m_tclips(&P, t)[k].used = 1, i = tl->na;
             }
     } else {
         row_src_take(q->sb);
@@ -1825,6 +1930,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     case FC_MASTER:
         P.master = k->v < 0 ? 0 : k->v > 1 ? 1 : k->v;
+        arr_write(FD_NT + 2, MX_LEVEL, P.master);      /* (the master's level, while the session is written into the arrangement: 515) */
         touch_project();
         break;
     case FC_KEY:
@@ -1986,6 +2092,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                         break;
                     }
         }
+        for (i = 0; i < d->nal; i++)                    /* and its timeline's lanes of its devices (516) */
+            for (j = 0; j < n; j++)
+                if (was[j] && d->al[i].inst == was[j]) {
+                    d->al[i].inst = now[j];
+                    break;
+                }
         for (i = 0; i < d->nmap; i++)
             for (j = 0; j < n; j++)
                 if (was[j] && d->map[i].inst == was[j]) {
@@ -2683,6 +2795,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (s > 1)
                 return refuse(r, "The master has no mute");
             P.rmute = (uint8_t)(to ? P.rmute | 1u << s : P.rmute & ~(1u << s));
+            arr_write(FD_NT + s, MX_LMUTE, to ? 1.0f : 0.0f);      /* (while the session is written into the arrangement: 515) */
         } else
             return refuse(r, "No such thing to do to that return or the master");
         if (op != 4 && !(k->flags & FD_CF_CONT))        /* (a mute is the mixer's, as a track's is: no step) */
@@ -3488,6 +3601,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     u_push_mix(g_name, t, k->a);
                 if (dv == DV_MIX && k->b == -1 && c < 0)        /* a move of its mixer, while the session is written into the arrangement: a point on the timeline */
                     arr_write(t, k->a, v);
+                if (DV_SMIX_S(dv) >= 0 && k->b == -1 && c < 0 && sx_lane_of(DV_SMIX_S(dv), k->a) >= 0)    /* .. a strip's (515) */
+                    arr_write(FD_NT + DV_SMIX_S(dv), sx_lane_of(DV_SMIX_S(dv), k->a), v);
                 if (dv == DV_SEQ && k->a >= CL_SPEED)
                     edit(k, t, tr->clip_sel), tr->clip[tr->clip_sel].used = 1;      /* the clip's own speed, feel, length, direction */
                 else if ((dv >= DV_DELAY && dv <= DV_MASTER) || DV_RET_BUS(dv) >= 0 || DV_SFX_S(dv) >= 0 || DV_SMIX_S(dv) >= 0 || DV_SMOD_S(dv) >= 0)
@@ -4683,80 +4798,116 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
 
     /* ---------------------------------------------------------------- the arrangement */
-    case FC_ARR_LANE: {
-        fd_track *tr = &P.t[t];
-        if (k->a < 0 || k->a > 2)
+    case FC_ARR_LANE: {                                 /* (a strip's at FD_NT + s: its level, a return's pan and mute, 515; pad 0 and up: its lane by number, 516) */
+        fd_tline *tr = m_tl(&P, t);
+        int lane = -1, i2;
+        float pv = k->v;
+        if (k->a < 0 || k->a > 2 || k->pad >= tr->nal)
             return refuse(r, "No such thing to do to a lane on the timeline");
-        if (k->a == 2 ? k->b < -1 || k->b > MX_LMUTE : k->b < 0 || k->b > MX_LMUTE)
-            return refuse(r, "The timeline has lanes for the level, the pan, the two sends and the mute");
+        if (k->pad >= 0)
+            lane = k->pad;
+        else {
+            if (k->a == 2 ? k->b < -1 || k->b > MX_LMUTE : k->b < 0 || k->b > MX_LMUTE)
+                return refuse(r, "The timeline has lanes for the level, the pan, the two sends and the mute");
+            if (SXT(t) && k->b >= 0 && !sx_lane_ok(t - FD_NT, k->b))
+                return refuse(r, t - FD_NT == 2 ? "The master's lane on the timeline is its level" : "A return's lanes on the timeline are its level, its pan and its mute");
+            lane = k->b >= 0 ? m_al_find(tr, 0, k->b) : -1;
+        }
         if (k->a != 2 && (k->d < 0 || k->d > 65535))
             return refuse(r, "No such place on the timeline");
+        if (k->a == 0) {                                /* (every refusal before anything is kept or changed) */
+            if (!(pv == pv))
+                return refuse(r, "That is not a number");
+            if (lane < 0 && tr->nal >= FD_NAL)
+                return refuse(r, NO_LANE_ROOM);
+            for (i2 = 0; lane >= 0 && i2 < tr->napt && !(tr->apt[i2].lane == lane && tr->apt[i2].pos == k->d); i2++)
+                ;
+            if (tr->napt >= FD_NAPT && (lane < 0 || i2 == tr->napt))
+                return refuse(r, "That track's lanes on the timeline have no room for another point");
+            if (lane >= 0 && tr->al[lane].inst) {       /* a device's value: kept within what it can be, as PARAM_SET keeps it */
+                const fd_param *q = lane_param(t, tr->al[lane].inst, tr->al[lane].param);
+                if (q)
+                    pv = q->kind == K_CONT ? (pv < 0 ? 0 : pv > 1 ? 1 : pv) : pv < q->min ? q->min : pv > q->max ? q->max : (float)(int)(pv + 0.5f);
+            }
+        }
         if (!(k->flags & FD_CF_CONT))                   /* a gesture's first change: a step of undo (docs/mockups/arranger/NOTES.md 5) */
             u_push_arr(k->a == 2 ? "CLEAR LANE" : "LANE POINT", t);
         if (k->a == 0) {
-            if (!(k->v == k->v))
-                return refuse(r, "That is not a number");
-            if (!m_apt_set(tr, k->d, k->b, k->b == MX_LMUTE ? (k->v > 0.5f ? 1.0f : 0.0f) : k->v))
-                return refuse(r, "That track's lanes on the timeline have no room for another point");
-        } else if (k->a == 1)
-            m_apt_clear(tr, k->b, k->d, k->d + 1);
-        else
-            m_apt_clear(tr, k->b, 0, 65536);
+            if (lane < 0) {                             /* the mixer's lane, made and shown as a point is put in it */
+                lane = m_al_add(tr, 0, k->b);
+                tr->al[lane].show = 1, touch_view(t);
+            }
+            m_apt_set(tr, k->d, lane, !tr->al[lane].inst && tr->al[lane].param == MX_LMUTE ? (pv > 0.5f ? 1.0f : 0.0f) : pv);
+        } else if (k->a == 1) {
+            if (lane >= 0)
+                m_apt_clear(tr, lane, k->d, k->d + 1);
+        } else if (lane >= 0 || (k->pad < 0 && k->b < 0))
+            m_apt_clear(tr, lane, 0, 65536);
         r->result = tr->napt;
         touch_arr(t);
         break;
     }
+    case FC_ARR_ALANE: {                                /* a lane added or taken out (docs/ARRANGER-STRIPS-SPEC.md 5, audit 516) */
+        fd_tline *tr = m_tl(&P, t);
+        if (k->a == 0) {                                /* a lane of device d's value b (d 0, or the mixer's own id: the mixer's), shown: made if it has none, a step of undo */
+            const uint32_t inst = lane_inst(t, (uint32_t)k->d);
+            int lane;
+            if (inst ? !lane_param(t, inst, k->b) : k->b < 0 || k->b > MX_LMUTE || (SXT(t) && !sx_lane_ok(t - FD_NT, k->b)))
+                return refuse(r, "That value has no lane: it cannot be automated");
+            if ((lane = m_al_find(tr, inst, k->b)) < 0) {
+                if (tr->nal >= FD_NAL)
+                    return refuse(r, NO_LANE_ROOM);
+                u_push_arr(g_name ? g_name : "ADD LANE", t);
+                lane = m_al_add(tr, inst, k->b);
+                if (inst)
+                    tr->al[lane].jump = (uint8_t)(lane_param(t, inst, k->b)->kind != K_CONT);
+                touch_arr(t);
+            }
+            tr->al[lane].show = 1;
+            r->result = lane;
+            touch_view(t);
+        } else if (k->a == 1) {                         /* lane pad taken out with every point in it: a step of undo */
+            if (k->pad < 0 || k->pad >= tr->nal)
+                return refuse(r, "No such thing to do to a lane on the timeline");
+            u_push_arr(g_name ? g_name : "DELETE LANE", t);
+            m_al_del(tr, k->pad);
+            r->result = tr->nal;
+            touch_arr(t), touch_view(t);
+        } else
+            return refuse(r, "No such thing to do to a lane on the timeline");
+        break;
+    }
     case FC_ARR_PUT:                                    /* (in bars, as before the timeline went by sixteenths) */
+        if (k->d >= 0 && k->d < FD_NC && !m_tclips(&P, t)[k->d].used)     /* an empty session slot: refused, nothing changed (the design session's answer 5, 515) */
+            return refuse(r, "No such clip, or no length");
         u_push_arr("LAY ITEM", t);
-        r->result = m_arr_put(&P.t[t], k->a * 16, k->b * 16, k->d);
+        r->result = m_arr_put(m_tl(&P, t), k->a * 16, k->b * 16, k->d);
         touch_arr(t);
         break;
     case FC_ARR_DEL:
-        if (m_arr_at(&P.t[t], k->a * 16) < 0)
+        if (m_arr_at(m_tl(&P, t), k->a * 16) < 0)
             break;
         u_push_arr("DELETE ITEM", t);
-        m_arr_del(&P.t[t], m_arr_at(&P.t[t], k->a * 16));
+        m_arr_del(m_tl(&P, t), m_arr_at(m_tl(&P, t), k->a * 16));
         touch_arr(t);
         break;
     case FC_ARR_MOVE: {
-        const int at = m_arr_at(&P.t[t], k->a * 16);
+        fd_tline *const tl = m_tl(&P, t);
+        const int at = m_arr_at(tl, k->a * 16);
         fd_arr it;
         if (at < 0)
             break;
         u_push_arr("MOVE ITEM", t);
-        it = P.t[t].arr[at];
-        m_arr_del(&P.t[t], at);
-        m_arr_lay(&P.t[t], (k->b < 0 ? 0 : k->b) * 16, (k->d < 1 ? 1 : k->d) * 16, it.clip, it.off);
+        it = tl->arr[at];
+        m_arr_del(tl, at);
+        m_arr_lay(tl, (k->b < 0 ? 0 : k->b) * 16, (k->d < 1 ? 1 : k->d) * 16, it.clip, it.off);
         touch_arr(t);
         break;
     }
-    case FC_ARR_LAY: {                                  /* (an own clip's item pasted: a clip of its own too) */
-        int cl = k->d;
-        const int from = k->pad >= 0 && k->pad < FD_NT && k->pad != t ? k->pad : t;     /* pad: the track the clip is of, pasted onto another (the owner, audit 183) */
-        if (k->d < 0 || k->d >= FD_NCA || k->b < 1 || k->a < 0 || ((k->d >= FD_NC || from != t) && !P.t[from].clip[k->d].used))
-            return refuse(r, "No such clip, or no length");
-        if (from != t && (P.t[from].type == TY_AUDIO || P.t[t].type == TY_AUDIO))
-            return refuse(r, "An audio track's item is pasted on its own track");
-        if (from != t && m_own_slot(&P.t[t]) < 0)
-            return refuse(r, "No room for another clip of its own: a track has 64");
-        u_push_arr("LAY ITEM", t);
-        if (from != t) {                                /* another track's: an own copy here, notes and all */
-            cl = m_own_slot(&P.t[t]);
-            P.t[t].clip[cl] = P.t[from].clip[k->d];
-            P.t[t].clip[cl].used = 1;
-            P.t[t].clip[cl].src = (uint8_t)(k->d < FD_NC ? k->d : P.t[from].clip[k->d].src);
-            if (!P.t[t].clip[cl].name[0])
-                snprintf(P.t[t].clip[cl].name, sizeof P.t[t].clip[cl].name, "CLIP %d", P.t[t].clip[cl].src + 1);
-        } else if (cl >= FD_NC && (cl = m_own_copy(&P.t[t], cl)) < 0)
-            return refuse(r, "No room for another clip of its own: a track has 64");
-        if (cl != k->d)
-            touch_clip(t, cl);
-        r->result = m_arr_lay(&P.t[t], k->a, k->b, cl, (int)k->v);
-        touch_arr(t);
-        break;
-    }
+    case FC_ARR_LAY:                                    /* (an own clip's item pasted: a clip of its own too) */
+        return arr_lay(k, r);
     case FC_ARR_EDIT:
-        return arr_edit(t, k->a, k->b, k->d, r);
+        return arr_edit(t, k->a, k->b, k->d, k->pad, r);
     case FC_ARR_GRID:                                   /* the arrange view's GRID and zoom: kept with the project, no step of undo (the owner, audit 183) */
         if (k->a < -1 || k->a > 4 || k->b < -1 || k->b > 3)
             return refuse(r, "No such grid or zoom");
@@ -4772,19 +4923,36 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         r->result = P.arm;
         touch_project();
         break;
-    case FC_ARR_VIEW: {                                 /* how a track's lanes show on the timeline: kept with the project, no step of undo */
-        fd_track *tr = &P.t[t];
+    case FC_ARR_VIEW: {                                 /* how a track's lanes show on the timeline: kept with the project, no step of undo (a strip's too: 515; its lanes by number, 516) */
+        fd_tline *tr = m_tl(&P, t);
+        int lane = -1;
         if (k->a == 0) {                                /* folded away, or shown: a track that shows none shows LEVEL */
+            int i2, any = 0;
+            for (i2 = 0; i2 < tr->nal; i2++)
+                any |= tr->al[i2].show;
+            if (!k->b && !any) {
+                if ((lane = m_al_add(tr, 0, MX_LEVEL)) < 0)
+                    return refuse(r, NO_LANE_ROOM);
+                tr->al[lane].show = 1;
+            }
             tr->alfold = (uint8_t)(k->b != 0);
-            if (!tr->alfold && !tr->alshow)
-                tr->alshow = 1u << MX_LEVEL;
-        } else if (k->a == 1 && k->b >= 0 && k->b <= MX_LMUTE)
-            tr->alshow = (uint8_t)(k->d ? tr->alshow | 1u << k->b : tr->alshow & ~(1u << k->b));
-        else if (k->a == 2 && k->b >= 0 && k->b <= MX_LMUTE)
-            tr->alh[k->b] = (uint8_t)(k->d < 18 ? 18 : k->d > 72 ? 72 : k->d);
-        else
+            touch_view(t), touch_arr(t);
+            break;
+        }
+        if ((k->a != 1 && k->a != 2) || k->pad >= tr->nal || (k->pad < 0 && (k->b < 0 || k->b > MX_LMUTE)))
             return refuse(r, "No such way to show a lane");
-        touch_track(t);
+        if (k->pad < 0 && SXT(t) && !sx_lane_ok(t - FD_NT, k->b))
+            return refuse(r, t - FD_NT == 2 ? "The master's lane on the timeline is its level" : "A return's lanes on the timeline are its level, its pan and its mute");
+        lane = k->pad >= 0 ? k->pad : m_al_find(tr, 0, k->b);
+        if (lane < 0 && k->a == 1 && !k->d)             /* (a mixer's lane it has not: hidden already) */
+            break;
+        if (lane < 0 && (lane = m_al_add(tr, 0, k->b)) < 0)
+            return refuse(r, NO_LANE_ROOM);
+        if (k->a == 1)
+            tr->al[lane].show = (uint8_t)(k->d != 0);
+        else
+            tr->al[lane].h = (uint16_t)(k->d < FD_ALH_MIN ? FD_ALH_MIN : k->d > FD_ALH_MAX ? FD_ALH_MAX : k->d);
+        touch_view(t), touch_arr(t);                    /* (a lane made: its lanes are the timeline's too) */
         break;
     }
     default:

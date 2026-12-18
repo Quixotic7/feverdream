@@ -17425,6 +17425,103 @@ the server's jobs 3,005 microseconds, at a load of about 4.5; the whole run agai
 Self-tests, two ordered runs on one freshly loaded page: 58 of 58 and 58 of 58, `restored.ok` true for every test of
 both.
 
+## 515. The returns and the master on the timeline (docs/ARRANGER-STRIPS-SPEC.md 2, answers 1 and 3 to 7)
+
+- `core/core.h`: a timeline is one piece, `fd_tline` (`FD_TL_FIELDS`: items, lanes' points, their view). A track has
+  it as its own fields and as `tl`, the same memory; each strip has one, `P.stl[s]`. A strip's clips are 80
+  (`P.sclip[3][FD_NCA]`): 0 to 15 its session's, 16 to 79 its timeline's own. `m_tl(p, t)`, `m_tclips(p, t)`: a
+  track's (0 to 7) or a strip's (`FD_NT + s`). `m_arr_*`, `m_apt_*` and `m_own_*` take a timeline (and its clips).
+  The project is 12,806,120 bytes (10,174,904 before).
+- Commands (`core/cmd.c`): `ARR_PUT`, `ARR_DEL`, `ARR_MOVE`, `ARR_LANE`, `ARR_LAY`, `ARR_EDIT` and `ARR_VIEW` take a
+  strip at `t = FD_NT + s`. A strip's lanes are by the track's numbers: a return's level (0), pan (1) and mute (4),
+  the master's level (0); others refused, "A return's lanes on the timeline are its level, its pan and its mute" or
+  "The master's lane on the timeline is its level". `ARR_LAY` (`arr_lay`): never between a track and a strip ("Clips
+  paste between tracks, or between returns and master"); between strips a clip of its own with its locks carried as
+  `CLIP_PUT` carries them (answer 1); an empty session slot refused, "No such clip, or no length", and `ARR_PUT` too
+  (answer 5); a copy from another row has `src` 255, so LINK is refused for it (answer 6). New: `ARR_EDIT` b 8, the
+  item moved to track or strip `pad` from sixteenth `d`, laid by `ARR_LAY`'s rules and refusals and taken off its
+  row, one group of undo; result its place on the row it went to; `pad` its own row is b 0 (answer 3). A refused
+  `ARR_EDIT` 3 or 4 no longer makes its own clip first.
+- Playing (`core/seq.c`, `core/fx.c`): with `ARR_MODE` 1 each strip's player plays its timeline as a track's does
+  (`arr_now`, Play's start), an item entered part way started that far into its clip (`sx_start_at`); where no item
+  is, no clip. `ARR_MODE` 0 changes nothing at once: a strip plays on what it last had until a launch, as a track
+  (answer 4). A strip's lanes play under its step's lock and its lanes that play by themselves (`x_smix_arr`,
+  `x_smix_now`; a return's mute lane in `x_mix`).
+- `ARR_REC` writes the strips as the tracks: what each plays laid bar by bar (`arr_rec`), and its mixer's moves as
+  lane points: `PARAM_SET` of `DV_SMIX0 + s` (b -1, no clip), `STRIP_FX` 4 (a return's mute) and `MASTER`.
+- The clip operations (`core/cmd_clip.c`): a strip's clip moved to another strip or deleted while items play it
+  follows the owner's answer 6 as a track's (one own clip holding its notes and locks, `src` 255); moved within its
+  strip, its items and own clips follow it. Answers 3 and 4 stay a track's. The scene rows move a strip's items and
+  own clips' `src` with its clips (`row_tl`), take them out with a row, and give them back.
+- Undo (`core/model.c`): `u_push_arr` (`c -10`) keeps a strip's timeline at `t` `FD_NT + s`; a strip's clip step
+  (`c -12`) any of its 80 clips; a return copied over the other (`TRACK_COPY`) takes its timeline and own clips with it,
+  and its undo gives them back.
+- The project file (`core/store.c`): format 5. The strips' timelines in the head as `"stl"` (`{"items", "aview",
+  "alane", "s"}` each, written where any strip has something), their own clips in `"sclips"` at places 16 to 79.
+  Format 4 is read as before (`"feverdream"` 1 to 5 read; 4 and 5 as 3 plus what they add). Deltas: a strip's items
+  and points in `"arrs"` with `t` 8, 9, 10; its view with the project's head.
+- The copy of the project across the threads (`core/cross.c`): the head without the strips' own clips and timelines,
+  which come by their own marks (`fd_dirty.sown`, a bit a strip's own clip; `fd_dirty.arr` bits 8 to 10), so a change
+  of the project's values copies about as much as before; pieces next to each other are one piece; `FD_NRNG` 256.
+- Tests: `tools/cliptest.c` (`test_strips`, 34 checks: every `ARR_*` command on each strip with undo and redo exact,
+  `ARR_EDIT` 0 to 8, the lanes' refusals, track and strip apart, strip to strip with its locks, answer 6 by a move
+  and a delete, a move within a strip, the rows, playing, a lane heard, `ARR_REC`, format 5 read back exactly and a
+  format 4 file; `wt_state` hashes the text as format 4 wrote it, so its pins stand); `tools/clipfuzz.c` (a strip a
+  third of the time in every clip command, `ARR_LAY`, `ARR_EDIT` 0 to 8 and `ARR_MODE` in the sequences; the item and
+  src rules over the strips; a new rule, `splayer`; G3 also leaves out the used mark of an empty chosen slot, answer
+  7); `tools/cmdtest.c` (the strips' `ARR_*` commands and `ARR_EDIT` 8 in the replayed sequence; a clip in the slot it
+  lays, answer 5); `tools/seqtest.c` (the model's calls take a track's `tl`).
+- The page's copy (`web/js/model.js`, answer 8): a delta's `"arrs"` entry with `t` 8 to 10 goes to `model.stl[t - 8]`, the
+  head's `"stl"`, which is among the keys written only while set; `web/test.mjs`: a copy kept by deltas alone follows
+  the strips' timelines (six changes, the last leaving none). The format written is 5: `web/test.mjs` (four checks)
+  and `web/host-test.mjs` (one) say so. The page's `w_arredit` sends no `pad` yet: `ARR_EDIT` 8 is Builder P's to call.
+- Found by clip-fuzz past the 200 seeds `make check` runs (1,000 seeds, 7 failing), not fixed here, for the design
+  session: a timeline item left naming a REC_CLIP slot that ended empty (seed 253); LINK to a session slot a row's
+  paste emptied (427, 701); with `ARR_MODE` 1, a player left on an own clip an undo let go until the next sixteenth
+  (308, 345, 887); an undo then redo after REC_CLIP and a move within its track (929).
+
+## 516. Lanes of any value: 16 a track or strip, 2,048 points (docs/ARRANGER-STRIPS-SPEC.md 5, answer 9)
+
+- `core/core.h`: a timeline's lanes are a list, `fd_alane al[FD_NAL]` (16) and `nal`: each a value (`inst`, `param`), shown,
+  its height (18 to 432, `FD_ALH_MIN`, `FD_ALH_MAX`) and `jump` (its value moves in steps: held from point to point). The
+  mixer's values are `inst` 0 with the track's numbers (a strip's as in 515), so a mixer's lane never follows an id.
+  A point names its lane by number (`fd_apt.lane`); `FD_NAPT` 2,048 a timeline (512 before). `alshow` and `alh` are gone:
+  each lane shows and has its height; `alfold` stays.
+- `core/model.c`: `m_al_find`, `m_al_add`, `m_al_del` (a lane out with its points, the later lanes' points following
+  them down), `m_apt_set`/`m_apt_clear` by lane, `m_apt_value` (in a line, or held), `m_apt_all` (the mixer's lanes, as
+  before). `m_lane_param`: the value a lane can be of, by answer 9: a value `PARAM_SET` would lock (`PF_LOCK`, the type's
+  `lock`) of the track's instrument, a kit pad's device or routing, an effect; a strip's effects. Not MIDI effects,
+  modulators or the sequencer. `m_lane_fix`: each lane's `jump` from its value (a project read). Undo keeps the lanes
+  with the timeline (`fd_tl`), and gives back how each shows as it is now (the view is no step).
+- Commands (`core/cmd.c`, `core/cmd.def`): new `ARR_ALANE` (128): a 0 the lane of device `d`'s value `b` (`d` 0, or the
+  mixer's own id: the mixer's), shown, made if it has none, a step of undo; result its number; refused `That value has
+  no lane: it cannot be automated` and `A track has 16 lanes: delete one first` (answer 9: for the owner's yes with the
+  round's report). a 1: lane `pad` out with its points, a step of undo. `ARR_LANE` with `pad` 0 or more: that lane by
+  number; `pad` -1 as before, the mixer's lane made and shown with its first point (refused when 16). Every refusal of
+  `ARR_LANE` now comes before its step of undo (before, a point refused for room left a step). `ARR_VIEW` 1 and 2 with
+  `pad` a lane by number; heights 18 to 432. `TRACK_COPY` and a return copied move a device's lanes to the copy's ids.
+- Playing (`core/seq.c`, `core/dsp.c`, `core/fx.c`), while the arrangement plays: the mixer's lanes as before; a lane of
+  an instrument's or kit pad's value goes in with the clip's lanes that play by themselves (`d_lanes_tl`, `d_lanes`),
+  under the clip's own lane of the same value, and is let go (the knob's value again) when it no longer holds; a lane of
+  an effect's value is a layer of its own (`x_tlanes`, `TLM`, `TLV`), under a step's lock and a clip's own lane; a
+  strip's lanes of its effects go in with its clip's lanes (`x_slanes`), under them. A step's lock wins on its step,
+  then a clip's own lane, then the timeline's lane, then the knob; mappings and macros on top (answer 9). A lane whose
+  device is gone matches nothing and plays nothing; it plays again when the id comes back (undo).
+- Found, not changed (for the design session): on a track's effects a clip's own lanes that play by themselves
+  (`LNM`, `x_lanes`) reach the knobs' pictures (`x_lock_held`) but not the sound: `x_insert_one` applies a step's locks
+  only. They also write the step locks' values (`LKV`). The timeline's lanes do not use that path.
+- The file (`core/store.c`, format 5): a timeline's `"alanes":[device id, value id, shown, height, ...]`, `"alfold"`
+  and `"apts":[sixteenth, lane, value, ...]`, in place of format 4's `"aview"` and `"alane"`, which are still read (a
+  lane for each of the mixer's values shown or with points, in the mixer's order, its height). Deltas' `"arrs"` carry
+  `items`, `alanes`, `alfold` and `apts`. `web/js/model.js` takes those four for a track or a strip.
+- Tests: `tools/cliptest.c` (`test_lanes`, 15 checks: a lane added, one step, exact; found again, nothing kept; the
+  refusals, nothing changed; 16 lanes; a lane taken out, its points and the later ones'; 2,048 points; an effect's lane
+  heard in a line; a step's lock over it; a lane asleep and awake again; `TRACK_COPY`; a return's effect's lane; format 5
+  read back; a format 4 file's lanes; `wt_state` writes a track with no lanes as format 4 did, so its pins stand;
+  `strip_round` takes a full journal); `tools/cmdtest.c` (`ARR_ALANE`, a point by lane number, a height of 300);
+  `tools/seqtest.c` (a point's lane); `web/test.mjs` (the timeline's points as `apts`; the strips' delta test reordered,
+  since a lane stays when its points are cleared).
+
 ## 523. The arranger's loop bar: 10 dots tall, white handles (docs/ARRANGER-STRIPS-SPEC.md 1)
 
 - `web/js/main/05-session.js` (`drawArrange`): `LSH` 10 (was 6); the tracks, the ruler and the corner 4 dots lower.

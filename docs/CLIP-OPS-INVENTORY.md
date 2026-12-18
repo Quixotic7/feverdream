@@ -274,3 +274,30 @@ Each is pinned as it is by a check in `clip-test` named with its number. None wa
    paste's recorded-slot words for this; the move's was left. New words need the owner.
 8. **A copied scene outlives its project.** `g_rowcb` is not cleared by `halt`: a scene copied in one project is pasted
    into the next one, made or opened. A held clip is forgotten (`g_held_t = -1`, 366). Is that meant?
+
+## The strips' timelines (audit 515, docs/ARRANGER-STRIPS-SPEC.md 2)
+
+Return A, return B and the master (`t` `FD_NT + s`) have timelines as a track has (`P.stl[s]`, an `fd_tline`; a
+track's is `fd_track.tl`, the same fields): 64 items, lanes of 512 points, their view; and own clips 16 to 79
+(`P.sclip[s][16..79]`). `m_tl(p, t)` and `m_tclips(p, t)` give either kind's.
+
+- A strip's clip `c` is now 0 to 79 for the gate (`NTC`), as a track's; `CLIP_MOVE`, `CLIP_COPY`, `CLIP_HOLD`
+  and `CLIP_PUT` still take a strip's session clips only (their own checks, unchanged).
+- `CLIP_MOVE` of a strip's clip to another strip, and `CLIP_OP` 0 of a strip's session clip: the owner's answer 6 as
+  a track's (`tl_hold_of`, `tl_let_go`): the items that play it become one own clip holding its notes and locks,
+  `src` 255, and own clips that named it `src` 255. Within its strip, its items and own clips follow it. The steps
+  of undo: the strip's two clips (`sx_keep`), its timeline (`u_push_arr`, `c -10`, `t` `FD_NT + s`) and the own
+  clip's slot (`sx_keep`), one group. Answers 3 (the chosen clip) and 4 (the player stops) stay a track's alone.
+- `CLIP_OP` 0 of a strip's own clip that items play: emptied, kept a clip (the owner's choice b), as a track's.
+- The scene rows (`SCENE_OP` 1 to 3): a strip's items and own clips' `src` follow its rows as a track's
+  (`row_tl`); a row taken out takes the strips' items of it with it, and its undo gives them back; a row pasted
+  that leaves a slot empty under a strip's items keeps it a clip (F1).
+- `ARR_LAY` and `ARR_PUT` refuse an empty session slot, "No such clip, or no length", before anything changes (the
+  design session's answer 5), a track's and a strip's. `ARR_LAY` with `pad`: a track's clip onto a strip, or a
+  strip's onto a track, refused "Clips paste between tracks, or between returns and master"; a strip's onto another
+  strip, a clip of the strip's own with its locks carried as `CLIP_PUT` carries them (answer 1). A copy from
+  another row has `src` 255, so LINK is refused for it (answer 6).
+- `ARR_EDIT` 8: the item moved to track or strip `pad` from sixteenth `d`, by `ARR_LAY`'s rules and refusals, and
+  taken off its row; one group of undo (answer 3).
+- A refused `ARR_EDIT` 3 or 4 no longer makes its own clip first (the split's and the length's refusals now come
+  before it): before, the refusal left the own clip marked used (found by clip-fuzz).
