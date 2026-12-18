@@ -389,6 +389,21 @@ function clipEnd(t, c, E) {
   else { send("w_cliploop", t, c, A2, L2); send("w_clipspan", t, c, -1, -1, np); }      // (a loop from a step mid-page moved back: from the first step of the clip's new last page, 541)
   return E;
 }
+// The right-click list between the loop's marks on the clip editor's ruler (docs/BETA19-SPEC.md 5, docs/M0-AUDIT.md 542): the clip cropped to its
+// loop (CLIP_OP 4), or the loop copied into the next empty slot of the track (CLIP_OP 5), which is then chosen and shown, not played (answer 3).
+// The words are said once the engine has done it; a refusal says the engine's own
+function loopMenu(t, c) {
+  const cn = clipName(t, c).toUpperCase(), tn = trackName(t).toUpperCase();
+  openMenu(mouse.x, mouse.y, cn + " OF " + tn, [
+    { label: "CROP TO THE LOOP", tip: "Keep only what is in the loop, the loop now the whole clip. Undo brings back the rest", pick: () => {
+      const s0 = sentId; send("w_clipop", t, c, 4); landSay(sentId !== s0 ? sentId : 0, t, c, 0, cn + " OF " + tn + " CROPPED TO ITS LOOP"); } },
+    { label: "THE LOOP INTO A NEW CLIP", tip: "A new clip in the next empty slot of this track, holding what is in the loop. This clip stays as it is", pick: () => {
+      const T = tr(t); let k = -1;      // (the next empty slot after this clip's, wrapping, by the used bit, as DUPLICATE THE CLIP; a timeline's own clip: the first empty)
+      for (let i = c < 16 ? 1 : 0; i < 16 && k < 0; i++) { const q = c < 16 ? (c + i) % 16 : i; if (!(T.used >> q & 1)) k = q; }
+      if (k < 0) return say("NO EMPTY SLOT ON " + tn + ": DELETE A CLIP FIRST");
+      const s0 = sentId; send("w_clipop", t, c, 5, k);
+      landSay(sentId !== s0 ? sentId : 0, t, k, 0, "THE LOOP OF " + cn + " IS NOW CLIP " + (k + 1) + " OF " + tn, false, () => select(t, k)); } }]);
+}
 function drawClip() {
   const isx = showMaster && strip >= 0 && !!model;
   if (!isx && tr(sel.t).type === 3 && model) return drawAudioClip();
@@ -516,7 +531,8 @@ function drawClip() {
     clearTimeout(noteWheel.t); noteWheel.t = setTimeout(() => { const w = noteWheel; noteWheel = null; if (w) noteZoomEnd(w.c0, w.now); }, 300);
   };
   hit(gx, yg, gwid, RUL, { tip: "Drag up or down to zoom, sideways to move along; double-click to fit the clip", cursor: "move",
-    start: nStart, drag: nDrag, end: nEnd, dbl: () => { const c0 = cw; ui.cw = null; noteZoomEnd(c0, cwFit); } });
+    start: nStart, drag: nDrag, end: nEnd, dbl: () => { const c0 = cw; ui.cw = null; noteZoomEnd(c0, cwFit); },
+    menu: () => { const st = Math.floor(nAt(mouse.x)); if (st >= lpA && st < lpB) loopMenu(t, c); } });     // (between the loop's marks: its list, 542)
   {   // the loop's two marks, dragged along the ruler, each by bar or by step as the editor's zoom has it (a step under 8 dots wide: by bar; 8 or
       // wider, or with Shift: by step, 541). The start keeps the end, the end the start; both are sent as CLIP_LOOP, the loop's first step and length. The end past
       // the clip's last page makes the clip longer, to sixteen pages. One step of undo a let-go; while one is dragged, where it would land is said

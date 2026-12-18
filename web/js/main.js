@@ -2849,13 +2849,14 @@ function cutClip(t, c) {                                // held, then the slot e
 // more is said for it; a project opened, made new or replaced forgets them all (projectGone). No clock decides (docs/REFACTOR-SPEC.md, phase 1)
 let landWaits = [];                                     // [{ id, t, k, nl, words, quiet, ans, said }]
 const revAt = (rev) => !!model && model.rev != null && ((model.rev >>> 0) - (rev >>> 0) | 0) >= 0;     // the page's copy has reached this revision
-function landSay(id, t, k, nl, words, quiet = false) { if (id) landWaits.push({ id, t, k, nl, words, quiet, ans: null, said: null }); }      // (id 0: nothing was sent)
+function landSay(id, t, k, nl, words, quiet = false, then = null) { if (id) landWaits.push({ id, t, k, nl, words, quiet, then, ans: null, said: null }); }      // (id 0: nothing was sent; then: what follows it done, 542)
 function landWatch() {
   if (!landWaits.length || !model) return;
   const out = [];
   for (const q of landWaits) if (q.said == null && q.ans && revAt(q.ans.rev)) {
     const lost = Math.max(0, q.nl - (clipOf(model, q.t, q.k).locks || []).length);
     q.said = q.quiet ? "" : q.words + (lost ? ", " + lost + (lost > 1 ? " LOCKS DID NOT FIT" : " LOCK DID NOT FIT") : "") + ".";
+    if (q.then) q.then();
   }
   while (landWaits.length && landWaits[0].said != null) { const w = landWaits.shift().said; if (w) out.push(w); }
   if (out.length) say(out.join(" "));
@@ -8043,10 +8044,14 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const q = Q(); out.added = (q.pages | 0) >= 4 && (q.pages | 0) <= 6 && (q.len | 0) === (q.pages | 0) * 16 && (q.la | 0) === 0; out.wAdded = heard(); out.addedSpan = span();
       key("z", { metaKey: true }); await wait(500); frame1(); out.oneUndo = span() === "0,48,3";
       // held on to sixteen pages: the roll pans right when the last page goes out of sight; the words of sixteen once
-      em = btn(/^The loop's end: step 48\./); let maxSx = 0, sixteenAt = -1, after = "";
-      if (em) await hold(em, right, 18000, (i) => { maxSx = Math.max(maxSx, geo().sx); if (sixteenAt < 0 && (Q().pages | 0) === 16 && /SIXTEEN PAGES LONG/.test(heard())) { sixteenAt = i; flash.text = ""; } if (sixteenAt >= 0 && i > sixteenAt + 12) after = after || heard() || "-"; });
-      const e16 = Q().len | 0;      // (where the pointer is, by step at this zoom: the grid's edge moved past the held pointer as pages were added, 541)
-      out.sixteen = (Q().pages | 0) === 16 && (Q().la | 0) === 0 && e16 >= 240; out.saidOnce = sixteenAt >= 0 && after === "-"; out.pannedRight = maxSx > 0; out.notNarrower = !narrower;
+      em = btn(/^The loop's end: step 48\./); let maxSx = 0, sixteenAt = -1, after = "", g16e = geo();
+      if (em) await hold(em, right, 18000, (i) => { const gi = geo(); if (gi.sx > g16e.sx) g16e = gi; maxSx = Math.max(maxSx, geo().sx); if (sixteenAt < 0 && (Q().pages | 0) === 16 && /SIXTEEN PAGES LONG/.test(heard())) { sixteenAt = i; flash.text = ""; } if (sixteenAt >= 0 && i > sixteenAt + 12) after = after || heard() || "-"; });
+      // the end where the held pointer is, by the zoom's rule (541): on its step while a step is 8 dots wide or more (sixteen pages fitted: 8), else
+      // on the nearest bar line, by the grid as drawn at the last pan right, where the end was last taken to the pointer (once the end is in, the
+      // clip's view ends with it, and the roll comes back). (The grid's edge moved past the held pointer as pages were added, so it need not be step 256)
+      const e16 = Q().len | 0, st16 = (right - g16e.ox - g16e.gx) / g16e.cw + g16e.sx, want16 = Math.min(256, g16e.cw >= 8 ? Math.round(st16) : Math.round(st16 / 16) * 16);
+      out.cw16 = g16e.cw; out.e16 = e16; out.want16 = want16;
+      out.sixteen = (Q().pages | 0) === 16 && (Q().la | 0) === 0 && e16 === want16; out.saidOnce = sixteenAt >= 0 && after === "-"; out.pannedRight = maxSx > 0; out.notNarrower = !narrower;
       // the end mark held at the left edge: the roll pans left, the loop's end with the pointer
       frame1(); const sx0 = geo().sx; em = btn(new RegExp("^The loop's end: step " + e16 + "\\."));
       if (em) await hold(em, left, 1150);
@@ -10450,6 +10455,63 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.loop541Result = out; console.log("THE LOOP BY STEP OR BAR page check", JSON.stringify(out));
     return out;
   },
+  // The right-click list between the loop's marks on the clip editor's ruler (docs/BETA19-SPEC.md 5, answer 3; docs/M0-AUDIT.md 542): on a clip of
+  // three pages with notes on steps 3, 21 and 41 and its loop steps 17 to 32, a right-click on the ruler outside the loop opens nothing; inside it,
+  // the list titled with the clip and the track, its two rows and their tips. THE LOOP INTO A NEW CLIP: the next empty slot after the clip's
+  // holds the loop (its note on step 5, a page long), is chosen and not played, said; the source as it was. CROP TO THE LOOP: the clip is its
+  // loop, said; again, the engine's refusal said; one undo brings the rest back. Every slot of the track used: the row says so and sends
+  // nothing. -> fdSelfTest.menu542Result
+  menu542: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o }));
+    const rclick = (x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new MouseEvent("contextmenu", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 2, bubbles: true })); frame1(); };
+    const pick = (l) => { const q = menu && menu.items.find((r) => r.label === l); menu = null; if (q) q.pick(); return !!q; };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); ui.tab = 0; ui.bopen = false; ui.cw = 8;
+    frame1(); frame1();
+    const t = 1, used = () => tr(t).used | madeOf(t), k = [...Array(8).keys()].find((q) => q > 0 && !(used() >> q & 1));
+    const shape = (c) => { const q = clipOf(model, t, c); return [q.la | 0, q.lo | 0, q.len | 0, q.pages | 0].join() + ":" + (q.notes || []).map((n) => n[0]).join(); };
+    const sl = { x: t * CW + TOPX + (CW >> 1) + 6, y: rowY(k) + (ROW >> 1) };
+    stPress(sl.x, sl.y); stPress(sl.x, sl.y); await wait(500);
+    send("w_clipspan", t, k, 0, 48, 3); await wait(300);
+    for (const s of [2, 20, 40]) send("w_toggle", t, k, s, 60);
+    send("w_cliploop", t, k, 16, 16); await wait(500); frame1(); rollX = 0; frame1();
+    out.made = shape(k) === "1,0,16,3:2,20,40";
+    const ruler = hits.find((h) => h.y >= TABY && /^Drag up or down to zoom, sideways to move along/.test(h.tip || "") && h.menu);
+    const xAt = (st) => loopGeo.ox + loopGeo.gx + Math.round((st - loopGeo.sx + 0.5) * loopGeo.cw), ry = ruler ? ruler.y + (ruler.h >> 1) : 0;
+    out.ruler = !!ruler;
+    if (ruler) {
+      rclick(xAt(5), ry); out.outsideNone = !menu; menu = null;
+      rclick(xAt(20), ry);
+      const cn = clipName(t, k).toUpperCase(), tn = trackName(t).toUpperCase();
+      out.title = !!menu && menu.title === cn + " OF " + tn;
+      out.rows = !!menu && menu.items.map((q) => q.label).join("|") === "CROP TO THE LOOP|THE LOOP INTO A NEW CLIP";
+      out.tips = !!menu && menu.items[0].tip === "Keep only what is in the loop, the loop now the whole clip. Undo brings back the rest"
+        && menu.items[1].tip === "A new clip in the next empty slot of this track, holding what is in the loop. This clip stays as it is";
+      // the loop into a new clip: the next empty slot after this clip's
+      let k2 = -1; for (let i = 1; i < 16 && k2 < 0; i++) if (!(tr(t).used >> ((k + i) % 16) & 1)) k2 = (k + i) % 16;
+      pick("THE LOOP INTO A NEW CLIP"); await wait(700); frame1();
+      out.newClip = k2 >= 0 && (tr(t).used >> k2 & 1) === 1 && shape(k2) === "0,0,16,1:4";
+      out.newChosen = sel.t === t && sel.c === k2 && tr(t).clip !== k2;
+      out.wNew = heard(); out.newSaid = out.wNew === "THE LOOP OF " + cn + " IS NOW CLIP " + (k2 + 1) + " OF " + tn + ".";
+      out.sourceKept = shape(k) === "1,0,16,3:2,20,40";
+      // crop: from the source's list
+      select(t, k); await wait(300); frame1(); rollX = 0; frame1();
+      rclick(xAt(20), ry); pick("CROP TO THE LOOP"); await wait(700); frame1();
+      out.cropped = shape(k) === "0,0,16,1:4"; out.wCrop = heard(); out.cropSaid = out.wCrop === cn + " OF " + tn + " CROPPED TO ITS LOOP.";
+      flash = null; frame1(); rclick(xAt(5), ry); pick("CROP TO THE LOOP"); await wait(700); frame1();
+      out.wAgain = heard(); out.again = out.wAgain === "THAT CLIP IS ITS LOOP ALREADY: THERE IS NOTHING TO CROP." && shape(k) === "0,0,16,1:4";
+      key("z", { metaKey: true }); await wait(700); frame1(); out.undo = shape(k) === "1,0,16,3:2,20,40";
+      // every slot used: the row says so and sends nothing
+      rclick(xAt(20), ry); const o = 16 + t * 20 + 5, u0 = S.state[o], s0 = sentId, sel0 = { ...sel };
+      S.state[o] = 0xffff; pick("THE LOOP INTO A NEW CLIP"); S.state[o] = u0;
+      out.full = sentId === s0 && heard() === "NO EMPTY SLOT ON " + tn + ": DELETE A CLIP FIRST" && sel.c === sel0.c;
+    }
+    out.ok = out.made && out.ruler && out.outsideNone && out.title && out.rows && out.tips && out.newClip && out.newChosen && out.newSaid && out.sourceKept
+      && out.cropped && out.cropSaid && out.again && out.undo && out.full;
+    window.fdSelfTest.menu542Result = out; console.log("THE LOOP'S LIST page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -11351,7 +11413,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -18247,6 +18309,21 @@ function clipEnd(t, c, E) {
   else { send("w_cliploop", t, c, A2, L2); send("w_clipspan", t, c, -1, -1, np); }      // (a loop from a step mid-page moved back: from the first step of the clip's new last page, 541)
   return E;
 }
+// The right-click list between the loop's marks on the clip editor's ruler (docs/BETA19-SPEC.md 5, docs/M0-AUDIT.md 542): the clip cropped to its
+// loop (CLIP_OP 4), or the loop copied into the next empty slot of the track (CLIP_OP 5), which is then chosen and shown, not played (answer 3).
+// The words are said once the engine has done it; a refusal says the engine's own
+function loopMenu(t, c) {
+  const cn = clipName(t, c).toUpperCase(), tn = trackName(t).toUpperCase();
+  openMenu(mouse.x, mouse.y, cn + " OF " + tn, [
+    { label: "CROP TO THE LOOP", tip: "Keep only what is in the loop, the loop now the whole clip. Undo brings back the rest", pick: () => {
+      const s0 = sentId; send("w_clipop", t, c, 4); landSay(sentId !== s0 ? sentId : 0, t, c, 0, cn + " OF " + tn + " CROPPED TO ITS LOOP"); } },
+    { label: "THE LOOP INTO A NEW CLIP", tip: "A new clip in the next empty slot of this track, holding what is in the loop. This clip stays as it is", pick: () => {
+      const T = tr(t); let k = -1;      // (the next empty slot after this clip's, wrapping, by the used bit, as DUPLICATE THE CLIP; a timeline's own clip: the first empty)
+      for (let i = c < 16 ? 1 : 0; i < 16 && k < 0; i++) { const q = c < 16 ? (c + i) % 16 : i; if (!(T.used >> q & 1)) k = q; }
+      if (k < 0) return say("NO EMPTY SLOT ON " + tn + ": DELETE A CLIP FIRST");
+      const s0 = sentId; send("w_clipop", t, c, 5, k);
+      landSay(sentId !== s0 ? sentId : 0, t, k, 0, "THE LOOP OF " + cn + " IS NOW CLIP " + (k + 1) + " OF " + tn, false, () => select(t, k)); } }]);
+}
 function drawClip() {
   const isx = showMaster && strip >= 0 && !!model;
   if (!isx && tr(sel.t).type === 3 && model) return drawAudioClip();
@@ -18374,7 +18451,8 @@ function drawClip() {
     clearTimeout(noteWheel.t); noteWheel.t = setTimeout(() => { const w = noteWheel; noteWheel = null; if (w) noteZoomEnd(w.c0, w.now); }, 300);
   };
   hit(gx, yg, gwid, RUL, { tip: "Drag up or down to zoom, sideways to move along; double-click to fit the clip", cursor: "move",
-    start: nStart, drag: nDrag, end: nEnd, dbl: () => { const c0 = cw; ui.cw = null; noteZoomEnd(c0, cwFit); } });
+    start: nStart, drag: nDrag, end: nEnd, dbl: () => { const c0 = cw; ui.cw = null; noteZoomEnd(c0, cwFit); },
+    menu: () => { const st = Math.floor(nAt(mouse.x)); if (st >= lpA && st < lpB) loopMenu(t, c); } });     // (between the loop's marks: its list, 542)
   {   // the loop's two marks, dragged along the ruler, each by bar or by step as the editor's zoom has it (a step under 8 dots wide: by bar; 8 or
       // wider, or with Shift: by step, 541). The start keeps the end, the end the start; both are sent as CLIP_LOOP, the loop's first step and length. The end past
       // the clip's last page makes the clip longer, to sixteen pages. One step of undo a let-go; while one is dragged, where it would land is said

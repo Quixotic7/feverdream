@@ -137,7 +137,7 @@ export const CALLS = {
   // where the clip loops: from page `la`, `len` steps long; pages: how many pages the clip has (-1: as it is)
   w_clipspan: ["CLIP_SPAN", (t, c, la, len, pages = -1) => F(t, c, la, len, pages)],
   w_cliploop: ["CLIP_LOOP", (t, c, a, len) => F(t, c, a, len)],      // the loop from step a, len steps long; the pages grow to its end (beta 19, 541)
-  w_clipop: ["CLIP_OP", (t, c, op) => F(t, c, op)],
+  w_clipop: ["CLIP_OP", (t, c, op, b = 0) => F(t, c, op, b)],      // (op 5: b the empty slot the loop goes into, 542)
   w_clipname: ["CLIP_NAME", (t, c, name) => F(t, c, 0, 0, 0, 0, { blob: ascii(name, 11) })],
   w_clipcopy: ["CLIP_COPY", (t0, c0, t1, c1) => F(t0, c0, t1, c1)],
   w_cliphold: ["CLIP_HOLD", (t, c) => F(t, c)],          // clip c of track t held as it is now, outside the project (docs/M0-AUDIT.md 366)

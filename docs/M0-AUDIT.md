@@ -17954,3 +17954,33 @@ same way on the engine of `cea6054`, so they were there before (531's note); the
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 67 of
 67 and 67 of 67, `restored.ok` true for every test of both.
+
+## 542. The loop's list on the clip editor's ruler: crop to the loop, or the loop into a new clip (docs/BETA19-SPEC.md 5, page part; answer 3)
+
+- `web/js/main/17-routes-lower.js`: the note editor's ruler has a right-click (`menu`) that opens `loopMenu` when the
+  step under the pointer lies between the loop's marks, and nothing elsewhere. The editor draws the ruler only for a
+  track's note clip, so an audio clip, a return's or the master's clip and a kit under LANES have no list.
+- `loopMenu(t, c)`: titled `{CLIP} OF {TRACK}` (`clipName`, `trackName`). CROP TO THE LOOP, tip `Keep only what is in
+  the loop, the loop now the whole clip. Undo brings back the rest`, sends `CLIP_OP` 4 (Builder E's 532). THE LOOP INTO A
+  NEW CLIP, tip `A new clip in the next empty slot of this track, holding what is in the loop. This clip stays as it is`,
+  sends `CLIP_OP` 5 with the slot in `b`: the next empty slot after the clip's, wrapping, by the `used` bit (as
+  DUPLICATE THE CLIP), or for a timeline's own clip (16 to 79) the track's first empty slot. With none empty it says
+  `NO EMPTY SLOT ON {TRACK}: DELETE A CLIP FIRST` and sends nothing.
+- Said once the engine has done it (`landSay`): `{CLIP} OF {TRACK} CROPPED TO ITS LOOP.` and `THE LOOP OF {CLIP} IS NOW
+  CLIP n OF {TRACK}.`; then the new clip is chosen and shown in the editor, not played (answer 3): `landSay` takes a
+  `then`, run when its words are (`web/js/main/04-library.js`). A refusal is said in the engine's words, as any
+  command's.
+- `web/js/cmds.js`: `w_clipop` carries `b` (0 for every other op, as before).
+- Self-test `menu542`: on a three-page clip with notes on steps 3, 21 and 41 and its loop steps 17 to 32, a right-click
+  on the ruler outside the loop opens nothing; inside, the title, the two rows and their tips; THE LOOP INTO A NEW CLIP
+  makes the next empty slot a page with its note on step 5, chosen and not played, said, the source as it was; CROP TO
+  THE LOOP makes the clip that page, said; again, the engine's refusal said; one undo brings the three pages back; every
+  slot used, the row says so and sends nothing.
+- `edge368` (the design session's question on 541): its end held past the right edge to sixteen pages is checked against
+  the snap rule itself, not "240 or more": a step there is drawn 8 dots wide (sixteen pages fitted: `cwFit` is never
+  under 8), so the end is on the held pointer's step, by the grid as drawn at the last pan right (241 at 1600 by 1000);
+  under 8 dots it would be on the nearest bar line. The snap was right; only the test changed.
+- `docs/WEB.md`: the loop's list; the ordered run is 68 (`menu542` after `loop541`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 68 of
+68 and 68 of 68, `restored.ok` true for every test of both.

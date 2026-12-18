@@ -468,13 +468,14 @@ function cutClip(t, c) {                                // held, then the slot e
 // more is said for it; a project opened, made new or replaced forgets them all (projectGone). No clock decides (docs/REFACTOR-SPEC.md, phase 1)
 let landWaits = [];                                     // [{ id, t, k, nl, words, quiet, ans, said }]
 const revAt = (rev) => !!model && model.rev != null && ((model.rev >>> 0) - (rev >>> 0) | 0) >= 0;     // the page's copy has reached this revision
-function landSay(id, t, k, nl, words, quiet = false) { if (id) landWaits.push({ id, t, k, nl, words, quiet, ans: null, said: null }); }      // (id 0: nothing was sent)
+function landSay(id, t, k, nl, words, quiet = false, then = null) { if (id) landWaits.push({ id, t, k, nl, words, quiet, then, ans: null, said: null }); }      // (id 0: nothing was sent; then: what follows it done, 542)
 function landWatch() {
   if (!landWaits.length || !model) return;
   const out = [];
   for (const q of landWaits) if (q.said == null && q.ans && revAt(q.ans.rev)) {
     const lost = Math.max(0, q.nl - (clipOf(model, q.t, q.k).locks || []).length);
     q.said = q.quiet ? "" : q.words + (lost ? ", " + lost + (lost > 1 ? " LOCKS DID NOT FIT" : " LOCK DID NOT FIT") : "") + ".";
+    if (q.then) q.then();
   }
   while (landWaits.length && landWaits[0].said != null) { const w = landWaits.shift().said; if (w) out.push(w); }
   if (out.length) say(out.join(" "));
