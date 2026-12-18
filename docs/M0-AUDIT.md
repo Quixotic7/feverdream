@@ -17424,3 +17424,18 @@ Tests: `make check` exit 0 (a first run lost three of `host-test`'s timing check
 the server's jobs 3,005 microseconds, at a load of about 4.5; the whole run again exited 0); `make golden` as recorded.
 Self-tests, two ordered runs on one freshly loaded page: 58 of 58 and 58 of 58, `restored.ok` true for every test of
 both.
+
+## 523. The arranger's loop bar: 10 dots tall, white handles (docs/ARRANGER-STRIPS-SPEC.md 1)
+
+- `web/js/main/05-session.js` (`drawArrange`): `LSH` 10 (was 6); the tracks, the ruler and the corner 4 dots lower.
+  Each end of the loop is a handle 3 dots wide and the strip's full height, `INK` while the loop is on and `DIM` while
+  it is off, the loop's colour (`HEADC` on, `GREY` off) between them. Each handle's grab zone is 4 dots, from its outer
+  edge inward (was 3), the sideways arrow over it. A loop under 10 dots wide (was 8) has no handles and is all middle.
+  The gestures, words and tips are those of 512.
+- Self-test `loop523`: the strip 10 dots and the tracks under it; on, both handles white over the strip's height, the
+  loop's colour inside them; the grab zones 4 dots wide at each end; off, the handles dim and the middle grey; a loop 9
+  dots wide has no handles, a middle hit, and is the loop's colour to its edges. It fails before the change (`LSH` 6).
+- `docs/WEB.md`: the loop's handles; the ordered run is 59 (`loop523` after `zoom513`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page (headless,
+1600 by 1000): 59 of 59 and 59 of 59, `restored.ok` true for every test of both.

@@ -761,7 +761,7 @@ nameIn.addEventListener("blur", () => renameEnd(true));
 // The timeline counts in sixteenths, sixteen to a bar (docs/mockups/arranger/NOTES.md 3). GRID: what laying, moving,
 // trimming, splitting, the loop, the playhead's click and a lane's points land on. BWD: a bar's width in dots, any
 // whole number from 12 to 96 (513): the page's own (ui.abwd), the project keeping the nearest of the four steps. The track list is 14 dots wider than it was, for each track's lanes button (5).
-const LSH = 6;                                          // the loop strip's height, over the ruler (512)
+const LSH = 10;                                         // the loop strip's height, over the ruler (512; 10 dots with its handles, 523)
 const TLW = 135, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
 const AGRID = [16, 8, 4, 2, 1], AGRIDW = ["BAR", "HALF BAR", "BEAT", "1/8", "1/16"], AZOOM = [12, 24, 48, 96];
 let BWD = 24;
@@ -1046,19 +1046,21 @@ function drawArrange() {
     // draws a new one, on; a drag on an end moves that end, on its middle the whole loop; a click turns it on or off
     const A = ln ? la : lastLoop[0], N = ln ? ln : lastLoop[1], lx = x16(A), lw = Math.max(1, x16(A + N) - lx), g16 = agrid();
     const span = (a, n) => { a = Math.max(0, a); n = Math.max(g16, n); if (a !== loopNow[0] || n !== loopNow[1] || !loopNow[2]) { loopNow = [a, n, 1, 1]; send("w_arrloop16", a, n); } };
+    const ends = lw >= 10;                              // (523: a loop under 10 dots wide has no handles, all middle)
     rect(gx, SY, gw, LSH, WELL);
     rect(lx, SY, lw, LSH, ln ? HEADC : GREY);
+    if (ends) { const hc = ln ? INK : DIM; rect(lx, SY, 3, LSH, hc); rect(lx + lw - 3, SY, 3, LSH, hc); }      // its handles: 3 dots, white, dim while off (523)
     hit(gx, SY, gw, LSH, { tip: "The loop. Drag along here to draw it", start: (p) => { loopNow = [A, N, ln ? 1 : 0, 0]; return asnap(posAt(p)); },
       drag: (d, p0) => { const e = asnap(posAt(mouse)); if (e !== p0) span(Math.min(p0, e), Math.abs(e - p0)); }, end: () => loopSaid() });
     const tip = "The loop, from " + posWords(A) + " to the end of " + loopEndWords(A + N - 1) + ". Drag its ends or its middle to change it; click to turn it " + (ln ? "off" : "on");
     const move = (a, n) => { if (ln) return span(a, n); lastLoop = [Math.max(0, a), Math.max(g16, n)]; };      // (off: only the kept loop moves, no step of undo, nothing said: answer 2)
-    const ends = lw >= 8, start0 = () => { loopNow = [A, N, ln ? 1 : 0, 0]; return 0; };
+    const start0 = () => { loopNow = [A, N, ln ? 1 : 0, 0]; return 0; };
     hit(lx, SY, lw, LSH, { tip, cursor: "move", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
       drag: (d) => move(asnap(A + d.dx / pw), N) });
     if (ends) {
-      hit(lx, SY, 3, LSH, { tip, cursor: "ew-resize", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
+      hit(lx, SY, 4, LSH, { tip, cursor: "ew-resize", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
         drag: (d) => { const a = Math.max(0, Math.min(A + N - g16, asnap(A + d.dx / pw))); move(a, A + N - a); } });
-      hit(lx + lw - 3, SY, 3, LSH, { tip, cursor: "ew-resize", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
+      hit(lx + lw - 4, SY, 4, LSH, { tip, cursor: "ew-resize", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
         drag: (d) => { const e = Math.max(A + g16, asnap(A + N + d.dx / pw)); move(A, e - A); } });
     }
   }

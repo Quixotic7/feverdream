@@ -4321,7 +4321,7 @@ nameIn.addEventListener("blur", () => renameEnd(true));
 // The timeline counts in sixteenths, sixteen to a bar (docs/mockups/arranger/NOTES.md 3). GRID: what laying, moving,
 // trimming, splitting, the loop, the playhead's click and a lane's points land on. BWD: a bar's width in dots, any
 // whole number from 12 to 96 (513): the page's own (ui.abwd), the project keeping the nearest of the four steps. The track list is 14 dots wider than it was, for each track's lanes button (5).
-const LSH = 6;                                          // the loop strip's height, over the ruler (512)
+const LSH = 10;                                         // the loop strip's height, over the ruler (512; 10 dots with its handles, 523)
 const TLW = 135, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
 const AGRID = [16, 8, 4, 2, 1], AGRIDW = ["BAR", "HALF BAR", "BEAT", "1/8", "1/16"], AZOOM = [12, 24, 48, 96];
 let BWD = 24;
@@ -4606,19 +4606,21 @@ function drawArrange() {
     // draws a new one, on; a drag on an end moves that end, on its middle the whole loop; a click turns it on or off
     const A = ln ? la : lastLoop[0], N = ln ? ln : lastLoop[1], lx = x16(A), lw = Math.max(1, x16(A + N) - lx), g16 = agrid();
     const span = (a, n) => { a = Math.max(0, a); n = Math.max(g16, n); if (a !== loopNow[0] || n !== loopNow[1] || !loopNow[2]) { loopNow = [a, n, 1, 1]; send("w_arrloop16", a, n); } };
+    const ends = lw >= 10;                              // (523: a loop under 10 dots wide has no handles, all middle)
     rect(gx, SY, gw, LSH, WELL);
     rect(lx, SY, lw, LSH, ln ? HEADC : GREY);
+    if (ends) { const hc = ln ? INK : DIM; rect(lx, SY, 3, LSH, hc); rect(lx + lw - 3, SY, 3, LSH, hc); }      // its handles: 3 dots, white, dim while off (523)
     hit(gx, SY, gw, LSH, { tip: "The loop. Drag along here to draw it", start: (p) => { loopNow = [A, N, ln ? 1 : 0, 0]; return asnap(posAt(p)); },
       drag: (d, p0) => { const e = asnap(posAt(mouse)); if (e !== p0) span(Math.min(p0, e), Math.abs(e - p0)); }, end: () => loopSaid() });
     const tip = "The loop, from " + posWords(A) + " to the end of " + loopEndWords(A + N - 1) + ". Drag its ends or its middle to change it; click to turn it " + (ln ? "off" : "on");
     const move = (a, n) => { if (ln) return span(a, n); lastLoop = [Math.max(0, a), Math.max(g16, n)]; };      // (off: only the kept loop moves, no step of undo, nothing said: answer 2)
-    const ends = lw >= 8, start0 = () => { loopNow = [A, N, ln ? 1 : 0, 0]; return 0; };
+    const start0 = () => { loopNow = [A, N, ln ? 1 : 0, 0]; return 0; };
     hit(lx, SY, lw, LSH, { tip, cursor: "move", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
       drag: (d) => move(asnap(A + d.dx / pw), N) });
     if (ends) {
-      hit(lx, SY, 3, LSH, { tip, cursor: "ew-resize", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
+      hit(lx, SY, 4, LSH, { tip, cursor: "ew-resize", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
         drag: (d) => { const a = Math.max(0, Math.min(A + N - g16, asnap(A + d.dx / pw))); move(a, A + N - a); } });
-      hit(lx + lw - 3, SY, 3, LSH, { tip, cursor: "ew-resize", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
+      hit(lx + lw - 4, SY, 4, LSH, { tip, cursor: "ew-resize", start: start0, click: () => loopTurn(la, ln), end: () => loopSaid(),
         drag: (d) => { const e = Math.max(A + g16, asnap(A + N + d.dx / pw)); move(A, e - A); } });
     }
   }
@@ -9812,6 +9814,33 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.zoom513Result = out; console.log("ZOOM page check", JSON.stringify(out));
     return out;
   },
+  // The loop bar (docs/M0-AUDIT.md 523): 10 dots tall, the tracks under it; each end a handle 3 dots wide and the strip's
+  // full height, white while the loop is on and dim while it is off, the loop's colour between; each handle's grab zone 4
+  // dots from its outer edge inward, the sideways arrow over it; a loop under 10 dots wide has no handles, all middle. -> fdSelfTest.loop523Result
+  loop523: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), near = (d, c) => { const e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const dot = (x, y) => window.fdSelfTest.dot(x, y);
+    if (showMaster) { showMaster = false; strip = -1; }
+    ui.bopen = false; ui.abwd = 24; setArrange(true); send("w_arrgrid", 4, -1); send("w_arrloop16", 32, 64); await wait(500); arrX = 0; frame1(); frame1();
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, bx = (p) => gx + Math.round(p * BWD / 16) - Math.round(arrX);
+    out.tall10 = LSH === 10 && ARY[0] === SY + 10 + HEAD;
+    const lx = bx(32), rx = bx(96), ys = [SY, SY + 4, SY + 9];
+    const handles = (c) => ys.every((y) => [0, 1, 2].every((i) => near(dot(lx + i, y), c) && near(dot(rx - 1 - i, y), c)));
+    out.onWhite = handles(INK) && near(dot(lx + 3, SY + 4), HEADC) && near(dot(rx - 4, SY + 4), HEADC) && near(dot(bx(64), SY + 4), HEADC);
+    const zone = (x) => hits.filter((q) => q.y === SY && q.h === LSH && q.x === x && q.cursor === "ew-resize");
+    out.grab4 = zone(lx).some((q) => q.w === 4) && zone(rx - 4).some((q) => q.w === 4);
+    const loop = () => [S.state[10] | 0, S.state[11] | 0];
+    send("w_arrloop16", 32, 0); lastLoop = [32, 64]; await wait(400); frame1();
+    out.offDim = loop()[1] === 0 && handles(DIM) && near(dot(bx(64), SY + 4), GREY);
+    send("w_arrloop16", 32, 6); await wait(400); frame1();       // 6 sixteenths at 24 dots a bar: 9 dots wide
+    const nl = bx(32), nr = bx(38);
+    out.narrow = nr - nl < 10 && !hits.some((q) => q.y === SY && q.h === LSH && q.cursor === "ew-resize") && near(dot(nl, SY + 4), HEADC) && near(dot(nr - 1, SY + 4), HEADC)
+      && hits.some((q) => q.y === SY && q.h === LSH && q.x === nl && q.cursor === "move");
+    out.ok = out.tall10 && out.onWhite && out.grab4 && out.offDim && out.narrow;
+    window.fdSelfTest.loop523Result = out; console.log("THE LOOP BAR page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -10713,7 +10742,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
