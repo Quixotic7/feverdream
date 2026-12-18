@@ -474,6 +474,7 @@ typedef struct {
     float insp[FD_NINS][FD_INSP];
     int8_t oct;
     uint8_t ssrc, sroot, sscale;        /* its pads' scale: where from (SS_*), and the track's own root and scale, used with SS_TRACK */
+    uint8_t col;                /* its colour: 0 its number's, else 1 + one of the eight (m_track_colour; docs/M0-AUDIT.md 548) */
     char name[12];
     char dname[12];             /* what its instrument holds is called, where that has a name of its own (docs/M0-AUDIT.md 64): the kit
                                    a Drum Rack was loaded or saved as, a synth's preset of a person's own. Empty: none */
@@ -590,8 +591,17 @@ typedef struct fd_project {
 } fd_project;
 
 extern fd_project P;
-extern const uint8_t FD_TRACK_COL[FD_NT], FD_TRACK_DIM[FD_NT];
-extern const uint8_t FD_TRACK_RGB[FD_NT][3];            /* each track's colour as red, green and blue, for a light given an exact colour */
+/* The eight track colours (docs/ARRANGER-FEEDBACK-SPEC.md 2, docs/M0-AUDIT.md 548), track n's default the n-th: each as the Move's palette has it,
+ * bright and dim, and as red, green and blue, for a light given an exact colour. Whoever colours a track asks m_track_*, never these by its number */
+#define FD_NTCOL 8
+extern const uint8_t FD_TRACK_COL[FD_NTCOL], FD_TRACK_DIM[FD_NTCOL];
+extern const uint8_t FD_TRACK_RGB[FD_NTCOL][3];
+extern const char *const FD_TRACK_COLNAME[FD_NTCOL];
+int m_track_colour_of(const fd_track *k, int t);        /* .. of a track of any project's, the t-th of it */
+int m_track_colour(int t);                              /* track t's colour, 0 to FD_NTCOL - 1: its own, or its number's */
+uint8_t m_track_col(int t);
+uint8_t m_track_dim(int t);
+const uint8_t *m_track_rgb(int t);
 
 void m_project_init(fd_project *p);
 void m_project_blank(fd_project *p);                   /* the same, every track empty: what a person's new project is */
@@ -826,6 +836,7 @@ void u_push_sclip(const char *what, int s, int ci);
 void u_push_strip_whole(const char *what, int s);       /* a strip whole, as it was: a step of undo (276) */
 void u_undo_drop(void);                                 /* the newest step put back and forgotten (276) */     /* a strip's clip, as it was: a step of undo (230) */
 void u_push_mix(const char *what, int t, int id);      /* one value of track t's mixer (MX_LEVEL ..), as one step of undo */
+void u_push_colour(const char *what, int t);          /* track t's colour kept, as one step of undo (548) */
 void u_push_launch(const char *what);                   /* the project's LAUNCH AT kept, as one step of undo */
 void u_push_row(const char *what, int rs);              /* a scene's row as cmd.c keeps it (rs), as one step of undo */
 void u_group_begin(const char *name);                   /* the steps pushed until u_group_end are one step of undo, named name (docs/M0-AUDIT.md 498) */

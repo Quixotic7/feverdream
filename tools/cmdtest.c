@@ -270,6 +270,7 @@ static void session(void)
     C(FC_ARR_EDIT, 2, -1, 400, 4, 0, 0);
     C(FC_ARR_EDIT, 2, -1, 416, 7, 0, 0);
     C(FC_ARR_GRID, -1, -1, 2, 3, 0, 0);                 /* .. the arrange view's GRID and zoom (audit 183) */
+    C(FC_TRACK_COLOUR, 1, -1, 5, 0, 0, 0);              /* .. a track's colour (docs/ARRANGER-FEEDBACK-SPEC.md 2, audit 548) */
     C(FC_TRACK_ARM, 2, -1, 1, 0, 0, 0);                 /* .. a track armed as well (docs/mockups/arm/NOTES.md) */
     C(FC_STRIP_FX, -1, -1, 0, 0, IN_LOFI, 0);           /* .. an effect in return A's second place, and DRIVE on the master (docs/M0-AUDIT.md 227) */
     C(FC_STRIP_FX, -1, -1, 2, 0, IN_DRIVE, 0);
@@ -950,6 +951,43 @@ int main(void)
         snprintf(d, sizeof d, "after the kind's undo: the row %s, LAUNCH AT %s, the tempo %s (%.1f), return A's lock %s", u2 ? "back" : "LEFT", u3 ? "back" : "LEFT",
                  u4 ? "back" : "LEFT", (double)P.bpm, u5 ? "off" : "LEFT ON");
         ok("a track's change of kind leaves a return's, the tempo's, LAUNCH AT's and a scene row's steps of undo whole", u1 && u2 && u3 && u4 && u5, d);
+    }
+
+    {   /* a track's colour (docs/ARRANGER-FEEDBACK-SPEC.md 2, docs/M0-AUDIT.md 548): its default its number's, set, let go, undone, joined, saved and read,
+         * carried by a copy as its name is, gone with the track */
+        char d[300];
+        static fd_project back;
+        char *t0, *t1;
+        size_t n0 = 0, n1 = 0;
+        int i, u, a1 = 1, a2, a3, a4, a5, a6, a7, a8;
+        fd_cmd j = { FC_TRACK_COLOUR, FD_CF_CONT, 0, 2, -1, -1, -1, 0, 0, 0, 0 };
+        fd_reply r;
+        m_project_blank(&P), u_clear();
+        for (i = 0; i < FD_NT; i++)
+            a1 &= m_track_colour(i) == i && m_track_col(i) == FD_TRACK_COL[i] && m_track_dim(i) == FD_TRACK_DIM[i] && m_track_rgb(i) == FD_TRACK_RGB[i];
+        t0 = st_to_text(&P, &n0);
+        a2 = C(FC_TRACK_COLOUR, 2, -1, 6, 0, 0, 0) && m_track_colour(2) == 6 && m_track_rgb(2) == FD_TRACK_RGB[6] && u_depth() == 1;
+        t1 = st_to_text(&P, &n1);
+        memset(&back, 0, sizeof back);
+        a3 = t1 && st_from_text(&back, t1, n1) && m_track_colour_of(&back.t[2], 2) == 6 && !back.t[1].col && strstr(t1, ",\"col\":6") && t0 && !strstr(t0, "\"col\"");
+        free(t1);
+        a4 = C(FC_TRACK_COLOUR, 2, -1, 6, 0, 0, 0) && u_depth() == 1;      /* its colour already: no step */
+        j.a = 5, fd_cmd_apply(&j, 0, 0, &r), j.a = 4, fd_cmd_apply(&j, 0, 0, &r);      /* a knob's run goes on with the step */
+        a4 &= m_track_colour(2) == 4 && u_depth() == 1 && r.result == 4;
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0), t1 = st_to_text(&P, &n1);
+        a5 = t1 && t0 && n1 == n0 && !memcmp(t0, t1, n0);
+        free(t1), free(t0);
+        C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+        a5 &= m_track_colour(2) == 4;
+        u = u_depth();
+        a6 = !C(FC_TRACK_COLOUR, 2, -1, 8, 0, 0, 0) && !C(FC_TRACK_COLOUR, 2, -1, -2, 0, 0, 0) && !C(FC_TRACK_COLOUR, FD_NT, -1, 1, 0, 0, 0) && u_depth() == u && m_track_colour(2) == 4;
+        a7 = C(FC_TRACK_COPY, 5, -1, 2, 0, 0, 0) && m_track_colour(5) == 4 && C(FC_TRACK_COPY, 6, -1, 1, 0, 0, 0) && m_track_colour(6) == 6      /* (a chosen one carried; a default one is the copy's own) */
+             && C(FC_TRACK_COPY, 4, -1, 2, 0, 0, 0) && m_track_colour(4) == 4 && !P.t[4].col;
+        C(FC_TRACK_TYPE, 2, -1, TY_KIT, 0, 0, 0);
+        a8 = m_track_colour(2) == 4 && C(FC_TRACK_CLEAR, 2, -1, 0, 0, 0, 0) && m_track_colour(2) == 2 && C(FC_UNDO, -1, -1, 0, 0, 0, 0) && m_track_colour(2) == 4
+             && C(FC_TRACK_COLOUR, 2, -1, -1, 0, 0, 0) && m_track_colour(2) == 2 && !P.t[2].col;
+        snprintf(d, sizeof d, "defaults %d, set %d, saved and read %d, joined %d, undo and redo %d, refused %d, copied %d, kind, removed and let go %d", a1, a2, a3, a4, a5, a6, a7, a8);
+        ok("a track's colour: its number's until set; a step of undo; saved, read, copied and removed as its name is", a1 && a2 && a3 && a4 && a5 && a6 && a7 && a8, d);
     }
 
     {   /* a play head on the last row when a row is put in above it: it stops, never past the last row, a track's (whose sixteenth up is an own clip
