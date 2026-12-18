@@ -156,7 +156,8 @@ Backspace, or DELETE THE POINTS in a chosen point's right-click, takes the chose
 
 **The lanes on the timeline** are read as the engine keeps them (format 5): a timeline's `alanes` (each lane a device's
 id, 0 for the mixer, and a value's id; whether it shows; its height), `alfold`, and `apts` (sixteenth, lane, value). The
-page names a lane by its number among them and sends `ARR_LANE` and `ARR_VIEW` with it in `pad`.
+page names a lane by its number among them and sends `ARR_LANE` and `ARR_VIEW` with it in `pad`. A row's own height is `"ah"` in the same place, dots, there
+only while it is not small (`ARR_VIEW` 3, audit 550).
 
 **Zoom.** On the arranger's ruler (the bar numbers) and the clip editor's (the step numbers over its notes), a drag
 up with the left or the middle button zooms in and down zooms out; sideways it moves along the time; the time under

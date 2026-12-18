@@ -746,6 +746,17 @@ static void enc_turned(int i, int d)
         }
         return;
     }
+    if (c_trow_colour(C.ov_sel)) {                      /* the track's colour, as the project's below (549) */
+        int n;
+        if (i != 0)
+            return;
+        C.acc[0] += d;
+        n = C.acc[0] / 6;
+        C.acc[0] -= n * 6;
+        if (n)
+            trow_colour_turn(n, 0);
+        return;
+    }
     if (C.ov == OV_PMENU) {                             /* the project's colour, a colour in six clicks */
         int n;
         if (i != 0 || C.ov_sel != 8)

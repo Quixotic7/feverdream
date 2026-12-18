@@ -510,6 +510,11 @@ void leds_update(uint32_t now)
             led_rgb(0, N_PAD0 + i, q[0] / 2, q[1] / 2, q[2] / 2);
             continue;
         }
+        if (c_trow_colour(C.ov_sel)) {                  /* a track's, while its row is chosen: as the project's (549) */
+            const uint8_t *q = m_track_rgb(C.trk);
+            led_rgb(0, N_PAD0 + i, q[0] / 2, q[1] / 2, q[2] / 2);
+            continue;
+        }
         if (C.ov == OV_PAGES) {
             pages_led(i);
             continue;

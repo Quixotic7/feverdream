@@ -1112,6 +1112,32 @@ static void test_strips(void)
     ok("the master's lane is its level alone: its pan refused, nothing changed", refused(FC_ARR_LANE, FD_NT + 2, -1, 0, 1, "The master's lane on the timeline is its level", why, sizeof why), why);
     ok("a strip's lanes shown, folded and their heights (ARR_VIEW): kept, no step of undo", CX(FC_ARR_VIEW, FD_NT + 2, -1, -1, 1, 0, 1, 0) != -1000 && stl(2)->nal == 1 && stl(2)->al[0].show
        && CX(FC_ARR_VIEW, FD_NT + 2, -1, -1, 2, 0, 50, 0) != -1000 && stl(2)->al[0].h == 50 && u_depth() == 1, "");
+    {   /* a row's own height (ARR_VIEW 3, 550): tracks and strips, its ends, small again; no step of undo, and an undo of the timeline leaves it; saved and read */
+        static fd_project back;
+        size_t n = 0;
+        char *tx, *t0;
+        int a1, a2, a3, a4;
+        fresh();
+        tx = st_to_text(&P, &n);
+        a1 = tx && !strstr(tx, "\"ah\"") && !P.t[3].ah && !stl(1)->ah;
+        t0 = tx;
+        a2 = CX(FC_ARR_VIEW, 3, -1, -1, 3, 0, 200, 0) == 200 && CX(FC_ARR_VIEW, FD_NT + 1, -1, -1, 3, 0, 5, 0) == FD_ARH_MIN
+             && CX(FC_ARR_VIEW, FD_NT + 2, -1, -1, 3, 0, 9999, 0) == FD_ALH_MAX && P.t[3].ah == 200 && stl(1)->ah == FD_ARH_MIN && stl(2)->ah == FD_ALH_MAX && u_depth() == 0;
+        tx = st_to_text(&P, &n);
+        memset(&back, 0, sizeof back);
+        a3 = tx && st_from_text(&back, tx, n) && back.t[3].ah == 200 && back.stl[1].ah == FD_ARH_MIN && back.stl[2].ah == FD_ALH_MAX && !back.t[2].ah && !back.stl[0].ah;
+        free(tx);
+        CX(FC_ARR_PUT, 3, -1, -1, 4, 1, 0, 0), CX(FC_ARR_VIEW, 3, -1, -1, 3, 0, 90, 0), CX(FC_UNDO, -1, -1, -1, 0, 0, 0, 0);
+        a4 = P.t[3].ah == 90 && !P.t[3].na;
+        CX(FC_UNDO, -1, -1, -1, 1, 0, 0, 0);
+        a4 &= P.t[3].ah == 90 && P.t[3].na == 1;
+        CX(FC_UNDO, -1, -1, -1, 0, 0, 0, 0);
+        CX(FC_ARR_VIEW, 3, -1, -1, 3, 0, 0, 0), CX(FC_ARR_VIEW, FD_NT + 1, -1, -1, 3, 0, 0, 0), CX(FC_ARR_VIEW, FD_NT + 2, -1, -1, 3, 0, -4, 0);
+        tx = st_to_text(&P, &n);
+        snprintf(why, sizeof why, "small %d, set %d, saved and read %d, kept by an undo and a redo %d, small again %d", a1, a2, a3, a4, tx && t0 && !strstr(tx, "\"ah\"") && !strcmp(tx, t0));
+        ok("a row's own height, a track's and a strip's (ARR_VIEW 3): kept, no step of undo, written only while not small", a1 && a2 && a3 && a4 && tx && t0 && !strcmp(tx, t0), why);
+        free(tx), free(t0);
+    }
     /* never between a track and a strip */
     fresh();
     notes(1, 0, 2);

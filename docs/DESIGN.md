@@ -282,7 +282,8 @@ Feverdream adds three meanings, each a variation of one above:
 - **Half-bright white on a track button**: the track is selected but belongs to the other bank (section 4).
 
 Default track colours run warm to cool so the two banks look different at a glance: tracks 1-4 orange, amber, yellow,
-chartreuse; tracks 5-8 turquoise, sky, periwinkle, purple. None is close to green, red, pink or blue.
+chartreuse; tracks 5-8 turquoise, sky, periwinkle, purple. None is close to green, red, pink or blue. A track may be
+given any of the eight (docs/ARRANGER-FEEDBACK-SPEC.md 2); every light of it, and the FM-1's screen, then has that one.
 
 
 **The knob lights are as bright as their values** (Screen system 2, the owner's). Each knob's light is its value,
@@ -1378,7 +1379,7 @@ down; a list or a page stays until Back, or the same shortcut again, and its ico
 |---|---|---|---|
 | 1 | The project: its name, then SAVE, SAVE INCREMENTAL, SAVE AS, RENAME, NEW, LOAD (the projects). A name is written with the wheel: turn for the letter, press to add it, Back takes one away | list | yes; the pads as projects are not |
 | 2 | Global Settings: Speech, Sound Out (Move or browser: the Move has its own sound at every launch and once Move is chosen, until LISTEN is clicked in a page), Exit to Move; then brightness, Wi-Fi, MIDI, workflow | list | Speech and Exit |
-| 3 | Track Settings: output, input, MIDI out and in, notes to, level, pan; then name, colour, voices | page | the seven named |
+| 3 | Track Settings: output, input, MIDI out and in, notes to, level, pan; then name, colour, voices | page | the seven named; a click opens the track's list: its name, a copy of it, its clips cleared, the track removed, presets, racks, and last its COLOUR, one of the eight track colours, on knob 1 and the click, the pads lit in it |
 | 4 | Track Type: SYNTH, SAMPLER, KIT, AUDIO, EMPTY (no instrument). A step of undo, so nothing is asked | list | yes |
 | 5 | Tempo and Groove: the wheel sets the tempo, Shift for tenths; further presses of the step tap it | page | the tempo; no groove |
 | 6 | Metronome on or off | at once | yes; no level on a hold |

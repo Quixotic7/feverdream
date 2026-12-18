@@ -5165,6 +5165,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             touch_view(t), touch_arr(t);
             break;
         }
+        if (k->a == 3) {                                /* its row's own height; 0: small (550) */
+            tr->ah = (uint16_t)(k->d <= 0 ? 0 : k->d < FD_ARH_MIN ? FD_ARH_MIN : k->d > FD_ALH_MAX ? FD_ALH_MAX : k->d);
+            r->result = tr->ah;
+            touch_view(t), touch_arr(t);
+            break;
+        }
         if ((k->a != 1 && k->a != 2) || k->pad >= tr->nal || (k->pad < 0 && (k->b < 0 || k->b > MX_LMUTE)))
             return refuse(r, "No such way to show a lane");
         if (k->pad < 0 && SXT(t) && !sx_lane_ok(t - FD_NT, k->b))

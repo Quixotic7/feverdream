@@ -408,6 +408,7 @@ typedef struct { uint32_t at; uint16_t len, off; uint8_t clip; } fd_arr;
 #define FD_NAL 16               /* a timeline's lanes */
 #define FD_ALH_MIN 18           /* a lane's height on the timeline, in dots */
 #define FD_ALH_MAX 432
+#define FD_ARH_MIN 14           /* a row's own height (docs/ARRANGER-FEEDBACK-SPEC.md 4, docs/M0-AUDIT.md 550): the least a page draws a small one; FD_ALH_MAX the most */
 /* A lane (audit 516): any of the mixer's values (inst 0: the timeline's own mixer, whatever its id; param by the track's numbers, MX_LEVEL,
  * MX_PAN, MX_S1, MX_S2, MX_LMUTE; a strip's MX_LEVEL, a return's MX_PAN and MX_LMUTE), or any lockable value of one of its devices, named by
  * the device's instance id and the value's id, as a lock names it. A lane whose device is gone stays, and plays nothing: it wakes if the
@@ -421,6 +422,7 @@ typedef struct { uint16_t pos; uint8_t lane, z; float v; } fd_apt;     /* a poin
     fd_arr arr[FD_NARR]; \
     uint16_t napt;              /* the points of its lanes on the timeline */ \
     uint8_t nal, alfold;        /* its lanes, packed from the front, and whether they are folded away */ \
+    uint16_t ah;                /* its row's height in dots, or 0: small, as the page works it out (550) */ \
     fd_alane al[FD_NAL]; \
     fd_apt apt[FD_NAPT];
 typedef struct { FD_TL_FIELDS } fd_tline;

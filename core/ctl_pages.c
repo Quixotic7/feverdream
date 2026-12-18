@@ -609,7 +609,7 @@ void ov_press(void)
             C.leave = 1;
         return;
     case OV_TRACK: {
-        const int what = C.trow[C.ov_sel & 7], tk = C.trk, step = C.ov_step;
+        const int what = C.trow[C.ov_sel % 12], tk = C.trk, step = C.ov_step;
         if (C.trow_sx) {                                /* a return's or the master's (281): its effects racks */
             const int st = FD_NT + (C.trow_sx - 1) % 3;
             C.ov = OV_NONE;
@@ -619,6 +619,10 @@ void ov_press(void)
         }
         char a[12];
         snprintf(a, sizeof a, "TRACK %d", tk + 1);
+        if (what == TR_COLOUR) {                        /* the next, and round; the list stays (549) */
+            trow_colour_turn(1, 1);
+            return;
+        }
         if (what == TR_NAME) {
             ov_open(OV_NAME);
             snprintf(C.nm, sizeof C.nm, "%.10s", t->name), C.nm_ch = 0, C.nm_for = NM_TRACK;

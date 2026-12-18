@@ -12,11 +12,11 @@ expect fx=1
 said REVERB ADDED
 cc 14 127
 wait 1300
-cc 49 127               # its settings, then a press: the track's list, SAVE FX RACK last
+cc 49 127               # its settings, then a press: the track's list, SAVE FX RACK then COLOUR last (549)
 step 3
 cc 49 0
 tap 3
-expect ovn=8
+expect ovn=9
 cc 14 7
 said Save effects rack: this track's audio effects with its macros and modulators
 tap 3

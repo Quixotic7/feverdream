@@ -13,7 +13,7 @@ cc 49 127               # Shift + a press: the track's own list
 tap 3
 cc 49 0
 expect ov=21
-expect ovn=7            # NAME, COPY TO, CLEAR, REMOVE, PRESETS, LOAD RACK, SAVE RACK
+expect ovn=8            # NAME, COPY TO, CLEAR, REMOVE, PRESETS, LOAD RACK, SAVE RACK, COLOUR (549)
 cc 14 5
 said Load rack: one of your racks in place of the whole track
 cc 14 1
