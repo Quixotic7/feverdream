@@ -294,6 +294,17 @@ static void session(void)
     C(FC_ARR_LANE, FD_NT + 2, -1, 0, MX_LEVEL, 8, 0.6f);
     C(FC_ARR_VIEW, FD_NT + 1, -1, 2, MX_PAN, 40, 0);
     cmd(FC_ARR_EDIT, 2, -1, -1, 3, 216, 8, 512, 0, 0, 0, 0);
+    {   /* lanes of any value (516): a lane of track 2's instrument's first value a step could lock, a point in it, the mixer's PAN lane added
+         * and taken out */
+        int pp;
+        for (pp = 0; pp < 64 && !m_lane_param(&P, 1, P.t[1].id_src, pp); pp++)
+            ;
+        C(FC_ARR_ALANE, 1, -1, 0, pp, (int32_t)P.t[1].id_src, 0);
+        cmd(FC_ARR_LANE, 1, -1, -1, P.t[1].nal - 1, 0, 0, 40, 0.7f, 0, 0, 0);
+        C(FC_ARR_ALANE, 1, -1, 0, MX_PAN, 0, 0);
+        cmd(FC_ARR_ALANE, 1, -1, -1, P.t[1].nal - 1, 1, 0, 0, 0, 0, 0, 0);
+        cmd(FC_ARR_VIEW, 1, -1, -1, 0, 2, 0, 300, 0, 0, 0, 0);
+    }
     C(FC_LAUNCH, 7, 2, 0, 0, 0, 0);
     C(FC_LAUNCH, 6, 4, 4, 0, 0, 0);
     C(FC_LAUNCH, 6, 5, 2, 0, 0, 0);

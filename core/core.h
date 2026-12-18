@@ -403,16 +403,24 @@ typedef struct { uint32_t at; uint16_t len, off; uint8_t clip; } fd_arr;
  * session is recorded into the arrangement, and played when the arrangement plays. A point is a value of one of the
  * mixer's (MX_LEVEL, MX_PAN, MX_S1, MX_S2, or MX_LMUTE) at a sixteenth of the timeline, sixteen to a bar. A value
  * moves in a line from point to point, and stays at the first before it and at the last after it; the mute jumps */
-#define FD_NAPT 512
-typedef struct { uint16_t pos; uint8_t param, z; float v; } fd_apt;
+#define FD_NAPT 2048            /* a timeline's points, all its lanes together (512 before: docs/ARRANGER-STRIPS-SPEC.md 5, audit 516) */
+#define FD_NAL 16               /* a timeline's lanes */
+#define FD_ALH_MIN 18           /* a lane's height on the timeline, in dots */
+#define FD_ALH_MAX 432
+/* A lane (audit 516): any of the mixer's values (inst 0: the timeline's own mixer, whatever its id; param by the track's numbers, MX_LEVEL,
+ * MX_PAN, MX_S1, MX_S2, MX_LMUTE; a strip's MX_LEVEL, a return's MX_PAN and MX_LMUTE), or any lockable value of one of its devices, named by
+ * the device's instance id and the value's id, as a lock names it. A lane whose device is gone stays, and plays nothing: it wakes if the
+ * device comes back. shown: under the item row; h: its height */
+typedef struct { uint32_t inst; uint8_t param, show, jump, z; uint16_t h; } fd_alane;     /* jump: its value moves in steps (not K_CONT): held from point to point (m_lane_fix) */
+typedef struct { uint16_t pos; uint8_t lane, z; float v; } fd_apt;     /* a point: lane, its place in the timeline's lanes */
 /* A timeline: its items, its lanes' points and how they show. A track has one (its fields, and `tl`), and so has each
  * strip (P.stl: return A, return B, the master; docs/ARRANGER-STRIPS-SPEC.md 2, docs/M0-AUDIT.md 515) */
 #define FD_TL_FIELDS \
     uint8_t na;                 /* items in its arrangement */ \
     fd_arr arr[FD_NARR]; \
     uint16_t napt;              /* the points of its lanes on the timeline */ \
-    uint8_t alshow, alfold;     /* which of its five lanes show under it on the timeline (a bit each, MX_*), and whether they are folded away */ \
-    uint8_t alh[MX_LMUTE + 1];  /* each lane's height there, in dots: 18 to 72 (docs/mockups/arranger/NOTES.md 5) */ \
+    uint8_t nal, alfold;        /* its lanes, packed from the front, and whether they are folded away */ \
+    fd_alane al[FD_NAL]; \
     fd_apt apt[FD_NAPT];
 typedef struct { FD_TL_FIELDS } fd_tline;
 
@@ -687,9 +695,15 @@ const fd_dev *m_return_dev(const fd_project *p, int bus);       /* its name, val
 fd_tline *m_tl(fd_project *p, int t);
 fd_clip *m_tclips(fd_project *p, int t);                /* its FD_NCA clips */
 int m_arr_at(const fd_tline *t, int pos);               /* the item that covers a sixteenth, or -1 */
-int m_apt_set(fd_tline *t, int pos, int param, float v);        /* a point of a timeline lane; 0: no room, or no such value */
-void m_apt_clear(fd_tline *t, int param, int from, int to);     /* its points from `from` up to (not at) `to`; param -1: of every lane */
-int m_apt_all(const fd_tline *t, float pos, float *v);          /* what its lanes hold at pos: a bit a value (MX_*), and each in v, MX_LMUTE + 1 of them */
+const fd_param *m_lane_param(fd_project *p, int t, uint32_t inst, int param);     /* a device's value a lane of track (or strip) t can be of: one a step could lock (answer 9); 0 none, or no such device now */
+void m_lane_fix(fd_project *p);                         /* every lane's jump set from its value, as the devices are now (a project read, a lane made) */
+int m_al_find(const fd_tline *t, uint32_t inst, int param);    /* its lane of that value, or -1 */
+int m_al_add(fd_tline *t, uint32_t inst, int param);    /* .. made if it has none, last, empty and not shown: its number; -1: it has FD_NAL */
+void m_al_del(fd_tline *t, int lane);                   /* a lane taken out with its points; the later ones move down one */
+int m_apt_set(fd_tline *t, int pos, int lane, float v); /* a point of lane `lane` (its number); 0: no room, or no such lane */
+void m_apt_clear(fd_tline *t, int lane, int from, int to);      /* its points from `from` up to (not at) `to`; lane -1: of every lane */
+float m_apt_value(const fd_tline *t, int lane, float pos, int jump, int *has);     /* what lane holds at pos: in a line from point to point, or (jump) held from each */
+int m_apt_all(const fd_tline *t, float pos, float *v);  /* what its mixer's lanes (inst 0) hold at pos: a bit a value (MX_*), and each in v, MX_LMUTE + 1 of them */
 int m_arr_put(fd_tline *t, int at, int len, int clip);  /* lays an item down (sixteenths), trimming what it covers. -1: full */
 int m_arr_lay(fd_tline *t, int at, int len, int clip, int off);     /* .. and `off` sixteenths into its clip */
 int m_own_slot(const fd_tline *t, const fd_clip *cl);   /* a slot for a clip of its own: an empty one, else one no item plays; -1 none */
@@ -1069,6 +1083,7 @@ void d_trigless(int t, const fd_clip *c, int step);
 /* the lanes of clip c that play by themselves, put where the playhead is (m_lanes_at): on the track's effects, its
  * mixer and what its instrument is sounding. c 0: the track plays no clip, and nothing is held. Every stretch */
 void d_lanes(int t, const fd_clip *c, int step, float frac);
+void d_lanes_tl(int t, const fd_lock *k, int n);       /* what the timeline's lanes of its devices hold now, under its clip's lanes (516): d_lanes takes them in */
 /* What is played, not what is kept (docs/M0-AUDIT.md 112): the values the newest note of each of a track's devices was
  * given that are not where their knobs stand. d_now_note is told of a note (add: what its own sources add to each of np
  * values, or 0; merge: a step with locks and no note, which adds to what holds). d_now_view writes them as words: how
@@ -1413,6 +1428,7 @@ void x_insert_reset(int t);
 void x_locks(int t, const fd_clip *c, int step);
 void x_lock_clear(int t);
 void x_lanes(int t, const fd_lock *k, const uint8_t *rel, int n);     /* what the lanes that play by themselves hold on its effects and its mixer now; n 0: nothing */
+void x_tlanes(int t, const fd_lock *k, int n);           /* what a track's timeline lanes hold on its effects now (516): under a step's lock and a clip's lane */
 void x_smix_arr(int s, int mask, const float *v);      /* .. a strip's (515): by the track's lanes, MX_LEVEL, a return's MX_PAN and MX_LMUTE */
 void x_mix_arr(int t, int mask, const float *v);       /* what its lanes on the timeline hold on its mixer now: under a step's lock and a clip's lane; mask 0: nothing */
 int x_mix_held(int t, const float **v);                /* a bit a value held on its mixer (MX_*, MX_LMUTE), and what at */

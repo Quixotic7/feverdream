@@ -421,6 +421,18 @@ static void silence(void)
  * While Q.arr is set the timeline chooses each track's clip: at every bar the track plays the item that covers it, from
  * that clip's start when the item begins there, and rests where there is none. An item entered part way through (the
  * transport started inside it, or the loop jumped into it) plays its clip from the start, not from the middle. */
+/* what a timeline's lanes of devices' values (not its mixer's) hold at pos, as locks: how many (516) */
+static int tl_locks(const fd_tline *tl, float pos, fd_lock *out)
+{
+    int i, n = 0, has;
+    for (i = 0; i < tl->nal; i++)
+        if (tl->al[i].inst) {
+            const float v = m_apt_value(tl, i, pos, tl->al[i].jump, &has);
+            if (has)
+                out[n].inst = tl->al[i].inst, out[n].param = tl->al[i].param, out[n].step = 0, out[n].v = v, n++;
+        }
+    return n;
+}
 static void arr_now(int64_t at, int force)             /* (the strips' timelines too, at FD_NT + s: 515) */
 {
     int t;
@@ -1359,6 +1371,25 @@ void q_process(float *l, float *r, int frames)
                 Q.apos++, arr_rec(g_anext), g_anext += FD_STEP;
         }
         fire(t1);
+        {                                               /* the timeline's lanes of devices' values, while the arrangement plays: under the clips' own lanes (516) */
+            float ap = 0;
+            const int on = Q.arr && q_arr_pos(&ap);
+            for (t = 0; t < FD_NT; t++) {               /* (an effect's to its own layer, x_tlanes; the instrument's and a kit pad's through the lanes, d_lanes) */
+                fd_lock tk[FD_NAL], fx[FD_NAL], in[FD_NAL];
+                const int n = on ? tl_locks(&P.t[t].tl, ap, tk) : 0;
+                int i, s, nf = 0, ni = 0;
+                for (i = 0; i < n; i++) {
+                    for (s = 0; s < FD_NINS && !(P.t[t].ins[s] != IN_NONE && P.t[t].id_ins[s] == tk[i].inst); s++)
+                        ;
+                    if (s < FD_NINS)
+                        fx[nf++] = tk[i];
+                    else
+                        in[ni++] = tk[i];
+                }
+                x_tlanes(t, fx, nf);
+                d_lanes_tl(t, in, ni);
+            }
+        }
         for (t = 0; t < FD_NT; t++) {                   /* the lanes that play by themselves, where each playhead is (core.h, LANE_*) */
             const fd_play *p = &Q.tr[t];
             const fd_clip *c = Q.playing && p->clip >= 0 && p->clip < FD_NCA && p->started && X[t].cur >= 0 && seq_of(t) == &Q_STEP
@@ -1373,10 +1404,26 @@ void q_process(float *l, float *r, int frames)
             const fd_play *p = &Q.sx[t];
             const int h = FD_NT + t;
             const fd_clip *c = Q.playing && p->clip >= 0 && p->clip < FD_NCA && p->started && X[h].cur >= 0 ? &P.sclip[t][p->clip] : 0;
-            fd_lock ek[FD_NLM];
-            uint8_t rel[FD_NLM];
+            fd_lock ek[FD_NLM + FD_NAL];
+            uint8_t rel[FD_NLM + FD_NAL];
             const float f = c && c->dir == DIR_FWD && p->dir > 0 && X[h].dur > 0 ? (float)(t1 - X[h].cur_t) / (float)X[h].dur : 0;
-            const int n = c && c->nlm ? m_lanes_at(c, X[h].cur, f, ek, rel) : 0;
+            int n = c && c->nlm ? m_lanes_at(c, X[h].cur, f, ek, rel) : 0;
+            {                                           /* .. its timeline's lanes of its effects' values, under them (516) */
+                fd_lock tk[FD_NAL];
+                float ap = 0;
+                const int tn = Q.arr && q_arr_pos(&ap) ? tl_locks(&P.stl[t], ap, tk) : 0;
+                int i, j;
+                for (i = 0; i < tn; i++) {
+                    for (j = 0; j < n && !(ek[j].inst == tk[i].inst && ek[j].param == tk[i].param); j++)
+                        ;
+                    if (j < n && !rel[j])
+                        continue;
+                    if (j == n && n < FD_NLM + FD_NAL)
+                        n++;
+                    if (j < n)
+                        ek[j] = tk[i], rel[j] = 0;
+                }
+            }
             x_slanes(t, ek, rel, n);
         }
         {                                               /* and a track's lanes on the timeline, while the arrangement plays (core.h, fd_apt) */

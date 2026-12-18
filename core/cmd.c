@@ -189,20 +189,29 @@ static int arr_write(int t, int param, float v)        /* t: a track, or FD_NT +
     fd_tline *tl;
     float ap;
     int pos;
+    int lane;
     if (!Q.arec || Q.arr || !q_arr_pos(&ap) || param < 0 || param > MX_LMUTE)
         return 0;
     pos = (int)ap;
     tl = m_tl(&P, t);
-    if (g_alast[t][param] >= 0 && pos > g_alast[t][param] + 1)
-        m_apt_clear(tl, param, g_alast[t][param] + 1, pos);
-    g_alast[t][param] = pos;
-    if (!m_apt_set(tl, pos, param, v))
+    if ((lane = m_al_add(tl, 0, param)) < 0)            /* (its mixer's lane, made if it has none: 516) */
         return 0;
-    if (!(tl->alshow >> param & 1))                     /* a lane written to shows (folded or not, as the track is) */
-        tl->alshow |= (uint8_t)(1u << param), touch_view(t);
+    if (g_alast[t][param] >= 0 && pos > g_alast[t][param] + 1)
+        m_apt_clear(tl, lane, g_alast[t][param] + 1, pos);
+    g_alast[t][param] = pos;
+    if (!m_apt_set(tl, pos, lane, v))
+        return 0;
+    if (!tl->al[lane].show)                             /* a lane written to shows (folded or not, as the track is) */
+        tl->al[lane].show = 1, touch_view(t);
     touch_arr(t);
     return 1;
 }
+static const fd_param *lane_param(int t, uint32_t inst, int param) { return m_lane_param(&P, t, inst, param); }
+static uint32_t lane_inst(int t, uint32_t inst)         /* the mixer by its id is the mixer: inst 0 */
+{
+    return SXT(t) ? (inst == SX_MIX_INST(t - FD_NT) ? 0 : inst) : inst == P.t[t].id_mix ? 0 : inst;
+}
+static const char *const NO_LANE_ROOM = "A track has 16 lanes: delete one first";
 /* a strip's lanes (515): its mixer's values as it has them, by the track's numbers. A return: its level (MX_LEVEL), pan (MX_PAN) and mute
  * (MX_LMUTE); the master: its level. id: the value of DV_SMIX0 + s, 0 the level, 1 a return's pan, 3 a return's mute; -1: none */
 static int sx_lane_ok(int s, int param) { return param == MX_LEVEL || (s < 2 && (param == MX_PAN || param == MX_LMUTE)); }
@@ -1182,6 +1191,7 @@ static int sx_clip_op(const fd_cmd *k)
     case FC_CLIP_HOLD: case FC_CLIP_PUT:                /* (its clip copied or cut and pasted by the keys, as a track's: 366) */
     case FC_CLIP_MOVE:                                  /* (its clip dragged to another slot, as a track's: 369) */
     case FC_ARR_PUT: case FC_ARR_DEL: case FC_ARR_MOVE: case FC_ARR_LANE: case FC_ARR_LAY: case FC_ARR_EDIT: case FC_ARR_VIEW:     /* (its timeline, as a track's: 515) */
+    case FC_ARR_ALANE:                                  /* (its lanes: 516) */
     case FC_TRACK_COPY:                                 /* (a return made a copy of the other whole: 276) */
     case FC_STEP_TOOL:                                  /* (the Move's clip tools on a return's or the master's clip: 278) */
     case FC_KIT_LOAD:                                   /* (an effects rack loaded on a return or the master: 281; any other kit or rack is refused there) */
@@ -2082,6 +2092,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                         break;
                     }
         }
+        for (i = 0; i < d->nal; i++)                    /* and its timeline's lanes of its devices (516) */
+            for (j = 0; j < n; j++)
+                if (was[j] && d->al[i].inst == was[j]) {
+                    d->al[i].inst = now[j];
+                    break;
+                }
         for (i = 0; i < d->nmap; i++)
             for (j = 0; j < n; j++)
                 if (was[j] && d->map[i].inst == was[j]) {
@@ -4782,29 +4798,83 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
 
     /* ---------------------------------------------------------------- the arrangement */
-    case FC_ARR_LANE: {                                 /* (a strip's at FD_NT + s: its level, a return's pan and mute, 515) */
+    case FC_ARR_LANE: {                                 /* (a strip's at FD_NT + s: its level, a return's pan and mute, 515; pad 0 and up: its lane by number, 516) */
         fd_tline *tr = m_tl(&P, t);
-        if (k->a < 0 || k->a > 2)
+        int lane = -1, i2;
+        float pv = k->v;
+        if (k->a < 0 || k->a > 2 || k->pad >= tr->nal)
             return refuse(r, "No such thing to do to a lane on the timeline");
-        if (k->a == 2 ? k->b < -1 || k->b > MX_LMUTE : k->b < 0 || k->b > MX_LMUTE)
-            return refuse(r, "The timeline has lanes for the level, the pan, the two sends and the mute");
-        if (SXT(t) && k->b >= 0 && !sx_lane_ok(t - FD_NT, k->b))
-            return refuse(r, t - FD_NT == 2 ? "The master's lane on the timeline is its level" : "A return's lanes on the timeline are its level, its pan and its mute");
+        if (k->pad >= 0)
+            lane = k->pad;
+        else {
+            if (k->a == 2 ? k->b < -1 || k->b > MX_LMUTE : k->b < 0 || k->b > MX_LMUTE)
+                return refuse(r, "The timeline has lanes for the level, the pan, the two sends and the mute");
+            if (SXT(t) && k->b >= 0 && !sx_lane_ok(t - FD_NT, k->b))
+                return refuse(r, t - FD_NT == 2 ? "The master's lane on the timeline is its level" : "A return's lanes on the timeline are its level, its pan and its mute");
+            lane = k->b >= 0 ? m_al_find(tr, 0, k->b) : -1;
+        }
         if (k->a != 2 && (k->d < 0 || k->d > 65535))
             return refuse(r, "No such place on the timeline");
+        if (k->a == 0) {                                /* (every refusal before anything is kept or changed) */
+            if (!(pv == pv))
+                return refuse(r, "That is not a number");
+            if (lane < 0 && tr->nal >= FD_NAL)
+                return refuse(r, NO_LANE_ROOM);
+            for (i2 = 0; lane >= 0 && i2 < tr->napt && !(tr->apt[i2].lane == lane && tr->apt[i2].pos == k->d); i2++)
+                ;
+            if (tr->napt >= FD_NAPT && (lane < 0 || i2 == tr->napt))
+                return refuse(r, "That track's lanes on the timeline have no room for another point");
+            if (lane >= 0 && tr->al[lane].inst) {       /* a device's value: kept within what it can be, as PARAM_SET keeps it */
+                const fd_param *q = lane_param(t, tr->al[lane].inst, tr->al[lane].param);
+                if (q)
+                    pv = q->kind == K_CONT ? (pv < 0 ? 0 : pv > 1 ? 1 : pv) : pv < q->min ? q->min : pv > q->max ? q->max : (float)(int)(pv + 0.5f);
+            }
+        }
         if (!(k->flags & FD_CF_CONT))                   /* a gesture's first change: a step of undo (docs/mockups/arranger/NOTES.md 5) */
             u_push_arr(k->a == 2 ? "CLEAR LANE" : "LANE POINT", t);
         if (k->a == 0) {
-            if (!(k->v == k->v))
-                return refuse(r, "That is not a number");
-            if (!m_apt_set(tr, k->d, k->b, k->b == MX_LMUTE ? (k->v > 0.5f ? 1.0f : 0.0f) : k->v))
-                return refuse(r, "That track's lanes on the timeline have no room for another point");
-        } else if (k->a == 1)
-            m_apt_clear(tr, k->b, k->d, k->d + 1);
-        else
-            m_apt_clear(tr, k->b, 0, 65536);
+            if (lane < 0) {                             /* the mixer's lane, made and shown as a point is put in it */
+                lane = m_al_add(tr, 0, k->b);
+                tr->al[lane].show = 1, touch_view(t);
+            }
+            m_apt_set(tr, k->d, lane, !tr->al[lane].inst && tr->al[lane].param == MX_LMUTE ? (pv > 0.5f ? 1.0f : 0.0f) : pv);
+        } else if (k->a == 1) {
+            if (lane >= 0)
+                m_apt_clear(tr, lane, k->d, k->d + 1);
+        } else if (lane >= 0 || (k->pad < 0 && k->b < 0))
+            m_apt_clear(tr, lane, 0, 65536);
         r->result = tr->napt;
         touch_arr(t);
+        break;
+    }
+    case FC_ARR_ALANE: {                                /* a lane added or taken out (docs/ARRANGER-STRIPS-SPEC.md 5, audit 516) */
+        fd_tline *tr = m_tl(&P, t);
+        if (k->a == 0) {                                /* a lane of device d's value b (d 0, or the mixer's own id: the mixer's), shown: made if it has none, a step of undo */
+            const uint32_t inst = lane_inst(t, (uint32_t)k->d);
+            int lane;
+            if (inst ? !lane_param(t, inst, k->b) : k->b < 0 || k->b > MX_LMUTE || (SXT(t) && !sx_lane_ok(t - FD_NT, k->b)))
+                return refuse(r, "That value has no lane: it cannot be automated");
+            if ((lane = m_al_find(tr, inst, k->b)) < 0) {
+                if (tr->nal >= FD_NAL)
+                    return refuse(r, NO_LANE_ROOM);
+                u_push_arr(g_name ? g_name : "ADD LANE", t);
+                lane = m_al_add(tr, inst, k->b);
+                if (inst)
+                    tr->al[lane].jump = (uint8_t)(lane_param(t, inst, k->b)->kind != K_CONT);
+                touch_arr(t);
+            }
+            tr->al[lane].show = 1;
+            r->result = lane;
+            touch_view(t);
+        } else if (k->a == 1) {                         /* lane pad taken out with every point in it: a step of undo */
+            if (k->pad < 0 || k->pad >= tr->nal)
+                return refuse(r, "No such thing to do to a lane on the timeline");
+            u_push_arr(g_name ? g_name : "DELETE LANE", t);
+            m_al_del(tr, k->pad);
+            r->result = tr->nal;
+            touch_arr(t), touch_view(t);
+        } else
+            return refuse(r, "No such thing to do to a lane on the timeline");
         break;
     }
     case FC_ARR_PUT:                                    /* (in bars, as before the timeline went by sixteenths) */
@@ -4853,21 +4923,36 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         r->result = P.arm;
         touch_project();
         break;
-    case FC_ARR_VIEW: {                                 /* how a track's lanes show on the timeline: kept with the project, no step of undo (a strip's too: 515) */
+    case FC_ARR_VIEW: {                                 /* how a track's lanes show on the timeline: kept with the project, no step of undo (a strip's too: 515; its lanes by number, 516) */
         fd_tline *tr = m_tl(&P, t);
-        if (SXT(t) && k->a != 0 && !sx_lane_ok(t - FD_NT, k->b))
-            return refuse(r, t - FD_NT == 2 ? "The master's lane on the timeline is its level" : "A return's lanes on the timeline are its level, its pan and its mute");
+        int lane = -1;
         if (k->a == 0) {                                /* folded away, or shown: a track that shows none shows LEVEL */
+            int i2, any = 0;
+            for (i2 = 0; i2 < tr->nal; i2++)
+                any |= tr->al[i2].show;
+            if (!k->b && !any) {
+                if ((lane = m_al_add(tr, 0, MX_LEVEL)) < 0)
+                    return refuse(r, NO_LANE_ROOM);
+                tr->al[lane].show = 1;
+            }
             tr->alfold = (uint8_t)(k->b != 0);
-            if (!tr->alfold && !tr->alshow)
-                tr->alshow = 1u << MX_LEVEL;
-        } else if (k->a == 1 && k->b >= 0 && k->b <= MX_LMUTE)
-            tr->alshow = (uint8_t)(k->d ? tr->alshow | 1u << k->b : tr->alshow & ~(1u << k->b));
-        else if (k->a == 2 && k->b >= 0 && k->b <= MX_LMUTE)
-            tr->alh[k->b] = (uint8_t)(k->d < 18 ? 18 : k->d > 72 ? 72 : k->d);
-        else
+            touch_view(t), touch_arr(t);
+            break;
+        }
+        if ((k->a != 1 && k->a != 2) || k->pad >= tr->nal || (k->pad < 0 && (k->b < 0 || k->b > MX_LMUTE)))
             return refuse(r, "No such way to show a lane");
-        touch_view(t);
+        if (k->pad < 0 && SXT(t) && !sx_lane_ok(t - FD_NT, k->b))
+            return refuse(r, t - FD_NT == 2 ? "The master's lane on the timeline is its level" : "A return's lanes on the timeline are its level, its pan and its mute");
+        lane = k->pad >= 0 ? k->pad : m_al_find(tr, 0, k->b);
+        if (lane < 0 && k->a == 1 && !k->d)             /* (a mixer's lane it has not: hidden already) */
+            break;
+        if (lane < 0 && (lane = m_al_add(tr, 0, k->b)) < 0)
+            return refuse(r, NO_LANE_ROOM);
+        if (k->a == 1)
+            tr->al[lane].show = (uint8_t)(k->d != 0);
+        else
+            tr->al[lane].h = (uint16_t)(k->d < FD_ALH_MIN ? FD_ALH_MIN : k->d > FD_ALH_MAX ? FD_ALH_MAX : k->d);
+        touch_view(t), touch_arr(t);                    /* (a lane made: its lanes are the timeline's too) */
         break;
     }
     default:

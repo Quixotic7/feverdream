@@ -1669,9 +1669,36 @@ double x_beats(void) { return g_beats; }
 static uint32_t LNM[FD_NT][FD_NINS];
 static uint8_t MKM[FD_NT], MLM[FD_NT], MAM[FD_NT];      /* (MAM: what its lanes on the timeline hold, under the other two) */
 static float MXV[FD_NT][8], MAV[FD_NT][8], MXO[FD_NT][8];
-void x_insert_reset(int t) { memset(LKM[t], 0, sizeof LKM[t]), memset(LNM[t], 0, sizeof LNM[t]); }       /* after the chain is changed: no step's hold is left on a place that now holds another effect */
+static uint32_t TLM[FD_NT][FD_NINS];
+void x_insert_reset(int t) { memset(LKM[t], 0, sizeof LKM[t]), memset(LNM[t], 0, sizeof LNM[t]), memset(TLM[t], 0, sizeof TLM[t]); }       /* after the chain is changed: no step's hold is left on a place that now holds another effect */
 void x_lock_clear(int t) { memset(LKM[t], 0, sizeof LKM[t]), MKM[t] = 0; }
-int x_lock_held(int t, int slot, const float **v) { *v = LKV[t & (FD_NT - 1)][slot & (FD_NINS - 1)]; return LKM[t & (FD_NT - 1)][slot & (FD_NINS - 1)] | LNM[t & (FD_NT - 1)][slot & (FD_NINS - 1)]; }
+/* what the timeline's lanes hold on a track's effects (516): a layer of its own, under a step's lock and a clip's own lane (TLM above) */
+static float TLV[FD_NT][FD_NINS][FD_INSP], XHV[FD_NT][FD_NINS][FD_INSP];
+void x_tlanes(int t, const fd_lock *k, int n)
+{
+    const fd_track *tr = &P.t[t &= FD_NT - 1];
+    int i, s;
+    memset(TLM[t], 0, sizeof TLM[t]);
+    for (i = 0; i < n; i++, k++)
+        for (s = 0; s < FD_NINS && k->param < FD_INSP; s++)
+            if (tr->ins[s] != IN_NONE && tr->id_ins[s] == k->inst)
+                TLM[t][s] |= 1u << k->param, TLV[t][s][k->param] = k->v;
+}
+int x_lock_held(int t, int slot, const float **v)
+{
+    uint32_t lk, tm;
+    int i;
+    t &= FD_NT - 1, slot &= FD_NINS - 1;
+    lk = LKM[t][slot] | LNM[t][slot], tm = TLM[t][slot] & ~lk;
+    if (!tm) {
+        *v = LKV[t][slot];
+        return (int)lk;
+    }
+    for (i = 0; i < FD_INSP; i++)                       /* (the timeline's under the clip's: 516) */
+        XHV[t][slot][i] = (tm >> i & 1u) ? TLV[t][slot][i] : LKV[t][slot][i];
+    *v = XHV[t][slot];
+    return (int)(lk | tm);
+}
 void x_mix_arr(int t, int mask, const float *v)
 {
     MAM[t &= FD_NT - 1] = (uint8_t)mask;
@@ -2528,10 +2555,13 @@ void x_insert_one(int t, int s, float *l, float *r, int n)
         return;
     memcpy(held, p, sizeof held);
     i = md_mod(t, tr->id_ins[s], held, FD_INSP);        /* where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2) */
-    if (LKM[t][s] || i) {                               /* a step's locks hold some of its values, over that */
+    if (LKM[t][s] || TLM[t][s] || i) {                  /* a step's locks hold some of its values, over that; the timeline's lanes under a step's lock and a
+                                                           clip's own lane (516) */
         for (i = 0; i < FD_INSP; i++)
             if ((LKM[t][s] >> i) & 1u)
                 held[i] = LKV[t][s][i];
+            else if ((TLM[t][s] >> i & 1u) && !(LNM[t][s] >> i & 1u))
+                held[i] = TLV[t][s][i];
         p = held;
     }
     q->cls->process(q->st, p, &x, l, r, n);

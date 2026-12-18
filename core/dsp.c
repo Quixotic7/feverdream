@@ -2131,14 +2131,40 @@ void d_trigless(int t, const fd_clip *c, int step)
  * has moved, or a new step begins (so a note played by hand is no more than a step behind): a synth's voices by its
  * own lock call, a kit's sampler voices one by one. A STEP lane off its steps gives the value back: once, the
  * device's own again */
-static struct { uint8_t n, any; int16_t step; uint32_t inst[FD_NLM]; uint8_t par[FD_NLM], act[FD_NLM]; float v[FD_NLM]; } LNS[FD_NT];
+#define NLT (FD_NLM + 2 * FD_NAL)                         /* a clip's lanes, the timeline's under them, and the timeline's let go (516) */
+static struct { uint8_t n, any; int16_t step; uint32_t inst[NLT]; uint8_t par[NLT], act[NLT], tl[NLT]; float v[NLT]; } LNS[FD_NT];
+static fd_lock TLK[FD_NT][FD_NAL];                      /* the timeline's lanes of its devices this block (d_lanes_tl), as locks */
+static uint8_t TLN[FD_NT];
+void d_lanes_tl(int t, const fd_lock *k, int n)
+{
+    t &= FD_NT - 1, n = n < 0 ? 0 : n > FD_NAL ? FD_NAL : n;
+    memcpy(TLK[t], k, sizeof(fd_lock) * (size_t)n), TLN[t] = (uint8_t)n;
+}
 void d_lanes(int t, const fd_clip *c, int step, float frac)
 {
-    fd_lock ek[FD_NLM];
-    uint8_t rel[FD_NLM], send[FD_NLM];
+    fd_lock ek[NLT];
+    uint8_t rel[NLT], send[NLT], fromtl[NLT];
     const fd_track *tr = &P.t[t &= FD_NT - 1];
-    const int n = c && c->nlm ? m_lanes_at(c, step, frac, ek, rel) : 0;
+    int n = c && c->nlm ? m_lanes_at(c, step, frac, ek, rel) : 0;
     int i, j, any = 0;
+    memset(fromtl, 0, sizeof fromtl);
+    for (i = 0; i < TLN[t]; i++) {                      /* the timeline's lanes, under the clip's own lanes of the same values (answer 9, 516) */
+        for (j = 0; j < n && !(ek[j].inst == TLK[t][i].inst && ek[j].param == TLK[t][i].param); j++)
+            ;
+        if (j < n && !rel[j])
+            continue;
+        if (j == n && n < NLT)
+            n++;
+        if (j < n)
+            ek[j] = TLK[t][i], rel[j] = 0, fromtl[j] = 1;
+    }
+    for (i = 0; i < LNS[t].n; i++)                      /* a timeline's lane no longer held: let go, the device's own value again, unless a clip's lane holds it */
+        if (LNS[t].tl[i] && LNS[t].act[i]) {
+            for (j = 0; j < n && !(ek[j].inst == LNS[t].inst[i] && ek[j].param == LNS[t].par[i]); j++)
+                ;
+            if (j == n && n < NLT)
+                ek[n].inst = LNS[t].inst[i], ek[n].param = LNS[t].par[i], ek[n].step = (uint16_t)step, ek[n].v = LNS[t].v[i], rel[n] = 1, fromtl[n] = 1, n++;
+        }
     if (!n && !LNS[t].any)
         return;
     x_lanes(t, ek, rel, n);
@@ -2198,7 +2224,7 @@ void d_lanes(int t, const fd_clip *c, int step, float frac)
     }
     LNS[t].n = (uint8_t)n, LNS[t].any = n > 0, LNS[t].step = (int16_t)step;
     for (i = 0; i < n; i++)
-        LNS[t].inst[i] = ek[i].inst, LNS[t].par[i] = ek[i].param, LNS[t].act[i] = !rel[i], LNS[t].v[i] = ek[i].v;
+        LNS[t].inst[i] = ek[i].inst, LNS[t].par[i] = ek[i].param, LNS[t].act[i] = !rel[i], LNS[t].v[i] = ek[i].v, LNS[t].tl[i] = fromtl[i];
 }
 
 float d_live(int t, int id)

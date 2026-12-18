@@ -17479,3 +17479,45 @@ both.
   session: a timeline item left naming a REC_CLIP slot that ended empty (seed 253); LINK to a session slot a row's
   paste emptied (427, 701); with `ARR_MODE` 1, a player left on an own clip an undo let go until the next sixteenth
   (308, 345, 887); an undo then redo after REC_CLIP and a move within its track (929).
+
+## 516. Lanes of any value: 16 a track or strip, 2,048 points (docs/ARRANGER-STRIPS-SPEC.md 5, answer 9)
+
+- `core/core.h`: a timeline's lanes are a list, `fd_alane al[FD_NAL]` (16) and `nal`: each a value (`inst`, `param`), shown,
+  its height (18 to 432, `FD_ALH_MIN`, `FD_ALH_MAX`) and `jump` (its value moves in steps: held from point to point). The
+  mixer's values are `inst` 0 with the track's numbers (a strip's as in 515), so a mixer's lane never follows an id.
+  A point names its lane by number (`fd_apt.lane`); `FD_NAPT` 2,048 a timeline (512 before). `alshow` and `alh` are gone:
+  each lane shows and has its height; `alfold` stays.
+- `core/model.c`: `m_al_find`, `m_al_add`, `m_al_del` (a lane out with its points, the later lanes' points following
+  them down), `m_apt_set`/`m_apt_clear` by lane, `m_apt_value` (in a line, or held), `m_apt_all` (the mixer's lanes, as
+  before). `m_lane_param`: the value a lane can be of, by answer 9: a value `PARAM_SET` would lock (`PF_LOCK`, the type's
+  `lock`) of the track's instrument, a kit pad's device or routing, an effect; a strip's effects. Not MIDI effects,
+  modulators or the sequencer. `m_lane_fix`: each lane's `jump` from its value (a project read). Undo keeps the lanes
+  with the timeline (`fd_tl`), and gives back how each shows as it is now (the view is no step).
+- Commands (`core/cmd.c`, `core/cmd.def`): new `ARR_ALANE` (128): a 0 the lane of device `d`'s value `b` (`d` 0, or the
+  mixer's own id: the mixer's), shown, made if it has none, a step of undo; result its number; refused `That value has
+  no lane: it cannot be automated` and `A track has 16 lanes: delete one first` (answer 9: for the owner's yes with the
+  round's report). a 1: lane `pad` out with its points, a step of undo. `ARR_LANE` with `pad` 0 or more: that lane by
+  number; `pad` -1 as before, the mixer's lane made and shown with its first point (refused when 16). Every refusal of
+  `ARR_LANE` now comes before its step of undo (before, a point refused for room left a step). `ARR_VIEW` 1 and 2 with
+  `pad` a lane by number; heights 18 to 432. `TRACK_COPY` and a return copied move a device's lanes to the copy's ids.
+- Playing (`core/seq.c`, `core/dsp.c`, `core/fx.c`), while the arrangement plays: the mixer's lanes as before; a lane of
+  an instrument's or kit pad's value goes in with the clip's lanes that play by themselves (`d_lanes_tl`, `d_lanes`),
+  under the clip's own lane of the same value, and is let go (the knob's value again) when it no longer holds; a lane of
+  an effect's value is a layer of its own (`x_tlanes`, `TLM`, `TLV`), under a step's lock and a clip's own lane; a
+  strip's lanes of its effects go in with its clip's lanes (`x_slanes`), under them. A step's lock wins on its step,
+  then a clip's own lane, then the timeline's lane, then the knob; mappings and macros on top (answer 9). A lane whose
+  device is gone matches nothing and plays nothing; it plays again when the id comes back (undo).
+- Found, not changed (for the design session): on a track's effects a clip's own lanes that play by themselves
+  (`LNM`, `x_lanes`) reach the knobs' pictures (`x_lock_held`) but not the sound: `x_insert_one` applies a step's locks
+  only. They also write the step locks' values (`LKV`). The timeline's lanes do not use that path.
+- The file (`core/store.c`, format 5): a timeline's `"alanes":[device id, value id, shown, height, ...]`, `"alfold"`
+  and `"apts":[sixteenth, lane, value, ...]`, in place of format 4's `"aview"` and `"alane"`, which are still read (a
+  lane for each of the mixer's values shown or with points, in the mixer's order, its height). Deltas' `"arrs"` carry
+  `items`, `alanes`, `alfold` and `apts`. `web/js/model.js` takes those four for a track or a strip.
+- Tests: `tools/cliptest.c` (`test_lanes`, 15 checks: a lane added, one step, exact; found again, nothing kept; the
+  refusals, nothing changed; 16 lanes; a lane taken out, its points and the later ones'; 2,048 points; an effect's lane
+  heard in a line; a step's lock over it; a lane asleep and awake again; `TRACK_COPY`; a return's effect's lane; format 5
+  read back; a format 4 file's lanes; `wt_state` writes a track with no lanes as format 4 did, so its pins stand;
+  `strip_round` takes a full journal); `tools/cmdtest.c` (`ARR_ALANE`, a point by lane number, a height of 300);
+  `tools/seqtest.c` (a point's lane); `web/test.mjs` (the timeline's points as `apts`; the strips' delta test reordered,
+  since a lane stays when its points are cleared).

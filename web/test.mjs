@@ -305,11 +305,11 @@ function engine() {
     let bad = "";
     x.w_sclip(2, 3, 0, 32); bad = bad || step("the master's clip made");
     x.w_arrlay(10, 16, 32, 0); bad = bad || step("the master's clip laid on its timeline");
-    x.w_arrlane(8, 0, 1, 8, 0.25); bad = bad || step("a point on return A's pan lane");
     x.w_arredit(10, 20, 3, 32); bad = bad || step("the master's item split");
-    x.w_arrlane(8, 2, -1); bad = bad || step("return A's points taken out");
     x.w_arredit(10, 16, 5); x.w_arredit(10, 40, 5); bad = bad || step("the master's items taken out: no strip holds anything");
     if (!bad && m.stl) bad = "the copy kept the strips' timelines when the head has none";
+    x.w_arrlane(8, 0, 1, 8, 0.25); bad = bad || step("a point on return A's pan lane (its lane made)");
+    x.w_arrlane(8, 2, -1); bad = bad || step("return A's points taken out (its lane stays)");
     ok("a client's copy kept by deltas alone follows the returns' and the master's timelines", !bad, bad || "all six as the project");
   }
 }
@@ -2208,13 +2208,13 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   for (let s = 0; s < 16; s += 2) x.w_toggle(1, 0, s, 48);
   x.w_arrput(1, 0, 2, 0);
   x.w_arrlane(1, 0, 0, 0, 0.05); const n = x.w_arrlane(1, 0, 0, 32, 0.9);
-  const pts = JSON.stringify(x.model().tracks[1].alane);
+  const pts = JSON.stringify(x.model().tracks[1].apts);      // (format 5: its points by lane, the level's lane the first: 516)
   x.solo(1); x.w_arrmode(1); x.w_arrseek(0); x.w_play(1);
   const a = x.play(Math.round(BAR / 2)).rms, b = (x.play(BAR), x.play(Math.round(BAR / 2)).rms);
   x.w_play(0);
   const left = x.w_arrlane(1, 2, 0);
   ok("a track's lane on the timeline plays with the arrangement from the page's commands, comes to the page with the project, and is cleared",
-    n === 2 && pts === "[0,0,0.05,32,0,0.9]" && b > a * 5 && left === 0 && !x.model().tracks[1].alane, "the first half bar " + a.toFixed(4) + ", the last " + b.toFixed(4) + "; points " + pts);
+    n === 2 && pts === "[0,0,0.05,32,0,0.9]" && b > a * 5 && left === 0 && !x.model().tracks[1].apts.length, "the first half bar " + a.toFixed(4) + ", the last " + b.toFixed(4) + "; points " + pts);
 }
 { // a prebuilt device (devices/prebuilt/README.md) is loaded only with the sha256 written beside it (js/extdev.js)
   const { createHash } = await import("node:crypto"), te = new TextEncoder();

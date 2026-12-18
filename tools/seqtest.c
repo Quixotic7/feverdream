@@ -251,7 +251,7 @@ static void test_timeline(void)
     w_play(0);
     rec_n = P.t[1].napt;
     for (i = 0; i < P.t[1].napt; i++)
-        if (P.t[1].apt[i].param == MX_LEVEL)
+        if (P.t[1].al[P.t[1].apt[i].lane].param == MX_LEVEL && !P.t[1].al[P.t[1].apt[i].lane].inst)
             rec_pos = P.t[1].apt[i].pos, rec_v = P.t[1].apt[i].v;
     {
         size_t len;

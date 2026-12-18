@@ -243,7 +243,19 @@ static void write_attic(FILE *f, const fd_project *p, int t)
 /* the project's own values: everything before its tracks, without the braces */
 static void write_clip(FILE *f, const fd_clip *q, int c);
 static void write_maps(FILE *f, const fd_project *p, int t, int kit);
-/* a timeline's items and how its lanes show, each ending in a comma; then its lanes' points, if any, ending in a comma: a track's, or a strip's (515) */
+/* a timeline's items, its lanes and whether they are folded, each ending in a comma; then its lanes' points, if any, ending in a comma: a track's,
+ * or a strip's (515). Its lanes (516): device id (0: the mixer), value id, shown, height; a point: sixteenth, lane, value */
+static void write_pts(FILE *f, const fd_tline *k)
+{
+    int i;
+    fprintf(f, "\"alanes\":[");
+    for (i = 0; i < k->nal; i++)
+        fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)k->al[i].inst, k->al[i].param, k->al[i].show, k->al[i].h);
+    fprintf(f, "],\"alfold\":%d,\"apts\":[", k->alfold);
+    for (i = 0; i < k->napt; i++)
+        fprintf(f, "%s%d,%d,%.4f", i ? "," : "", k->apt[i].pos, k->apt[i].lane, (double)k->apt[i].v);
+    fprintf(f, "]");
+}
 static void write_tl(FILE *f, const fd_tline *k)
 {
     int i;
@@ -251,22 +263,10 @@ static void write_tl(FILE *f, const fd_tline *k)
     for (i = 0; i < k->na; i++)
         fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)k->arr[i].at, k->arr[i].len, k->arr[i].clip, k->arr[i].off);
     fprintf(f, "],");
-    fprintf(f, "\"aview\":[%d,%d,%d,%d,%d,%d,%d],", k->alshow, k->alfold, k->alh[0], k->alh[1], k->alh[2], k->alh[3], k->alh[4]);      /* how its lanes show: which, folded, their heights */
-    if (k->napt) {                                      /* its lanes on the timeline: sixteenth, which of the mixer's, value for each point */
-        fprintf(f, "\"alane\":[");
-        for (i = 0; i < k->napt; i++)
-            fprintf(f, "%s%d,%d,%.4f", i ? "," : "", k->apt[i].pos, k->apt[i].param, (double)k->apt[i].v);
-        fprintf(f, "],");
-    }
+    write_pts(f, k);
+    fprintf(f, ",");
 }
-static int tl_blank(const fd_tline *k)                  /* nothing on it, its lanes shown as a new one's */
-{
-    int i;
-    for (i = 0; i <= MX_LMUTE; i++)
-        if (k->alh[i] != 18)
-            return 0;
-    return !k->na && !k->napt && !k->alshow && !k->alfold;
-}
+static int tl_blank(const fd_tline *k) { return !k->na && !k->napt && !k->nal && !k->alfold; }      /* nothing on it, no lane, unfolded */
 static void write_head(FILE *f, const fd_project *p)
 {
     fd_inst in[FD_NPINST];                              /* the returns' first places, the master, the strips' further places (227) and their modulators (285) */
@@ -582,10 +582,9 @@ char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t
                 fprintf(f, "%s{\"t\":%d,\"items\":[", any++ ? "," : ",\n\"arrs\":[", t);
                 for (i = 0; i < k->na; i++)
                     fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)k->arr[i].at, k->arr[i].len, k->arr[i].clip, k->arr[i].off);
-                fprintf(f, "],\"alane\":[");
-                for (i = 0; i < k->napt; i++)
-                    fprintf(f, "%s%d,%d,%.4f", i ? "," : "", k->apt[i].pos, k->apt[i].param, (double)k->apt[i].v);
-                fprintf(f, "]}");
+                fprintf(f, "],");
+                write_pts(f, k);                        /* (its lanes, folded or not, and their points: 516) */
+                fprintf(f, "}");
             }
         if (any)
             fprintf(f, "]");
@@ -1860,28 +1859,37 @@ static void read_tl(const jn *tk, fd_tline *k)
             for (an = jarr(jget(tk, "arr"), av, FD_NARR * 3), ai = 0; ai + 2 < an; ai += 3)
                 m_arr_put(k, (int)av[ai] * 16, (int)av[ai + 1] * 16, (int)av[ai + 2]);
     }
-    {                                               /* its lanes on the timeline */
-        static double pv[FD_NAPT * 3];
-        const int pn = jarr(jget(tk, "alane"), pv, FD_NAPT * 3);
-        int pi;
-        k->napt = 0;
+    if (jget(tk, "alanes")) {                           /* its lanes and their points (format 5, 516) */
+        static double lv[FD_NAL * 4], pv[FD_NAPT * 3];
+        const int ln = jarr(jget(tk, "alanes"), lv, FD_NAL * 4), pn = jarr(jget(tk, "apts"), pv, FD_NAPT * 3);
+        int li, pi, w;
+        k->nal = 0, k->napt = 0, k->alfold = (uint8_t)(jnum(tk, "alfold", 0) != 0);
+        for (li = 0; li + 3 < ln; li += 4)
+            if ((w = m_al_add(k, (uint32_t)lv[li], (int)lv[li + 1])) >= 0)
+                k->al[w].show = (uint8_t)(lv[li + 2] != 0), k->al[w].h = (uint16_t)(lv[li + 3] < FD_ALH_MIN ? FD_ALH_MIN : lv[li + 3] > FD_ALH_MAX ? FD_ALH_MAX : lv[li + 3]);
         for (pi = 0; pi + 2 < pn; pi += 3)
             m_apt_set(k, (int)pv[pi], (int)pv[pi + 1], (float)pv[pi + 2]);
+        return;
     }
-    {                                               /* how they show; a file before: each lane with points shows, at 18 dots */
+    {   /* a file before (format 4): its mixer's five lanes, shown by a bit each, their heights, and points by the mixer's value: a lane each that
+         * shows or has points, in the mixer's order */
+        static double pv[512 * 3];
         double vv[7];
-        int vi;
-        if (jarr(jget(tk, "aview"), vv, 7) == 7) {
-            k->alshow = (uint8_t)((int)vv[0] & 31), k->alfold = (uint8_t)(vv[1] != 0);
-            for (vi = 0; vi <= MX_LMUTE; vi++)
-                k->alh[vi] = (uint8_t)(vv[2 + vi] < 18 ? 18 : vv[2 + vi] > 72 ? 72 : vv[2 + vi]);
-        } else {
-            k->alshow = 0, k->alfold = 0;
-            for (vi = 0; vi < k->napt; vi++)
-                k->alshow |= (uint8_t)(1u << (k->apt[vi].param % (MX_LMUTE + 1)));
-            for (vi = 0; vi <= MX_LMUTE; vi++)
-                k->alh[vi] = 18;
-        }
+        const int pn = jarr(jget(tk, "alane"), pv, 512 * 3), view = jarr(jget(tk, "aview"), vv, 7) == 7;
+        int pi, vi, has[MX_LMUTE + 1] = { 0 };
+        k->nal = 0, k->napt = 0, k->alfold = (uint8_t)(view && vv[1] != 0);
+        for (pi = 0; pi + 2 < pn; pi += 3)
+            if ((int)pv[pi + 1] >= 0 && (int)pv[pi + 1] <= MX_LMUTE)
+                has[(int)pv[pi + 1]] = 1;
+        for (vi = 0; vi <= MX_LMUTE; vi++)
+            if (has[vi] || (view && ((int)vv[0] >> vi & 1))) {
+                const int w = m_al_add(k, 0, vi);
+                k->al[w].show = (uint8_t)(view ? (int)vv[0] >> vi & 1 : 1);
+                k->al[w].h = (uint16_t)(!view || vv[2 + vi] < 18 ? 18 : vv[2 + vi] > 72 ? 72 : vv[2 + vi]);
+            }
+        for (pi = 0; pi + 2 < pn; pi += 3)
+            if ((int)pv[pi + 1] >= 0 && (int)pv[pi + 1] <= MX_LMUTE)
+                m_apt_set(k, (int)pv[pi], m_al_find(k, 0, (int)pv[pi + 1]), (float)pv[pi + 2]);
     }
 }
 static int parse(fd_project *p, char *text, long sz)
@@ -2110,6 +2118,7 @@ static int parse(fd_project *p, char *text, long sz)
         for (sx2 = jget(root, "smm") ? jget(root, "smm")->child : 0, s2 = 0; sx2 && s2 < 3; sx2 = sx2->next, s2++)
             read_maps(sx2, &p->sxm[s2], 0);           /* the strips' macros and mappings, as a track's (248); their modulators are among the project's devices */
     }
+    m_lane_fix(p);                                      /* each lane's way of moving, from its value as the devices now are (516) */
     {                                                   /* no id is ever given twice: the next one is past every one the file holds */
         fd_inst in[FD_NINST];
         uint32_t top = g_top;

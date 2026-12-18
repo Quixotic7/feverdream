@@ -14,8 +14,10 @@ export const fromSnapshot = (text) => JSON.parse(text);
 // clip, a strip's macros and mappings, the returns' mix away from unity, the project's colour
 const HEAD_IF_SET = ["sclips", "ssel", "smm", "strips", "col", "stl"];      // (stl: the strips' timelines, written while any holds something: 515)
 // a strip's timeline as the head's "stl" has it (core/store.c write_tl), and whether all three are as a new project's (the head then has none)
-const STL_NEW = (s) => ({ items: [], aview: [0, 0, 18, 18, 18, 18, 18], s });
-const stlBlank = (L) => !L.items.length && !L.alane && L.aview.every((v, i) => v === (i < 2 ? 0 : 18));
+const STL_NEW = (s) => ({ items: [], alanes: [], alfold: 0, apts: [], s });
+const stlBlank = (L) => !L.items.length && !L.alanes.length && !L.alfold && !L.apts.length;
+// a timeline's pieces a delta's "arrs" entry carries (core/store.c write_pts): its items, its lanes, whether they are folded, their points (516)
+const TL_KEYS = ["items", "alanes", "alfold", "apts"];
 export function applyDelta(model, d) {
   if (d.all) return false;
   if (d.project) for (const k of Object.keys(d.project)) model[k] = d.project[k];         // the project's own values; its tracks are not among them
@@ -24,15 +26,15 @@ export function applyDelta(model, d) {
     const { t, ...rest } = tr;
     model.tracks[t] = { ...rest, clips: model.tracks[t].clips };
   }
-  for (const a of d.arrs || []) {                       // (alane: its lanes on the timeline, the mixer's moves)
+  for (const a of d.arrs || []) {                       // a timeline: its items, its lanes and their points (516)
     if (a.t >= 8) {                                     // a strip's (t 8 return A, 9 return B, 10 the master): model.stl[t - 8], the head's "stl" (515)
       const stl = model.stl || [STL_NEW(0), STL_NEW(1), STL_NEW(2)], L = stl[a.t - 8];
-      L.items = a.items;
-      if (a.alane && a.alane.length) L.alane = a.alane; else delete L.alane;
+      for (const k of TL_KEYS) L[k] = a[k];
       if (stl.every(stlBlank)) delete model.stl; else model.stl = stl;
       continue;
     }
-    const T = model.tracks[a.t]; T.items = a.items; if (a.aview) T.aview = a.aview; if (a.alane && a.alane.length) T.alane = a.alane; else delete T.alane;
+    const T = model.tracks[a.t];
+    for (const k of TL_KEYS) T[k] = a[k];
   }
   for (const q of d.clips || []) {                      // a clip whole, or gone; a track's clips are kept in the order of their places
     const list = model.tracks[q.t].clips, at = list.findIndex((c) => c.i === q.clip.i);
