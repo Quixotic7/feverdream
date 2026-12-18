@@ -578,6 +578,8 @@ typedef struct fd_project {
     fd_clip sclip[3][FD_NCA];   /* (16 to 79: its timeline-only clips, as a track's: 515) */
     uint8_t ssel[3];
     fd_tline stl[3];            /* the strips' timelines, as a track's (docs/ARRANGER-STRIPS-SPEC.md 2, 515) */
+    uint16_t afol;              /* which follow their arrangement, a bit a track, FD_NT + s a strip (docs/ARRANGER-STRIPS-SPEC.md 6, 517): the rest play their session. A
+                                   launch or a scene takes its tracks off (cmd.c), ARR_BACK puts every one back */
     fd_mm sxm[3];               /* the strips' own mappings, macros and modulators, as a track's (part 37; docs/M0-AUDIT.md 248) */
     uint16_t nattic;            /* devices of kinds this version does not know, kept as they were read so that */
     char attic[FD_ATTIC];       /* saving does not lose them: each a byte of track, two of length, then its text */
@@ -1481,7 +1483,10 @@ void q_launch(int t, int c, int now);                   /* c -1: stop the track 
 void q_launch_at(int t, int c, int when);               /* .. at LAT_ONCE, LAT_BEAT or LAT_BAR */
 int q_when(int t, int c);                               /* when a launch of clip c of track t alone takes effect (c -1: a stop): LAT_* */
 int64_t q_loop_ticks(const fd_clip *c);                 /* how long the clip takes to go round once */
-void q_arr_mode(int on);                                /* the arrangement drives the tracks, or the session does */
+void q_arr_mode(int on);                                /* every track and strip to its arrangement (1: as ARR_BACK), or to its session (0), playing on what it has (517) */
+void q_arr_resync(int h);                               /* a following track's (or strip's) player at once to its timeline under the playhead (517) */
+void q_arr_follow(int h, int on);                       /* track h (FD_NT + s a strip) follows its arrangement, or plays its session (517) */
+#define FD_AFOL_ALL ((uint16_t)((1u << (FD_NT + 3)) - 1))
 void q_arr_seek(int bar);
 void q_arr_seek16(int pos);                             /* the timeline's playhead to that sixteenth */
 float q_arr_frac(void);
@@ -1500,7 +1505,8 @@ int q_armed(int t);                                     /* track t is armed: the
 void q_rec_pass(void);                                  /* Record goes on: a new pass, one step of undo for every clip it writes into */
 void q_rec_new(int t, int c, int sel0, int was, int wq, int used0);        /* clip c of track t is a new clip being recorded: it grows, and is cut when Record ends (REC_CLIP, docs/M0-AUDIT.md 365); sel0 the chosen clip before, was the clip its player held */
 int q_rec_clip(int t);                                  /* the new clip track t is recording, -1 none (383) */
-int q_rec_sel0(int t);                                  /* .. and the track's chosen clip before it */
+int q_rec_sel0(int t);
+void q_rec_moved(int t, int from, int to);              /* a clip moved within track t while it records a new clip: what the recording keeps follows it (517) */                                  /* .. and the track's chosen clip before it */
 void q_rec_cut(int t, int off);                         /* track t's ends at once, cut to the bars begun (empty if none began); off 1: Record goes off with it, and every other (383) */
 void q_rec_shift(int t, int from, int by);              /* a row moved: the recording on track t of row from or below follows its clip by `by` rows (383) */
 int q_count_on(void);                                   /* a count-in is under way, its end perhaps reached and the clock not yet started (G, 392) */

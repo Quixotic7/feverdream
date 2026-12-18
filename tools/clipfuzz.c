@@ -249,7 +249,7 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy)
                 while (nu > d1)
                     memmove(ust, ust + 1, sizeof(int) * (size_t)--nu);
             }
-            if (took && s->kind == S_LAUNCH)
+            if (took && (s->kind == S_LAUNCH || s->kind == S_REC_START))     /* (REC_CLIP chooses its slot as a launch does: answer 14, 517) */
                 chose = i;
         }
         if (!took) {

@@ -1741,6 +1741,7 @@ void m_project_init(fd_project *p)
     p->bpm = 120, p->master = 0.8f, p->root = 0, p->scale = 1, p->speech = SP_OFF, p->ctlch = 16;
     p->launch = LAT_BAR;
     p->agrid = 0, p->azoom = 1, p->arm = 0;
+    p->afol = FD_AFOL_ALL;                              /* every track and strip follows its arrangement, empty or not (pure Live: answer 10, 517) */
     p->ret[0] = 0, p->ret[1] = 1;                       /* return A the delay, return B the reverb */
     p->rlv[0] = p->rlv[1] = 0.8f, p->rpn[0] = p->rpn[1] = 0.5f;     /* the returns at unity, in the middle (docs/M0-AUDIT.md 227) */
     {

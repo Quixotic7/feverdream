@@ -12,6 +12,10 @@
 #include <string.h>
 
 #include "scenes.h"
+/* a new project with every track and strip on its session: these checks press Play as the page does and hear the clips, as before the tracks
+ * followed their arrangement (the design session's answer 13, docs/M0-AUDIT.md 517) */
+#undef w_new
+#define w_new() (K(FC_PROJECT_NEW, -1, -1, -1, 0, 0, 0, 0), K(FC_ARR_MODE, -1, -1, -1, 0, 0, 0, 0))
 #include "../core/device.h"
 #include "../core/view.h"
 

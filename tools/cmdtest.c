@@ -305,6 +305,7 @@ static void session(void)
         cmd(FC_ARR_ALANE, 1, -1, -1, P.t[1].nal - 1, 1, 0, 0, 0, 0, 0, 0);
         cmd(FC_ARR_VIEW, 1, -1, -1, 0, 2, 0, 300, 0, 0, 0, 0);
     }
+    C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);                 /* every track back on its arrangement (517); the launches below take theirs to their session */
     C(FC_LAUNCH, 7, 2, 0, 0, 0, 0);
     C(FC_LAUNCH, 6, 4, 4, 0, 0, 0);
     C(FC_LAUNCH, 6, 5, 2, 0, 0, 0);

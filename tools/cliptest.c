@@ -789,8 +789,8 @@ static void test_exact(void)
         const int q0 = Q.tr[5].queued;
         UNDO();
         snprintf(why, sizeof why, "waiting %d before the undo, %d after; slot 8 used %d; playing %d", q0, Q.tr[5].queued, used(5, 7), Q.tr[5].clip);
-        ok("H2: an undo that empties a slot a launch waits on drops the wait; what plays plays on", q0 == 7 && !used(5, 7) && Q.tr[5].queued == -1
-           && Q.tr[5].clip == 3, why);
+        ok("H2: an undo that empties a slot a launch waits on drops the wait, and the track stops at its launch time, as a delete's (answer 15, 517; it played on before)",
+           q0 == 7 && !used(5, 7) && Q.tr[5].queued == -2 && Q.tr[5].clip == 3, why);
     }
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     /* .. and an undo that empties the chosen slot moves the choice as a delete does (answer 3): nearest above, else below; its redo gives it back
@@ -953,6 +953,8 @@ static uint32_t wt_state(uint32_t h)                    /* the project's text, t
         char *at;
         while ((at = strstr(x, NEW)))
             memmove(at + sizeof OLD - 1, at + sizeof NEW - 1, strlen(at + sizeof NEW - 1) + 1), memcpy(at, OLD, sizeof OLD - 1);
+        if ((at = strstr(x, ",\"afol\":")))           /* (which follow their arrangement: format 5's, 517) */
+            memmove(at, strchr(at + 1, ',') ? strchr(at + 1, ',') : at + strlen(at), strlen(strchr(at + 1, ',') ? strchr(at + 1, ',') : at + strlen(at)) + 1);
     }
     h = wt_fnv(x, h);
     free(x);
@@ -980,6 +982,7 @@ static void within_trace(uint32_t out[5][4])
     for (s = 0; s < 5; s++) {
         w_init();
         wt_cmd(FC_PROJECT_NEW, -1, -1, 0, 0);
+        wt_cmd(FC_ARR_MODE, -1, -1, 0, 0);              /* (every track on its session, as before 517: these pins are of then) */
         for (j = 0; j < 3; j++)
             wt_cmd(FC_NOTE_TOGGLE, 1, 2, j, 60 + j);
         wt_cmd(FC_NOTE_TOGGLE, 1, 7, 0, 50);
@@ -1206,6 +1209,7 @@ static void test_strips(void)
     /* recording the session into the arrangement writes the strips */
     fresh();
     slock(1, 4, 0, 0, 0.3f);
+    C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);                 /* (every one on its session: ARR_REC writes those, 517) */
     C(FC_LAUNCH, FD_NT + 1, 4, 1, 0, 0, 0);
     C(FC_ARR_REC, -1, -1, 1, 0, 0, 0);
     C(FC_PLAY, -1, -1, 1, 0, 0, 0);
@@ -1449,6 +1453,103 @@ static void test_lanes(void)
     }
 }
 
+/* ------------------------------------------------------------------ what plays: each track its arrangement or its session (docs/ARRANGER-STRIPS-SPEC.md 6, answer 10, audit 517) */
+static void test_follow(void)
+{
+    char why[400];
+    int a, b, c, d;
+    const float *hv;
+    /* a new project: every track and strip follows its arrangement; Play plays what the timelines hold, and nothing where they hold none */
+    fresh();
+    notes(1, 0, 4), notes(2, 0, 4), notes(3, 0, 4);
+    C(FC_ARR_PUT, 2, -1, 0, 4, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.1);
+    snprintf(why, sizeof why, "afol %x; track 2 (clip, no item) plays %d, track 3 (an item) %d", P.afol, Q.tr[1].clip, Q.tr[2].clip);
+    ok("a new project: every track and strip follows its arrangement; Play plays the items, and nothing where there is none", P.afol == FD_AFOL_ALL && Q.tr[1].clip == -1 && Q.tr[2].clip == 0, why);
+    /* a launch takes its track to its session, and the others play on; only choosing does not */
+    C(FC_LAUNCH, 3, 0, 4, 0, 0, 0);
+    a = P.afol >> 3 & 1;
+    C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    play(0.05);
+    snprintf(why, sizeof why, "chosen only: track 4 follows %d; launched: track 2 follows %d, plays %d; track 3 follows %d, plays %d", a, P.afol >> 1 & 1, Q.tr[1].clip, P.afol >> 2 & 1, Q.tr[2].clip);
+    ok("LAUNCH takes its track to its session and plays the clip; the others follow on; a clip only chosen leaves its track", a && !(P.afol >> 1 & 1) && Q.tr[1].clip == 0 && (P.afol >> 2 & 1) && Q.tr[2].clip == 0, why);
+    /* the arrangement goes on under a track on its session: its next item does not take it back */
+    C(FC_ARR_PUT, 1, -1, 1, 1, 0, 0);
+    C(FC_LAUNCH, 1, 2, 1, 0, 0, 0);                     /* (another slot, empty) */
+    play(2.2);
+    snprintf(why, sizeof why, "at bar %d track 2 plays %d (its item there plays clip 1)", Q.apos / 16 + 1, Q.tr[1].clip);
+    ok("a track on its session is not taken back by an item of its timeline", Q.apos >= 16 && Q.tr[1].clip != 0, why);
+    /* BACK TO ARRANGEMENT: every one follows again, from where the playhead is, at once */
+    b = C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+    play(0.01);
+    snprintf(why, sizeof why, "result %x; afol %x; track 2 plays %d at bar %d", b, P.afol, Q.tr[1].clip, Q.apos / 16 + 1);
+    ok("ARR_BACK: every track and strip follows its arrangement again, from the playhead's place", b == FD_AFOL_ALL && P.afol == FD_AFOL_ALL && Q.tr[1].clip == 0, why);
+    /* a scene and STOP_ALL take every track and strip to its session; a strip's own launch its alone */
+    C(FC_SCENE, -1, -1, 0, 0, 0, 0);
+    a = P.afol;
+    C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+    C(FC_STOP_ALL, -1, -1, 0, 0, 0, 0);
+    b = P.afol;
+    C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+    C(FC_SCLIP, -1, -1, 2, 0, 3, 0);
+    c = P.afol;
+    C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+    C(FC_LAUNCH, FD_NT + 1, 2, 0, 0, 0, 0);
+    d = P.afol;
+    snprintf(why, sizeof why, "after a scene %x, STOP_ALL %x, the master's SCLIP %x, return B's LAUNCH %x", a, b, c, d);
+    ok("a scene and STOP_ALL take every track and strip to its session; a strip's launch takes it alone", !a && !b && c == (FD_AFOL_ALL & ~(1u << (FD_NT + 2))) && d == (FD_AFOL_ALL & ~(1u << (FD_NT + 1))), why);
+    /* ARR_MODE, kept for old pages: 0 every one to its session, 1 back */
+    C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
+    a = P.afol;
+    C(FC_ARR_MODE, -1, -1, 1, 0, 0, 0);
+    ok("ARR_MODE 0 takes every track and strip to its session, 1 back to the arrangement", !a && P.afol == FD_AFOL_ALL, "");
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* a timeline's lanes play only while its track follows it */
+    fresh();
+    notes(1, 0, 4);
+    C(FC_ARR_LANE, 1, -1, 0, MX_LEVEL, 0, 0.2f);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.05);
+    a = x_mix_held(1, &hv) >> MX_LEVEL & 1;
+    C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    play(0.05);
+    b = x_mix_held(1, &hv) >> MX_LEVEL & 1;
+    snprintf(why, sizeof why, "following, its level lane holds %d; on its session %d", a, b);
+    ok("a track's lanes play while it follows its arrangement, and not while it plays its session", a && !b, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* ARR_REC writes those on their session and leaves the timelines of those that follow as they are */
+    fresh();
+    notes(1, 0, 4), notes(2, 1, 4);
+    C(FC_ARR_PUT, 2, -1, 0, 4, 1, 0);
+    C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    C(FC_ARR_REC, -1, -1, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(1.0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    C(FC_ARR_REC, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "track 2 (its session): %d item(s), clip %d; track 3 (follows): %d item(s), clip %d, %d sixteenths", P.t[1].na, P.t[1].na ? P.t[1].arr[0].clip : -1,
+             P.t[2].na, P.t[2].na ? P.t[2].arr[0].clip : -1, P.t[2].na ? P.t[2].arr[0].len : -1);
+    ok("ARR_REC writes the tracks on their session; one that follows its arrangement plays it and its timeline stays", P.t[1].na >= 1 && P.t[1].arr[0].clip == 0 && P.t[2].na == 1 && P.t[2].arr[0].clip == 1 && P.t[2].arr[0].len == 64, why);
+    /* saved with the project: format 5 keeps the flags; a format 4 file, every one follows */
+    {
+        char *t1, *t2;
+        fd_reply rr;
+        const fd_cmd ld = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+        t1 = text();
+        a = P.afol;
+        fd_cmd_apply(&ld, (const uint8_t *)t1, (int)strlen(t1), &rr);
+        t2 = text();
+        b = P.afol;
+        free(t2);
+        memcpy(strstr(t1, "\"feverdream\":5"), "\"feverdream\":4", 14);
+        fd_cmd_apply(&ld, (const uint8_t *)t1, (int)strlen(t1), &rr);
+        snprintf(why, sizeof why, "saved %x, read back %x; as format 4 %x", a, b, P.afol);
+        ok("which follow their arrangement is saved with a format 5 project; a format 4 file's every one follows", a != FD_AFOL_ALL && a == b && P.afol == FD_AFOL_ALL, why);
+        free(t1);
+    }
+}
+
 int main(void)
 {
     test_within();
@@ -1462,6 +1563,7 @@ int main(void)
     test_limit();
     test_strips();
     test_lanes();
+    test_follow();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

@@ -17521,3 +17521,48 @@ both.
   `strip_round` takes a full journal); `tools/cmdtest.c` (`ARR_ALANE`, a point by lane number, a height of 300);
   `tools/seqtest.c` (a point's lane); `web/test.mjs` (the timeline's points as `apts`; the strips' delta test reordered,
   since a lane stays when its points are cleared).
+
+## 517. What plays: each track its arrangement or its session, Live's way (docs/ARRANGER-STRIPS-SPEC.md 6, answer 10)
+
+- `core/core.h`: `P.afol`, a bit a track (`FD_NT + s` a strip): it follows its arrangement; the rest play their session.
+  A new project, and a format 4 file: every one (`FD_AFOL_ALL`), the owner's choice "pure Live" (answer 10): Play plays
+  only what the timelines hold until clips are launched, on the page and on the Move. `q_arr_follow(h, on)`; `Q.arr`
+  (one flag) is no longer read.
+- `core/seq.c`: the arrangement's clock runs whenever the clock does (`q_arr_pos`, `q_arr_frac`; before, only while
+  the arrangement drove or the session was written). `arr_now`, Play's start and the loop's jump set only those that
+  follow; FOLLOW is not run on them; their lanes (mixer, devices, a strip's) play only while they follow. Back on its
+  arrangement while playing, a track takes the item under the playhead at once, from where the playhead is in it.
+  `ARR_REC` writes those on their session, bar by bar as before, and leaves the timelines of those that follow; the
+  clock is not moved when it is switched on.
+- `core/cmd.c`: `LAUNCH` (a clip or a stop, a press or a release; not one that only chooses, `a` 4), `REC_CLIP` (the
+  launch of its slot: without it the timeline would stop the recording at its next sixteenth), `SCENE`, `STOP_ALL` and
+  `SCLIP` 0 and 1 take their tracks and strips to their session (`session`). New `ARR_BACK` (129, no fields): every
+  one follows again; result the bits. `ARR_MODE` kept for old pages and tests: 1 as `ARR_BACK`, 0 every one to its
+  session, playing on what it has (answer 4). A change of the bits is the project's (saved), no step of undo. The
+  mixer's moves while the session is written (`arr_write`, `PARAM_SET`'s mixer) go onto the timeline of a track on its
+  session.
+- `core/store.c` (format 5): `"afol"` in the head, restored as saved; a format 4 file, every one follows.
+  `core/view.c`: the state's `s[8]` bit 1 is "any track or strip follows its arrangement".
+- The Move (`core/ctl_buttons.c`, the owner's choice, answer 13): it has no arranger, so its Play (and Retrigger from a stop) and
+  its Record (on, while playing) count as a launch where needed: each track and strip that follows its arrangement with
+  nothing on its timeline at the playhead launches its chosen clip (`move_launch_empty`), which takes it to its session;
+  one with something there plays it on. The page and the FM-1 stay pure Live. The simulator's state line has `afol`.
+- A timeline changed under a track (or strip) that follows it while playing (any command, undo and redo too): its
+  player is set at once to what the timeline holds under the playhead, as `ARR_BACK` does (`q_arr_resync`, answer 14).
+  An undo or redo that drops a track's (or strip's) wait, or empties the clip it played with nothing waiting, stops it
+  at its launch time, as a delete does (answer 15; before, a dropped wait left it playing: H2's pin changed). A clip
+  moved within its track while it records a new clip: what the recording keeps (the chosen clip before it, what its
+  player held, its wait) follows the clip (`q_rec_moved`, answer 15: clip-fuzz's seed 171, also on `b79af18`).
+- Tests that press Play from the page's side put their tracks on their session first (answer 13): `tools/rectest.c` and
+  `tools/routetest.c` (`w_new` with `ARR_MODE` 0), `web/test.mjs` (the harness's `w_new`, and the Play pick-up check).
+  `tests/changes.txt`: a Session pad's press and the Move's Play now change the project too (its `afol`). New script
+  `tests/follow517.txt`: a new project follows; a Session launch takes track 1 alone; Play takes the rest; Stop.
+  `tools/clipfuzz.c`: G3 counts `REC_CLIP` as a command that chooses (answer 14). At 1,000 seeds 4 still fail, listed
+  for the design session in its report.
+- Tests: `tools/cliptest.c` (`test_follow`, 9 checks: a new project follows, Play plays the items and nothing where none
+  is; a launch takes its track alone, a choice does not; a track on its session is not taken back by its items;
+  `ARR_BACK` from the playhead; a scene, `STOP_ALL`, a strip's `SCLIP` and `LAUNCH`; `ARR_MODE`; lanes only while
+  following; `ARR_REC` writes only those on their session; saved, and a format 4 file); the within-track trace and the
+  strips' `ARR_REC` check put every track on its session first (`ARR_MODE` 0), so their pins stand, and `wt_state`
+  leaves `"afol"` out; `tools/seqtest.c` (a return on its chosen clip, on its session first); `tools/cmdtest.c`
+  (`ARR_BACK`).

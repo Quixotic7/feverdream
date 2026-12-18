@@ -1795,6 +1795,7 @@ static void test_row_last_guard(void)
     C(FC_PARAM_SET, FD_NT, 14, 1, 0, (int)fb, 0.4f), P.sclip[0][14].used = 1;     /* return A: a lock in row 15 */
     C(FC_LAUNCH, FD_NT, 15, 4, 0, 0, 0);                /* its empty clip 16 chosen, never made */
     q_sx_home();                                        /* .. and sat on, as when the project is opened */
+    C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);                 /* (on its session: a strip follows its arrangement on a new project, 517) */
     C(FC_PLAY, -1, -1, 1, 0, 0, 0);
     play(0.3, 0);
     a1 = Q.sx[0].clip == 15 && !P.sclip[0][15].used;

@@ -37,6 +37,7 @@ function engine() {
   for (const name of Object.keys(CALLS))                // x.w_toggle(...) and the rest: each a command, as the page sends it
     x[name] = (...a) => { const m = command(name, a, { lock, inst }); if (!m) return 0; x.last = tx(m.name, m.k, m.blob, x.fl); return name === "w_load" ? +x.last.ok : x.last.result; };
   x.w_lockstep = (c, step) => { lock.c = c; lock.step = step; };       // the page's own knowledge: the step rides in each command
+  { const fresh = x.w_new; x.w_new = (...a) => { const r = fresh(...a); x.w_arrmode(0); return r; }; }     // a new project with every track and strip on its session: these checks press Play and hear the clips, as before the tracks followed their arrangement (answer 13, docs/M0-AUDIT.md 517)
   x.state = () => new Float32Array(x.memory.buffer, x.w_state(), 180);
   x.track = (t, i) => x.state()[16 + t * 20 + i];
   x.play = (blocks, each) => {                          // returns { peak, rms, hot: the share of samples at the ceiling, nan }
@@ -1478,6 +1479,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     "pad 3 pressed: its count went from " + h0[2] + " to " + h1[2] + "; two bars of TUMBLE with notes for pads 1 and 6: the counts that moved are of pads " + moved.map((l) => l + 1).join(" and ") + " (" + (h2[0] - h1[0]) + " and " + (h2[5] - h1[5]) + " strikes)");
   // Play picks up what was playing, and nothing else
   const y = engine();
+  y.w_arrmode(0);                                       // (every track on its session: answer 13, 517)
   y.w_launch(1, 1); y.play(60);
   y.w_play(0); y.play(20); y.w_play(1); y.play(60);
   const clips = Array.from({ length: 8 }, (_, t) => y.track(t, 1));

@@ -109,6 +109,17 @@ static void capture_now(void)                          /* what was just played, 
         refused();
     g_keep = 0;
 }
+
+/* The Move has no arranger, so its Play and its Record count as a launch where needed (the owner's choice, answer 13, 517): each track and strip
+ * that follows its arrangement with nothing on its timeline at the playhead launches its chosen clip, which takes it to its session, as any
+ * launch does. One with something under the playhead plays it on. a: LAUNCH's a (2: with the clock stopped, the clip waits for Play) */
+static void move_launch_empty(int a)
+{
+    int h;
+    for (h = 0; h < FD_NT + 3; h++)
+        if ((P.afol >> h & 1) && m_arr_at(m_tl(&P, h), Q.apos) < 0)
+            cmd(FC_LAUNCH, h, h < FD_NT ? P.t[h].clip_sel % FD_NC : P.ssel[h - FD_NT] % FD_NC, a, 0, 0, 0);
+}
 static void on_cc(int cc, int v)
 {
     const int down = v > 0;
@@ -192,6 +203,8 @@ static void on_cc(int cc, int v)
             C.spage[c_lo()] = 0;
             msg("CLIP", "CLEARED");
         } else if (C.shift.down || C.shift_latch || C.toggle.down) {
+            if (!Q.playing)                             /* (from a stop: a Play, and a launch where needed, 517) */
+                move_launch_empty(2);
             cmd(FC_PLAY, -1, -1, 2, 0, 0, 0);
             say("Retrigger");
         } else {
@@ -208,6 +221,8 @@ static void on_cc(int cc, int v)
                 say("Stopped");
                 break;
             }
+            if (!Q.playing)                             /* the Move has no arranger: its Play is a launch where needed (answer 13, 517) */
+                move_launch_empty(2);
             cmd(FC_PLAY, -1, -1, !Q.playing, 0, 0, 0);
             if (q_counting()) say("Count in, %d bar%s", C.set_count, C.set_count == 1 ? "" : "s");
             else say(Q.playing ? "Playing" : "Stopped");
@@ -230,6 +245,8 @@ static void on_cc(int cc, int v)
                 say("Record on. Clip %d from the next bar", T()->clip_sel + 1);
             } else
                 say(Q.rec ? "Record on" : "Record off");
+            if (Q.rec && Q.playing)                     /* .. and its Record, the same, for every other track and strip (answer 13, 517) */
+                move_launch_empty(0);
         }
         break;
     case CC_UNDO:
@@ -820,7 +837,7 @@ void c_describe(char *out, int cap)
     snprintf(out, (size_t)cap,
              "mode=%s trk=%d bank=%d dev=%d in=%d page=%d spage=%d play=%d rec=%d step=%d clip=%d pclip=%d loop=%d "
              "ov=%d mixer=%d trig=%d shift=%d nn=%d nl=%d la=%d len=%d pages=%d speed=%d feel=%d bpm=%.1f voices=%d "
-             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d snd=%s osel=%d prev=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d io=%d/%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d rts=%u/%d/%u ret=%d/%d tset=%d cur=%d toast=%s/%s mfx=%d%d%d%d moff=%d mods=%d%d%d%d%d%d%d%d modoff=%d nmap=%d mapv=%d zn=%d/%d/%d/%d/%d xp=%d bh=%d/%d/%d/%d/%d sxp=%d/%d/%d sxs=%d/%d/%d sxn=%d/%d/%d",
+             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d snd=%s osel=%d prev=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d io=%d/%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d rts=%u/%d/%u ret=%d/%d tset=%d cur=%d toast=%s/%s mfx=%d%d%d%d moff=%d mods=%d%d%d%d%d%d%d%d modoff=%d nmap=%d mapv=%d zn=%d/%d/%d/%d/%d xp=%d bh=%d/%d/%d/%d/%d sxp=%d/%d/%d sxs=%d/%d/%d sxn=%d/%d/%d afol=%x",
              C.mode == MODE_NOTE ? "note" : "session", C.trk + 1, C.bank, C.dev[C.trk], C.indev[C.trk],
              C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
              Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
@@ -837,5 +854,5 @@ void c_describe(char *out, int cap)
              T()->nzone, T()->zsel, (int)T()->zone[T()->zsel % FD_NZONE][ZF_LO], (int)T()->zone[T()->zsel % FD_NZONE][ZF_HI], (int)T()->zone[T()->zsel % FD_NZONE][ZF_ROOT],     /* ZONES: how many, the chosen one, its keys */
              (int)lroundf(md_expr(C.trk, XS_PRESS) * 127),      /* the hand's pressure on the chosen track (JUNE, docs/DEVICES-PLAN.md 5.1) */
              c_trk_clip()->nn, c_trk_clip()->nl, c_trk_clip()->len, c_trk_clip()->pages, Q.tr[C.trk].clip,      /* the chosen track's own clip, whatever the steps show: the track behind the strips (256) */
-             Q.sx[0].clip, Q.sx[1].clip, Q.sx[2].clip, Q.sxcur[0], Q.sxcur[1], Q.sxcur[2], m_sx_n(&P, 0), m_sx_n(&P, 1), m_sx_n(&P, 2));     /* (.. and how many effects each holds: 264) */          /* the strips' playing clips, and the step each plays */
+             Q.sx[0].clip, Q.sx[1].clip, Q.sx[2].clip, Q.sxcur[0], Q.sxcur[1], Q.sxcur[2], m_sx_n(&P, 0), m_sx_n(&P, 1), m_sx_n(&P, 2), (unsigned)P.afol);     /* (afol: which follow their arrangement, 517) */     /* (.. and how many effects each holds: 264) */          /* the strips' playing clips, and the step each plays */
 }
