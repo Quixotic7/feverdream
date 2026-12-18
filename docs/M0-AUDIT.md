@@ -17338,3 +17338,20 @@ taken out; the space it left stays empty. The keys do what they did.
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 55 of
 55 and 55 of 55, `restored.ok` true for every test of both.
+
+## 514. The arranger reads the loop again (a fault found building 512)
+
+The page wrote the project's loop over the engine's numbers from `model.loopa` and `model.loopn`, which the project's
+text no longer has: since the loop was kept in sixteenths, `core/store.c` writes `"loop":[first, sixteenths]` (and
+reads `loopa`/`loopn` only from an older file, in bars). So the page's `S.state[10]` and `[11]` were NaN, and the
+arranger always drew no loop, though `w_arrloop16` set it in the engine: the ruler's drag "did not set a loop" when the
+design session tried it.
+
+- `web/js/view.js` (`state()`): the loop from `model.loop`, in sixteenths; a copy without it from `loopa`/`loopn`,
+  times 16, as `core/store.c` reads an older file.
+- Self-test `loop514`: after `w_arrloop16` the page's `S.state[10]` and `[11]` are the loop the engine's project text
+  holds, on and then off. It fails before the fix (NaN) and passes after.
+- `docs/WEB.md`: the ordered run is 56 (`loop514` after `keys511`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 56 of
+56 and 56 of 56, `restored.ok` true for every test of both.

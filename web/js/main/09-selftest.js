@@ -2741,6 +2741,21 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.keys511Result = out; console.log("THE KEYS LINE page check", JSON.stringify(out));
     return out;
   },
+  // The arranger's loop as the page reads it (docs/M0-AUDIT.md 514): after w_arrloop16 the page's S.state[10] and [11]
+  // are the engine's loop, as the project's text has it ("loop": [first sixteenth, sixteenths]), on and off. Before,
+  // the page read loopa and loopn, which the text no longer has: NaN, and the arranger drew no loop. -> fdSelfTest.loop514Result
+  loop514: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
+    const engineLoop = async () => { const t = await stProject(); const m = t && /"loop":\[(\d+),(\d+)\]/.exec(new TextDecoder().decode(t)); return m ? [+m[1], +m[2]] : null; };
+    const page = () => [S.state[10], S.state[11]];
+    send("w_arrloop16", 32, 48); await wait(600);
+    const e1 = await engineLoop(); out.engineOn = !!e1 && e1[0] === 32 && e1[1] === 48; out.pageOn = String(page()) === String(e1);
+    send("w_arrloop16", 32, 0); await wait(600);
+    const e2 = await engineLoop(); out.engineOff = !!e2 && e2[1] === 0; out.pageOff = String(page()) === String(e2);
+    out.ok = out.engineOn && out.pageOn && out.engineOff && out.pageOff;
+    window.fdSelfTest.loop514Result = out; console.log("THE LOOP READ page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -3642,7 +3657,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
