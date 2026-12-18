@@ -17385,3 +17385,42 @@ Tests: `make check` exit 0 (a first run lost `lock-test`'s timing check, "a minu
 while the blocks keep their time", a 22 ms block at a load of about 6; the whole run again exited 0); `make golden` as
 recorded. Self-tests, two ordered runs on one freshly loaded page: 57 of 57 and 57 of 57, `restored.ok` true for every
 test of both.
+
+## 513. Zoom in the arranger and the clip editor (the owner's feedback of 18 December, docs/PAGE-FEEDBACK-SPEC.md 4, answers 1, 5-8)
+
+- `web/js/main/05-session.js`: `BWD`, a bar's width, any whole number of dots from 12 to 96, the page's (`ui.abwd`);
+  with none, the project's step (`AZOOM[zoomI()]`). `arrZoomAt(width, time, x)`: the width rounded and held to its
+  limits, `arrX` set so the time (in bars) stays at the pointer's x. `arrZoomEnd`: if the width changed, kept, the
+  nearest of the four steps sent to the project (`w_arrgrid`, only when it is another step: answer 1), and `A BAR IS N
+  DOTS WIDE.` said. The ruler: a drag (left button, or the middle one through its own `pan` hit laid over the
+  timeline's) zooms by `exp(-dy x 0.02)` as ELASTICAT's wave does, the time pressed staying under the pointer, so a
+  drag sideways moves along; said at the let-go if the width changed (answer 8); a click still moves the playhead;
+  its tip `{Bar N}. Click to move the playhead here. Drag up or down to zoom, sideways to move along`. The wheel over
+  the ruler zooms (`exp(-dy x 0.004)`, a fraction kept between turns so a trackpad's small turns add up), said when
+  it has been still 300 ms; a turn more sideways than up or down moves along, as the timeline's wheel does. Cmd or
+  Ctrl with the wheel over the timeline zooms there; without, it scrolls as before. `-` and `+`: the next of 12, 24,
+  48 and 96 below or above the width, kept, the project's step set, the middle of the view kept as before.
+- `web/js/main/04-library.js` (`projectGone`) and `01-drawing.js` (the layout read at the page's start): `ui.abwd` let
+  go, so a project opened or a page loaded starts from the project's step (answer 1).
+- `web/js/main/17-routes-lower.js` (`drawClip`, the note editor only: answer 6): a step `ui.cw` dots wide, 2 to 48, one
+  width for every clip (answer 5); with none (null), as before, the clip's steps fitted into the room, 8 to 28. The
+  ruler: a hit under the loop's two marks (which still take a press where they stand), its tip `Drag up or down to
+  zoom, sideways to move along; double-click to fit the clip` (answer 7); a drag (left or middle) zooms, the step
+  pressed staying under the pointer; a double-click sets `ui.cw` to null; the wheel over it zooms; Cmd or Ctrl with the
+  wheel over the notes zooms; `A STEP IS N DOTS WIDE.` at the end, as the arranger's. The roll's own limits still
+  hold: where all the clip's steps fit, nothing moves along.
+- Self-test `zoom513`: the arranger at 24; the ruler's tip; a drag up zooms in, said, the time under the pointer kept,
+  the project's step the nearest; down out; the limit 12, said; the middle button in, and in where the timeline is
+  wider than the room with the time kept; the limit 96, the project's step 3; sideways moves along by the drag, unsaid,
+  the width kept; the wheel over the ruler out, the time kept, said 300 ms later; the wheel over a track scrolls, Cmd
+  or Ctrl with it zooms with the time kept; `+` from 30 to 48 (its tip), `-` from 30 to 24, said, the project's step
+  with them; a click on the ruler moves the playhead. The note editor (a four-page clip): the ruler's tip; up zooms in,
+  said, the step kept; the limit 48; the middle button out, the step kept; the limit 2, said; the wheel over the
+  ruler, said; Cmd or Ctrl with it over the notes; the wheel over the notes without it does not zoom; a double-click
+  fits the clip again; the loop's end mark is still there.
+- `docs/WEB.md`: the zoom; the ordered run is 58 (`zoom513` after `loop512`).
+
+Tests: `make check` exit 0 (a first run lost three of `host-test`'s timing checks, the audio thread's longest turn on
+the server's jobs 3,005 microseconds, at a load of about 4.5; the whole run again exited 0); `make golden` as recorded.
+Self-tests, two ordered runs on one freshly loaded page: 58 of 58 and 58 of 58, `restored.ok` true for every test of
+both.

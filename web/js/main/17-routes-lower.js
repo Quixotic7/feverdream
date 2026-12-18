@@ -366,6 +366,13 @@ function drawLaunch(t, c, y0, bottom, col, ox, name) {
 // CLIP_SPAN: the pages it has, down as well as up; a loop that reached the end goes with it; one that did not is kept, and cut back only
 // where the new end falls inside it, or moved onto the new last page with its last page's length when it lies wholly past it. Steps past
 // the end are kept. A loop that does not reach the end leaves the end on a page line. Gives the end it set
+// The note editor's zoom (513): a step any whole number of dots wide, 2 to 48, one width for every clip (ui.cw; null:
+// the clip's steps fitted into the room, 8 to 28, as before). Dragged up or down on its ruler (left or middle button),
+// the wheel over the ruler, or Cmd or Ctrl with the wheel over the notes; the step under the pointer stays under it.
+// A double-click on the ruler fits the clip again
+let noteZ0 = null, noteWheel = null;
+function noteZoomAt(c, at, ax) { const nc = Math.max(2, Math.min(48, Math.round(c))); ui.cw = nc; rollX = at - ax / nc; return nc; }
+function noteZoomEnd(c0, c1) { keep(); if (c1 !== c0) say("A STEP IS " + c1 + " DOTS WIDE."); }
 let lenSaid = 0, loopDrag = null, loopGeo = null;     // loopGeo: the note grid as last drawn, which a held loop mark reads (368)     // (what a drag of LENGTH or of a loop's mark has reached, for the words at its let-go)
 const clipLoopsToEnd = (Q, end) => (Q.la | 0) * 16 + Math.max(1, Q.len | 0) >= end;
 function clipEnd(t, c, E) {
@@ -450,7 +457,7 @@ function drawClip() {
   const itemC = (() => { const it = arrChosen(); return it && it.t === t && it.clip === c ? it : null; })(), vlen = itemC ? Math.max(len, Math.round(itemC.len / stepLen16(S.steps[2] & 7))) : len;
   const rows = isKit ? NPAD : rowList ? rowList.length : 128, pitchOf = (r) => isKit ? 36 + r : rowList ? rowList[r] : 127 - r;
   const rowOf = (p) => { if (isKit) return p - 36; if (!rowList) return 127 - p; let i = 0; while (i < rowList.length - 1 && rowList[i] > p) i++; return i; };
-  const vis = Math.max(1, Math.min(rows, Math.floor((vy - gy - 1) / RH))), cw = Math.max(8, Math.min(28, Math.floor((W - gx - 8) / vlen))), cols = Math.max(1, Math.min(vlen, Math.floor((W - gx - 8) / cw)));
+  const vis = Math.max(1, Math.min(rows, Math.floor((vy - gy - 1) / RH))), cwFit = Math.max(8, Math.min(28, Math.floor((W - gx - 8) / vlen))), cw = ui.cw >= 2 && ui.cw <= 48 ? ui.cw | 0 : cwFit, cols = Math.max(1, Math.min(vlen, Math.floor((W - gx - 8) / cw)));
   if (rollKey !== S.at + only * 4096) {                 // a clip just chosen, or its rows: its notes in the middle
     if ((rollKey & 4095) !== S.at) rollX = 0;
     rollKey = S.at + only * 4096;
@@ -497,6 +504,17 @@ function drawClip() {
   }
   rect(gx, gy - 1, gwid + 1, 1); rect(gx, gy + ghei, gwid + 1, 1); rect(gx + gwid, yg, 1, RUL + ghei);
   if (play >= sx && play < sx + cols) rect(gx + (play - sx) * cw + 1, yg + RUL - 3, cw - 1, 2, col);
+  // the ruler (513): a drag up or down zooms, sideways moves along; a double-click fits the clip. Under the loop's marks,
+  // which are still dragged sideways where they stand
+  const nAt = (x) => (x - ox - gx) / cw + sx, nStart = (p) => (noteZ0 = { cw, at: nAt(p.x) }), nDrag = (d, z0) => { z0.now = noteZoomAt(z0.cw * Math.exp(-d.dy * 0.02), z0.at, mouse.x - ox - gx); };
+  const nEnd = () => { const z0 = noteZ0; noteZ0 = null; if (z0 && z0.now) noteZoomEnd(z0.cw, z0.now); };
+  const nWheel = (dy) => {
+    if (!noteWheel) noteWheel = { f: cw, c0: cw, t: 0 };
+    noteWheel.f = Math.max(2, Math.min(48, noteWheel.f * Math.exp(-dy * 0.004))); noteWheel.now = noteZoomAt(noteWheel.f, nAt(mouse.x), mouse.x - ox - gx);
+    clearTimeout(noteWheel.t); noteWheel.t = setTimeout(() => { const w = noteWheel; noteWheel = null; if (w) noteZoomEnd(w.c0, w.now); }, 300);
+  };
+  hit(gx, yg, gwid, RUL, { tip: "Drag up or down to zoom, sideways to move along; double-click to fit the clip", cursor: "move",
+    start: nStart, drag: nDrag, end: nEnd, dbl: () => { const c0 = cw; ui.cw = null; noteZoomEnd(c0, cwFit); } });
   {   // the loop's two marks, dragged along the ruler: the start onto page lines, the end onto page lines or, with Shift, any step. The end past
       // the clip's last page makes the clip longer, to sixteen pages. One step of undo a let-go; while one is dragged, where it would land is said
     const pagesNow = Math.max(1, Ql.pages | 0), stepAt = () => (mouse.x - loopGeo.ox - loopGeo.gx) / loopGeo.cw + loopGeo.sx;     // (the grid as drawn now: the roll may have panned under a held mark, 368)
@@ -651,8 +669,13 @@ function drawClip() {
   if (vis < rows) { const th = Math.max(6, Math.round(ghei * vis / rows)); rect(W - 5, gy + Math.round(top / (rows - vis) * (ghei - th)), 3, th, GREY);
     hit(W - 7, gy, 7, ghei, { tip: "Scroll the notes up and down", start: () => rollTop, drag: (d, v0) => { rollTop = v0 + d.dy * rows / ghei; } }); }
   if (cols < len) { const tw2 = Math.max(6, Math.round(gwid * cols / len)); rect(gx + Math.round(sx / (len - cols) * (gwid - tw2)), y1 - 1, tw2, 1, col); }
-  hits.push({ x: ox + IW, y: yg, w: W - IW, h: y1 - yg, wheel: (dx, dy, e) => { if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) rollX += (dx || dy) / cw; else rollTop += dy / RH; },
+  hits.push({ x: ox + IW, y: yg, w: W - IW, h: y1 - yg, wheel: (dx, dy, e) => {
+      const mx2 = mouse.x - ox;
+      if ((e.metaKey || e.ctrlKey) && mx2 >= gx && mx2 < gx + gwid && mouse.y >= yg && mouse.y < gy + ghei) return nWheel(dy || dx);      // Cmd or Ctrl over the notes: the zoom (513)
+      if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) rollX += (dx || dy) / cw; else rollTop += dy / RH; },
     pan: { start: () => [rollX, rollTop], drag: (d, v0) => { rollX = v0[0] - d.dx / cw; rollTop = v0[1] - d.dy / RH; } } });
+  hits.push({ x: ox + gx, y: yg, w: gwid, h: RUL, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) rollX += dx / cw; else nWheel(dy); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
+    pan: { cursor: "move", start: () => nStart(mouse), drag: nDrag, end: nEnd } });
 }
 // The lanes under a clip's notes: each shows one thing about every step, and its button chooses which. G says where
 // the steps are: n of them, each cw wide from x0 (nothing is drawn left of G.left), the i-th being the clip's step

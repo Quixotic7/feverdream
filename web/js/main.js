@@ -91,6 +91,7 @@ const FRESH = new URLSearchParams(location.search).has("fresh");       // a look
 if (!FRESH) try { Object.assign(ui, JSON.parse(localStorage.getItem("fd.ui") || "{}")); } catch {}
 if (ui.bcat === "CHAINS") ui.bcat = "RACKS";         // (the browser's CHAINS are RACKS since docs/DEVICES-PLAN.md 1.3)
 if (!Array.isArray(ui.lanes) || ui.lanes.length !== 3) ui.lanes = [0, 1, 2];
+delete ui.abwd;                                         // (a page opened: the arranger's zoom is the project's step, 513)
 let kept = "";
 const keep = () => { const j = JSON.stringify(ui); if (j === kept || FRESH) return; kept = j; try { localStorage.setItem("fd.ui", j); } catch {} };
 
@@ -2869,6 +2870,7 @@ const fakeNo = (m, code, words) => ({ data: { answer: { id: (m && m.id) >>> 0, o
 // (and, as one opened at the Move reaches the page by its epoch: the commands waiting for answers, a kit's take-off and the kit heard,
 // silently, and a drag in progress, dropped with its end not sent; the next edit is a step of undo of its own. Notes held on keys stay)
 function projectGone() {
+  delete ui.abwd;                                       // (another project: the arranger's zoom is its own step again, 513)
   landWaits = []; recNews = []; pending.clear();
   const b = kitBack; kitBack = null; kitOff = null; kitTry = null;
   if (b && b.next) b.next(false);                       // (its waiter told: not taken off, nothing said)
@@ -4317,8 +4319,8 @@ nameIn.addEventListener("blur", () => renameEnd(true));
 // drawn anew where there is none; a click on it, or on the LOOP switch at the ruler's left, turns it on or off. While
 // this view is up the timeline plays, not the session's launches.
 // The timeline counts in sixteenths, sixteen to a bar (docs/mockups/arranger/NOTES.md 3). GRID: what laying, moving,
-// trimming, splitting, the loop, the playhead's click and a lane's points land on. BWD: a bar's width in dots, 12 to
-// 96 by the zoom. The track list is 14 dots wider than it was, for each track's lanes button (5).
+// trimming, splitting, the loop, the playhead's click and a lane's points land on. BWD: a bar's width in dots, any
+// whole number from 12 to 96 (513): the page's own (ui.abwd), the project keeping the nearest of the four steps. The track list is 14 dots wider than it was, for each track's lanes button (5).
 const LSH = 6;                                          // the loop strip's height, over the ruler (512)
 const TLW = 135, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
 const AGRID = [16, 8, 4, 2, 1], AGRIDW = ["BAR", "HALF BAR", "BEAT", "1/8", "1/16"], AZOOM = [12, 24, 48, 96];
@@ -4328,6 +4330,25 @@ const gridI = () => S ? Math.min(4, (S.state[8] >> 15) & 7) : 0, zoomI = () => S
 const agrid = () => AGRID[gridI()];
 const asnap = (p) => Math.max(0, Math.round(p / agrid()) * agrid());       // the grid line nearest
 const afloor = (p) => Math.max(0, Math.floor(p / agrid()) * agrid());      // the grid line at or before
+// The arranger's zoom (513): dragged up or down on the ruler (left or middle button), the wheel over the ruler, or
+// Cmd or Ctrl with the wheel over the timeline. The time under the pointer stays under it. The width is the page's
+// (ui.abwd), any whole number of dots from 12 to 96; the project keeps the nearest of 12, 24, 48 and 96, sent when a
+// zoom ends (answer 1). A project loaded or a page opened starts from the project's step (projectGone)
+let arrZ0 = null, arrWheel = null;                      // a drag's zoom as it began; a wheel's, until it has been still 300 ms (answer 8)
+function arrZoomAt(bw, at, ax) { const nb = Math.max(12, Math.min(96, Math.round(bw))); ui.abwd = nb; BWD = nb; arrX = Math.max(0, at * nb - ax); }
+function arrZoomEnd(bw0) {
+  if (BWD === bw0) return;
+  keep();
+  const zi = AZOOM.reduce((b, z, i) => (Math.abs(z - BWD) < Math.abs(AZOOM[b] - BWD) ? i : b), 0);
+  if (zi !== zoomI()) send("w_arrgrid", -1, zi);
+  say("A BAR IS " + BWD + " DOTS WIDE.");
+}
+function arrWheelZoom(dy, at, ax) {
+  if (!arrWheel) arrWheel = { f: BWD, bw0: BWD, t: 0 };
+  arrWheel.f = Math.max(12, Math.min(96, arrWheel.f * Math.exp(-dy * 0.004)));
+  arrZoomAt(arrWheel.f, at, ax);
+  clearTimeout(arrWheel.t); arrWheel.t = setTimeout(() => { const w = arrWheel; arrWheel = null; if (w) arrZoomEnd(w.bw0); }, 300);
+}
 const posWords = (p) => "bar " + (Math.floor(p / 16) + 1) + (p % 16 ? ", sixteenth " + (p % 16 + 1) : "");
 let lastPick = "";                                     // what a press or a list's row chose last, where Delete looks first: "point" (a timeline lane's point), "item" (a timeline item), or "" (the design session's P1, P2: docs/M0-AUDIT.md 358)
 let arrange = false, arrX = 0, selArr = null, ghost = null, ARH = 20, lastLoop = [0, 64], arrCopy = null, selPt = null;
@@ -4511,7 +4532,7 @@ function loopTurn(la, ln) {
 function loopSaid() { if (loopNow[3]) { loopNow[3] = 0; say(arrLoopWords(loopNow[0], loopNow[1])); } }
 function drawArrange() {
   const s = S.state, RY = SY + LSH, items = arrParse(), top = RY + HEAD, ox = OX, gx = TLW, gw = W - gx, playing = s[0] > 0, abar = s[9], frac = s[12], la = s[10], ln = s[11], writing = arrWriting();
-  BWD = AZOOM[zoomI()];
+  BWD = ui.abwd >= 12 && ui.abwd <= 96 ? ui.abwd | 0 : AZOOM[zoomI()];
   const pw = BWD / 16, lanes = [0, 1, 2, 3, 4, 5, 6, 7].map(arrLanes), lh = lanes.map((l) => l.reduce((n, q) => n + q.h, 0));
   ARH = Math.max(14, Math.min(30, Math.floor((TABY - top - lh.reduce((a, b) => a + b, 0)) / 8)));
   { let y = top; ARY = lanes.map((l, t) => { const at = y; y += ARH + lh[t]; return at; }); }
@@ -4601,8 +4622,12 @@ function drawArrange() {
         drag: (d) => { const e = Math.max(A + g16, asnap(A + N + d.dx / pw)); move(A, e - A); } });
     }
   }
-  hit(gx, RY, gw - 88, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here" : "",
-    click: (p) => send("w_arrseek16", asnap(posAt(p))) });
+  // the ruler: a click moves the playhead; a drag up or down zooms and sideways moves along, the time pressed staying
+  // under the pointer (513)
+  const zStart = (p) => (arrZ0 = { bw: BWD, at: (p.x - ox - gx + arrX) / BWD }), zDrag = (d, z0) => arrZoomAt(z0.bw * Math.exp(-d.dy * 0.02), z0.at, mouse.x - ox - gx);
+  const zEnd = () => { const z0 = arrZ0; arrZ0 = null; if (z0) arrZoomEnd(z0.bw); };
+  hit(gx, RY, gw - 88, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" : "",
+    start: zStart, drag: zDrag, end: zEnd, click: (p) => send("w_arrseek16", asnap(posAt(p))) });
   for (let t = 0; t < 8; t++) {                         // the rows of items
     const y = ARY[t], c = PAL[t], name = names[t] || "", bc = brush(t), two = AR >= 22;
     { let ly = y + AR; lanes[t].forEach(({ id, h }) => { arrLane(t, id, ly, h, gx, gw, x16(0), pw, 0, 1e9, writing ? WRITING_WHY : null); ly += h; }); }
@@ -4660,11 +4685,15 @@ function drawArrange() {
       click: () => openMenu(ox + x, RY + 13, "GRID", AGRIDW.map((w, i) => ({ label: w, on: i === gi, pick: () => { send("w_arrgrid", i, -1); say("THE TIMELINE'S GRID: " + w + "."); } }))) });
     fillr(x, RY + 1, 58, 11, OFF); if (go) box(x, RY + 1, 58, 11, INK);
     text(x + 4, RY + 3, "GRID", DIM); text(x + 30, RY + 3, fitw(AGRIDW[gi], 27), INK);
-    const zoom = (dz) => { const z = Math.max(0, Math.min(3, zi + dz)); if (z === zi) return; const mid = (arrX + gw / 2) / BWD; send("w_arrgrid", -1, z); BWD = AZOOM[z]; arrX = Math.max(0, mid * AZOOM[z] - gw / 2); say("A BAR IS " + AZOOM[z] + " DOTS WIDE."); };
-    button(x + 60, RY + 1, 12, 11, "-", false, { tip: "Zoom out: a bar " + AZOOM[Math.max(0, zi - 1)] + " dots wide (now " + BWD + ")", click: () => zoom(-1) });
-    button(x + 73, RY + 1, 12, 11, "+", false, { tip: "Zoom in: a bar " + AZOOM[Math.min(3, zi + 1)] + " dots wide (now " + BWD + ")", click: () => zoom(1) });
+    const zOut = [...AZOOM].reverse().find((z) => z < BWD) || BWD, zIn = AZOOM.find((z) => z > BWD) || BWD;      // (the next of the four steps either way: 513)
+    const zoom = (z) => { if (z === BWD) return; const mid = (arrX + gw / 2) / BWD; ui.abwd = z; keep(); if (AZOOM.indexOf(z) !== zi) send("w_arrgrid", -1, AZOOM.indexOf(z)); BWD = z; arrX = Math.max(0, mid * z - gw / 2); say("A BAR IS " + z + " DOTS WIDE."); };
+    button(x + 60, RY + 1, 12, 11, "-", false, { tip: "Zoom out: a bar " + zOut + " dots wide (now " + BWD + ")", click: () => zoom(zOut) });
+    button(x + 73, RY + 1, 12, 11, "+", false, { tip: "Zoom in: a bar " + zIn + " dots wide (now " + BWD + ")", click: () => zoom(zIn) });
   }
-  hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy) => { arrX += Math.abs(dx) > Math.abs(dy) ? dx : dy; }, pan: { start: () => arrX, drag: (d, v0) => { arrX = v0 - d.dx; } } });
+  const atX = () => (mouse.x - ox - gx + arrX) / BWD;     // (the time under the pointer, in bars)
+  hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); arrX += Math.abs(dx) > Math.abs(dy) ? dx : dy; }, pan: { start: () => arrX, drag: (d, v0) => { arrX = v0 - d.dx; } } });
+  hits.push({ x: ox + gx, y: RY, w: gw - 88, h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
+    pan: { cursor: "move", start: () => zStart(mouse), drag: zDrag, end: zEnd } });
 }
 
 // ---------------------------------------------------------------- listening: the host's sound, heard on this page
@@ -9724,6 +9753,65 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.loop512Result = out; console.log("THE LOOP STRIP page check", JSON.stringify(out));
     return out;
   },
+  // Zoom in the arranger and the clip editor (docs/M0-AUDIT.md 513): a drag up or down on a ruler with the left or the
+  // middle button, the wheel over a ruler, Cmd/Ctrl with the wheel over the grid; the time under the pointer kept; the
+  // limits (12 to 96 dots a bar, 2 to 48 a step); the arranger's - and + to the next of its four steps, and the project
+  // keeping the nearest; the clip editor's double-click to fit; each zoom said when it ends. -> fdSelfTest.zoom513Result
+  zoom513: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const dragBy = async (x, y, dx, dy, mid = false) => { const o = mid ? { button: 1, buttons: 4 } : {}; ev("pointermove", x, y, o); ev("pointerdown", x, y, o); for (let i = 1; i <= 8; i++) { ev("pointermove", x + Math.round(dx * i / 8), y + Math.round(dy * i / 8), o); frame1(); } ev("pointerup", x + dx, y + dy, { ...o, buttons: 0 }); await wait(250); frame1(); };
+    const wheel = async (x, y, dy, o = {}) => { const r = cv.getBoundingClientRect(); ev("pointermove", x, y); cv.dispatchEvent(new WheelEvent("wheel", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, deltaY: dy, bubbles: true, cancelable: true, ...o })); frame1(); };
+    const click = async (x, y) => { ev("pointermove", x, y); ev("pointerdown", x, y); ev("pointerup", x, y); await wait(300); frame1(); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    // the arranger
+    ui.bopen = false; delete ui.abwd; setArrange(true); send("w_arrgrid", 0, 1); await wait(500); frame1(); arrX = 240; frame1(); frame1();
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, ry = SY + LSH + 5, px = gx + 300, atA = (x) => (x - gx + Math.round(arrX)) / BWD;
+    out.start24 = BWD === 24;
+    ev("pointermove", px, ry); frame1(); const ruler = hits.find((q) => q.y === SY + LSH && q.x === gx && q.click && q.drag);
+    out.rulerTip = !!ruler && /^Bar \d+(, sixteenth \d+)?\. Click to move the playhead here\. Drag up or down to zoom, sideways to move along$/.test(ruler.tip);
+    let t0 = atA(px); await dragBy(px, ry, 0, -40); out.upIn = BWD > 24 && ui.abwd === BWD && Math.abs(atA(px) - t0) < 2 / BWD && heard() === "A BAR IS " + BWD + " DOTS WIDE.";
+    out.projectStep = zoomI() === AZOOM.reduce((b, z, i) => (Math.abs(z - BWD) < Math.abs(AZOOM[b] - BWD) ? i : b), 0);
+    t0 = atA(px); const bwUp = BWD; await dragBy(px, ry, 0, 30); out.downOut = BWD < bwUp && Math.abs(atA(px) - t0) < 2 / BWD;
+    await dragBy(px, ry, 0, 300); out.min12 = BWD === 12 && heard() === "A BAR IS 12 DOTS WIDE.";
+    await dragBy(px, ry, 0, -10, true); out.middleIn = BWD > 12;
+    ui.abwd = 48; frame1(); arrX = 400; frame1(); t0 = atA(px); await dragBy(px, ry, 0, -20, true); out.middleKept = BWD > 48 && Math.abs(atA(px) - t0) < 2 / BWD;      // (where the timeline is wider than the room: at 12 dots a bar all of it shows, and nothing moves along)
+    await dragBy(px, ry, 0, -300, true); out.max96 = BWD === 96 && zoomI() === 3;
+    const x0 = Math.round(arrX); t0 = atA(px); await dragBy(px, ry, -60, 0); out.sideways = BWD === 96 && Math.round(arrX) === x0 + 60;
+    const h0 = heard(), bw0 = BWD; await dragBy(px, ry, -30, 0); out.sidewaysQuiet = heard() === h0 && BWD === bw0;
+    t0 = atA(px); await wheel(px, ry, 100); out.wheelOut = BWD < 96 && Math.abs(atA(px) - t0) < 2 / BWD; await wait(450); out.wheelSaid = heard() === "A BAR IS " + BWD + " DOTS WIDE.";
+    const gy = ARY[0] + 3, bw1 = BWD, ax1 = arrX; await wheel(px, gy, 100); out.gridScrolls = BWD === bw1 && arrX !== ax1;
+    t0 = atA(px); await wheel(px, gy, -100, MAC ? { metaKey: true } : { ctrlKey: true }); out.cmdZoom = BWD > bw1 && Math.abs(atA(px) - t0) < 2 / BWD; await wait(450);
+    ui.abwd = 30; frame1(); const zb = (w) => hits.find((q) => (q.tip || "").startsWith(w));
+    let b = zb("Zoom in: a bar"); out.plusTip = !!b && b.tip === "Zoom in: a bar 48 dots wide (now 30)"; if (b) await click(b.x + 3, b.y + 3); out.plus = BWD === 48 && zoomI() === 2;
+    ui.abwd = 30; frame1(); b = zb("Zoom out: a bar"); if (b) await click(b.x + 3, b.y + 3); out.minus = BWD === 24 && zoomI() === 1 && heard() === "A BAR IS 24 DOTS WIDE.";
+    arrX = 0; frame1(); await click(bx16(64), ry); await wait(300); out.clickSeeks = (S.state[9] | 0) === 4;
+    function bx16(p) { return gx + Math.round(p * BWD / 16) - Math.round(arrX); }
+    // the clip editor's notes
+    setArrange(false); ui.cw = null;
+    const t = 1, used = () => tr(t).used | madeOf(t), k = [...Array(8).keys()].find((q) => q > 0 && !(used() >> q & 1));
+    newClip(t, k); await wait(400); select(t, k); ui.tab = 1; await wait(500); clipEnd(t, k, 64); await wait(500); frame1(); frame1();
+    const nr = () => hits.find((q) => q.tip === "Drag up or down to zoom, sideways to move along; double-click to fit the clip");
+    const r0 = nr(); out.noteRuler = !!r0;
+    if (r0) {
+      const cw0 = loopGeo.cw, nx = r0.x + Math.round(r0.w * 0.45), ny = r0.y + 4, atN = (x) => (x - loopGeo.ox - loopGeo.gx) / loopGeo.cw + loopGeo.sx;
+      let s0 = atN(nx); await dragBy(nx, ny, 0, -30); out.noteIn = loopGeo.cw > cw0 && ui.cw === loopGeo.cw && Math.abs(atN(nx) - s0) < 1 && heard() === "A STEP IS " + loopGeo.cw + " DOTS WIDE.";
+      await dragBy(nx, ny, 0, -400); out.note48 = loopGeo.cw === 48;
+      s0 = atN(nx); await dragBy(nx, ny, 0, 20, true); out.noteMiddleOut = loopGeo.cw < 48 && Math.abs(atN(nx) - s0) < 1;
+      await dragBy(nx, ny, 0, 400); out.note2 = loopGeo.cw === 2 && heard() === "A STEP IS 2 DOTS WIDE.";
+      const r1 = nr(); const wx = r1.x + 4; await wheel(wx, ny, -150); out.noteWheel = loopGeo.cw > 2; await wait(450); out.noteWheelSaid = heard() === "A STEP IS " + loopGeo.cw + " DOTS WIDE.";
+      const c1 = loopGeo.cw; await wheel(wx, ny + 30, -150, MAC ? { metaKey: true } : { ctrlKey: true }); out.noteCmd = loopGeo.cw > c1; await wait(450);
+      const c2 = loopGeo.cw; await wheel(wx, ny + 30, 60); await wait(450); out.noteScrolls = loopGeo.cw === c2;
+      const r2 = nr(); await click(r2.x + 6, r2.y + 4); await click(r2.x + 6, r2.y + 4); out.dblFit = ui.cw === null && loopGeo.cw === cw0;
+      out.marksStay = hits.some((q) => /^The loop's end: step \d+\./.test(q.tip || ""));
+    }
+    send("w_clipop", t, k, 0); await wait(400);
+    out.ok = out.start24 && out.rulerTip && out.upIn && out.projectStep && out.downOut && out.min12 && out.middleIn && out.middleKept && out.max96 && out.sideways && out.sidewaysQuiet && out.wheelOut && out.wheelSaid
+      && out.gridScrolls && out.cmdZoom && out.plusTip && out.plus && out.minus && out.clickSeeks && out.noteRuler && out.noteIn && out.note48 && out.noteMiddleOut && out.note2 && out.noteWheel
+      && out.noteWheelSaid && out.noteCmd && out.noteScrolls && out.dblFit && out.marksStay;
+    window.fdSelfTest.zoom513Result = out; console.log("ZOOM page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -10625,7 +10713,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -17498,6 +17586,13 @@ function drawLaunch(t, c, y0, bottom, col, ox, name) {
 // CLIP_SPAN: the pages it has, down as well as up; a loop that reached the end goes with it; one that did not is kept, and cut back only
 // where the new end falls inside it, or moved onto the new last page with its last page's length when it lies wholly past it. Steps past
 // the end are kept. A loop that does not reach the end leaves the end on a page line. Gives the end it set
+// The note editor's zoom (513): a step any whole number of dots wide, 2 to 48, one width for every clip (ui.cw; null:
+// the clip's steps fitted into the room, 8 to 28, as before). Dragged up or down on its ruler (left or middle button),
+// the wheel over the ruler, or Cmd or Ctrl with the wheel over the notes; the step under the pointer stays under it.
+// A double-click on the ruler fits the clip again
+let noteZ0 = null, noteWheel = null;
+function noteZoomAt(c, at, ax) { const nc = Math.max(2, Math.min(48, Math.round(c))); ui.cw = nc; rollX = at - ax / nc; return nc; }
+function noteZoomEnd(c0, c1) { keep(); if (c1 !== c0) say("A STEP IS " + c1 + " DOTS WIDE."); }
 let lenSaid = 0, loopDrag = null, loopGeo = null;     // loopGeo: the note grid as last drawn, which a held loop mark reads (368)     // (what a drag of LENGTH or of a loop's mark has reached, for the words at its let-go)
 const clipLoopsToEnd = (Q, end) => (Q.la | 0) * 16 + Math.max(1, Q.len | 0) >= end;
 function clipEnd(t, c, E) {
@@ -17582,7 +17677,7 @@ function drawClip() {
   const itemC = (() => { const it = arrChosen(); return it && it.t === t && it.clip === c ? it : null; })(), vlen = itemC ? Math.max(len, Math.round(itemC.len / stepLen16(S.steps[2] & 7))) : len;
   const rows = isKit ? NPAD : rowList ? rowList.length : 128, pitchOf = (r) => isKit ? 36 + r : rowList ? rowList[r] : 127 - r;
   const rowOf = (p) => { if (isKit) return p - 36; if (!rowList) return 127 - p; let i = 0; while (i < rowList.length - 1 && rowList[i] > p) i++; return i; };
-  const vis = Math.max(1, Math.min(rows, Math.floor((vy - gy - 1) / RH))), cw = Math.max(8, Math.min(28, Math.floor((W - gx - 8) / vlen))), cols = Math.max(1, Math.min(vlen, Math.floor((W - gx - 8) / cw)));
+  const vis = Math.max(1, Math.min(rows, Math.floor((vy - gy - 1) / RH))), cwFit = Math.max(8, Math.min(28, Math.floor((W - gx - 8) / vlen))), cw = ui.cw >= 2 && ui.cw <= 48 ? ui.cw | 0 : cwFit, cols = Math.max(1, Math.min(vlen, Math.floor((W - gx - 8) / cw)));
   if (rollKey !== S.at + only * 4096) {                 // a clip just chosen, or its rows: its notes in the middle
     if ((rollKey & 4095) !== S.at) rollX = 0;
     rollKey = S.at + only * 4096;
@@ -17629,6 +17724,17 @@ function drawClip() {
   }
   rect(gx, gy - 1, gwid + 1, 1); rect(gx, gy + ghei, gwid + 1, 1); rect(gx + gwid, yg, 1, RUL + ghei);
   if (play >= sx && play < sx + cols) rect(gx + (play - sx) * cw + 1, yg + RUL - 3, cw - 1, 2, col);
+  // the ruler (513): a drag up or down zooms, sideways moves along; a double-click fits the clip. Under the loop's marks,
+  // which are still dragged sideways where they stand
+  const nAt = (x) => (x - ox - gx) / cw + sx, nStart = (p) => (noteZ0 = { cw, at: nAt(p.x) }), nDrag = (d, z0) => { z0.now = noteZoomAt(z0.cw * Math.exp(-d.dy * 0.02), z0.at, mouse.x - ox - gx); };
+  const nEnd = () => { const z0 = noteZ0; noteZ0 = null; if (z0 && z0.now) noteZoomEnd(z0.cw, z0.now); };
+  const nWheel = (dy) => {
+    if (!noteWheel) noteWheel = { f: cw, c0: cw, t: 0 };
+    noteWheel.f = Math.max(2, Math.min(48, noteWheel.f * Math.exp(-dy * 0.004))); noteWheel.now = noteZoomAt(noteWheel.f, nAt(mouse.x), mouse.x - ox - gx);
+    clearTimeout(noteWheel.t); noteWheel.t = setTimeout(() => { const w = noteWheel; noteWheel = null; if (w) noteZoomEnd(w.c0, w.now); }, 300);
+  };
+  hit(gx, yg, gwid, RUL, { tip: "Drag up or down to zoom, sideways to move along; double-click to fit the clip", cursor: "move",
+    start: nStart, drag: nDrag, end: nEnd, dbl: () => { const c0 = cw; ui.cw = null; noteZoomEnd(c0, cwFit); } });
   {   // the loop's two marks, dragged along the ruler: the start onto page lines, the end onto page lines or, with Shift, any step. The end past
       // the clip's last page makes the clip longer, to sixteen pages. One step of undo a let-go; while one is dragged, where it would land is said
     const pagesNow = Math.max(1, Ql.pages | 0), stepAt = () => (mouse.x - loopGeo.ox - loopGeo.gx) / loopGeo.cw + loopGeo.sx;     // (the grid as drawn now: the roll may have panned under a held mark, 368)
@@ -17783,8 +17889,13 @@ function drawClip() {
   if (vis < rows) { const th = Math.max(6, Math.round(ghei * vis / rows)); rect(W - 5, gy + Math.round(top / (rows - vis) * (ghei - th)), 3, th, GREY);
     hit(W - 7, gy, 7, ghei, { tip: "Scroll the notes up and down", start: () => rollTop, drag: (d, v0) => { rollTop = v0 + d.dy * rows / ghei; } }); }
   if (cols < len) { const tw2 = Math.max(6, Math.round(gwid * cols / len)); rect(gx + Math.round(sx / (len - cols) * (gwid - tw2)), y1 - 1, tw2, 1, col); }
-  hits.push({ x: ox + IW, y: yg, w: W - IW, h: y1 - yg, wheel: (dx, dy, e) => { if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) rollX += (dx || dy) / cw; else rollTop += dy / RH; },
+  hits.push({ x: ox + IW, y: yg, w: W - IW, h: y1 - yg, wheel: (dx, dy, e) => {
+      const mx2 = mouse.x - ox;
+      if ((e.metaKey || e.ctrlKey) && mx2 >= gx && mx2 < gx + gwid && mouse.y >= yg && mouse.y < gy + ghei) return nWheel(dy || dx);      // Cmd or Ctrl over the notes: the zoom (513)
+      if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) rollX += (dx || dy) / cw; else rollTop += dy / RH; },
     pan: { start: () => [rollX, rollTop], drag: (d, v0) => { rollX = v0[0] - d.dx / cw; rollTop = v0[1] - d.dy / RH; } } });
+  hits.push({ x: ox + gx, y: yg, w: gwid, h: RUL, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) rollX += dx / cw; else nWheel(dy); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
+    pan: { cursor: "move", start: () => nStart(mouse), drag: nDrag, end: nEnd } });
 }
 // The lanes under a clip's notes: each shows one thing about every step, and its button chooses which. G says where
 // the steps are: n of them, each cw wide from x0 (nothing is drawn left of G.left), the i-th being the clip's step
