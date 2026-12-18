@@ -628,6 +628,7 @@ addEventListener("keydown", (e) => {
   if (e.key === "Escape" && focusKind === "browser" && !menu && (kitHear || hearSrc)) { if (!kitTryCancel()) { hearStop(); say("STOPPED."); } return; }
   if (e.key === "Escape") { if (menu) menu = null; else if (askBox) { askBox = null; say("NOT DONE."); } else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockNone(); send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
   if ((e.key === "Delete" || e.key === "Backspace") && !arrange && gridFocus && focusKind === "clip") { e.preventDefault(); if (sxOn) deleteClip(sxT(strip), sselOf(strip)); else deleteClip(sel.t, sel.c); return; }      // the chosen clip, when the slots were what was last pressed: a return's or the master's too (BETA-18-REVIEW-3 U2, 325)
+  if ((e.key === "Delete" || e.key === "Backspace") && arrange && lastPick === "points" && selPts && selPts.pos.size) { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrPointsDel(); return; }      // the chosen points (530)
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && ((lastPick === "point" && !(selPt && lanePts(selPt.t, selPt.id).some((q) => q[0] === selPt.pos))) || (lastPick === "item" && !arrChosen()))) {      // the timeline last pressed, its chosen thing gone since (an undo): nothing taken, neither on the timeline nor elsewhere (BETA-18-REVIEW-6 S4)
     e.preventDefault(); selPt = null; selArr = null; say("NOTHING IS CHOSEN ON THE TIMELINE."); return;
   }

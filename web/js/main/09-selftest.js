@@ -3169,6 +3169,48 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.rec529Result = out; console.log("KNOB MOVES INTO THE LANES page check", JSON.stringify(out));
     return out;
   },
+  // The pencil, the box and Delete (docs/M0-AUDIT.md 530): over a lane the pointer is a pencil while Cmd or Ctrl is held; such a drag puts a
+  // point at the start of each grid step passed and takes out the points already in them, one undo for the stroke; a drag on an empty place
+  // chooses the points in its box, Shift adding; Delete takes the chosen out, said, one undo back; a chosen point's right-click has DELETE
+  // THE POINTS; the lane's tip says how. -> fdSelfTest.pen530Result
+  pen530: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), up = (k, o = {}) => dispatchEvent(new KeyboardEvent("keyup", { key: k, bubbles: true, ...o }));
+    const cm = MAC ? { metaKey: true } : { ctrlKey: true }, cmdK = (k) => key(k, cm);
+    const drag = async (x0, y0, x1, y1, o = {}) => { ev("pointermove", x0, y0, o); ev("pointerdown", x0, y0, o); for (let i = 1; i <= 8; i++) { ev("pointermove", x0 + Math.round((x1 - x0) * i / 8), y0 + Math.round((y1 - y0) * i / 8), o); frame1(); } ev("pointerup", x1, y1, o); await wait(500); frame1(); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    const t = 1, arrX0 = arrX; select(t, 0); ui.bopen = false; ui.abwd = 48; setArrange(true); send("w_arrgrid", 2, -1); await wait(300);
+    send("w_arrview", t, 1, 0, 1); await wait(300); const n = laneOf(t, 0, 0);
+    send("w_arrview", t, 2, 0, 60, n); send("w_arrlane", t, 0, 0, 17, 0.2, n); send("w_arrlane", t, 0, 0, 18, 0.3, n); await wait(500); arrX = 0; frame1(); frame1();
+    const pos = () => lanePts(t, n).map((q) => q[0]).join();
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, bx = (p) => gx + Math.round(p * BWD / 16) - Math.round(arrX);
+    const lh = () => hits.find((q) => q.click && q.menu && (q.tip || "").startsWith("LEVEL of " + names[t] + " on the timeline:"));
+    const L0 = lh(); out.tip = !!L0 && L0.tip.endsWith(". " + (MAC ? "Cmd or Ctrl" : "Ctrl") + " and a drag draws; a drag on an empty place chooses points; Delete takes out the chosen");
+    const ly = L0 ? L0.y + (L0.h >> 1) : 0;
+    key(MAC ? "Meta" : "Control", cm); frame1(); out.pencil = !!lh() && lh().cursor === PENCIL; up(MAC ? "Meta" : "Control");
+    // a stroke over bar 2's four beats
+    await drag(bx(16) + 2, ly, bx(31) + 2, ly, cm);
+    out.drawn = pos() === "16,20,24,28";
+    cmdK("z"); await wait(700); frame1();
+    out.strokeUndo = pos() === "17,18";
+    // the box, and Shift
+    for (const p of [40, 44, 48]) send("w_arrlane", t, 0, 0, p, 0.5, n); await wait(500); frame1();
+    const y0 = lh().y + 1, y1 = lh().y + lh().h - 2;
+    await drag(bx(38), y0, bx(46), y1);
+    out.box = !!selPts && selPts.pos.size === 2 && selPts.pos.has(40) && selPts.pos.has(44) && lastPick === "points";
+    await drag(bx(46), y0, bx(50), y1, { shiftKey: true });
+    out.shiftAdds = !!selPts && selPts.pos.size === 3 && selPts.pos.has(48);
+    arrPointMenu(t, n, 44); out.menuRow = !!menu && menu.items[0].label === "DELETE THE POINTS"; menu = null;
+    key("Delete"); await wait(500); frame1();
+    out.deleted = pos() === "17,18" && heard() === "3 POINTS OF LEVEL ARE TAKEN OUT." && !selPts;
+    cmdK("z"); await wait(700); frame1();
+    out.deleteUndo = pos() === "17,18,40,44,48";
+    arrX = arrX0;
+    out.ok = out.tip && out.pencil && out.drawn && out.strokeUndo && out.box && out.shiftAdds && out.menuRow && out.deleted && out.deleteUndo;
+    window.fdSelfTest.pen530Result = out; console.log("THE PENCIL AND THE BOX page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -4070,7 +4112,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -4087,7 +4129,7 @@ function stLook() {                                     // what the page has cho
 }
 function stLookBack(w) {                                // menus shut, keys and gestures let go, kits no longer heard; then all of w set back
   menu = null; askBox = null; bakeWin = null; nameSpot = null; arrY = 0; if (edit) renameEnd(false);
-  carry = null; drag = null; loopDrag = null; selArr = null; selPt = null; ownTo = null; stepsHeld = false; lockStep = -1; lockSet.clear();
+  carry = null; drag = null; loopDrag = null; selArr = null; selPt = null; selPts = null; arrBox = null; arrPen = null; ownTo = null; stepsHeld = false; lockStep = -1; lockSet.clear();
   for (const [k, h] of held) { held.delete(k); send("w_pad", h[0], h[1], 0); }
   altHeld = cmdHeld = shiftHeld = false; mods = { shift: false, cmd: false }; gest.begin();
   if (kitHear || kitTry) kitTryEnd(true);

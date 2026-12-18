@@ -17822,3 +17822,27 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 65 of
 65 and 65 of 65, `restored.ok` true for every test of both.
+
+## 530. The pencil, the box and Delete in a lane (docs/ARRANGER-STRIPS-SPEC.md 8, answer 19)
+
+- `web/js/main/05-session.js` (`arrLane`, a lane's hit): with Cmd or Ctrl held over a lane the pointer is a pencil
+  (`PENCIL`, a drawn cursor). A press with it begins a stroke (`arrPen`): at each grid step passed, the steps between
+  two pointer moves included, `ARR_SPAN` takes out the step's points (`w_arrspan`, Builder E's 518) and a point is put
+  at the step's start at the pointer's height. `web/js/cmds.js`: `ARR_SPAN` is an edit of the timeline, as `ARR_LANE` is,
+  so the stroke's first command is a step of undo and the rest go on with it (`FD_CF_CONT`): one step for the stroke.
+- A drag on an empty place of a lane draws a box (`arrBox`, a white frame); let go, the points in it are chosen
+  (`selPts`), drawn in the white box a chosen point has; Shift as the press begins adds to the choice. `lastPick` is
+  then `"points"`. A click on an empty place puts a point, as before, and drops the choice.
+- Delete or Backspace with points chosen (`web/js/main/18-phone-frame-fingers.js`), or DELETE THE POINTS, first in a
+  chosen point's right-click (tip `Take these points of {VALUE} out`, answer 19), takes them out (`arrPointsDel`: one
+  `ARR_LANE` 1 each, one key's gesture, one step of undo) and says `{N} POINTS OF {VALUE} ARE TAKEN OUT.`.
+- A lane's tip ends `. Cmd or Ctrl and a drag draws; a drag on an empty place chooses points; Delete takes out the
+  chosen` (`Ctrl` alone on other systems). A project replaced and the self-tests' put-back let the choice go.
+- Self-test `pen530`: the lane's tip; with Cmd or Ctrl held the pointer is the pencil; a stroke along bar 2 on the beat
+  grid leaves points at its four beats and takes out the two that were in its first; one undo puts the two back and
+  takes the four; a box chooses two points, a Shift box adds a third; a chosen point's right-click begins with DELETE THE
+  POINTS; Delete takes the three out, said, the choice gone; one undo brings the three back.
+- `docs/WEB.md`: drawing and choosing points; the ordered run is 66 (`pen530` after `rec529`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 66 of
+66 and 66 of 66, `restored.ok` true for every test of both.

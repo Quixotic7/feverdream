@@ -201,7 +201,7 @@ async function run() {
           const back = e.data.why === "restore";
           if (e.data.loaded) {
             projectGone();
-            arrClip.fill(-1); selArr = null; selPt = null; rollKey = -1; select(0, 0); fixPitch = true;
+            arrClip.fill(-1); selArr = null; selPt = null; selPts = null; rollKey = -1; select(0, 0); fixPitch = true;
             if (!back) dropSamples();                   // another project: the sound files loaded into the last one do not belong to it
             missTold = -1;
             if (!back && bundleIn) { const b = bundleIn; bundleIn = null; feedBundle(b); }       // one opened with its sounds: they go in now

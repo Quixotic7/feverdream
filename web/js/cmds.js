@@ -214,7 +214,7 @@ export const CALLS = {
 };
 
 // the commands that change a clip's own content: the first of a gesture is a step for undo, the rest go on with it
-const EDITS = new Set(["ARR_LANE", "NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "STEP_CLEAR", "STEP_UNSET", "CLIP_LEN", "CLIP_SPAN", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
+const EDITS = new Set(["ARR_LANE", "ARR_SPAN", "NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "STEP_CLEAR", "STEP_UNSET", "CLIP_LEN", "CLIP_SPAN", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
 export const FLAG_CONT = 1;
 export const FLAG_BACK = 2;                           // a sound put back where it was: no step of undo (core/cmd.h, FD_CF_BACK)
 
@@ -222,7 +222,7 @@ export const FLAG_BACK = 2;                           // a sound put back where 
 // a strip's edits, a step of undo each gesture as a track's (review 6): its effects, its locks, its steps, its clips but for
 // launching, stopping and choosing one (SCLIP ops 0 to 2)
 const SEDIT = (name, k) => name === "STRIP_FX" || name === "SLOCK" || name === "SSTEP" || (name === "SCLIP" && k.b > 2);
-export const isClipEdit = (name, k) => SEDIT(name, k) || (EDITS.has(name) && name !== "ARR_LANE" && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));
+export const isClipEdit = (name, k) => SEDIT(name, k) || (EDITS.has(name) && name !== "ARR_LANE" && name !== "ARR_SPAN" && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));
 // The commands the engine refuses while REC_CLIP records into their clip (core/rec_rule.c, rec_rule's classes RC_CLIP, RC_SHAPE and RC_PARAM:
 // docs/M0-AUDIT.md 461, 466, 467, 497): the clip such a record would change, else -1. The page sends none of them to a slot being recorded into
 // (BETA-18-REVIEW-6, the design session's rule, 474). It is the engine's rule copied, and web/test.mjs holds the two to each other (503). q is
@@ -280,7 +280,7 @@ export function gesture() {
       if (SEDIT(name, k)) { const key2 = "strip:" + k.a; if (seen.has(key2)) return FLAG_CONT; seen.add(key2); return 0; }
       const clipEdit = (EDITS.has(name) && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));     // (a zone chosen is no edit: it leaves the gesture's step of undo alone)
       if (!clipEdit) return FLAG_CONT;
-      const key = k.t + ":" + (name === "ARR_LANE" ? "timeline" : k.c);
+      const key = k.t + ":" + (name === "ARR_LANE" || name === "ARR_SPAN" ? "timeline" : k.c);      // (a pencil's stroke, the chosen points taken out: one step, 530)
       if (seen.has(key)) return FLAG_CONT;
       seen.add(key);
       return 0;

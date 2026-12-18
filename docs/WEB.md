@@ -43,9 +43,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 
 `?fresh&vol=0&selftest` gives the page `window.fdSelfTest`: one check a function, each answering an object with `ok`
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
-without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528` and `rec529`, in the order they are
+without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529` and `pen530`, in the order they are
 written in `web/js/main/09-selftest.js`, then `strips()` (the order of `stKeepNames` there); a change lands when two
-such runs, one after the other on one freshly loaded page, both pass, 65 of 65, every `restored.ok` true.
+such runs, one after the other on one freshly loaded page, both pass, 66 of 66, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -62,10 +62,10 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
    (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 65 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+5. With `Runtime.evaluate`, run the 66 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 65 takes about 7 minutes.
+A run of the 66 takes about 7 minutes.
 
 ## How it is built
 
@@ -147,6 +147,12 @@ project's, and the Move's knobs follow it. Into the lanes, with Record on: a val
 arrangement is written into its lane (made for it) where the playhead is, a point each sixteenth, by Touch: the lane's
 points are replaced only while the knob is held (the mouse button down on it); let go, the lane plays what it had. No clip
 and no lock is written. A track that plays its session records locks into its clip, as before.
+
+**Drawing and choosing points.** Over a lane, with Cmd (Mac) or Ctrl held, the pointer is a pencil: a drag draws, a point
+at the start of each grid step passed at the pointer's height, the points already in those steps taken out, one step of
+undo for the stroke. A drag on an empty place of a lane draws a box: the points in it are chosen, drawn in a white box;
+Shift and a box adds to the choice. A click on an empty place still puts a point, and drops the choice. Delete or
+Backspace, or DELETE THE POINTS in a chosen point's right-click, takes the chosen out, one step of undo.
 
 **The lanes on the timeline** are read as the engine keeps them (format 5): a timeline's `alanes` (each lane a device's
 id, 0 for the mixer, and a value's id; whether it shows; its height), `alfold`, and `apts` (sixteenth, lane, value). The

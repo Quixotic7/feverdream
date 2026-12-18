@@ -792,6 +792,20 @@ function arrWheelZoom(dy, at, ax) {
 const posWords = (p) => "bar " + (Math.floor(p / 16) + 1) + (p % 16 ? ", sixteenth " + (p % 16 + 1) : "");
 let lastPick = "";                                     // what a press or a list's row chose last, where Delete looks first: "point" (a timeline lane's point), "item" (a timeline item), or "" (the design session's P1, P2: docs/M0-AUDIT.md 358)
 let arrY = 0;                                           // how far the arranger's rows are scrolled down, in dots (528)
+// The pencil and the box (docs/ARRANGER-STRIPS-SPEC.md 8, audit 530): Cmd or Ctrl and a drag along a lane draws, a point at the
+// start of each grid step passed at the pointer's height, the points already in it taken out (ARR_SPAN), one step of undo; a drag
+// on an empty place of a lane draws a box, the points in it chosen (Shift adds to the choice), drawn in a white box as a chosen
+// point is; Delete, or DELETE THE POINTS, takes the chosen out
+let selPts = null, arrBox = null, arrPen = null;        // the chosen points { t, id, pos: Set }; the box being drawn; the stroke being drawn
+const PENCIL = 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path d="M1 15 L3 10 L12 1 L15 4 L6 13 Z" fill="#eae6d4" stroke="#0f1219"/><path d="M1 15 L3 10 L6 13 Z" fill="#0f1219"/></svg>') + '") 1 15, crosshair';
+const chosenPt = (t, id, p) => !!selPts && selPts.t === t && selPts.id === id && selPts.pos.has(p);
+function arrPointsDel() {
+  if (!selPts || !selPts.pos.size) return;
+  const { t, id, pos } = selPts, L = alaneAt(t, id), nm = laneName(t, id), n = pos.size;
+  for (const p of [...pos].sort((a, b) => a - b)) send("w_arrlane", t, 1, L.param, p, 0, id);
+  selPts = null; selPt = null;
+  say(n + " POINTS OF " + nm + " ARE TAKEN OUT.");
+}
 let arrAlt = false, arrange = false, arrX = 0, selArr = null, ghost = null, ARH = 20, lastLoop = [0, 64], arrCopy = null, selPt = null;
 // A track's lanes on the timeline (docs/mockups/33-seq-record-buttons.png, and the arranger's notes 5): its mixer's
 // moves, written while the session is recorded into the arrangement with "knob moves are written" on, or drawn here
@@ -861,13 +875,32 @@ function arrLane(t, id, y, h, gx, gw, x0, pw, from = 0, to = 1e9, writing = null
     if (py < y + ih - 1) dith(x, py, 2, y + ih - 1 - py, "d25", c);
     rect(x, py, 2, 2, c);
   }
-  hit(gx, y, gw, ih, { tip: writing ? writing : nm + " of " + name + " on the timeline: " + pts.length + (pts.length === 1 ? " point" : " points") + ". Click an empty place to put a point there; drag a point to move it; double-click it to take it out" + (flip ? ": low is muted" : ", in a line from point to point"),
-    click: (p) => { if (writing) return say(writing.toUpperCase() + "."); const at = pOf(p.x - OX), v = vOf(p.y); if (at < from || at >= to) return; put(at, v); (lastPick = "point", selPt = { t, id, pos: at }); say(nm + " " + laneVal(t, id, v) + " AT " + posWords(at).toUpperCase() + "."); },
+  const stroke = (x1) => {                              // the pencil: each grid step from the last passed to the one under x1
+    const g = agrid(), s1 = Math.max(from, Math.floor(Math.max(0, (x1 - x0) / pw) / g) * g), s0 = arrPen.last < 0 ? s1 : arrPen.last, dir = s1 >= s0 ? g : -g, v = vOf(mouse.y);
+    for (let st = arrPen.last < 0 ? s1 : s0 + dir; dir > 0 ? st <= s1 : st >= s1; st += dir) { if (st < from || st >= to) continue; send("w_arrspan", t, id, st, st + g); put(st, v); }
+    arrPen.last = s1;
+  };
+  const keys = MAC ? "Cmd or Ctrl" : "Ctrl";
+  hit(gx, y, gw, ih, { tip: writing ? writing : nm + " of " + name + " on the timeline: " + pts.length + (pts.length === 1 ? " point" : " points") + ". Click an empty place to put a point there; drag a point to move it; double-click it to take it out" + (flip ? ": low is muted" : ", in a line from point to point") + ". " + keys + " and a drag draws; a drag on an empty place chooses points; Delete takes out the chosen",
+    cursor: cmdHeld && !writing && id >= 0 ? PENCIL : undefined,
+    start: (p) => { if (writing || id < 0) return null; if (cmdHeld) { arrPen = { t, id, last: -1 }; stroke(p.x - OX); return null; } return { x0: p.x - OX, y0: p.y, add: mods.shift }; },
+    drag: (d, b0) => { if (arrPen && arrPen.t === t && arrPen.id === id) return stroke(mouse.x - OX); if (b0) arrBox = { t, id, x0: b0.x0, y0: b0.y0, x1: mouse.x - OX, y1: mouse.y, add: b0.add }; },
+    end: () => {
+      if (arrPen) { arrPen = null; selPts = null; return; }
+      const b = arrBox; arrBox = null;
+      if (!b || b.t !== t || b.id !== id) return;
+      const xa = Math.min(b.x0, b.x1), xb = Math.max(b.x0, b.x1), ya = Math.min(b.y0, b.y1), yb = Math.max(b.y0, b.y1);
+      const inside = pts.filter(([p, v]) => { const px = Math.round(x0 + p * pw), py = yv(v); return px >= xa && px <= xb && py >= ya - 2 && py <= yb + 2 && p >= from && p < to; }).map((q) => q[0]);
+      const pos = b.add && selPts && selPts.t === t && selPts.id === id ? new Set([...selPts.pos, ...inside]) : new Set(inside);
+      selPts = pos.size ? { t, id, pos } : null; selPt = null; lastPick = selPts ? "points" : lastPick;
+    },
+    click: (p) => { if (writing) return say(writing.toUpperCase() + "."); const at = pOf(p.x - OX), v = vOf(p.y); if (at < from || at >= to) return; selPts = null; put(at, v); (lastPick = "point", selPt = { t, id, pos: at }); say(nm + " " + laneVal(t, id, v) + " AT " + posWords(at).toUpperCase() + "."); },
     menu: () => arrLaneMenu(t, id) });
+  if (arrBox && arrBox.t === t && arrBox.id === id) { const xa = Math.min(arrBox.x0, arrBox.x1), ya = Math.max(y, Math.min(arrBox.y0, arrBox.y1)); box(xa, ya, Math.abs(arrBox.x1 - arrBox.x0) + 1, Math.min(y + ih, Math.max(arrBox.y0, arrBox.y1)) - ya + 1, INK); }      // the box being drawn
   pts.forEach(([p, v], i) => {
     const dx = Math.round(x0 + p * pw) - 2, dy = yv(v) - 1;
     if (dx < gx - 5 || dx > gx + gw || p < from || p >= to) return;
-    const lo = i ? pts[i - 1][0] + 1 : 0, hi = i + 1 < pts.length ? pts[i + 1][0] - 1 : 1e9, me = selPt && selPt.t === t && selPt.id === id && selPt.pos === p;
+    const lo = i ? pts[i - 1][0] + 1 : 0, hi = i + 1 < pts.length ? pts[i + 1][0] - 1 : 1e9, me = (selPt && selPt.t === t && selPt.id === id && selPt.pos === p) || chosenPt(t, id, p);
     let cur = p;
     const ov = hit(dx - 2, dy - 2, 9, 9, { tip: nm + " " + laneVal(t, id, v) + " at " + posWords(p) + ". Drag to move it; double-click or Delete to take it out",
       start: () => { (lastPick = "point", selPt = { t, id, pos: p }); cur = p; return 0; }, click: () => { (lastPick = "point", selPt = { t, id, pos: p }); say(nm + " " + laneVal(t, id, v) + " AT " + posWords(p).toUpperCase() + "."); },
@@ -899,7 +932,8 @@ function pickFollow() {
 }
 function arrPointDel(t, id, p) { send("w_arrlane", t, 1, alaneAt(t, id).param, p, 0, id); if (selPt && selPt.t === t && selPt.id === id && selPt.pos === p) selPt = null; say("THE " + laneName(t, id) + " POINT AT " + posWords(p).toUpperCase() + " IS TAKEN OUT."); }
 function arrPointMenu(t, id, p) {
-  openMenu(mouse.x, mouse.y, laneName(t, id) + " OF " + rowName(t).toUpperCase(), [
+  const many = chosenPt(t, id, p) && selPts.pos.size > 1 ? [{ label: "DELETE THE POINTS", tip: "Take these points of " + laneName(t, id) + " out", pick: () => arrPointsDel() }] : [];      // (a chosen point's: 530)
+  openMenu(mouse.x, mouse.y, laneName(t, id) + " OF " + rowName(t).toUpperCase(), [...many,
     { label: "DELETE THE POINT", tip: "Take this point of " + laneName(t, id) + " out", pick: () => arrPointDel(t, id, p) }, ...arrLaneRows(t, id)]);
 }
 const arrLaneRows = (t, id) => [
