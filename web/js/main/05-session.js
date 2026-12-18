@@ -800,7 +800,12 @@ let arrAlt = false, arrange = false, arrX = 0, selArr = null, ghost = null, ARH 
 // id, 0 for the mixer; the value's id, the mixer's by ARR_LANE's numbers; shown; its height), whether they are folded
 // ("alfold"), and the points ("apts": sixteenth, lane, value). A lane is named by its number among them
 const ALH = 18, ALN = ["LEVEL", "PAN", "SEND A", "SEND B", "MUTE"];
-let ARY = Array.from({ length: 8 }, (_, t) => 34 + t * 20);
+let ARY = Array.from({ length: 11 }, (_, t) => 34 + t * 20);
+// The arranger's rows (docs/ARRANGER-STRIPS-SPEC.md 3, audit 526): the eight tracks, then RETURN A, RETURN B and MASTER
+// (rows 8, 9, 10: the engine's FD_NT + s). A strip's row is the lane owner -1 - s to the rest of the page
+const ANR = 11, rowPT = (t) => (t < 8 ? t : -1 - (t - 8)), rowCol = (t) => (t < 8 ? PAL[t] : SCOL[t - 8]), rowName = (t) => (t < 8 ? names[t] || "" : SNAME[t - 8]);
+const rowClip = (t, c) => clipName(rowPT(t), c), rowAudio = (t) => t < 8 && tr(t).type === 3, rowKind = (t) => (t < 8 ? 0 : 1);
+const rowMix = (t) => (t < 8 ? [0, 1, 2, 3, 4] : t < 10 ? [0, 1, 4] : [0]);      // the mixer's values a row's lanes can be: a return's level, pan and mute; the master's level
 const rowTl = (t) => (!model ? null : t < 8 ? model.tracks[t] : (model.stl && model.stl[t - 8]) || null);      // a row's timeline: a track's (t 0 to 7), a strip's (8 + s)
 function rowLanes(t) { const L = (rowTl(t) && rowTl(t).alanes) || [], out = []; for (let i = 0; i + 3 < L.length; i += 4) out.push({ n: i >> 2, inst: L[i] >>> 0, param: L[i + 1] | 0, show: !!L[i + 2], h: L[i + 3] | 0 || ALH }); return out; }
 const rowFold = (t) => !!(rowTl(t) && rowTl(t).alfold);
@@ -811,7 +816,7 @@ const laneName = (t, n) => { const L = alaneAt(t, n); return L.inst === 0 ? ALN[
 const aPoints = (t) => ((rowTl(t) && rowTl(t).apts) || []).length > 0;
 const arrLanes = (t) => (rowFold(t) ? [] : rowLanes(t).filter((l) => l.show).map((l) => ({ ...l, id: l.n, h: Math.max(ALH, Math.min(72, l.h)) })));
 const arrLanesH = (t) => arrLanes(t).reduce((n, l) => n + l.h, 0);
-const arrRowAt = (y) => { for (let t = 0; t < 8; t++) if (y >= ARY[t] && y < ARY[t] + ARH) return t; return -1; };
+const arrRowAt = (y) => { for (let t = 0; t < ANR; t++) if (y >= ARY[t] && y < ARY[t] + ARH) return t; return -1; };
 const mixVal = (id, v) => id === 4 ? (v > 0.5 ? "MUTED" : "ON") : id === 1 ? (Math.abs(v - 0.5) < 0.01 ? "CENTRE" : Math.round(Math.abs(v - 0.5) * 200) + (v < 0.5 ? " LEFT" : " RIGHT")) : Math.round(v * 100) + "%";
 const laneVal = (t, n, v) => { const L = alaneAt(t, n); return mixVal(L.inst === 0 ? L.param : 0, v); };
 function lanePts(t, n) { const a = (rowTl(t) && rowTl(t).apts) || [], pts = []; for (let i = 0; i + 2 < a.length; i += 3) if (a[i + 1] === n) pts.push([a[i], a[i + 2]]); return pts.sort((p, q) => p[0] - q[0]); }
@@ -820,7 +825,7 @@ function lanePts(t, n) { const a = (rowTl(t) && rowTl(t).apts) || [], pts = []; 
 // dragged, in time between its neighbours and in value; a double click, Delete or its right-click takes it out.
 // While the session is written here the timeline is for looking (writing: why not)
 function arrLane(t, id, y, h, gx, gw, x0, pw, from = 0, to = 1e9, writing = null) {      // id: the lane's number
-  const L = alaneAt(t, id), pts = lanePts(t, id), c = PAL[t], name = names[t] || "", flip = laneFlip(L), ih = h - 2, nm = laneName(t, id), put = (at, v) => send("w_arrlane", t, 0, L.param, at, v, id >= 0 ? id : -1);
+  const L = alaneAt(t, id), pts = lanePts(t, id), c = rowCol(t), name = rowName(t), flip = laneFlip(L), ih = h - 2, nm = laneName(t, id), put = (at, v) => send("w_arrlane", t, 0, L.param, at, v, id >= 0 ? id : -1);
   const yv = (v) => y + ih - 2 - Math.round((flip ? 1 - v : v) * (ih - 4));
   const vOf = (py) => { const v = Math.max(0, Math.min(1, (y + ih - 2 - py) / Math.max(1, ih - 4))); return flip ? (1 - v > 0.5 ? 1 : 0) : v; };
   const pOf = (px) => asnap((px - x0) / pw);
@@ -873,20 +878,20 @@ function pickFollow() {
 }
 function arrPointDel(t, id, p) { send("w_arrlane", t, 1, alaneAt(t, id).param, p, 0, id); if (selPt && selPt.t === t && selPt.id === id && selPt.pos === p) selPt = null; say("THE " + laneName(t, id) + " POINT AT " + posWords(p).toUpperCase() + " IS TAKEN OUT."); }
 function arrPointMenu(t, id, p) {
-  openMenu(mouse.x, mouse.y, laneName(t, id) + " OF " + (names[t] || "").toUpperCase(), [
+  openMenu(mouse.x, mouse.y, laneName(t, id) + " OF " + rowName(t).toUpperCase(), [
     { label: "DELETE THE POINT", tip: "Take this point of " + laneName(t, id) + " out", pick: () => arrPointDel(t, id, p) }, ...arrLaneRows(t, id)]);
 }
 const arrLaneRows = (t, id) => [
-  { label: "CLEAR THE LANE", tip: "Take every point of " + laneName(t, id) + " off the timeline. The track's own " + (laneFlip(alaneAt(t, id)) ? "mute" : "value") + " is heard again", pick: () => { send("w_arrlane", t, 2, alaneAt(t, id).param, 0, 0, id); say("THE " + laneName(t, id) + " LANE OF " + (names[t] || "").toUpperCase() + " IS CLEARED."); } },
-  { label: "CLEAR ALL ITS LANES", tip: "Take every point of every lane of " + (names[t] || "") + " off the timeline", pick: () => { send("w_arrlane", t, 2, -1); say("EVERY LANE OF " + (names[t] || "").toUpperCase() + " IS CLEARED."); } }];
-function arrLaneMenu(t, id) { openMenu(mouse.x, mouse.y, laneName(t, id) + " OF " + (names[t] || "").toUpperCase(), arrLaneRows(t, id)); }
+  { label: "CLEAR THE LANE", tip: "Take every point of " + laneName(t, id) + " off the timeline. The track's own " + (laneFlip(alaneAt(t, id)) ? "mute" : "value") + " is heard again", pick: () => { send("w_arrlane", t, 2, alaneAt(t, id).param, 0, 0, id); say("THE " + laneName(t, id) + " LANE OF " + rowName(t).toUpperCase() + " IS CLEARED."); } },
+  { label: "CLEAR ALL ITS LANES", tip: "Take every point of every lane of " + rowName(t) + " off the timeline", pick: () => { send("w_arrlane", t, 2, -1); say("EVERY LANE OF " + rowName(t).toUpperCase() + " IS CLEARED."); } }];
+function arrLaneMenu(t, id) { openMenu(mouse.x, mouse.y, laneName(t, id) + " OF " + rowName(t).toUpperCase(), arrLaneRows(t, id)); }
 // the lanes button's right-click: the five lanes, each marked when it is shown
 function arrLanesList(t, x, y) {
-  const fold = rowFold(t), name = (names[t] || "").toUpperCase(), shownOf = (id) => { const n = laneOf(t, 0, id); return n >= 0 && alaneAt(t, n).show; };
-  openMenu(x, y, "LANES OF " + name, ALN.map((nm, id) => ({ label: nm, on: shownOf(id), tip: (shownOf(id) ? "Hide " : "Show ") + nm + " under " + (names[t] || "") + ". Hiding deletes nothing: it still plays",
+  const fold = rowFold(t), name = rowName(t).toUpperCase(), shownOf = (id) => { const n = laneOf(t, 0, id); return n >= 0 && alaneAt(t, n).show; };
+  openMenu(x, y, "LANES OF " + name, rowMix(t).map((id) => [ALN[id], id]).map(([nm, id]) => ({ label: nm, on: shownOf(id), tip: (shownOf(id) ? "Hide " : "Show ") + nm + " under " + rowName(t) + ". Hiding deletes nothing: it still plays",
     pick: () => { const on = !shownOf(id); send("w_arrview", t, 1, id, on ? 1 : 0); if (on && fold) send("w_arrview", t, 0, 0); say(nm + " OF " + name + (on ? " IS SHOWN." : " IS HIDDEN. IT STILL PLAYS.")); } })));
 }
-const arrClip = new Array(8).fill(-1);
+const arrClip = new Array(ANR).fill(-1);
 // The MIX view (the session's own mixer, in the clips' place): the tracks' headers, the In/Out section when it is
 // shown, and the faders the whole height under them, so a small or zoomed window reaches them without resizing.
 let mixView = false;
@@ -910,10 +915,16 @@ function arrParse() {                                   // each track's items: {
     for (let i = 0; i < n; i++, o += 9) list.push({ at: a[o] | a[o + 1] << 8 | a[o + 2] << 16, len: a[o + 3] | a[o + 4] << 8, clip: a[o + 5], off: a[o + 6] | a[o + 7] << 8, own: !!a[o + 8] });
     out.push(list);
   }
+  for (let s = 0; s < 3; s++) {                         // a strip's, from the page's copy of the project (model.stl, the head's "stl": 515, 526)
+    const a = (model && model.stl && model.stl[s] && model.stl[s].items) || [], list = [];
+    for (let i = 0; i + 3 < a.length; i += 4) list.push({ at: a[i], len: a[i + 1], clip: a[i + 2], off: a[i + 3], own: a[i + 2] >= 16 });
+    out.push(list);
+  }
   return out;
 }
 function brush(t) {                                     // the clip a track lays down: the one its C button shows
   if (arrClip[t] >= 0) return arrClip[t];
+  if (t >= 8) { const s = t - 8; if (showMaster && strip === s && sselOf(s) < 16) return sselOf(s); for (let k = 0; k < 16; k++) if (stripSt(s).used >> k & 1) return k; return 0; }      // (a strip's: its chosen clip while it is shown, else its first)
   if (t === sel.t && sel.c < 16) return sel.c;          // (an own clip lays down nothing: it is its item's)
   const used = tr(t).used;
   for (let k = 0; k < 16; k++) if (used >> k & 1) return k;
@@ -925,73 +936,78 @@ function arrChosen() {
   const it = arrParse()[selArr.t].find((i) => i.at === selArr.at);
   return it ? { t: selArr.t, ...it } : null;
 }
-const itemWords = (t, it) => clipName(t, it.clip) + " ON BARS " + (Math.floor(it.at / 16) + 1) + (it.len > 16 ? "-" + Math.ceil((it.at + it.len) / 16) : "");
+const itemWords = (t, it) => rowClip(t, it.clip) + " ON BARS " + (Math.floor(it.at / 16) + 1) + (it.len > 16 ? "-" + Math.ceil((it.at + it.len) / 16) : "");
+// a row's clip chosen, with the lower part its own: a track's, or a strip's (526)
+function rowSelect(t, k) { if (t < 8) select(t, k); else selectStrip(t - 8, k); }
 // An item's right-click (docs/mockups/arranger/NOTES.md 4)
 function itemMenu(t, it, at) {
-  const name = names[t] || "", label = clipName(t, it.clip), w = itemWords(t, it);
+  const name = rowName(t), label = rowClip(t, it.clip), w = itemWords(t, it);
   openMenu(mouse.x, mouse.y, label + ", BARS " + (Math.floor(it.at / 16) + 1) + " TO " + Math.ceil((it.at + it.len) / 16), [
     { label: "RENAME", tip: "Give " + label + " a name of up to eleven letters" + (it.own ? "" : ". It is the session's clip: its slot takes the name too"),      // (the clip it plays: a linked item's is the session's, 524)
-      pick: () => { if (it.own) (cnames[t] = cnames[t] || [])[it.clip] = label; nameClip(t, it.clip); } },
-    { label: "ITS NOTES", tip: "Open " + label + "'s notes below", pick: () => { select(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); ui.tab = 1; } },
+      pick: () => { if (t < 8 && it.own) (cnames[t] = cnames[t] || [])[it.clip] = label; nameClip(rowPT(t), it.clip); } },
+    { label: "ITS NOTES", tip: "Open " + label + "'s notes below", pick: () => { rowSelect(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); ui.tab = 1; } },
     { label: "COPY", tip: "Remember this item, to paste it with PASTE HERE or the paste key at the playhead. " + CMDKEY + "+C does the same with it chosen", pick: () => { (lastPick = "item", selArr = { t, at: it.at }); arrCopyItem(t, it); } },     // (it is chosen too: the paste key then goes onto its track, 361)
     { label: "DUPLICATE", tip: "Lay a copy straight after it", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", t, it.at, 4, 0); (lastPick = "item", selArr = { t, at: it.at + it.len }); say(w + " IS DUPLICATED AFTER ITSELF."); } },
     { label: "SPLIT HERE", tip: "Cut it in two at the grid line nearest the pointer. Nothing heard changes", pick: () => {
       if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
       if (at <= it.at || at >= it.at + it.len) return say("A SPLIT FALLS INSIDE THE ITEM: THE GRID LINE NEAREST THE POINTER IS AT ITS EDGE.");
       send("w_arredit", t, it.at, 3, at); say(label + " IS SPLIT AT " + posWords(at).toUpperCase() + "."); } },
-    ...(it.own ? ((clipOf(model, t, it.clip).src | 0) === 255 ? [] : [{ label: "LINK IT TO ITS CLIP AGAIN", tip: "Play its session clip again, " + clipName(t, (clipOf(model, t, it.clip).src | 0)) + "; its own clip is thrown away. Undo brings it back", pick: () => {     // (not offered when its session clip is gone, src 255: the engine refuses it, docs/REFACTOR-SPEC.md 2.4)
+    ...(it.own ? ((clipOf(model, rowPT(t), it.clip).src | 0) === 255 ? [] : [{ label: "LINK IT TO ITS CLIP AGAIN", tip: "Play its session clip again, " + rowClip(t, (clipOf(model, rowPT(t), it.clip).src | 0)) + "; its own clip is thrown away. Undo brings it back", pick: () => {     // (not offered when its session clip is gone, src 255: the engine refuses it, docs/REFACTOR-SPEC.md 2.4)
       if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
-      const s0 = sentId, src = clipOf(model, t, it.clip).src | 0; send("w_arredit", t, it.at, 7, 0);
-      landSay(sentId !== s0 ? sentId : 0, t, src, 0, label + " ON THE TIMELINE IS LINKED TO ITS SESSION CLIP AGAIN"); } }])     // (said from its answer: a refusal says its own words, docs/M0-AUDIT.md 503)
+      const s0 = sentId, src = clipOf(model, rowPT(t), it.clip).src | 0; send("w_arredit", t, it.at, 7, 0);
+      landSay(sentId !== s0 ? sentId : 0, rowPT(t), src, 0, label + " ON THE TIMELINE IS LINKED TO ITS SESSION CLIP AGAIN"); } }])     // (said from its answer: a refusal says its own words, docs/M0-AUDIT.md 503)
       : [{ label: "MAKE IT ITS OWN", tip: "Give this item a copy of its clip that is its alone: a change to it is heard here only", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrMakeOwn(t, it); } }]),
     { label: "DELETE", tip: "Take it off the timeline" + (it.own ? ", its own clip with it" : "") + ". Undo brings it back", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", t, it.at, 5, 0); selArr = null; say(w + " IS DELETED."); } }]);
 }
 // An item made its own (the arranger's notes 1): the slot the engine gives its clip is the first own one free, as
 // the page's copy of the project shows it (core/model.c m_own_slot); it is chosen, and the item with it
-function ownSlot(t) { const used = new Set(model.tracks[t].clips.filter((q) => q.i >= 16).map((q) => q.i)); for (let k = 16; k < 80; k++) if (!used.has(k)) return k; return -1; }
+function ownSlot(t) { const used = new Set((t < 8 ? model.tracks[t].clips : (model.sclips && model.sclips[t - 8]) || []).filter((q) => q.i >= 16).map((q) => q.i)); for (let k = 16; k < 80; k++) if (!used.has(k)) return k; return -1; }
 function arrMakeOwn(t, it, quiet) {
   const k = ownSlot(t);
   if (k < 0) { say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64."); return -1; }
   send("w_arredit", t, it.at, 6, 0);
-  if (sel.t === t && sel.c === it.clip) select(t, k);
-  if (!quiet) say(clipName(t, it.clip) + " ON THE TIMELINE IS NOW ITS OWN CLIP.");
+  if (t < 8 ? sel.t === t && sel.c === it.clip : showMaster && strip === t - 8 && sselOf(t - 8) === it.clip) rowSelect(t, k);
+  if (!quiet) say(rowClip(t, it.clip) + " ON THE TIMELINE IS NOW ITS OWN CLIP.");
   return k;
 }
 function arrCopyItem(t, it) { arrCopy = { t, len: it.len, clip: it.clip, off: it.off, cb: clipboard }; say(itemWords(t, it) + " IS COPIED."); }
 function arrPaste(t, at) {                              // the copied item laid there, trimming what it covers
   if (!arrCopy) return say("NO ITEM IS COPIED YET.");
   if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
+  if (rowKind(arrCopy.t) !== rowKind(t)) return say("CLIPS PASTE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.");      // (never between a track and a strip: the engine's words, 526)
   if (arrCopy.t !== t) {                                // another track's (the owner, audit 183): an own copy of its clip, notes and all
-    const au = (q) => tr(q).type === 3, from = names[arrCopy.t] || "TRACK " + (arrCopy.t + 1);
+    const au = rowAudio, from = trackName(rowPT(arrCopy.t));
     if (au(t) || au(arrCopy.t)) return say("AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + from + ".");
     if (ownSlot(t) < 0) return say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64.");
     send("w_arrlay", t, at, arrCopy.len, arrCopy.clip, arrCopy.off, arrCopy.t); (lastPick = "item", selArr = { t, at });
-    return say(clipName(arrCopy.t, arrCopy.clip) + " OF " + from + " IS PASTED AT " + posWords(at).toUpperCase() + ", ITS OWN COPY ON " + (names[t] || "TRACK " + (t + 1)) + ".");
+    return say(rowClip(arrCopy.t, arrCopy.clip) + " OF " + from + " IS PASTED AT " + posWords(at).toUpperCase() + ", ITS OWN COPY ON " + trackName(rowPT(t)) + ".");
   }
-  send("w_arrlay", t, at, arrCopy.len, arrCopy.clip, arrCopy.off); (lastPick = "item", selArr = { t, at }); say(clipName(t, arrCopy.clip) + " IS PASTED AT " + posWords(at).toUpperCase() + ".");
+  send("w_arrlay", t, at, arrCopy.len, arrCopy.clip, arrCopy.off); (lastPick = "item", selArr = { t, at }); say(rowClip(t, arrCopy.clip) + " IS PASTED AT " + posWords(at).toUpperCase() + ".");
 }
 // An item laid as a copy by Alt and a drag (524): what COPY then PASTE HERE would lay there, in their refusals; t0 its
 // track, t the row it is let go on. Answers whether it was sent
 function arrDragCopy(t0, it, t, at) {
   if (arrWriting()) { say(WRITING_WHY.toUpperCase() + "."); return false; }
-  const au = (q) => tr(q).type === 3;
-  if (t !== t0 && (au(t) || au(t0))) { say("AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + (names[t0] || "TRACK " + (t0 + 1)) + "."); return false; }
+  if (rowKind(t) !== rowKind(t0)) { say("CLIPS PASTE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER."); return false; }      // (the engine's words: 526)
+  const au = rowAudio;
+  if (t !== t0 && (au(t) || au(t0))) { say("AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + trackName(t0) + "."); return false; }
   if ((t !== t0 || it.own) && ownSlot(t) < 0) { say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64."); return false; }
   if (t !== t0) send("w_arrlay", t, at, it.len, it.clip, it.off, t0); else send("w_arrlay", t, at, it.len, it.clip, it.off);
   (lastPick = "item", selArr = { t, at });
-  say(itemWords(t0, it) + " IS COPIED TO " + (t !== t0 ? trackName(t) + ", " : "") + posWords(at).toUpperCase() + ".");
+  say(itemWords(t0, it) + " IS COPIED TO " + (t !== t0 ? trackName(rowPT(t)) + ", " : "") + posWords(at).toUpperCase() + ".");
   return true;
 }
 // An item dragged onto another track's row (525): laid there as PASTE HERE lays it (a clip of that track's own, notes and
 // all) and taken off its own row, one step of undo (ARR_EDIT 8), in PASTE HERE's refusals
 function arrDragMove(t0, it, t, at) {
   if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
-  const au = (q) => tr(q).type === 3;
-  if (au(t) || au(t0)) return say("AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + (names[t0] || "TRACK " + (t0 + 1)) + ".");
+  if (rowKind(t) !== rowKind(t0)) return say("CLIPS MOVE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.");      // (as a clip dragged between them is refused today: 526)
+  const au = rowAudio;
+  if (au(t) || au(t0)) return say("AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + trackName(t0) + ".");
   if (ownSlot(t) < 0) return say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64.");
   send("w_arredit", t0, it.at, 8, at, t);
   (lastPick = "item", selArr = { t, at });
-  say(itemWords(t0, it) + " IS MOVED TO " + trackName(t) + ", " + posWords(at).toUpperCase() + ".");
+  say(itemWords(t0, it) + " IS MOVED TO " + trackName(rowPT(t)) + ", " + posWords(at).toUpperCase() + ".");
 }
 function chainSign(x, y, c) { box(x, y + 1, 5, 5, c); box(x + 3, y + 1, 5, 5, c); }      // the chain: an item that plays its session clip
 function laneSign(x, y, c, open) { for (let i = 0; i < 3; i++) { if (open) rect(x + 1 + i, y + 2 + i, 6 - 2 * i, 1, c); else rect(x + 3 + i, y + i, 1, 7 - 2 * i, c); } }
@@ -1008,10 +1024,10 @@ function loopSaid() { if (loopNow[3]) { loopNow[3] = 0; say(arrLoopWords(loopNow
 function drawArrange() {
   const s = S.state, RY = SY + LSH, items = arrParse(), top = RY + HEAD, ox = OX, gx = TLW, gw = W - gx, playing = s[0] > 0, abar = s[9], frac = s[12], la = s[10], ln = s[11], writing = arrWriting();
   BWD = ui.abwd >= 12 && ui.abwd <= 96 ? ui.abwd | 0 : AZOOM[zoomI()];
-  const pw = BWD / 16, lanes = [0, 1, 2, 3, 4, 5, 6, 7].map(arrLanes), lh = lanes.map((l) => l.reduce((n, q) => n + q.h, 0));
-  ARH = Math.max(14, Math.min(30, Math.floor((TABY - top - lh.reduce((a, b) => a + b, 0)) / 8)));
+  const pw = BWD / 16, lanes = [...Array(ANR).keys()].map(arrLanes), lh = lanes.map((l) => l.reduce((n, q) => n + q.h, 0)), LR = ANR - 1;
+  ARH = Math.max(14, Math.min(30, Math.floor((TABY - top - lh.reduce((a, b) => a + b, 0)) / ANR)));
   { let y = top; ARY = lanes.map((l, t) => { const at = y; y += ARH + lh[t]; return at; }); }
-  const AR = ARH, gridH = ARY[7] + AR + lh[7] - top, last16 = Math.max(256, ...items.flat().map((i) => i.at + i.len), ...[0, 1, 2, 3, 4, 5, 6, 7].map((t) => { const a = (rowTl(t) && rowTl(t).apts) || []; let m = 0; for (let i = 0; i < a.length; i += 3) m = Math.max(m, a[i]); return m; })) + 256;
+  const AR = ARH, gridH = ARY[LR] + AR + lh[LR] - top, last16 = Math.max(256, ...items.flat().map((i) => i.at + i.len), ...[...Array(ANR).keys()].map((t) => { const a = (rowTl(t) && rowTl(t).apts) || []; let m = 0; for (let i = 0; i < a.length; i += 3) m = Math.max(m, a[i]); return m; })) + 256;
   if (playing && !drag) { const px = (abar + frac) * BWD - arrX; if (px < 0 || px > gw - BWD) arrX = (abar + frac) * BWD - (writing ? gw / 2 : 0); }      // keep the playhead in sight (while written, the timeline follows it)
   arrX = Math.max(0, Math.min(Math.max(0, last16 * pw - gw), arrX));
   const sx = Math.round(arrX), x16 = (p) => gx + Math.round(p * pw) - sx, bx = (b) => x16(b * 16), posAt = (p) => Math.max(0, Math.floor((p.x - ox - gx + sx) / pw));
@@ -1027,9 +1043,10 @@ function drawArrange() {
     click: () => { if (showMaster) select(sel.t, sel.c); else { selectStrip(2); ui.tab = 0; } } });
   rect(0, RY + HEAD - 1, W, 1, LINE);
   rect(gx - 1, SY, 1, TABY - SY, LINE);
-  // the tracks, down the left
-  for (let t = 0; t < 8; t++) {
-    const y = ARY[t], T = tr(t), c = PAL[t], isSel = t === sel.t, name = names[t] || "", ty = (AR - 8) >> 1, bc = brush(t), anyShown = rowLanes(t).some((l) => l.show), shown = lanes[t].length > 0, pts = aPoints(t);
+  // the tracks, down the left; then the returns and the master (526)
+  for (let t = 0; t < ANR; t++) {
+    const sx3 = t - 8, isStrip = t >= 8, T = isStrip ? null : tr(t), st3 = isStrip ? stripSt(sx3) : null;
+    const y = ARY[t], c = rowCol(t), isSel = isStrip ? showMaster && strip === sx3 : t === sel.t && !showMaster, name = rowName(t), ty = (AR - 8) >> 1, bc = brush(t), anyShown = rowLanes(t).some((l) => l.show), shown = lanes[t].length > 0, pts = aPoints(t);
     let ly = y + AR;
     lanes[t].forEach(({ id, h, param }) => {            // its lanes' names, under it; a lane's lower edge is its height's handle
       const nm = laneName(t, id);
@@ -1037,23 +1054,34 @@ function drawArrange() {
       text(16, ly + Math.min(5, (h - 8) >> 1), nm, ov ? c : DIM);
       const hy = ly + h - 1, hov = grip(0, hy - 2, W, 4, { tip: nm + " of " + name + " is " + h + " dots tall. Drag its lower edge for its height, 18 to 72; double-click for 18", cursor: "ns-resize",
         start: () => h, drag: (d, h0) => { const nh = Math.max(18, Math.min(72, Math.round(h0 + d.dy))); if (nh !== alaneAt(t, id).h) send("w_arrview", t, 2, param, nh, id); }, dbl: () => { send("w_arrview", t, 2, param, 18, id); say(nm + " OF " + name.toUpperCase() + " IS 18 DOTS TALL AGAIN."); } });
-      rect(0, hy, W, 1, hov || (drag && drag.r.cursor === "ns-resize" && Math.abs(drag.p.y - hy) < 3) ? INK : t === 7 && id === lanes[t][lanes[t].length - 1].id ? INK : GREY);
+      rect(0, hy, W, 1, hov || (drag && drag.r.cursor === "ns-resize" && Math.abs(drag.p.y - hy) < 3) ? INK : t === LR && id === lanes[t][lanes[t].length - 1].id ? INK : GREY);
       ly += h;
     });
-    hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it", click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc); }, dbl: () => rename(t, 0, y + ((AR - HEAD) >> 1)) });
-    if (isSel) rect(0, y, TLW - 1, AR - 1, c);
-    rect(2, y + ty - 1, 11, 9, isSel ? PAPER : c);
-    text(5, y + ty, t + 1, isSel ? c : PAPER);
-    ntext(16, y + ty, name, isSel ? PAPER : INK, 36);
-    const by = y + ((AR - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); };
+    if (isStrip) {                                      // a strip's: as the session's column header has it, its name with no box, its words as the tip, no renaming (answers 11)
+      hit(0, y, TLW - 1, AR, { tip: SNAME[sx3] + ": " + stripName(sx3) + ". Click for its devices and its clips below" + (sx3 < 2 ? ". What the tracks send to " + "AB"[sx3] + " comes here" : ": every track and both returns come here"),
+        click: () => { selArr = null; selectStrip(sx3); say(SNAME[sx3] + ". ITS DEVICES AND ITS CLIPS ARE BELOW."); }, menu: () => trackMenu(sxT(sx3)) });
+      if (isSel) rect(0, y, TLW - 1, AR - 1, c);
+      ntext(16, y + ty, stripName(sx3), isSel ? PAPER : c, 36);
+    } else {
+      hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it", click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc); }, dbl: () => rename(t, 0, y + ((AR - HEAD) >> 1)) });
+      if (isSel) rect(0, y, TLW - 1, AR - 1, c);
+      rect(2, y + ty - 1, 11, 9, isSel ? PAPER : c);
+      text(5, y + ty, t + 1, isSel ? c : PAPER);
+      ntext(16, y + ty, name, isSel ? PAPER : INK, 36);
+    }
+    const by = y + ((AR - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); }, used3 = isStrip ? st3.used : T.used;
     put(56, 22, "C" + (bc + 1), false, { tip: name + " lays down clip " + (bc + 1) + " when you drag along its row. Click to choose another",
-      click: () => openMenu(ox + 56, by + 12, "LAY DOWN", Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (T.used >> k & 1 ? "" : "  EMPTY"), on: k === bc, pick: () => { arrClip[t] = k; } }))) });
+      click: () => openMenu(ox + 56, by + 12, "LAY DOWN", Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (used3 >> k & 1 ? "" : "  EMPTY"), on: k === bc, pick: () => { arrClip[t] = k; } }))) });
+    if (isStrip) {                                      // a strip has no solo and no arm; a return has its mute, the master none (526)
+      if (sx3 < 2) put(80, 12, "M", st3.mute, { tip: name + (st3.mute ? " is muted. Click to unmute" : ". Click to mute"), click: () => send("w_stripfx", sx3, 4, 0, st3.mute ? 0 : 1) });
+    } else {
     put(80, 12, "M", !!T.mute, { tip: name + (T.mute ? " is muted. Click to unmute" : ". Click to mute"), click: () => send("w_mute", t, T.mute ? 0 : 1) });
     put(93, 12, "S", !!T.solo, { tip: name + (T.solo ? " is soloed. Click to let the others back in" : ". Click to hear it alone"), click: () => send("w_solo", t, T.solo ? 0 : 1) });
     {                                                   // its arm, after S (docs/mockups/arm/NOTES.md 3): lit in its colour while armed, red while Record is on
       const armed = isArmed(t), dot = (cc) => { rect(106 + 4, by + 3, 3, 5, cc); rect(106 + 3, by + 4, 5, 3, cc); };
       rect(106, by, 12, 11, PAPER);
       button(106, by, 12, 11, dot, armed, { tip: armTip(t, name), click: () => { if (mods.shift) armAsWell(t); else { selArr = null; select(t, t === sel.t ? sel.c : bc); } } }, armed && (s[8] & 2) > 0 ? REC : c);
+    }
     }
     {                                                   // its lanes: shown or folded away. A block of its colour while it has any point, so a folded lane is not forgotten
       const lo = hit(119, by, 12, 11, { tip: (shown ? name + "'s lanes show" : name + "'s lanes are folded away") + (pts ? "; it has lane points" : "") + ". Click to " + (shown ? "fold them away: they still play" : "show them" + (anyShown ? "" : ", LEVEL first")) + ". Right-click: which lanes show",
@@ -1062,7 +1090,7 @@ function drawArrange() {
       const bg = pts ? (isSel ? PAPER : c) : OFF, fg = pts ? (isSel ? c : PAPER) : c;
       rect(119, by, 12, 11, PAPER); fillr(119, by, 12, 11, bg); if (lo) box(119, by, 12, 11, INK); laneSign(121, by + 2, fg, shown);
     }
-    rect(0, y + AR - 1, W, 1, t === 7 && !shown ? INK : GREY);
+    rect(0, y + AR - 1, W, 1, t === LR && !shown ? INK : GREY);
   }
   // the timeline: clipped to its own part of the screen
   clip = { x: gx, y: SY, w: gw, h: TABY - SY };
@@ -1106,25 +1134,25 @@ function drawArrange() {
   const zEnd = () => { const z0 = arrZ0; arrZ0 = null; if (z0) arrZoomEnd(z0.bw); };
   hit(gx, RY, gw - 88, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" : "",
     start: zStart, drag: zDrag, end: zEnd, click: (p) => send("w_arrseek16", asnap(posAt(p))) });
-  for (let t = 0; t < 8; t++) {                         // the rows of items
-    const y = ARY[t], c = PAL[t], name = names[t] || "", bc = brush(t), two = AR >= 22;
+  for (let t = 0; t < ANR; t++) {                      // the rows of items (the strips' too: 526)
+    const y = ARY[t], c = rowCol(t), name = rowName(t), bc = brush(t), two = AR >= 22;
     { let ly = y + AR; lanes[t].forEach(({ id, h }) => { arrLane(t, id, ly, h, gx, gw, x16(0), pw, 0, 1e9, writing ? WRITING_WHY : null); ly += h; }); }
     const paint = (p0) => { const e = afloor(posAt(mouse)), a = Math.min(p0, e), b = Math.max(p0, e) + agrid(); ghost = { t, at: a, len: b - a, clip: bc, off: 0 }; };
     hit(gx, y, gw, AR - 1, { tip: writing ? WRITING_WHY : mp >= 0 ? name + ", " + posWords(afloor(mp)) + ", empty. Drag along to lay clip " + (bc + 1) + " here; double-click for four bars of it" + (arrCopy ? "; right-click to paste the copied item" : "") : "",
       start: (p) => afloor(posAt(p)), drag: (d, p0) => { if (!writing) paint(p0); }, end: () => { ghost = null; },
       drop: () => { if (ghost && !writing) { send("w_arrlay", t, ghost.at, ghost.len, ghost.clip, 0); (lastPick = "item", selArr = { t, at: ghost.at }); } },
-      click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); selArr = null; if (t !== sel.t || showMaster) select(t, bc); },
+      click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); selArr = null; if (t >= 8) { if (!showMaster || strip !== t - 8) selectStrip(t - 8); } else if (t !== sel.t || showMaster) select(t, bc); },
       dbl: (p) => { if (writing) return; const b = afloor(posAt(p)), nx = Math.min(...items[t].filter((i) => i.at > b).map((i) => i.at), b + 64); send("w_arrlay", t, b, nx - b, bc, 0); (lastPick = "item", selArr = { t, at: b }); },
       menu: () => { const at = afloor(mp); openMenu(mouse.x, mouse.y, (name + ", " + posWords(at)).toUpperCase(), [{ label: "PASTE HERE", tip: arrCopy ? "Lay the copied item here, trimming what it covers" + (arrCopy.t !== t ? ". It is another track's: this track gets its own copy of the clip, notes and all" : "") : "No item is copied yet", pick: () => arrPaste(t, at) }]); } });
     for (const it of items[t]) {
       const x = x16(it.at), w = Math.max(2, Math.round(it.len * pw) - 1);
       if (x + w < gx || x > W) continue;
-      const here = (s[8] & 1) > 0 && (abar + frac) * 16 >= it.at && (abar + frac) * 16 < it.at + it.len, me = selArr && selArr.t === t && selArr.at === it.at, label = clipName(t, it.clip), linked = !it.own;
+      const here = (s[8] & 1) > 0 && (abar + frac) * 16 >= it.at && (abar + frac) * 16 < it.at + it.len, me = selArr && selArr.t === t && selArr.at === it.at, label = rowClip(t, it.clip), linked = !it.own;
       const moved = (d) => asnap(it.at + d.dx / pw), longer = (d) => Math.max(agrid(), asnap(it.at + it.len + d.dx / pw) - it.at), lefter = (d) => Math.min(it.at + it.len - 1, asnap(it.at + d.dx / pw));
       const tip0 = label + " of " + name + (linked ? ", linked to its session clip" : ", its own clip") + ", " + posWords(it.at) + " for " + (it.len % 16 ? it.len + " sixteenths" : it.len / 16 + (it.len === 16 ? " bar" : " bars"));
       const over = hit(x, y, w, AR - 1, { tip: writing ? tip0 + ". " + WRITING_WHY : tip0 + ". Drag to move it; drag either edge; double-click for its notes; right-click for more; Delete takes it out",
-        click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); (lastPick = "item", selArr = { t, at: it.at }); seldev = ""; select(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); say(itemWords(t, it) + (linked ? ", LINKED." : ", ITS OWN CLIP.")); },
-        dbl: () => { if (writing) return; select(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); ui.tab = 1; },
+        click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); (lastPick = "item", selArr = { t, at: it.at }); seldev = ""; rowSelect(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); say(itemWords(t, it) + (linked ? ", LINKED." : ", ITS OWN CLIP.")); },
+        dbl: () => { if (writing) return; rowSelect(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); ui.tab = 1; },
         start: () => { arrAlt = altHeld; return 0; },     // (Alt held as the drag begins: a copy, 524; the ghost on the row it would land on, 525)
         drag: (d) => { if (writing) return; const r = arrRowAt(mouse.y), to = r >= 0 ? r : ghost ? ghost.t : t; ghost = { t: to, at: moved(d), len: it.len, clip: it.clip, off: it.off, copy: arrAlt }; }, end: () => { ghost = null; },
         drop: () => {
@@ -1150,8 +1178,8 @@ function drawArrange() {
       const ink = here ? PAPER : INK, lx = x + 3, lyy = y + (two ? 3 : (AR - 8) >> 1);
       if (linked && w > 24) { chainSign(lx, lyy, here ? PAPER : c); if (w > 34) ntext(lx + 10, lyy, label, ink, w - 14); }
       else if (w > 14) ntext(lx, lyy, label, ink, w - 4);
-      if (two) { rect(x + 1, y + 11, w - 2, 1, over || me ? c : fade(c, 0.6)); dith(x + 2, y + 13, w - 4, AR - 17, APAT[t], c); }
-      else if (w - lw > 6) dith(x + lw + 2, y + 3, w - lw - 4, AR - 7, APAT[t], c);
+      if (two) { rect(x + 1, y + 11, w - 2, 1, over || me ? c : fade(c, 0.6)); dith(x + 2, y + 13, w - 4, AR - 17, APAT[t % 8], c); }
+      else if (w - lw > 6) dith(x + lw + 2, y + 3, w - lw - 4, AR - 7, APAT[t % 8], c);
     }
     if (ghost && ghost.t === t) {                       // where a dragged or new item would lie
       const x = x16(ghost.at), w = Math.max(2, Math.round(ghost.len * pw) - 1);

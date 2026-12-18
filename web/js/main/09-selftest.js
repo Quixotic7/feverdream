@@ -2984,6 +2984,73 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.move525Result = out; console.log("AN ITEM MOVED TO ANOTHER TRACK, AND THE LANES BY NUMBER page check", JSON.stringify(out));
     return out;
   },
+  // The returns and the master on the arranger (docs/M0-AUDIT.md 526): three rows under the tracks, each headed as the session's
+  // column is (its name, its words as the tip, no number box); a return's mute, no solo or arm on any; a clip of return A laid by a drag
+  // along its row, drawn in its colour, said in its name; clicked, it is the chosen clip of return A shown below; RENAME first; Alt and a
+  // drag onto return B's row a copy of return B's own; onto a track's row refused in today's words; a drag onto the master's row moves
+  // it, one undo back; its lanes list return A's three values and the master's one; a point in return A's pan lane. -> fdSelfTest.strips526Result
+  strips526: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const cmdK = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: MAC, ctrlKey: !MAC, bubbles: true }));
+    let mid = null;
+    const dragTo = async (x0, y0, x1, y1, o = {}) => { ev("pointermove", x0, y0, o); ev("pointerdown", x0, y0, o); for (let i = 1; i <= 6; i++) { ev("pointermove", x0 + Math.round((x1 - x0) * i / 6), y0 + Math.round((y1 - y0) * i / 6), o); frame1(); if (i === 5) mid = ghost && { ...ghost }; } ev("pointerup", x1, y1, o); await wait(500); frame1(); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    const arrX0 = arrX, items = (q) => arrParse()[q], base = 64, A = 8, B = 9, M = 10;      // (near the start: an empty timeline is not scrolled far)
+    newClip(sxT(0), 0); send("w_cliplen", sxT(0), 0, 32); await wait(500);      // return A's clip 1, two bars
+    ui.bopen = false; ui.abwd = 24; setArrange(true); send("w_arrgrid", 0, -1); await wait(300); arrX = 0; frame1(); frame1();
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, bx = (p) => gx + Math.round(p * BWD / 16) - Math.round(arrX), ry = (q) => ARY[q] + (ARH >> 1);
+    const at = (q, p) => items(q).find((i) => i.at === p), inRow = (q, r) => q.y >= ARY[r] && q.y < ARY[r] + ARH;
+    out.rows = ARY.length === 11 && ARY[8] > ARY[7] && ARY[10] > ARY[9];
+    const hd = (r) => hits.find((q) => q.x === ox0 && q.y === ARY[r] && q.w === TLW - 1);
+    out.headA = !!hd(A) && hd(A).tip === "RETURN A: " + stripName(0) + ". Click for its devices and its clips below. What the tracks send to A comes here" && !hd(A).dbl;
+    out.headM = !!hd(M) && hd(M).tip === "MASTER: MASTER. Click for its devices and its clips below: every track and both returns come here";
+    const rowHits = (r) => hits.filter((q) => inRow(q, r) && q.x < ox0 + TLW);
+    out.muteA = rowHits(A).some((q) => /^RETURN A(\. Click to mute| is muted\. Click to unmute)$/.test(q.tip || ""));
+    out.noMuteM = !rowHits(M).some((q) => /Click to (un)?mute/.test(q.tip || ""));
+    out.noSoloArm = ![A, B, M].some((r) => rowHits(r).some((q) => /hear it alone|let the others back in|[Aa]rm/.test(q.tip || "")));
+    // laid by a drag along its row
+    arrClip[A] = 0; frame1();
+    await dragTo(bx(base) + 2, ry(A), bx(base + 24) + 2, ry(A));
+    const it = at(A, base);
+    out.laid = !!it && it.clip === 0 && !it.own;
+    frame1(); const ih = hits.find((q) => q.menu && inRow(q, A) && /Delete takes it out/.test(q.tip || "") && (q.tip || "").startsWith(sclipName(0, 0) + " of RETURN A, linked to its session clip, bar " + (base / 16 + 1)));
+    out.itemTip = !!ih;
+    if (ih) { ev("pointermove", ih.x + 8, ih.y + 4); ev("pointerdown", ih.x + 8, ih.y + 4); ev("pointerup", ih.x + 8, ih.y + 4); await wait(500); frame1(); }
+    out.colour = !!ih && (() => { const d = window.fdSelfTest.dot(ih.x, ih.y + 4), e = [1, 3, 5].map((i) => parseInt(SCOL[0].slice(i, i + 2), 16)); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; })();      // (chosen: its frame in return A's colour)
+    out.chosen = showMaster && strip === 0 && sselOf(0) === 0 && !!selArr && selArr.t === A;
+    itemMenu(A, at(A, base), base); const r1 = menu && menu.items[0]; menu = null;
+    out.rename = !!r1 && r1.label === "RENAME" && r1.tip === "Give " + sclipName(0, 0) + " a name of up to eleven letters. It is the session's clip: its slot takes the name too";
+    // Alt and a drag onto return B's row: a copy of its own there
+    const w0 = itemWords(A, at(A, base));
+    await dragTo(bx(base) + 8, ry(A), bx(base + 64) + 8, ry(B), { altKey: true });
+    const cb = at(B, base + 64);
+    out.copyB = !!mid && mid.t === B && !!cb && cb.own && !!at(A, base) && heard() === w0 + " IS COPIED TO RETURN B, BAR " + ((base + 64) / 16 + 1) + ".";
+    // onto a track's row: refused
+    const n1 = items(1).length;
+    await dragTo(bx(base) + 8, ry(A), bx(base + 128) + 8, ry(1));
+    out.refusedMove = items(1).length === n1 && !!at(A, base) && heard() === "CLIPS MOVE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.";
+    await dragTo(bx(base) + 8, ry(A), bx(base + 128) + 8, ry(1), { altKey: true });
+    out.refusedCopy = items(1).length === n1 && heard() === "CLIPS PASTE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.";
+    // moved onto the master's row, one undo back
+    const m0 = items(M).length;
+    await dragTo(bx(base) + 8, ry(A), bx(base + 96) + 8, ry(M));
+    out.movedM = !at(A, base) && items(M).length === m0 + 1 && !!at(M, base + 96) && heard() === w0 + " IS MOVED TO MASTER, BAR " + ((base + 96) / 16 + 1) + ".";
+    cmdK("z"); await wait(700); frame1();
+    out.undoM = !!at(A, base) && items(M).length === m0;
+    // lanes
+    arrLanesList(A, 100, 100); out.listA = !!menu && menu.items.map((r) => r.label).join() === "LEVEL,PAN,MUTE";
+    const pan = menu && menu.items.find((r) => r.label === "PAN"); menu = null; if (pan) pan.pick(); await wait(500); frame1();
+    arrLanesList(M, 100, 100); out.listM = !!menu && menu.items.map((r) => r.label).join() === "LEVEL"; menu = null;
+    const pn = laneOf(A, 0, 1), lh = hits.find((q) => q.click && q.menu && (q.tip || "").startsWith("PAN of RETURN A on the timeline:"));
+    if (lh) { const lx = bx(base + 32) + 1; ev("pointermove", lx, lh.y + 4); ev("pointerdown", lx, lh.y + 4); ev("pointerup", lx, lh.y + 4); await wait(500); frame1(); }
+    out.panPoint = pn >= 0 && !!lh && lanePts(A, pn).some((q) => q[0] === base + 32);
+    arrX = arrX0;
+    out.ok = out.rows && out.headA && out.headM && out.muteA && out.noMuteM && out.noSoloArm && out.laid && out.itemTip && out.colour && out.chosen && out.rename && out.copyB && out.refusedMove
+      && out.refusedCopy && out.movedM && out.undoM && out.listA && out.listM && out.panPoint;
+    window.fdSelfTest.strips526Result = out; console.log("THE RETURNS AND THE MASTER ON THE ARRANGER page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -3885,7 +3952,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -3915,7 +3982,7 @@ function stLookBack(w) {                                // menus shut, keys and 
   for (const k of Object.keys(ui)) if (!(k in w.ui)) delete ui[k];
   Object.assign(ui, JSON.parse(JSON.stringify(w.ui)));
   mixView = w.mixView; lastHalf = w.lastHalf; lastFlat = w.lastFlat; bigKey = w.bigKey; bcat = w.bc; bsel = w.bsel; bscroll = w.bscroll;
-  kplace = w.kplace; scrollX = w.scrollX; clipboard = w.clipboard; arrClip.splice(0, 8, ...w.arrClip);
+  kplace = w.kplace; scrollX = w.scrollX; clipboard = w.clipboard; arrClip.splice(0, arrClip.length, ...w.arrClip);
   select(w.t, w.c); showMaster = false; strip = -1; if (w.showMaster && w.strip >= 0) selectStrip(w.strip);
   seldev = w.seldev; focusKind = w.focusKind; lastPick = w.lastPick;
   draw(performance.now());

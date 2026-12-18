@@ -17593,3 +17593,38 @@ After the merge of Builder E's 515 and 516 (`715140c`).
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 61 of
 61 and 61 of 61, `restored.ok` true for every test of both.
+
+## 526. The returns and the master on the arranger (docs/ARRANGER-STRIPS-SPEC.md 3, answer 11)
+
+- `web/js/main/05-session.js`: the arranger has 11 rows (`ANR`): the eight tracks, then RETURN A, RETURN B and MASTER at
+  rows 8, 9 and 10, the engine's `FD_NT + s`, which every `ARR_*` command is sent with. To the rest of the page a strip's
+  row is the lane owner `-1 - s` (`rowPT`); `rowCol` (`SCOL`), `rowName` (`trackName`'s strip names), `rowClip`
+  (`sclipName`), `rowSelect` (`selectStrip`), `rowMix` (a return's level, pan and mute, the master's level).
+  `arrParse` adds the strips' items from `model.stl[s].items` (an own item is one whose clip is 16 or more); `ownSlot`
+  reads `model.sclips[s]`; `brush` for a strip is its chosen clip while it is shown, else its first; `arrClip` has 11.
+- A strip's row header, as the session's column header has it (answer 11): its name (`stripName`) where a track's name is,
+  no number box; its tip `{RETURN A}: {name}. Click for its devices and its clips below. What the tracks send to A comes
+  here` (the master's: `: every track and both returns come here`); a click shows it below and says what the header's
+  click says; its right-click is the header's (`trackMenu`); no double-click. C chooses which of its clips a drag lays; M
+  on a return (`w_stripfx` 4), none on the master; no S and no arm. A track's row is drawn chosen only while no strip is
+  shown below, so one row is lit at a time.
+- Every item and lane gesture works on a strip's row as on a track's, with the strip's name and colour. Laying,
+  moving, trimming, splitting, DUPLICATE, MAKE IT ITS OWN, LINK, DELETE, RENAME (the strip's clip), COPY and PASTE HERE,
+  Alt and a drag, a drag to another row. Between a track's row and a strip's, a drag or a paste is refused before
+  anything is sent, in the words the engine has for a clip: `CLIPS MOVE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.`
+  (a move) and `CLIPS PASTE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.` (a copy or a paste). The lanes list offers a
+  strip's own values only.
+- Left for later (answer 17): the clip editor opening a strip's timeline-only clip. The engine chooses a strip's clip
+  with `SCLIP` 2, 0 to 15 only (a double-click on such an item is refused, `NO SUCH CLIP.`). Builder E lets it choose 16
+  to 79; the page then opens them, with a check.
+- `web/js/main/09-selftest.js`: the put-back of `arrClip` takes its whole length. New `strips526`: 11 rows under one
+  another; return A's and the master's header tips, no double-click; return A's M, none on the master, no solo or arm on
+  any; return A's clip laid by a drag along its row, linked, its tip in its name; clicked, return A shown with that clip
+  chosen and its frame in return A's colour; RENAME first, the linked tip; Alt and a drag onto return B's row an own copy
+  there, said; a drag and an Alt drag onto a track's row refused in the words above, nothing moved; a drag onto the
+  master's row moves it, said, one undo puts it back; the lanes lists (LEVEL, PAN, MUTE; LEVEL); a point in return A's
+  PAN lane.
+- `docs/WEB.md`: the strips on the arranger; the ordered run is 62 (`strips526` after `move525`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 62 of
+62 and 62 of 62, `restored.ok` true for every test of both.
