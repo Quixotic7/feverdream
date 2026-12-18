@@ -25,9 +25,47 @@ make host-test      # that socket, checked with the page's own client code
 make check          # every check above, one after another
 ```
 
-`make web` needs `emcc` (Emscripten) on the path. The page itself has no dependencies and no build step.
+`make web` needs `emcc` (Emscripten) on the path. The page itself has no dependencies and no build step but one:
+its program, `web/js/main.js`, is made from its parts.
+
+**Edit a part in `web/js/main/`, never `web/js/main.js`.** The parts (`01-drawing.js`, `02-devices.js`, ...) are
+`main.js` cut along its section banners, each beginning with the project's three-line notice, as every source file
+does, then its banner. `make web` (and so `make serve`) joins them in name order into `main.js`, taking exactly that
+notice off every part but the first and adding or taking out nothing else, and `main.js` stays the one file the page
+loads and the one the Move gets. Each part is valid JavaScript on its own: cut only between top-level statements.
+`node web/build.mjs --main` joins them alone, without the engine's build, for the quick round of editing a part and
+reloading. Commit the joined `main.js` with the part: GitHub's release build fails if `make web` changes a file. A
+console error names a line of the joined file; `node tools/mainline.mjs N` names the part and its line.
 
 Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps nothing in the browser.
+
+### The page's self-tests
+
+`?fresh&vol=0&selftest` gives the page `window.fdSelfTest`: one check a function, each answering an object with `ok`
+(`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
+without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, in the order they are written
+in `web/js/main/09-selftest.js`, then `strips()`; a change lands when two such runs, one after the other on one
+freshly loaded page, both pass, 53 of 53, every `restored.ok` true.
+
+Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
+not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
+waits on the engine then fails for no fault of its own. Headless Chrome with background throttling off, at
+1600 by 1000, driven over its DevTools protocol (Node 22 or later has the WebSocket it needs):
+
+1. `PORT=7790 node web/server.mjs` (after `make web`; never while `make check` runs, which needs port 7741).
+2. Start Chrome with the page's address on its command line (a `Page.navigate` to it was seen to stall):
+   `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --user-data-dir=<an empty folder>
+   --remote-debugging-port=9333 --disable-background-timer-throttling --disable-renderer-backgrounding
+   --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required --window-size=1600,1000
+   --no-first-run "http://127.0.0.1:7790/?fresh&vol=0&selftest"`.
+3. Take the page's `webSocketDebuggerUrl` from `http://127.0.0.1:9333/json/list`; send
+   `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
+4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
+   (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
+5. With `Runtime.evaluate`, run the 53 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+   page variable, and read the answers back as they come; then run them all again on the same page.
+
+A run of the 53 takes about 7 minutes.
 
 ## How it is built
 
@@ -48,7 +86,7 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 | The page's commands | `web/js/cmds.js` | Turns each thing the page does into a command record. The web checks send through the same table. |
 | The page's copy of the project | `web/js/model.js`, `web/js/view.js` | The project as the engine last described it: sent whole once, then kept by the pieces that change. The session, the clip editors and the arrange view are drawn from it. |
 | The audio thread | `web/js/worklet.js` | Runs the engine in blocks of 128, takes the page's commands between blocks, sends the project's changes and, once, the catalog of devices; about thirty times a second it sends what moves: the clock, playheads, meters, scopes. Nothing of the project is in that. |
-| The page | `web/js/main.js` | One canvas, drawn whole every frame. Every control registers the rectangle it was drawn in, so the picture and the controls cannot disagree. |
+| The page | `web/js/main/*.js`, joined into `web/js/main.js` | One canvas, drawn whole every frame. Every control registers the rectangle it was drawn in, so the picture and the controls cannot disagree. |
 | The server | `web/server.mjs` | Static files; with `--lan`, HTTPS for the local network, because a browser only allows the audio thread on a secure page. |
 | Another engine as the page's | `web/js/remote.js` | Stands in for the audio thread's port when the page finds an engine at `GET ./engine`: the Move, or `fd-host` on a desk. The page sends the same messages either way; here they go over a WebSocket. |
 | The engine's server | `plat/net/net.c`, `plat/net/serve.c` | HTTP and the WebSocket at `/ws`, on the Move at port 7730 and in `fd-host` at 7740. Numbered binary messages: 1 to 11 from a page (a command, focus, save, load, listen, the Move's projects, FM-1 bytes), 129 to 141 to it (hello, snapshot, delta, telemetry, refused, a file, MIDI, FM-1 bytes). It keeps its own copy of the project and reaches the engine through the crossing. |

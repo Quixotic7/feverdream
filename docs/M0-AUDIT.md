@@ -17228,3 +17228,71 @@ argument's range was known (or the other way round). New: `ctl_sampling.c` `pg_s
 `ctl_session.c` `pad_mute` ("PAD %d", `slot + 1`), `ctl_session.c` "TRACK %d" into `lab` (size 10), `ctl_strips.c`
 "%+d" (`to`). Gone: `toast`'s two `snprintf` (7, in its callers) and one "TRACK %d" (`lab`, output truncated before
 the last character). Accepted by the design session (17 December 2026); no buffer changed and no flag added.
+
+## 508. The page's program in parts: `web/js/main/`, joined by `make web` into `main.js`, byte for byte (refactor phase 3, step 1 for the page, Builder J)
+
+`web/js/main.js` (18,721 lines) was one file that every builder of the page edited. It is now 18 parts in
+`web/js/main/`, cut at its section banners, which `make web` (and so `make serve`) joins in name order into `main.js`:
+each part's own copy of the project's notice taken off, but the first's, and nothing else. `main.js` stays in the repository and is still the one file the page loads and the
+Move gets.
+
+- `web/js/main/`: `01-drawing.js` (602 lines), `02-devices.js` (1,110), `03-boot.js` (658), `04-library.js` (1,202),
+  `05-session.js` (1,202), `06-browser.js` (775), `07-device-bar.js` (1,105), `08-quartet.js` (262),
+  `09-selftest.js` (3,601), `10-quartet-back-waves.js` (1,236), `11-fm-tone-elasticat.js` (969),
+  `12-multi-zones-inserts.js` (723), `13-basics-midi-fx.js` (1,199), `14-group5.js` (578), `15-step.js` (587),
+  `16-tabs.js` (1,164), `17-routes-lower.js` (1,062), `18-phone-frame-fingers.js` (737). Each begins with the
+  project's three-line notice, as every source file does, then its banner, but 01 (the notice and the imports), 09
+  and 10: the self-tests are one object, `window.fdSelfTest`, 3,565 lines inside QUARTET's section with no banner in
+  it, so they are a part of their own, cut out of QUARTET at its own top-level comments (QUARTET's front in 08, its
+  back with WAVES in 10). 09 is the one part over about 2,000 lines (the design session's word). Each part is valid
+  JavaScript on its own, cut only between top-level statements (each parsed alone as a module).
+- `web/build.mjs`: joins the parts first, taking exactly the notice off every part but the first; `node web/build.mjs
+  --main` joins them alone, without the engine's build.
+- `tools/mainline.mjs N`: the part and line of the joined file's line `N`, for a console error.
+- `docs/WEB.md`, `README.md`: the page's program is `web/js/main/`; edit a part, never `main.js`.
+
+Tests: the joined `main.js` is byte for byte `e7db46c`'s (`git show e7db46c:web/js/main.js | cmp - web/js/main.js`);
+`make check` exit 0 (a first run lost `seq-test`'s timing check, "never stall a block", at a load of about 4 with a 5.1 ms
+block; the whole run again exited 0). Self-tests (`?fresh&vol=0&selftest`, 1600 by 1000, the 52 in order and
+`strips()`): in the browser
+pane 50 of 52, `sel430` (`stillChosen`, `chosenLanded`) and `keys423` (`recRefused`) failing and `strips()` false as on
+the baseline, `kitname` passing this time (it is known to depend on timing); see 509 for why.
+
+## 509. The self-tests leave nothing behind: each puts back the project and the page as it found them (refactor phase 3, step 2 for the page, Builder J)
+
+**Why `sel430`, `keys423`, `kitname` and `strips()` failed in one ordered run and passed alone: the browser, not a test
+and not the page.** The runs were made in the Claude app's browser pane while it was hidden. After about five minutes
+Chrome clamps a hidden page's timers to one second: from then on each test's time was a whole number of seconds (23002,
+43003, 45000 ms), and inside `sel430` every `wait(100)` took 1000 ms. So `sel430`'s "800 ms: the project's states come"
+lasted 8 s, past the page's own 3 s for a mark whose item never comes (`pickGone`), and the mark was let go
+(`stillChosen`); the same stretching of waits fails the others that time what the engine answers. Run where timers are
+not clamped (headless Chrome, `--disable-background-timer-throttling`, a real click on the boot screen, 1600 by 1000),
+the 52 in order and `strips()` pass, 53 of 53, on `e7db46c`'s code. No test needed to change for that.
+
+**What a second run found.** On the same page, a second ordered run then failed 17 of 53: run 1 does leave things
+behind, which the next run trips on (no free slot left on track 2, so a press lands at no place; a kit no longer the
+test kit; return clips in use). The last test to change each thing left at the end of run 1: `kit305`'s and `w34`'s
+names and levels (track 1's kit name, strip 0's level); `u23`, `w34`, `v456`, `strips` return A's and B's clips (`sclips`,
+`ssel`); `v456` track 1's kit device (a drum kit of another type); `drag1`, `two447` track 8's clips; `sel430`,
+`keys435` track 7's clips and chosen clip; `drag418`, `strips` track 2's clips; `p678` track 1's chosen pad and track
+8's chosen clip; `z2` track 2's chosen device; `strips` the chosen track and track 1's clips; and in the page,
+`rec474` (`ui.seqCard`), `smod313` (`ui.modSel`), `x1` (`ui.gen`), `strips` (`ui.ctab`, `ui.seqKind`, `ui.bcat`).
+Each test's own "left as found" looked only at what it set out to change.
+
+- `web/js/main/09-selftest.js` (self-test code only): every test of the ordered run (the 52 and `strips`) is wrapped
+  once. Before it: the project's text as the engine has it (asked for as the page's own keeping asks, `save: "auto"`,
+  which a page opened with `?fresh` keeps nothing of; a snapshot asked for would replace the page's own copy of the
+  project, and broke ten tests of a run), and what the page has chosen, shows, holds and keeps (the chosen track, clip and
+  device, the strip shown, the arrangement, the large view, `ui` whole, the browser's place, the clipboard, the
+  presets and kits of this browser, the sounds it holds, play and record). After it, in `finally`: menus shut, held
+  keys and gestures let go, kits no longer heard; the project loaded back by the page's own restore (`why:
+  "restore"`, the path that brings back a kept project; it empties the undo journal, as it is on a page just
+  opened); then the rest set back. Its result carries `restored`: `ok`, `project` (the text read again is the
+  text kept, byte for byte), `look` (what was not set back), `loaded`. A test that throws answers `{ ok: false,
+  threw, restored }`.
+- `docs/WEB.md`, "The page's self-tests": the ordered run, the gate (two runs on one page), and how to run them where
+  timers are not slowed: headless Chrome with background throttling off, its flags, and the real click on the boot
+  screen.
+
+Tests: `make check` exit 0. Self-tests, headless Chrome as above, two ordered runs of the 52 and `strips()` on one
+freshly loaded page: 53 of 53 and 53 of 53, `restored.ok` true for every test of both.
