@@ -691,6 +691,17 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const r = x.play(BAR), live = new Float32Array(x.memory.buffer, x.w_live(3, 0), 6).slice(), wave = new Uint8Array(x.memory.buffer, x.w_wave(3, 0), 132).slice();
   ok("it sounds, and the page is told where it reads, how long the sound is and what it looks like", r.peak > 0.05 && r.nan === 0 && live[0] >= 0.25 && live[0] <= 1 && Math.abs(live[1] - 2) < 0.01 && live[2] === 0
     && (wave[0] | wave[1] << 8 | wave[2] << 16) === 88200 && wave[40] > 50, "peak " + r.peak.toFixed(3) + ", reading at " + live[0].toFixed(3) + " of " + live[1].toFixed(2) + " s");
+  {   // any clip's peaks, for the arranger (docs/M0-AUDIT.md 551): the session's clip's as its own outline, its item's own clip's the same; none where there is no sound
+    const pk = (t, c) => new Uint8Array(x.memory.buffer, x.w_peaks(t, c), 132).slice(), sounds = () => x.state()[178] >> 18 & 63;
+    const s0 = sounds(), a = pk(3, 0), e = pk(3, 1), k = pk(0, 0), off = pk(40, 200);
+    x.w_arrput(3, 4, 1, 0); x.w_arredit(3, 64, 6);
+    const own = x.model().tracks[3].clips.find((c) => c.i >= 16), o = own ? pk(3, own.i) : null, s1 = sounds();
+    x.w_sample(3, 6, tone, "OTHER");
+    const s2 = sounds(), quiet = (w) => w.every((v) => v === 0);
+    ok("any audio clip's 128 peaks, the timeline's own clips too; none where there is no sound; and the track's sounds said to be others when one is",
+      a.join() === wave.join() && !!o && o.join() === a.join() && quiet(e) && quiet(k) && quiet(off) && s1 === s0 && s2 !== s1,
+      "own clip " + (own && own.i) + ", the sounds' six bits " + s0 + ", " + s1 + ", then " + s2);
+  }
   const p = params(x.cat, src);
   ok("LOOP's values are worded from the catalog (WARP's FOR the seventh, docs/M0-AUDIT.md 177)", p.get(0).text.trim() === "REPITCH" && p.get(2).label === "PITCH" && p.size === 7 && p.get(6).text.trim() === "TONES", [...p.values()].map((v) => v.label + " " + v.text.trim()).join(", "));
   x.w_seqtype(3, 2);

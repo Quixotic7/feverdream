@@ -288,13 +288,14 @@ try {
   // asked is answered by 142, its seq and code 0; the other is not
   {
     const raw = () => {
-      const r = { ws: new WebSocket("ws://127.0.0.1:" + PORT + "/ws"), hello: null, snaps: [], answers: [] };
+      const r = { ws: new WebSocket("ws://127.0.0.1:" + PORT + "/ws"), hello: null, snaps: [], answers: [], peaks: [] };
       r.ws.binaryType = "arraybuffer";
       r.ws.onmessage = ({ data }) => {
         if (typeof data === "string") return;
         const b = new Uint8Array(data), dv = new DataView(data);
         if (b[0] === 129) r.hello = JSON.parse(utf8.decode(b.subarray(1)));
         if (b[0] === 130) r.snaps.push({ rev: dv.getUint32(1, true), epoch: dv.getUint32(5, true), text: utf8.decode(b.subarray(9, 9 + 16)) });
+        if (b[0] === 143) r.peaks.push({ t: b[1], c: b[2], frames: dv.getUint32(5, true), pk: [...b.subarray(9, 137)] });
         if (b[0] === 142) r.answers.push({ seq: dv.getUint32(1, true), code: dv.getUint16(5, true), result: dv.getInt32(7, true), rev: dv.getUint32(11, true), words: utf8.decode(b.subarray(15)) });
       };
       return r;
@@ -311,6 +312,27 @@ try {
     ok("a project made new by one page reaches another whole, with a higher epoch; the page that asked is answered by its seq",
       up && PB.hello.proto === 4 && e0 >= 1 && PB.snaps[0].epoch === e0 && came && s.text.startsWith("{") && a.seq === 4242 && a.code === 0 && a.words === "" && !PB.answers.length,
       "proto " + (PB.hello && PB.hello.proto) + "; epoch " + e0 + " then " + s.epoch + "; the answer: seq " + a.seq + ", code " + a.code + ", rev " + a.rev + "; the other page's answers " + PB.answers.length);
+    // ---- any audio clip's peaks (docs/M0-AUDIT.md 551): asked for by 12, two bytes a clip, each answered once by 143, to the page that asked
+    PA.ws.send(new Uint8Array([12, 3, 0, 3, 1, 0, 0, 9, 0, 3, 200]));      // (the project just made new: no audio track. Track 10 and clip 201 are none: passed over)
+    const none = await until(() => PA.peaks.length >= 3, 4000);
+    ok("a clip with no sound is answered with no frames, one that is no clip with nothing", none && PA.peaks.length === 3 && PA.peaks.every((p) => p.frames === 0 && p.pk.every((v) => v === 0)) && PB.peaks.length === 0,
+      PA.peaks.map((p) => p.t + ":" + p.c + " " + p.frames).join(", "));
+    const C2 = client();
+    await until(() => C2.model && C2.tele);
+    const m0 = C2.tele ? C2.tele.state[178] >> 18 & 63 : -1;      // (track 4's six bits, the last of the first number)
+    C2.send("w_tracktype", 3, 3); C2.send("w_sample", 3, 0, Float32Array.from({ length: 64000 }, (_, i) => Math.sin(i * 0.3) * (i < 32000 ? 0.25 : 0.75)), "HALVES");
+    C2.send("w_audioclip", 3, 2, 0, 0, 0);
+    await until(() => C2.model && C2.model.tracks[3].type === 3 && C2.model.tracks[3].clips.some((q) => q.i === 2 && q.au), 4000);
+    const moved = await until(() => (C2.tele.state[178] >> 18 & 63) !== m0, 2000), m1 = C2.tele.state[178] >> 18 & 63;
+    await sleep(200);
+    const still = (C2.tele.state[178] >> 18 & 63) === m1 && (C2.tele.state[178] & 0x3ffff) === 0;
+    PA.peaks.length = 0;
+    PA.ws.send(new Uint8Array([12, 3, 2]));
+    const got = await until(() => PA.peaks.length >= 1, 4000), p = PA.peaks[0] || { pk: [] };
+    ok("an audio clip's 128 peaks, for any clip a page names", got && p.t === 3 && p.c === 2 && p.frames === 64000 && Math.abs(p.pk[10] - 64) <= 3 && Math.abs(p.pk[100] - 191) <= 3,
+      "track " + p.t + " clip " + p.c + ", " + p.frames + " frames, " + p.pk[10] + " early and " + p.pk[100] + " late");
+    ok("what moves says when an audio track's sounds have become others, that track's six bits alone", moved && still, m0 + " then " + m1);
+    C2.close();
     PA.ws.close(), PB.ws.close();
   }
 } catch (e) { ok("the checks ran to the end", false, String(e && e.stack || e)); }

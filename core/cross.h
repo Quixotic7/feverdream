@@ -12,6 +12,8 @@
  *   XJ_SYNC   copy what changed in the project since the last such job into the asker's own copy, and say what it
  *             was. The asker turns its copy into text for clients, at its leisure
  *   XJ_TELE   fill a block of numbers with what moves: the clock, playheads, meters, scopes
+ *   XJ_PEAKS  a part of an audio clip's 128 peaks (w_peaks_part): clip c of track t, cap columns from column wa, into out; n the sound's
+ *             frames. One a block at the most (docs/M0-AUDIT.md 551)
  *
  * What the audio thread does for jobs in one block is bounded: XB_CMDS commands, XB_BYTES copied, XB_TELE blocks of
  * numbers. A long copy (the whole project) carries on over the next blocks, and the jobs behind it wait, so a copy
@@ -27,7 +29,7 @@
 #define XB_TELE 4
 #define FD_NRNG 256             /* the most pieces one copy can be in: the project's own values, 8 tracks twice, 128 clips; the strips' own clips and timelines (515) */
 
-enum { XJ_CMD, XJ_SYNC, XJ_TELE };
+enum { XJ_CMD, XJ_SYNC, XJ_TELE, XJ_PEAKS };
 #define FD_TELE_FX 6            /* the most effects' pictures one page is sent at a time */
 typedef struct fd_job {
     int kind;

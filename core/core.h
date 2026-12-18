@@ -1274,6 +1274,8 @@ const float *d_sample_data(int t, int slot);            /* its frames, one chann
 double d_sample_secs(int t, int slot);                 /* how long it lasts at its own speed */
 float d_smp_pos(int t, int slot);                       /* where a sampler's newest note is reading its sound, 0..1; -1: none sounds */
 float d_sample_peak(int t, int slot, int i, int n);     /* its waveform in n columns */
+float d_sample_peak_once(int t, int slot, int i, int n);  /* .. asked for once: not kept among the pictures asked for over and over (551) */
+uint32_t d_sounds_mark(int t);                         /* another number once any of an audio track's sixteen sounds is another (551) */
 float d_sample_peak_in(int t, int slot, int i, int n, float from, float to);    /* .. of the stretch between two places in it, 0..1 */
 uint32_t d_missing(int t);                                   /* a bit a place: the sound the project names there could not be found, and a starter sound stands in */
 void d_sample_missing(int t, int slot, int on);

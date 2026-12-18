@@ -18247,6 +18247,27 @@ Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new bloc
 Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; clip-fuzz, 1,000 seeds, 0
 failing; `make move` builds.
 
+## 551. Any audio clip's 128 peaks for the page (docs/ARRANGER-FEEDBACK-SPEC.md 4, engine part)
+
+- `core/view.c`: `w_peaks(t, c)`: 4 bytes of frames and 128 peaks, as `w_wave` gives them, of any clip of an audio track, the
+  session's (0 to 15) or the timeline's own (16 to 79): the whole sound, each peak the loudest of its 128th. Frames 0: the
+  clip has no sound. `w_peaks_part` gives some of the columns.
+- The host (`plat/net/serve.c`): a page asks with message 12, two bytes a clip (its track, its number), as many as it likes;
+  each is answered once with 143: track, number, two bytes of padding, the frames (four bytes), the 128 peaks. The protocol
+  stays 4: an older host passes over a message it does not know, and an older page does not ask.
+- `core/cross.h`, `core/cross.c`: the job `XJ_PEAKS`: 32 columns, at most one a block, one clip at a time, so that a long
+  sound's picture never costs one block what it cost in 160; a clip takes about four of the host's rounds. A sound that
+  changes under it is begun again. `d_sample_peak_once` reads past the four pictures kept for the screens, so it puts none out.
+- When to ask again: the two spare numbers of `w_state` (178 and 179) hold, six bits a track, how often an audio track's sounds
+  have become others (loaded, recorded, trimmed, undone; a knob or a note changes nothing): tracks 1 to 4 on the first, 5 to 8
+  on the second, the first of them in the lowest bits. Another clip in the same place, or another sound for it, is in the project's
+  own text (`au`).
+- Tests: `web/host-test.mjs`: clips with no sound answered with no frames, places that are none passed over, an audio clip's
+  peaks to the page that asked alone, the six bits; `web/test.mjs`: `w_peaks` gives the chosen clip's own outline (`w_wave`), an own
+  clip's too, and leaves it as it was.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; `make move` builds.
+
 ## 556. The arranger zoomed in until one bar fills it, its grid lines, and the page turned by the playhead (docs/ARRANGER-FEEDBACK-SPEC.md 1)
 
 - `web/js/main/05-session.js`: the largest zoom is one bar as wide as the timeline as last drawn (`arrGW`), never under 96;
