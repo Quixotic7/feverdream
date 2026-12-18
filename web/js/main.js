@@ -4351,7 +4351,7 @@ function arrWheelZoom(dy, at, ax) {
 }
 const posWords = (p) => "bar " + (Math.floor(p / 16) + 1) + (p % 16 ? ", sixteenth " + (p % 16 + 1) : "");
 let lastPick = "";                                     // what a press or a list's row chose last, where Delete looks first: "point" (a timeline lane's point), "item" (a timeline item), or "" (the design session's P1, P2: docs/M0-AUDIT.md 358)
-let arrange = false, arrX = 0, selArr = null, ghost = null, ARH = 20, lastLoop = [0, 64], arrCopy = null, selPt = null;
+let arrAlt = false, arrange = false, arrX = 0, selArr = null, ghost = null, ARH = 20, lastLoop = [0, 64], arrCopy = null, selPt = null;
 // A track's lanes on the timeline (docs/mockups/33-seq-record-buttons.png, and the arranger's notes 5): its mixer's
 // moves, written while the session is recorded into the arrangement with "knob moves are written" on, or drawn here
 // by hand, and played when the arrangement plays. The lanes a track shows (its right-click on the lanes button), each
@@ -4480,6 +4480,8 @@ const itemWords = (t, it) => clipName(t, it.clip) + " ON BARS " + (Math.floor(it
 function itemMenu(t, it, at) {
   const name = names[t] || "", label = clipName(t, it.clip), w = itemWords(t, it);
   openMenu(mouse.x, mouse.y, label + ", BARS " + (Math.floor(it.at / 16) + 1) + " TO " + Math.ceil((it.at + it.len) / 16), [
+    { label: "RENAME", tip: "Give " + label + " a name of up to eleven letters" + (it.own ? "" : ". It is the session's clip: its slot takes the name too"),      // (the clip it plays: a linked item's is the session's, 524)
+      pick: () => { if (it.own) (cnames[t] = cnames[t] || [])[it.clip] = label; nameClip(t, it.clip); } },
     { label: "ITS NOTES", tip: "Open " + label + "'s notes below", pick: () => { select(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); ui.tab = 1; } },
     { label: "COPY", tip: "Remember this item, to paste it with PASTE HERE or the paste key at the playhead. " + CMDKEY + "+C does the same with it chosen", pick: () => { (lastPick = "item", selArr = { t, at: it.at }); arrCopyItem(t, it); } },     // (it is chosen too: the paste key then goes onto its track, 361)
     { label: "DUPLICATE", tip: "Lay a copy straight after it", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", t, it.at, 4, 0); (lastPick = "item", selArr = { t, at: it.at + it.len }); say(w + " IS DUPLICATED AFTER ITSELF."); } },
@@ -4517,6 +4519,18 @@ function arrPaste(t, at) {                              // the copied item laid 
     return say(clipName(arrCopy.t, arrCopy.clip) + " OF " + from + " IS PASTED AT " + posWords(at).toUpperCase() + ", ITS OWN COPY ON " + (names[t] || "TRACK " + (t + 1)) + ".");
   }
   send("w_arrlay", t, at, arrCopy.len, arrCopy.clip, arrCopy.off); (lastPick = "item", selArr = { t, at }); say(clipName(t, arrCopy.clip) + " IS PASTED AT " + posWords(at).toUpperCase() + ".");
+}
+// An item laid as a copy by Alt and a drag (524): what COPY then PASTE HERE would lay there, in their refusals; t0 its
+// track, t the row it is let go on. Answers whether it was sent
+function arrDragCopy(t0, it, t, at) {
+  if (arrWriting()) { say(WRITING_WHY.toUpperCase() + "."); return false; }
+  const au = (q) => tr(q).type === 3;
+  if (t !== t0 && (au(t) || au(t0))) { say("AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + (names[t0] || "TRACK " + (t0 + 1)) + "."); return false; }
+  if ((t !== t0 || it.own) && ownSlot(t) < 0) { say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64."); return false; }
+  if (t !== t0) send("w_arrlay", t, at, it.len, it.clip, it.off, t0); else send("w_arrlay", t, at, it.len, it.clip, it.off);
+  (lastPick = "item", selArr = { t, at });
+  say(itemWords(t0, it) + " IS COPIED TO " + (t !== t0 ? trackName(t) + ", " : "") + posWords(at).toUpperCase() + ".");
+  return true;
 }
 function chainSign(x, y, c) { box(x, y + 1, 5, 5, c); box(x + 3, y + 1, 5, 5, c); }      // the chain: an item that plays its session clip
 function laneSign(x, y, c, open) { for (let i = 0; i < 3; i++) { if (open) rect(x + 1 + i, y + 2 + i, 6 - 2 * i, 1, c); else rect(x + 3 + i, y + i, 1, 7 - 2 * i, c); } }
@@ -4649,8 +4663,13 @@ function drawArrange() {
       const over = hit(x, y, w, AR - 1, { tip: writing ? tip0 + ". " + WRITING_WHY : tip0 + ". Drag to move it; drag either edge; double-click for its notes; right-click for more; Delete takes it out",
         click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); (lastPick = "item", selArr = { t, at: it.at }); seldev = ""; select(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); say(itemWords(t, it) + (linked ? ", LINKED." : ", ITS OWN CLIP.")); },
         dbl: () => { if (writing) return; select(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); ui.tab = 1; },
-        drag: (d) => { if (!writing) ghost = { t, at: moved(d), len: it.len, clip: it.clip, off: it.off }; }, end: () => { ghost = null; },
-        drop: () => { if (ghost && ghost.at !== it.at) { send("w_arredit", t, it.at, 0, ghost.at); (lastPick = "item", selArr = { t, at: ghost.at }); } },
+        start: () => { arrAlt = altHeld; return 0; },     // (Alt held as the drag begins: a copy, laid on the row it is let go on, 524)
+        drag: (d) => { if (writing) return; const r = arrAlt ? arrRowAt(mouse.y) : t, to = r >= 0 ? r : ghost ? ghost.t : t; ghost = { t: to, at: moved(d), len: it.len, clip: it.clip, off: it.off, copy: arrAlt }; }, end: () => { ghost = null; },
+        drop: () => {
+          if (!ghost) return;
+          const to = ghost.t, at = ghost.at;
+          if (ghost.copy) { if (to !== t || at !== it.at) arrDragCopy(t, it, to, at); }
+          else if (at !== it.at) { send("w_arredit", t, it.at, 0, at); (lastPick = "item", selArr = { t, at }); } },
         menu: () => itemMenu(t, it, asnap(posAt(mouse))) });
       const hr = hit(x + w - 4, y, 5, AR - 1, { tip: "The end of " + label + ". Drag to make it longer or shorter", cursor: "ew-resize",
         drag: (d) => { if (!writing) ghost = { t, at: it.at, len: longer(d), clip: it.clip, off: it.off }; }, end: () => { ghost = null; },
@@ -4674,7 +4693,8 @@ function drawArrange() {
     if (ghost && ghost.t === t) {                       // where a dragged or new item would lie
       const x = x16(ghost.at), w = Math.max(2, Math.round(ghost.len * pw) - 1);
       dith(x, y + 1, w, AR - 3, "d50", c); box(x, y + 1, w, AR - 3, c);
-      rect(x + 2, y + 3, tw("CLIP " + (ghost.clip + 1)) + 4, 9, PAPER); text(x + 4, y + 4, "CLIP " + (ghost.clip + 1), c);
+      const gl = (ghost.copy ? "+ " : "") + "CLIP " + (ghost.clip + 1);      // (a copy's: "+ " before it, as the session's Alt and a drag shows, 524)
+      rect(x + 2, y + 3, tw(gl) + 4, 9, PAPER); text(x + 4, y + 4, gl, c);
     }
   }
   const px = Math.round(bx(abar) + frac * BWD), pc = writing ? REC : HEADC;      // the playhead: red while the session is written here
@@ -9841,6 +9861,66 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.loop523Result = out; console.log("THE LOOP BAR page check", JSON.stringify(out));
     return out;
   },
+  // More for the arranger's items (docs/M0-AUDIT.md 524): RENAME first in an item's list, naming the clip it plays (a linked
+  // item's session clip, its slot with it; an own item's clip alone), its tip saying which; Alt and a drag lays a copy where it is
+  // let go (the ghost a copy's, "+ "), the original staying, said; onto another track's row a copy of that track's own, one step
+  // of undo; an audio track's row refuses it in today's words; a drag without Alt stays on its own row. -> fdSelfTest.items524Result
+  items524: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const cmdK = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: MAC, ctrlKey: !MAC, bubbles: true }));
+    let mid = null;                                     // what the drag showed half-way
+    const dragTo = async (x0, y0, x1, y1, o = {}) => { ev("pointermove", x0, y0, o); ev("pointerdown", x0, y0, o); for (let i = 1; i <= 6; i++) { ev("pointermove", x0 + Math.round((x1 - x0) * i / 6), y0 + Math.round((y1 - y0) * i / 6), o); frame1(); if (i === 5) mid = ghost && { ...ghost }; } ev("pointerup", x1, y1, o); await wait(500); frame1(); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    const arrX0 = arrX, kinds = [0, 1, 2, 3, 4, 5, 6, 7].filter((q) => tr(q).type !== 3), t = kinds[0], t2 = kinds[1], items = (q) => arrParse()[q], base = 512;
+    ui.bopen = false; ui.abwd = 24; setArrange(true); send("w_arrgrid", 0, -1); await wait(300);
+    send("w_arrlay", t, base, 16, 0, 0); await wait(400); arrX = base * 24 / 16 - 120; frame1(); frame1();
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, bx = (p) => gx + Math.round(p * BWD / 16) - Math.round(arrX), ry = (q) => ARY[q] + (ARH >> 1);
+    const at = (q, p) => items(q).find((i) => i.at === p);
+    // RENAME: a linked item
+    let it = at(t, base); itemMenu(t, it, base);
+    const r1 = menu && menu.items[0]; out.renameFirst = !!r1 && r1.label === "RENAME";
+    out.tipLinked = !!r1 && r1.tip === "Give " + clipName(t, 0) + " a name of up to eleven letters. It is the session's clip: its slot takes the name too";
+    menu = null; if (r1) r1.pick(); out.boxOpen = !!edit && edit.clip === 0 && edit.t === t;
+    nameIn.value = "RN524"; renameEnd(true); await wait(500); frame1();
+    out.linkedNamed = clipName(t, 0) === "RN524" && (clipOf(model, t, 0).name || "") === "RN524";
+    // RENAME: an own item
+    it = at(t, base); const k = arrMakeOwn(t, it, true); await wait(500); frame1(); it = at(t, base);
+    itemMenu(t, it, base); const r2 = menu && menu.items[0];
+    out.tipOwn = !!r2 && r2.label === "RENAME" && r2.tip === "Give " + clipName(t, k) + " a name of up to eleven letters";
+    menu = null; if (r2) r2.pick(); nameIn.value = "OWN524"; renameEnd(true); await wait(500); frame1();
+    out.ownNamed = it.clip === k && clipName(t, k) === "OWN524" && clipName(t, 0) === "RN524";
+    // Alt and a drag, along its own row: a copy
+    send("w_arrlay", t, base + 64, 16, 0, 0); await wait(400); frame1();
+    const n0 = items(t).length, w0 = itemWords(t, at(t, base + 64));
+    await dragTo(bx(base + 64) + 8, ry(t), bx(base + 96) + 8, ry(t), { altKey: true });
+    out.ghostCopy = !!mid && mid.copy === true && mid.t === t;
+    out.altCopy = items(t).length === n0 + 1 && !!at(t, base + 64) && !!at(t, base + 96) && heard() === w0 + " IS COPIED TO BAR " + ((base + 96) / 16 + 1) + ".";
+    // Alt and a drag onto another track's row: an own copy there
+    const m0 = items(t2).length;
+    await dragTo(bx(base + 64) + 8, ry(t), bx(base + 128) + 8, ry(t2), { altKey: true });
+    const c2 = at(t2, base + 128);
+    out.ghostOnRow = !!mid && mid.t === t2 && mid.copy === true;
+    out.altOther = items(t2).length === m0 + 1 && !!c2 && c2.own && !!at(t, base + 64) && heard() === w0 + " IS COPIED TO " + trackName(t2) + ", BAR " + ((base + 128) / 16 + 1) + ".";
+    cmdK("z"); await wait(600); frame1(); out.copyUndo = items(t2).length === m0 && !at(t2, base + 128);
+    // a drag without Alt over another track's row: its ghost stays on its own row, and it moves along it
+    await dragTo(bx(base + 96) + 8, ry(t), bx(base + 160) + 8, ry(t2));
+    out.plainStays = !!mid && mid.t === t && !mid.copy && !!at(t, base + 160) && !at(t, base + 96) && !at(t2, base + 160);
+    // an audio track's row refuses it, in today's words, and nothing moves
+    let au = [0, 1, 2, 3, 4, 5, 6, 7].find((q) => tr(q).type === 3);
+    if (au === undefined) { au = 7; send("w_tracktype", au, 3, 0); await wait(600); frame1(); }      // (an audio track for the check; put back with the project)
+    if (tr(au).type !== 3) out.audioRefused = "no audio track";
+    else {
+      const a0 = items(au).length, n2 = items(t).length;
+      await dragTo(bx(base + 64) + 8, ry(t), bx(base + 256) + 8, ry(au), { altKey: true });
+      out.audioRefused = items(au).length === a0 && items(t).length === n2 && heard() === "AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + (names[t] || "TRACK " + (t + 1)) + ".";
+    }
+    out.ok = out.renameFirst && out.tipLinked && out.boxOpen && out.linkedNamed && out.tipOwn && out.ownNamed && out.ghostCopy && out.altCopy && out.ghostOnRow && out.altOther
+      && out.copyUndo && out.plainStays && out.audioRefused === true;
+    arrX = arrX0;                                       // (the arranger scrolled back as found: the view is the page's, not the project's)
+    window.fdSelfTest.items524Result = out; console.log("THE ARRANGER'S ITEMS page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -10742,7 +10822,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

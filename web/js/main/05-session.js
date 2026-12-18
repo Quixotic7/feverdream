@@ -791,7 +791,7 @@ function arrWheelZoom(dy, at, ax) {
 }
 const posWords = (p) => "bar " + (Math.floor(p / 16) + 1) + (p % 16 ? ", sixteenth " + (p % 16 + 1) : "");
 let lastPick = "";                                     // what a press or a list's row chose last, where Delete looks first: "point" (a timeline lane's point), "item" (a timeline item), or "" (the design session's P1, P2: docs/M0-AUDIT.md 358)
-let arrange = false, arrX = 0, selArr = null, ghost = null, ARH = 20, lastLoop = [0, 64], arrCopy = null, selPt = null;
+let arrAlt = false, arrange = false, arrX = 0, selArr = null, ghost = null, ARH = 20, lastLoop = [0, 64], arrCopy = null, selPt = null;
 // A track's lanes on the timeline (docs/mockups/33-seq-record-buttons.png, and the arranger's notes 5): its mixer's
 // moves, written while the session is recorded into the arrangement with "knob moves are written" on, or drawn here
 // by hand, and played when the arrangement plays. The lanes a track shows (its right-click on the lanes button), each
@@ -920,6 +920,8 @@ const itemWords = (t, it) => clipName(t, it.clip) + " ON BARS " + (Math.floor(it
 function itemMenu(t, it, at) {
   const name = names[t] || "", label = clipName(t, it.clip), w = itemWords(t, it);
   openMenu(mouse.x, mouse.y, label + ", BARS " + (Math.floor(it.at / 16) + 1) + " TO " + Math.ceil((it.at + it.len) / 16), [
+    { label: "RENAME", tip: "Give " + label + " a name of up to eleven letters" + (it.own ? "" : ". It is the session's clip: its slot takes the name too"),      // (the clip it plays: a linked item's is the session's, 524)
+      pick: () => { if (it.own) (cnames[t] = cnames[t] || [])[it.clip] = label; nameClip(t, it.clip); } },
     { label: "ITS NOTES", tip: "Open " + label + "'s notes below", pick: () => { select(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); ui.tab = 1; } },
     { label: "COPY", tip: "Remember this item, to paste it with PASTE HERE or the paste key at the playhead. " + CMDKEY + "+C does the same with it chosen", pick: () => { (lastPick = "item", selArr = { t, at: it.at }); arrCopyItem(t, it); } },     // (it is chosen too: the paste key then goes onto its track, 361)
     { label: "DUPLICATE", tip: "Lay a copy straight after it", pick: () => { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", t, it.at, 4, 0); (lastPick = "item", selArr = { t, at: it.at + it.len }); say(w + " IS DUPLICATED AFTER ITSELF."); } },
@@ -957,6 +959,18 @@ function arrPaste(t, at) {                              // the copied item laid 
     return say(clipName(arrCopy.t, arrCopy.clip) + " OF " + from + " IS PASTED AT " + posWords(at).toUpperCase() + ", ITS OWN COPY ON " + (names[t] || "TRACK " + (t + 1)) + ".");
   }
   send("w_arrlay", t, at, arrCopy.len, arrCopy.clip, arrCopy.off); (lastPick = "item", selArr = { t, at }); say(clipName(t, arrCopy.clip) + " IS PASTED AT " + posWords(at).toUpperCase() + ".");
+}
+// An item laid as a copy by Alt and a drag (524): what COPY then PASTE HERE would lay there, in their refusals; t0 its
+// track, t the row it is let go on. Answers whether it was sent
+function arrDragCopy(t0, it, t, at) {
+  if (arrWriting()) { say(WRITING_WHY.toUpperCase() + "."); return false; }
+  const au = (q) => tr(q).type === 3;
+  if (t !== t0 && (au(t) || au(t0))) { say("AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + (names[t0] || "TRACK " + (t0 + 1)) + "."); return false; }
+  if ((t !== t0 || it.own) && ownSlot(t) < 0) { say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64."); return false; }
+  if (t !== t0) send("w_arrlay", t, at, it.len, it.clip, it.off, t0); else send("w_arrlay", t, at, it.len, it.clip, it.off);
+  (lastPick = "item", selArr = { t, at });
+  say(itemWords(t0, it) + " IS COPIED TO " + (t !== t0 ? trackName(t) + ", " : "") + posWords(at).toUpperCase() + ".");
+  return true;
 }
 function chainSign(x, y, c) { box(x, y + 1, 5, 5, c); box(x + 3, y + 1, 5, 5, c); }      // the chain: an item that plays its session clip
 function laneSign(x, y, c, open) { for (let i = 0; i < 3; i++) { if (open) rect(x + 1 + i, y + 2 + i, 6 - 2 * i, 1, c); else rect(x + 3 + i, y + i, 1, 7 - 2 * i, c); } }
@@ -1089,8 +1103,13 @@ function drawArrange() {
       const over = hit(x, y, w, AR - 1, { tip: writing ? tip0 + ". " + WRITING_WHY : tip0 + ". Drag to move it; drag either edge; double-click for its notes; right-click for more; Delete takes it out",
         click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); (lastPick = "item", selArr = { t, at: it.at }); seldev = ""; select(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); say(itemWords(t, it) + (linked ? ", LINKED." : ", ITS OWN CLIP.")); },
         dbl: () => { if (writing) return; select(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); ui.tab = 1; },
-        drag: (d) => { if (!writing) ghost = { t, at: moved(d), len: it.len, clip: it.clip, off: it.off }; }, end: () => { ghost = null; },
-        drop: () => { if (ghost && ghost.at !== it.at) { send("w_arredit", t, it.at, 0, ghost.at); (lastPick = "item", selArr = { t, at: ghost.at }); } },
+        start: () => { arrAlt = altHeld; return 0; },     // (Alt held as the drag begins: a copy, laid on the row it is let go on, 524)
+        drag: (d) => { if (writing) return; const r = arrAlt ? arrRowAt(mouse.y) : t, to = r >= 0 ? r : ghost ? ghost.t : t; ghost = { t: to, at: moved(d), len: it.len, clip: it.clip, off: it.off, copy: arrAlt }; }, end: () => { ghost = null; },
+        drop: () => {
+          if (!ghost) return;
+          const to = ghost.t, at = ghost.at;
+          if (ghost.copy) { if (to !== t || at !== it.at) arrDragCopy(t, it, to, at); }
+          else if (at !== it.at) { send("w_arredit", t, it.at, 0, at); (lastPick = "item", selArr = { t, at }); } },
         menu: () => itemMenu(t, it, asnap(posAt(mouse))) });
       const hr = hit(x + w - 4, y, 5, AR - 1, { tip: "The end of " + label + ". Drag to make it longer or shorter", cursor: "ew-resize",
         drag: (d) => { if (!writing) ghost = { t, at: it.at, len: longer(d), clip: it.clip, off: it.off }; }, end: () => { ghost = null; },
@@ -1114,7 +1133,8 @@ function drawArrange() {
     if (ghost && ghost.t === t) {                       // where a dragged or new item would lie
       const x = x16(ghost.at), w = Math.max(2, Math.round(ghost.len * pw) - 1);
       dith(x, y + 1, w, AR - 3, "d50", c); box(x, y + 1, w, AR - 3, c);
-      rect(x + 2, y + 3, tw("CLIP " + (ghost.clip + 1)) + 4, 9, PAPER); text(x + 4, y + 4, "CLIP " + (ghost.clip + 1), c);
+      const gl = (ghost.copy ? "+ " : "") + "CLIP " + (ghost.clip + 1);      // (a copy's: "+ " before it, as the session's Alt and a drag shows, 524)
+      rect(x + 2, y + 3, tw(gl) + 4, 9, PAPER); text(x + 4, y + 4, gl, c);
     }
   }
   const px = Math.round(bx(abar) + frac * BWD), pc = writing ? REC : HEADC;      // the playhead: red while the session is written here

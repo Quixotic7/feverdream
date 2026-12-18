@@ -17439,3 +17439,33 @@ both.
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page (headless,
 1600 by 1000): 59 of 59 and 59 of 59, `restored.ok` true for every test of both.
+
+## 524. The arranger's items: RENAME, and Alt and a drag copies (docs/ARRANGER-STRIPS-SPEC.md 4, answer 2)
+
+- `web/js/main/05-session.js` (`itemMenu`): RENAME first in an item's list. It opens the session's rename box
+  (`nameClip`) on the clip the item plays: a linked item's session clip (its slot and every item that plays it take
+  the name: `CLIP_NAME` on the session slot), an own item's timeline-only clip alone (`CLIP_NAME` on its slot, 16 to
+  79; the box starts from its name). Its tip: `Give {clip} a name of up to eleven letters`, and for a linked item `Give
+  {clip} a name of up to eleven letters. It is the session's clip: its slot takes the name too`. What is said when it
+  is named is the session box's own sentence.
+- `drawArrange` (an item's hit): `start` keeps whether Alt was held as the drag began (`arrAlt`). With it, the ghost
+  follows the pointer from row to row (`arrRowAt`; over a lane it stays on the last row) and its label is `+ CLIP N`,
+  the session's Alt and a drag mark. At the let-go `arrDragCopy` lays the copy as PASTE HERE would (`ARR_LAY`; onto
+  another track with that track named in `pad`, a clip of that track's own; on its own track a timeline-only clip's
+  copy is a new clip of its own, `m_own_copy`, as the design session's answer 2 has it), with PASTE HERE's refusals in
+  their words: the timeline being written, an audio track on either end (`AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN
+  TRACK: {TRACK}.`), no own slot left (`NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64.`). Said: `{ITEM} IS COPIED
+  TO {POSITION}.` or `{ITEM} IS COPIED TO {TRACK}, {POSITION}.`. Let go where it was, nothing is laid. Without Alt a
+  drag moves the item along its own row, as before; a drag onto another track's row waits on the engine's move (answer
+  3) and is the next step.
+- Self-test `items524`: RENAME first, its tip for a linked item, the box open on the session clip, the name taken by
+  the clip; for an own item its tip and its clip named alone, the session clip's name kept; Alt and a drag along the
+  row (the ghost a copy's) lays a copy, the original kept, said; onto another track's row (the ghost there) an own copy
+  there, said, and one undo takes it off; a drag without Alt over another row stays on its own row; Alt and a drag
+  onto an audio track's row is refused in today's words and nothing moves. It fails before the change (no RENAME).
+- `docs/WEB.md`: the items' RENAME and Alt and a drag; the ordered run is 60 (`items524` after `loop523`).
+- `items524` puts the arranger's scroll (`arrX`) back as it found it: left far along, it hid bar 1 from `z5` in the
+  next ordered run (a first pair of runs lost `z5` in its second run for that).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 60 of
+60 and 60 of 60, `restored.ok` true for every test of both.
