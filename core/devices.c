@@ -1932,7 +1932,7 @@ float dev_get(int track, int dv, int id)
     case DV_SMIX0 + 2:
         return id == 0 ? P.master : id == 1 ? P.fx[FX_MS_DRIVE] : P.fx[FX_MS_GLUE];
     case DV_SSEQ0: case DV_SSEQ0 + 1: case DV_SSEQ0 + 2: {       /* a strip's SEQ (243): its chosen clip's; a step's values as a new step has them (a held step's: ctl.c) */
-        const fd_clip *sc = &P.sclip[dv - DV_SSEQ0][P.ssel[dv - DV_SSEQ0] & (FD_NC - 1)];
+        const fd_clip *sc = &P.sclip[dv - DV_SSEQ0][P.ssel[dv - DV_SSEQ0] % FD_NCA];
         return id == CL_SPEED ? sc->speed : id == CL_LEN ? sc->len : id == CL_DIR ? sc->dir : id == TG_LENGTH ? FD_SUB : id == TG_CHANCE ? 100 : id == TG_AMOUNT ? 1 : 0;
     }
     default:

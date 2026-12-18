@@ -1645,7 +1645,8 @@ static int arr_edit(int t, int pos, int op, int d, int to, fd_reply *r)
     a = k->arr[i], end = (int)a.at + a.len;
     if ((op == 6 && a.clip >= FD_NC) || (op == 7 && a.clip < FD_NC))
         return refuse(r, op == 6 ? "That item plays a clip of its own already" : "That item plays its session clip already");
-    if (op == 7 && cl[a.clip].src >= FD_NC)        /* its session clip moved to another track, deleted or its row taken out (src 255: 500) */
+    if (op == 7 && (cl[a.clip].src >= FD_NC || !cl[cl[a.clip].src].used))     /* its session clip moved to another track, deleted or its row taken out (src 255: 500); or
+                                                           its slot emptied, by a row pasted over it (clip-fuzz's seeds 427, 701: 519) */
         return refuse(r, "Its session clip is gone: there is nothing to link it to");
     if ((op == 2 && (d >= end || d < 0)) || (op == 3 && (d <= (int)a.at || d >= end)) || (op == 1 && d < 1) || (op == 0 && d < 0))
         return refuse(r, op == 3 ? "A split falls inside the item" : "The item would have no length");     /* (before its own clip is made: a refusal changes nothing, 515) */
@@ -2672,9 +2673,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         fd_clip *cl;
         if (s < 0 || s > 2)
             return refuse(r, "No such strip");
-        cl = &P.sclip[s][P.ssel[s] & (FD_NC - 1)];
+        cl = &P.sclip[s][P.ssel[s] % FD_NCA];     /* (its timeline's own clips too: answer 17, 519) */
         if (op == 0 || op == 2) {
-            if (dd < 0 || dd >= FD_NC)
+            if (dd < 0 || dd >= (op == 2 ? FD_NCA : FD_NC) || (dd >= FD_NC && !P.sclip[s][dd].used))     /* (2 chooses a timeline-only clip too, to be edited:
+                                                                                                         answer 17, 519; its player keeps its session clip) */
                 return refuse(r, "No such clip");
             if (op == 0)
                 session(FD_NT + s), q_slaunch(s, dd, Q.playing ? ((int)k->v >= 0 && (int)k->v < LAT_N ? (int)k->v : P.launch % LAT_N) : LAT_ONCE);
@@ -2736,7 +2738,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_SLOCK: {                                    /* a lock on a strip's step (230) */
-        const int s = k->a, ci = P.ssel[s < 0 || s > 2 ? 0 : s] & (FD_NC - 1);
+        const int s = k->a, ci = P.ssel[s < 0 || s > 2 ? 0 : s] % FD_NCA;
         int dv = k->dv, id = k->d, step = k->b;
         uint32_t inst = 0;
         fd_clip *cl;
@@ -2787,7 +2789,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         int j2;
         if (s < 0 || s > 2)
             return refuse(r, "No such strip");
-        cl = &P.sclip[s][P.ssel[s] & (FD_NC - 1)];
+        cl = &P.sclip[s][P.ssel[s] % FD_NCA];     /* (its timeline's own clips too: answer 17, 519) */
         if (op == 7) {                                  /* 7: a track's SEQ tool on the clip (STEP_TOOL's): b the tool + 16 x the page (0 its loop), v the amount (244) */
             static const fd_track none;                 /* (a strip's steps are one row, of no pitch it sounds: the tools take it as a synth's) */
             const int tool = step & 15, pg = step >> 4;
@@ -3559,7 +3561,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_PARAM_SET: {
         fd_track *tr = &P.t[t];
         if (SXT(t)) {                                   /* a strip's clip's own value, as a track's chosen clip's (255) */
-            const int s = t - FD_NT, ci = c >= 0 && c < FD_NC ? c : P.ssel[s] & (FD_NC - 1);
+            const int s = t - FD_NT, ci = c >= 0 && c < FD_NCA ? c : P.ssel[s] % FD_NCA;     /* (an own clip, 16 to 79, too: 515, 519) */
             fd_clip *cl = SXCL(t, ci);
             const int iv = (int)lroundf(k->v);
             if (k->b >= 0 && k->d != 0) {               /* a lock on a step, by its device's id, as a track's (a step's locks pasted: 255) */

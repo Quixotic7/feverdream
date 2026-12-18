@@ -1708,6 +1708,228 @@ static void test_touch(void)
     }
 }
 
+/* ------------------------------------------------------------------ lanes on a track's effects are heard (answer 9's order; audit 519) */
+static double rms_of(double seconds)                    /* the engine's output, its loudness over that long */
+{
+    long i, j, n = 0;
+    double sum = 0;
+    for (i = 0; i < (long)(seconds * FD_SR / 128); i++) {
+        const float *f = w_render(128);
+        for (j = 0; j < 256; j++, n++)
+            sum += (double)f[j] * f[j];
+    }
+    return n ? sqrt(sum / (double)n) : 0;
+}
+static void heard_setup(int *fx, uint32_t *ii)
+{
+    int i;
+    fresh();
+    for (i = 0; i < 16; i++)
+        C(FC_NOTE_TOGGLE, 1, 0, i, 72, 0, 0);
+    *fx = C(FC_INSERT_ADD, 1, -1, -1, IN_FILTER, 0, 0);
+    *ii = P.t[1].id_ins[*fx];
+    {
+        const fd_cmd k = { FC_PARAM_SET, 0, 0, 1, -1, DV_INS1, -1, 0, -2, 0, 0.95f };     /* the filter's knob wide open */
+        fd_reply rr;
+        fd_cmd_apply(&k, 0, 0, &rr);
+    }
+    C(FC_TRACK_SOLO, 1, -1, 1, 0, 0, 0);
+}
+static void test_heard(void)
+{
+    char why[400];
+    int fx, lane, s;
+    uint32_t ii;
+    double knob, tl, clipl, both;
+    /* the knob alone */
+    heard_setup(&fx, &ii);
+    C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.3);
+    knob = rms_of(1.0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* a timeline lane holding the filter nearly shut, while the track follows its arrangement */
+    heard_setup(&fx, &ii);
+    C(FC_ARR_PUT, 1, -1, 0, 4, 0, 0);
+    lane = C(FC_ARR_ALANE, 1, -1, 0, 0, (int)ii, 0);
+    {
+        const fd_cmd k = { FC_ARR_LANE, 0, 0, 1, -1, -1, (int16_t)lane, 0, 0, 0, 0.02f };
+        fd_reply rr;
+        fd_cmd_apply(&k, 0, 0, &rr);
+    }
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.3);
+    tl = rms_of(1.0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* a clip's own lane (its locks played by themselves) holding it nearly shut, the track on its session */
+    heard_setup(&fx, &ii);
+    for (s = 0; s < 16; s += 8) {
+        const fd_cmd k = { FC_PARAM_SET, 0, 0, 1, 0, -1, -1, 0, s, (int32_t)ii, 0.02f };
+        fd_reply rr;
+        fd_cmd_apply(&k, 0, 0, &rr);
+    }
+    C(FC_LANE_MODE, 1, 0, 0, LANE_GLIDE, (int)ii, 0);
+    C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.3);
+    clipl = rms_of(1.0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* both: the clip's own lane (shut) over the timeline's (open) */
+    heard_setup(&fx, &ii);
+    for (s = 0; s < 16; s += 8) {
+        const fd_cmd k = { FC_PARAM_SET, 0, 0, 1, 0, -1, -1, 0, s, (int32_t)ii, 0.02f };
+        fd_reply rr;
+        fd_cmd_apply(&k, 0, 0, &rr);
+    }
+    C(FC_LANE_MODE, 1, 0, 0, LANE_GLIDE, (int)ii, 0);
+    C(FC_ARR_PUT, 1, -1, 0, 4, 0, 0);
+    lane = C(FC_ARR_ALANE, 1, -1, 0, 0, (int)ii, 0);
+    {
+        const fd_cmd k = { FC_ARR_LANE, 0, 0, 1, -1, -1, (int16_t)lane, 0, 0, 0, 0.95f };
+        fd_reply rr;
+        fd_cmd_apply(&k, 0, 0, &rr);
+    }
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.3);
+    both = rms_of(1.0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "the loudness: the knob open %.4f; a timeline lane shutting it %.4f; a clip's own lane shutting it %.4f; the clip's (shut) over the timeline's (open) %.4f",
+             knob, tl, clipl, both);
+    ok("a timeline lane on an effect's value is heard: the filter it shuts makes the track quieter", knob > 0.001 && tl < 0.5 * knob, why);
+    ok("a clip's own lane on an effect's value is heard (it was not: 516's finding)", clipl < 0.5 * knob, why);
+    ok("a clip's own lane wins over the timeline's lane of the same value", both < 0.5 * knob, why);
+}
+
+/* ------------------------------------------------------------------ answers 14 and 15: clip-fuzz's seeds 47, 196 and 171 as pins (audit 519) */
+static void test_pins519(void)
+{
+    char why[400];
+    int a, b;
+    /* seed 47: a following track whose timeline an undo changed plays what the timeline holds at once, not an own clip the undo let go */
+    fresh();
+    notes(1, 0, 4);
+    C(FC_ARR_PUT, 1, -1, 0, 4, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.1);
+    C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);                    /* answer 6: its item plays own clip 17 */
+    play(0.3);
+    a = Q.tr[1].clip;
+    UNDO();
+    snprintf(why, sizeof why, "after the delete it plays %d; after the undo: plays %d, waits %d, own clip 17 used %d", a, Q.tr[1].clip, Q.tr[1].queued, used(1, FD_NC));
+    ok("seed 47 (answer 14): an undo that gives a following track's item its session clip again sets its player to it at once", a == FD_NC
+       && (Q.tr[1].queued == 0 || (Q.tr[1].clip == 0 && Q.tr[1].queued == -1)), why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* seed 196: a redo that empties the clip a track plays with nothing waiting stops it at its launch time */
+    fresh();
+    notes(1, 0, 4);
+    C(FC_ARR_PUT, 1, -1, 0, 4, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.1);
+    C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);
+    C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
+    UNDO();
+    REDO();
+    a = Q.tr[1].clip, b = Q.tr[1].queued;
+    snprintf(why, sizeof why, "after the redo: plays %d (used %d), waits %d", a, a >= 0 ? used(1, a) : -1, b);
+    ok("seed 196 (answer 15): after an undo and a redo a track never plays an emptied clip with nothing waiting: it stops at its launch time", !(a >= 0 && !used(1, a) && b == -1), why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* seed 171: a clip moved within its track while it records a new clip: the chosen clip the recording gives back follows it */
+    fresh();
+    notes(1, 0, 4);
+    C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    C(FC_REC_CLIP, 1, 5, 0, 0, 0, 0);                   /* (waits for the bar: nothing recorded yet) */
+    C(FC_CLIP_MOVE, 1, 0, 1, 3, 0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "the chosen clip after the recording ends before it began: %d (the clip moved to 4), slot 1 used %d", P.t[1].clip_sel + 1, used(1, 0));
+    ok("seed 171 (answer 15): the chosen clip a recording gives back follows a clip moved within its track", P.t[1].clip_sel == 3, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* seed 911: a recording withdrawn gives back nothing waiting while its track plays a clip a move emptied meanwhile: the track stops */
+    fresh();
+    notes(1, 0, 4), notes(2, 0, 1);
+    C(FC_ARR_PUT, 1, -1, 0, 4, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.1);
+    C(FC_REC_CLIP, 1, 5, 0, 0, 0, 0);                   /* (to its session; waits for the bar) */
+    C(FC_CLIP_MOVE, 1, 0, 2, 3, 0, 0);                  /* the clip it plays moved to another track */
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);                   /* the recording withdrawn before it began */
+    a = Q.tr[1].clip, b = Q.tr[1].queued;
+    snprintf(why, sizeof why, "plays %d (used %d), waits %d", a, a >= 0 ? used(1, a) : -1, b);
+    ok("seed 911: a recording withdrawn leaves no track on an emptied clip with nothing waiting: it stops at its launch time", !(a >= 0 && !used(1, a) && b == -1), why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    fresh();                                            /* .. and as clip-fuzz met it: the recording ended by a row pasted over its slot */
+    notes(1, 0, 4), notes(2, 0, 1);
+    C(FC_ARR_PUT, 1, -1, 0, 4, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.1);
+    C(FC_REC_CLIP, 1, 5, 0, 0, 0, 0);
+    C(FC_CLIP_MOVE, 1, 0, 2, 3, 0, 0);
+    C(FC_SCENE_OP, -1, -1, 15, 0, 0, 0);                /* (row 16, empty, copied and pasted over row 6) */
+    C(FC_SCENE_OP, -1, -1, 5, 1, 0, 0);
+    a = Q.tr[1].clip, b = Q.tr[1].queued;
+    snprintf(why, sizeof why, "plays %d (used %d), waits %d (used %d)", a, a >= 0 ? used(1, a) : -1, b, b >= 0 ? used(1, b) : -1);
+    ok("seed 911: .. ended by a row's paste, it gives back no wait on the clip that left", !(a >= 0 && !used(1, a) && b == -1) && !(b >= 0 && !used(1, b)), why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    {   /* seed 253: a recording withdrawn before it began, its slot laid on the timeline meanwhile: the slot stays a clip, empty (520) */
+        int i, bad = 0;
+        fresh();
+        notes(1, 0, 4);
+        C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        C(FC_REC_CLIP, 1, 6, 0, 0, 0, 0);
+        CX(FC_ARR_LAY, 1, -1, -1, 112, 16, 6, 0);
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+        for (i = 0; i < P.t[1].na; i++)
+            bad += !used(1, P.t[1].arr[i].clip);
+        snprintf(why, sizeof why, "items %d, naming an unused clip %d; slot 7 used %d, %d notes", P.t[1].na, bad, used(1, 6), nn(1, 6));
+        ok("seed 253: a recording withdrawn before it began leaves a slot that timeline items play a clip, empty", P.t[1].na == 1 && !bad && used(1, 6) && nn(1, 6) == 0, why);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    /* seeds 427, 701: LINK to a session slot a row pasted over emptied is refused, nothing changed (a strip's here) */
+    fresh();
+    slock(2, 2, 0, 0, 0.3f);
+    CX(FC_ARR_LAY, FD_NT + 2, -1, -1, 16, 16, 2, 0);
+    CX(FC_ARR_EDIT, FD_NT + 2, -1, -1, 16, 6, 0, 0);
+    C(FC_SCENE_OP, -1, -1, 0, 0, 0, 0);                 /* row 1 (empty) copied, pasted over row 3 */
+    C(FC_SCENE_OP, -1, -1, 2, 1, 0, 0);
+    ok("seeds 427, 701: LINK to a slot a row's paste emptied is refused, nothing changed", !P.sclip[2][2].used && refused(FC_ARR_EDIT, FD_NT + 2, -1, 16, 7, "Its session clip is gone: there is nothing to link it to", why, sizeof why), why);
+}
+
+/* ------------------------------------------------------------------ answer 17: a strip's timeline-only clip chosen, to be edited (audit 519) */
+static void test_sclip_own(void)
+{
+    char why[400];
+    int own, a, b, pl;
+    fresh();
+    slock(0, 2, 0, 0, 0.3f);
+    CX(FC_ARR_LAY, FD_NT, -1, -1, 0, 16, 2, 0);
+    own = CX(FC_ARR_EDIT, FD_NT, -1, -1, 0, 6, 0, 0);    /* the item made its own: return A's clip 17 */
+    pl = Q.sx[0].clip;
+    a = C(FC_SCLIP, -1, -1, 0, 2, own, 0) != -1000;
+    b = C(FC_SCLIP, -1, -1, 0, 3, 8, 0) != -1000;      /* its length, as the chosen clip's */
+    snprintf(why, sizeof why, "own clip %d; chosen %d (ssel %d); length 8: %d (clip 17's length %d); the strip's player %d (was %d)", own, a, P.ssel[0], b, P.sclip[0][FD_NC].len, Q.sx[0].clip, pl);
+    ok("SCLIP 2 chooses a strip's timeline-only clip, its ops then edit that clip, and its player keeps its session clip", own == FD_NC && a && P.ssel[0] == FD_NC && b
+       && P.sclip[0][FD_NC].len == 8 && Q.sx[0].clip == pl, why);
+    {
+        const fd_cmd k = { FC_SCLIP, 0, 0, -1, -1, -1, -1, 0, 2, FD_NC + 5, 0 };
+        fd_reply rr;
+        char *b0 = text(), *a0;
+        const int r1 = fd_cmd_apply(&k, 0, 0, &rr);
+        a0 = text();
+        ok("SCLIP 2 of a timeline-only slot that holds no clip: refused, nothing changed", !r1 && same(a0, b0) && !strcmp(rr.err, "No such clip"), rr.err);
+        free(a0), free(b0);
+    }
+    {
+        char *t1 = text();
+        fd_reply rr;
+        const fd_cmd ld = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+        fd_cmd_apply(&ld, (const uint8_t *)t1, (int)strlen(t1), &rr);
+        snprintf(why, sizeof why, "read back: return A's chosen clip %d; its player %d", P.ssel[0] + 1, Q.sx[0].clip);
+        ok("a strip's chosen timeline-only clip is saved and read back; opened, its player plays a session clip", P.ssel[0] == FD_NC && Q.sx[0].clip >= -1 && Q.sx[0].clip < FD_NC, why);
+        free(t1);
+    }
+}
+
 int main(void)
 {
     test_within();
@@ -1723,6 +1945,9 @@ int main(void)
     test_lanes();
     test_follow();
     test_touch();
+    test_heard();
+    test_pins519();
+    test_sclip_own();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }
