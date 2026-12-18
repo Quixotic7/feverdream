@@ -17566,3 +17566,28 @@ both.
   strips' `ARR_REC` check put every track on its session first (`ARR_MODE` 0), so their pins stand, and `wt_state`
   leaves `"afol"` out; `tools/seqtest.c` (a return on its chosen clip, on its session first); `tools/cmdtest.c`
   (`ARR_BACK`).
+
+## 518. Recording knob moves into the lanes, by Touch (docs/ARRANGER-STRIPS-SPEC.md 7; and the span 8 needs)
+
+- `core/core.h`: `P.rlanes`, the project's "into lanes" (1) or "into clips" (0, as before, the start). Saved in the head
+  as `"rlanes"`; a file without it, into clips.
+- New commands (`core/cmd.def`, `core/cmd.c`): `REC_LANES` (130) a 1 or 0, no step of undo; `LANE_TOUCH` (131): a value
+  held (a 1) or let go (a 0), `d` its device's id (0: by `dv`, the chosen pad's for a kit; a strip's by its `dv`, its
+  MIX by ARR_LANE's numbers), `b` the value; `ARR_SPAN` (132): lane `pad`'s points from sixteenth `a` up to `d` taken
+  out, a step of undo (joined to the one before with `FD_CF_CONT`: the pencil's stroke, the chosen points of 8).
+- Into the lanes (`lane_take`), with Record on and the clock running, for a track (or strip) that follows its
+  arrangement: a value turned (`PARAM_SET` b -1, no clip) or held (`LANE_TOUCH`) is written to its lane (made and
+  shown if it has none) where the playhead is, and the sequencer writes it again at each sixteenth while it is held
+  (`q_touch`, `touch_write`), taking out the points it passes: Touch. Let go (`LOCK_REC_END`, `LANE_TOUCH` 0, Record
+  off), the lane plays what it had from there on. No clip and no lock is written. While held, the hand's value is
+  heard, not the lane's (`tl_locks`, `mix_touched`). A take is one step of undo, kept as it begins; the device's own
+  value comes back at the let-go, as a lock's recording does (`rl_hold`; a strip's, `g_sxr`). A track on its session
+  records locks into its clip as before; into the clips, as before.
+- The Move (`core/ctl_buttons.c`): a knob touched with Record on and the project's knob moves into the lanes sends
+  `LANE_TOUCH` for the value under it; its let-go sends `LOCK_REC_END`, as before. The knob's turn is the `PARAM_SET` it
+  was. So the Move's knobs follow the project's setting.
+- Tests: `tools/cliptest.c` (`test_touch`, 7 checks: the setting saved, no step; held and turned: a point each sixteenth
+  from where the hand began to where it let go, the points passed replaced, those before and after kept, no lock; one
+  step of undo giving the project back as before the take; a mixer's value with no lane; a track on its session records
+  locks; `ARR_SPAN` exact, and refused for a lane the track has not); `tools/cmdtest.c` (the three commands); `wt_state`
+  leaves `"rlanes"` out with `"afol"`.

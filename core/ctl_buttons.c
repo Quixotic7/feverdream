@@ -476,6 +476,11 @@ static void on_note(int n, int vel)
             C.schead_until = C.now + 1500u;
         if (n < 8 && !vel && Q.rec)                     /* a knob let go while Record is on: what it was turning stands where it stood (docs/M0-AUDIT.md 110) */
             cmdq(FC_LOCK_REC_END, -1, -1, -1, 0, 0, 0, 0, 0, 0);
+        if (n < 8 && vel && Q.rec && P.rlanes) {        /* a knob touched while knob moves go into the lanes: its value held, Touch (518); let go, LOCK_REC_END */
+            fd_target g;
+            if (c_target(n, &g) && g.p)
+                cmdq(FC_LANE_TOUCH, g.track, -1, g.dv, 1, g.p->id, 0, 0, 0, 0);
+        }
         if (C.ov == OV_NAME && n == 0 && !C.nm_edit)    /* knob 1 touched: its letters under the name; let go, they go */
             C.nm_strip = vel > 0 && !C.nm_ok;
         if (n < 8 && vel && (C.mode == MODE_SESSION || C.mixer) && C.spg == SP_CLIP) {

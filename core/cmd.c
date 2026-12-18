@@ -272,6 +272,45 @@ static void edit(const fd_cmd *k, int t, int c)
     touch_clip(t, c);
 }
 
+/* Knob moves into the lanes (docs/ARRANGER-STRIPS-SPEC.md 7, audit 518): with Record on, the clock running and the project's knob moves going into the
+ * lanes, a value of a track (or strip) h that follows its arrangement, turned or held, is written to its lane where the playhead is, a point each
+ * sixteenth while it is held, by Touch (q_touch); no clip and no lock is written. Its lane made (and shown) if it has none. One step of undo a take:
+ * from the first move to the let-go (LOCK_REC_END, LANE_TOUCH 0, Record off). 0: not written so (no such lane can be, or no room) */
+static int lanes_rec(int h) { return P.rlanes && Q.rec && Q.playing && h >= 0 && h < FD_NT + 3 && (P.afol >> h & 1); }
+static void rl_hold(int t, uint32_t inst, int param, float base);
+static struct { int8_t on, dv, id; float base; } g_sxr[8];      /* a strip's values the hand turned into the lanes: put back as they were at the let-go (518) */
+static int lane_take(int h, uint32_t inst, int param, float v, int dv, int id, float base)
+{
+    fd_tline *tl = m_tl(&P, h);
+    int lane;
+    inst = lane_inst(h, inst);
+    if (!lanes_rec(h) || (inst ? !lane_param(h, inst, param) : param < 0 || param > MX_LMUTE || (SXT(h) && !sx_lane_ok(h - FD_NT, param))))
+        return 0;
+    if (!q_touching(h, inst, param)) {                  /* a take begins: its step of undo, its lane */
+        if ((lane = m_al_find(tl, inst, param)) < 0 && tl->nal >= FD_NAL)
+            return 0;
+        u_push_arr(g_name ? g_name : "LANE POINT", h);
+        if (lane < 0) {
+            lane = m_al_add(tl, inst, param);
+            if (inst)
+                tl->al[lane].jump = (uint8_t)(lane_param(h, inst, param)->kind != K_CONT);
+        }
+        if (!tl->al[lane].show)
+            tl->al[lane].show = 1, touch_view(h);
+        if (h < FD_NT)                                  /* the device's own value comes back when the hand lets go, as a lock's recording does: the lane plays */
+            rl_hold(h, inst ? inst : P.t[h].id_mix, id, base);
+        else {
+            int i;
+            for (i = 0; i < 8 && g_sxr[i].on; i++)
+                ;
+            if (i < 8)
+                g_sxr[i].on = 1, g_sxr[i].dv = (int8_t)dv, g_sxr[i].id = (int8_t)id, g_sxr[i].base = base;
+        }
+    }
+    q_touch(h, inst, param, !inst && param == MX_LMUTE ? (v > 0.5f ? 1.0f : 0.0f) : v, 1);
+    touch_arr(h);
+    return 1;
+}
 /* Knob moves recorded as locks (docs/M0-AUDIT.md 110). With Record on and the track's clip playing, a value that can be
  * locked, turned, is locked on the step now playing, and heard at once: the device's own value moves with the hand. It
  * is the lock that was asked for, not another value for the device, so where the device stood before is kept here and
@@ -1197,7 +1236,7 @@ static int sx_clip_op(const fd_cmd *k)
     case FC_CLIP_HOLD: case FC_CLIP_PUT:                /* (its clip copied or cut and pasted by the keys, as a track's: 366) */
     case FC_CLIP_MOVE:                                  /* (its clip dragged to another slot, as a track's: 369) */
     case FC_ARR_PUT: case FC_ARR_DEL: case FC_ARR_MOVE: case FC_ARR_LANE: case FC_ARR_LAY: case FC_ARR_EDIT: case FC_ARR_VIEW:     /* (its timeline, as a track's: 515) */
-    case FC_ARR_ALANE:                                  /* (its lanes: 516) */
+    case FC_ARR_ALANE: case FC_ARR_SPAN: case FC_LANE_TOUCH:   /* (its lanes: 516, 518) */
     case FC_TRACK_COPY:                                 /* (a return made a copy of the other whole: 276) */
     case FC_STEP_TOOL:                                  /* (the Move's clip tools on a return's or the master's clip: 278) */
     case FC_KIT_LOAD:                                   /* (an effects rack loaded on a return or the master: 281; any other kit or rack is refused there) */
@@ -1273,6 +1312,13 @@ int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, f
 static void rl_end(void)
 {
     int i;
+    q_touch_end();                                      /* (the values held for the lanes let go too: their lanes play what they had, 518) */
+    for (i = 0; i < 8; i++)                             /* (.. a strip's as it was before the take) */
+        if (g_sxr[i].on) {
+            g_sxr[i].on = 0;
+            dev_set(0, g_sxr[i].dv, g_sxr[i].id, g_sxr[i].base);
+            g_dirty.project = 1, g_touched = 1;
+        }
     for (i = 0; i < NRL; i++)
         if (g_rl[i].on) {
             fd_cmd q;
@@ -1925,6 +1971,15 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if ((P.afol != 0) != (k->a != 0) || (k->a && P.afol != FD_AFOL_ALL))
             touch_project();
         q_arr_mode(k->a);
+        break;
+    case FC_REC_LANES:                                  /* knob moves into the lanes (1) or into the clips (0): the project's, no step of undo (518) */
+        if (k->a < 0 || k->a > 1)
+            return refuse(r, "No such way to record knob moves");
+        if (P.rlanes != (k->a != 0))
+            P.rlanes = (uint8_t)(k->a != 0), touch_project();
+        if (!P.rlanes)
+            q_touch_end();
+        r->result = P.rlanes;
         break;
     case FC_ARR_BACK:                                   /* BACK TO ARRANGEMENT: every track and strip follows its arrangement again, from the playhead's place (517) */
         if (P.afol != FD_AFOL_ALL)
@@ -3531,7 +3586,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         const fd_param *p;
         uint32_t inst = k->d > 0 ? (uint32_t)k->d : 0;
         /* Record is on and the track's clip plays: the step a turned value is locked on (docs/M0-AUDIT.md 110). b -2: never */
-        const int rs = k->b == -1 && c < 0 && Q.rec && Q.playing && Q.tr[t].clip >= 0 && Q.tr[t].clip < FD_NCA ? q_step(t) : -1;
+        const int rs = k->b == -1 && c < 0 && Q.rec && Q.playing && Q.tr[t].clip >= 0 && Q.tr[t].clip < FD_NCA && !lanes_rec(t) ? q_step(t) : -1;     /* (into the lanes: no lock, 518) */
         const int lc = rs >= 0 && rs < FD_NS ? Q.tr[t].clip : c, ls = rs >= 0 && rs < FD_NS ? rs : k->b, live = lc != c;
         int dv = k->dv, pad = k->pad, lay = pad >= 0 ? 0 : tr->lay_sel, ok = 1;     /* lay: which of the pad's layers it means: a pad said by its number means its first; with none said, the one shown */
         float v = k->v;
@@ -3645,6 +3700,15 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     arr_write(t, k->a, v);
                 if (DV_SMIX_S(dv) >= 0 && k->b == -1 && c < 0 && sx_lane_of(DV_SMIX_S(dv), k->a) >= 0)    /* .. a strip's (515) */
                     arr_write(FD_NT + DV_SMIX_S(dv), sx_lane_of(DV_SMIX_S(dv), k->a), v);
+                if (k->b == -1 && c < 0 && P.rlanes && Q.rec && Q.playing) {     /* knob moves into the lanes, of one that follows its arrangement (518) */
+                    const int ss = DV_RET_BUS(dv) >= 0 ? DV_RET_BUS(dv) : DV_SFX_S(dv) >= 0 ? DV_SFX_S(dv) : DV_SMIX_S(dv);
+                    const float lane_base = dev_get(t, dv, k->a);       /* (its value before the hand: put back at the let-go) */
+                    if (ss >= 0)
+                        lane_take(FD_NT + ss, DV_SMIX_S(dv) >= 0 ? 0 : DV_RET_BUS(dv) >= 0 ? P.id_fx[ss] : P.xid[ss][DV_SFX_I(dv)],
+                                  DV_SMIX_S(dv) >= 0 ? sx_lane_of(ss, k->a) : k->a, v, dv, k->a, lane_base);
+                    else if (dv == DV_SOUND || DV_INS_SLOT(dv) >= 0 || dv == DV_MIX)
+                        lane_take(t, inst ? inst : dv == DV_SOUND ? m_src_inst(tr, m_cur_slot(tr)) : dv == DV_MIX ? 0 : tr->id_ins[DV_INS_SLOT(dv)], k->a, v, dv, k->a, lane_base);
+                }
                 if (dv == DV_SEQ && k->a >= CL_SPEED)
                     edit(k, t, tr->clip_sel), tr->clip[tr->clip_sel].used = 1;      /* the clip's own speed, feel, length, direction */
                 else if ((dv >= DV_DELAY && dv <= DV_MASTER) || DV_RET_BUS(dv) >= 0 || DV_SFX_S(dv) >= 0 || DV_SMIX_S(dv) >= 0 || DV_SMOD_S(dv) >= 0)
@@ -4886,6 +4950,46 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         } else if (lane >= 0 || (k->pad < 0 && k->b < 0))
             m_apt_clear(tr, lane, 0, 65536);
         r->result = tr->napt;
+        touch_arr(t);
+        break;
+    }
+    case FC_LANE_TOUCH: {                               /* a value held (a 1) or let go (a 0) by the hand: Touch, for knob moves into the lanes (518) */
+        const int ss = DV_RET_BUS(k->dv) >= 0 ? DV_RET_BUS(k->dv) : DV_SFX_S(k->dv) >= 0 ? DV_SFX_S(k->dv) : DV_SMIX_S(k->dv);
+        const int h = SXT(t) ? t : ss >= 0 ? FD_NT + ss : t;
+        uint32_t li = (uint32_t)(k->d > 0 ? k->d : 0);
+        int dv = k->dv, param = k->b;
+        float v;
+        if (k->a < 0 || k->a > 1)
+            return refuse(r, "No such thing to do to a lane on the timeline");
+        if (!li && h >= FD_NT)                          /* (a strip's value by its device: its mixer's by the lanes' numbers) */
+            li = DV_SMIX_S(dv) >= 0 ? 0 : DV_RET_BUS(dv) >= 0 ? P.id_fx[ss] : DV_SFX_S(dv) >= 0 ? P.xid[ss][DV_SFX_I(dv)] : 0, param = DV_SMIX_S(dv) >= 0 ? sx_lane_of(ss, param) : param;
+        else if (!li && h < FD_NT)
+            li = dv == DV_SOUND ? m_src_inst(&P.t[h], m_cur_slot(&P.t[h])) : DV_INS_SLOT(dv) >= 0 ? P.t[h].id_ins[DV_INS_SLOT(dv)] : 0;
+        li = lane_inst(h, li);
+        if (!k->a) {
+            q_touch(h, li, param, 0, 0);
+            break;
+        }
+        if (li) {                                       /* the value as it is now */
+            fd_inst in;
+            if (!r_find(&P, h < FD_NT ? h : -1, li, &in))
+                break;
+            dv = r_dv(&in);
+            v = dev_get(h < FD_NT ? h : 0, dv, param);
+        } else
+            v = h < FD_NT ? dev_get(h, DV_MIX, param) : param == MX_LMUTE ? (float)(P.rmute >> (h - FD_NT) & 1) : dev_get(0, DV_SMIX0 + h - FD_NT, param == MX_PAN ? 1 : 0);
+        r->result = lane_take(h, li, param, v, h < FD_NT ? dv : DV_SMIX_S(k->dv) >= 0 ? k->dv : dv, h < FD_NT || DV_SMIX_S(k->dv) < 0 ? param : k->b, v);
+        break;
+    }
+    case FC_ARR_SPAN: {                                 /* a lane's points over a span taken out: from sixteenth a up to (not at) d (518). A step of undo */
+        fd_tline *tr = m_tl(&P, t);
+        const int n0 = tr->napt;
+        if (k->pad < 0 || k->pad >= tr->nal || k->a < 0 || k->d < k->a)
+            return refuse(r, "No such thing to do to a lane on the timeline");
+        if (!(k->flags & FD_CF_CONT))
+            u_push_arr(g_name ? g_name : "CLEAR LANE", t);
+        m_apt_clear(tr, k->pad, k->a, k->d > 65536 ? 65536 : k->d);
+        r->result = n0 - tr->napt;
         touch_arr(t);
         break;
     }

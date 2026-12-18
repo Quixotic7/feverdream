@@ -578,6 +578,8 @@ typedef struct fd_project {
     fd_clip sclip[3][FD_NCA];   /* (16 to 79: its timeline-only clips, as a track's: 515) */
     uint8_t ssel[3];
     fd_tline stl[3];            /* the strips' timelines, as a track's (docs/ARRANGER-STRIPS-SPEC.md 2, 515) */
+    uint8_t rlanes;             /* knob moves recorded go into the timeline's lanes (1) or into the playing clip as locks (0): the project's, the Move's knobs
+                                   follow it too (docs/ARRANGER-STRIPS-SPEC.md 7, audit 518) */
     uint16_t afol;              /* which follow their arrangement, a bit a track, FD_NT + s a strip (docs/ARRANGER-STRIPS-SPEC.md 6, 517): the rest play their session. A
                                    launch or a scene takes its tracks off (cmd.c), ARR_BACK puts every one back */
     fd_mm sxm[3];               /* the strips' own mappings, macros and modulators, as a track's (part 37; docs/M0-AUDIT.md 248) */
@@ -1484,7 +1486,13 @@ void q_launch_at(int t, int c, int when);               /* .. at LAT_ONCE, LAT_B
 int q_when(int t, int c);                               /* when a launch of clip c of track t alone takes effect (c -1: a stop): LAT_* */
 int64_t q_loop_ticks(const fd_clip *c);                 /* how long the clip takes to go round once */
 void q_arr_mode(int on);                                /* every track and strip to its arrangement (1: as ARR_BACK), or to its session (0), playing on what it has (517) */
-void q_arr_resync(int h);                               /* a following track's (or strip's) player at once to its timeline under the playhead (517) */
+void q_arr_resync(int h);
+/* Touch (docs/ARRANGER-STRIPS-SPEC.md 7, audit 518): a value of track (or strip) h held by the hand while knob moves go into the lanes. While it is
+ * held its lane is written where the playhead is, a point each sixteenth at the value it has, and the points it passes taken out; let go, the
+ * lane plays what it had. inst 0: its mixer's value. on 0: let go */
+void q_touch(int h, uint32_t inst, int param, float v, int on);
+void q_touch_end(void);                                 /* every value let go */
+int q_touching(int h, uint32_t inst, int param);                               /* a following track's (or strip's) player at once to its timeline under the playhead (517) */
 void q_arr_follow(int h, int on);                       /* track h (FD_NT + s a strip) follows its arrangement, or plays its session (517) */
 #define FD_AFOL_ALL ((uint16_t)((1u << (FD_NT + 3)) - 1))
 void q_arr_seek(int bar);

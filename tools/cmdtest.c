@@ -306,6 +306,11 @@ static void session(void)
         cmd(FC_ARR_VIEW, 1, -1, -1, 0, 2, 0, 300, 0, 0, 0, 0);
     }
     C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);                 /* every track back on its arrangement (517); the launches below take theirs to their session */
+    C(FC_REC_LANES, -1, -1, 1, 0, 0, 0);                /* knob moves into the lanes (518): a value held (no Record: nothing written), a lane's points over a span */
+    cmd(FC_LANE_TOUCH, 1, -1, DV_MIX, -1, 1, MX_LEVEL, 0, 0, 0, 0, 0);
+    cmd(FC_LANE_TOUCH, 1, -1, DV_MIX, -1, 0, MX_LEVEL, 0, 0, 0, 0, 0);
+    cmd(FC_ARR_SPAN, 1, -1, -1, 0, 0, 0, 64, 0, 0, 0, 0);
+    C(FC_REC_LANES, -1, -1, 0, 0, 0, 0);
     C(FC_LAUNCH, 7, 2, 0, 0, 0, 0);
     C(FC_LAUNCH, 6, 4, 4, 0, 0, 0);
     C(FC_LAUNCH, 6, 5, 2, 0, 0, 0);

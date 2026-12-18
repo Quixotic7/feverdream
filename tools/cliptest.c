@@ -953,8 +953,17 @@ static uint32_t wt_state(uint32_t h)                    /* the project's text, t
         char *at;
         while ((at = strstr(x, NEW)))
             memmove(at + sizeof OLD - 1, at + sizeof NEW - 1, strlen(at + sizeof NEW - 1) + 1), memcpy(at, OLD, sizeof OLD - 1);
-        if ((at = strstr(x, ",\"afol\":")))           /* (which follow their arrangement: format 5's, 517) */
-            memmove(at, strchr(at + 1, ',') ? strchr(at + 1, ',') : at + strlen(at), strlen(strchr(at + 1, ',') ? strchr(at + 1, ',') : at + strlen(at)) + 1);
+        {   /* (which follow their arrangement, and where knob moves go: format 5's, 517, 518) */
+            static const char *const KEY[2] = { ",\"afol\":", ",\"rlanes\":" };
+            int ki;
+            for (ki = 0; ki < 2; ki++)
+                if ((at = strstr(x, KEY[ki]))) {
+                    char *nx = strchr(at + 1, ',');
+                    if (!nx)
+                        nx = at + strlen(at);
+                    memmove(at, nx, strlen(nx) + 1);
+                }
+        }
     }
     h = wt_fnv(x, h);
     free(x);
@@ -1550,6 +1559,155 @@ static void test_follow(void)
     }
 }
 
+/* ------------------------------------------------------------------ knob moves into the lanes, by Touch (docs/ARRANGER-STRIPS-SPEC.md 7, audit 518) */
+static int kturn(int t, int dv, int id, float v)         /* a knob turned as Record writes it: b -1, no clip */
+{
+    const fd_cmd k = { FC_PARAM_SET, 0, 0, (int16_t)t, -1, (int16_t)dv, -1, id, -1, 0, v };
+    return fd_cmd_apply(&k, 0, 0, &R);
+}
+static int touch(int t, int dv, int id, int on)
+{
+    const fd_cmd k = { FC_LANE_TOUCH, 0, 0, (int16_t)t, -1, (int16_t)dv, -1, on, id, 0, 0 };
+    return fd_cmd_apply(&k, 0, 0, &R) ? R.result : -1000;
+}
+static void test_touch(void)
+{
+    char why[400];
+    int a, b, i, fx, lane, d0, nl0, before, inside, after;
+    uint32_t ii;
+    (void)d0;
+    /* the setting: the project's, saved, no step of undo */
+    fresh();
+    a = C(FC_REC_LANES, -1, -1, 1, 0, 0, 0);
+    {
+        char *t1 = text();
+        fd_reply rr;
+        const fd_cmd ld = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+        fd_cmd_apply(&ld, (const uint8_t *)t1, (int)strlen(t1), &rr);
+        snprintf(why, sizeof why, "result %d; read back %d; journal %d", a, P.rlanes, u_depth());
+        ok("REC_LANES: the project's knob moves into the lanes, saved with it, no step of undo", a == 1 && P.rlanes == 1 && strstr(t1, "\"rlanes\":1") && u_depth() == 0, why);
+        free(t1);
+    }
+    /* a value turned and held on a track that follows its arrangement: its lane, a point each sixteenth, no lock; by Touch; one step of undo */
+    fresh();
+    notes(1, 0, 16);
+    fx = C(FC_INSERT_ADD, 1, -1, -1, IN_FILTER, 0, 0);
+    ii = P.t[1].id_ins[fx];
+    C(FC_ARR_PUT, 1, -1, 0, 8, 0, 0);
+    C(FC_REC_LANES, -1, -1, 1, 0, 0, 0);
+    lane = C(FC_ARR_ALANE, 1, -1, 0, 0, (int)ii, 0);
+    for (i = 0; i < 64; i += 4) {                       /* points there already, every fourth sixteenth of four bars */
+        const fd_cmd k = { FC_ARR_LANE, FD_CF_CONT, 0, 1, -1, -1, (int16_t)lane, 0, 0, i, 0.9f };
+        fd_reply rr;
+        fd_cmd_apply(&k, 0, 0, &rr);
+    }
+    nl0 = P.t[1].clip[0].nl;
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    play(2.05);                                         /* (into the second bar) */
+    d0 = u_depth();
+    {
+        char *pre = text();
+        int p0, p1;
+        p0 = Q.apos;
+    touch(1, DV_INS1 + fx, 0, 1);
+    a = kturn(1, DV_INS1 + fx, 0, 0.2f);
+    play(1.0);                                          /* held half a bar */
+    kturn(1, DV_INS1 + fx, 0, 0.3f);
+    play(0.5);
+    p1 = Q.apos;
+    C(FC_LOCK_REC_END, -1, -1, 0, 0, 0, 0);             /* let go */
+    play(1.0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    before = inside = after = 0;
+    for (i = 0; i < P.t[1].napt; i++) {
+        const fd_apt *q = &P.t[1].apt[i];
+        if (q->lane != lane)
+            continue;
+        if (q->pos < p0) before += q->v > 0.85f;
+        else if (q->pos <= p1) inside += q->v < 0.35f;
+        else after += q->v > 0.85f;
+    }
+    snprintf(why, sizeof why, "turned: %d; the clip's locks %d (were %d); held from sixteenth %d to %d; the lane's points before at 0.9: %d of %d; in the take at the hand's: %d of %d; after it at 0.9: %d of %d",
+             a, P.t[1].clip[0].nl, nl0, p0, p1, before, (p0 + 3) / 4, inside, p1 - p0 + 1, after, 16 - (p1 + 4) / 4);
+    ok("into the lanes, held and turned: a point each sixteenth where the playhead is, the points it passed replaced (Touch); after the let-go the lane plays what it had; no lock",
+       a && P.t[1].clip[0].nl == nl0 && before == (p0 + 3) / 4 && inside == p1 - p0 + 1 && after == 16 - (p1 + 4) / 4, why);
+    UNDO();
+    {
+        char *un = text();
+        for (i = 0, b = 0; i < P.t[1].napt; i++)
+            b += P.t[1].apt[i].lane == lane && P.t[1].apt[i].v < 0.5f;
+        snprintf(why, sizeof why, "after one undo: the hand's points %d, points %d, as before the take %d", b, P.t[1].napt, same(un, pre));
+        if (!same(un, pre)) {
+            size_t at = 0;
+            while (un[at] && un[at] == pre[at]) at++;
+            snprintf(why + strlen(why), sizeof why - strlen(why), " (part at %zu: %.60s | %.60s)", at, un + (at > 20 ? at - 20 : 0), pre + (at > 20 ? at - 20 : 0));
+        }
+        ok("a take is one step of undo: its undo takes its points out and gives back the ones it replaced", b == 0 && P.t[1].napt == 16 && same(un, pre), why);
+        free(un), free(pre);
+    }
+    }
+    /* a value of the mixer turned with no lane: its lane made and shown */
+    fresh();
+    notes(2, 0, 16);
+    C(FC_ARR_PUT, 2, -1, 0, 4, 0, 0);
+    C(FC_REC_LANES, -1, -1, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    play(0.2);
+    kturn(2, DV_MIX, MX_PAN, 0.1f);
+    play(0.5);
+    C(FC_LOCK_REC_END, -1, -1, 0, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    lane = m_al_find(&P.t[2].tl, 0, MX_PAN);
+    snprintf(why, sizeof why, "the PAN lane %d, shown %d, points %d", lane, lane >= 0 ? P.t[2].al[lane].show : -1, P.t[2].napt);
+    ok("a mixer's value turned into the lanes: its lane made, shown, and written", lane >= 0 && P.t[2].al[lane].show && P.t[2].napt >= 3, why);
+    /* a track that plays its session records locks into its clip, as today; into the clips, the same */
+    fresh();
+    notes(1, 0, 16);
+    fx = C(FC_INSERT_ADD, 1, -1, -1, IN_FILTER, 0, 0);
+    C(FC_REC_LANES, -1, -1, 1, 0, 0, 0);
+    C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    play(0.2);
+    kturn(1, DV_INS1 + fx, 0, 0.2f);
+    play(0.3);
+    C(FC_LOCK_REC_END, -1, -1, 0, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "on its session: locks %d, lanes %d", P.t[1].clip[0].nl, P.t[1].nal);
+    ok("a track on its session records its knob moves as locks into its clip, as before", P.t[1].clip[0].nl >= 1 && P.t[1].nal == 0, why);
+    /* ARR_SPAN: a lane's points over a span taken out, one step of undo, exact; a lane it has not, refused */
+    fresh();
+    for (i = 0; i < 32; i += 2)
+        C(FC_ARR_LANE, 3, -1, 0, MX_LEVEL, i, 0.5f);
+    {
+        const fd_cmd k = { FC_ARR_SPAN, 0, 0, 3, -1, -1, 0, 8, 0, 16, 0 };
+        char *b0 = text(), *a0, *u, *rd;
+        fd_reply rr;
+        const int dd = u_depth();
+        fd_cmd_apply(&k, 0, 0, &rr);
+        a0 = text();
+        UNDO(), u = text(), REDO(), rd = text();
+        snprintf(why, sizeof why, "taken out %d, left %d; undo %s, redo %s", rr.result, P.t[3].napt, same(u, b0) ? "exact" : "DIFFERS", same(rd, a0) ? "exact" : "DIFFERS");
+        (void)dd;
+        ok("ARR_SPAN: a lane's points from a up to d taken out, one step of undo, exact", rr.result == 4 && P.t[3].napt == 12 && same(u, b0) && same(rd, a0), why);
+        free(b0), free(a0), free(u), free(rd);
+    }
+    {
+        const fd_cmd k = { FC_ARR_SPAN, 0, 0, 3, -1, -1, 5, 0, 0, 16, 0 };
+        fd_reply rr;
+        char *b0 = text(), *a0;
+        const int r1 = fd_cmd_apply(&k, 0, 0, &rr);
+        a0 = text();
+        ok("ARR_SPAN of a lane the track has not: refused, nothing changed", !r1 && same(a0, b0), rr.err);
+        free(b0), free(a0);
+    }
+}
+
 int main(void)
 {
     test_within();
@@ -1564,6 +1722,7 @@ int main(void)
     test_strips();
     test_lanes();
     test_follow();
+    test_touch();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }
