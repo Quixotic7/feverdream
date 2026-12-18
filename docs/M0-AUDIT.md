@@ -17296,3 +17296,31 @@ Each test's own "left as found" looked only at what it set out to change.
 
 Tests: `make check` exit 0. Self-tests, headless Chrome as above, two ordered runs of the 52 and `strips()` on one
 freshly loaded page: 53 of 53 and 53 of 53, `restored.ok` true for every test of both.
+
+## 510. Tab switches what was last worked in: the devices and the clip, or the session and the arranger (the owner's feedback of 18 December, docs/PAGE-FEEDBACK-SPEC.md 1)
+
+Tab always swapped the lower part between DEVICES and CLIP. The page now keeps which half was last worked in, and Tab
+acts there.
+
+- `web/js/main/05-session.js`: `lastHalf` ("lower" on a page just opened) and `lastFlat` (SESSION or MIX, whichever
+  was shown when ARRANGE came up: `setArrange` sets it). `tabViews()`: from SESSION or MIX to ARRANGE, from ARRANGE
+  back to `lastFlat`, each by the same call as the view's own button, so the words said are its own (MIX's "THE
+  MIXER IS SHOWN IN PLACE OF THE CLIPS."; SESSION and ARRANGE say nothing, as their buttons do).
+- `web/js/main/18-phone-frame-fingers.js`: `halfAt(p)`, called by every press (any button) and every wheel turn on the
+  canvas: below the tabs' edge (`TABY`) and right of the browser, the lower half; between the top bar and that edge
+  and right of the browser's edge (`TOPX`), the upper half, unless a large view lies over the session, which is a
+  device's (the lower half, as `focusKind` already counts it). The browser, the Info box, the top bar and a list
+  open change nothing. Tab: in the upper half `tabViews()`, else DEVICES and CLIP swap as before. The phone's layout
+  keeps today's Tab.
+- `web/js/main/04-library.js`: the top bar's SESSION, ARRANGE and MIX make it the upper half.
+- A key acts on what the last press chose (`focusKind`, `gridFocus`), so a key that acts in a half acts in the one a
+  press already made the last: no key changes `lastHalf` by itself.
+- Self-test `tab510`: in the lower half Tab swaps CLIP and DEVICES; a wheel over the browser changes nothing; a wheel
+  over the session makes it the upper half, where Tab goes to ARRANGE and back; a wheel and a press in the lower part
+  and a press on its tab row make it the lower half, a press in the session the upper; the top bar's SESSION makes it
+  the upper half; from MIX Tab goes to ARRANGE and back to MIX, in MIX's words. `stLook` keeps `lastHalf` and
+  `lastFlat`, so the put-back sets them back.
+- `docs/WEB.md`: Tab; the ordered run is 54 (`tab510` after `x1`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, headless Chrome as docs/WEB.md says, two ordered
+runs on one freshly loaded page: 54 of 54 and 54 of 54, `restored.ok` true for every test of both.

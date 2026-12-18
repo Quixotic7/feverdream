@@ -2697,6 +2697,35 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.t789Result = out; console.log("T7 T8 T9 page check", JSON.stringify(out));
     return out;
   },
+  // Tab switches what was last worked in (docs/M0-AUDIT.md 510): in the lower half DEVICES and CLIP swap; a wheel turn
+  // over the session, a press there, or the top bar's SESSION makes it the upper half, where SESSION and ARRANGE swap;
+  // from MIX Tab goes to ARRANGE and back to MIX; the browser changes nothing. -> fdSelfTest.tab510Result
+  tab510: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const tab = async () => { dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true })); await wait(150); frame1(); };
+    const wheelAt = (x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new WheelEvent("wheel", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, deltaY: 0, bubbles: true, cancelable: true })); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); mixView = false; ui.tab = 0; lastHalf = "lower"; frame1();
+    await tab(); out.lowerToClip = ui.tab === 1 && !arrange; await tab(); out.lowerToDevices = ui.tab === 0 && !arrange;
+    wheelAt(BWID >> 1, TABY - 40); out.browserNothing = lastHalf === "lower";
+    wheelAt(TOPX + 20, SY + HEAD + 4); out.wheelUpper = lastHalf === "upper";
+    await tab(); out.sessToArr = arrange && !mixView && ui.tab === 0; await tab(); out.arrToSess = !arrange && !mixView;
+    wheelAt(W - 40, BOT - 20); out.wheelLower = lastHalf === "lower";
+    const p0 = hits.find((q) => q.y > TABY + 30 && q.x > BWID + 200 && q.click) || { x: W - 60, y: BOT - 30, w: 1, h: 1 };
+    lastHalf = "upper"; window.fdSelfTest.press(p0.x + 1, p0.y + 1); await wait(150); out.pressLower = lastHalf === "lower";
+    lastHalf = "lower"; window.fdSelfTest.press(TOPX + 30, SY + HEAD + 3); await wait(150); out.pressUpper = lastHalf === "upper";
+    lastHalf = "upper"; window.fdSelfTest.press(BWID + 30, TABY + 2); await wait(150); out.pressTabRow = lastHalf === "lower";
+    frame1(); const sb = hits.find((q) => q.y < SY && /^(The session view|SESSION view)/.test(q.tip || ""));
+    lastHalf = "lower"; if (sb) window.fdSelfTest.press(sb.x + 2, sb.y + 2); await wait(150); out.topBarUpper = !!sb && lastHalf === "upper";
+    ui.tab = 0; setMix(); frame1(); lastHalf = "upper";
+    await tab(); out.mixToArr = arrange && !mixView;
+    await tab(); out.arrToMix = mixView && !arrange && heard() === "THE MIXER IS SHOWN IN PLACE OF THE CLIPS.";
+    await tab(); await tab(); out.again = mixView && !arrange && ui.tab === 0;
+    setArrange(false); frame1(); await tab(); await tab(); out.backToSession = !arrange && !mixView;
+    out.ok = out.lowerToClip && out.lowerToDevices && out.browserNothing && out.wheelUpper && out.sessToArr && out.arrToSess && out.wheelLower && out.pressLower && out.pressUpper && out.pressTabRow && out.topBarUpper && out.mixToArr && out.arrToMix && out.again && out.backToSession;
+    window.fdSelfTest.tab510Result = out; console.log("TAB page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -3598,7 +3627,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -3609,7 +3638,7 @@ const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a messa
 const stProject = () => KEEP ? Promise.resolve(undefined) : stPort({ save: "auto" }, (d) => (d.project && d.why === "auto" ? new Uint8Array(d.project) : undefined));
 const stSame = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
 function stLook() {                                     // what the page has chosen, shows, holds and keeps, outside the project
-  return { t: sel.t, c: sel.c, seldev, showMaster, strip, arrange, mixView, bigKey, focusKind, lastPick, ui: JSON.parse(JSON.stringify(ui)),
+  return { t: sel.t, c: sel.c, seldev, showMaster, strip, arrange, mixView, lastHalf, lastFlat, bigKey, focusKind, lastPick, ui: JSON.parse(JSON.stringify(ui)),
     bc: bcat, bsel, bscroll, kplace, scrollX, clipboard, arrClip: arrClip.slice(), presets: library.presets.slice(), kits: library.kits.slice(),
     samples: new Map(userSamples), play: !!S && S.state[0] > 0, rec: !!S && (S.state[8] & 2) > 0 };
 }
@@ -3627,7 +3656,7 @@ function stLookBack(w) {                                // menus shut, keys and 
   if (arrange !== w.arrange) setArrange(w.arrange);
   for (const k of Object.keys(ui)) if (!(k in w.ui)) delete ui[k];
   Object.assign(ui, JSON.parse(JSON.stringify(w.ui)));
-  mixView = w.mixView; bigKey = w.bigKey; bcat = w.bc; bsel = w.bsel; bscroll = w.bscroll;
+  mixView = w.mixView; lastHalf = w.lastHalf; lastFlat = w.lastFlat; bigKey = w.bigKey; bcat = w.bc; bsel = w.bsel; bscroll = w.bscroll;
   kplace = w.kplace; scrollX = w.scrollX; clipboard = w.clipboard; arrClip.splice(0, 8, ...w.arrClip);
   select(w.t, w.c); showMaster = false; strip = -1; if (w.showMaster && w.strip >= 0) selectStrip(w.strip);
   seldev = w.seldev; focusKind = w.focusKind; lastPick = w.lastPick;

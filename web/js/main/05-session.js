@@ -858,10 +858,16 @@ const arrClip = new Array(8).fill(-1);
 // The MIX view (the session's own mixer, in the clips' place): the tracks' headers, the In/Out section when it is
 // shown, and the faders the whole height under them, so a small or zoomed window reaches them without resizing.
 let mixView = false;
+// Tab switches what was last worked in (docs/M0-AUDIT.md 510): the upper half (the session's clips, the arranger's
+// timeline, the mixer, the top bar's SESSION / ARRANGE / MIX) or the lower half (the device bar, the devices, the clip
+// tab, the routes tab). A page just opened counts the lower half. lastFlat: SESSION or MIX, whichever was shown last
+// before ARRANGE, where Tab from ARRANGE goes back to
+let lastHalf = "lower", lastFlat = "session";
+function tabViews() { if (!arrange) setArrange(true); else if (lastFlat === "mix") setMix(); else setArrange(false); }
 function setMix() { if (arrange) setArrange(false); mixView = true; say("THE MIXER IS SHOWN IN PLACE OF THE CLIPS."); }
 // While the session is written to the timeline, the arrange view opens to watch it and the writing goes on: the
 // session still drives the tracks (docs/mockups/arranger/NOTES.md 6). Otherwise the timeline drives them
-function setArrange(on) { arrange = on; mixView = false; selArr = null; selPt = null; if (!(on && S && (S.state[8] & 8))) send("w_arrmode", on ? 1 : 0); }
+function setArrange(on) { if (on && !arrange) lastFlat = mixView ? "mix" : "session"; arrange = on; mixView = false; selArr = null; selPt = null; if (!(on && S && (S.state[8] & 8))) send("w_arrmode", on ? 1 : 0); }
 const arrWriting = () => !!(S && (S.state[8] & 8));
 const WRITING_WHY = "The session is being written here: the timeline is for looking until the writing ends (its button in the top bar)";
 function arrParse() {                                   // each track's items: { at, len, clip, off }, in sixteenths (js/view.js)

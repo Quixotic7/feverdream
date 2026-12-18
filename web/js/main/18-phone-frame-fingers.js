@@ -361,6 +361,7 @@ cv.addEventListener("pointerdown", (e) => {
   const p = at(e);
   mouse = p;
   draw(now);                                            // so the press lands on what is there now, not on the last frame's picture
+  halfAt(p);                                            // (any press in a half makes it the one Tab works in: 510)
   if (S && view === "main" && e.button === 0 && p.y >= TABY && p.x >= BWID) send("w_mark", sel.t, sel.c);     // a clip may be about to change: keep it for undo
   if (e.button === 1) {                                 // the middle button drags a view along: the devices, the notes, the browser
     const r = under(p, (r) => r.pan);
@@ -447,9 +448,18 @@ function openListAt(p) {                                // the right-click list 
 cv.addEventListener("pointerup", (e) => { if (touchUp(e)) return; altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey || touchCmd(); release(false); touchEnd(e); });     // (what is held as the thing is let go decides: a copy, or more layers)
 cv.addEventListener("pointercancel", (e) => { if (touchUp(e, true)) return; release(true); touchEnd(e); });
 cv.addEventListener("pointerleave", (e) => { if (!drag && e.pointerType === "mouse") mouse = { x: -1, y: -1 }; });     // (a finger lifted leaves the Info box on what it touched last)
+// the half a press or a wheel turn at p acts in, made the one Tab works in (510): the browser, the Info box, the top
+// bar and a list open change nothing (the top bar's SESSION / ARRANGE / MIX make it the upper half in their own click)
+function halfAt(p) {
+  if (!S || view !== "main" || menu || PHONE) return;
+  if (p.y >= TABY && p.x >= BWID) lastHalf = "lower";
+  else if (p.y >= SY && p.y < TABY && p.x >= TOPX) lastHalf = bigOver() ? "lower" : "upper";      // (a large view lies over the session: it is a device's)
+}
 cv.addEventListener("wheel", (e) => {
   if (drag) { e.preventDefault(); return; }             // a mouse's wheel is also its middle button: rolled a little while it is held, it must not fight the drag
-  const pw = at(e), r = hits.filter((q) => q.wheel && pw.x >= q.x && pw.x < q.x + q.w && pw.y >= q.y && pw.y < q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];     // the smallest thing there that takes the wheel: a picture inside a strip that scrolls
+  const pw = at(e);
+  halfAt(pw);
+  const r = hits.filter((q) => q.wheel && pw.x >= q.x && pw.x < q.x + q.w && pw.y >= q.y && pw.y < q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];     // the smallest thing there that takes the wheel: a picture inside a strip that scrolls
   if (!r) return;
   const unit = (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 300 : 1) / 2;      // some mice count in lines, not points
   r.wheel(e.deltaX * unit, e.deltaY * unit, e);
@@ -696,7 +706,7 @@ addEventListener("keydown", (e) => {
     say(on ? trackName(sel.t) + " STOPS." : trackName(sel.t) + ": " + ((cnames[sel.t] && cnames[sel.t][sel.c]) || "SLOT " + (sel.c + 1)) + " LAUNCHED.");
     return;
   }
-  if (e.key === "Tab") { e.preventDefault(); ui.tab = ui.tab ? 0 : 1; keep(); return; }      // the devices, or the clip's notes
+  if (e.key === "Tab") { e.preventDefault(); if (lastHalf === "upper" && !PHONE) tabViews(); else { ui.tab = ui.tab ? 0 : 1; keep(); } return; }      // what was last worked in: SESSION and ARRANGE, or the devices and the clip's notes (510)
   if (e.key === "F2" && sxOn) { e.preventDefault(); say(SNAME[strip] + " KEEPS ITS OWN NAME. ITS CLIPS ARE RENAMED FROM THEIR SLOT'S RIGHT-CLICK."); return; }
   if (e.key === "F2") { e.preventDefault(); if (arrange) rename(sel.t, 0, ARY[sel.t] + ((ARH - HEAD) >> 1)); else rename(sel.t, Math.min(sel.t * CW, W - 88), SY); return; }
   if (sxOn && (e.key === "z" || e.key === "x" || KEYS.includes(e.key.toLowerCase()) || (e.key >= "1" && e.key <= "7"))) {     // the computer's keys play notes: a strip plays none, and never the track behind it (267)

@@ -3531,7 +3531,7 @@ function drawTop() {
   [["SESSION", "SESS"], ["ARRANGE", "ARR"], ["MIX", "MIX"]].forEach(([nm, sh], i) => {
     const on = i === 2 ? mixView : i === 1 ? arrange : !arrange && !mixView;
     button(vx(i), 5, VW[i], 13, tight ? sh : nm, on, { tip: on ? nm + " view is shown" : ["The session view: clips to launch by hand", "The arrange view: the clips along a timeline, which then plays", "The mix view: the mixer in place of the clips, every track's fader, sends and pan the whole height, with the In/Out section if it is shown"][i],
-      click: () => { if (i === 2) setMix(); else setArrange(i === 1); } }, ACC.top);
+      click: () => { lastHalf = "upper"; if (i === 2) setMix(); else setArrange(i === 1); } }, ACC.top);
   });
   if (s[8] & 8) { const ax = vx(1) + VW[1] - 7; rect(ax + 1, 7, 3, 5, REC); rect(ax, 8, 5, 3, REC); }      // the session is being written into the arrangement
   const keys = "SPACE PLAY   TAB NOTES OR DEVICES   A TO K KEYS", kx = (small ? kx0 + tw(rn + " " + sn0) : 498 + tw(sn0)) + 20;
@@ -4418,10 +4418,16 @@ const arrClip = new Array(8).fill(-1);
 // The MIX view (the session's own mixer, in the clips' place): the tracks' headers, the In/Out section when it is
 // shown, and the faders the whole height under them, so a small or zoomed window reaches them without resizing.
 let mixView = false;
+// Tab switches what was last worked in (docs/M0-AUDIT.md 510): the upper half (the session's clips, the arranger's
+// timeline, the mixer, the top bar's SESSION / ARRANGE / MIX) or the lower half (the device bar, the devices, the clip
+// tab, the routes tab). A page just opened counts the lower half. lastFlat: SESSION or MIX, whichever was shown last
+// before ARRANGE, where Tab from ARRANGE goes back to
+let lastHalf = "lower", lastFlat = "session";
+function tabViews() { if (!arrange) setArrange(true); else if (lastFlat === "mix") setMix(); else setArrange(false); }
 function setMix() { if (arrange) setArrange(false); mixView = true; say("THE MIXER IS SHOWN IN PLACE OF THE CLIPS."); }
 // While the session is written to the timeline, the arrange view opens to watch it and the writing goes on: the
 // session still drives the tracks (docs/mockups/arranger/NOTES.md 6). Otherwise the timeline drives them
-function setArrange(on) { arrange = on; mixView = false; selArr = null; selPt = null; if (!(on && S && (S.state[8] & 8))) send("w_arrmode", on ? 1 : 0); }
+function setArrange(on) { if (on && !arrange) lastFlat = mixView ? "mix" : "session"; arrange = on; mixView = false; selArr = null; selPt = null; if (!(on && S && (S.state[8] & 8))) send("w_arrmode", on ? 1 : 0); }
 const arrWriting = () => !!(S && (S.state[8] & 8));
 const WRITING_WHY = "The session is being written here: the timeline is for looking until the writing ends (its button in the top bar)";
 function arrParse() {                                   // each track's items: { at, len, clip, off }, in sixteenths (js/view.js)
@@ -9589,6 +9595,35 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.t789Result = out; console.log("T7 T8 T9 page check", JSON.stringify(out));
     return out;
   },
+  // Tab switches what was last worked in (docs/M0-AUDIT.md 510): in the lower half DEVICES and CLIP swap; a wheel turn
+  // over the session, a press there, or the top bar's SESSION makes it the upper half, where SESSION and ARRANGE swap;
+  // from MIX Tab goes to ARRANGE and back to MIX; the browser changes nothing. -> fdSelfTest.tab510Result
+  tab510: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const tab = async () => { dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true })); await wait(150); frame1(); };
+    const wheelAt = (x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new WheelEvent("wheel", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, deltaY: 0, bubbles: true, cancelable: true })); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); mixView = false; ui.tab = 0; lastHalf = "lower"; frame1();
+    await tab(); out.lowerToClip = ui.tab === 1 && !arrange; await tab(); out.lowerToDevices = ui.tab === 0 && !arrange;
+    wheelAt(BWID >> 1, TABY - 40); out.browserNothing = lastHalf === "lower";
+    wheelAt(TOPX + 20, SY + HEAD + 4); out.wheelUpper = lastHalf === "upper";
+    await tab(); out.sessToArr = arrange && !mixView && ui.tab === 0; await tab(); out.arrToSess = !arrange && !mixView;
+    wheelAt(W - 40, BOT - 20); out.wheelLower = lastHalf === "lower";
+    const p0 = hits.find((q) => q.y > TABY + 30 && q.x > BWID + 200 && q.click) || { x: W - 60, y: BOT - 30, w: 1, h: 1 };
+    lastHalf = "upper"; window.fdSelfTest.press(p0.x + 1, p0.y + 1); await wait(150); out.pressLower = lastHalf === "lower";
+    lastHalf = "lower"; window.fdSelfTest.press(TOPX + 30, SY + HEAD + 3); await wait(150); out.pressUpper = lastHalf === "upper";
+    lastHalf = "upper"; window.fdSelfTest.press(BWID + 30, TABY + 2); await wait(150); out.pressTabRow = lastHalf === "lower";
+    frame1(); const sb = hits.find((q) => q.y < SY && /^(The session view|SESSION view)/.test(q.tip || ""));
+    lastHalf = "lower"; if (sb) window.fdSelfTest.press(sb.x + 2, sb.y + 2); await wait(150); out.topBarUpper = !!sb && lastHalf === "upper";
+    ui.tab = 0; setMix(); frame1(); lastHalf = "upper";
+    await tab(); out.mixToArr = arrange && !mixView;
+    await tab(); out.arrToMix = mixView && !arrange && heard() === "THE MIXER IS SHOWN IN PLACE OF THE CLIPS.";
+    await tab(); await tab(); out.again = mixView && !arrange && ui.tab === 0;
+    setArrange(false); frame1(); await tab(); await tab(); out.backToSession = !arrange && !mixView;
+    out.ok = out.lowerToClip && out.lowerToDevices && out.browserNothing && out.wheelUpper && out.sessToArr && out.arrToSess && out.wheelLower && out.pressLower && out.pressUpper && out.pressTabRow && out.topBarUpper && out.mixToArr && out.arrToMix && out.again && out.backToSession;
+    window.fdSelfTest.tab510Result = out; console.log("TAB page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -10490,7 +10525,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -10501,7 +10536,7 @@ const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a messa
 const stProject = () => KEEP ? Promise.resolve(undefined) : stPort({ save: "auto" }, (d) => (d.project && d.why === "auto" ? new Uint8Array(d.project) : undefined));
 const stSame = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
 function stLook() {                                     // what the page has chosen, shows, holds and keeps, outside the project
-  return { t: sel.t, c: sel.c, seldev, showMaster, strip, arrange, mixView, bigKey, focusKind, lastPick, ui: JSON.parse(JSON.stringify(ui)),
+  return { t: sel.t, c: sel.c, seldev, showMaster, strip, arrange, mixView, lastHalf, lastFlat, bigKey, focusKind, lastPick, ui: JSON.parse(JSON.stringify(ui)),
     bc: bcat, bsel, bscroll, kplace, scrollX, clipboard, arrClip: arrClip.slice(), presets: library.presets.slice(), kits: library.kits.slice(),
     samples: new Map(userSamples), play: !!S && S.state[0] > 0, rec: !!S && (S.state[8] & 2) > 0 };
 }
@@ -10519,7 +10554,7 @@ function stLookBack(w) {                                // menus shut, keys and 
   if (arrange !== w.arrange) setArrange(w.arrange);
   for (const k of Object.keys(ui)) if (!(k in w.ui)) delete ui[k];
   Object.assign(ui, JSON.parse(JSON.stringify(w.ui)));
-  mixView = w.mixView; bigKey = w.bigKey; bcat = w.bc; bsel = w.bsel; bscroll = w.bscroll;
+  mixView = w.mixView; lastHalf = w.lastHalf; lastFlat = w.lastFlat; bigKey = w.bigKey; bcat = w.bc; bsel = w.bsel; bscroll = w.bscroll;
   kplace = w.kplace; scrollX = w.scrollX; clipboard = w.clipboard; arrClip.splice(0, 8, ...w.arrClip);
   select(w.t, w.c); showMaster = false; strip = -1; if (w.showMaster && w.strip >= 0) selectStrip(w.strip);
   seldev = w.seldev; focusKind = w.focusKind; lastPick = w.lastPick;
@@ -18417,6 +18452,7 @@ cv.addEventListener("pointerdown", (e) => {
   const p = at(e);
   mouse = p;
   draw(now);                                            // so the press lands on what is there now, not on the last frame's picture
+  halfAt(p);                                            // (any press in a half makes it the one Tab works in: 510)
   if (S && view === "main" && e.button === 0 && p.y >= TABY && p.x >= BWID) send("w_mark", sel.t, sel.c);     // a clip may be about to change: keep it for undo
   if (e.button === 1) {                                 // the middle button drags a view along: the devices, the notes, the browser
     const r = under(p, (r) => r.pan);
@@ -18503,9 +18539,18 @@ function openListAt(p) {                                // the right-click list 
 cv.addEventListener("pointerup", (e) => { if (touchUp(e)) return; altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey || touchCmd(); release(false); touchEnd(e); });     // (what is held as the thing is let go decides: a copy, or more layers)
 cv.addEventListener("pointercancel", (e) => { if (touchUp(e, true)) return; release(true); touchEnd(e); });
 cv.addEventListener("pointerleave", (e) => { if (!drag && e.pointerType === "mouse") mouse = { x: -1, y: -1 }; });     // (a finger lifted leaves the Info box on what it touched last)
+// the half a press or a wheel turn at p acts in, made the one Tab works in (510): the browser, the Info box, the top
+// bar and a list open change nothing (the top bar's SESSION / ARRANGE / MIX make it the upper half in their own click)
+function halfAt(p) {
+  if (!S || view !== "main" || menu || PHONE) return;
+  if (p.y >= TABY && p.x >= BWID) lastHalf = "lower";
+  else if (p.y >= SY && p.y < TABY && p.x >= TOPX) lastHalf = bigOver() ? "lower" : "upper";      // (a large view lies over the session: it is a device's)
+}
 cv.addEventListener("wheel", (e) => {
   if (drag) { e.preventDefault(); return; }             // a mouse's wheel is also its middle button: rolled a little while it is held, it must not fight the drag
-  const pw = at(e), r = hits.filter((q) => q.wheel && pw.x >= q.x && pw.x < q.x + q.w && pw.y >= q.y && pw.y < q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];     // the smallest thing there that takes the wheel: a picture inside a strip that scrolls
+  const pw = at(e);
+  halfAt(pw);
+  const r = hits.filter((q) => q.wheel && pw.x >= q.x && pw.x < q.x + q.w && pw.y >= q.y && pw.y < q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];     // the smallest thing there that takes the wheel: a picture inside a strip that scrolls
   if (!r) return;
   const unit = (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 300 : 1) / 2;      // some mice count in lines, not points
   r.wheel(e.deltaX * unit, e.deltaY * unit, e);
@@ -18752,7 +18797,7 @@ addEventListener("keydown", (e) => {
     say(on ? trackName(sel.t) + " STOPS." : trackName(sel.t) + ": " + ((cnames[sel.t] && cnames[sel.t][sel.c]) || "SLOT " + (sel.c + 1)) + " LAUNCHED.");
     return;
   }
-  if (e.key === "Tab") { e.preventDefault(); ui.tab = ui.tab ? 0 : 1; keep(); return; }      // the devices, or the clip's notes
+  if (e.key === "Tab") { e.preventDefault(); if (lastHalf === "upper" && !PHONE) tabViews(); else { ui.tab = ui.tab ? 0 : 1; keep(); } return; }      // what was last worked in: SESSION and ARRANGE, or the devices and the clip's notes (510)
   if (e.key === "F2" && sxOn) { e.preventDefault(); say(SNAME[strip] + " KEEPS ITS OWN NAME. ITS CLIPS ARE RENAMED FROM THEIR SLOT'S RIGHT-CLICK."); return; }
   if (e.key === "F2") { e.preventDefault(); if (arrange) rename(sel.t, 0, ARY[sel.t] + ((ARH - HEAD) >> 1)); else rename(sel.t, Math.min(sel.t * CW, W - 88), SY); return; }
   if (sxOn && (e.key === "z" || e.key === "x" || KEYS.includes(e.key.toLowerCase()) || (e.key >= "1" && e.key <= "7"))) {     // the computer's keys play notes: a strip plays none, and never the track behind it (267)
