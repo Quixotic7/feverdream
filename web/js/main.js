@@ -442,7 +442,7 @@ function ownFollow() {
   if (clip === ownTo.to) ownTo.seen = true;
   else if (clip < 0 || ownTo.seen || clip !== ownTo.from) ownTo = null;
 }
-const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_clipmove", "w_cliphold", "w_clipput", "w_trackcopy", "w_tool", "w_fn", "w_kitload"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
+const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_cliploop", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_clipmove", "w_cliphold", "w_clipput", "w_trackcopy", "w_tool", "w_fn", "w_kitload"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
 const send1 = (f, ...a) => {
   if (SQS >= 0 && SXMM.has(f) && a[0] === sel.t) a = [8 + SQS, ...a.slice(1)];     // a strip's macros, mappings and modulators (248)
   else if (SXE.has(f) && typeof a[0] === "number" && a[0] < 0 && a[0] >= -3) { a = [8 + (-1 - a[0]), ...a.slice(1)]; if ((f === "w_clipcopy" || f === "w_clipmove") && a[2] < 0 && a[2] >= -3) a[2] = 8 + (-1 - a[2]); if (f === "w_trackcopy" && a[1] < 0 && a[1] >= -3) a[1] = 8 + (-1 - a[1]); if (f === "w_tool") a[3] = a[2] === 0 || a[2] === 4 || a[2] === 5 ? 60 : -1; }     // (a SEQ tool: the track's STEP_TOOL on its address, its steps one row at the pitch they are put at: 278)     // (no translation into the strip's own commands: the track's, 266)
@@ -7968,7 +7968,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const dragTo = async (h, x, shift = false) => { const mid1 = shift === "mid", s0 = shift === true, x0 = h.x + (h.w >> 1), y = h.y + (h.h >> 1), xm = Math.round((x0 + x) / 2);
       ev("pointermove", x0, y, s0); ev("pointerdown", x0, y, s0); ev("pointermove", x0 + (x > x0 ? 3 : -3), y, s0); if (mid1) { ev("pointermove", xm, y); key("Shift", { shiftKey: true }); ev("pointermove", xm, y, true); }
       ev("pointermove", x, y, !!shift); ev("pointermove", x, y, !!shift); ev("pointerup", x, y, !!shift); if (mid1) dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", bubbles: true })); await wait(400); frame1(); };
-    const sm = mark(/^The loop's start: page 1\./), em = mark(/^The loop's end: step 48\./);
+    const sm = mark(/^The loop's start: step 1\./), em = mark(/^The loop's end: step 48\./);
     out.marks = !!sm && !!em && sm.w >= 9 && em.w >= 9 && sm.cursor === "ew-resize" && em.cursor === "ew-resize";
     if (sm && em) {
       const xs = (st) => Math.round(sm.x + (sm.w >> 1) + (em.x - sm.x) * st / 48);      // (the two marks 48 steps apart)
@@ -7977,13 +7977,13 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       await dragTo(mark(/^The loop's end: step 48\./), xs(28), "mid"); out.end28 = span() === "0,28,3"; out.w28 = heard();
       key("z", { metaKey: true }); await wait(500); frame1(); out.shiftOneUndo = span() === "0,48,3";      // (one press to let-go, Shift pressed part-way: one step of undo, S3)
       key("z", { metaKey: true, shiftKey: true }); await wait(500); frame1(); out.shiftRedo = span() === "0,28,3";
-      await dragTo(mark(/^The loop's start: page 1\./), xs(16)); out.start2 = span() === "1,12,3"; out.w17 = heard();
+      await dragTo(mark(/^The loop's start: step 1\./), xs(16)); out.start2 = span() === "1,12,3"; out.w17 = heard();
       key("z", { metaKey: true }); await wait(400); key("z", { metaKey: true }); await wait(500); frame1();
       out.undo2 = span() === "0,48,3";
       const mh = btn(/^A page shorter/); if (mh) mid(mh); await wait(400); frame1();
       out.two = span() === "0,32,2";
       await wait(300); frame1();
-      const em2 = mark(/^The loop's end: step 32\./), sm2 = mark(/^The loop's start: page 1\./);     // (two pages: the steps drawn wider)
+      const em2 = mark(/^The loop's end: step 32\./), sm2 = mark(/^The loop's start: step 1\./);     // (two pages: the steps drawn wider)
       out.marks2 = !!em2 && !!sm2;
       if (em2 && sm2) await dragTo(em2, Math.round(em2.x + (em2.w >> 1) + (em2.x - sm2.x) * 16 / 32));     // (the pointer a page past the last: past the page's right edge when the steps fill its width, which a held pointer can reach only where there is room; asked of the design session, audit 364)
       out.longer = span() === "0,48,3"; out.w48 = heard();
@@ -8031,7 +8031,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     };
     const g = gridOf(), right = g ? g.x + g.w + 3 : 0, left = g ? g.x - 3 : 0;
     // the ordinary case: held inside, nothing added
-    let em = btn(/^The loop's end: step 48\./), sm = btn(/^The loop's start: page 1\./);
+    let em = btn(/^The loop's end: step 48\./), sm = btn(/^The loop's start: step 1\./);
     out.marks = !!em && !!sm && !!g;
     if (out.marks) {
       await hold(em, Math.round(sm.x + (sm.w >> 1) + (em.x - sm.x) * 32 / 48), 1200);
@@ -8045,20 +8045,21 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       // held on to sixteen pages: the roll pans right when the last page goes out of sight; the words of sixteen once
       em = btn(/^The loop's end: step 48\./); let maxSx = 0, sixteenAt = -1, after = "";
       if (em) await hold(em, right, 18000, (i) => { maxSx = Math.max(maxSx, geo().sx); if (sixteenAt < 0 && (Q().pages | 0) === 16 && /SIXTEEN PAGES LONG/.test(heard())) { sixteenAt = i; flash.text = ""; } if (sixteenAt >= 0 && i > sixteenAt + 12) after = after || heard() || "-"; });
-      out.sixteen = span() === "0,256,16"; out.saidOnce = sixteenAt >= 0 && after === "-"; out.pannedRight = maxSx > 0; out.notNarrower = !narrower;
+      const e16 = Q().len | 0;      // (where the pointer is, by step at this zoom: the grid's edge moved past the held pointer as pages were added, 541)
+      out.sixteen = (Q().pages | 0) === 16 && (Q().la | 0) === 0 && e16 >= 240; out.saidOnce = sixteenAt >= 0 && after === "-"; out.pannedRight = maxSx > 0; out.notNarrower = !narrower;
       // the end mark held at the left edge: the roll pans left, the loop's end with the pointer
-      frame1(); const sx0 = geo().sx; em = btn(/^The loop's end: step 256\./);
+      frame1(); const sx0 = geo().sx; em = btn(new RegExp("^The loop's end: step " + e16 + "\\."));
       if (em) await hold(em, left, 1150);
       out.pannedLeft = sx0 > 0 && geo().sx < sx0 && (Q().pages | 0) === 16 && ((Q().len | 0) <= sx0); out.leftSpan = span();
-      key("z", { metaKey: true }); await wait(500); frame1(); out.leftUndo = span() === "0,256,16";
+      key("z", { metaKey: true }); await wait(500); frame1(); out.leftUndo = span() === "0," + e16 + ",16";
       // the start mark held at the right edge, then the left: the roll pans each way, no page added
-      rollX = 0; frame1(); sm = btn(/^The loop's start: page 1\./); let sxR = 0;
+      rollX = 0; frame1(); sm = btn(/^The loop's start: step 1\./); let sxR = 0;
       const g16 = gridOf(), right16 = g16 ? g16.x + g16.w + 3 : 0;     // (the grid of sixteen pages: its own right edge)
       if (sm) await hold(sm, right16, 2400, (i) => { if (i === 11) { sxR = geo().sx; ev("pointermove", left, sm.y + (sm.h >> 1)); } });
       out.startPans = sxR > 0 && geo().sx < sxR && (Q().pages | 0) === 16;
       sm = null; rollX = 0; frame1();
       // the start mark never adds pages: on a 3-page clip, held past the right edge
-      send("w_clipspan", t, k, 0, 48, 3); await wait(400); frame1(); sm = btn(/^The loop's start: page 1\./);
+      send("w_clipspan", t, k, 0, 48, 3); await wait(400); frame1(); sm = btn(/^The loop's start: step 1\./);
       if (sm) await hold(sm, right, 1250);
       out.startNoAdd = (Q().pages | 0) === 3 && (Q().la | 0) <= 2;
     }
@@ -10395,6 +10396,60 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.pen530Result = out; console.log("THE PENCIL AND THE BOX page check", JSON.stringify(out));
     return out;
   },
+  // The loop's marks by step or by bar, following the clip editor's zoom (docs/BETA19-SPEC.md 4, answer 2; docs/M0-AUDIT.md 541): on a clip of
+  // three pages, a step drawn 8 dots wide or wider: the start dragged to step 5 is sent as CLIP_LOOP (the loop from step 5, its end kept), its
+  // tip and words in steps; one Cmd+Z takes it back. A step under 8 dots wide: the start lands on the bar line nearest, the end too; with
+  // Shift, by step. A loop that starts mid-page (lo) is drawn and read where it starts: the end dragged by bar keeps it, and lands on a bar
+  // line after it. -> fdSelfTest.loop541Result
+  loop541: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), mid = (h) => stPress(h.x + (h.w >> 1), h.y + (h.h >> 1));
+    const ev = (type, x, y, shift = false) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, shiftKey: shift })); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); ui.tab = 0; ui.bopen = false; ui.cw = null;
+    draw(performance.now()); draw(performance.now());
+    const t = 1, used = () => tr(t).used | madeOf(t), k = [...Array(8).keys()].find((q) => q > 0 && !(used() >> q & 1));
+    const span = () => { const q = clipOf(model, t, k); return [q.la | 0, q.lo | 0, q.len | 0, q.pages | 0].join(); };
+    const btn = (re) => { frame1(); return hits.find((h) => h.y >= TABY && re.test(h.tip || "")); };
+    const sl = { x: t * CW + TOPX + (CW >> 1) + 6, y: rowY(k) + (ROW >> 1) };
+    stPress(sl.x, sl.y); stPress(sl.x, sl.y); await wait(500); frame1();
+    const plus = async () => { const h = btn(/^A page longer/); if (h) mid(h); await wait(350); };
+    await plus(); await plus(); out.three = span() === "0,0,48,3";
+    const xOf = (st) => { frame1(); return loopGeo.ox + loopGeo.gx + Math.round((st - loopGeo.sx + 0.3) * loopGeo.cw); };      // (a point a third of a step past step st's line)
+    const dragTo = async (h, x, shift = false) => { const x0 = h.x + (h.w >> 1), y = h.y + (h.h >> 1);
+      ev("pointermove", x0, y, shift); ev("pointerdown", x0, y, shift); ev("pointermove", x0 + (x > x0 ? 3 : -3), y, shift); ev("pointermove", x, y, shift); ev("pointermove", x, y, shift); ev("pointerup", x, y, shift); await wait(400); frame1(); };
+    const zoom = (c) => { ui.cw = c; rollX = 0; frame1(); return loopGeo.cw === c; };
+    // zoomed in: a step 8 dots wide, the marks by step
+    out.zoomIn = zoom(8);
+    let sm = btn(/^The loop's start: step 1\. Drag it; with Shift, by single steps at any zoom$/);
+    out.startTip = !!sm;
+    if (sm) { await dragTo(sm, xOf(4)); out.step5 = span() === "0,4,44,3"; out.w5 = heard(); }
+    out.tip5 = !!btn(/^The loop's start: step 5\. Drag it; with Shift, by single steps at any zoom$/) && !!btn(/^The loop's end: step 48\./);
+    key("z", { metaKey: true }); await wait(500); frame1(); out.undo5 = span() === "0,0,48,3";
+    let em = btn(/^The loop's end: step 48\./);
+    if (em) { await dragTo(em, xOf(29)); out.end29 = span() === "0,0,29,3"; }
+    key("z", { metaKey: true }); await wait(500); frame1();
+    // zoomed out: a step 7 dots wide, the marks by bar; with Shift by step
+    out.zoomOut = zoom(7);
+    sm = btn(/^The loop's start: step 1\./);
+    if (sm) { await dragTo(sm, xOf(18)); out.bar2 = span() === "1,0,32,3"; out.wBar = heard(); }
+    em = btn(/^The loop's end: step 48\./);
+    if (em) { await dragTo(em, xOf(29)); out.barEnd = span() === "1,0,16,3"; }
+    key("z", { metaKey: true }); await wait(400); key("z", { metaKey: true }); await wait(500); frame1(); out.undoBars = span() === "0,0,48,3";
+    sm = btn(/^The loop's start: step 1\./);
+    if (sm) { await dragTo(sm, xOf(18), true); out.shiftStep = span() === "1,2,30,3"; }
+    key("z", { metaKey: true }); await wait(500); frame1();
+    // a loop from a step mid-page: drawn where it starts; its end by bar lands on a bar line after it, the start kept
+    send("w_cliploop", t, k, 20, 8); await wait(400); frame1();
+    out.midRead = span() === "1,4,8,3" && !!btn(/^The loop's start: step 21\./) && !!btn(/^The loop's end: step 28\./);
+    em = btn(/^The loop's end: step 28\./);
+    if (em) { await dragTo(em, xOf(22)); out.midEnd = span() === "1,4,12,3"; out.wMid = heard(); }
+    send("w_clipop", t, k, 0); await wait(400);     // (the test's clip emptied; the run puts the project back)
+    out.ok = out.three && out.zoomIn && out.startTip && out.step5 && /^LOOP: STEPS 5 TO 48\./.test(out.w5) && out.tip5 && out.undo5 && out.end29
+      && out.zoomOut && out.bar2 && /^LOOP: PAGES 2 TO 3\./.test(out.wBar) && out.barEnd && out.undoBars && out.shiftStep && out.midRead && out.midEnd && /^LOOP: STEPS 21 TO 32\./.test(out.wMid);
+    window.fdSelfTest.loop541Result = out; console.log("THE LOOP BY STEP OR BAR page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -11296,7 +11351,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -16509,7 +16564,7 @@ function seqRow(x, y, kind, cw, H, G) {
     if (me) fillr(sx, ny, w, 11, INK);
     text(sx + ((w - tw(lab)) >> 1), ny + 2, lab, me ? PAPER : s === play ? col : k % 4 === 0 ? INK : DIM);
   }
-  const Qc = clipOf(model, t, c), lpos = (Qc.la | 0) * 16, lend = Math.min(len, lpos + Math.max(1, Qc.len | 0)), endHere = lend > p0 && lend <= p0 + 16;      // the loop's last page is shown: the clip's last, or the one looped alone
+  const Qc = clipOf(model, t, c), lpos = clipStart(Qc), lend = Math.min(len, lpos + Math.max(1, Qc.len | 0)), endHere = lend > p0 && lend <= p0 + 16;      // the loop's last page is shown: the clip's last, or the one looped alone
   hit(x, ny, 16 * cw, 11, { tip: "The steps' numbers" + (lockSet.size ? ": " + lockWords().toLowerCase() + " chosen" : "") + "\n- Click one: choose that step, or let it go\n- Drag across: choose several\n- Shift or " + (MAC ? "Cmd" : "Ctrl") + " and a click: one more\n- Chosen: " + CMDKEY + "+C copies, +X cuts, +V pastes, Delete clears\n- Right-click: the step's list",
     start: (p) => { const s = p0 + kAt(p.x); if (s < len) seqPick(s, mods.shift || mods.cmd); return s; }, menu: () => { const s = p0 + kAt(mouse.x); if (s < len) stepMenu(s); },
     drag: (d, s0) => { const s = p0 + kAt(mouse.x); if (s < len && !lockSet.has(s)) { if (!lockSet.has(s0) && s0 < len) lockPick(s0, true); seqPick(s, true); } } });
@@ -16530,10 +16585,10 @@ function seqRow(x, y, kind, cw, H, G) {
 let seqLoopSaid = null, seqEndSaid = 0;
 function seqPages(x, y, cw, G) {
   const { t, c, col, len, play, D, p0 } = G, Q = clipOf(model, t, c), pages = Math.max(1, Math.ceil(len / 16)), shown = p0 >> 4, playing = play >= 0 ? play >> 4 : -1, ox = OX, w = cw - 2;
-  const l0 = Math.min(pages - 1, Q.la | 0), l1 = Math.min(pages - 1, l0 + Math.max(1, Math.ceil((Q.len | 0) / 16)) - 1), whole = l0 === 0 && l1 === pages - 1;
+  const l0 = Math.min(pages - 1, Q.la | 0), l1 = Math.min(pages - 1, Math.floor((clipStart(Q) + Math.max(1, Q.len | 0) - 1) / 16)), whole = l0 === 0 && l1 === pages - 1;
   const kAt = (px) => sqLim(Math.floor((px - ox - x) / cw), 0, pages - 1), hp = kAt(mouse.x);
-  const tail = ((Math.max(1, Q.len | 0) - 1) & 15) + 1;      // the loop's last page's length: kept, whichever page the loop ends on (the owner's)
-  const span = (a, b2) => send("w_clipspan", t, c, a, (b2 - a) * 16 + tail, -1);
+  const tail = ((clipStart(Q) + Math.max(1, Q.len | 0) - 1) & 15) + 1;      // the loop's last page's length: kept, whichever page the loop ends on (the owner's)
+  const span = (a, b2) => { const A = a === (Q.la | 0) ? clipStart(Q) : a * 16; send("w_cliploop", t, c, A, b2 * 16 + tail - A); };      // (its first page moved: whole pages, from that page's first step, as the Move's Loop; its end alone: the loop's step kept, 541)
   for (let k = 0; k < 16; k++) {
     const sx = x + k * cw;
     if (k >= pages) { rect(sx + (w >> 1), y + 5, 2, 2, GREY); continue; }
@@ -16831,7 +16886,7 @@ function seqGen(x, y, w, h, G) {
 let seqTool = null;                                       // a tool held: { id, was: the loop as it was, amt }
 function seqTools(x, y, w, h, G) {
   // (every page: the clip's loop, as the engine's tools have it. The page shown: its steps alone, STEP_TOOL's v)
-  const { t, c, col, p0 } = G, kit = tr(t).type === 2, Q = clipOf(model, t, c), sc = !!ui.seqScope, a = sc ? (Q.la | 0) * 16 : p0, n = Math.max(1, sc ? Q.len | 0 : seqSpan(G)[1]), pgv = sc ? 0 : (p0 >> 4) + 1, P = SQS >= 0 ? 60 : kit ? 36 + curPad() : lastPitch, all = kit ? P : -1;     // (a strip's steps: one row, of pitch 60: 244)
+  const { t, c, col, p0 } = G, kit = tr(t).type === 2, Q = clipOf(model, t, c), sc = !!ui.seqScope, a = sc ? clipStart(Q) : p0, n = Math.max(1, sc ? Q.len | 0 : seqSpan(G)[1]), pgv = sc ? 0 : (p0 >> 4) + 1, P = SQS >= 0 ? 60 : kit ? 36 + curPad() : lastPitch, all = kit ? P : -1;     // (a strip's steps: one row, of pitch 60: 244)
   const row = SQS >= 0 ? "THE STEPS" : kit ? padLabel(curPad()) : noteName(P), what = kit ? row : "THE STEPS", where = (sc ? " IN " : " ON PAGE " + pgv + " OF ") + clipName(t, c).toUpperCase() + " OF " + (SQS >= 0 ? SNAME[SQS] : names[t] || ""), over = sc ? "the loop" : "the page";
   const any = new Array(n).fill(0), one = new Array(n).fill(0);
   for (const q of Q.notes || []) { const i = q[0] - a; if (i < 0 || i >= n) continue; if (q[2] === P) one[i] = 1; if (!kit || q[2] === P) any[i] = 1; }
@@ -17097,7 +17152,7 @@ function laneMenuAdd(x, y, t, c) {                       // ADD A LANE: the last
   openMenu(x, y, "ADD A LANE", items);
 }
 function seqLane(x, y, cw, G, L, narrow) {               // one lane: the page shown, 16 steps from x
-  const { t, c, col, len, play, p0, D } = G, la = (clipOf(model, t, c).la | 0) * 16, ln = Math.max(1, clipOf(model, t, c).len | 0), q = L.q, h = LANEH, ox = OX, nm = String(q.name || q.label).toUpperCase(), lab = String(q.label || q.name).toUpperCase(), dn = String(laneDev(L)).toUpperCase(), wid = 16 * cw;
+  const { t, c, col, len, play, p0, D } = G, la = clipStart(clipOf(model, t, c)), ln = Math.max(1, clipOf(model, t, c).len | 0), q = L.q, h = LANEH, ox = OX, nm = String(q.name || q.label).toUpperCase(), lab = String(q.label || q.name).toUpperCase(), dn = String(laneDev(L)).toUpperCase(), wid = 16 * cw;
   const ownV = t < 0 ? (t === -3 ? "The master's" : "The return's") + " own value: " : "The track's own value: ";     // (a return's lanes, 272)
   const base = laneN(q, L.dev.p && L.dev.p[q.id] !== undefined ? L.dev.p[q.id] : q.def), yv = (n) => y + h - 3 - Math.round(sqLim(n, 0, 1) * (h - 6));
   const laneMode = (i) => { send("w_lanemode", t, c, L.inst, L.param, i); say(nm + " PLAYS " + LANEW[i] + (i ? ", BY ITSELF." : ", WITH THE NOTES.")); };
@@ -18177,17 +18232,19 @@ let noteZ0 = null, noteWheel = null;
 function noteZoomAt(c, at, ax) { const nc = Math.max(2, Math.min(48, Math.round(c))); ui.cw = nc; rollX = at - ax / nc; return nc; }
 function noteZoomEnd(c0, c1) { keep(); if (c1 !== c0) say("A STEP IS " + c1 + " DOTS WIDE."); }
 let lenSaid = 0, loopDrag = null, loopGeo = null;     // loopGeo: the note grid as last drawn, which a held loop mark reads (368)     // (what a drag of LENGTH or of a loop's mark has reached, for the words at its let-go)
-const clipLoopsToEnd = (Q, end) => (Q.la | 0) * 16 + Math.max(1, Q.len | 0) >= end;
+const clipStart = (Q) => (Q.la | 0) * 16 + (Q.lo | 0);     // the loop's first step: la pages and lo steps in (beta 19, 541)
+const clipLoopsToEnd = (Q, end) => clipStart(Q) + Math.max(1, Q.len | 0) >= end;
 function clipEnd(t, c, E) {
-  const Q = clipOf(model, t, c), pages = Math.max(1, Q.pages | 0), la = Q.la | 0, L = Math.max(1, Q.len | 0), le = la * 16 + L, end = Math.min(256, le > (pages - 1) * 16 ? le : pages * 16);
-  const whole = le >= end, tail = ((L - 1) & 15) + 1;
+  const Q = clipOf(model, t, c), pages = Math.max(1, Q.pages | 0), A = clipStart(Q), L = Math.max(1, Q.len | 0), le = A + L, end = Math.min(256, le > (pages - 1) * 16 ? le : pages * 16);
+  const whole = le >= end, tail = ((le - 1) & 15) + 1;      // (the loop's last page's length, as the engine's m_clip_tail: from its first step, 541)
   E = Math.max(1, Math.min(256, whole ? E : Math.ceil(E / 16) * 16));
   const np = Math.ceil(E / 16);
-  let la2 = la, L2 = L;
-  if (whole) { la2 = Math.min(la, np - 1); L2 = E - la2 * 16; }
-  else if (la >= np) { la2 = np - 1; L2 = Math.min(tail, E - la2 * 16); }
-  else if (le > E) L2 = E - la * 16;
-  send("w_clipspan", t, c, la2, L2, np);
+  let A2 = A, L2 = L;
+  if (whole) { if (A >= E) A2 = (np - 1) * 16; L2 = E - A2; }
+  else if (A >= E) { A2 = (np - 1) * 16; L2 = Math.min(tail, E - A2); }
+  else if (le > E) L2 = E - A;
+  if (A2 === A) send("w_clipspan", t, c, -1, L2, np);
+  else { send("w_cliploop", t, c, A2, L2); send("w_clipspan", t, c, -1, -1, np); }      // (a loop from a step mid-page moved back: from the first step of the clip's new last page, 541)
   return E;
 }
 function drawClip() {
@@ -18298,7 +18355,7 @@ function drawClip() {
       }
     }
   }
-  const Ql = clipOf(model, t, c), lpA = (Ql.la | 0) * 16, lpB = Math.min(len, lpA + Math.max(1, Ql.len | 0)), sxOf = (st) => gx + (st - sx) * cw;      // the loop: its first step and the step after its last (docs/PAGE-CLIPS-SPEC.md 4, docs/M0-AUDIT.md 362)
+  const Ql = clipOf(model, t, c), lpA = clipStart(Ql), lpB = Math.min(len, lpA + Math.max(1, Ql.len | 0)), sxOf = (st) => gx + (st - sx) * cw;      // the loop: its first step and the step after its last (docs/PAGE-CLIPS-SPEC.md 4, docs/M0-AUDIT.md 362)
   { const u0 = Math.max(lpA, sx), u1 = Math.min(lpB, sx + cols); if (u1 > u0) rect(sxOf(u0) + 1, yg, (u1 - u0) * cw - 1, RUL, fade(col, 0.35)); }      // (under the ruler's numbers and lines: they are drawn over it)
   for (let i = 0; i <= cols; i++) {                     // the ruler and the upright lines: a page, a beat
     const s = sx + i, x = gx + i * cw;
@@ -18318,24 +18375,27 @@ function drawClip() {
   };
   hit(gx, yg, gwid, RUL, { tip: "Drag up or down to zoom, sideways to move along; double-click to fit the clip", cursor: "move",
     start: nStart, drag: nDrag, end: nEnd, dbl: () => { const c0 = cw; ui.cw = null; noteZoomEnd(c0, cwFit); } });
-  {   // the loop's two marks, dragged along the ruler: the start onto page lines, the end onto page lines or, with Shift, any step. The end past
+  {   // the loop's two marks, dragged along the ruler, each by bar or by step as the editor's zoom has it (a step under 8 dots wide: by bar; 8 or
+      // wider, or with Shift: by step, 541). The start keeps the end, the end the start; both are sent as CLIP_LOOP, the loop's first step and length. The end past
       // the clip's last page makes the clip longer, to sixteen pages. One step of undo a let-go; while one is dragged, where it would land is said
     const pagesNow = Math.max(1, Ql.pages | 0), stepAt = () => (mouse.x - loopGeo.ox - loopGeo.gx) / loopGeo.cw + loopGeo.sx;     // (the grid as drawn now: the roll may have panned under a held mark, 368)
     loopGeo = { ox, gx, cw, sx, cols, vlen, gwid };
+    const loopFine = () => mods.shift || shiftHeld || loopGeo.cw >= 8;     // by step: Shift, or a step drawn 8 dots wide or wider; else by bar (beta 19 answer 2, 541)
     const loopWords = (A, B, np) => say("LOOP: " + (A % 16 === 0 && B % 16 === 0 ? (B - A === 16 ? "PAGE " + (A / 16 + 1) : "PAGES " + (A / 16 + 1) + " TO " + B / 16) : "STEPS " + (A + 1) + " TO " + B) + "."
       + (np !== pagesNow ? " " + cnm + " OF " + name + ": " + np + (np === 1 ? " PAGE." : " PAGES.") : ""));
     if (lpA >= sx && lpA <= sx + cols) {
-      const x = sxOf(lpA), om = hit(x - 4, yg, 9, RUL, { cursor: "ew-resize", tip: "The loop's start: page " + (lpA / 16 + 1) + ". Drag it to another page",
-        start: () => (loopDrag = { t, c, p: lpA / 16, le: lpB, moved: false }), loopMark: 1,
-        drag: (d, k) => { const p2 = Math.max(0, Math.min(Math.ceil(k.le / 16) - 1, Math.round(stepAt() / 16))); if (p2 === k.p) return; k.p = p2; k.moved = true; send("w_clipspan", t, c, p2, k.le - p2 * 16, -1); say("THE LOOP'S START: PAGE " + (p2 + 1) + "."); },
-        end: () => { const k = loopDrag; loopDrag = null; if (k && k.moved) loopWords(k.p * 16, k.le, pagesNow); } });
+      const x = sxOf(lpA), om = hit(x - 4, yg, 9, RUL, { cursor: "ew-resize", tip: "The loop's start: step " + (lpA + 1) + ". Drag it; with Shift, by single steps at any zoom",
+        start: () => (loopDrag = { t, c, a: lpA, le: lpB, moved: false }), loopMark: 1,
+        drag: (d, k) => { const st = stepAt(), a2 = loopFine() ? Math.max(0, Math.min(k.le - 1, Math.round(st))) : Math.max(0, Math.min(Math.floor((k.le - 1) / 16) * 16, Math.round(st / 16) * 16));
+          if (a2 === k.a) return; k.a = a2; k.moved = true; send("w_cliploop", t, c, a2, k.le - a2); say("THE LOOP'S START: STEP " + (a2 + 1) + "."); },
+        end: () => { const k = loopDrag; loopDrag = null; if (k && k.moved) loopWords(k.a, k.le, pagesNow); } });
       rect(x, yg, 2, RUL, om ? INK : col);
     }
     if (lpB >= sx && lpB <= sx + cols) {
-      const x = sxOf(lpB), om = hit(x - 4, yg, 9, RUL, { cursor: "ew-resize", tip: "The loop's end: step " + lpB + ". Drag it; with Shift, by single steps",
+      const x = sxOf(lpB), om = hit(x - 4, yg, 9, RUL, { cursor: "ew-resize", tip: "The loop's end: step " + lpB + ". Drag it; with Shift, by single steps at any zoom",
         start: () => (loopDrag = { t, c, e: lpB, a: lpA, p0: pagesNow, np: pagesNow, moved: false }), loopMark: 1,
-        drag: (d, k) => { const fine = mods.shift || shiftHeld, st = stepAt(), e2 = Math.max(k.a + (fine ? 1 : 16), Math.min(256, fine ? Math.round(st) : Math.round(st / 16) * 16));
-          if (e2 === k.e) return; k.e = e2; k.moved = true; k.np = Math.max(k.p0, Math.ceil(e2 / 16)); send("w_clipspan", t, c, -1, e2 - k.a, k.np); say("THE LOOP'S END: STEP " + e2 + "."); },
+        drag: (d, k) => { const fine = loopFine(), st = stepAt(), e2 = fine ? Math.max(k.a + 1, Math.min(256, Math.round(st))) : Math.max(Math.floor(k.a / 16) * 16 + 16, Math.min(256, Math.round(st / 16) * 16));
+          if (e2 === k.e) return; k.e = e2; k.moved = true; k.np = Math.max(k.p0, Math.ceil(e2 / 16)); send("w_cliploop", t, c, k.a, e2 - k.a); say("THE LOOP'S END: STEP " + e2 + "."); },
         end: () => { const k = loopDrag; loopDrag = null; if (k && k.moved) loopWords(k.a, k.e, k.np); } });
       rect(x - 1, yg, 2, RUL, om ? INK : col);
     }
@@ -18353,7 +18413,7 @@ function drawClip() {
         if (side < 0 ? sx > 0 : sx + cols < vlen) { rollX = Math.max(0, Math.min(vlen - cols, sx + side * 16)); loopGeo.sx = Math.round(rollX); drag.r.drag({ dx: mouse.x - drag.p.x, dy: mouse.y - drag.p.y }, drag.v0); }
         else if (side > 0 && k.e != null) {
           if (k.np >= 16) { if (!k.full) { k.full = true; say(cnm + " OF " + name + " IS SIXTEEN PAGES LONG: THE MOST A CLIP HAS."); } }
-          else { k.np++; k.e = k.np * 16; k.moved = true; send("w_clipspan", t, c, -1, k.e - k.a, k.np); say(cnm + " OF " + name + ": " + k.np + " PAGES."); }
+          else { k.np++; k.e = k.np * 16; k.moved = true; send("w_cliploop", t, c, k.a, k.e - k.a); say(cnm + " OF " + name + ": " + k.np + " PAGES."); }
         }
       }
     }

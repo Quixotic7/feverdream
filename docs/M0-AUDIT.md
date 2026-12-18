@@ -17888,3 +17888,34 @@ Tests: `make check` exit 0 (clip-fuzz's 200 seeds, 0 failing); `make golden` as 
 after CLIP_MOVE then CLIP_OP 0, or SCENE_OP 3) and 720 and 933 (rule undo); all four fail the same way on the engine of
 `cea6054` with `CLIP_LOOP` made a no-op, so they were there before; the new commands only changed the random sequences
 that reach them. Not fixed here: given to the design session.
+
+## 541. The clip's loop marks by step or by bar, following the zoom (docs/BETA19-SPEC.md 4, page part; answers 2 and 6)
+
+- `web/js/main/17-routes-lower.js` (`drawClip`, the loop's two marks): a mark lands on any step while a step is drawn 8
+  dots wide or wider, on a bar line (16 steps) while it is narrower, and on any step with Shift at every zoom
+  (`loopFine`). The start keeps the end, and by bar goes no further than the last bar line before it; the end keeps the
+  start, and by bar lands on a bar line after it. Both send `CLIP_LOOP` (`w_cliploop`, Builder E's 531): the loop's
+  first step and its length; the end held at the grid's right edge adds its pages by the same command.
+- Tips (answer 6): `The loop's start: step N. Drag it; with Shift, by single steps at any zoom` and `The loop's end: step
+  N. Drag it; with Shift, by single steps at any zoom`. A start dragged says `THE LOOP'S START: STEP N.`; the let-go's
+  words are as before (`LOOP: STEPS A TO B.`, or pages where both lie on page lines).
+- The page reads `lo` (absent from a clip's text when 0): `clipStart(Q)` is `la * 16 + lo`, read by the note editor's
+  loop, `clipLoopsToEnd`, LENGTH (`clipEnd`), the step page's step numbers and end handle (`15-step.js`), its pages
+  (`seqPages`), the tools over the loop and a lane's loop (`16-tabs.js`), and `web/js/view.js`'s length.
+- LENGTH (answer 6.3) keeps `lo` unless its cut reaches the loop's start: then the loop is from the first step of the
+  clip's new last page, `lo` 0 (`CLIP_LOOP`, then `CLIP_SPAN` for the pages, one gesture, one step of undo). The pages
+  under the steps: a drag that moves the loop's first page sends whole pages from that page's first step, one that
+  moves only its end keeps `lo` (both `CLIP_LOOP`); the loop's last page's length is read as the engine's
+  `m_clip_tail`, from the loop's first step. The end handle on the SEQ's last page keeps `lo` (`CLIP_SPAN` with no page).
+- `web/js/cmds.js`: `w_cliploop`; `CLIP_LOOP` an edit of the clip, as `CLIP_SPAN` (a step of undo a gesture).
+  `web/js/main/01-drawing.js`: `w_cliploop` on a strip's address as the track's commands (the step page of a return's).
+- Self-test `loop541`: on a three-page clip, at 8 dots a step the start dragged to step 5 sends the loop from step 5,
+  its end kept, said, the tips in steps; one undo; the end to step 29. At 7 dots the start lands on bar 2 and the end on
+  bar 3; with Shift the start lands on step 19. A loop from step 21 (`lo` 4) is drawn and tipped where it starts, and its
+  end dragged by bar keeps it and lands on step 32. `loop4` and `edge368` read the start's new tip; `edge368`'s end held
+  past the right edge to sixteen pages is now where the pointer is, by step at the clip's fitted zoom (240 or more, not
+  256 exactly: the grid's edge moves past the held pointer as pages are added, and bars rounded it up before).
+- `docs/WEB.md`: the loop by step or by bar; the ordered run is 67 (`loop541` after `pen530`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 67 of
+67 and 67 of 67, `restored.ok` true for every test of both.

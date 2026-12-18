@@ -189,7 +189,7 @@ function seqGen(x, y, w, h, G) {
 let seqTool = null;                                       // a tool held: { id, was: the loop as it was, amt }
 function seqTools(x, y, w, h, G) {
   // (every page: the clip's loop, as the engine's tools have it. The page shown: its steps alone, STEP_TOOL's v)
-  const { t, c, col, p0 } = G, kit = tr(t).type === 2, Q = clipOf(model, t, c), sc = !!ui.seqScope, a = sc ? (Q.la | 0) * 16 : p0, n = Math.max(1, sc ? Q.len | 0 : seqSpan(G)[1]), pgv = sc ? 0 : (p0 >> 4) + 1, P = SQS >= 0 ? 60 : kit ? 36 + curPad() : lastPitch, all = kit ? P : -1;     // (a strip's steps: one row, of pitch 60: 244)
+  const { t, c, col, p0 } = G, kit = tr(t).type === 2, Q = clipOf(model, t, c), sc = !!ui.seqScope, a = sc ? clipStart(Q) : p0, n = Math.max(1, sc ? Q.len | 0 : seqSpan(G)[1]), pgv = sc ? 0 : (p0 >> 4) + 1, P = SQS >= 0 ? 60 : kit ? 36 + curPad() : lastPitch, all = kit ? P : -1;     // (a strip's steps: one row, of pitch 60: 244)
   const row = SQS >= 0 ? "THE STEPS" : kit ? padLabel(curPad()) : noteName(P), what = kit ? row : "THE STEPS", where = (sc ? " IN " : " ON PAGE " + pgv + " OF ") + clipName(t, c).toUpperCase() + " OF " + (SQS >= 0 ? SNAME[SQS] : names[t] || ""), over = sc ? "the loop" : "the page";
   const any = new Array(n).fill(0), one = new Array(n).fill(0);
   for (const q of Q.notes || []) { const i = q[0] - a; if (i < 0 || i >= n) continue; if (q[2] === P) one[i] = 1; if (!kit || q[2] === P) any[i] = 1; }
@@ -455,7 +455,7 @@ function laneMenuAdd(x, y, t, c) {                       // ADD A LANE: the last
   openMenu(x, y, "ADD A LANE", items);
 }
 function seqLane(x, y, cw, G, L, narrow) {               // one lane: the page shown, 16 steps from x
-  const { t, c, col, len, play, p0, D } = G, la = (clipOf(model, t, c).la | 0) * 16, ln = Math.max(1, clipOf(model, t, c).len | 0), q = L.q, h = LANEH, ox = OX, nm = String(q.name || q.label).toUpperCase(), lab = String(q.label || q.name).toUpperCase(), dn = String(laneDev(L)).toUpperCase(), wid = 16 * cw;
+  const { t, c, col, len, play, p0, D } = G, la = clipStart(clipOf(model, t, c)), ln = Math.max(1, clipOf(model, t, c).len | 0), q = L.q, h = LANEH, ox = OX, nm = String(q.name || q.label).toUpperCase(), lab = String(q.label || q.name).toUpperCase(), dn = String(laneDev(L)).toUpperCase(), wid = 16 * cw;
   const ownV = t < 0 ? (t === -3 ? "The master's" : "The return's") + " own value: " : "The track's own value: ";     // (a return's lanes, 272)
   const base = laneN(q, L.dev.p && L.dev.p[q.id] !== undefined ? L.dev.p[q.id] : q.def), yv = (n) => y + h - 3 - Math.round(sqLim(n, 0, 1) * (h - 6));
   const laneMode = (i) => { send("w_lanemode", t, c, L.inst, L.param, i); say(nm + " PLAYS " + LANEW[i] + (i ? ", BY ITSELF." : ", WITH THE NOTES.")); };

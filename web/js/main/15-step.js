@@ -451,7 +451,7 @@ function seqRow(x, y, kind, cw, H, G) {
     if (me) fillr(sx, ny, w, 11, INK);
     text(sx + ((w - tw(lab)) >> 1), ny + 2, lab, me ? PAPER : s === play ? col : k % 4 === 0 ? INK : DIM);
   }
-  const Qc = clipOf(model, t, c), lpos = (Qc.la | 0) * 16, lend = Math.min(len, lpos + Math.max(1, Qc.len | 0)), endHere = lend > p0 && lend <= p0 + 16;      // the loop's last page is shown: the clip's last, or the one looped alone
+  const Qc = clipOf(model, t, c), lpos = clipStart(Qc), lend = Math.min(len, lpos + Math.max(1, Qc.len | 0)), endHere = lend > p0 && lend <= p0 + 16;      // the loop's last page is shown: the clip's last, or the one looped alone
   hit(x, ny, 16 * cw, 11, { tip: "The steps' numbers" + (lockSet.size ? ": " + lockWords().toLowerCase() + " chosen" : "") + "\n- Click one: choose that step, or let it go\n- Drag across: choose several\n- Shift or " + (MAC ? "Cmd" : "Ctrl") + " and a click: one more\n- Chosen: " + CMDKEY + "+C copies, +X cuts, +V pastes, Delete clears\n- Right-click: the step's list",
     start: (p) => { const s = p0 + kAt(p.x); if (s < len) seqPick(s, mods.shift || mods.cmd); return s; }, menu: () => { const s = p0 + kAt(mouse.x); if (s < len) stepMenu(s); },
     drag: (d, s0) => { const s = p0 + kAt(mouse.x); if (s < len && !lockSet.has(s)) { if (!lockSet.has(s0) && s0 < len) lockPick(s0, true); seqPick(s, true); } } });
@@ -472,10 +472,10 @@ function seqRow(x, y, kind, cw, H, G) {
 let seqLoopSaid = null, seqEndSaid = 0;
 function seqPages(x, y, cw, G) {
   const { t, c, col, len, play, D, p0 } = G, Q = clipOf(model, t, c), pages = Math.max(1, Math.ceil(len / 16)), shown = p0 >> 4, playing = play >= 0 ? play >> 4 : -1, ox = OX, w = cw - 2;
-  const l0 = Math.min(pages - 1, Q.la | 0), l1 = Math.min(pages - 1, l0 + Math.max(1, Math.ceil((Q.len | 0) / 16)) - 1), whole = l0 === 0 && l1 === pages - 1;
+  const l0 = Math.min(pages - 1, Q.la | 0), l1 = Math.min(pages - 1, Math.floor((clipStart(Q) + Math.max(1, Q.len | 0) - 1) / 16)), whole = l0 === 0 && l1 === pages - 1;
   const kAt = (px) => sqLim(Math.floor((px - ox - x) / cw), 0, pages - 1), hp = kAt(mouse.x);
-  const tail = ((Math.max(1, Q.len | 0) - 1) & 15) + 1;      // the loop's last page's length: kept, whichever page the loop ends on (the owner's)
-  const span = (a, b2) => send("w_clipspan", t, c, a, (b2 - a) * 16 + tail, -1);
+  const tail = ((clipStart(Q) + Math.max(1, Q.len | 0) - 1) & 15) + 1;      // the loop's last page's length: kept, whichever page the loop ends on (the owner's)
+  const span = (a, b2) => { const A = a === (Q.la | 0) ? clipStart(Q) : a * 16; send("w_cliploop", t, c, A, b2 * 16 + tail - A); };      // (its first page moved: whole pages, from that page's first step, as the Move's Loop; its end alone: the loop's step kept, 541)
   for (let k = 0; k < 16; k++) {
     const sx = x + k * cw;
     if (k >= pages) { rect(sx + (w >> 1), y + 5, 2, 2, GREY); continue; }

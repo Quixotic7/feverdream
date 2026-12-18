@@ -136,6 +136,7 @@ export const CALLS = {
   w_cliplen: ["CLIP_LEN", (t, c, len) => F(t, c, len)],
   // where the clip loops: from page `la`, `len` steps long; pages: how many pages the clip has (-1: as it is)
   w_clipspan: ["CLIP_SPAN", (t, c, la, len, pages = -1) => F(t, c, la, len, pages)],
+  w_cliploop: ["CLIP_LOOP", (t, c, a, len) => F(t, c, a, len)],      // the loop from step a, len steps long; the pages grow to its end (beta 19, 541)
   w_clipop: ["CLIP_OP", (t, c, op) => F(t, c, op)],
   w_clipname: ["CLIP_NAME", (t, c, name) => F(t, c, 0, 0, 0, 0, { blob: ascii(name, 11) })],
   w_clipcopy: ["CLIP_COPY", (t0, c0, t1, c1) => F(t0, c0, t1, c1)],
@@ -214,7 +215,7 @@ export const CALLS = {
 };
 
 // the commands that change a clip's own content: the first of a gesture is a step for undo, the rest go on with it
-const EDITS = new Set(["ARR_LANE", "ARR_SPAN", "NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "STEP_CLEAR", "STEP_UNSET", "CLIP_LEN", "CLIP_SPAN", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
+const EDITS = new Set(["ARR_LANE", "ARR_SPAN", "NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "STEP_CLEAR", "STEP_UNSET", "CLIP_LEN", "CLIP_SPAN", "CLIP_LOOP", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
 export const FLAG_CONT = 1;
 export const FLAG_BACK = 2;                           // a sound put back where it was: no step of undo (core/cmd.h, FD_CF_BACK)
 

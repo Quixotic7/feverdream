@@ -43,9 +43,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 
 `?fresh&vol=0&selftest` gives the page `window.fdSelfTest`: one check a function, each answering an object with `ok`
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
-without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529` and `pen530`, in the order they are
+without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530` and `loop541`, in the order they are
 written in `web/js/main/09-selftest.js`, then `strips()` (the order of `stKeepNames` there); a change lands when two
-such runs, one after the other on one freshly loaded page, both pass, 66 of 66, every `restored.ok` true.
+such runs, one after the other on one freshly loaded page, both pass, 67 of 67, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -62,10 +62,10 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
    (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 66 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+5. With `Runtime.evaluate`, run the 67 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 66 takes about 7 minutes.
+A run of the 67 takes about 7 minutes.
 
 ## How it is built
 
@@ -169,6 +169,17 @@ step 2 to 48 dots wide, one width for every clip, kept as the page keeps its lay
 fitted into the room (8 to 28 dots), and a double-click on its ruler goes back to that. Only the note editor zooms,
 not a kit's LANES nor an audio clip's. Each zoom says, when it ends, `A BAR IS N DOTS WIDE.` or `A STEP IS N DOTS
 WIDE.` (a wheel's once it has been still 300 ms).
+
+**The clip's loop by step or by bar** (beta 19, audit 541). The clip editor's two loop marks follow its zoom: with a
+step drawn under 8 dots wide they land on bar lines (a page, 16 steps), at 8 dots or wider on any step; with Shift,
+on any step at every zoom. The start keeps the loop's end where it is, the end keeps the start (by bar, the end lands
+on a bar line after the start). Both are sent as `CLIP_LOOP` (`w_cliploop`): the loop's first step and its length.
+Their tips are `The loop's start: step N. Drag it; with Shift, by single steps at any zoom` and `The loop's end: step N.
+Drag it; with Shift, by single steps at any zoom`; a start dragged says `THE LOOP'S START: STEP N.`. The page reads a
+loop's first step as `la * 16 + lo` (`clipStart`, the clip's `"lo"` absent when 0): the note editor, the clip's length,
+the step page's pages and end handle, the tools over the loop and `web/js/view.js`. LENGTH keeps a loop's `lo` unless
+its cut reaches the loop's start (then the loop is from the first step of the new last page); a drag on the pages
+that moves the loop's first page sends whole pages (`lo` 0), one that moves only its end keeps `lo`.
 
 **The lower part** has two tabs: the chosen track's devices, and the chosen clip's notes. The browser is down the
 left. The browser, the mixer and the lower part are resized by dragging their edges.
