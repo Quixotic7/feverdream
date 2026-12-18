@@ -18318,3 +18318,26 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 72 of
 72 and 72 of 72, `restored.ok` true for every test of both.
+
+## 560. Taller rows in the arranger, and the notes of their clips (docs/ARRANGER-FEEDBACK-SPEC.md 4, page part; answer 7)
+
+- `web/js/main/05-session.js` (`drawArrange`): each row has its own height, `arrRowH`: small (`ARH`, worked out as before and not
+  from the tall rows, so no other row moves size) or its own `ah` (Builder E's 550), up to 432, never under small. Its
+  lower edge in the track list is a handle, tip `{NAME} is N dots tall. Drag its lower edge for its height, up to 432;
+  double-click for small`: a drag sends `ARR_VIEW` 3 (0 at small or under), a double click says `{NAME} IS SMALL AGAIN.` The
+  name and the buttons stay at the top of a tall row, where a small one has them.
+- `arrMini`: in a row of 40 dots or more, a note clip's notes under its name, over a loop that begins at the item's start less
+  its offset, the steps at the clip's rate, only what is heard in the item; bars whole dots, at least one by one, a dot
+  between two where there is room. Pitch from the clip's lowest note in its loop to its highest, under an octave the octave
+  centred on them; a kit's a row a pad with notes, the lowest at the foot. With no notes to show (TUMBLE, locks only, an
+  empty clip) and for a strip's clip, the tint as before. Under 40 dots an item is drawn as before.
+- A handle (a row's or a lane's) is there only where the rows show (`edge`): a lane's scrolled above the room lay over the
+  ruler, as handles are not cut by the clip rectangle other controls are.
+- `web/js/main/17-routes-lower.js`: a device carried over a tall row frames the whole row.
+- Self-test `tall560`: the handle's tip, a row dragged to 80 dots and the others as they were; three notes over two bars, laid
+  from the ninth step, read off the picture where they are heard, then the loop's second bar alone; at 39 dots none; small
+  again by a double click, said; a kit's rows; a return's height and tint; no handle over the ruler when scrolled.
+- `docs/WEB.md`: the taller rows; the ordered run is 73 (`tall560` after `colour559`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 73 of
+73 and 73 of 73, `restored.ok` true for every test of both.

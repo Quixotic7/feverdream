@@ -858,7 +858,10 @@ const aPoints = (t) => ((rowTl(t) && rowTl(t).apts) || []).length > 0;
 const ALHMAX = 432;                                     // a lane's tallest: six times the 72 it was (528)
 const arrLanes = (t) => (rowFold(t) ? [] : rowLanes(t).filter((l) => l.show).map((l) => ({ ...l, id: l.n, h: Math.max(ALH, Math.min(ALHMAX, l.h)) })));
 const arrLanesH = (t) => arrLanes(t).reduce((n, l) => n + l.h, 0);
-const arrRowAt = (y) => { for (let t = 0; t < ANR; t++) if (y >= ARY[t] && y < ARY[t] + ARH) return t; return -1; };
+// A row's height (docs/ARRANGER-FEEDBACK-SPEC.md 4, audit 560): small, the one computed for them all (ARH), until its lower edge is
+// dragged; then its own ("ah", ARR_VIEW 3), up to 432, and never under small
+const arrRowH = (t) => Math.max(ARH, Math.min(ALHMAX, (rowTl(t) && rowTl(t).ah) | 0)), ARTALL = 40;      // ARTALL: from here a row shows its clips' notes or sound
+const arrRowAt = (y) => { for (let t = 0; t < ANR; t++) if (y >= ARY[t] && y < ARY[t] + arrRowH(t)) return t; return -1; };
 const mixVal = (id, v) => id === 4 ? (v > 0.5 ? "MUTED" : "ON") : id === 1 ? (Math.abs(v - 0.5) < 0.01 ? "CENTRE" : Math.round(Math.abs(v - 0.5) * 200) + (v < 0.5 ? " LEFT" : " RIGHT")) : Math.round(v * 100) + "%";
 const laneVal = (t, n, v) => { const L = alaneAt(t, n); if (L.inst === 0) return mixVal(L.param, v); const D = laneQOf(t, L); return D ? String(laneWords(D.q, v)) : String(v); };
 function lanePts(t, n) { const a = (rowTl(t) && rowTl(t).apts) || [], pts = []; for (let i = 0; i + 2 < a.length; i += 3) if (a[i + 1] === n) pts.push([a[i], a[i + 2]]); return pts.sort((p, q) => p[0] - q[0]); }
@@ -1129,6 +1132,33 @@ function arrDragMove(t0, it, t, at) {
   say(itemWords(t0, it) + " IS MOVED TO " + trackName(rowPT(t)) + ", " + posWords(at).toUpperCase() + ".");
 }
 function chainSign(x, y, c) { box(x, y + 1, 5, 5, c); box(x + 3, y + 1, 5, 5, c); }      // the chain: an item that plays its session clip
+// What a tall row's item shows under its name (560): a note clip's notes as small bars, time across and pitch up, the clip's loop
+// repeated from the item's offset as it is heard; from its lowest note to its highest, an octave at least, or a kit's, a row for
+// each pad that has notes. x, w: the item; y, h: the room under its name; x16: where a sixteenth is drawn; x0 to x1: what shows.
+// Answers whether it drew anything: what has nothing to show keeps its tint
+function arrMini(t, it, x, w, y, h, x16, x0, x1, c) {
+  if (t >= 8 || !model) return false;
+  const q = clipOf(model, t, it.clip), A = (q.la | 0) * 16 + (q.lo | 0), L = Math.max(1, q.len | 0), sl = stepLen16(q.speed & 7), round = L * sl;
+  const notes = (q.notes || []).filter((n) => n[0] >= A && n[0] < A + L);      // (what the loop plays)
+  if (!notes.length) return false;
+  const ps = [...new Set(notes.map((n) => n[2]))].sort((a, b) => a - b), kit = tr(t).type === 2;
+  let lo = ps[0], hi = ps[ps.length - 1];
+  if (hi - lo < 12) { lo -= (12 - (hi - lo)) >> 1; hi = lo + 12; }      // (an octave at least, its notes in the middle)
+  const n = kit ? ps.length : hi - lo + 1, rowOf = (p) => (kit ? ps.indexOf(p) : p - lo), each = h / n, bh = Math.max(1, Math.floor(each) - (each >= 3 ? 1 : 0)), yOf = (p) => (n > 1 ? y + h - bh - Math.round(rowOf(p) * (h - bh) / (n - 1)) : y + ((h - bh) >> 1));
+  const a = Math.max(x + 1, x0), b = Math.min(x + w - 1, x1), end = it.at + it.len, off = it.off | 0;
+  for (let k = Math.floor(off / round); ; k++) {
+    const from = it.at - off + k * round;                 // where this round of the loop begins, in sixteenths
+    if (from >= end || x16(from) >= b) break;
+    if (x16(from + round) < a) continue;
+    for (const nt of notes) {
+      const s = from + (nt[0] - A + nt[1] / 24) * sl;
+      if (s < it.at - 1e-6 || s >= end) continue;         // (not heard: before the item, or after it)
+      const xa = Math.max(a, x16(s)), xe = x16(Math.min(end, s + nt[4] / 24 * sl)), xb = Math.min(b, Math.max(x16(s) + 1, xe - (xe - x16(s) >= 3 ? 1 : 0)));
+      rect(xa, yOf(nt[2]), xb - xa, bh, c);
+    }
+  }
+  return true;
+}
 function laneSign(x, y, c, open) { for (let i = 0; i < 3; i++) { if (open) rect(x + 1 + i, y + 2 + i, 6 - 2 * i, 1, c); else rect(x + 3 + i, y + i, 1, 7 - 2 * i, c); } }
 // The loop turned on or off (512), by its switch or a click on it: off, it keeps its place in lastLoop, as before
 // (a loop's end: its last sixteenth as posWords writes it, but a bar's sixteenth 16 is the bar alone, as a bar's first is; answer 9)
@@ -1146,10 +1176,10 @@ function drawArrange() {
   BWD = ui.abwd >= 12 ? arrZClamp(ui.abwd | 0) : AZOOM[zoomI()];
   const pw = BWD / 16, lanes = [...Array(ANR).keys()].map(arrLanes), lh = lanes.map((l) => l.reduce((n, q) => n + q.h, 0)), LR = ANR - 1;
   ARH = Math.max(14, Math.min(30, Math.floor((TABY - top - lh.reduce((a, b) => a + b, 0)) / ANR)));
-  const allH = ARH * ANR + lh.reduce((a, b) => a + b, 0), room = TABY - top;      // rows taller than the room: scrolled up and down by the wheel (528, answer 16; 557)
+  const rh = lanes.map((_, t) => arrRowH(t)), allH = rh.reduce((a, b) => a + b, 0) + lh.reduce((a, b) => a + b, 0), room = TABY - top;      // rows taller than the room: scrolled up and down by the wheel (528, answer 16; 557)
   arrY = Math.max(0, Math.min(Math.max(0, allH - room), arrY));      // (a fraction kept: a trackpad's small turns add up, 557)
-  { let y = top - Math.round(arrY); ARY = lanes.map((l, t) => { const at = y; y += ARH + lh[t]; return at; }); }
-  const AR = ARH, gridH = Math.min(room, ARY[LR] + AR + lh[LR] - top), last16 = Math.max(256, ...items.flat().map((i) => i.at + i.len), ...[...Array(ANR).keys()].map((t) => { const a = (rowTl(t) && rowTl(t).apts) || []; let m = 0; for (let i = 0; i < a.length; i += 3) m = Math.max(m, a[i]); return m; })) + 256;
+  { let y = top - Math.round(arrY); ARY = lanes.map((l, t) => { const at = y; y += rh[t] + lh[t]; return at; }); }
+  const gridH = Math.min(room, ARY[LR] + rh[LR] + lh[LR] - top), last16 = Math.max(256, ...items.flat().map((i) => i.at + i.len), ...[...Array(ANR).keys()].map((t) => { const a = (rowTl(t) && rowTl(t).apts) || []; let m = 0; for (let i = 0; i < a.length; i += 3) m = Math.max(m, a[i]); return m; })) + 256;
   if (playing && !drag && !two) { const at = (abar + frac) * BWD, px = at - arrX; if (px < 0 || px >= gw) arrX = at - (writing ? gw / 2 : gw / 8); }      // keep the playhead in sight: once it leaves the view, the view turns so it is at its left eighth, as Live turns the page (556; while written, in its middle); not while a hand drags, or two fingers are down (557)
   arrX = Math.max(0, Math.min(Math.max(0, last16 * pw - gw), arrX));
   const sx = Math.round(arrX), x16 = (p) => gx + Math.round(p * pw) - sx, bx = (b) => x16(b * 16), posAt = (p) => Math.max(0, Math.floor((p.x - ox - gx + sx) / pw));
@@ -1174,9 +1204,10 @@ function drawArrange() {
   // the tracks, down the left; then the returns and the master (526); clipped to the rows' room, which scrolls (528)
   clip = { x: 0, y: top, w: W, h: room };
   g.save(); g.beginPath(); g.rect(0, top, W, room); g.clip();
+  const edge = (y, w, h, o) => (y + h > top && y < TABY ? grip(0, Math.max(top, y), w, Math.min(TABY, y + h) - Math.max(top, y), o) : false);      // a handle, only where the rows show (560: one scrolled out of the room lay over the ruler)
   for (let t = 0; t < ANR; t++) {
-    const sx3 = t - 8, isStrip = t >= 8, T = isStrip ? null : tr(t), st3 = isStrip ? stripSt(sx3) : null;
-    const y = ARY[t], c = rowCol(t), isSel = isStrip ? showMaster && strip === sx3 : t === sel.t && !showMaster, name = rowName(t), ty = (AR - 8) >> 1, bc = brush(t), anyShown = rowLanes(t).some((l) => l.show), shown = lanes[t].length > 0, pts = aPoints(t);
+    const sx3 = t - 8, AR = rh[t], isStrip = t >= 8, T = isStrip ? null : tr(t), st3 = isStrip ? stripSt(sx3) : null;
+    const y = ARY[t], c = rowCol(t), isSel = isStrip ? showMaster && strip === sx3 : t === sel.t && !showMaster, name = rowName(t), ty = (ARH - 8) >> 1, bc = brush(t), anyShown = rowLanes(t).some((l) => l.show), shown = lanes[t].length > 0, pts = aPoints(t);
     let ly = y + AR;
     lanes[t].forEach(({ id, h, param }, li) => {        // its lanes' names, under it; a lane's lower edge is its height's handle
       const nm = laneName(t, id), gone = laneGone(t, id);
@@ -1186,7 +1217,7 @@ function drawArrange() {
         const py = ly + Math.max(0, Math.min(3, (h - 13) >> 1));
         button(TLW - 15, py, 12, 11, "+", false, { tip: "Add an automation lane to " + name, click: () => arrAddMenu(t, ox + TLW - 15, py + 12) }, c);
       }
-      const hy = ly + h - 1, hov = grip(0, hy - 2, W, 4, { tip: nm + " of " + name + " is " + h + " dots tall. Drag its lower edge for its height, 18 to 432; double-click for 18", cursor: "ns-resize",
+      const hy = ly + h - 1, hov = edge(hy - 2, W, 4, { tip: nm + " of " + name + " is " + h + " dots tall. Drag its lower edge for its height, 18 to 432; double-click for 18", cursor: "ns-resize",
         start: () => h, drag: (d, h0) => { const nh = Math.max(18, Math.min(ALHMAX, Math.round(h0 + d.dy))); if (nh !== alaneAt(t, id).h) send("w_arrview", t, 2, param, nh, id); }, dbl: () => { send("w_arrview", t, 2, param, 18, id); say(nm + " OF " + name.toUpperCase() + " IS 18 DOTS TALL AGAIN."); } });
       rect(0, hy, W, 1, hov || (drag && drag.r.cursor === "ns-resize" && Math.abs(drag.p.y - hy) < 3) ? INK : t === LR && id === lanes[t][lanes[t].length - 1].id ? INK : GREY);
       ly += h;
@@ -1197,13 +1228,13 @@ function drawArrange() {
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
       ntext(16, y + ty, stripName(sx3), !follows(t) ? DIM : isSel ? PAPER : c, 36);      // (DIM: it plays its session, 527)
     } else {
-      hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it; right-click for more", click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc); }, dbl: () => rename(t, 0, y + ((AR - HEAD) >> 1)), menu: () => trackMenu(t) });
+      hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it; right-click for more", click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc); }, dbl: () => rename(t, 0, y + ((ARH - HEAD) >> 1)), menu: () => trackMenu(t) });
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
       rect(2, y + ty - 1, 11, 9, isSel ? PAPER : c);
       text(5, y + ty, t + 1, isSel ? c : PAPER);
       ntext(16, y + ty, name, !follows(t) ? DIM : isSel ? PAPER : INK, 36);      // (DIM: it plays its session, 527)
     }
-    const by = y + ((AR - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); }, used3 = isStrip ? st3.used : T.used;
+    const by = y + ((ARH - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); }, used3 = isStrip ? st3.used : T.used;
     put(56, 22, "C" + (bc + 1), false, { tip: name + " lays down clip " + (bc + 1) + " when you drag along its row. Click to choose another",
       click: () => openMenu(ox + 56, by + 12, "LAY DOWN", Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (used3 >> k & 1 ? "" : "  EMPTY"), on: k === bc, pick: () => { arrClip[t] = k; } }))) });
     if (isStrip) {                                      // a strip has no solo and no arm; a return has its mute, the master none (526)
@@ -1224,7 +1255,9 @@ function drawArrange() {
       const bg = pts ? (isSel ? PAPER : c) : OFF, fg = pts ? (isSel ? c : PAPER) : c;
       rect(119, by, 12, 11, PAPER); fillr(119, by, 12, 11, bg); if (lo) box(119, by, 12, 11, INK); laneSign(121, by + 2, fg, shown);
     }
-    rect(0, y + AR - 1, W, 1, t === LR && !shown ? INK : GREY);
+    const he = edge(y + AR - 2, TLW - 1, 3, { tip: name + " is " + AR + " dots tall. Drag its lower edge for its height, up to 432; double-click for small", cursor: "ns-resize",
+      start: () => AR, drag: (d, h0) => { const nh = Math.min(ALHMAX, Math.round(h0 + d.dy)), v = nh <= ARH ? 0 : nh; if (v !== ((rowTl(t) && rowTl(t).ah) | 0)) send("w_arrview", t, 3, 0, v); }, dbl: () => { send("w_arrview", t, 3, 0, 0); say(name.toUpperCase() + " IS SMALL AGAIN."); } });
+    rect(0, y + AR - 1, W, 1, t === LR && !shown ? INK : GREY); if (he) rect(0, y + AR - 1, TLW - 1, 1, INK);
   }
   g.restore(); clip = null;
   // the timeline: clipped to its own part of the screen
@@ -1276,7 +1309,7 @@ function drawArrange() {
   const clip0 = clip; clip = { x: gx, y: top, w: gw, h: room };      // the rows: clipped to their room, which scrolls (528)
   g.save(); g.beginPath(); g.rect(gx, top, gw, room); g.clip();
   for (let t = 0; t < ANR; t++) {                      // the rows of items (the strips' too: 526)
-    const y = ARY[t], c = rowCol(t), name = rowName(t), bc = brush(t), two = AR >= 22;
+    const y = ARY[t], c = rowCol(t), name = rowName(t), bc = brush(t), AR = rh[t], two = AR >= 22;
     { let ly = y + AR; lanes[t].forEach(({ id, h }) => { arrLane(t, id, ly, h, gx, gw, x16(0), pw, 0, 1e9, writing ? WRITING_WHY : null); ly += h; }); }
     const paint = (p0) => { const e = afloor(posAt(mouse)), a = Math.min(p0, e), b = Math.max(p0, e) + agrid(); ghost = { t, at: a, len: b - a, clip: bc, off: 0 }; };
     hit(gx, y, gw, AR - 1, { tip: writing ? WRITING_WHY : mp >= 0 ? name + ", " + posWords(afloor(mp)) + ", empty. Drag along to lay clip " + (bc + 1) + " here; double-click for four bars of it" + (arrCopy ? "; right-click to paste the copied item" : "") : "",
@@ -1319,7 +1352,7 @@ function drawArrange() {
       const ink = here ? PAPER : INK, lx = x + 3, lyy = y + (two ? 3 : (AR - 8) >> 1);
       if (linked && w > 24) { chainSign(lx, lyy, here ? PAPER : c); if (w > 34) ntext(lx + 10, lyy, label, ink, w - 14); }
       else if (w > 14) ntext(lx, lyy, label, ink, w - 4);
-      if (two) { rect(x + 1, y + 11, w - 2, 1, over || me ? c : fade(c, 0.6)); dith(x + 2, y + 13, w - 4, AR - 17, APAT[t % 8], c); }
+      if (two) { rect(x + 1, y + 11, w - 2, 1, over || me ? c : fade(c, 0.6)); if (AR < ARTALL || !arrMini(t, it, x, w, y + 13, AR - 17, x16, gx, W, c)) dith(x + 2, y + 13, w - 4, AR - 17, APAT[t % 8], c); }
       else if (w - lw > 6) dith(x + lw + 2, y + 3, w - lw - 4, AR - 7, APAT[t % 8], c);
     }
     if (ghost && ghost.t === t) {                       // where a dragged or new item would lie

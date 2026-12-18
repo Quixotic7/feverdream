@@ -3479,6 +3479,53 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.colour559Result = out; console.log("A TRACK'S OWN COLOUR page check", JSON.stringify(out));
     return out;
   },
+  // Taller rows that show their clips' notes (docs/M0-AUDIT.md 560): a row's lower edge dragged makes it that tall, the others as they
+  // were, kept with the project; a double click makes it small again, said; the same on a return's row. From 40 dots an item has its
+  // notes under its name: the clip's loop repeated from the item's offset, pitch up, its lowest note at the foot and its highest at
+  // the top, an octave at least; a kit's, a row a pad that has notes. Below 40, and for a strip's clip, the tint as before. A handle
+  // scrolled out of the room is not over the ruler. -> fdSelfTest.tall560Result
+  tall560: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const arrX0 = arrX, arrY0 = arrY, t = 1, base = 512, ah = (q) => (rowTl(q) && rowTl(q).ah) | 0;
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 96; setArrange(true); arrY = 0; send("w_arrgrid", 0, 3); await wait(400); frame1(); frame1();
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, small = ARH, off0 = () => { mouse = { x: -1, y: -1 }; frame1(); };
+    const edgeOf = (q) => hits.filter((h) => (h.tip || "").startsWith(rowName(q) + " is ") && h.cursor === "ns-resize").pop();
+    const pull = async (q, to) => { off0(); const h = edgeOf(q), dy = to - arrRowH(q), y = h.y + 1; ev("pointermove", ox0 + 40, y); ev("pointerdown", ox0 + 40, y); for (let i = 1; i <= 4; i++) { ev("pointermove", ox0 + 40, y + Math.round(dy * i / 4)); frame1(); } ev("pointerup", ox0 + 40, y + dy); await wait(400); off0(); };
+    // the handle
+    off0(); const e0 = edgeOf(t); out.tip = !!e0 && e0.tip === rowName(t) + " is " + small + " dots tall. Drag its lower edge for its height, up to 432; double-click for small";
+    const y3 = ARY[3]; await pull(t, 80); out.tall = ah(t) === 80 && arrRowH(t) === 80 && ARH === small && ARY[3] - y3 === 80 - small && arrRowH(2) === small;
+    // a clip of three notes over two bars, laid from its ninth step for three bars
+    const k = [...Array(16).keys()].find((q) => q > 0 && !((tr(t).used | madeOf(t)) >> q & 1));
+    newClip(t, k); await wait(300); send("w_clipspan", t, k, 0, 32, 2); await wait(200);
+    for (const [s, p] of [[0, 48], [4, 60], [16, 72]]) send("w_toggle", t, k, s, p);
+    send("w_arrlay", t, base, 48, k, 8); await wait(500); frame1(); arrX = base * 6 - 60; off0();
+    const X = (p) => gx + Math.round(p * 6) - Math.round(arrX) + 2, Y = (d) => ARY[t] + 13 + d, c = tcol(t), ph = 80 - 17, col = (p) => { const l = []; for (let d = 0; d < ph; d++) if (is(X(p), Y(d), c)) l.push(d); return l.join(); };
+    out.high = col(520) === "0,1" && col(552) === "0,1"; out.low = col(536) === (ph - 2) + "," + (ph - 1); out.mid = col(540) === "30,31"; out.none = col(508) === "" && col(512) === "" && col(528) === "";
+    send("w_cliploop", t, k, 16, 16); await wait(500); off0(); out.loop = col(520) === "30,31,32" && col(536) === col(520) && col(552) === col(520) && col(540) === "";      // (its second bar alone; one pitch: an octave, the note in the middle)
+    send("w_cliploop", t, k, 0, 32); await wait(300);
+    await pull(t, 39); out.under40 = arrRowH(t) === 39 && !is(X(536), Y(39 - 17 - 2), c) && !is(X(536), Y(39 - 17 - 1), c);
+    { off0(); const h = edgeOf(t); for (let i = 0; i < 2; i++) { ev("pointermove", ox0 + 40, h.y + 1); ev("pointerdown", ox0 + 40, h.y + 1); ev("pointerup", ox0 + 40, h.y + 1); } await wait(400); off0(); out.small = ah(t) === 0 && arrRowH(t) === small && heard() === rowName(t).toUpperCase() + " IS SMALL AGAIN."; }
+    // a kit's: a row a pad that has notes
+    const kt = [...Array(8).keys()].find((q) => tr(q).type === 2), kc = kt === undefined ? -1 : [...Array(16).keys()].find((q) => new Set(clipOf(model, kt, q).notes.map((n) => n[2])).size > 1);
+    if (kc >= 0) {
+      send("w_arrlay", kt, base, 16, kc, 0); send("w_arrview", kt, 3, 0, 100); await wait(500); off0();
+      const pads = new Set(clipOf(model, kt, kc).notes.filter((n) => n[0] < 16).map((n) => n[2])).size, kn = new Set(clipOf(model, kt, kc).notes.map((n) => n[2])).size; let runs = 0, was = false;
+      for (let d = 0; d < 83; d++) { let any = false; for (let x = X(base) + 1; x < X(base + 16) - 6; x++) if (is(x, ARY[kt] + 13 + d, tcol(kt))) { any = true; break; } if (any && !was) runs++; was = any; }
+      out.kit = pads === kn ? runs === kn : runs > 0 && runs <= kn; send("w_arrview", kt, 3, 0, 0); await wait(300);
+    }
+    // a return's row: its height, its tint
+    const r0 = ah(8); send("w_arrview", 8, 3, 0, 60); await wait(400); off0(); out.strip = r0 === 0 && arrRowH(8) === 60 && arrMini(8, { clip: 0 }) === false; send("w_arrview", 8, 3, 0, 0); await wait(300);
+    // scrolled away: no handle over the ruler
+    send("w_arrview", 0, 3, 0, 432); await wait(400); arrY = 425; off0(); const top = SY + LSH + HEAD; out.clear = hits.filter((h) => h.cursor === "ns-resize" && h.x < gx && / dots tall\. Drag its lower edge/.test(h.tip || "")).every((h) => h.y >= top && h.y + h.h <= TABY);
+    arrX = arrX0; arrY = arrY0;
+    out.ok = ["tip", "tall", "high", "low", "mid", "none", "loop", "under40", "small", "kit", "strip", "clear"].every((q) => out[q]);
+    window.fdSelfTest.tall560Result = out; console.log("TALL ROWS AND THEIR NOTES page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -4380,7 +4427,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

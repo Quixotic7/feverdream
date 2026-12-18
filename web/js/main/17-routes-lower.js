@@ -1096,7 +1096,7 @@ function drawStatus() {
     const big = carryBrowsed() && inBig();               // (inside a large view: round the large view, in the lane owner's colour: X2, 351)
     if (big && (sd >= 0 || t >= 0)) box(TOPX, SY, W - TOPX, TABY - SY, sd >= 0 ? SCOL[sd] : tcol(t));
     else if (sd >= 0) { if (mouse.y < TABY) box(TOPX + (8 + sd) * CW, SY, CW - 1, TABY - SY, SCOL[sd]); else box(BWID, TABY, W - BWID, H - STAT - TABY, SCOL[sd]); }
-    if (t >= 0 && !big && carry.move == null && carry.mmove == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(TOPX, ARY[t], W - TOPX, ARH - 1, tcol(t)); else if (mouse.y < TABY) box(TOPX + t * CW, SY, CW - 1, TABY - SY, tcol(t)); else box(BWID, TABY, W - BWID, H - STAT - TABY, tcol(t)); }
+    if (t >= 0 && !big && carry.move == null && carry.mmove == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(TOPX, ARY[t], W - TOPX, arrRowH(t) - 1, tcol(t)); else if (mouse.y < TABY) box(TOPX + t * CW, SY, CW - 1, TABY - SY, tcol(t)); else box(BWID, TABY, W - BWID, H - STAT - TABY, tcol(t)); }
     const cc = carry.clip ? (carry.clip.t < 0 ? SCOL[-1 - carry.clip.t] : tcol(carry.clip.t)) : null;     // a clip carried: the slot under the pointer framed in its colour, and only that (369)
     if (cc) { const to = slotAt(); if (to && !(to.t === carry.clip.t && to.k === carry.clip.k)) box(TOPX + (to.t < 0 ? 7 - to.t : to.t) * CW + 1, rowY(to.k), CW - 3, ROW - 1, cc); }
     const tag = ((carry.pad != null || carry.clip) && cmdHeld && !carry.clip ? "+ LAYER " : (carry.pad != null || carry.clip) && altHeld ? "+ " : "") + carry.label;      // (a copy, while Alt is held; more layers for the pad under it, while Cmd or Ctrl is)
