@@ -42,8 +42,9 @@ let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W i
 // of its track's colour, and white says now: the playhead, the chosen thing, what is under the pointer.
 const INK = "#eae6d4", PAPER = "#0f1219", PANEL = "#1a1e2a", WELL = "#0b0d13", OFF = "#2c3242", REC = "#ef4b3f", LINE = "#2c3242", GREY = "#3a4256", DIM = "#9aa1b5";
 // The tracks' eight colours, the Move's (core/model.c FD_TRACK_RGB): orange, amber, yellow, chartreuse, turquoise, sky,
-// periwinkle, purple; track n's is colour n. Everything in a track's colour asks tcol for it (docs/M0-AUDIT.md 558)
-const PAL = ["#ff6e14", "#ffaa00", "#ffe61e", "#96eb28", "#1edcbe", "#3caaff", "#8282ff", "#b45aff"], tcol = (t) => PAL[t];
+// periwinkle, purple; track n's is colour n until it is given another. Everything in a track's colour asks tcol for it (docs/M0-AUDIT.md 558)
+const PAL = ["#ff6e14", "#ffaa00", "#ffe61e", "#96eb28", "#1edcbe", "#3caaff", "#8282ff", "#b45aff"], COLN = ["ORANGE", "AMBER", "YELLOW", "CHARTREUSE", "TURQUOISE", "SKY", "PERIWINKLE", "PURPLE"];
+const ownCol = (t) => (model && model.tracks && model.tracks[t] ? model.tracks[t].col : undefined), tcol = (t) => PAL[ownCol(t) ?? t];      // (a track's "col" is there only when it is not its default: 559)
 const ZPAL = ["#f07a28", "#f2d22e", "#4bd26b", "#2cc6d2", "#4c8df6", "#9b7bff", "#f25fa7", "#a8d24b"];      // the ZONES panel's groups and its frames: no track's colour
 const ACC = { top: "#f07a28", browser: "#2cc6d2", dev: "#2cc6d2", clip: "#f2d22e", fx: "#f07a28", mix: "#4bd26b", ok: "#4bd26b", warn: "#f2d22e" };
 let FG = INK;                                           // what a shape is drawn in when it names no colour: a device's own colour while its picture is drawn

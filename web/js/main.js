@@ -42,8 +42,9 @@ let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W i
 // of its track's colour, and white says now: the playhead, the chosen thing, what is under the pointer.
 const INK = "#eae6d4", PAPER = "#0f1219", PANEL = "#1a1e2a", WELL = "#0b0d13", OFF = "#2c3242", REC = "#ef4b3f", LINE = "#2c3242", GREY = "#3a4256", DIM = "#9aa1b5";
 // The tracks' eight colours, the Move's (core/model.c FD_TRACK_RGB): orange, amber, yellow, chartreuse, turquoise, sky,
-// periwinkle, purple; track n's is colour n. Everything in a track's colour asks tcol for it (docs/M0-AUDIT.md 558)
-const PAL = ["#ff6e14", "#ffaa00", "#ffe61e", "#96eb28", "#1edcbe", "#3caaff", "#8282ff", "#b45aff"], tcol = (t) => PAL[t];
+// periwinkle, purple; track n's is colour n until it is given another. Everything in a track's colour asks tcol for it (docs/M0-AUDIT.md 558)
+const PAL = ["#ff6e14", "#ffaa00", "#ffe61e", "#96eb28", "#1edcbe", "#3caaff", "#8282ff", "#b45aff"], COLN = ["ORANGE", "AMBER", "YELLOW", "CHARTREUSE", "TURQUOISE", "SKY", "PERIWINKLE", "PURPLE"];
+const ownCol = (t) => (model && model.tracks && model.tracks[t] ? model.tracks[t].col : undefined), tcol = (t) => PAL[ownCol(t) ?? t];      // (a track's "col" is there only when it is not its default: 559)
 const ZPAL = ["#f07a28", "#f2d22e", "#4bd26b", "#2cc6d2", "#4c8df6", "#9b7bff", "#f25fa7", "#a8d24b"];      // the ZONES panel's groups and its frames: no track's colour
 const ACC = { top: "#f07a28", browser: "#2cc6d2", dev: "#2cc6d2", clip: "#f2d22e", fx: "#f07a28", mix: "#4bd26b", ok: "#4bd26b", warn: "#f2d22e" };
 let FG = INK;                                           // what a shape is drawn in when it names no colour: a device's own colour while its picture is drawn
@@ -4057,11 +4058,18 @@ function stripTrackMenu(t) {
     ...(fxCount(t) ? [{ label: "SAVE AS A RACK", tip: name + "'s effects, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master. Its mix is not in it", pick: () => saveFxRackAsk(t) }] : []),
     { label: "LOAD A RACK", tip: "One of your effects racks in place of " + name + "'s effects, macros and modulators. Undo brings back what it had", pick: () => setTimeout(() => rackMenu(t, x - BWID, y), 0) }]);
 }
+// A track's colour (559): the eight as swatches, DEFAULT, its number's own, before them; each a step of undo
+function trackColours(t, x, y) {
+  const own = ownCol(t), name = trackName(t), all = [{ name: "DEFAULT", c: PAL[t], on: own === undefined, a: -1 }, ...PAL.map((c, i) => ({ name: COLN[i], c, on: own === i, a: i }))];
+  const sw = all.map((q) => ({ ...q, pick: () => { send("w_trackcol", t, q.a); say(name + " IS NOW " + COLN[q.a < 0 ? t : q.a] + "."); } }));
+  openMenu(x, y, "COLOUR", [0, 4, 8].map((i) => ({ sw: sw.slice(i, i + 4) })));
+}
 function trackMenu(t) {
   if (t < 0) return stripTrackMenu(t);
   const T = tr(t), name = trackName(t), x = mouse.x, y = mouse.y;
   openMenu(x, y, "TRACK " + (t + 1) + " " + name, [
     { label: "RENAME", tip: "Give " + name + " a name of up to eleven letters", pick: () => { if (arrange) setArrange(false); rename(t, Math.min(t * CW, W - 88), SY); } },
+    { label: "COLOUR", tip: "Give this track another colour", pick: () => setTimeout(() => trackColours(t, x, y), 0) },
     { label: "KIND OF TRACK", tip: name + " is " + KINDS[T.type][1] + ". Make it another kind: a synth, a sampler, a kit or an audio track", pick: () => setTimeout(() => kindMenu(t, x - BWID, y), 0) },
     { label: T.mute ? "UNMUTE" : "MUTE", tip: T.mute ? "Let " + name + " be heard again" : "Silence " + name, pick: () => send("w_mute", t, T.mute ? 0 : 1) },
     { label: T.solo ? "END THE SOLO" : "SOLO", tip: T.solo ? "Let the other tracks back in" : "Hear " + name + " alone", pick: () => send("w_solo", t, T.solo ? 0 : 1) },
@@ -4780,7 +4788,7 @@ function drawArrange() {
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
       ntext(16, y + ty, stripName(sx3), !follows(t) ? DIM : isSel ? PAPER : c, 36);      // (DIM: it plays its session, 527)
     } else {
-      hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it", click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc); }, dbl: () => rename(t, 0, y + ((AR - HEAD) >> 1)) });
+      hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it; right-click for more", click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc); }, dbl: () => rename(t, 0, y + ((AR - HEAD) >> 1)), menu: () => trackMenu(t) });
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
       rect(2, y + ty - 1, 11, 9, isSel ? PAPER : c);
       text(5, y + ty, t + 1, isSel ? c : PAPER);
@@ -5864,14 +5872,23 @@ function drawMenu(again) {                              // a list to choose from
   if (!menu) return;
   // A divider ({ sep: true }) is a thin line between groups, 5 dots high, and is not a choice
   // Opened by a finger, a row is up to twice as tall, as much as the screen's height allows
-  const SEPH = 5, rows = menu.items, c = tcol(sel.t), w = Math.max(tw(menu.title) + 8, ...rows.filter((i) => !i.sep && !i.seg).map((i) => tw(i.label) + 20), ...rows.filter((i) => i.seg).map((i) => i.seg.reduce((a, l) => a + tw(l) + 16, 6))), nr = rows.filter((i) => !i.sep).length, ns = rows.length - nr;
-  const RH = menu.finger ? Math.max(11, Math.min(22, Math.floor((H - STAT - SY - 18 - ns * SEPH) / Math.max(1, nr)))) : 11, TY = (RH - 7) >> 1, h = 14 + rows.reduce((a, i) => a + (i.sep ? SEPH : RH), 0);
+  const SEPH = 5, rows = menu.items, c = tcol(sel.t), w = Math.max(tw(menu.title) + 8, ...rows.filter((i) => !i.sep && !i.seg && !i.sw).map((i) => tw(i.label) + 20), ...rows.filter((i) => i.seg).map((i) => i.seg.reduce((a, l) => a + tw(l) + 16, 6)), ...rows.filter((i) => i.sw).map(() => 4 * 20 + 4)), nr = rows.filter((i) => !i.sep).length, ns = rows.length - nr;
+  const RH = menu.finger ? Math.max(11, Math.min(22, Math.floor((H - STAT - SY - 18 - ns * SEPH) / Math.max(1, nr)))) : 11, TY = (RH - 7) >> 1, SWH = menu.finger ? 22 : 15, h = 14 + rows.reduce((a, i) => a + (i.sep ? SEPH : i.sw ? SWH : RH), 0);
   const x = Math.max(2, Math.min(FW - w - 2, menu.x)), y = Math.max(SY, Math.min(H - STAT - h - 1, menu.y));
   hitm(0, 0, FW, H, { tip: "Click away to shut the list", click: () => { menu = null; } });
   panel(x - 2, y - 2, w + 4, h + 4, c); fillr(x, y, w, 11, c); text(x + 4, y + 2, menu.title, PAPER);
   let ry = y + 12;
   rows.forEach((it) => {
     if (it.sep) { rect(x + 6, ry + 2, w - 12, 1, LINE); ry += SEPH; return; }
+    if (it.sw) {                                        // swatches, four a row, each with its name on hover, the one in use marked (a track's colours: 559)
+      const ww = Math.floor((w - 4) / 4);
+      it.sw.forEach((q, i) => {
+        const px = x + 2 + i * ww, ov = hitm(px, ry, ww, SWH, { tip: q.name, click: () => { menu = null; q.pick(); } });
+        fillr(px + 2, ry + 2, ww - 4, SWH - 4, q.c); if (ov) box(px + 1, ry + 1, ww - 2, SWH - 2, INK);
+        if (q.on) rect(px + ((ww - 5) >> 1), ry + ((SWH - 5) >> 1), 5, 5, PAPER);
+      });
+      ry += SWH; return;
+    }
     if (it.seg) {                                       // one bar of parts (a mode group, round at its outer ends only): a click on a part chooses it, and the list stays
       const iy = ry + 1, n = it.seg.length, need = it.seg.map((l) => tw(l) + 16), sum = need.reduce((a, b) => a + b, 0);
       let px = x + 3;
@@ -10639,6 +10656,42 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.colour558Result = out; console.log("THE TRACKS' COLOURS page check", JSON.stringify(out));
     return out;
   },
+  // A track's own colour (docs/M0-AUDIT.md 559): the list on its name, in the session and in the arranger, has COLOUR after RENAME; its
+  // swatches DEFAULT, then the eight, four a row, each named on hover, the one in use marked; one chosen colours the track
+  // everywhere, said, a step of undo each; DEFAULT gives its own back. -> fdSelfTest.colour559Result
+  colour559: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const hex = (d) => "#" + d.map((v) => v.toString(16).padStart(2, "0")).join(""), dot = (x, y) => hex(window.fdSelfTest.dot(x, y)), t = 1, arrY0 = arrY;
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const click = async (x, y) => { ev("pointermove", x, y); ev("pointerdown", x, y); ev("pointerup", x, y); await wait(500); frame1(); };
+    const rclick = (x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new MouseEvent("contextmenu", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 2, bubbles: true, cancelable: true })); frame1(); };
+    const names9 = ["DEFAULT", "ORANGE", "AMBER", "YELLOW", "CHARTREUSE", "TURQUOISE", "SKY", "PERIWINKLE", "PURPLE"], nm = () => trackName(t);
+    const sws = () => hits.filter((q) => names9.includes(q.tip) && q.click);      // (the list is drawn over all: its hits)
+    const open = async (x, y) => { rclick(x, y); const i = menu ? menu.items.findIndex((q) => q.label === "COLOUR") : -1, it = i >= 0 ? menu.items[i] : null; out.row = i === 1 && it.tip === "Give this track another colour"; if (it) { menu = null; it.pick(); await wait(50); frame1(); } return sws(); };
+    const marks = () => menu.items.flatMap((q) => q.sw).filter((q) => q.on).map((q) => q.name).join();
+    if (showMaster) { showMaster = false; strip = -1; }
+    ui.bopen = false; setArrange(false); mixView = false; select(t, 0); await wait(300); frame1();
+    const ox = OX, hx = TOPX + t * CW + 30, hy = SY + 5;
+    let s = await open(hx, hy);
+    out.nine = s.map((q) => q.tip).join() === names9.join(); out.fours = s.length === 9 && new Set(s.map((q) => q.y)).size === 3 && s[0].y === s[3].y && s[4].y === s[7].y;
+    out.shown = s.length === 9 && dot(s[6].x + 3, s[6].y + 3) === PAL[5] && dot(s[0].x + 3, s[0].y + 3) === PAL[t]; out.markDefault = marks() === "DEFAULT";
+    if (s[6]) await click(s[6].x + 6, s[6].y + 6);
+    out.sky = !menu && model.tracks[t].col === 5 && tcol(t) === PAL[5] && heard() === nm() + " IS NOW SKY.";
+    mouse = { x: -1, y: -1 }; frame1(); out.header = dot(TOPX + t * CW + 8, SY + 2) === PAL[5];
+    // the arranger's row: the same list
+    setArrange(true); arrY = 0; await wait(300); frame1(); const ax = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x;
+    mouse = { x: -1, y: -1 }; frame1(); out.arrRow = dot(ax + 1, ARY[t] + 1) === PAL[5];
+    s = await open(ax + 25, ARY[t] + 6); out.markOne = s.length === 9 && marks() === "SKY"; if (s[8]) await click(s[8].x + 6, s[8].y + 6);
+    out.purple = model.tracks[t].col === 7 && heard() === nm() + " IS NOW PURPLE.";
+    const undo = async () => { send("w_undo", 0); await wait(500); frame1(); };
+    await undo(); out.undoOne = model.tracks[t].col === 5; await undo(); out.undoTwo = model.tracks[t].col === undefined && tcol(t) === PAL[t];
+    send("w_trackcol", t, 5); await wait(400); s = await open(ax + 25, ARY[t] + 6); if (s[0]) await click(s[0].x + 6, s[0].y + 6);
+    out.back = model.tracks[t].col === undefined && heard() === nm() + " IS NOW AMBER.";
+    arrY = arrY0;
+    out.ok = ["row", "nine", "fours", "shown", "markDefault", "sky", "header", "arrRow", "markOne", "purple", "undoOne", "undoTwo", "back"].every((k) => out[k]);
+    window.fdSelfTest.colour559Result = out; console.log("A TRACK'S OWN COLOUR page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -11540,7 +11593,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

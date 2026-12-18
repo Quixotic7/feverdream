@@ -29,14 +29,23 @@ function drawMenu(again) {                              // a list to choose from
   if (!menu) return;
   // A divider ({ sep: true }) is a thin line between groups, 5 dots high, and is not a choice
   // Opened by a finger, a row is up to twice as tall, as much as the screen's height allows
-  const SEPH = 5, rows = menu.items, c = tcol(sel.t), w = Math.max(tw(menu.title) + 8, ...rows.filter((i) => !i.sep && !i.seg).map((i) => tw(i.label) + 20), ...rows.filter((i) => i.seg).map((i) => i.seg.reduce((a, l) => a + tw(l) + 16, 6))), nr = rows.filter((i) => !i.sep).length, ns = rows.length - nr;
-  const RH = menu.finger ? Math.max(11, Math.min(22, Math.floor((H - STAT - SY - 18 - ns * SEPH) / Math.max(1, nr)))) : 11, TY = (RH - 7) >> 1, h = 14 + rows.reduce((a, i) => a + (i.sep ? SEPH : RH), 0);
+  const SEPH = 5, rows = menu.items, c = tcol(sel.t), w = Math.max(tw(menu.title) + 8, ...rows.filter((i) => !i.sep && !i.seg && !i.sw).map((i) => tw(i.label) + 20), ...rows.filter((i) => i.seg).map((i) => i.seg.reduce((a, l) => a + tw(l) + 16, 6)), ...rows.filter((i) => i.sw).map(() => 4 * 20 + 4)), nr = rows.filter((i) => !i.sep).length, ns = rows.length - nr;
+  const RH = menu.finger ? Math.max(11, Math.min(22, Math.floor((H - STAT - SY - 18 - ns * SEPH) / Math.max(1, nr)))) : 11, TY = (RH - 7) >> 1, SWH = menu.finger ? 22 : 15, h = 14 + rows.reduce((a, i) => a + (i.sep ? SEPH : i.sw ? SWH : RH), 0);
   const x = Math.max(2, Math.min(FW - w - 2, menu.x)), y = Math.max(SY, Math.min(H - STAT - h - 1, menu.y));
   hitm(0, 0, FW, H, { tip: "Click away to shut the list", click: () => { menu = null; } });
   panel(x - 2, y - 2, w + 4, h + 4, c); fillr(x, y, w, 11, c); text(x + 4, y + 2, menu.title, PAPER);
   let ry = y + 12;
   rows.forEach((it) => {
     if (it.sep) { rect(x + 6, ry + 2, w - 12, 1, LINE); ry += SEPH; return; }
+    if (it.sw) {                                        // swatches, four a row, each with its name on hover, the one in use marked (a track's colours: 559)
+      const ww = Math.floor((w - 4) / 4);
+      it.sw.forEach((q, i) => {
+        const px = x + 2 + i * ww, ov = hitm(px, ry, ww, SWH, { tip: q.name, click: () => { menu = null; q.pick(); } });
+        fillr(px + 2, ry + 2, ww - 4, SWH - 4, q.c); if (ov) box(px + 1, ry + 1, ww - 2, SWH - 2, INK);
+        if (q.on) rect(px + ((ww - 5) >> 1), ry + ((SWH - 5) >> 1), 5, 5, PAPER);
+      });
+      ry += SWH; return;
+    }
     if (it.seg) {                                       // one bar of parts (a mode group, round at its outer ends only): a click on a part chooses it, and the list stays
       const iy = ry + 1, n = it.seg.length, need = it.seg.map((l) => tw(l) + 16), sum = need.reduce((a, b) => a + b, 0);
       let px = x + 3;

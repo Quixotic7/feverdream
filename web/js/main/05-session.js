@@ -467,11 +467,18 @@ function stripTrackMenu(t) {
     ...(fxCount(t) ? [{ label: "SAVE AS A RACK", tip: name + "'s effects, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master. Its mix is not in it", pick: () => saveFxRackAsk(t) }] : []),
     { label: "LOAD A RACK", tip: "One of your effects racks in place of " + name + "'s effects, macros and modulators. Undo brings back what it had", pick: () => setTimeout(() => rackMenu(t, x - BWID, y), 0) }]);
 }
+// A track's colour (559): the eight as swatches, DEFAULT, its number's own, before them; each a step of undo
+function trackColours(t, x, y) {
+  const own = ownCol(t), name = trackName(t), all = [{ name: "DEFAULT", c: PAL[t], on: own === undefined, a: -1 }, ...PAL.map((c, i) => ({ name: COLN[i], c, on: own === i, a: i }))];
+  const sw = all.map((q) => ({ ...q, pick: () => { send("w_trackcol", t, q.a); say(name + " IS NOW " + COLN[q.a < 0 ? t : q.a] + "."); } }));
+  openMenu(x, y, "COLOUR", [0, 4, 8].map((i) => ({ sw: sw.slice(i, i + 4) })));
+}
 function trackMenu(t) {
   if (t < 0) return stripTrackMenu(t);
   const T = tr(t), name = trackName(t), x = mouse.x, y = mouse.y;
   openMenu(x, y, "TRACK " + (t + 1) + " " + name, [
     { label: "RENAME", tip: "Give " + name + " a name of up to eleven letters", pick: () => { if (arrange) setArrange(false); rename(t, Math.min(t * CW, W - 88), SY); } },
+    { label: "COLOUR", tip: "Give this track another colour", pick: () => setTimeout(() => trackColours(t, x, y), 0) },
     { label: "KIND OF TRACK", tip: name + " is " + KINDS[T.type][1] + ". Make it another kind: a synth, a sampler, a kit or an audio track", pick: () => setTimeout(() => kindMenu(t, x - BWID, y), 0) },
     { label: T.mute ? "UNMUTE" : "MUTE", tip: T.mute ? "Let " + name + " be heard again" : "Silence " + name, pick: () => send("w_mute", t, T.mute ? 0 : 1) },
     { label: T.solo ? "END THE SOLO" : "SOLO", tip: T.solo ? "Let the other tracks back in" : "Hear " + name + " alone", pick: () => send("w_solo", t, T.solo ? 0 : 1) },
@@ -1190,7 +1197,7 @@ function drawArrange() {
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
       ntext(16, y + ty, stripName(sx3), !follows(t) ? DIM : isSel ? PAPER : c, 36);      // (DIM: it plays its session, 527)
     } else {
-      hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it", click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc); }, dbl: () => rename(t, 0, y + ((AR - HEAD) >> 1)) });
+      hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it; right-click for more", click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc); }, dbl: () => rename(t, 0, y + ((AR - HEAD) >> 1)), menu: () => trackMenu(t) });
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
       rect(2, y + ty - 1, 11, 9, isSel ? PAPER : c);
       text(5, y + ty, t + 1, isSel ? c : PAPER);

@@ -18259,3 +18259,21 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 71 of
 71 and 71 of 71, `restored.ok` true for every test of both.
+
+## 559. A track given another colour on the page: COLOUR, its swatches (docs/ARRANGER-FEEDBACK-SPEC.md 2, page part; answer 1)
+
+- `web/js/main/05-session.js` (`trackMenu`): the row COLOUR after RENAME, tip `Give this track another colour`. It opens the list
+  COLOUR (`trackColours`): DEFAULT, drawn in the track's own colour, then the eight in the Move's order, four a row, each
+  named on hover. One is marked: the colour given, or DEFAULT while the track has its default. A choice sends
+  `TRACK_COLOUR` (134, Builder E's 548; -1 for DEFAULT) and says `{TRACK} IS NOW {COLOUR}.`, for DEFAULT the colour it gives.
+- The arranger's row header opens the track's list by a right-click, as the session's column header does; before it had
+  none (a return's and the master's had theirs).
+- `web/js/main/07-device-bar.js` (`drawMenu`): a row of swatches (`sw`), 15 dots tall, 22 in a list opened by a finger.
+- `web/js/main/01-drawing.js`: `tcol(t)` reads the track's `col`, there only when it is not its default; the colours' names
+  (`COLN`). `web/js/cmds.js`: `w_trackcol`, sent with no flag, so each choice is a step of undo of its own.
+- Self-test `colour559`: the list in the session and in the arranger, the nine swatches, four a row, the marks; SKY, then
+  PURPLE, each said and shown in the header and the row, two undos one after the other; DEFAULT back.
+- `docs/WEB.md`: a track's colour; the ordered run is 72 (`colour559` after `colour558`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 72 of
+72 and 72 of 72, `restored.ok` true for every test of both.
