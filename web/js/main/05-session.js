@@ -756,8 +756,8 @@ nameIn.addEventListener("blur", () => renameEnd(true));
 // across an empty stretch to lay the track's chosen clip there (its C button chooses which); drag an item to move it
 // and its right edge to change its length; Delete takes the chosen one out. On the ruler a click moves the playhead.
 // Over the ruler, the loop strip (docs/M0-AUDIT.md 512): the loop drawn in it, dragged by its ends or its middle, or
-// drawn anew where there is none; a click on it, or on the LOOP switch at the ruler's left, turns it on or off. While
-// this view is up the timeline plays, not the session's launches.
+// drawn anew where there is none; a click on it, or on the LOOP switch at the ruler's left, turns it on or off. What
+// plays is each track's own: its arrangement or its session (527), whatever view is up.
 // The timeline counts in sixteenths, sixteen to a bar (docs/mockups/arranger/NOTES.md 3). GRID: what laying, moving,
 // trimming, splitting, the loop, the playhead's click and a lane's points land on. BWD: a bar's width in dots, any
 // whole number from 12 to 96 (513): the page's own (ui.abwd), the project keeping the nearest of the four steps. The track list is 14 dots wider than it was, for each track's lanes button (5).
@@ -904,7 +904,19 @@ function tabViews() { if (!arrange) setArrange(true); else if (lastFlat === "mix
 function setMix() { if (arrange) setArrange(false); mixView = true; say("THE MIXER IS SHOWN IN PLACE OF THE CLIPS."); }
 // While the session is written to the timeline, the arrange view opens to watch it and the writing goes on: the
 // session still drives the tracks (docs/mockups/arranger/NOTES.md 6). Otherwise the timeline drives them
-function setArrange(on) { if (on && !arrange) lastFlat = mixView ? "mix" : "session"; arrange = on; mixView = false; selArr = null; selPt = null; if (!(on && S && (S.state[8] & 8))) send("w_arrmode", on ? 1 : 0); }
+function setArrange(on) { if (on && !arrange) lastFlat = mixView ? "mix" : "session"; arrange = on; mixView = false; selArr = null; selPt = null; }      // (the view decides nothing heard: no ARR_MODE, 527)
+// What plays, Live's way (docs/ARRANGER-STRIPS-SPEC.md 6, audit 527): each track and strip follows its arrangement or plays its
+// session, the project's "afol" (a bit a row, the engine's t; 2047 every one). A launch or a scene takes it to its session; BACK TO
+// ARRANGEMENT brings every one back. Its name in the arranger is DIM while it plays its session
+const AFOL_ALL = 2047, afol = () => (model && model.afol !== undefined ? model.afol | 0 : AFOL_ALL), follows = (t) => (afol() >> t & 1) === 1;
+const onSession = () => { let n = 0; for (let t = 0; t < 11; t++) if (!follows(t)) n++; return n; };
+let afolSaid = AFOL_ALL;                                // the rows already told of as playing their session (said once a row, until it is back)
+function afolWatch() {                                  // a row taken to its session: said once, while the arranger is shown
+  const a = afol(), gone = afolSaid & ~a & AFOL_ALL;
+  afolSaid = (afolSaid | a) & ~gone;                    // (a row back on its arrangement may be told of again)
+  if (gone && arrange) { const w = []; for (let t = 0; t < 11; t++) if (gone >> t & 1) w.push(trackName(t < 8 ? t : -1 - (t - 8)) + " PLAYS ITS SESSION. BACK TO ARRANGEMENT TAKES IT BACK."); say(w.join(" ")); }
+}
+function backSign(x, y, c) { rect(x + 6, y, 1, 7, c); rect(x, y + 3, 5, 1, c); rect(x + 3, y + 1, 1, 5, c); rect(x + 2, y + 2, 1, 3, c); }      // BACK TO ARRANGEMENT: an arrow back into a bar
 const arrWriting = () => !!(S && (S.state[8] & 8));
 const WRITING_WHY = "The session is being written here: the timeline is for looking until the writing ends (its button in the top bar)";
 function arrParse() {                                   // each track's items: { at, len, clip, off }, in sixteenths (js/view.js)
@@ -1039,6 +1051,12 @@ function drawArrange() {
     fillr(2, RY + 1, 60, 11, ln ? HEADC : OFF); if (ol) box(2, RY + 1, 60, 11, INK);
     text(2 + ((60 - tw("LOOP")) >> 1), RY + 3, "LOOP", ln ? PAPER : INK);
   }
+  {                                                     // BACK TO ARRANGEMENT, beside LOOP and MASTER (527): lit while any row plays its session
+    const n = onSession(), bo = hit(108, RY + 1, 22, 11, { tip: n ? n + " TRACKS PLAY THEIR SESSION. Click: every track plays the arrangement again" : "Every track plays the arrangement",
+      click: () => { if (!onSession()) return; send("w_arrback"); say("EVERY TRACK PLAYS THE ARRANGEMENT AGAIN."); } });
+    fillr(108, RY + 1, 22, 11, n ? HEADC : OFF); if (bo) box(108, RY + 1, 22, 11, INK);
+    backSign(116, RY + 3, n ? PAPER : DIM);
+  }
   button(66, RY + 1, 40, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
     click: () => { if (showMaster) select(sel.t, sel.c); else { selectStrip(2); ui.tab = 0; } } });
   rect(0, RY + HEAD - 1, W, 1, LINE);
@@ -1061,13 +1079,13 @@ function drawArrange() {
       hit(0, y, TLW - 1, AR, { tip: SNAME[sx3] + ": " + stripName(sx3) + ". Click for its devices and its clips below" + (sx3 < 2 ? ". What the tracks send to " + "AB"[sx3] + " comes here" : ": every track and both returns come here"),
         click: () => { selArr = null; selectStrip(sx3); say(SNAME[sx3] + ". ITS DEVICES AND ITS CLIPS ARE BELOW."); }, menu: () => trackMenu(sxT(sx3)) });
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
-      ntext(16, y + ty, stripName(sx3), isSel ? PAPER : c, 36);
+      ntext(16, y + ty, stripName(sx3), !follows(t) ? DIM : isSel ? PAPER : c, 36);      // (DIM: it plays its session, 527)
     } else {
       hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it", click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc); }, dbl: () => rename(t, 0, y + ((AR - HEAD) >> 1)) });
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
       rect(2, y + ty - 1, 11, 9, isSel ? PAPER : c);
       text(5, y + ty, t + 1, isSel ? c : PAPER);
-      ntext(16, y + ty, name, isSel ? PAPER : INK, 36);
+      ntext(16, y + ty, name, !follows(t) ? DIM : isSel ? PAPER : INK, 36);      // (DIM: it plays its session, 527)
     }
     const by = y + ((AR - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); }, used3 = isStrip ? st3.used : T.used;
     put(56, 22, "C" + (bc + 1), false, { tip: name + " lays down clip " + (bc + 1) + " when you drag along its row. Click to choose another",
@@ -1147,7 +1165,7 @@ function drawArrange() {
     for (const it of items[t]) {
       const x = x16(it.at), w = Math.max(2, Math.round(it.len * pw) - 1);
       if (x + w < gx || x > W) continue;
-      const here = (s[8] & 1) > 0 && (abar + frac) * 16 >= it.at && (abar + frac) * 16 < it.at + it.len, me = selArr && selArr.t === t && selArr.at === it.at, label = rowClip(t, it.clip), linked = !it.own;
+      const here = follows(t) && (abar + frac) * 16 >= it.at && (abar + frac) * 16 < it.at + it.len, me = selArr && selArr.t === t && selArr.at === it.at, label = rowClip(t, it.clip), linked = !it.own;
       const moved = (d) => asnap(it.at + d.dx / pw), longer = (d) => Math.max(agrid(), asnap(it.at + it.len + d.dx / pw) - it.at), lefter = (d) => Math.min(it.at + it.len - 1, asnap(it.at + d.dx / pw));
       const tip0 = label + " of " + name + (linked ? ", linked to its session clip" : ", its own clip") + ", " + posWords(it.at) + " for " + (it.len % 16 ? it.len + " sixteenths" : it.len / 16 + (it.len === 16 ? " bar" : " bars"));
       const over = hit(x, y, w, AR - 1, { tip: writing ? tip0 + ". " + WRITING_WHY : tip0 + ". Drag to move it; drag either edge; double-click for its notes; right-click for more; Delete takes it out",

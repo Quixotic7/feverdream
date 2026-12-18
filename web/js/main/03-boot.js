@@ -222,7 +222,7 @@ async function run() {
       }      // the first message: only the names
       if (!model || !CAT) return;                         // the project itself, or the catalog of devices, has not arrived yet
       S = Object.assign(e.data, derive(model, sel.t, sel.c, e.data.lanes));      // the chosen clip, the session and the arrangement: from the page's own copy
-      ownFollow(); samplesFollow(); pickFollow();
+      ownFollow(); samplesFollow(); pickFollow(); afolWatch();
       S.state = stateOf(e.data.state, model, CAT);
       S.seq = Uint8Array.from(model.tracks, (k) => { const d = find(k.devices, "seq"), y = d && CAT.byType.get(d.type); return y ? y.kind : 0; });     // which sequencer plays each track: the project's
       if (fixPitch) { fixPitch = false; lastPitch = tr(sel.t).type === 2 ? 36 + (model.tracks[sel.t].pad | 0) : 48; }     // a project just arrived: the note a new step gets

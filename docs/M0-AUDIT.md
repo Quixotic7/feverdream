@@ -17698,3 +17698,30 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 62 of
 62 and 62 of 62, `restored.ok` true for every test of both.
+
+## 527. What plays, Live's way: BACK TO ARRANGEMENT, grey names, no ARR_MODE on a view switch (docs/ARRANGER-STRIPS-SPEC.md 6, answers 12, 13)
+
+After the merge of Builder E's 517 and 518 (`eb573d3`).
+
+- `web/js/main/05-session.js`: `setArrange` no longer sends `ARR_MODE`: SESSION, ARRANGE and MIX change nothing heard.
+  `afol()` reads the project's `"afol"` (a bit a row, the engine's t, 2047 when absent); `follows(t)`, `onSession()`.
+- BACK TO ARRANGEMENT, in the arranger's corner beside LOOP and MASTER (x 108, 22 by 11): an arrow back into a bar
+  (`backSign`), lit in the loop's colour while any track or strip plays its session, dark otherwise. Its tip: `{N} TRACKS
+  PLAY THEIR SESSION. Click: every track plays the arrangement again` / `Every track plays the arrangement`. A click while
+  lit sends `ARR_BACK` and says `EVERY TRACK PLAYS THE ARRANGEMENT AGAIN.`; dark, it does nothing.
+- In the arranger, the name of a track or strip that plays its session is drawn in `DIM`; one that follows its
+  arrangement as before. An item's "playing here" mark is drawn only on a row that follows its arrangement.
+- `afolWatch` (`web/js/main/03-boot.js`, at each project state): a row newly taken to its session is said, `{TRACK} PLAYS
+  ITS SESSION. BACK TO ARRANGEMENT TAKES IT BACK.`, once a row until it is back, and only while the arranger is shown
+  (in the session view the launch's own words stand).
+- `web/js/cmds.js`: `w_arrback`, and for the next steps `w_alane` (`ARR_ALANE`), `w_reclanes`, `w_lanetouch` and
+  `w_arrspan`.
+- The export's render and the arranger's WRITING switch still send `ARR_MODE` (they are no view switch).
+- Self-test `back527`: every track follows after `ARR_BACK`; a stop launched on a track in the session view takes it
+  alone to its session; ARRANGE, SESSION, MIX and ARRANGE again leave that as it is; its name is DIM and another's not;
+  the switch lit, its tip with 1; a second stop launched while the arranger is shown is said in the new words; the tip
+  says 2; a click brings every track back, said, the switch dark, the name no longer DIM.
+- `docs/WEB.md`: what plays; the ordered run is 63 (`back527` after `strips526`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 63 of
+63 and 63 of 63, `restored.ok` true for every test of both.

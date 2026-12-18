@@ -3051,6 +3051,34 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.strips526Result = out; console.log("THE RETURNS AND THE MASTER ON THE ARRANGER page check", JSON.stringify(out));
     return out;
   },
+  // What plays, Live's way (docs/M0-AUDIT.md 527): switching between SESSION, ARRANGE and MIX sends no ARR_MODE and changes
+  // nothing heard; a stop launched on a track takes it to its session, its name DIM in the arranger, said once while the arranger
+  // is shown; BACK TO ARRANGEMENT lit with its count in its tip; clicked, every track back, said, dark again. -> fdSelfTest.back527Result
+  back527: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), near = (d, c) => { const e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const ox0 = () => (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x;      // (the arranger is drawn right of the browser)
+    const dimIn = (t) => { mouse = { x: W - 2, y: H - 2 }; frame1(); const y = ARY[t] + ((ARH - 8) >> 1), o = ox0(); for (let x = o + 16; x < o + 52; x++) for (let yy = y; yy < y + 7; yy++) if (near(window.fdSelfTest.dot(x, yy), DIM)) return true; return false; };
+    if (showMaster) { showMaster = false; strip = -1; }
+    const [p, q] = [0, 1, 2, 3, 4, 5, 6, 7].filter((t) => t !== sel.t && !rowLanes(t).some((l) => l.show));      // (two tracks not chosen: a chosen one's row is filled with its colour)
+    send("w_arrback"); setArrange(false); await wait(500); frame1();
+    out.allStart = afol() === AFOL_ALL;
+    const sw = () => hits.find((q) => /^(Every track plays the arrangement|\d+ TRACKS PLAY THEIR SESSION\. Click: every track plays the arrangement again)$/.test(q.tip || ""));
+    send("w_launch", p, -1); await wait(500);      // a stop launched on track 2, in the session view
+    out.trackOff = !follows(p) && follows(q);
+    setArrange(true); await wait(400); frame1(); setArrange(false); mixView = true; await wait(300); setArrange(true); await wait(400); frame1();
+    out.viewsNoMode = !follows(p) && follows(q) && afol() === (AFOL_ALL & ~(1 << p));      // (no ARR_MODE sent: an old page's would have put it back)
+    out.dim = dimIn(p) && !dimIn(q);
+    const s1 = sw(); out.lit = !!s1 && s1.tip === "1 TRACKS PLAY THEIR SESSION. Click: every track plays the arrangement again" && near(window.fdSelfTest.dot(s1.x + 1, s1.y + 1), HEADC);
+    flash = { text: "", until: 0 }; send("w_launch", q, -1); await wait(600); frame1();
+    out.said = heard() === trackName(q) + " PLAYS ITS SESSION. BACK TO ARRANGEMENT TAKES IT BACK.";
+    const s2 = sw(); out.count2 = !!s2 && s2.tip.startsWith("2 TRACKS PLAY THEIR SESSION.");
+    if (s2) { s2.click(); await wait(500); frame1(); }
+    const s3 = sw(); out.back = afol() === AFOL_ALL && heard() === "EVERY TRACK PLAYS THE ARRANGEMENT AGAIN." && !!s3 && s3.tip === "Every track plays the arrangement" && near(window.fdSelfTest.dot(s3.x + 1, s3.y + 1), OFF) && !dimIn(p);
+    out.ok = out.allStart && out.trackOff && out.viewsNoMode && out.dim && out.lit && out.said && out.count2 && out.back;
+    window.fdSelfTest.back527Result = out; console.log("WHAT PLAYS page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -3952,7 +3980,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

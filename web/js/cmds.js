@@ -201,6 +201,11 @@ export const CALLS = {
   w_arrlay: ["ARR_LAY", (t, at, len, clip, off = 0, from = -1) => F(t, -1, at, len, clip, off, { pad: from })],     // from: another track's clip, laid here as an own copy     // the timeline by sixteenths (docs/mockups/arranger/NOTES.md): an item, off sixteenths into its clip
   w_arredit: ["ARR_EDIT", (t, at, op, d, to = -1) => F(t, -1, at, op, d, 0, { pad: to })],     // (op 8: moved to track or strip to, from sixteenth d, 515)     // the item over sixteenth at: 0 moved to d, 1 d long, 2 its left edge to d, 3 split at d, 4 duplicated, 5 deleted
   w_arrgrid: ["ARR_GRID", (grid, zoom) => F(-1, -1, grid, zoom)],     // the arrange view's GRID and zoom, kept with the project (-1: as it is)
+  w_alane: ["ARR_ALANE", (t, a, inst = 0, id = 0, lane = -1) => F(t, -1, a, id, inst, 0, { pad: lane })],     // a 0: the lane of device inst's value id (inst 0: the mixer's), shown, made if none; a 1: lane number lane taken out (516)
+  w_arrback: ["ARR_BACK", () => F(-1, -1)],             // BACK TO ARRANGEMENT: every track and strip follows its arrangement again (517)
+  w_reclanes: ["REC_LANES", (on) => F(-1, -1, on ? 1 : 0)],     // knob moves into the lanes (1) or into the clips (0): the project's (518)
+  w_lanetouch: ["LANE_TOUCH", (t, on, inst, id) => F(t, -1, on ? 1 : 0, id, inst)],     // a value held (1) or let go (0) by the hand, for Touch (518)
+  w_arrspan: ["ARR_SPAN", (t, lane, from, to) => F(t, -1, from, 0, to, 0, { pad: lane })],     // lane's points from sixteenth from up to (not at) to taken out (518)
   w_arrview: ["ARR_VIEW", (t, a, b, d = 0, lane = -1) => F(t, -1, a, b, d, 0, { pad: lane })],     // how a track's lanes show: 0 folded (b 1), 1 lane b shown (d 1), 2 lane b's height d
   w_arrseek16: ["ARR_SEEK", (pos) => F(-1, -1, pos, 0, 1)],
   w_arrloop16: ["ARR_LOOP", (a, n) => F(-1, -1, a, n, 1)],

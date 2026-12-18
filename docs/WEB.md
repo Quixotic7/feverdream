@@ -43,9 +43,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 
 `?fresh&vol=0&selftest` gives the page `window.fdSelfTest`: one check a function, each answering an object with `ok`
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
-without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525` and `strips526`, in the order they are
+without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526` and `back527`, in the order they are
 written in `web/js/main/09-selftest.js`, then `strips()` (the order of `stKeepNames` there); a change lands when two
-such runs, one after the other on one freshly loaded page, both pass, 62 of 62, every `restored.ok` true.
+such runs, one after the other on one freshly loaded page, both pass, 63 of 63, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -62,10 +62,10 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
    (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 62 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+5. With `Runtime.evaluate`, run the 63 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 62 takes about 7 minutes.
+A run of the 63 takes about 7 minutes.
 
 ## How it is built
 
@@ -97,8 +97,11 @@ the bottom says what is under the mouse and what just happened; it is mirrored t
 
 ## What is there
 
-**Views.** Session (tracks, clips, scenes, mixer) and Arrange (the clips along a bar timeline, with a loop). While
-the arrange view is up the timeline plays; in the session view clips are launched by hand. EDIT has a switch that
+**Views.** Session (tracks, clips, scenes, mixer) and Arrange (the clips along a bar timeline, with a loop). The view
+decides nothing heard. Each track (and return, and the master) follows its arrangement or plays its session, Live's way:
+a project starts with every one on its arrangement; a clip or a stop launched on a track, or a scene, takes it to its
+session, its name grey in the arranger (said once, while the arranger is shown); BACK TO ARRANGEMENT, beside LOOP and
+MASTER, lit while any plays its session, brings every one back from the playhead. EDIT has a switch that
 writes what the session plays onto the timeline, bar by bar, as it plays.
 
 **The arranger's loop** is drawn in a strip 10 dots tall over its ruler, as Live's: a block from the loop's first to
