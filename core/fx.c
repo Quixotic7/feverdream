@@ -2548,6 +2548,17 @@ static uint32_t SLNM[3][FD_NINS];                       /* what a strip's lanes 
 static float SLNV[3][FD_NINS][FD_INSP];
 static uint8_t SMLM[3];                                 /* .. and its MIX (271) */
 static float SMLV[3][4];
+static uint8_t SMAM[3];                                 /* what its lanes on the timeline hold on its MIX, by its values' ids, under the two above (515) */
+static float SMAV[3][4];
+void x_smix_arr(int s, int mask, const float *v)       /* mask, v: by the track's lanes (MX_*): the level, a return's pan and mute */
+{
+    uint8_t m = 0;
+    s %= 3;
+    if (mask >> MX_LEVEL & 1) m |= 1, SMAV[s][0] = v[MX_LEVEL];
+    if (s < 2 && (mask >> MX_PAN & 1)) m |= 2, SMAV[s][1] = v[MX_PAN];
+    if (s < 2 && (mask >> MX_LMUTE & 1)) m |= 8, SMAV[s][3] = v[MX_LMUTE];
+    SMAM[s] = m;
+}
 void x_slanes(int s, const fd_lock *k, const uint8_t *rel, int n)     /* a strip's lanes, every stretch, as x_lanes keeps a track's (271) */
 {
     int i, pl;
@@ -2602,6 +2613,8 @@ float x_smix_now(int s, int id)                        /* a strip's MIX value as
         return SMXV[s][id];
     if (SMLM[s] >> id & 1)                              /* (a lane that plays by itself, under a step's lock: 271) */
         return SMLV[s][id];
+    if (SMAM[s] >> id & 1)                              /* (a lane on the timeline, under both, as a track's: 515) */
+        return SMAV[s][id];
     for (i = 0; i < (s < 2 ? 4 : 3); i++)
         mx[i] = dev_get(0, DV_SMIX0 + s, i);
     md_mod(FD_NT + s, SX_MIX_INST(s), mx, s < 2 ? 4 : 3);
@@ -2692,7 +2705,7 @@ void x_mix(float *l, float *r, int n)
             key_write(FD_NT + bus, g_bus[bus][0], g_bus[bus][1], n);
         {   /* its level and pan, the tracks' laws; muted, its output alone is silent and its effects run on */
             const float lv = x_smix_now(bus, 0), pn = x_smix_now(bus, 1);     /* (its modulators on them, a step's locks over that: 230, 248) */
-            const int mu = SMKM[bus] & 8 ? SMXV[bus][3] > 0.5f : (P.rmute >> bus & 1);
+            const int mu = SMKM[bus] & 8 ? SMXV[bus][3] > 0.5f : SMAM[bus] & 8 ? SMAV[bus][3] > 0.5f : (P.rmute >> bus & 1);     /* (its mute lane on the timeline: 515) */
             const float g = mu ? 0 : (lv * 1.25f) * (lv * 1.25f);
             const float gl = g * cosf(pn * 3.14159265f * 0.5f) * 1.41421356f, gr = g * sinf(pn * 3.14159265f * 0.5f) * 1.41421356f;     /* (exactly unity in the middle: a return from before sounds as it did) */
             float pk = 0;

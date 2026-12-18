@@ -50,40 +50,45 @@ static void player_leave(int t, int c)
     if (p->clip == c && p->queued == -1)
         cx_launch_at(t, -1, q_when(t, -1));
 }
-/* the timeline's hold on session clip c of track t, which is about to leave it: how many items play it, how many own clips name it (src) */
+/* the timeline's hold on session clip c of track t (or strip, FD_NT + s: 515), which is about to leave it: how many items play it, how many own clips
+ * name it (src) */
 typedef struct { int items, owns, own; } tl_hold;
 static tl_hold tl_hold_of(int t, int c)
 {
     tl_hold h = { 0, 0, -1 };
+    const fd_tline *tl;
+    const fd_clip *cl;
     int i;
-    if (SXT(t) || c < 0 || c >= FD_NC)
+    if (c < 0 || c >= FD_NC)
         return h;
-    for (i = 0; i < P.t[t].na; i++)
-        h.items += P.t[t].arr[i].clip == c;
+    tl = m_tl(&P, t), cl = m_tclips(&P, t);
+    for (i = 0; i < tl->na; i++)
+        h.items += tl->arr[i].clip == c;
     for (i = FD_NC; i < FD_NCA; i++)
-        h.owns += P.t[t].clip[i].used && P.t[t].clip[i].src == c;
+        h.owns += cl[i].used && cl[i].src == c;
     if (h.items)
-        h.own = m_own_slot(&P.t[t]);                    /* the slot m_own_copy will take */
+        h.own = m_own_slot(tl, cl);                     /* the slot m_own_copy will take */
     return h;
 }
 static const char *const NO_OWN_ROOM = "No room on the timeline for its copy: take an own clip out";
 /* the items become one own clip holding the notes clip c has now; own clips that named it keep their notes, their session clip none (255). Called
  * before c is emptied; the steps of undo (the timeline, the own slot) are already pushed */
-static void tl_let_go(int t, int c, const tl_hold *h)
+static void tl_let_go(int t, int c, const tl_hold *h)  /* (a strip's too: 515) */
 {
-    fd_track *const tr = &P.t[t];
+    fd_tline *const tr = m_tl(&P, t);
+    fd_clip *const cl = m_tclips(&P, t);
     int i, own = -1;
     if (h->items) {
-        own = m_own_copy(tr, c);
-        tr->clip[own].src = 255;                        /* (its session clip is leaving: none) */
+        own = m_own_copy(tr, cl, c);
+        cl[own].src = 255;                              /* (its session clip is leaving: none) */
         for (i = 0; i < tr->na; i++)
             if (tr->arr[i].clip == c)
                 tr->arr[i].clip = (uint8_t)own;
         cx_touch_clip(t, own);
     }
     for (i = FD_NC; i < FD_NCA; i++)
-        if (i != own && tr->clip[i].used && tr->clip[i].src == c)
-            tr->clip[i].src = 255, cx_touch_clip(t, i);
+        if (i != own && cl[i].used && cl[i].src == c)
+            cl[i].src = 255, cx_touch_clip(t, i);
     if (h->items || h->owns)
         cx_touch_arr(t);
 }
@@ -111,7 +116,7 @@ int clip_move(const fd_cmd *k, fd_reply *r)            /* a clip dragged to anot
         return cx_refuse_code(r, FD_E_REC_BUSY, "That slot is being recorded into. Nothing moves to or from it");
     if (a == t && b == c)
         return 1;
-    if (!sx && a != t) {                                /* to another track: the timeline's items of it become an own clip (the owner's answer 6) */
+    if (a != t) {                                       /* to another track: the timeline's items of it become an own clip (the owner's answer 6; a strip's too, 515) */
         h = tl_hold_of(t, c);
         if (h.items && h.own < 0)
             return cx_refuse(r, NO_OWN_ROOM);
@@ -119,18 +124,18 @@ int clip_move(const fd_cmd *k, fd_reply *r)            /* a clip dragged to anot
     /* ---- what it will write */
     p = sx ? &Q.sx[t - FD_NT] : &Q.tr[t];
     sel_before = sx ? P.ssel[t - FD_NT] : P.t[t].clip_sel;
-    if (!sx && a == t)                                  /* within its track the items and own clips follow it */
-        for (i = 0; i < P.t[t].na; i++)
-            h.items += P.t[t].arr[i].clip == c;
-    if (!sx && a == t)
-        for (i = FD_NC; i < FD_NCA; i++)
-            h.owns += P.t[t].clip[i].used && P.t[t].clip[i].src == c;
+    if (a == t)                                         /* within its track the items and own clips follow it (a strip's too: 515) */
+        h = tl_hold_of(t, c), h.own = -1;
     /* ---- the steps of undo, one group: the slot it goes to, the slot it leaves, the timeline, the own clip (at most 4) */
     src = *cx_clip(t, c);
     u_group_begin(nm);
-    if (sx)
+    if (sx) {
         cx_sx_keep(nm, a - FD_NT, b), cx_sx_keep(nm, t - FD_NT, c);
-    else {
+        if (h.items || h.owns)
+            u_push_arr(nm, t);
+        if (a != t && h.items)
+            cx_sx_keep(nm, t - FD_NT, h.own);
+    } else {
         u_push(nm, a, b), cx_kept(a, b);
         u_push(nm, t, c), cx_kept(t, c);
         if (h.items || h.owns)
@@ -140,7 +145,7 @@ int clip_move(const fd_cmd *k, fd_reply *r)            /* a clip dragged to anot
     }
     u_group_end();
     /* ---- the writes */
-    if (!sx && a != t)
+    if (a != t)
         tl_let_go(t, c, &h);                            /* (the own clip copied from the clip before it leaves) */
     r->result = cx_clip_into(&src, t, a, b, 0, 0);
     m_clip_init(cx_clip(t, c));
@@ -150,21 +155,21 @@ int clip_move(const fd_cmd *k, fd_reply *r)            /* a clip dragged to anot
             p->clip = (int8_t)b;                        /* (its step and its start kept: it plays on) */
         if (p->queued == c)
             p->queued = (int8_t)b;
+        fd_tline *const tl = m_tl(&P, t);
+        fd_clip *const cl = m_tclips(&P, t);
         if (sx) {
             if (P.ssel[t - FD_NT] == c)
                 P.ssel[t - FD_NT] = (uint8_t)b, cx_touch_project();
-        } else {
-            if (P.t[t].clip_sel == c)
-                P.t[t].clip_sel = (uint8_t)b, cx_touch_track(t);
-            for (i = 0; i < P.t[t].na; i++)
-                if (P.t[t].arr[i].clip == c)
-                    P.t[t].arr[i].clip = (uint8_t)b;
-            for (i = FD_NC; i < FD_NCA; i++)
-                if (P.t[t].clip[i].used && P.t[t].clip[i].src == c)
-                    P.t[t].clip[i].src = (uint8_t)b, cx_touch_clip(t, i);
-            if (h.items || h.owns)
-                cx_touch_arr(t);
-        }
+        } else if (P.t[t].clip_sel == c)
+            P.t[t].clip_sel = (uint8_t)b, cx_touch_track(t);
+        for (i = 0; i < tl->na; i++)                    /* (a strip's items and own clips too: 515) */
+            if (tl->arr[i].clip == c)
+                tl->arr[i].clip = (uint8_t)b;
+        for (i = FD_NC; i < FD_NCA; i++)
+            if (cl[i].used && cl[i].src == c)
+                cl[i].src = (uint8_t)b, cx_touch_clip(t, i);
+        if (h.items || h.owns)
+            cx_touch_arr(t);
         sel_after = sx ? P.ssel[t - FD_NT] : P.t[t].clip_sel;
         u_mark_move(t, c, b, sel_before, sel_after);   /* (an undo or redo of it: the player follows the clip, C2, 380; the chosen clip as before the move and as
                                                            it left it, 454) */
@@ -254,14 +259,14 @@ int clip_op(const fd_cmd *k, fd_reply *r)
 {
     const int t = k->t, c = k->c, sx = SXT(t);
     fd_clip *const cl = cx_clip(t, c);                  /* (a strip's too, 255) */
-    const int del = k->a == 0, session = !sx && c >= 0 && c < FD_NC;
-    const int keep = del && !sx && c >= FD_NC && m_own_refs(&P.t[t], c) > 0;   /* an own clip items play: emptied, kept a clip (the owner's choice b, 498) */
+    const int del = k->a == 0, session = !sx && c >= 0 && c < FD_NC, tlo = c >= 0 && c < FD_NC;     /* tlo: a session clip, which the timeline's items may play (a strip's too: 515) */
+    const int keep = del && c >= FD_NC && m_own_refs(m_tl(&P, t), c) > 0;   /* an own clip items play: emptied, kept a clip (the owner's choice b, 498; a strip's too, 515) */
     const char *const nm = cx_name() ? cx_name() : "EDIT";
     tl_hold h = { 0, 0, -1 };
     int sel = -1, i;
     /* ---- every refusal, and what it will write */
-    if (del && session) {
-        h = tl_hold_of(t, c);                           /* the timeline's items of it become an own clip (the owner's answer 6) */
+    if (del && tlo) {
+        h = tl_hold_of(t, c);                           /* the timeline's items of it become an own clip (the owner's answer 6; a strip's too, 515) */
         if (h.items && h.own < 0)
             return cx_refuse(r, NO_OWN_ROOM);
     }
@@ -272,7 +277,12 @@ int clip_op(const fd_cmd *k, fd_reply *r)
         sel = clip_chosen_after(t, c);
     /* ---- the steps of undo, one group: the clip; with the delete of a session clip, the timeline and the own clip its items will play */
     u_group_begin(nm);
-    if (h.items || h.owns || sel >= 0) {                /* (a step of its own, whatever its mark, for the steps joined to it) */
+    if (sx && (h.items || h.owns)) {                    /* (a strip's: its own steps, as a strip's clip is kept: 515) */
+        cx_sx_keep(nm, t - FD_NT, c);
+        u_push_arr(nm, t);
+        if (h.items)
+            cx_sx_keep(nm, t - FD_NT, h.own);
+    } else if (h.items || h.owns || sel >= 0) {         /* (a step of its own, whatever its mark, for the steps joined to it) */
         u_push(nm, t, c), cx_kept(t, c);
         if (h.items || h.owns)
             u_push_arr(nm, t);
@@ -284,7 +294,7 @@ int clip_op(const fd_cmd *k, fd_reply *r)
     /* ---- the writes */
     cx_touch_clip(t, c);
     if (del) {
-        if (session)
+        if (tlo)
             tl_let_go(t, c, &h);                        /* (the own clip copied from the clip before it is emptied) */
         m_clip_init(cl);
         if (keep)

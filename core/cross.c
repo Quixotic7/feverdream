@@ -50,7 +50,9 @@ unsigned fd_cross_worst(void) { return __atomic_exchange_n(&g_worst, 0, __ATOMIC
 /* ------------------------------------------------------------------ on the audio thread */
 static void range(fd_job *j, size_t off, size_t len)
 {
-    if (j->nrng < FD_NRNG && len)
+    if (len && j->nrng && j->rng[j->nrng - 1].off + j->rng[j->nrng - 1].len == off)     /* (one piece with the one before it: 515) */
+        j->rng[j->nrng - 1].len += (uint32_t)len;
+    else if (j->nrng < FD_NRNG && len)
         j->rng[j->nrng].off = (uint32_t)off, j->rng[j->nrng].len = (uint32_t)len, j->nrng++;
 }
 /* what a copy is to take: the pieces the engine marked as changed, each whole */
@@ -64,15 +66,28 @@ static void sync_begin(fd_job *j)
     j->nrng = 0, j->at = 0, j->begun = 1;
     if (j->full)
         j->dirty.all = 1;
-    j->any = j->dirty.all || j->dirty.project || j->dirty.track || j->dirty.arr;
+    j->any = j->dirty.all || j->dirty.project || j->dirty.track || j->dirty.arr || j->dirty.sown[0] || j->dirty.sown[1] || j->dirty.sown[2];
     for (t = 0; t < FD_NT; t++)
         j->any |= FD_DIRTY_ANY(j->dirty, t) != 0;
     if (j->dirty.all) {
         range(j, 0, sizeof(fd_project));
         return;
     }
-    if (j->dirty.project)
-        range(j, 0, head);
+    if (j->dirty.project) {                             /* the head, but the strips' own clips and timelines: those come by their own marks (515) */
+        const size_t s1 = offsetof(fd_project, ssel);
+        range(j, 0, offsetof(fd_project, sclip));
+        for (t = 0; t < 3; t++)
+            range(j, offsetof(fd_project, sclip) + (size_t)t * sizeof P.sclip[0], FD_NC * sizeof(fd_clip));
+        range(j, s1, offsetof(fd_project, stl) - s1);
+        range(j, offsetof(fd_project, stl) + sizeof P.stl, head - offsetof(fd_project, stl) - sizeof P.stl);
+    }
+    for (t = 0; t < 3; t++) {
+        if (j->dirty.arr & (1u << (FD_NT + t)))
+            range(j, offsetof(fd_project, stl) + (size_t)t * sizeof(fd_tline), sizeof(fd_tline));
+        for (c = FD_NC; c < FD_NCA; c++)
+            if (j->dirty.sown[t] >> (c - FD_NC) & 1u)
+                range(j, offsetof(fd_project, sclip) + (size_t)t * sizeof P.sclip[0] + (size_t)c * sizeof(fd_clip), sizeof(fd_clip));
+    }
     for (t = 0; t < FD_NT; t++) {
         const size_t at = head + (size_t)t * sizeof(fd_track);
         if (j->dirty.track & (1u << t))                 /* a track without its clips: what lies before them */

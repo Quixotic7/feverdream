@@ -32,12 +32,12 @@ void m_demo(void)
     snprintf(P.t[3].name, sizeof P.t[3].name, "SAMPLE");
     snprintf(P.t[4].name, sizeof P.t[4].name, "PERC");
     for (c = 0; c < 3; c++) {                           /* an arrangement to start from: the three scenes in turn, the parts entering one by one */
-        m_arr_put(&P.t[0], c * 64, 64, c);
+        m_arr_put(&P.t[0].tl, c * 64, 64, c);
         if (c)
-            m_arr_put(&P.t[1], c * 64, 64, c);
-        m_arr_put(&P.t[2], (c * 4 + (c ? 0 : 2)) * 16, (c ? 4 : 2) * 16, c);
+            m_arr_put(&P.t[1].tl, c * 64, 64, c);
+        m_arr_put(&P.t[2].tl, (c * 4 + (c ? 0 : 2)) * 16, (c ? 4 : 2) * 16, c);
     }
-    m_arr_put(&P.t[1], 32, 32, 0);
+    m_arr_put(&P.t[1].tl, 32, 32, 0);
     P.loop_a = 64, P.loop_n = 64;
     {                                                   /* names, so the first thing seen reads as a song */
         static const char *const CN[3][3] = { { "BEAT A", "BEAT B", "BEAT FILL" }, { "SUB 1", "SUB 2", "SUB 3" }, { "CHORDS", "CHORDS 2", "STABS" } };

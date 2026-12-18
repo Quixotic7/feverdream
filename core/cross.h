@@ -25,7 +25,7 @@
 #define XB_CMDS 16
 #define XB_BYTES (64u * 1024u)
 #define XB_TELE 4
-#define FD_NRNG 160             /* the most pieces one copy can be in: the project's own values, 8 tracks twice, 128 clips */
+#define FD_NRNG 256             /* the most pieces one copy can be in: the project's own values, 8 tracks twice, 128 clips; the strips' own clips and timelines (515) */
 
 enum { XJ_CMD, XJ_SYNC, XJ_TELE };
 #define FD_TELE_FX 6            /* the most effects' pictures one page is sent at a time */

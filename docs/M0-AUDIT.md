@@ -17424,3 +17424,58 @@ Tests: `make check` exit 0 (a first run lost three of `host-test`'s timing check
 the server's jobs 3,005 microseconds, at a load of about 4.5; the whole run again exited 0); `make golden` as recorded.
 Self-tests, two ordered runs on one freshly loaded page: 58 of 58 and 58 of 58, `restored.ok` true for every test of
 both.
+
+## 515. The returns and the master on the timeline (docs/ARRANGER-STRIPS-SPEC.md 2, answers 1 and 3 to 7)
+
+- `core/core.h`: a timeline is one piece, `fd_tline` (`FD_TL_FIELDS`: items, lanes' points, their view). A track has
+  it as its own fields and as `tl`, the same memory; each strip has one, `P.stl[s]`. A strip's clips are 80
+  (`P.sclip[3][FD_NCA]`): 0 to 15 its session's, 16 to 79 its timeline's own. `m_tl(p, t)`, `m_tclips(p, t)`: a
+  track's (0 to 7) or a strip's (`FD_NT + s`). `m_arr_*`, `m_apt_*` and `m_own_*` take a timeline (and its clips).
+  The project is 12,806,120 bytes (10,174,904 before).
+- Commands (`core/cmd.c`): `ARR_PUT`, `ARR_DEL`, `ARR_MOVE`, `ARR_LANE`, `ARR_LAY`, `ARR_EDIT` and `ARR_VIEW` take a
+  strip at `t = FD_NT + s`. A strip's lanes are by the track's numbers: a return's level (0), pan (1) and mute (4),
+  the master's level (0); others refused, "A return's lanes on the timeline are its level, its pan and its mute" or
+  "The master's lane on the timeline is its level". `ARR_LAY` (`arr_lay`): never between a track and a strip ("Clips
+  paste between tracks, or between returns and master"); between strips a clip of its own with its locks carried as
+  `CLIP_PUT` carries them (answer 1); an empty session slot refused, "No such clip, or no length", and `ARR_PUT` too
+  (answer 5); a copy from another row has `src` 255, so LINK is refused for it (answer 6). New: `ARR_EDIT` b 8, the
+  item moved to track or strip `pad` from sixteenth `d`, laid by `ARR_LAY`'s rules and refusals and taken off its
+  row, one group of undo; result its place on the row it went to; `pad` its own row is b 0 (answer 3). A refused
+  `ARR_EDIT` 3 or 4 no longer makes its own clip first.
+- Playing (`core/seq.c`, `core/fx.c`): with `ARR_MODE` 1 each strip's player plays its timeline as a track's does
+  (`arr_now`, Play's start), an item entered part way started that far into its clip (`sx_start_at`); where no item
+  is, no clip. `ARR_MODE` 0 changes nothing at once: a strip plays on what it last had until a launch, as a track
+  (answer 4). A strip's lanes play under its step's lock and its lanes that play by themselves (`x_smix_arr`,
+  `x_smix_now`; a return's mute lane in `x_mix`).
+- `ARR_REC` writes the strips as the tracks: what each plays laid bar by bar (`arr_rec`), and its mixer's moves as
+  lane points: `PARAM_SET` of `DV_SMIX0 + s` (b -1, no clip), `STRIP_FX` 4 (a return's mute) and `MASTER`.
+- The clip operations (`core/cmd_clip.c`): a strip's clip moved to another strip or deleted while items play it
+  follows the owner's answer 6 as a track's (one own clip holding its notes and locks, `src` 255); moved within its
+  strip, its items and own clips follow it. Answers 3 and 4 stay a track's. The scene rows move a strip's items and
+  own clips' `src` with its clips (`row_tl`), take them out with a row, and give them back.
+- Undo (`core/model.c`): `u_push_arr` (`c -10`) keeps a strip's timeline at `t` `FD_NT + s`; a strip's clip step
+  (`c -12`) any of its 80 clips; a return copied over the other (`TRACK_COPY`) takes its timeline and own clips with it,
+  and its undo gives them back.
+- The project file (`core/store.c`): format 5. The strips' timelines in the head as `"stl"` (`{"items", "aview",
+  "alane", "s"}` each, written where any strip has something), their own clips in `"sclips"` at places 16 to 79.
+  Format 4 is read as before (`"feverdream"` 1 to 5 read; 4 and 5 as 3 plus what they add). Deltas: a strip's items
+  and points in `"arrs"` with `t` 8, 9, 10; its view with the project's head.
+- The copy of the project across the threads (`core/cross.c`): the head without the strips' own clips and timelines,
+  which come by their own marks (`fd_dirty.sown`, a bit a strip's own clip; `fd_dirty.arr` bits 8 to 10), so a change
+  of the project's values copies about as much as before; pieces next to each other are one piece; `FD_NRNG` 256.
+- Tests: `tools/cliptest.c` (`test_strips`, 34 checks: every `ARR_*` command on each strip with undo and redo exact,
+  `ARR_EDIT` 0 to 8, the lanes' refusals, track and strip apart, strip to strip with its locks, answer 6 by a move
+  and a delete, a move within a strip, the rows, playing, a lane heard, `ARR_REC`, format 5 read back exactly and a
+  format 4 file; `wt_state` hashes the text as format 4 wrote it, so its pins stand); `tools/clipfuzz.c` (a strip a
+  third of the time in every clip command, `ARR_LAY`, `ARR_EDIT` 0 to 8 and `ARR_MODE` in the sequences; the item and
+  src rules over the strips; a new rule, `splayer`; G3 also leaves out the used mark of an empty chosen slot, answer
+  7); `tools/cmdtest.c` (the strips' `ARR_*` commands and `ARR_EDIT` 8 in the replayed sequence; a clip in the slot it
+  lays, answer 5); `tools/seqtest.c` (the model's calls take a track's `tl`).
+- The page's copy (`web/js/model.js`, answer 8): a delta's `"arrs"` entry with `t` 8 to 10 goes to `model.stl[t - 8]`, the
+  head's `"stl"`, which is among the keys written only while set; `web/test.mjs`: a copy kept by deltas alone follows
+  the strips' timelines (six changes, the last leaving none). The format written is 5: `web/test.mjs` (four checks)
+  and `web/host-test.mjs` (one) say so. The page's `w_arredit` sends no `pad` yet: `ARR_EDIT` 8 is Builder P's to call.
+- Found by clip-fuzz past the 200 seeds `make check` runs (1,000 seeds, 7 failing), not fixed here, for the design
+  session: a timeline item left naming a REC_CLIP slot that ended empty (seed 253); LINK to a session slot a row's
+  paste emptied (427, 701); with `ARR_MODE` 1, a player left on an own clip an undo let go until the next sixteenth
+  (308, 345, 887); an undo then redo after REC_CLIP and a move within its track (929).

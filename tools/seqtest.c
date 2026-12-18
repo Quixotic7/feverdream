@@ -1144,7 +1144,7 @@ static void test_session(void)
     /* a scene's row: COPY, PASTE OVER IT, INSERT A SCENE, DELETE */
     three_clips();
     C(FC_NOTE_TOGGLE, 0, 1, 0, 36, 0, 0);               /* (the kit has a clip in row 2 as well) */
-    m_arr_put(&P.t[1], 64, 32, 2);                      /* the arrangement: clip 3 of track 2 at bar 5 */
+    m_arr_put(&P.t[1].tl, 64, 32, 2);                      /* the arrangement: clip 3 of track 2 at bar 5 */
     C(FC_LAUNCH, 1, 2, 0, 0, 0, 0);
     play(0.3, 0);
     C(FC_SCENE_OP, -1, -1, 0, 0, 0, 0);                 /* row 1 copied, pasted over row 7 */
@@ -1283,7 +1283,7 @@ static void test_own(void)
     n0 = P.t[1].clip[0].nn;
     own = C(FC_ARR_EDIT, 1, -1, 16, 6, 0, 0);           /* the second made its own, and changed */
     C(FC_NOTE_TOGGLE, 1, own, 8, 67, 0, 0);
-    a = ladder(16 + 8) == 67, b = P.t[1].clip[0].nn == n0, c = P.t[1].arr[m_arr_at(&P.t[1], 0)].clip == 0;
+    a = ladder(16 + 8) == 67, b = P.t[1].clip[0].nn == n0, c = P.t[1].arr[m_arr_at(&P.t[1].tl, 0)].clip == 0;
     snprintf(why, sizeof why, "own clip in slot %d (17th: the first after the session's sixteen), its note heard: %d; the session clip's notes: %d (were %d); the other item still clip 1: %d", own + 1, a, P.t[1].clip[0].nn, n0, c);
     ok("an item made its own plays a copy that is its alone: the session clip and the other items are as they were", own == FD_NC && a && b && c, why);
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
@@ -1293,13 +1293,13 @@ static void test_own(void)
     snprintf(why, sizeof why, "read back: slot 17 used %d, %d notes, made from clip %d, named %s", P.t[1].clip[FD_NC].used, P.t[1].clip[FD_NC].nn, P.t[1].clip[FD_NC].src + 1, P.t[1].clip[FD_NC].name);
     ok("an own clip is saved with its item, keeping the name it had", P.t[1].clip[FD_NC].used && P.t[1].clip[FD_NC].nn == n0 + 1 && P.t[1].clip[FD_NC].src == 0 && !strcmp(P.t[1].clip[FD_NC].name, "CLIP 1"), why);
     C(FC_ARR_EDIT, 1, -1, 16, 4, 0, 0);                 /* duplicated: the copy has a clip of its own too */
-    a = P.t[1].arr[m_arr_at(&P.t[1], 32)].clip;
+    a = P.t[1].arr[m_arr_at(&P.t[1].tl, 32)].clip;
     C(FC_ARR_EDIT, 1, -1, 32, 5, 0, 0);                 /* that copy deleted: its own clip let go; undo: back */
     b = P.t[1].clip[a].used;
     C(FC_UNDO, -1, -1, 0, 0, 0, 0);
     c = P.t[1].clip[a].used && P.t[1].clip[a].nn == n0 + 1;
     C(FC_ARR_EDIT, 1, -1, 16, 7, 0, 0);                 /* linked to its clip again */
-    d = P.t[1].arr[m_arr_at(&P.t[1], 16)].clip == 0 && !P.t[1].clip[FD_NC].used;
+    d = P.t[1].arr[m_arr_at(&P.t[1].tl, 16)].clip == 0 && !P.t[1].clip[FD_NC].used;
     snprintf(why, sizeof why, "the copy plays slot %d; deleted, its clip in use: %d; undone: back with its notes %d; linked again: plays clip 1, its own let go %d", a + 1, b, c, d);
     ok("a copy of an own item has its own clip; deleting it lets the clip go and undo brings both back; LINK IT TO ITS CLIP AGAIN", a == FD_NC + 1 && !b && c && d, why);
 

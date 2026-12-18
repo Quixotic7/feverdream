@@ -298,6 +298,20 @@ function engine() {
     if (!bad && JSON.stringify((JSON.parse(x.text()).devices || []).find((dd) => dd.role === "smod")) === v0) bad = "the modulator's value did not change: nothing tested";
     ok("a client's copy kept by deltas alone follows a return's maps, mix and modulator values", !bad, bad || "all six as the project");
   }
+  {   // the strips' timelines (docs/ARRANGER-STRIPS-SPEC.md 2, answer 8, docs/M0-AUDIT.md 515): a delta's "arrs" entry with t 8 to 10 goes to
+      // model.stl[t - 8], the head's "stl"; all three back to nothing, the copy has none, as the head
+    x.w_new(); delta(); let m = fromSnapshot(x.text());
+    const step = (what) => { const d = delta(); if (d && !applyDelta(m, d)) m = fromSnapshot(x.text()); return canon(m) === canon(JSON.parse(x.text())) ? "" : what; };
+    let bad = "";
+    x.w_sclip(2, 3, 0, 32); bad = bad || step("the master's clip made");
+    x.w_arrlay(10, 16, 32, 0); bad = bad || step("the master's clip laid on its timeline");
+    x.w_arrlane(8, 0, 1, 8, 0.25); bad = bad || step("a point on return A's pan lane");
+    x.w_arredit(10, 20, 3, 32); bad = bad || step("the master's item split");
+    x.w_arrlane(8, 2, -1); bad = bad || step("return A's points taken out");
+    x.w_arredit(10, 16, 5); x.w_arredit(10, 40, 5); bad = bad || step("the master's items taken out: no strip holds anything");
+    if (!bad && m.stl) bad = "the copy kept the strips' timelines when the head has none";
+    ok("a client's copy kept by deltas alone follows the returns' and the master's timelines", !bad, bad || "all six as the project");
+  }
 }
 
 // ---------------------------------------------------------------- devices as instances (docs/M0-AUDIT.md, M2b)
@@ -407,7 +421,7 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
 { // a project as the build before instance ids saved it (format 1) opens as format 2
   const x = engine();
   const okLoad = x.load(fixture("everything.v1.json")), m = x.model(), src1 = find(m.tracks[1].devices, "src"), L = m.tracks[1].clips[0].locks;
-  ok("a format 1 project opens, and its locks name their track's sound", okLoad === 1 && m.feverdream === 4 && L.length === 2 && L.every((l) => l[1] === src1.id && l[2] === 8) && m.tracks.every((k) => k.devices.filter((d) => d.role === "ins").length === 4),
+  ok("a format 1 project opens, and its locks name their track's sound", okLoad === 1 && m.feverdream === 5 && L.length === 2 && L.every((l) => l[1] === src1.id && l[2] === 8) && m.tracks.every((k) => k.devices.filter((d) => d.role === "ins").length === 4),
     "locks of track 2: " + JSON.stringify(L) + ", its sound is device " + src1.id);
   const y = engine();
   y.load(fixture("kitlocks.v1.json"));
@@ -415,7 +429,7 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
   const l0 = k0.clips[0].locks.filter((l) => l[0] === 2).map((l) => l[1]).sort(), l4 = k4.clips[0].locks.filter((l) => l[0] === 5).map((l) => l[1]).sort();
   ok("a kit's format 1 lock becomes one for each pad that sounded on its step", l0.length === 2 && JSON.stringify(l0) === JSON.stringify(on(k0, 2)) && JSON.stringify(l4) === JSON.stringify(on(k4, 5)), "pads' devices " + l0.join(",") + " and " + l4.join(","));
   const t1 = y.text(), z = engine(); z.load(t1);
-  ok("the format written now comes back exactly", z.text() === t1 && /"feverdream":4/.test(t1));
+  ok("the format written now comes back exactly", z.text() === t1 && /"feverdream":5/.test(t1));
 }
 { // a device of a kind this version does not know is kept as it was written, and saved again
   const x = engine();
@@ -495,12 +509,12 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.load(fixture("chorus.v2.json"));
   const res = x.last.result, m = x.model(), cho = (t) => m.tracks[t].devices.find((d) => d.role === "ins" && x.cat.byType.get(d.type).name === "CHORUS");
   const rets = m.devices.filter((d) => d.role === "fx").map((d) => x.cat.byType.get(d.type).name).join(" ");
-  ok("a send to the old third return becomes a chorus on that track, as loud as it was, its MIX then as DRY/WET, as loud and in the same balance (docs/M0-AUDIT.md 233)", res === 5 && m.feverdream === 4 && rets === "DELAY REVERB MASTER" && !!cho(1) && Math.abs(cho(1).p[2] - 0.45 * 0.45 / 2) < 1e-3
+  ok("a send to the old third return becomes a chorus on that track, as loud as it was, its MIX then as DRY/WET, as loud and in the same balance (docs/M0-AUDIT.md 233)", res === 5 && m.feverdream === 5 && rets === "DELAY REVERB MASTER" && !!cho(1) && Math.abs(cho(1).p[2] - 0.45 * 0.45 / 2) < 1e-3
     && Math.abs(cho(1).p[1] - 0.7) < 1e-3 && !!cho(2) && cho(2).at === 1 && Math.abs(cho(2).p[2] - 0.2625 * 0.2625 / 2) < 1e-3 && Object.keys(find(m.tracks[1].devices, "mix").p).length === 4,
     "result " + res + "; the returns are " + rets + "; the bass's chorus mixes " + (cho(1) ? cho(1).p[2] : "nothing") + ", the keys' sits at place " + (cho(2) ? cho(2).at + 1 : 0));
   const y = engine();
   y.w_new(); for (let i = 0; i < 4; i++) y.w_insadd(1, -1, 1);
-  const full = y.text().replace('"feverdream":4', '"feverdream":2').replace(/("role":"mix","at":0,"type":64,"ver":1,"on":1,"p":\{[^}]*)\}/g, '$1,"4":0.5000}');
+  const full = y.text().replace('"feverdream":5', '"feverdream":2').replace(/("role":"mix","at":0,"type":64,"ver":1,"on":1,"p":\{[^}]*)\}/g, '$1,"4":0.5000}');
   y.load(full);
   ok("a track with no room for the chorus loses it, and the opener is told", y.last.ok && (y.last.result & 12) === 12 && y.model().tracks[1].devices.filter((d) => d.role === "ins").length === 4, "result " + y.last.result);
 }

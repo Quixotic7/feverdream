@@ -6,7 +6,9 @@
  * From fixed seeds, a random sequence of REC_CLIP (start, end at the bar, end now), the transport's Record on and off,
  * LAUNCH, a track's stop and STOP_ALL, CLIP_MOVE, CLIP_COPY, CLIP_HOLD and CLIP_PUT, CLIP_OP 0, SCENE_OP 0 to 3, UNDO,
  * REDO and time passing (blocks of q_process, as the page renders them), on the demo project with timeline items and
- * own clips laid on two tracks by the test. After every step the rules below are checked; on a failure, the seed and
+ * own clips laid on two tracks by the test. The strips are in it too (docs/ARRANGER-STRIPS-SPEC.md 2, docs/M0-AUDIT.md 515): clips of locks on
+ * return A and the master, their items and an own clip; every clip command above names a strip (FD_NT + s) as often as a track, and ARR_LAY (from
+ * the same track or strip, or another), ARR_EDIT 0 to 8 and ARR_MODE come into the sequences, on tracks and strips alike. After every step the rules below are checked; on a failure, the seed and
  * the shortest sequence that still fails (steps taken out one at a time while it fails). `fd-clipfuzz n first`: n seeds
  * from seed first; CLIPFUZZ_DUMP=folder writes the two texts an undo failure compared there.
  *
@@ -17,8 +19,10 @@
  *             session's answers to F2 and G1, 17 December 2026). A strip's player always holds its chosen clip, used
  *             or not: it is not launched, and is not checked
  *   chosen    every track's chosen clip (clip_sel) is a used slot
- *   item      every timeline item names a used clip
- *   src       every used own clip's src is a session slot (0..15) or 255
+ *   item      every timeline item names a used clip, a track's and a strip's
+ *   src       every used own clip's src is a session slot (0..15) or 255, a track's and a strip's
+ *   splayer   a strip's player: what it plays or waits to play, if a clip of its timeline's own (16 to 79), is a used one, unless anything waits
+ *             on its launch time (as a track's). Its session clips are not checked: it holds its chosen clip, used or not
  *   recslot   the recording's slot is a slot of the session
  *   refusal   a refused command changed nothing: the project (its text), the journal's depths, the recording
  *             (q_rec_clip, q_rec_slot and its wait, q_rec_sel0, q_rec_ending) and the players
@@ -46,14 +50,14 @@ int u_redo_depth(void);
 #define NSTEP 60
 
 enum { S_REC_START, S_REC_BAR, S_REC_NOW, S_RECORD_ON, S_RECORD_OFF, S_LAUNCH, S_STOP, S_STOP_ALL, S_MOVE, S_COPY, S_HOLD,
-       S_PUT, S_DELETE, S_SCENE, S_UNDO, S_REDO, S_TIME, S_N };
+       S_PUT, S_DELETE, S_SCENE, S_UNDO, S_REDO, S_TIME, S_LAY, S_EDIT, S_MODE, S_N };
 static const char *const S_NAME[S_N] = { "REC_CLIP", "RECORD 2 (end at the bar)", "RECORD 0 (end now)", "RECORD 1", "RECORD 0",
     "LAUNCH", "LAUNCH -1 (stop)", "STOP_ALL", "CLIP_MOVE", "CLIP_COPY", "CLIP_HOLD", "CLIP_PUT", "CLIP_OP 0", "SCENE_OP",
-    "UNDO", "REDO", "time" };
+    "UNDO", "REDO", "time", "ARR_LAY", "ARR_EDIT", "ARR_MODE" };
 typedef struct { uint8_t kind; int8_t t, c, a, b; int16_t n; } step;
 
-enum { R_PLAYER, R_CHOSEN, R_ITEM, R_SRC, R_RECSLOT, R_REFUSAL, R_UNDO, R_N };
-static const char *const R_NAME[R_N] = { "player", "chosen", "item", "src", "recslot", "refusal", "undo" };
+enum { R_PLAYER, R_CHOSEN, R_ITEM, R_SRC, R_RECSLOT, R_REFUSAL, R_UNDO, R_SPLAYER, R_N };
+static const char *const R_NAME[R_N] = { "player", "chosen", "item", "src", "recslot", "refusal", "undo", "splayer" };
 
 /* ------------------------------------------------------------------ the engine */
 static fd_reply R;
@@ -68,7 +72,17 @@ static char *text(void)
     return st_to_text(&P, &n);
 }
 static int same(const char *a, const char *b) { return a && b && !strcmp(a, b); }
-static int used(int t, int c) { return c >= 0 && c < FD_NCA && P.t[t].clip[c].used; }
+static int used(int t, int c) { return c >= 0 && c < FD_NCA && m_tclips(&P, t)[c].used; }     /* (t FD_NT + s: a strip's) */
+static int CP(int op, int t, int c, int pad, int a, int b, int d, float v)
+{
+    const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, (int16_t)c, -1, (int16_t)pad, a, b, d, v };
+    return fd_cmd_apply(&k, 0, 0, &R) ? 1 : 0;
+}
+static void slock(int s, int c, int step, float v)      /* a lock on strip s's MIX level, on that step of its clip c */
+{
+    const fd_cmd k = { FC_PARAM_SET, 0, 0, (int16_t)(FD_NT + s), (int16_t)c, -1, -1, 0, step, (int32_t)SX_MIX_INST(s), v };
+    fd_cmd_apply(&k, 0, 0, &R);
+}
 
 static void setup(void)
 {
@@ -85,6 +99,14 @@ static void setup(void)
     C(FC_ARR_PUT, 6, -1, 4, 1, 0, 0);
     C(FC_ARR_EDIT, 5, -1, 32, 6, 0, 0);                 /* the item at bar 3 made its own */
     C(FC_ARR_EDIT, 6, -1, 16, 6, 0, 0);                 /* the item at bar 2 made its own */
+    /* the strips: clips of locks on return A and the master, their items, an own clip of each (515) */
+    for (i = 0; i < 4; i++)
+        slock(0, 0, i * 4, 0.2f * (float)i), slock(0, 1, i, 0.5f), slock(2, 2, i * 2, 0.1f * (float)i);
+    C(FC_ARR_PUT, FD_NT, -1, 0, 2, 0, 0);
+    C(FC_ARR_PUT, FD_NT, -1, 2, 2, 1, 0);
+    C(FC_ARR_PUT, FD_NT + 2, -1, 1, 2, 2, 0);
+    C(FC_ARR_EDIT, FD_NT, -1, 32, 6, 0, 0);
+    C(FC_ARR_EDIT, FD_NT + 2, -1, 16, 6, 0, 0);
     /* today a copied scene outlives the project (Q8): every run copies the same row first, so each is the same */
     C(FC_SCENE_OP, -1, -1, FD_NC - 1, 0, 0, 0);
     C(FC_PLAY, -1, -1, 1, 0, 0, 0);
@@ -127,6 +149,9 @@ static int apply(const step *s)
     case S_UNDO: return C(FC_UNDO, -1, -1, 0, 0, 0, 0);
     case S_REDO: return C(FC_UNDO, -1, -1, 1, 0, 0, 0);
     case S_TIME: pass_time(s->n); return 1;
+    case S_LAY: return CP(FC_ARR_LAY, s->t, -1, s->a, s->n, 16 * (1 + s->b % 3), s->c, 0);     /* (from an empty slot too: refused, the design session's answer 5) */
+    case S_EDIT: return CP(FC_ARR_EDIT, s->t, -1, s->a, s->n, s->b, s->b == 8 ? s->n + 16 * (s->c % 4) : s->b == 1 ? 8 + s->c : s->n + 4 + s->c, 0);
+    case S_MODE: return C(FC_ARR_MODE, -1, -1, s->a, 0, 0, 0);
     }
     return 1;
 }
@@ -157,6 +182,18 @@ static void broken(unsigned out[R_N])
                 NOTE(R_SRC, 1u << t, "track %d's own clip %d has src %d", t + 1, i, P.t[t].clip[i].src), SLOT(R_SRC, i);
         if ((rc != -1 && (rc < 0 || rc >= FD_NC)) || (rs != -1 && (rs < 0 || rs >= FD_NC)))
             NOTE(R_RECSLOT, 1u << t, "track %d records into clip %d (slot %d)", t + 1, rc, rs);
+    }
+    for (i = 0; i < 3 * FD_NCA; i++) {                 /* the strips' (515): noted on the last track's bit, the strip said */
+        const int st = i / FD_NCA, ci = i % FD_NCA, h = FD_NT + st;
+        const fd_play *p = &Q.sx[st];
+        const fd_tline *tl = &P.stl[st];
+        t = FD_NT - 1;
+        if (ci < tl->na && !used(h, tl->arr[ci].clip))
+            NOTE(R_ITEM, 1u << t, "strip %d's item %d (sixteenth %u) names clip %d, not used", st, ci, (unsigned)tl->arr[ci].at, tl->arr[ci].clip);
+        if (ci >= FD_NC && P.sclip[st][ci].used && P.sclip[st][ci].src >= FD_NC && P.sclip[st][ci].src != 255)
+            NOTE(R_SRC, 1u << t, "strip %d's own clip %d has src %d", st, ci, P.sclip[st][ci].src);
+        if (!ci && ((p->clip >= FD_NC && !used(h, p->clip) && p->queued == -1) || (p->queued >= FD_NC && !used(h, p->queued))))
+            NOTE(R_SPLAYER, 1u << t, "strip %d plays clip %d, queued %d (used %d, %d)", st, p->clip, p->queued, used(h, p->clip), used(h, p->queued));
     }
 #undef NOTE
 #undef SLOT
@@ -198,7 +235,7 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy)
                 for (k = 0; k < d1 - d0 && nr > 0; k++)
                     ust[nu++] = rst[--nr];
             else if (d1 != d0 || rd1 != rd0 || (took && d0 == d1 && rd1 == 0 && (s->kind == S_MOVE || s->kind == S_COPY || s->kind == S_PUT
-                     || s->kind == S_DELETE || s->kind == S_REC_START || (s->kind == S_SCENE && s->b))))
+                     || s->kind == S_DELETE || s->kind == S_REC_START || (s->kind == S_SCENE && s->b) || s->kind == S_LAY || s->kind == S_EDIT)))
             {
                 int add = d1 - d0 + (d0 == d1 ? 1 : 0), drop;
                 if (d1 < d0)
@@ -242,26 +279,42 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy)
             recording |= q_rec_clip(t) >= 0;
         if (!recording) {
             char *a = text(), *b;
-            int sel[FD_NT];
-            for (t = 0; t < FD_NT; t++)
-                sel[t] = P.t[t].clip_sel;
+            int sel[FD_NT + 3];
+            for (t = 0; t < FD_NT + 3; t++)             /* (a strip's chosen clip too, as a track's: 515) */
+                sel[t] = t < FD_NT ? P.t[t].clip_sel : P.ssel[t - FD_NT];
             C(FC_UNDO, -1, -1, 0, 0, 0, 0);
             C(FC_UNDO, -1, -1, 1, 0, 0, 0);
             b = text();
             if (!same(a, b) && nu > 0 && chose > ust[nu - 1]) {
                 /* G3: a LAUNCH came after the step undone: the chosen clips left out of the comparison */
-                int moved = 0, now[FD_NT];
-                char *c2;
-                for (t = 0; t < FD_NT; t++)
-                    if ((now[t] = P.t[t].clip_sel) != sel[t])
-                        P.t[t].clip_sel = (uint8_t)sel[t], moved = 1;
-                if (moved && same(a, c2 = text()))
-                    free(b), b = c2;
-                else if (moved) {                       /* more than the chosen clips differ: as it was */
-                    free(c2);
-                    for (t = 0; t < FD_NT; t++)
-                        P.t[t].clip_sel = (uint8_t)now[t];
+                /* .. and the used mark of an empty slot that is or was chosen: the choice's own (row_chosen), not content (the design session's
+                 * answer 7, 515) */
+                int moved = 0, now[FD_NT + 3], mk[FD_NT + 3][2];
+                char *c2 = 0;
+                for (t = 0; t < FD_NT + 3; t++) {
+                    uint8_t *const cs = t < FD_NT ? &P.t[t].clip_sel : &P.ssel[t - FD_NT];
+                    mk[t][0] = mk[t][1] = -1;
+                    if ((now[t] = *cs) != sel[t]) {
+                        fd_clip *const q0 = &m_tclips(&P, t)[sel[t] % FD_NCA], *q1 = &m_tclips(&P, t)[now[t] % FD_NCA];
+                        *cs = (uint8_t)sel[t], moved = 1;
+                        if (m_clip_empty(q1))           /* (the one the redo chose: its mark as it was before, unused) */
+                            mk[t][1] = q1->used, q1->used = 0;
+                        if (m_clip_empty(q0))           /* (the one chosen before: its mark as a chosen slot's) */
+                            mk[t][0] = q0->used, q0->used = 1;
+                    }
                 }
+                if (moved && same(a, c2 = text()))
+                    free(b), b = c2, c2 = 0;
+                else if (moved) {                       /* more than the chosen clips differ: as it was */
+                    for (t = FD_NT + 2; t >= 0; t--) {
+                        if (mk[t][0] >= 0)
+                            m_tclips(&P, t)[sel[t] % FD_NCA].used = (uint8_t)mk[t][0];
+                        if (mk[t][1] >= 0)
+                            m_tclips(&P, t)[now[t] % FD_NCA].used = (uint8_t)mk[t][1];
+                        *(t < FD_NT ? &P.t[t].clip_sel : &P.ssel[t - FD_NT]) = (uint8_t)now[t];
+                    }
+                }
+                free(c2);
             }
             if (!same(a, b)) {
                 const char *dump = getenv("CLIPFUZZ_DUMP");      /* a folder: the two texts written there, to be compared */
@@ -300,7 +353,7 @@ static void make(int seed, step *seq, int n)
         step *s = &seq[i];
         const int w = pick(100);
         memset(s, 0, sizeof *s);
-        s->t = (int8_t)pick(FD_NT), s->c = (int8_t)slot();
+        s->t = (int8_t)(pick(3) ? pick(FD_NT) : FD_NT + pick(3)), s->c = (int8_t)slot();     /* (a strip a third of the time: 515) */
         if (w < 7) s->kind = S_REC_START, s->c = (int8_t)(2 + pick(6));
         else if (w < 10) s->kind = S_REC_BAR;
         else if (w < 13) s->kind = S_REC_NOW;
@@ -309,9 +362,9 @@ static void make(int seed, step *seq, int n)
         else if (w < 25) s->kind = S_LAUNCH, s->a = (int8_t)(pick(2));
         else if (w < 28) s->kind = S_STOP, s->a = (int8_t)(pick(2));
         else if (w < 29) s->kind = S_STOP_ALL;
-        else if (w < 41) s->kind = S_MOVE, s->a = (int8_t)(pick(2) ? s->t : pick(FD_NT)), s->b = (int8_t)slot();
+        else if (w < 41) s->kind = S_MOVE, s->a = (int8_t)(pick(2) ? s->t : s->t >= FD_NT ? FD_NT + pick(3) : pick(FD_NT)), s->b = (int8_t)slot();
         else if (w < 49) {
-            s->kind = S_COPY, s->a = (int8_t)(pick(2) ? s->t : pick(FD_NT)), s->b = (int8_t)slot();
+            s->kind = S_COPY, s->a = (int8_t)(pick(2) ? s->t : s->t >= FD_NT ? FD_NT + pick(3) : pick(FD_NT)), s->b = (int8_t)slot();
             if (!pick(6))
                 s->c = (int8_t)(FD_NC + pick(2));       /* an own clip as the source */
         } else if (w < 53) s->kind = S_HOLD;
@@ -323,6 +376,15 @@ static void make(int seed, step *seq, int n)
         } else if (w < 70) s->kind = S_SCENE, s->a = (int8_t)slot(), s->b = (int8_t)pick(4);
         else if (w < 77) s->kind = S_UNDO;
         else if (w < 81) s->kind = S_REDO;
+        else if (w < 85) {                              /* an item laid: of its own row's clips, or another's (now and then of the other kind: refused) */
+            s->kind = S_LAY, s->n = (int16_t)(16 * pick(8)), s->b = (int8_t)pick(3);
+            s->a = (int8_t)(pick(2) ? -1 : pick(8) ? (s->t >= FD_NT ? FD_NT + pick(3) : pick(FD_NT)) : pick(FD_NT + 3));
+            if (!pick(5))
+                s->c = (int8_t)(FD_NC + pick(3));
+        } else if (w < 89) {                            /* an item changed, by a sixteenth it may cover; 8: moved to another row */
+            s->kind = S_EDIT, s->n = (int16_t)(8 * pick(12)), s->b = (int8_t)pick(9);
+            s->a = (int8_t)(pick(8) ? (s->t >= FD_NT ? FD_NT + pick(3) : pick(FD_NT)) : pick(FD_NT + 3));
+        } else if (w < 90) s->kind = S_MODE, s->a = (int8_t)pick(2);
         else s->kind = S_TIME, s->n = (int16_t)(1 + pick(pick(4) ? 40 : 400));
     }
 }
@@ -334,6 +396,9 @@ static void show(const step *s)
     case S_STOP: printf("%s t %d a %d", S_NAME[s->kind], s->t, s->a); break;
     case S_MOVE: case S_COPY: printf("%s t %d c %d a %d b %d", S_NAME[s->kind], s->t, s->c, s->a, s->b); break;
     case S_SCENE: printf("%s a %d b %d", S_NAME[s->kind], s->a, s->b); break;
+    case S_LAY: printf("%s t %d pad %d from %d for %d clip %d", S_NAME[s->kind], s->t, s->a, s->n, 16 * (1 + s->b % 3), s->c); break;
+    case S_EDIT: printf("%s t %d at %d op %d (pad %d, c %d)", S_NAME[s->kind], s->t, s->n, s->b, s->a, s->c); break;
+    case S_MODE: printf("%s %d", S_NAME[s->kind], s->a); break;
     case S_TIME: printf("%s: %d blocks of 128", S_NAME[s->kind], s->n); break;
     default: printf("%s", S_NAME[s->kind]);
     }

@@ -405,6 +405,16 @@ typedef struct { uint32_t at; uint16_t len, off; uint8_t clip; } fd_arr;
  * moves in a line from point to point, and stays at the first before it and at the last after it; the mute jumps */
 #define FD_NAPT 512
 typedef struct { uint16_t pos; uint8_t param, z; float v; } fd_apt;
+/* A timeline: its items, its lanes' points and how they show. A track has one (its fields, and `tl`), and so has each
+ * strip (P.stl: return A, return B, the master; docs/ARRANGER-STRIPS-SPEC.md 2, docs/M0-AUDIT.md 515) */
+#define FD_TL_FIELDS \
+    uint8_t na;                 /* items in its arrangement */ \
+    fd_arr arr[FD_NARR]; \
+    uint16_t napt;              /* the points of its lanes on the timeline */ \
+    uint8_t alshow, alfold;     /* which of its five lanes show under it on the timeline (a bit each, MX_*), and whether they are folded away */ \
+    uint8_t alh[MX_LMUTE + 1];  /* each lane's height there, in dots: 18 to 72 (docs/mockups/arranger/NOTES.md 5) */ \
+    fd_apt apt[FD_NAPT];
+typedef struct { FD_TL_FIELDS } fd_tline;
 
 /* Mappings (docs/M0-AUDIT.md 80): a value of one of a track's devices follows a source. Three layers of them.
  *   ML_RND  a random source of the device's own, one of FD_NRND, given a new number by each note: the value lands at
@@ -495,12 +505,8 @@ typedef struct {
     fd_trig deftrig;            /* what a new step gets */
     uint16_t deflen;
     fd_clip clip[FD_NCA];
-    uint8_t na;                 /* items in its arrangement */
-    fd_arr arr[FD_NARR];
-    uint16_t napt;              /* the points of its lanes on the timeline */
-    uint8_t alshow, alfold;     /* which of its five lanes show under it on the timeline (a bit each, MX_*), and whether they are folded away */
-    uint8_t alh[MX_LMUTE + 1];  /* each lane's height there, in dots: 18 to 72 (docs/mockups/arranger/NOTES.md 5) */
-    fd_apt apt[FD_NAPT];
+    /* its timeline (FD_TL_FIELDS): as `tl`, the same memory, the piece a strip has too (P.stl) */
+    union { fd_tline tl; struct { FD_TL_FIELDS }; };
     /* its devices' instance ids: the sequencer, the sound (a kit's is its rack; each pad's device has its own, in
      * its slot), each effect, the mix. 0: not given yet (m_ids_fix), or no device there */
     uint32_t id_seq, id_src, id_mix, id_ins[FD_NINS];
@@ -561,8 +567,9 @@ typedef struct fd_project {
     /* the strips' clips (docs/mockups/move-screen 34 E; docs/M0-AUDIT.md 230): sixteen each, of locks only, and the one
      * each has chosen. A lock on a strip's MIX names the strip by SX_MIX_INST; its params 0 the level, 1 a return's pan or
      * the master's DRIVE, 2 the master's GLUE, 3 a return's mute */
-    fd_clip sclip[3][FD_NC];
+    fd_clip sclip[3][FD_NCA];   /* (16 to 79: its timeline-only clips, as a track's: 515) */
     uint8_t ssel[3];
+    fd_tline stl[3];            /* the strips' timelines, as a track's (docs/ARRANGER-STRIPS-SPEC.md 2, 515) */
     fd_mm sxm[3];               /* the strips' own mappings, macros and modulators, as a track's (part 37; docs/M0-AUDIT.md 248) */
     uint16_t nattic;            /* devices of kinds this version does not know, kept as they were read so that */
     char attic[FD_ATTIC];       /* saving does not lose them: each a byte of track, two of length, then its text */
@@ -676,18 +683,21 @@ float *m_sx_vals(fd_project *p, int s, int i);           /* .. and its values */
 void m_sx_chainify(fd_project *p, int s);               /* a return's own delay, reverb or chorus made the chain's kind, its values kept (sounds the same) */
 int m_return_dv(const fd_project *p, int bus);          /* the DV_* that answers for what that return holds */
 const fd_dev *m_return_dev(const fd_project *p, int bus);       /* its name, values and pages */
-int m_arr_at(const fd_track *t, int pos);               /* the item that covers a sixteenth, or -1 */
-int m_apt_set(fd_track *t, int pos, int param, float v);        /* a point of a timeline lane; 0: no room, or no such value */
-void m_apt_clear(fd_track *t, int param, int from, int to);     /* its points from `from` up to (not at) `to`; param -1: of every lane */
-int m_apt_all(const fd_track *t, float pos, float *v);          /* what its lanes hold at pos: a bit a value (MX_*), and each in v, MX_LMUTE + 1 of them */
-int m_arr_put(fd_track *t, int at, int len, int clip);  /* lays an item down (sixteenths), trimming what it covers. -1: full */
-int m_arr_lay(fd_track *t, int at, int len, int clip, int off);     /* .. and `off` sixteenths into its clip */
-int m_own_slot(const fd_track *t);                      /* a slot for a clip of its own: an empty one, else one no item plays; -1 none */
-int m_own_refs(const fd_track *t, int c);               /* how many items play clip c */
-int m_own_copy(fd_track *t, int from);                  /* a clip of its own, a copy of clip `from`: its slot, or -1 */
-void m_own_drop(fd_track *t);                           /* own clips no item plays are let go (a project read or written) */
-void m_arr_del(fd_track *t, int idx);
-void m_arr_clear(fd_track *t, int at, int len);         /* nothing lies on those sixteenths: an item over them is cut round them, keeping what is heard */
+/* a track's (0..7) or a strip's (FD_NT + s) timeline and clips (515): a strip's clips 0..15 are its session's, 16..79 its timeline's own */
+fd_tline *m_tl(fd_project *p, int t);
+fd_clip *m_tclips(fd_project *p, int t);                /* its FD_NCA clips */
+int m_arr_at(const fd_tline *t, int pos);               /* the item that covers a sixteenth, or -1 */
+int m_apt_set(fd_tline *t, int pos, int param, float v);        /* a point of a timeline lane; 0: no room, or no such value */
+void m_apt_clear(fd_tline *t, int param, int from, int to);     /* its points from `from` up to (not at) `to`; param -1: of every lane */
+int m_apt_all(const fd_tline *t, float pos, float *v);          /* what its lanes hold at pos: a bit a value (MX_*), and each in v, MX_LMUTE + 1 of them */
+int m_arr_put(fd_tline *t, int at, int len, int clip);  /* lays an item down (sixteenths), trimming what it covers. -1: full */
+int m_arr_lay(fd_tline *t, int at, int len, int clip, int off);     /* .. and `off` sixteenths into its clip */
+int m_own_slot(const fd_tline *t, const fd_clip *cl);   /* a slot for a clip of its own: an empty one, else one no item plays; -1 none */
+int m_own_refs(const fd_tline *t, int c);               /* how many items play clip c */
+int m_own_copy(fd_tline *t, fd_clip *cl, int from);     /* a clip of its own, a copy of clip `from`: its slot, or -1 */
+void m_own_drop(const fd_tline *t, fd_clip *cl);        /* own clips no item plays are let go (a project read or written) */
+void m_arr_del(fd_tline *t, int idx);
+void m_arr_clear(fd_tline *t, int at, int len);         /* nothing lies on those sixteenths: an item over them is cut round them, keeping what is heard */
 int m_step_notes(const fd_clip *c, int step, int idx[FD_CHORD]);
 int m_step_locks(const fd_clip *c, int step);
 int m_step_any(const fd_clip *c, int step);             /* notes, locks or a function on it */
@@ -1403,6 +1413,7 @@ void x_insert_reset(int t);
 void x_locks(int t, const fd_clip *c, int step);
 void x_lock_clear(int t);
 void x_lanes(int t, const fd_lock *k, const uint8_t *rel, int n);     /* what the lanes that play by themselves hold on its effects and its mixer now; n 0: nothing */
+void x_smix_arr(int s, int mask, const float *v);      /* .. a strip's (515): by the track's lanes, MX_LEVEL, a return's MX_PAN and MX_LMUTE */
 void x_mix_arr(int t, int mask, const float *v);       /* what its lanes on the timeline hold on its mixer now: under a step's lock and a clip's lane; mask 0: nothing */
 int x_mix_held(int t, const float **v);                /* a bit a value held on its mixer (MX_*, MX_LMUTE), and what at */
 int x_lock_held(int t, int slot, const float **v);     /* a bit a value the last trig holds on the effect in that place, and what at */
@@ -1426,7 +1437,7 @@ typedef struct {
     int playing, rec, fill;
     int arr, apos;              /* the arrangement plays (not the session's launches); the sixteenth it is on */
     int arec;                   /* what the session plays is being written into the arrangement, bar by bar */
-    uint8_t touched_arr;        /* a bit a track: the sequencer itself changed its arrangement (cmd.c reports it) */
+    uint16_t touched_arr;       /* a bit a track (FD_NT + s: a strip's, 515): the sequencer itself changed its arrangement (cmd.c reports it) */
     uint32_t dropped;           /* notes a sequencer asked for past the cap, or past the queue: never started */
     uint16_t peak_ev;           /* the most notes any one track's sequencer started in a block */
     int64_t tick;
