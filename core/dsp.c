@@ -3266,6 +3266,24 @@ float d_sample_peak_in(int t, int slot, int i, int n, float from, float to)
         PKC[e].pk[i] = peak_col(s, i, n, from, to), PKC[e].have[i] = 1;
     return PKC[e].pk[i];
 }
+/* A clip's picture in the arranger (docs/M0-AUDIT.md 551) is asked for once and kept by the page: read past the four kept above, so it puts none
+ * of them out */
+float d_sample_peak_once(int t, int slot, int i, int n)
+{
+    const sample_t *s = &SAM[t][slot];
+    return s->d && n > 0 && i >= 0 && i < n ? peak_col(s, i, n, 0, 1) : 0;
+}
+/* a sound is another when its memory or its length is: a new one is always made while the one before it still stands */
+uint32_t d_sounds_mark(int t)
+{
+    uint32_t h = 2166136261u;
+    int i;
+    for (i = 0; i < 16; i++) {
+        const uint64_t a = (uint64_t)(uintptr_t)SAM[t][i].d;
+        h = (h ^ (uint32_t)a) * 16777619u, h = (h ^ (uint32_t)(a >> 32)) * 16777619u, h = (h ^ (uint32_t)SAM[t][i].n) * 16777619u;
+    }
+    return h;
+}
 static float peak_col(const sample_t *s, int i, int n, float from, float to)
 {
     float pk = 0;

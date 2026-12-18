@@ -25,6 +25,9 @@
  *     7  leave: Feverdream closes and Move comes back, as Setup's EXIT does (the page's FILE > EXIT TO MOVE). Only
  *        where the host gives serve_host.leave (the Move); a desk host does nothing with it
  *
+ *    12  these audio clips' sounds as peaks: two bytes a clip, its track and its number (0 to 79, the timeline's own from 16). Each is
+ *        answered once with 143, in no promised order; one named again before its answer is answered once for both
+ *
  *   to a client
  *     129  hello: a line of JSON (the host's name, the protocol's number, which launch of the host this is, the project's
  *          epoch, the lists of names the page needs)
@@ -45,6 +48,8 @@
  *          its code (two: core/cmd.h FD_OK, FD_E_*), its result (four, signed), the revision after it (four), then
  *          the words of a refusal to the end (empty when it was done). Every command (1) has exactly one
  *          A seq of 0 answers no command: the project asked for as a file (4) could not be read, code 5
+ *     143  an audio clip's peaks (12): its track, its number, two bytes of padding, its sound's frames (four bytes; 0: it has no sound), then 128
+ *          bytes, the loudest of each 128th of the whole sound, 0 to 255 (docs/M0-AUDIT.md 551)
  *     137  sound: the number of this piece (four bytes), its frames (two), 44100 (four), then that many frames of two
  *          16-bit channels, least significant byte first. Twenty milliseconds a piece, to those that asked (6)
  *
@@ -102,6 +107,66 @@ static void put(int cl, int type, const void *data, int n)
 {
     const uint8_t h = (uint8_t)type;
     net_send(cl, &h, 1, data, n);
+}
+
+/* The clips' peaks asked for (12): a bit a clip a client, and the one being read, 32 columns a job and so a block, one job at a time: a long sound's
+ * columns lie far apart in memory, and all 128 in one block took a third of it on the Move (docs/M0-AUDIT.md 160, 551) */
+#define PK_PART 32
+static uint8_t PKW[MAXC][FD_NT][(FD_NCA + 7) / 8];
+static struct { fd_job j; int busy, cl, t, c, at, frames, again; uint8_t out[128]; } PK;
+static void peaks_post(void)
+{
+    memset(&PK.j, 0, sizeof PK.j);
+    PK.j.kind = XJ_PEAKS, PK.j.t = PK.t, PK.j.c = PK.c, PK.j.wa = PK.at, PK.j.cap = PK_PART, PK.j.out = PK.out;
+    PK.busy = fd_post(&PK.j) ? 1 : 2;                   /* (2: no room just now, handed over the next time round) */
+}
+static void peaks_forget(int cl)
+{
+    memset(PKW[cl], 0, sizeof PKW[cl]);
+    if (PK.busy && PK.cl == cl)
+        PK.cl = -1;                                     /* (the job still out there is finished, and told to no one) */
+}
+static void peaks_pump(void)
+{
+    static int next;
+    int i, t, c;
+    if (PK.busy == 2) {
+        peaks_post();
+        return;
+    }
+    if (PK.busy) {
+        if (!__atomic_load_n(&PK.j.done, __ATOMIC_ACQUIRE))
+            return;
+        if (PK.at && PK.j.n != PK.frames && PK.again < 4)      /* another sound came under it between two parts: from its start again */
+            PK.at = 0, PK.again++;
+        else
+            PK.frames = PK.j.n, PK.at += PK_PART;
+        if (PK.cl >= 0 && PK.at < 128) {
+            peaks_post();
+            return;
+        }
+        PK.busy = 0;
+        if (PK.cl >= 0 && K[PK.cl].on) {
+            uint8_t m[8 + 128] = { (uint8_t)PK.t, (uint8_t)PK.c };
+            const uint32_t n = (uint32_t)PK.frames;
+            memcpy(m + 4, &n, 4), memcpy(m + 8, PK.out, 128);
+            put(PK.cl, 143, m, (int)sizeof m);
+        }
+    }
+    for (i = 0; i < MAXC; i++) {                        /* the next one asked for, a client after another */
+        const int cl = (next + i) % MAXC;
+        if (!K[cl].on || net_backlog(cl) >= SLOW)
+            continue;
+        for (t = 0; t < FD_NT; t++)
+            for (c = 0; c < FD_NCA; c++)
+                if (PKW[cl][t][c / 8] >> (c % 8) & 1) {
+                    PKW[cl][t][c / 8] &= (uint8_t)~(1u << (c % 8));
+                    next = (cl + 1) % MAXC;
+                    PK.cl = cl, PK.t = t, PK.c = c, PK.at = PK.again = PK.frames = 0;
+                    peaks_post();
+                    return;
+                }
+    }
 }
 
 /* the whole project to one client, as text, from this thread's copy */
@@ -261,6 +326,7 @@ static void on_open(int cl)
     if (cl < 0 || cl >= MAXC)
         return;
     memset(&K[cl], 0, sizeof K[cl]);
+    peaks_forget(cl);
     K[cl].on = 1, K[cl].fresh = 1;
     g_nclients++;
 }
@@ -317,6 +383,7 @@ static void on_close(int cl)
     if (cl >= 0 && cl < MAXC && K[cl].on) {
         const int was = K[cl].listen;
         K[cl].on = 0, K[cl].listen = 0, g_nclients--;
+        peaks_forget(cl);
         if (H.fm1_in)
             H.fm1_in(cl, 0, -1);                        /* (its FM-1, if it had the host's, has gone with it) */
         if (was)
@@ -383,6 +450,13 @@ static void on_message(int cl, const uint8_t *d, int n)
         if (H.leave)
             H.leave();
         break;
+    case 12: {                                          /* these clips' peaks, please */
+        int i;
+        for (i = 1; i + 1 < n; i += 2)
+            if (d[i] < FD_NT && d[i + 1] < FD_NCA)
+                PKW[cl][d[i]][d[i + 1] / 8] |= (uint8_t)(1u << (d[i + 1] % 8));
+        break;
+    }
     case 11:
         if (H.fm1_in)
             H.fm1_in(cl, d + 1, n - 1);
@@ -559,6 +633,7 @@ static void *run(void *arg)
                     put(cl, 140, fb, k);
         }
         listen_pump();
+        peaks_pump();
         x_provide();                                    /* a large effect's memory, made ready here for the audio thread to take: never made there */
         rec_settle();
         if (H.idle)

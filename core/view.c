@@ -24,7 +24,7 @@
 #define EXPORT FD_EXPORT
 #define TS 20                   /* numbers a track in w_state */
 #define SXS 8                   /* numbers a strip in w_state: return A, return B, the master (part 36, docs/M0-AUDIT.md 237) */
-static float g_state[16 + FD_NT * TS + 4 + FD_NT + 3 * SXS];   /* (after the tracks: the master's limiter, 1 when idle: docs/DEVICES-PLAN.md 7.5; the FM-1's row and link (core/fm1.h); two spare; then a count a track of the MIDI it has heard from outside) */
+static float g_state[16 + FD_NT * TS + 4 + FD_NT + 3 * SXS];   /* (after the tracks: the master's limiter, 1 when idle: docs/DEVICES-PLAN.md 7.5; the FM-1's row and link (core/fm1.h); the tracks' sounds, six bits each (551); then a count a track of the MIDI it has heard from outside) */
 static char w_txt[2048];
 
 EXPORT float w_get(int t, int dv, int id) { return dev_get(t, dv, id); }
@@ -50,6 +50,19 @@ EXPORT float *w_state(void)
     s[13] = P.root, s[14] = P.scale, s[15] = 0;
     s[16 + FD_NT * TS] = d_limit();
     s[16 + FD_NT * TS + 1] = (float)((fd_host_fm1 ? 1 : 0) + 2 * (fd_fm1_link & 3));   /* the FM-1 control surface: its Setup row, and the host's link to it */
+    {   /* the two spare: how often each track's sounds have become others, six bits a track, tracks 1 to 4 on the first, 5 to 8 on the second: a page that
+         * keeps an audio clip's peaks (w_peaks) asks again when its track's six bits are others (551). An audio track's alone */
+        static uint32_t mark[FD_NT];
+        static uint8_t cnt[FD_NT];
+        uint32_t w[2] = { 0, 0 };
+        for (t = 0; t < FD_NT; t++) {
+            const uint32_t m = P.t[t].type == TY_AUDIO ? d_sounds_mark(t) : 0;
+            if (m != mark[t])
+                mark[t] = m, cnt[t] = (uint8_t)((cnt[t] + 1) & 63);
+            w[t / 4] |= (uint32_t)cnt[t] << (t % 4 * 6);
+        }
+        s[16 + FD_NT * TS + 2] = (float)w[0], s[16 + FD_NT * TS + 3] = (float)w[1];
+    }
     for (t = 0; t < FD_NT; t++)
         s[16 + FD_NT * TS + 4 + t] = (float)Q.heard[t];
     for (t = 0; t < 3; t++) {                           /* the strips: their clip playing and the one waiting, the step, the meter, which clips hold
@@ -236,6 +249,29 @@ EXPORT uint8_t *w_wave(int t, int c)
         g_wave[4 + i] = (uint8_t)(pk >= 1 ? 255 : pk * 255.0f);
     }
     return g_wave;
+}
+
+/* Any audio clip's sound as 128 peaks, for the arranger (docs/ARRANGER-FEEDBACK-SPEC.md 4, docs/M0-AUDIT.md 551): clip c of track t, one of the
+ * session's or the timeline's own. The columns from first on, n of them, into out (its 128); the sound's frames given back, 0 where the clip has
+ * none (no audio track, an empty clip, a sound missing: its columns 0). Asked for a part at a time by a host whose sound is made on the thread
+ * that answers: a long sound's columns are read from memory far apart (160) */
+int w_peaks_part(int t, int c, int first, int n, uint8_t *out)
+{
+    const int au = t >= 0 && t < FD_NT && c >= 0 && c < FD_NCA && P.t[t].type == TY_AUDIO ? P.t[t].clip[c].au : 0;
+    const int fr = au ? d_sample_frames(t, au - 1) : 0;
+    int i;
+    for (i = first < 0 ? 0 : first; i < first + n && i < 128; i++) {
+        const float pk = fr > 0 ? d_sample_peak_once(t, au - 1, i, 128) : 0;
+        out[i] = (uint8_t)(pk >= 1 ? 255 : pk * 255.0f);
+    }
+    return fr;
+}
+static uint8_t g_peaks[4 + 128];
+EXPORT uint8_t *w_peaks(int t, int c)                  /* whole: the frames (four bytes, least significant first), then the 128, as w_wave's */
+{
+    const int n = w_peaks_part(t, c, 0, 128, g_peaks + 4);
+    g_peaks[0] = (uint8_t)n, g_peaks[1] = (uint8_t)(n >> 8), g_peaks[2] = (uint8_t)(n >> 16), g_peaks[3] = (uint8_t)(n >> 24);
+    return g_peaks;
 }
 
 #define WVP_CYC 128

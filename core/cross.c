@@ -132,7 +132,7 @@ void fd_cross_pics_done(fd_job *j)
 void fd_cross_run(void)
 {
     uint32_t left = XB_BYTES;
-    int cmds = 0, tele = 0;
+    int cmds = 0, tele = 0, peaks = 0;
     struct timespec a, b;
     unsigned us;
     /* An asker that never says its pictures are done (it stopped, or lost its way) must not keep commands waiting
@@ -160,6 +160,10 @@ void fd_cross_run(void)
                 j->held = 1, __atomic_add_fetch(&g_pics, 1, __ATOMIC_ACQ_REL);
             else if (j->n > 0)                          /* (none asked for, or none handed over just now: the count alone, and the page's panels stand as they were) */
                 j->n += w_tele_fx(j->fxt >= FD_PT_STRIP(0) ? j->fxt : j->t, 0, j->fxs, j->fxn, j->out + j->n, j->cap - j->n);      /* (a strip chosen: its locked values even with no picture asked for, review 9) */
+        } else if (j->kind == XJ_PEAKS) {
+            if (peaks++ >= 1)
+                break;
+            j->n = w_peaks_part(j->t, j->c, j->wa, j->cap, j->out);
         } else if (!sync_step(j, &left))
             break;                                      /* the rest of the copy next block; what is behind it waits */
         __atomic_store_n(&j->done, 1, __ATOMIC_RELEASE);
