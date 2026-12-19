@@ -139,6 +139,9 @@ void rc_landed(int sound_n)
         return;
     }
     R.sound_n = sound_n;
+    if (sound_n > R.n)                                  /* what its last step has past the recording, and the few frames past that: silence (the memory need not have been cleared, 593) */
+        memset(R.buf + R.n, 0, sizeof(float) * (size_t)((sound_n > R.cap ? R.cap : sound_n) - R.n));
+    memset(R.buf + (sound_n > R.cap ? R.cap : sound_n), 0, sizeof(float) * 4);
     g_tail = R.n + R.lat > R.cap ? R.cap : R.n + R.lat;
     R.state = g_tail > R.n ? RC_TAIL : RC_DONE;
 }
@@ -253,7 +256,9 @@ void rc_tap(const float *l, const float *r, int n)
         if (a && b)
             for (i = 0; i < m; i++)
                 R.buf[R.n + i] = (a[i] + b[i]) * 0.5f;
-        R.n += m > 0 ? m : 0;                           /* with no input handed over it is silence: the memory was cleared */
+        else if (m > 0)                                 /* with no input handed over it is silence */
+            memset(R.buf + R.n, 0, sizeof(float) * (size_t)m);
+        R.n += m > 0 ? m : 0;
         if (R.state == RC_TAIL && R.n >= g_tail)
             R.state = RC_DONE;
     }

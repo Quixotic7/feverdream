@@ -1183,12 +1183,20 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
         while (!(p->pcm = malloc(sizeof(float) * (size_t)(cap + 4))) && cap > FD_SR * FD_SND_SECS)
             cap /= 2;
         if (p->pcm) {
+#ifndef __EMSCRIPTEN__                                  /* (in a page this is the thread that makes the sound, and clearing four minutes would be heard; the recorder writes its own silence, 593) */
             memset(p->pcm, 0, sizeof(float) * (size_t)(cap + 4));
+#endif
             p->frames = cap;
         }
     } else if (k->op == FC_AUDIO_REC && k->a == 3) {    /* a recording put away: a copy just its size, stored where the host has files */
         const fd_rec *q = rc_get();                     /* it is whole, and nothing of it changes until this command has been */
         const int n = q->sound_n;
+#ifdef __EMSCRIPTEN__
+        if (q->state == RC_DONE && !q->dead && n > FD_SR * FD_SND_SECS && n <= q->cap) {       /* (nor is so long a one copied there: the place keeps the memory it was recorded in) */
+            if (!fd_host_keep(q->name, q->buf, n, p->ref, sizeof p->ref))
+                p->ref[0] = 0;
+        } else
+#endif
         if (q->state == RC_DONE && !q->dead && n > 1 && n <= q->cap && (p->pcm = malloc(sizeof(float) * (size_t)(n + 4)))) {
             memcpy(p->pcm, q->buf, sizeof(float) * (size_t)n);
             memset(p->pcm + n, 0, sizeof(float) * 4);
@@ -5238,8 +5246,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 return refuse(r, "No recording waits to be put away");
             lent = rc_take();
             how = d_sample_settle(rt, slot, lent, !dead && g_prep ? g_prep->pcm : 0);     /* 2: the place still plays the long memory and there is no copy: the sampler keeps it */
-            if (how == 1) {
-                g_prep->pcm = 0;                        /* the sampler's now */
+            if (how == 1 || (how == 2 && g_prep && g_prep->ref[0])) {
+                if (how == 1)
+                    g_prep->pcm = 0;                    /* the sampler's now */
                 if (g_prep->ref[0])                     /* stored with the project: the project names that file */
                     snprintf(P.t[rt].slot[slot].path, sizeof P.t[rt].slot[slot].path, "%s", g_prep->ref);
                 touch_track(rt);

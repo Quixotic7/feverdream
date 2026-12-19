@@ -181,6 +181,13 @@ try {
   await C.open(new TextEncoder().encode(JSON.stringify(pj)));
   let aif = null; for (let i = 0; i < 40 && !aif; i++) { const r = await fetch(base + "/sound/0/6"); if (r.ok) aif = new Uint8Array(await r.arrayBuffer()); else await new Promise((q) => setTimeout(q, 50)); }
   ok("an AIFF the project points at is handed out as a WAV is", !!aif && new TextDecoder().decode(aif.subarray(0, 4)) === "FORM", aif ? aif.length + " bytes" : "not served");
+  {   // an audio track's sound may be longer than a minute, as what is recorded onto a timeline is (593): a file of seventy seconds is read whole there, and laid as long as it is
+    const long = join(EXT, "Long.wav"); writeFileSync(long, wavFloat(new Float32Array(44100 * 70).fill(0.1), 44100, 1));
+    const T = 5; C.send("w_tracktype", T, 3); C.send("w_padfile", T, 0, long);
+    const steps = () => { const it = (C.model && C.model.tracks[T].items) || []; let n = 0; for (let i = 0; i + 3 < it.length; i += 4) n += it[i + 1]; return n; };
+    for (let i = 0; i < 40 && !steps(); i++) { C.send("w_audiolay", T, -1, 0, 0); await new Promise((r) => setTimeout(r, 150)); }
+    ok("a file of seventy seconds on an audio track is read whole", Math.abs(steps() * 15 / 120 - 70) < 0.2 || Math.abs(steps() * 15 / (C.model.bpm || 120) - 70) < 0.3, steps() + " sixteenths at " + C.model.bpm + " beats a minute");
+  }
   pj = JSON.parse(text); find(pj.tracks[0].devices, "pad", 3).path = "/etc/hosts"; find(pj.tracks[0].devices, "pad", 4).path = "proj:../../../etc/hosts"; find(pj.tracks[0].devices, "pad", 5).path = join(web, "index.html");
   find(pj.tracks[0].devices, "pad", 2).path = ext;
   await C.open(new TextEncoder().encode(JSON.stringify(pj)));

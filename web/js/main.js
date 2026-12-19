@@ -2177,7 +2177,7 @@ async function feedBundle(b) {
     const bytes = r.ref.startsWith("proj:") ? b.sounds.get(r.ref.slice(5)) : null;
     if (!bytes) continue;
     try {
-      const s = await decodeSound(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      const s = await decodeSound(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), false, sndSecs(b.model.tracks[r.t]));
       if (r.zone) { const q = { data: s.data, n: s.n, ch: s.ch }; zoneSnd.set(r.ref, q); if (KEEP) kvPut("zsnd:" + r.ref, q); }       // a ZONES' sound: kept by its name, as a zone's own is
       else putSound(r.t, r.slot, s.data, nameOf(r.ref), s.ch, true);
       n++;
@@ -2205,7 +2205,7 @@ async function findSounds(files) {
   for (const f of files) {
     const key = nameOf(f.name), places = want.filter((r) => nameOf(r.ref) === key);
     if (!places.length) continue;
-    try { const s = await decodeSound(await f.arrayBuffer()); for (const r of places) { putSound(r.t, r.slot, s.data, key, s.ch, true); n++; } left.delete(key); } catch {}
+    try { const s = await decodeSound(await f.arrayBuffer(), false, Math.max(...places.map((r) => sndSecs(model.tracks[r.t])))); for (const r of places) { putSound(r.t, r.slot, s.data, key, s.ch, true); n++; } left.delete(key); } catch {}
   }
   say(n ? "FOUND " + n + (n === 1 ? " SOUND." : " SOUNDS.") + (left.size ? " STILL MISSING: " + [...left].join(", ").slice(0, 70) + "." : " NOTHING IS MISSING NOW.")
     : want.length ? "NONE OF THOSE FILES HAS THE NAME OF A MISSING SOUND. MISSING: " + [...left].join(", ").slice(0, 70) + "." : "NOTHING IS MISSING.");
@@ -2218,6 +2218,8 @@ let mic = null, recSeen = null;
 const recState = () => (S && S.live && S.live.length > 6 ? S.live[6] | 0 : 0);      // 0 nothing, 1 waiting for its bar, 2 recording, 3 ending at the bar, 4 and 5 being put away
 const recOn = () => recState() >= 1 && recState() <= 3;
 const recHere = (t, c) => recState() > 0 && (S.live[7] | 0) === t && (S.live[8] | 0) === c;
+// onto an audio track's timeline (593): { t, at: the sixteenth it begins at, len: sixteenths so far, st }, or null
+const recTl = () => (recState() > 0 && (S.live[8] | 0) < 0 ? { t: S.live[7] | 0, at: -1 - (S.live[8] | 0), len: S.live[9] * S.state[1] / 15, st: recState() } : null);
 // Where a track's input comes from and when it is heard, as Live's Audio From and Monitor (docs/M0-AUDIT.md 126).
 // An audio track records that input, with whatever other tracks are sent into it
 const AF_WORD = ["EXT. IN", "EXT. IN L", "EXT. IN R", "RESAMPLING"], AF_SAY = ["THE INPUT", "THE INPUT'S LEFT", "THE INPUT'S RIGHT", "THE MIX"], MON_WORD = ["OFF", "IN", "AUTO"];
@@ -2235,8 +2237,10 @@ const recWords = (t) => {                               // what a recording into
   return !s ? own || "NOTHING" : !own || (a <= 2 && monOf(t) === 0) ? s : own + " AND " + s;
 };
 const recNeedsMic = (t) => afOf(t) <= 2 && !(sentTo(t).length && monOf(t) === 0);
-const recTip = () => recState() === 1 ? "Waiting for the next bar to record. Click to call it off" : recOn() ? "Recording sound into clip " + ((S.live[8] | 0) + 1) + " of " + trackName(S.live[7] | 0) + ". Click to end it" + (S.state[0] > 0 ? " at the coming bar" : "")
-  : "Record " + recWords(sel.t).toLowerCase() + " into clip " + (sel.c + 1) + " of " + trackName(sel.t) + (S.state[0] > 0 ? ", from the next bar" : ", from now") + ". R";
+const recTip = () => recState() === 1 ? "Waiting for the next bar to record. Click to call it off" : recOn() ? "Recording sound " + (recTl() ? "onto the timeline of " : "into clip " + ((S.live[8] | 0) + 1) + " of ") + trackName(S.live[7] | 0) + ". Click to end it" + (S.state[0] > 0 ? " at the coming bar" : "")
+  : "Record " + recWords(sel.t).toLowerCase() + (arrange ? " onto the timeline of " : " into clip " + (recSlotFor(sel.t) + 1) + " of ") + trackName(sel.t) + (S.state[0] > 0 ? ", from the next bar" : arrange ? ", from the playhead: it starts playing" : ", from now") + ". R";
+// the session slot sound goes into: the chosen one; with a clip of the timeline's own chosen, the first that is empty
+const recSlotFor = (t) => { if (sel.c < 16) return sel.c; for (let k = 0; k < 16; k++) if (!slotUsed(t, k)) return k; return 0; };
 // Record arm for each track (docs/mockups/arm/NOTES.md). The chosen track is always armed; Shift and a click on another
 // track's arm button arms it as well, or takes the arm off again, without choosing it. While Record is on every armed
 // track writes into its own playing clip what is played on it and what reaches it from another track (ROUTES). The
@@ -2288,9 +2292,11 @@ function micClose() {
   mic = null;
 }
 async function audioRec() {
-  const st = recState(), t = sel.t, c = sel.c, playing = S.state[0] > 0;
+  const st = recState(), t = sel.t, tl = arrange && !(showMaster && strip >= 0), c = tl ? -1 : recSlotFor(sel.t), playing = S.state[0] > 0;      // (the arranger shown: onto the timeline, 593)
   if (st >= 1 && st <= 3) {
-    send("w_audiorec", S.live[7] | 0, S.live[8] | 0, 0);
+    const on = recTl();
+    send("w_audiorec", S.live[7] | 0, on ? -1 : S.live[8] | 0, 0);
+    if (on && st !== 1) return say(st === 3 ? "THE RECORDING ENDS AT THE COMING BAR." : playing ? "THE RECORDING ENDS AT THE COMING BAR. STOP ENDS IT AT ONCE." : "THE RECORDING HAS ENDED.");
     return say(st === 1 ? "NOT RECORDING AFTER ALL." : recSeen && recSeen.pad >= 0 ? "THE RECORDING HAS ENDED." : playing ? "THE RECORDING ENDS AT THE COMING BAR, AND ITS CLIP PLAYS ON." : "THE RECORDING HAS ENDED.");
   }
   if (st >= 4) return say("THE LAST RECORDING IS STILL BEING PUT AWAY. TRY AGAIN IN A MOMENT.");
@@ -2302,6 +2308,8 @@ async function audioRec() {
     late = mic.late;
   }
   send("w_audiorec", t, c, 1, from, late);
+  if (tl) return say("RECORDING " + recWords(t) + " ONTO THE TIMELINE OF " + trackName(t) + (playing ? " FROM THE NEXT BAR" : " FROM THE PLAYHEAD") + ". PRESS RECORD AGAIN TO END AT A BAR" + (S.state[11] > 0 ? ", OR THE LOOP'S END ENDS IT." : ".")
+    + (needs && engine ? " THE INPUT IS " + engineName() + "'S OWN." : ""));
   say("RECORDING " + recWords(t) + " INTO CLIP " + (c + 1) + " OF " + trackName(t) + (playing ? " FROM THE NEXT BAR. PRESS RECORD AGAIN TO END AT A BAR." : ". PRESS RECORD AGAIN TO END.")
     + (needs && engine ? " THE INPUT IS " + engineName() + "'S OWN." : ""));
 }
@@ -2366,8 +2374,27 @@ function newWatch() {                                   // each look at what the
 }
 // What the engine says of its recorder, looked at each time it says it: a recording that has ended is told, the input
 // let go, and with the engine in this page its sound fetched, since nothing else holds it
+// one onto the timeline has ended: its clips are looked for where it began, as soon as this page's copy has them
+let recLand = null;                                     // { t, at, until }
+function recLanded() {
+  const q = recLand; if (!q) return;
+  const its = arrParse()[q.t].filter((i) => i.own && i.at >= q.at).sort((a, b) => a.at - b.at), it = its[0], au = it && it.at === q.at ? clipOf(model, q.t, it.clip).au : null;
+  if (!au || q.had.has(it.clip + ":" + au[0])) { if (performance.now() > q.until) { recLand = null; say("NOTHING WAS RECORDED."); } return; }
+  recLand = null;
+  let end = it.at; for (const i of its) { const a = clipOf(model, q.t, i.clip).au; if (i.at === end && a && a[0] === au[0]) end += i.len; }      // (a long one is several clips, one after another)
+  if (arrange && sel.t === q.t) arrShow(q.t, it);
+  auUsed(q.t, it.clip);
+  const n = end - it.at;
+  say("RECORDED " + (n % 16 ? n + (n === 1 ? " SIXTEENTH" : " SIXTEENTHS") : n / 16 + (n === 16 ? " BAR" : " BARS")) + " ONTO THE TIMELINE OF " + trackName(q.t) + ", AT " + posWords(it.at).toUpperCase() + (engine ? ". IT IS STORED IN THE PROJECT'S FOLDER ON " + engineName() + "." : ". UNDO TAKES IT OUT AGAIN."));
+  dirty = true;
+  if (!engine) node.port.postMessage({ sound: { t: q.t, slot: au[0] - 1 } });
+}
 function recWatch() {
-  const st = recState();
+  const st = recState(), tl = recTl();
+  if (tl && st <= 3) recSeen = { tl: true, t: tl.t, at: tl.at, had: recSeen && recSeen.tl ? recSeen.had : new Set((arrParse()[tl.t] || []).filter((i) => i.own).map((i) => i.clip + ":" + ((clipOf(model, tl.t, i.clip).au || [0])[0]))) };
+  if (st === 0 && recSeen && recSeen.tl) { recLand = { t: recSeen.t, at: recSeen.at, had: recSeen.had, until: performance.now() + 2500 }; recSeen = null; if (mic && !(model && model.tracks.some((k) => k.ain))) micClose(); }
+  if (recLand) recLanded();
+  if (tl || (recSeen && recSeen.tl)) return;
   if (st >= 1 && st <= 3 && !recSeen) { const t = S.live[7] | 0, c = S.live[8] | 0; recSeen = { t, c, was: JSON.stringify(clipOf(model, t, c).au || null), pad: padRecAsk && padRecAsk.t === t ? padRecAsk.pad : -1 }; padRecAsk = null; }
   if (st === 0 && mic && !(model && model.tracks.some((k) => k.ain))) micClose();     // unless a track is hearing it
   if (st !== 0 || !recSeen) return;
@@ -3150,7 +3177,7 @@ async function renderSounds(x, run, proj) {
     let q = null;
     if (engine) {
       const again = proj.tracks[r.t].type + " " + r.ref;  // (a file played at several places is fetched once)
-      if (!was.has(again)) { const ab = await far(r.t, r.slot); let d = null; try { d = ab && await decodeSound(ab, !!src && src.type === 31); } catch {} was.set(again, d && { data: d.data, name: nameOf(r.ref), ch: d.ch, rate: d.rate || 0 }); }
+      if (!was.has(again)) { const ab = await far(r.t, r.slot); let d = null; try { d = ab && await decodeSound(ab, !!src && src.type === 31, sndSecs(proj.tracks[r.t])); } catch {} was.set(again, d && { data: d.data, name: nameOf(r.ref), ch: d.ch, rate: d.rate || 0 }); }
       q = was.get(again);
     }
     if (!q && mine) q = { data: new Float32Array(mine.data), name: mine.name, ch: mine.ch, rate: mine.rate || 0 };
@@ -5292,6 +5319,17 @@ function drawArrange() {
       if (two) { rect(x + 1, y + 11, w - 2, 1, over || me ? c : fade(c, 0.6)); if (AR < ARTALL || !arrMini(t, it, x, w, y + 13, AR - 17, x16, gx, W, c)) dith(x + 2, y + 13, w - 4, AR - 17, APAT[t % 8], c); }
       else if (w - lw > 6) dith(x + lw + 2, y + 3, w - lw - 4, AR - 7, APAT[t % 8], c);
     }
+    { const q = recTl();                                // sound being recorded onto this row (593): where it waits to begin, then as long as it has got
+      if (q && q.t === t && q.st <= 3) {
+        const x = x16(q.at), w = Math.max(2, Math.round((q.st === 1 ? 16 : Math.max(0.5, q.len)) * pw) - 1), on = Math.floor(now / 300) % 2 === 0;
+        if (q.st === 1) { if (on) box(x, y + 1, w, AR - 3, REC); }
+        else {
+          rect(x, y + 1, w, AR - 3, q.st === 3 && !on ? fade(REC, 0.6) : REC);
+          if (w > 8) { rect(x + 3, y + 5, 3, 5, PAPER); rect(x + 2, y + 6, 5, 3, PAPER); }
+          if (w > 34) text(x + 11, y + (two ? 4 : (AR - 8) >> 1), "REC", PAPER);
+          if (w > 74) text(x + 33, y + (two ? 4 : (AR - 8) >> 1), (q.len / 16).toFixed(1), PAPER);
+        }
+      } }
     if (manyGhost) for (const it of manyItems()) if (it.t + manyGhost.dr === t) {      // .. and where several would (586)
       const x = x16(it.at + manyGhost.dt), w = Math.max(2, Math.round(it.len * pw) - 1); dith(x, y + 1, w, AR - 3, "d50", c); box(x, y + 1, w, AR - 3, INK);
       if (manyGhost.copy && w > 8) { rect(x + 2, y + 3, 7, 9, PAPER); text(x + 3, y + 4, "+", c); }
@@ -10864,6 +10902,38 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.rows592Result = out; console.log("ROWS' HEIGHTS page check", JSON.stringify(out));
     return out;
   },
+  // Sound recorded onto the timeline (docs/M0-AUDIT.md 593), from what Feverdream itself plays: the Record button with the arranger shown; from the playhead while the
+  // clock stands and from the next bar while it runs; the clip growing on its row; ended at a bar, by the loop's end and by Stop; what was there replaced; undone; with the
+  // session shown, into a slot as ever. -> fdSelfTest.record593Result
+  record593: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 6000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await wait(30); await wait(40); frame1(); return !!f(); };
+    const heard = () => (flash && flash.text) || "", t = 6, items = () => arrParse()[t].slice().sort((a, b) => a.at - b.at), shape = () => items().map((i) => i.at + "+" + i.len).join(" "), au = (i) => clipOf(model, t, i.clip).au;
+    if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    const bop = ui.bopen, tab0 = ui.tab, bpm0 = S.state[1], arrX0 = arrX, arrY0 = arrY; ui.bopen = false; arrX = 0; arrY = 0; ui.abwd = 24; setArrange(true); send("w_arrback"); send("w_bpm", 240); send("w_arrloop", 0, 0); send("w_arrgrid", 0, -1); send("w_tracktype", t, 3); await wait(500);
+    for (let q = 0; q < 8; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0);
+    send("w_arrlay", 0, 0, 256, 0, 0); send("w_audiofrom", t, 3, 0); await till(() => !items().length && (model.tracks[t].afrom | 0) === 3); select(t, 0); frame1(); frame1();
+    const rec = () => { frame1(); const h = hits.find((q) => q.y === 5 && q.x < 400 && q.click && (q.tip === recTip() || /^Record .* onto the timeline of /.test(q.tip || ""))); if (h) h.click(); return !!h; };
+    // the clock standing, the playhead at bar 3: it starts, and records from there
+    send("w_arrseek16", 32); await wait(250); out.tip = /^Record the mix onto the timeline of .*, from the playhead: it starts playing\. R$/.test(recTip()); out.button = rec(); out.says = /^RECORDING THE MIX ONTO THE TIMELINE OF .* FROM THE PLAYHEAD\. PRESS RECORD AGAIN TO END AT A BAR\.$/.test(heard());
+    out.on = await till(() => recTl() && recTl().st === 2) && recTl().at === 32 && recTl().t === t && S.state[0] > 0; await till(() => recTl() && recTl().len > 10); const l1 = recTl() ? recTl().len : 0; frame1(); frame1();
+    const gx = TOPX + TLW, red = () => { const px = cv.getContext("2d").getImageData(Math.round((gx + Math.round(34 * BWD / 16) - Math.round(arrX)) * cv.width / FW), Math.round((ARY[t] + 12) * cv.height / H), 1, 1).data; return px[0] > 180 && px[1] < 120; }; out.red = red();
+    await wait(200); out.grows = !!recTl() && recTl().len > l1; rec(); out.ends = /^THE RECORDING ENDS AT THE COMING BAR/.test(heard()); await till(() => recState() === 0); out.landed = await till(() => items().length === 1);
+    const a = items()[0]; out.shape = !!a && a.at === 32 && a.len % 16 === 0 && a.len >= 16 && a.own && !!au(a); out.said = await till(() => /^RECORDED \d+ BARS? ONTO THE TIMELINE OF .*, AT BAR 3\. UNDO TAKES IT OUT AGAIN\.$/.test(heard()));
+    out.shown = sel.t === t && !!a && sel.c === a.clip; out.sound = await till(() => { const q = a && userSamples.get(t + ":" + (au(a)[0] - 1)); return !!q && q.data.length > 20000 && q.data.some((v) => Math.abs(v) > 0.01); });
+    send("w_undo", 0); out.undo = await till(() => !items().length); send("w_undo", 1); await till(() => items().length === 1);
+    // while it plays: from the next bar; Stop ends it at once. Over the one there, which gives way
+    send("w_arrseek16", 24); send("w_play", 1); await wait(120); rec(); out.waits = await till(() => recTl() && recTl().st === 1 && recTl().at === 32, 1500); await till(() => recTl() && recTl().st === 2 && recTl().len > 5); send("w_play", 0); await till(() => recState() === 0); await wait(400);
+    const b = items()[0]; out.stop = !!b && b.at === 32 && b.len >= 5 && b.len < 16 && !!au(b) && au(b)[0] !== au(a)[0]; { const c = items()[1]; out.over = !!c && c.at === 32 + b.len && c.at + c.len === 32 + a.len && au(c)[0] === au(a)[0]; }      // (what it did not reach plays on)
+    // the loop's end ends it
+    send("w_arrloop16", 64, 16); send("w_arrseek16", 64); await wait(250); rec(); out.loopSays = / OR THE LOOP'S END ENDS IT\./.test(heard()); out.loop = await till(() => items().some((i) => i.at === 64 && i.len === 16)) && S.state[0] > 0; await till(() => recState() === 0); out.hears = await till(() => S.live[2] === (items().find((i) => i.at === 64) || { clip: -5 }).clip, 3000);
+    send("w_play", 0); send("w_arrloop", 0, 0); await wait(200);
+    // the session shown: into the slot
+    setArrange(false); select(t, 3); frame1(); const n0 = items().length; await audioRec(); await till(() => recState() === 2); out.session = !recTl() && (S.live[8] | 0) === 3; await wait(400); await audioRec(); await till(() => recState() === 0); out.slot = await till(() => !!clipOf(model, t, 3).au) && items().length === n0;
+    send("w_play", 0); send("w_bpm", bpm0); ui.bopen = bop; ui.tab = tab0; arrX = arrX0; arrY = arrY0; await wait(200);
+    const want = ["tip", "button", "says", "on", "red", "grows", "ends", "landed", "shape", "said", "shown", "sound", "undo", "waits", "stop", "over", "loopSays", "loop", "hears", "session", "slot"]; out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join(); out.items = shape(); out.heard = heard();
+    window.fdSelfTest.record593Result = out; console.log("RECORDING ONTO THE TIMELINE page check", JSON.stringify(out));
+    return out;
+  },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
   // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
   top567: async () => {
@@ -12382,7 +12452,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -20588,7 +20658,8 @@ const sayNow = (text) => { flash = { text, until: now + 4000 }; pageLog(text); }
 const say = (text) => { if (!busyNow) sayNow(text); };      // (held back after an edit not sent, its clip being recorded into: 474)
 // a sound file's bytes as the engine takes them: one channel or two (ch 2: the left's frames, then the right's; more
 // than two are folded to one), at most a minute. n: its frames kept; length: its frames in all
-async function decodeSound(arrayBuffer, own = false) {
+const sndSecs = (T) => (T && T.type === 3 ? 240 : 60);      // the longest sound a track's place holds, in seconds: an audio track's, four minutes (core/core.h FD_SND_SECS_AU, 593)
+async function decodeSound(arrayBuffer, own = false, secs = 60) {
   if (own) {                                            // a table for WAVES: its frames as the file has them, at its own rate, so a frame of 2048 is the file's (review E5)
     const pcm = pcmOf(arrayBuffer);
     if (pcm && pcm.rate !== 44100) return { data: pcm, n: pcm.length, ch: 1, length: pcm.length, rate: pcm.rate };
@@ -20598,11 +20669,11 @@ async function decodeSound(arrayBuffer, own = false) {
   if (!buf) {                                           // a kind this browser does not read (an AIFF, in most): read here, and brought to the engine's rate
     const pcm = pcmOf(arrayBuffer);
     if (!pcm) throw new Error("not a sound");
-    const k = (pcm.rate || 44100) / 44100, n = Math.min(Math.floor(pcm.length / k), 44100 * 60), data = new Float32Array(n);
+    const k = (pcm.rate || 44100) / 44100, n = Math.min(Math.floor(pcm.length / k), 44100 * secs), data = new Float32Array(n);
     for (let i = 0; i < n; i++) { const x = i * k, a = Math.floor(x), f = x - a; data[i] = pcm[a] + ((a + 1 < pcm.length ? pcm[a + 1] : pcm[a]) - pcm[a]) * f; }
     return { data, n, ch: 1, length: Math.floor(pcm.length / k) };
   }
-  const n = Math.min(buf.length, 44100 * 60), two = buf.numberOfChannels === 2, data = new Float32Array(two ? n * 2 : n);
+  const n = Math.min(buf.length, 44100 * secs), two = buf.numberOfChannels === 2, data = new Float32Array(two ? n * 2 : n);
   if (two) { data.set(buf.getChannelData(0).subarray(0, n)); data.set(buf.getChannelData(1).subarray(0, n), n); }
   else for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / buf.numberOfChannels; }
   return { data, n, ch: two ? 2 : 1, length: buf.length };
@@ -20627,10 +20698,10 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
   if (T.type === 4) { say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST."); return; }
   if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
   try {
-    const buf = await decodeSound(await file.arrayBuffer(), wavesLike(model.tracks[t])), n = buf.n, data = buf.data, ch = buf.ch;
+    const buf = await decodeSound(await file.arrayBuffer(), wavesLike(model.tracks[t]), sndSecs(model.tracks[t])), n = buf.n, data = buf.data, ch = buf.ch;
     if (T.type === 3) {                                // an audio track: into the chosen clip, which is made as long as the sound
       const nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
-      audioInto(t, spot || ownSpot(t), nm2 + (buf.length > n ? " (ITS FIRST MINUTE)" : ""), (at) => {
+      audioInto(t, spot || ownSpot(t), nm2 + (buf.length > n ? " (ITS FIRST FOUR MINUTES)" : ""), (at) => {
         keepFile(t, at, { t, slot: at, name: nm2, data: data.slice(), ch });
         keepSamples(); dirty = true;
         send("w_sample", t, at, data, nm2, ch);

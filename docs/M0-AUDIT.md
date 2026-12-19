@@ -18701,7 +18701,22 @@ function no longer had. Self-test `four588`; `docs/WEB.md`: the ordered run was 
   row small, the returns' and the master's too. The chosen track stays where it was on the screen. LOOP, MASTER and BACK are narrower for it.
 - By a finger a track's height is drawn by its name, up or down, as far as the edge would; a lane's by its own. A tap chooses the track as before, a hold opens its list. The mouse
   keeps the edge: its name does not move a row. Two short lines under the name show the place on a tall row.
-No step of undo, as a row's height never was. Self-test `rows592`; `docs/WEB.md`: the ordered run is 82.
+No step of undo, as a row's height never was. Self-test `rows592`; `docs/WEB.md`: the ordered run was 82 with it.
+
+## 593. Sound recorded onto an audio track's timeline (the Nettle review's 2; the owner, 19 December: "Build it")
+
+Record wrote into a session slot only; with a clip of the timeline's own chosen it was refused, "No such clip". With the arranger shown it records onto the timeline now.
+- AUDIO_REC with clip -1 (`rc_start_tl`, `core/rec.c`). While the clock runs it begins at the timeline's next bar, which need not be the clock's (`q_arr_bar`); while it
+  stands it starts the clock, counted in where the Move counts in, and records from the playhead. The track follows its arrangement; its items are silent while it records.
+- It ends at the timeline's next bar when Record is pressed again; at the loop's end by itself, and is heard as the loop comes round; at once by Stop or a move of the
+  playhead, to the nearest sixteenth; and when it is full.
+- It becomes clips of the timeline's own, sixteen bars at the most in each, playing one sound (`rec_land_tl`). What was there gives way; an item it lies within keeps both its sides.
+  One step of undo for all of it. A recorded input's lateness is taken off, as in a slot.
+- Four minutes at the most, where a slot's is a minute: an audio track's sounds may be that long wherever they are read (files, the page, a render). In a page the memory is
+  neither cleared nor copied on the thread that makes the sound.
+- The page: the Record button, R and the CLIP tab's REC. A red block waits where it will begin, then grows with its bars; the clip is chosen when it is laid.
+With the session shown Record is as it was; the Move's Sampling Mode records into its slots. Tests: `rec-test`, `web/host-test.mjs`, `web/sounds-test.mjs`, self-test
+`record593`; `docs/WEB.md`: the ordered run is 83. By ear and with a microphone: not yet.
 
 ## 594. An instrument from outside is handed the pads' pressure (asked for by a tester, 19 December)
 

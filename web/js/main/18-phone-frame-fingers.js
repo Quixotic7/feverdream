@@ -484,7 +484,8 @@ const sayNow = (text) => { flash = { text, until: now + 4000 }; pageLog(text); }
 const say = (text) => { if (!busyNow) sayNow(text); };      // (held back after an edit not sent, its clip being recorded into: 474)
 // a sound file's bytes as the engine takes them: one channel or two (ch 2: the left's frames, then the right's; more
 // than two are folded to one), at most a minute. n: its frames kept; length: its frames in all
-async function decodeSound(arrayBuffer, own = false) {
+const sndSecs = (T) => (T && T.type === 3 ? 240 : 60);      // the longest sound a track's place holds, in seconds: an audio track's, four minutes (core/core.h FD_SND_SECS_AU, 593)
+async function decodeSound(arrayBuffer, own = false, secs = 60) {
   if (own) {                                            // a table for WAVES: its frames as the file has them, at its own rate, so a frame of 2048 is the file's (review E5)
     const pcm = pcmOf(arrayBuffer);
     if (pcm && pcm.rate !== 44100) return { data: pcm, n: pcm.length, ch: 1, length: pcm.length, rate: pcm.rate };
@@ -494,11 +495,11 @@ async function decodeSound(arrayBuffer, own = false) {
   if (!buf) {                                           // a kind this browser does not read (an AIFF, in most): read here, and brought to the engine's rate
     const pcm = pcmOf(arrayBuffer);
     if (!pcm) throw new Error("not a sound");
-    const k = (pcm.rate || 44100) / 44100, n = Math.min(Math.floor(pcm.length / k), 44100 * 60), data = new Float32Array(n);
+    const k = (pcm.rate || 44100) / 44100, n = Math.min(Math.floor(pcm.length / k), 44100 * secs), data = new Float32Array(n);
     for (let i = 0; i < n; i++) { const x = i * k, a = Math.floor(x), f = x - a; data[i] = pcm[a] + ((a + 1 < pcm.length ? pcm[a + 1] : pcm[a]) - pcm[a]) * f; }
     return { data, n, ch: 1, length: Math.floor(pcm.length / k) };
   }
-  const n = Math.min(buf.length, 44100 * 60), two = buf.numberOfChannels === 2, data = new Float32Array(two ? n * 2 : n);
+  const n = Math.min(buf.length, 44100 * secs), two = buf.numberOfChannels === 2, data = new Float32Array(two ? n * 2 : n);
   if (two) { data.set(buf.getChannelData(0).subarray(0, n)); data.set(buf.getChannelData(1).subarray(0, n), n); }
   else for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / buf.numberOfChannels; }
   return { data, n, ch: two ? 2 : 1, length: buf.length };
@@ -523,10 +524,10 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
   if (T.type === 4) { say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST."); return; }
   if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
   try {
-    const buf = await decodeSound(await file.arrayBuffer(), wavesLike(model.tracks[t])), n = buf.n, data = buf.data, ch = buf.ch;
+    const buf = await decodeSound(await file.arrayBuffer(), wavesLike(model.tracks[t]), sndSecs(model.tracks[t])), n = buf.n, data = buf.data, ch = buf.ch;
     if (T.type === 3) {                                // an audio track: into the chosen clip, which is made as long as the sound
       const nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
-      audioInto(t, spot || ownSpot(t), nm2 + (buf.length > n ? " (ITS FIRST MINUTE)" : ""), (at) => {
+      audioInto(t, spot || ownSpot(t), nm2 + (buf.length > n ? " (ITS FIRST FOUR MINUTES)" : ""), (at) => {
         keepFile(t, at, { t, slot: at, name: nm2, data: data.slice(), ch });
         keepSamples(); dirty = true;
         send("w_sample", t, at, data, nm2, ch);

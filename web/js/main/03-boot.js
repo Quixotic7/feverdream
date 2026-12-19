@@ -444,7 +444,7 @@ async function feedBundle(b) {
     const bytes = r.ref.startsWith("proj:") ? b.sounds.get(r.ref.slice(5)) : null;
     if (!bytes) continue;
     try {
-      const s = await decodeSound(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      const s = await decodeSound(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), false, sndSecs(b.model.tracks[r.t]));
       if (r.zone) { const q = { data: s.data, n: s.n, ch: s.ch }; zoneSnd.set(r.ref, q); if (KEEP) kvPut("zsnd:" + r.ref, q); }       // a ZONES' sound: kept by its name, as a zone's own is
       else putSound(r.t, r.slot, s.data, nameOf(r.ref), s.ch, true);
       n++;
@@ -472,7 +472,7 @@ async function findSounds(files) {
   for (const f of files) {
     const key = nameOf(f.name), places = want.filter((r) => nameOf(r.ref) === key);
     if (!places.length) continue;
-    try { const s = await decodeSound(await f.arrayBuffer()); for (const r of places) { putSound(r.t, r.slot, s.data, key, s.ch, true); n++; } left.delete(key); } catch {}
+    try { const s = await decodeSound(await f.arrayBuffer(), false, Math.max(...places.map((r) => sndSecs(model.tracks[r.t])))); for (const r of places) { putSound(r.t, r.slot, s.data, key, s.ch, true); n++; } left.delete(key); } catch {}
   }
   say(n ? "FOUND " + n + (n === 1 ? " SOUND." : " SOUNDS.") + (left.size ? " STILL MISSING: " + [...left].join(", ").slice(0, 70) + "." : " NOTHING IS MISSING NOW.")
     : want.length ? "NONE OF THOSE FILES HAS THE NAME OF A MISSING SOUND. MISSING: " + [...left].join(", ").slice(0, 70) + "." : "NOTHING IS MISSING.");
@@ -485,6 +485,8 @@ let mic = null, recSeen = null;
 const recState = () => (S && S.live && S.live.length > 6 ? S.live[6] | 0 : 0);      // 0 nothing, 1 waiting for its bar, 2 recording, 3 ending at the bar, 4 and 5 being put away
 const recOn = () => recState() >= 1 && recState() <= 3;
 const recHere = (t, c) => recState() > 0 && (S.live[7] | 0) === t && (S.live[8] | 0) === c;
+// onto an audio track's timeline (593): { t, at: the sixteenth it begins at, len: sixteenths so far, st }, or null
+const recTl = () => (recState() > 0 && (S.live[8] | 0) < 0 ? { t: S.live[7] | 0, at: -1 - (S.live[8] | 0), len: S.live[9] * S.state[1] / 15, st: recState() } : null);
 // Where a track's input comes from and when it is heard, as Live's Audio From and Monitor (docs/M0-AUDIT.md 126).
 // An audio track records that input, with whatever other tracks are sent into it
 const AF_WORD = ["EXT. IN", "EXT. IN L", "EXT. IN R", "RESAMPLING"], AF_SAY = ["THE INPUT", "THE INPUT'S LEFT", "THE INPUT'S RIGHT", "THE MIX"], MON_WORD = ["OFF", "IN", "AUTO"];
@@ -502,8 +504,10 @@ const recWords = (t) => {                               // what a recording into
   return !s ? own || "NOTHING" : !own || (a <= 2 && monOf(t) === 0) ? s : own + " AND " + s;
 };
 const recNeedsMic = (t) => afOf(t) <= 2 && !(sentTo(t).length && monOf(t) === 0);
-const recTip = () => recState() === 1 ? "Waiting for the next bar to record. Click to call it off" : recOn() ? "Recording sound into clip " + ((S.live[8] | 0) + 1) + " of " + trackName(S.live[7] | 0) + ". Click to end it" + (S.state[0] > 0 ? " at the coming bar" : "")
-  : "Record " + recWords(sel.t).toLowerCase() + " into clip " + (sel.c + 1) + " of " + trackName(sel.t) + (S.state[0] > 0 ? ", from the next bar" : ", from now") + ". R";
+const recTip = () => recState() === 1 ? "Waiting for the next bar to record. Click to call it off" : recOn() ? "Recording sound " + (recTl() ? "onto the timeline of " : "into clip " + ((S.live[8] | 0) + 1) + " of ") + trackName(S.live[7] | 0) + ". Click to end it" + (S.state[0] > 0 ? " at the coming bar" : "")
+  : "Record " + recWords(sel.t).toLowerCase() + (arrange ? " onto the timeline of " : " into clip " + (recSlotFor(sel.t) + 1) + " of ") + trackName(sel.t) + (S.state[0] > 0 ? ", from the next bar" : arrange ? ", from the playhead: it starts playing" : ", from now") + ". R";
+// the session slot sound goes into: the chosen one; with a clip of the timeline's own chosen, the first that is empty
+const recSlotFor = (t) => { if (sel.c < 16) return sel.c; for (let k = 0; k < 16; k++) if (!slotUsed(t, k)) return k; return 0; };
 // Record arm for each track (docs/mockups/arm/NOTES.md). The chosen track is always armed; Shift and a click on another
 // track's arm button arms it as well, or takes the arm off again, without choosing it. While Record is on every armed
 // track writes into its own playing clip what is played on it and what reaches it from another track (ROUTES). The
@@ -555,9 +559,11 @@ function micClose() {
   mic = null;
 }
 async function audioRec() {
-  const st = recState(), t = sel.t, c = sel.c, playing = S.state[0] > 0;
+  const st = recState(), t = sel.t, tl = arrange && !(showMaster && strip >= 0), c = tl ? -1 : recSlotFor(sel.t), playing = S.state[0] > 0;      // (the arranger shown: onto the timeline, 593)
   if (st >= 1 && st <= 3) {
-    send("w_audiorec", S.live[7] | 0, S.live[8] | 0, 0);
+    const on = recTl();
+    send("w_audiorec", S.live[7] | 0, on ? -1 : S.live[8] | 0, 0);
+    if (on && st !== 1) return say(st === 3 ? "THE RECORDING ENDS AT THE COMING BAR." : playing ? "THE RECORDING ENDS AT THE COMING BAR. STOP ENDS IT AT ONCE." : "THE RECORDING HAS ENDED.");
     return say(st === 1 ? "NOT RECORDING AFTER ALL." : recSeen && recSeen.pad >= 0 ? "THE RECORDING HAS ENDED." : playing ? "THE RECORDING ENDS AT THE COMING BAR, AND ITS CLIP PLAYS ON." : "THE RECORDING HAS ENDED.");
   }
   if (st >= 4) return say("THE LAST RECORDING IS STILL BEING PUT AWAY. TRY AGAIN IN A MOMENT.");
@@ -569,6 +575,8 @@ async function audioRec() {
     late = mic.late;
   }
   send("w_audiorec", t, c, 1, from, late);
+  if (tl) return say("RECORDING " + recWords(t) + " ONTO THE TIMELINE OF " + trackName(t) + (playing ? " FROM THE NEXT BAR" : " FROM THE PLAYHEAD") + ". PRESS RECORD AGAIN TO END AT A BAR" + (S.state[11] > 0 ? ", OR THE LOOP'S END ENDS IT." : ".")
+    + (needs && engine ? " THE INPUT IS " + engineName() + "'S OWN." : ""));
   say("RECORDING " + recWords(t) + " INTO CLIP " + (c + 1) + " OF " + trackName(t) + (playing ? " FROM THE NEXT BAR. PRESS RECORD AGAIN TO END AT A BAR." : ". PRESS RECORD AGAIN TO END.")
     + (needs && engine ? " THE INPUT IS " + engineName() + "'S OWN." : ""));
 }
@@ -633,8 +641,27 @@ function newWatch() {                                   // each look at what the
 }
 // What the engine says of its recorder, looked at each time it says it: a recording that has ended is told, the input
 // let go, and with the engine in this page its sound fetched, since nothing else holds it
+// one onto the timeline has ended: its clips are looked for where it began, as soon as this page's copy has them
+let recLand = null;                                     // { t, at, until }
+function recLanded() {
+  const q = recLand; if (!q) return;
+  const its = arrParse()[q.t].filter((i) => i.own && i.at >= q.at).sort((a, b) => a.at - b.at), it = its[0], au = it && it.at === q.at ? clipOf(model, q.t, it.clip).au : null;
+  if (!au || q.had.has(it.clip + ":" + au[0])) { if (performance.now() > q.until) { recLand = null; say("NOTHING WAS RECORDED."); } return; }
+  recLand = null;
+  let end = it.at; for (const i of its) { const a = clipOf(model, q.t, i.clip).au; if (i.at === end && a && a[0] === au[0]) end += i.len; }      // (a long one is several clips, one after another)
+  if (arrange && sel.t === q.t) arrShow(q.t, it);
+  auUsed(q.t, it.clip);
+  const n = end - it.at;
+  say("RECORDED " + (n % 16 ? n + (n === 1 ? " SIXTEENTH" : " SIXTEENTHS") : n / 16 + (n === 16 ? " BAR" : " BARS")) + " ONTO THE TIMELINE OF " + trackName(q.t) + ", AT " + posWords(it.at).toUpperCase() + (engine ? ". IT IS STORED IN THE PROJECT'S FOLDER ON " + engineName() + "." : ". UNDO TAKES IT OUT AGAIN."));
+  dirty = true;
+  if (!engine) node.port.postMessage({ sound: { t: q.t, slot: au[0] - 1 } });
+}
 function recWatch() {
-  const st = recState();
+  const st = recState(), tl = recTl();
+  if (tl && st <= 3) recSeen = { tl: true, t: tl.t, at: tl.at, had: recSeen && recSeen.tl ? recSeen.had : new Set((arrParse()[tl.t] || []).filter((i) => i.own).map((i) => i.clip + ":" + ((clipOf(model, tl.t, i.clip).au || [0])[0]))) };
+  if (st === 0 && recSeen && recSeen.tl) { recLand = { t: recSeen.t, at: recSeen.at, had: recSeen.had, until: performance.now() + 2500 }; recSeen = null; if (mic && !(model && model.tracks.some((k) => k.ain))) micClose(); }
+  if (recLand) recLanded();
+  if (tl || (recSeen && recSeen.tl)) return;
   if (st >= 1 && st <= 3 && !recSeen) { const t = S.live[7] | 0, c = S.live[8] | 0; recSeen = { t, c, was: JSON.stringify(clipOf(model, t, c).au || null), pad: padRecAsk && padRecAsk.t === t ? padRecAsk.pad : -1 }; padRecAsk = null; }
   if (st === 0 && mic && !(model && model.tracks.some((k) => k.ain))) micClose();     // unless a track is hearing it
   if (st !== 0 || !recSeen) return;

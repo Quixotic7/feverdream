@@ -1615,6 +1615,17 @@ function drawArrange() {
       if (two) { rect(x + 1, y + 11, w - 2, 1, over || me ? c : fade(c, 0.6)); if (AR < ARTALL || !arrMini(t, it, x, w, y + 13, AR - 17, x16, gx, W, c)) dith(x + 2, y + 13, w - 4, AR - 17, APAT[t % 8], c); }
       else if (w - lw > 6) dith(x + lw + 2, y + 3, w - lw - 4, AR - 7, APAT[t % 8], c);
     }
+    { const q = recTl();                                // sound being recorded onto this row (593): where it waits to begin, then as long as it has got
+      if (q && q.t === t && q.st <= 3) {
+        const x = x16(q.at), w = Math.max(2, Math.round((q.st === 1 ? 16 : Math.max(0.5, q.len)) * pw) - 1), on = Math.floor(now / 300) % 2 === 0;
+        if (q.st === 1) { if (on) box(x, y + 1, w, AR - 3, REC); }
+        else {
+          rect(x, y + 1, w, AR - 3, q.st === 3 && !on ? fade(REC, 0.6) : REC);
+          if (w > 8) { rect(x + 3, y + 5, 3, 5, PAPER); rect(x + 2, y + 6, 5, 3, PAPER); }
+          if (w > 34) text(x + 11, y + (two ? 4 : (AR - 8) >> 1), "REC", PAPER);
+          if (w > 74) text(x + 33, y + (two ? 4 : (AR - 8) >> 1), (q.len / 16).toFixed(1), PAPER);
+        }
+      } }
     if (manyGhost) for (const it of manyItems()) if (it.t + manyGhost.dr === t) {      // .. and where several would (586)
       const x = x16(it.at + manyGhost.dt), w = Math.max(2, Math.round(it.len * pw) - 1); dith(x, y + 1, w, AR - 3, "d50", c); box(x, y + 1, w, AR - 3, INK);
       if (manyGhost.copy && w > 8) { rect(x + 2, y + 3, 7, 9, PAPER); text(x + 3, y + 4, "+", c); }

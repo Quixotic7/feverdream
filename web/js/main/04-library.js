@@ -759,7 +759,7 @@ async function renderSounds(x, run, proj) {
     let q = null;
     if (engine) {
       const again = proj.tracks[r.t].type + " " + r.ref;  // (a file played at several places is fetched once)
-      if (!was.has(again)) { const ab = await far(r.t, r.slot); let d = null; try { d = ab && await decodeSound(ab, !!src && src.type === 31); } catch {} was.set(again, d && { data: d.data, name: nameOf(r.ref), ch: d.ch, rate: d.rate || 0 }); }
+      if (!was.has(again)) { const ab = await far(r.t, r.slot); let d = null; try { d = ab && await decodeSound(ab, !!src && src.type === 31, sndSecs(proj.tracks[r.t])); } catch {} was.set(again, d && { data: d.data, name: nameOf(r.ref), ch: d.ch, rate: d.rate || 0 }); }
       q = was.get(again);
     }
     if (!q && mine) q = { data: new Float32Array(mine.data), name: mine.name, ch: mine.ch, rate: mine.rate || 0 };

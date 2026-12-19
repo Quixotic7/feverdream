@@ -367,6 +367,16 @@ try {
     C2.port.postMessage({ sel: { t: 3, c: 16 } });
     const seen = await until(() => C2.tele.live[1] > 1 && C2.tele.wave[4 + 100] > 100, 3000);
     ok("a clip of the timeline's own is shown its sound: its length, its outline", laid && seen && Math.abs(C2.tele.live[1] - 64000 / 44100) < 0.01, "length " + C2.tele.live[1].toFixed(3) + " s, outline " + C2.tele.wave[4 + 10] + " and " + C2.tele.wave[4 + 100]);
+    // sound recorded onto the timeline over the link (docs/M0-AUDIT.md 593): where it begins is told as it waits and records; its clip is laid, its sound stored
+    C2.send("w_play", 0); C2.send("w_bpm", 240); C2.send("w_audiofrom", 3, 3, 0); C2.send("w_arrseek16", 160); await sleep(150);
+    C2.send("w_audiorec", 3, -1, 1, 4, 0);
+    const recs = await until(() => C2.tele.live[6] === 2, 3000), at8 = C2.tele.live[8]; await sleep(300); C2.send("w_audiorec", 3, -1, 0);
+    const tlAt = () => { const it = C2.model.tracks[3].items || [], l = []; for (let i = 0; i + 3 < it.length; i += 4) if (it[i] >= 160) l.push([it[i], it[i + 1], it[i + 2]]); return l; };
+    const laid2 = await until(() => tlAt().length === 1 && C2.tele.live[6] === 0, 5000), got2 = tlAt()[0] || [], place2 = ((C2.model.tracks[3].clips.find((q) => q.i === got2[2]) || {}).au || [0])[0] - 1;
+    const stored = await until(() => /REC/.test((C2.model.tracks[3].sounds || [])[place2] || ""), 3000);
+    ok("sound recorded onto an audio track's timeline over the link: from the playhead, to a bar, its sound named", recs && at8 === -161 && laid2 && got2[0] === 160 && got2[1] % 16 === 0 && got2[1] >= 16 && got2[2] >= 16 && stored,
+      "where it begins " + at8 + "; laid at " + got2[0] + " for " + got2[1] + ", clip " + got2[2] + "; its sound " + (C2.model.tracks[3].sounds || [])[place2]);
+    C2.send("w_play", 0); C2.send("w_bpm", 120); await sleep(100);
     C2.close();
     PA.ws.close(), PB.ws.close();
   }

@@ -3259,6 +3259,38 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.rows592Result = out; console.log("ROWS' HEIGHTS page check", JSON.stringify(out));
     return out;
   },
+  // Sound recorded onto the timeline (docs/M0-AUDIT.md 593), from what Feverdream itself plays: the Record button with the arranger shown; from the playhead while the
+  // clock stands and from the next bar while it runs; the clip growing on its row; ended at a bar, by the loop's end and by Stop; what was there replaced; undone; with the
+  // session shown, into a slot as ever. -> fdSelfTest.record593Result
+  record593: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 6000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await wait(30); await wait(40); frame1(); return !!f(); };
+    const heard = () => (flash && flash.text) || "", t = 6, items = () => arrParse()[t].slice().sort((a, b) => a.at - b.at), shape = () => items().map((i) => i.at + "+" + i.len).join(" "), au = (i) => clipOf(model, t, i.clip).au;
+    if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    const bop = ui.bopen, tab0 = ui.tab, bpm0 = S.state[1], arrX0 = arrX, arrY0 = arrY; ui.bopen = false; arrX = 0; arrY = 0; ui.abwd = 24; setArrange(true); send("w_arrback"); send("w_bpm", 240); send("w_arrloop", 0, 0); send("w_arrgrid", 0, -1); send("w_tracktype", t, 3); await wait(500);
+    for (let q = 0; q < 8; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0);
+    send("w_arrlay", 0, 0, 256, 0, 0); send("w_audiofrom", t, 3, 0); await till(() => !items().length && (model.tracks[t].afrom | 0) === 3); select(t, 0); frame1(); frame1();
+    const rec = () => { frame1(); const h = hits.find((q) => q.y === 5 && q.x < 400 && q.click && (q.tip === recTip() || /^Record .* onto the timeline of /.test(q.tip || ""))); if (h) h.click(); return !!h; };
+    // the clock standing, the playhead at bar 3: it starts, and records from there
+    send("w_arrseek16", 32); await wait(250); out.tip = /^Record the mix onto the timeline of .*, from the playhead: it starts playing\. R$/.test(recTip()); out.button = rec(); out.says = /^RECORDING THE MIX ONTO THE TIMELINE OF .* FROM THE PLAYHEAD\. PRESS RECORD AGAIN TO END AT A BAR\.$/.test(heard());
+    out.on = await till(() => recTl() && recTl().st === 2) && recTl().at === 32 && recTl().t === t && S.state[0] > 0; await till(() => recTl() && recTl().len > 10); const l1 = recTl() ? recTl().len : 0; frame1(); frame1();
+    const gx = TOPX + TLW, red = () => { const px = cv.getContext("2d").getImageData(Math.round((gx + Math.round(34 * BWD / 16) - Math.round(arrX)) * cv.width / FW), Math.round((ARY[t] + 12) * cv.height / H), 1, 1).data; return px[0] > 180 && px[1] < 120; }; out.red = red();
+    await wait(200); out.grows = !!recTl() && recTl().len > l1; rec(); out.ends = /^THE RECORDING ENDS AT THE COMING BAR/.test(heard()); await till(() => recState() === 0); out.landed = await till(() => items().length === 1);
+    const a = items()[0]; out.shape = !!a && a.at === 32 && a.len % 16 === 0 && a.len >= 16 && a.own && !!au(a); out.said = await till(() => /^RECORDED \d+ BARS? ONTO THE TIMELINE OF .*, AT BAR 3\. UNDO TAKES IT OUT AGAIN\.$/.test(heard()));
+    out.shown = sel.t === t && !!a && sel.c === a.clip; out.sound = await till(() => { const q = a && userSamples.get(t + ":" + (au(a)[0] - 1)); return !!q && q.data.length > 20000 && q.data.some((v) => Math.abs(v) > 0.01); });
+    send("w_undo", 0); out.undo = await till(() => !items().length); send("w_undo", 1); await till(() => items().length === 1);
+    // while it plays: from the next bar; Stop ends it at once. Over the one there, which gives way
+    send("w_arrseek16", 24); send("w_play", 1); await wait(120); rec(); out.waits = await till(() => recTl() && recTl().st === 1 && recTl().at === 32, 1500); await till(() => recTl() && recTl().st === 2 && recTl().len > 5); send("w_play", 0); await till(() => recState() === 0); await wait(400);
+    const b = items()[0]; out.stop = !!b && b.at === 32 && b.len >= 5 && b.len < 16 && !!au(b) && au(b)[0] !== au(a)[0]; { const c = items()[1]; out.over = !!c && c.at === 32 + b.len && c.at + c.len === 32 + a.len && au(c)[0] === au(a)[0]; }      // (what it did not reach plays on)
+    // the loop's end ends it
+    send("w_arrloop16", 64, 16); send("w_arrseek16", 64); await wait(250); rec(); out.loopSays = / OR THE LOOP'S END ENDS IT\./.test(heard()); out.loop = await till(() => items().some((i) => i.at === 64 && i.len === 16)) && S.state[0] > 0; await till(() => recState() === 0); out.hears = await till(() => S.live[2] === (items().find((i) => i.at === 64) || { clip: -5 }).clip, 3000);
+    send("w_play", 0); send("w_arrloop", 0, 0); await wait(200);
+    // the session shown: into the slot
+    setArrange(false); select(t, 3); frame1(); const n0 = items().length; await audioRec(); await till(() => recState() === 2); out.session = !recTl() && (S.live[8] | 0) === 3; await wait(400); await audioRec(); await till(() => recState() === 0); out.slot = await till(() => !!clipOf(model, t, 3).au) && items().length === n0;
+    send("w_play", 0); send("w_bpm", bpm0); ui.bopen = bop; ui.tab = tab0; arrX = arrX0; arrY = arrY0; await wait(200);
+    const want = ["tip", "button", "says", "on", "red", "grows", "ends", "landed", "shape", "said", "shown", "sound", "undo", "waits", "stop", "over", "loopSays", "loop", "hears", "session", "slot"]; out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join(); out.items = shape(); out.heard = heard();
+    window.fdSelfTest.record593Result = out; console.log("RECORDING ONTO THE TIMELINE page check", JSON.stringify(out));
+    return out;
+  },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
   // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
   top567: async () => {
@@ -4777,7 +4809,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
