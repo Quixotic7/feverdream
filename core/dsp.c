@@ -534,7 +534,7 @@ int d_waiting(void)                                     /* 1: an instrument's me
 static fd_inctx ctx_of(int t)
 {
     static float G[FD_NT][FD_NSYNV];                    /* a synth's values where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2) */
-    fd_inctx x = { FD_SR, P.bpm, 0, P.t[t].synth, { 0, 0 }, q_song_tick() >= 0 };
+    fd_inctx x = { FD_SR, P.bpm, 0, P.t[t].synth, { 0, 0 }, q_song_tick() >= 0, md_expr(t, XS_PRESS) };
     x.beats = x.playing ? x_beats() : 0;
     memcpy(G[t], P.t[t].synth, sizeof G[t]);
     if (md_mod(t, P.t[t].id_src, G[t], FD_NSYNV))
@@ -1639,7 +1639,7 @@ static fd_inctx xp_ctx(int t, int s)
 {
     static float G[FD_NSYNV];                           /* (its values where the track's modulators have them now: good for the one call) */
     const fd_slot *sl = &P.t[t].slot[s];
-    fd_inctx x = { FD_SR, P.bpm, 0, sl->x, { 0, 0 }, q_song_tick() >= 0 };
+    fd_inctx x = { FD_SR, P.bpm, 0, sl->x, { 0, 0 }, q_song_tick() >= 0, md_expr(t, XS_PRESS) };
     x.beats = x.playing ? x_beats() : 0;
     memcpy(G, sl->x, sizeof G);
     if (md_mod(t, sl->id, G, FD_NSYNV))

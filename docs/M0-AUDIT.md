@@ -18702,3 +18702,10 @@ function no longer had. Self-test `four588`; `docs/WEB.md`: the ordered run was 
 - By a finger a track's height is drawn by its name, up or down, as far as the edge would; a lane's by its own. A tap chooses the track as before, a hold opens its list. The mouse
   keeps the edge: its name does not move a row. Two short lines under the name show the place on a tall row.
 No step of undo, as a row's height never was. Self-test `rows592`; `docs/WEB.md`: the ordered run is 82.
+
+## 594. An instrument from outside is handed the pads' pressure (asked for by a tester, 19 December)
+
+A tester plays a device of their own that bends with the hand, and kept a changed Feverdream for it, put back after every update: the context an instrument
+is handed had no pressure. `fd_inctx` has `press` at its end: the track's pressure, 0 to 1, every stretch (the hardest of its pads, and what comes in by MIDI), on a kit's pad
+as well. Devices built before it load as they did. One that cannot do without it says so (`FD_DEV_PRESS`): a Feverdream too old to give it refuses it, by the rule
+there already was for flags it does not know. Written here from the request; nothing was taken from the tester's change. Test: `dev-test`; `devices/README.md`.

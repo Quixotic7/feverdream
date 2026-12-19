@@ -67,7 +67,7 @@ enum { QW_SINE_ = 1, QT_TRIG_ = 1, QMULT_F8 = 15 };
 /* ------------------------------------------------------------------ playing */
 static void play(const fd_inclass *c, const float *vals, int key, int vel, float *out)
 {
-    const fd_inctx x = { FD_SR, 120, 0, vals, { 0, 0 }, 0 };
+    const fd_inctx x = { FD_SR, 120, 0, vals, { 0, 0 }, 0, 0 };
     const fd_noteon q = { key, vel, 0, 0, 0, 0 };
     void *st = calloc(1, c->state_size);
     float l[BLK], r[BLK];

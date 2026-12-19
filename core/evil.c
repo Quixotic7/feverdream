@@ -898,7 +898,7 @@ uint32_t ev_selftest(int k)
 {
     static evil_t z;
     static float v[FD_NINSTV], l[128], r[128];
-    const fd_inctx x = { 44100.0f, 120.0f, 0, v, { 0, 0 }, 0 };
+    const fd_inctx x = { 44100.0f, 120.0f, 0, v, { 0, 0 }, 0, 0 };
     const fd_noteon q = { 50, 100, 0, 0, 0, 0 };
     uint32_t h = 2166136261u;
     int b, i;

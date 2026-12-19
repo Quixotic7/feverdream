@@ -46,7 +46,10 @@ note, which the notes sounding take; and `peek`, for a picture, which the page d
 
 The context a call is handed (`fd_inctx`, `fd_fxctx`) has the rate the engine runs at, which is the rate of the
 sound the device makes (44100 today, on the Move, the desk and in a page; read it, do not assume it), the tempo,
-the clock in quarter notes and whether the song is playing. It, and the values it points at, are good for that
+the clock in quarter notes and whether the song is playing. An instrument's has `press` too: how hard the track's
+pads are pressed now, 0 to 1 (pressure that comes in by MIDI as well), from the beta after 22 on; an earlier
+Feverdream does not give it, and what is read there means nothing: a device that cannot do without it puts
+`FD_DEV_PRESS` in its `flags`, and an earlier Feverdream then does not load it. It, and the values it points at, are good for that
 call only.
 
 **On a kit's pad.** An instrument whose `flags` hold `FD_DEV_PAD` is offered for a pad as well as for a synth track:

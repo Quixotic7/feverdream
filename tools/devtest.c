@@ -158,6 +158,14 @@ static int g_loaded;
 static char g_log[600];
 static void logline(const char *s) { snprintf(g_log + strlen(g_log), sizeof g_log - strlen(g_log), "%s; ", s); }
 
+/* an instrument from outside that reads how hard the pads are pressed (docs/M0-AUDIT.md 594) */
+static float g_presst[4];
+static int g_pressn;
+static void pr_on(void *st, const fd_inctx *x, const fd_noteon *n) { (void)x, (void)n, *(int *)st = 1; }
+static void pr_off(void *st, const fd_inctx *x, int pitch) { (void)x, (void)pitch, *(int *)st = 0; }
+static void pr_all(void *st) { *(int *)st = 0; }
+static int pr_render(void *st, const fd_inctx *x, float *l, float *r, int n) { (void)l, (void)r, (void)n; g_presst[0] = x->press, g_pressn++; return *(int *)st; }
+
 int main(void)
 {
     static float dry[44100 * 2];
@@ -602,7 +610,7 @@ int main(void)
             fd_devdesc bad = wd;
             const fd_devtype *w;
             bad.uid = "test.wider", bad.nval = 129, r[0] = r_register(&bad, why[0], 160);        /* (nval is a byte: 129 is a real count) */
-            bad = wd, bad.uid = "test.flagged", bad.flags = 2, r[1] = r_register(&bad, why[1], 160);
+            bad = wd, bad.uid = "test.flagged", bad.flags = 4, r[1] = r_register(&bad, why[1], 160);
             bad = wd, bad.uid = "test.padfx", bad.in = 0, bad.fx = &BIG, bad.nval = 1, bad.val = BIGV, r[2] = r_register(&bad, why[2], 160);
             r[3] = r_register(&wd, why[3], 160);
             w = r_type_uid("test.wide");
@@ -911,6 +919,21 @@ int main(void)
         nout = 0, C(FC_PAD, 0, -1, 56, 100, 0, 0), rec(0.4), cleared = peak(0, nout), C(FC_PAD, 0, -1, 56, 0, 0, 0);
         snprintf(d, sizeof d, "pad 21 cleared: empty, no device (the kit lists %d again), and note 56 sounds %.4f; a pad on a synth track: %s", listed2, cleared, C(FC_PAD_CLEAR, 1, -1, 0, 0, 0, 0) == -1000 ? "refused" : "TAKEN");
         ok("a pad cleared holds nothing and plays nothing", m_pad_empty(&P.t[0].slot[20]) && listed2 == listed0 && cleared == 0 && C(FC_PAD_SWAP, 1, -1, 0, 1, 0, 0) == -1000, d);
+    }
+    {   /* ---- the pads' pressure, to an instrument from outside (594) */
+        static const fd_inclass IN = { 0, sizeof(int), pr_on, pr_off, pr_all, pr_render, 0, 0, 0 };
+        static const fd_devdesc D1 = { FD_DEVICE_API, "test.press", "PRESS", "Press", 1, 0, 0, 0, &IN, 1, FD_DEV_PRESS }, D2 = { FD_DEVICE_API, "test.later", "LATER", "Later", 1, 0, 0, 0, &IN, 1, 4 };
+        char why[160] = "";
+        const int a = r_register(&D1, why, sizeof why), b = r_register(&D2, why, sizeof why);
+        const fd_devtype *y = r_type_uid("test.press");
+        float p0, p1, p2;
+        w_init(), w_new();
+        C(FC_ENGINE, 1, -1, y ? y->kind : 0, 0, 0, 0);
+        w_render(128), p0 = g_presst[0];
+        C(FC_EXPR, 1, -1, XS_PRESS, 0, 0, 0.75f), w_render(128), p1 = g_presst[0];
+        C(FC_EXPR, 2, -1, XS_PRESS, 0, 0, 0.25f), w_render(128), p2 = g_presst[0];
+        snprintf(d, sizeof d, "at rest %.2f, pressed %.2f, another track pressed %.2f; %d stretches; one that asks for what is not known: %s", p0, p1, p2, g_pressn, why);
+        ok("an instrument from outside is handed its own track's pressure, every stretch", a && !b && p0 == 0 && fabsf(p1 - 0.75f) < 0.01f && p2 == p1 && g_pressn >= 3, d);
     }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;

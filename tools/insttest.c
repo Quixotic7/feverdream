@@ -155,7 +155,7 @@ static float V[FD_NINSTV];
 static void own(const fd_inclass *c, int type, int key, int vel, const int *ids, const float *vals, int nv, double seconds)
 {                                                       /* an instrument's own calls, on a state of its own: one key held */
     const fd_dev *d = r_type(type)->dev;
-    const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0 };
+    const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0, 0 };
     const fd_noteon q = { key, vel, 0, 0, 0, 0 };
     float l[64], r[64];
     int i;

@@ -120,7 +120,7 @@ static double c4(int semis) { return 261.6256 * pow(2.0, semis / 12.0); }
 static float V[FD_NINSTV], L[256], R[256];
 static int run(void *st, int blocks)
 {
-    const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0 };
+    const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0, 0 };
     int i, n = 0;
     for (i = 0; i < blocks; i++)
         memset(L, 0, sizeof L), memset(R, 0, sizeof R), n = E_JUNE.render(st, &x, L, R, 128);
@@ -128,18 +128,18 @@ static int run(void *st, int blocks)
 }
 static void on(void *st, int pitch)
 {
-    const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0 };
+    const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0, 0 };
     const fd_noteon q = { pitch, 100, 0, 0, 0, 0 };
     E_JUNE.note_on(st, &x, &q);
 }
 static void off(void *st, int pitch)
 {
-    const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0 };
+    const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0, 0 };
     E_JUNE.note_off(st, &x, pitch);
 }
 static float peekv(void *st, int what)
 {
-    const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0 };
+    const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0, 0 };
     float o = 0;
     E_JUNE.peek(st, &x, what, &o);
     return o;
@@ -673,7 +673,7 @@ int main(void)
     }
     {   /* a slide with PORTA off still bends, briefly, as SUB's does */
         void *st = calloc(1, E_JUNE.state_size);
-        const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0 };
+        const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0, 0 };
         const fd_noteon q = { 84, 100, 1, 0, 0, 0 };
         double mid, end;
         int i, k;

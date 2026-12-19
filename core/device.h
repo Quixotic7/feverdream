@@ -70,6 +70,8 @@ typedef struct {
     const float *v;             /* its values, by id: FD_NINSTV of them */
     const float *ain[2];        /* the track's audio input this block, left and right (an instrument that takes it in, as QUARTET's INST IN: 9.17 #16); 0: none */
     int playing;                /* the song runs: beats is its clock (QUARTET's ARP / SEQ locks to it, 9.17 #13); 0: stopped, beats 0 */
+    float press;                /* how hard the track's pads are pressed now, 0..1, the hardest of them; pressure that comes in by MIDI too (docs/M0-AUDIT.md 594). Put at
+                                   the end, so a device built before it loads as it did; beta 22 and before do not give it (FD_DEV_PRESS) */
 } fd_inctx;
 
 /* A note beginning. A step's locks on this instrument come with it: a bit a value in lockmask, and what each is locked
@@ -126,7 +128,11 @@ typedef struct {
     const char *const *choices; /* a choice's words, max + 1 of them */
 } fd_valdesc;
 
-enum { FD_DEV_PAD = 1 };       /* fd_devdesc.flags: an instrument that may also be a kit pad's sound, one of it a pad */
+enum {                          /* fd_devdesc.flags */
+    FD_DEV_PAD = 1,             /* an instrument that may also be a kit pad's sound, one of it a pad */
+    FD_DEV_PRESS = 2            /* an instrument that reads fd_inctx's press: a Feverdream too old to give it does not load the device, where without this flag it would
+                                   load it and hand it a number that means nothing. Not needed to be given it */
+};
 
 typedef struct fd_devdesc {
     uint32_t api;               /* FD_DEVICE_API: a library made for another draft is not loaded */

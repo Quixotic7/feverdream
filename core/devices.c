@@ -1695,7 +1695,7 @@ int r_register(const fd_devdesc *d, char *why, int cap)
         return refuse(why, cap, "an instrument needs its four calls (note on, note off, all off, render) and a state of 1 byte to 32 megabytes");
     if (d->nval > (d->in ? FD_NINSTV : FD_NVAL) || (d->nval && !d->val))
         return refuse(why, cap, d->in ? "an instrument has at most 128 values" : "an effect has at most sixteen values");
-    if ((d->flags & ~(uint32_t)FD_DEV_PAD) || ((d->flags & FD_DEV_PAD) && !d->in))
+    if ((d->flags & ~(uint32_t)(FD_DEV_PAD | FD_DEV_PRESS)) || (d->flags && !d->in))
         return refuse(why, cap, "it asks for something this draft does not know, or an effect asks to be a pad's sound");
     for (i = 0; i < d->nval; i++) {
         const fd_valdesc *q = &d->val[i];
