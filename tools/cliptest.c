@@ -2267,6 +2267,32 @@ static void test_pins552(void)
     ok("a new clip waiting to be recorded, another clip launched, then it: it waits for its bar again, and is recorded (552)", a && b && c && d, why);
     C(FC_RECORD, -1, -1, 0, 0, 0, 0);
 }
+static void test_pins553(void)
+{
+    char why[400];
+    int own, a, b, c, d;
+    /* an item's own clip let go by a change of the timeline while its track, playing its session, waits for it, or plays it: as a clip deleted (the owner's
+     * answer 4; clip-fuzz's seed 3165): the wait dropped, what plays plays on; played, the track stops at its launch time */
+    fresh();
+    notes(1, 0, 4), notes(1, 1, 4);
+    C(FC_ARR_PUT, 1, -1, 0, 2, 1, 0);
+    C(FC_ARR_EDIT, 1, -1, 4, 6, 0, 0), own = P.t[1].arr[0].clip;
+    C(FC_LAUNCH, 1, 0, 1, 0, 0, 0), play(0.3);
+    q_launch_at(1, own, LAT_BAR);
+    a = own >= FD_NC && used(1, own) && Q.tr[1].clip == 0 && Q.tr[1].queued == own && !(P.afol >> 1 & 1);
+    C(FC_ARR_EDIT, 1, -1, 4, 5, 0, 0);
+    b = !used(1, own) && Q.tr[1].clip == 0 && Q.tr[1].queued == -1;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    q_launch_at(1, own, LAT_ONCE), play(0.1);
+    c = used(1, own) && Q.tr[1].clip == own && Q.tr[1].queued == -1;
+    C(FC_ARR_EDIT, 1, -1, 4, 5, 0, 0);
+    d = !used(1, own) && Q.tr[1].queued == -2;
+    play(2.5);
+    d &= Q.tr[1].clip == -1;
+    snprintf(why, sizeof why, "own clip %d waited for %d, let go with its item, clip 1 plays on %d; played %d, let go, its track stops %d", own, a, b, c, d);
+    ok("an item's own clip let go while its track waits for it or plays it in its session: as a clip deleted (553)", a && b && c && d, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+}
 static void test_pins546(void)
 {
     char why[200];
@@ -2306,6 +2332,7 @@ int main(void)
     test_pins534();
     test_pins546();
     test_pins552();
+    test_pins553();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

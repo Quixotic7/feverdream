@@ -508,9 +508,11 @@ static const step PIN83[] = { { S_MOVE, 2, 2, 2, 0, 0 }, { S_LAUNCH, 2, 2, 1, 0,
 static const step PIN846[] = { { S_SCENE, 0, 0, 1, 3, 0 }, { S_LAUNCH, 6, 15, 1, 0, 0 }, { S_LAUNCH, 6, 3, 0, 0, 0 } };      /* (an empty slot chosen, then another: 550) */
 /* a fault of the engine's (552): a new clip waiting to be recorded, another clip launched in its place, its row moved, then launched itself */
 static const step PIN2295[] = { { S_MOVE, 6, 1, 2, 3, 0 }, { S_REC_START, 6, 7, 0, 0, 0 }, { S_LAUNCH, 6, 2, 1, 0, 0 }, { S_SCENE, 0, 0, 0, 3, 0 }, { S_LAUNCH, 6, 6, 0, 0, 0 } };
+/* a recording withdrawn gives back a wait on an item's own clip, and the item is taken out (553) */
+static const step PIN3165[] = { { S_EDIT, 0, 1, 3, 6, 32 }, { S_REC_START, 0, 3, 0, 0, 0 }, { S_REC_NOW, 0, 0, 0, 0, 0 }, { S_EDIT, 0, 0, 7, 5, 24 } };
 static int pins(void)
 {
-    static const struct { const char *name; const step *seq; int n; } PIN[] = { { "720", PIN720, 4 }, { "933", PIN933, 6 }, { "827", PIN827, 3 }, { "83", PIN83, 3 }, { "846", PIN846, 3 }, { "2295", PIN2295, 5 } };
+    static const struct { const char *name; const step *seq; int n; } PIN[] = { { "720", PIN720, 4 }, { "933", PIN933, 6 }, { "827", PIN827, 3 }, { "83", PIN83, 3 }, { "846", PIN846, 3 }, { "2295", PIN2295, 5 }, { "3165", PIN3165, 4 } };
     int i, k, rule, fails = 0;
     char why[600];
     for (i = 0; i < (int)(sizeof PIN / sizeof PIN[0]); i++)

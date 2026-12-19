@@ -31,6 +31,7 @@ int clip_copy(const fd_cmd *k, fd_reply *r);
 int clip_hold(const fd_cmd *k, fd_reply *r);
 int clip_put(const fd_cmd *k, fd_reply *r);
 int clip_op(const fd_cmd *k, fd_reply *r);
+void clip_player_leave(int t, int c);                    /* clip c is gone from track (or strip) t: a wait on it dropped, the track stopped where it plays it (answer 4) */
 int clip_chosen_after(int t, int c);                     /* the nearest clip above slot c, else below, else c (the owner's answer 3) */
 void clip_chosen_set(int t, int c, int sel);             /* .. chosen; c itself kept a clip (used 1) */
 void clip_held_forget(void);                            /* a new or opened project: no clip held */

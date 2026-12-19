@@ -18283,3 +18283,18 @@ Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new bloc
 
 Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; clip-fuzz, 1,000 seeds, 0
 failing; `make move` builds.
+
+## 553. An item's own clip let go while its track waits for it, or plays it, in its session (clip-fuzz's seed 3165)
+
+- The cause: an own clip (16 to 79) is let go when no item of the timeline plays it any more. A track that follows its
+  arrangement then goes by its timeline (517), but one that plays its session was left as it was: with a launch of that clip
+  still waiting (a recording withdrawn had given the wait back), it waited for a clip that was none.
+- The fix, by the rule a delete has (the owner's answer 4; 533): a wait on it is dropped, a recording's kept wait too, and what
+  the track plays plays on; where it plays that clip, or a slot emptied before, and nothing else waits, it stops at its launch time.
+  `core/cmd.c`: `touch_arr` notes the own clips a command lets go, and `own_gone` sees to their players once the command
+  is done, a strip's too. `core/cmd_clip.c`: `player_leave` is `clip_player_leave`, called from both files.
+- Tests: `tools/cliptest.c` `test_pins553` (waited for: dropped, the clip before plays on; played: the track stops); `tools/clipfuzz.c`:
+  seed 3165's four steps pinned. Both fail before the fix and pass after it. The fault is older than the round (`b501df1`).
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; clip-fuzz, 1,000 seeds, 0
+failing; `make move` builds.

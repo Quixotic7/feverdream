@@ -116,6 +116,7 @@ static int io_reaches(int a, int b)
 static void touch_track(int t) { g_dirty.track |= (uint8_t)(1u << t), g_touched = 1; }
 void fd_touch_track(int t) { if (t >= 0 && t < FD_NT) touch_track(t); }
 static void touch_clip(int t, int c);
+static uint64_t g_owngone[FD_NT + 3];                  /* the own clips the command has let go, a bit each: their tracks' players are seen to when it is done (553) */
 static void touch_arr(int t)                           /* (and its own clips: in use while an item plays them). t FD_NT + s: a strip's (515) */
 {
     fd_clip *const cl = m_tclips(&P, t);
@@ -123,8 +124,27 @@ static void touch_arr(int t)                           /* (and its own clips: in
     int c;
     g_dirty.arr |= (uint16_t)(1u << t), g_touched = 1;
     for (c = FD_NC; c < FD_NCA; c++)
-        if ((cl[c].used != 0) != (m_own_refs(tl, c) > 0))
+        if ((cl[c].used != 0) != (m_own_refs(tl, c) > 0)) {
             cl[c].used = (uint8_t)!cl[c].used, touch_clip(t, c);
+            if (!cl[c].used)
+                g_owngone[t] |= 1ull << (c - FD_NC);
+        }
+}
+/* An item's own clip let go with its item is a clip deleted: a launch waiting on it is dropped, and where its track (or strip) plays it, or a slot
+ * emptied before, and nothing else waits, the track stops at its launch time (the owner's answer 4; 533; clip-fuzz's seed 3165, 553). One that follows
+ * its arrangement goes by its timeline instead (q_arr_resync) */
+static void own_gone(void)
+{
+    int h, c;
+    for (h = 0; h < FD_NT + 3; h++)
+        for (c = FD_NC; g_owngone[h] && c < FD_NCA; c++) {
+            const uint64_t bit = 1ull << (c - FD_NC);
+            if (!(g_owngone[h] & bit))
+                continue;
+            g_owngone[h] &= ~bit;
+            if (!m_tclips(&P, h)[c].used && !(P.afol >> h & 1))
+                clip_player_leave(h, c);
+        }
 }
 /* A strip's clip is reached by the track's own clip commands at t = FD_NT + s (its lane owner's address, 255): the
  * same handlers, its clip from SXCL and, where a handler asks the track for a default, a plain synth track's (SXTR) */
@@ -1298,6 +1318,7 @@ int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, f
     i = apply(k, blob, nblob, r);
     if (!i && r->code == FD_OK)                         /* not done: never answered as done, whatever path it left by (488) */
         r->code = FD_E_REFUSED;
+    own_gone();
     if (i && g_touched && Q.playing) {                  /* a timeline changed under a track that follows it: its player at once (answer 14, 517) */
         int h;
         for (h = 0; h < FD_NT + 3; h++)

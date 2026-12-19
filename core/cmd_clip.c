@@ -42,7 +42,7 @@ void clip_chosen_set(int t, int c, int sel)
 
 /* what plays slot c of track or strip t, the slot emptied: a launch waiting on it is dropped; if it plays and nothing else waits, the track stops at its
  * launch time (Q8, 387). So does a track whose dropped wait was all that let it play on a slot emptied before (clip-fuzz's seeds 394 and 693, 533) */
-static void player_leave(int t, int c)
+void clip_player_leave(int t, int c)
 {
     fd_play *const p = SXT(t) ? &Q.sx[t - FD_NT] : &Q.tr[t];
     if (!SXT(t))
@@ -178,7 +178,7 @@ int clip_move(const fd_cmd *k, fd_reply *r)            /* a clip dragged to anot
         u_mark_move(t, c, b, sel_before, sel_after);   /* (an undo or redo of it: the player follows the clip, C2, 380; the chosen clip as before the move and as
                                                            it left it, 454) */
     } else {                                            /* to another: a wait dropped, the track it left stopped as a deleted clip's is */
-        player_leave(t, c);
+        clip_player_leave(t, c);
         if (!sx && P.t[t].clip_sel == c) {              /* the chosen clip: the nearest above, else below (the owner's answer 3); undo gives it back */
             clip_chosen_set(t, c, clip_chosen_after(t, c));
             u_mark_sel(t, c, P.t[t].clip_sel);
@@ -361,7 +361,7 @@ int clip_op(const fd_cmd *k, fd_reply *r)
         if (keep)
             cl->used = 1;
         if (session) {
-            player_leave(t, c);                         /* its track stops at its launch time, a wait on it dropped (the owner's answer 4) */
+            clip_player_leave(t, c);                    /* its track stops at its launch time, a wait on it dropped (the owner's answer 4) */
             if (sel >= 0) {
                 clip_chosen_set(t, c, sel);
                 u_mark_sel(t, c, sel);
