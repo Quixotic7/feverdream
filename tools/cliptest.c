@@ -1248,6 +1248,22 @@ static void test_strips(void)
         n = put5(bl, 0, 1, 112), n = put5(bl, n, 2, 130);
         ok(".. all or none: one named before bar 1 refuses them all, nothing changed", group_round(FC_ARR_GROUP, -1, -1, 0, -120, 0, bl, n * 5) == 0 && !strcmp(R.err, "An item cannot start before bar 1, or past the timeline's end"), R.err);
         ok(".. and one moved off the tracks", group_round(FC_ARR_GROUP, -1, -1, 0, 0, 6, bl, n * 5) == 0, R.err);
+        fresh();
+        notes(1, 2, 3);                                 /* held, taken out, and pasted: the clips with them, whatever has come of the timeline since */
+        CX(FC_ARR_LAY, 1, -1, -1, 0, 16, 2, 0), CX(FC_ARR_LAY, 1, -1, -1, 32, 16, 2, 0), CX(FC_ARR_EDIT, 1, -1, -1, 32, 6, 0, 0);
+        n = put5(bl, 0, 1, 0), n = put5(bl, n, 1, 32);
+        ok(".. held: no step of undo", group_round(FC_ARR_GROUP, -1, -1, 3, 0, 0, 0, 0) == 0 && (x = u_depth(), fd_cmd_apply(&(fd_cmd){ FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 3, 0, 0, 0 }, bl, n * 5, &R)) && u_depth() == x && R.result == 2, R.err);
+        x = group_round(FC_ARR_GROUP, -1, -1, 2, 0, 0, bl, n * 5);
+        CX(FC_ARR_LAY, 1, -1, -1, 256, 16, 2, 0), CX(FC_ARR_EDIT, 1, -1, -1, 256, 6, 0, 0), C(FC_NOTE_DEL, 1, 16, -1, -1, 0, 0);      /* (the cut item's own slot taken by another, emptied) */
+        y = group_round(FC_ARR_GROUP, -1, -1, 4, 64, 0, 0, 0);
+        z = m_arr_at(m_tl(&P, 1), 96);
+        snprintf(why, sizeof why, "%d %d; %d items; the one at 64 plays clip %d, the one at 96 clip %d with %d notes", x, y, P.t[1].na, P.t[1].arr[m_arr_at(m_tl(&P, 1), 64)].clip, z >= 0 ? P.t[1].arr[z].clip : -1, z >= 0 ? P.t[1].clip[P.t[1].arr[z].clip].nn : -1);
+        ok(".. cut, then pasted: the linked one plays its session clip, the other a clip of its own with its notes", x == 1 && y == 1 && P.t[1].na == 3 && z >= 0 && P.t[1].arr[m_arr_at(m_tl(&P, 1), 64)].clip == 2
+               && P.t[1].arr[z].clip >= FD_NC && P.t[1].clip[P.t[1].arr[z].clip].nn == 3 && tl_sound(), why);
+        x = group_round(FC_ARR_GROUP, -1, -1, 4, 0, 2, 0, 0);
+        ok(".. pasted two tracks down: both clips of that track's own", x == 1 && P.t[3].na == 2 && P.t[3].arr[0].clip >= FD_NC && P.t[3].arr[1].clip >= FD_NC && P.t[3].clip[P.t[3].arr[0].clip].nn == 3 && tl_sound(), "");
+        fresh();
+        ok(".. nothing held once a project is made", group_round(FC_ARR_GROUP, -1, -1, 4, 0, 0, 0, 0) == 0 && !strcmp(R.err, "No clips are copied"), R.err);
         for (x = 0; x < 4000; x++) {                    /* by chance, over every row */
             const int h = rnd(11), all = rnd(4);
             if (x % 400 == 0) {
@@ -1264,7 +1280,11 @@ static void test_strips(void)
                         n = put5(bl, n, y, (int)m_tl(&P, y)->arr[z].at + rnd(m_tl(&P, y)->arr[z].len));
             if (!n)
                 continue;
-            z = group_round(FC_ARR_GROUP, -1, -1, rnd(8) == 0 ? 2 : rnd(2), (rnd(21) - 8) * 8, rnd(3) - 1, bl, n * 5);
+            if (rnd(5) == 0) {
+                const fd_cmd hold = { FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 3, 0, 0, 0 };
+                fd_cmd_apply(&hold, bl, n * 5, &R);
+            }
+            z = rnd(4) == 0 ? group_round(FC_ARR_GROUP, -1, -1, 4, rnd(60) * 8, rnd(3) - 1, 0, 0) : group_round(FC_ARR_GROUP, -1, -1, rnd(8) == 0 ? 2 : rnd(2), (rnd(21) - 8) * 8, rnd(3) - 1, bl, n * 5);
             bad += z < 0, did += z == 1, no += z == 0, sound &= tl_sound();
         }
         snprintf(why, sizeof why, "%d done, %d refused, %d wrong; timelines %s", did, no, bad, sound ? "sound" : "BROKEN");
@@ -1292,6 +1312,13 @@ static void test_strips(void)
         ok(".. out of the clip: refused", group_round(FC_NOTE_GROUP, 1, 0, 0, -72, 0, bl, 6) == 0, R.err);
         bl[2] = 63, bl[5] = 64;
         ok(".. copied, then taken out", group_round(FC_NOTE_GROUP, 1, 0, 1, 24 * 16, 0, bl, 6) == 1 && cl->nn == 6 && group_round(FC_NOTE_GROUP, 1, 0, 2, 0, 0, bl, 6) == 1 && cl->nn == 4, "");
+        {                                               /* put in whole, as pasted */
+            const uint8_t w[18] = { 20, 250, 60, 90, 30, 0, 25, 2, 1, 0, 0, 60, 33, 12, 0, 0, 0, 0 };
+            x = group_round(FC_NOTE_GROUP, 1, 0, 3, 0, 0, w, 18);
+            for (y = 0, n = 0; y < cl->nn; y++)
+                n += (cl->n[y].step == 20 && cl->n[y].micro == -6 && cl->n[y].vel == 90 && cl->n[y].len == 30 && cl->n[y].nch == 25 && cl->n[y].cond == 2 && cl->n[y].nrt == 1) || (cl->n[y].step == 0 && cl->n[y].vel == 33);
+            ok(".. put in with every value of theirs, the one there of that pitch gives way", x == 1 && n == 2 && cl->nn == 5, "");
+        }
         for (x = 0; x < 4000; x++) {
             if (x % 500 == 0)
                 fresh();
