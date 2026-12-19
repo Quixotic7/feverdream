@@ -109,6 +109,13 @@ function crc32(b) {
 }
 // files: [{ name, data }]. Stored, not squeezed: sound barely shrinks, and any unzip opens it
 export function zipStore(files) {
+  const parts = zipParts(files), out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+// the same, as the pieces that make it: a Blob takes them as they are, so a song's stems are never held twice
+export function zipParts(files) {
   const parts = [], central = [];
   let at = 0;
   for (const f of files) {
@@ -125,10 +132,7 @@ export function zipStore(files) {
   }
   const cn = central.reduce((n, c) => n + c.length, 0), end = new Uint8Array(22), e = new DataView(end.buffer);
   e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cn, true); e.setUint32(16, at, true);
-  const out = new Uint8Array(at + cn + 22);
-  let o = 0;
-  for (const p of [...parts, ...central, end]) { out.set(p, o); o += p.length; }
-  return out;
+  return [...parts, ...central, end];
 }
 // Map of name to bytes. Reads what zipStore writes and what a computer's own "compress" makes (stored or deflated)
 export async function unzip(bytes) {

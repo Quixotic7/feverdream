@@ -19,7 +19,7 @@ import { Fm1Relay } from "./fm1relay.js";
 import { prebuiltWhy, startEngine } from "./extdev.js";
 import { hsName, IVNAME } from "./harmon.js";
 import { pickPoint, Rope, seated } from "./qtpatch.js";
-import { bundle, fileFor, isZip, nameOf, poolOf, refsOf, unbundle, unusedOf, wavFloat, wavRead } from "./bundle.js";
+import { bundle, fileFor, isZip, nameOf, poolOf, refsOf, unbundle, unusedOf, unzip, wavFloat, wavRead, zipParts, zonesSrc } from "./bundle.js";
 import { bootScene } from "./boot.js";
 import { AGENT, AGENT_ZAP, C64, FLOOR, GENIUS_BIG, GENIUS_HA, LIFT, ROBOT } from "./genius.js";
 import { decode as instDecode, isInstrument, kindOf as instKind, labelOf as instLabel, resolve as instResolve, textOf as instText } from "./multi.js";

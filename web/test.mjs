@@ -1538,6 +1538,25 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("a preset that carries its sound goes out in the library file and comes back with it", back && back.presets.length === 2 && back.presets[0].text === sp.text && back.presets[0].sound.name === "MINE" && heard.data.every((v, i) => v === wave[i]) && !back.presets[1].sound
     && presetInfo(sp.text).path === "page:MINE", (heard ? heard.data.length : 0) + " frames of MINE beside " + (back ? back.presets[0].name : "?"));
 }
+{ // a song's stems (docs/M0-AUDIT.md 580): what each track and return gives the master, in one pass, adds up to the mix before the master's own; and the render is the same with them or without
+  const make = (on) => {
+    const x = engine(), mix = [], stems = Array.from({ length: 10 }, () => []), from = on ? x.w_stems(1) : 0;
+    x.w_demo(); x.w_master(0.8); x.w_metro(0); x.w_arrloop(0, 0); x.w_arrseek(0); x.w_arrmode(1); x.w_play(1);
+    for (const i of [1, 2]) x.w_set(0, 54, i, 0);      // the master's DRIVE and GLUE at rest
+    for (let b = 0; b < 3000; b++) {
+      const at = x.w_render(128), f = new Float32Array(x.memory.buffer, at, 128); for (const v of f) mix.push(v);
+      if (on) for (let k = 0; k < 10; k++) for (const v of new Float32Array(x.memory.buffer, from + k * 1024, 128)) stems[k].push(v);
+    }
+    return { mix, stems };
+  };
+  const a = make(true), b = make(false); let top = 0, off = 0, same = 0, late = 64;
+  for (const v of a.mix) top = Math.max(top, Math.abs(v));
+  const apart = (d) => { let m = 0; for (let i = 60000; i < 300000; i++) { let q = 0; for (let k = 0; k < 10; k++) q += a.stems[k][i - d]; m = Math.max(m, Math.abs(q - a.mix[i])); } return m; };
+  for (const d of [0, 32, 63, 64, 65, 96, 128]) if (apart(d) < apart(late)) late = d;
+  off = apart(late); for (let i = 0; i < a.mix.length; i++) same = Math.max(same, Math.abs(a.mix[i] - b.mix[i]));
+  ok("a song's stems add up to the song, and asking for them changes nothing of it", top > 0.05 && off < 0.002 && same === 0 && a.stems.filter((q) => q.some((v) => v)).length >= 3,
+    "peak " + top.toFixed(3) + ", the sum off by " + off.toFixed(5) + " at most, " + late + " frames late, " + a.stems.filter((q) => q.some((v) => v)).length + " of ten sound; with and without " + same);
+}
 { // routes to and from outside (docs/M0-AUDIT.md 31), by the page's own commands and the calls its audio thread makes
   const x = engine(), M = () => x.model(), out = [];
   const take = (block) => { const n = x.w_midioutn(), q = new Uint16Array(x.memory.buffer, x.w_midiout(), n * 5); for (let i = 0; i < n; i++) out.push({ at: block * 128 + q[i * 5], st: q[i * 5 + 1], d1: q[i * 5 + 2], d2: q[i * 5 + 3], t: q[i * 5 + 4] }); };

@@ -177,6 +177,10 @@ try {
     "pad 3 holds " + C.pad(0, 2) + "; missing bits " + C.miss(0));
   // the server hands out a sound's file, and only a sound's file
   const r7 = await fetch(base + "/sound/0/7"), b7 = new Uint8Array(await r7.arrayBuffer()), r2 = await fetch(base + "/sound/0/2"), r0 = await fetch(base + "/sound/0/0");
+  pj = JSON.parse(text); find(pj.tracks[0].devices, "pad", 6).path = join(web, "../tests/lib/core/Drums/Snare/Snare Tight.aif");      // an AIFF is handed out too: a render and a zip of the project left it out (579)
+  await C.open(new TextEncoder().encode(JSON.stringify(pj)));
+  let aif = null; for (let i = 0; i < 40 && !aif; i++) { const r = await fetch(base + "/sound/0/6"); if (r.ok) aif = new Uint8Array(await r.arrayBuffer()); else await new Promise((q) => setTimeout(q, 50)); }
+  ok("an AIFF the project points at is handed out as a WAV is", !!aif && new TextDecoder().decode(aif.subarray(0, 4)) === "FORM", aif ? aif.length + " bytes" : "not served");
   pj = JSON.parse(text); find(pj.tracks[0].devices, "pad", 3).path = "/etc/hosts"; find(pj.tracks[0].devices, "pad", 4).path = "proj:../../../etc/hosts"; find(pj.tracks[0].devices, "pad", 5).path = join(web, "index.html");
   find(pj.tracks[0].devices, "pad", 2).path = ext;
   await C.open(new TextEncoder().encode(JSON.stringify(pj)));

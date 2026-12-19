@@ -1121,6 +1121,9 @@ void d_lanes_tl(int t, const fd_lock *k, int n);       /* what the timeline's la
 void d_now_note(int t, uint32_t inst, const fd_clip *c, int step, const float *add, int np, int merge);
 int d_now_view(int t, uint32_t *out);
 void d_render(float *l, float *r, int n);
+enum { FD_NSTEM = FD_NT + 2 };                          /* a song's stems: what each track, then return A and B, puts into the master, before the master's DRIVE, GLUE, effects and level (docs/M0-AUDIT.md 580) */
+void d_stems(float *buf, int frames);                   /* where they are written from the next d_render on: FD_NSTEM times the left's `frames` and the right's; 0: nowhere, which costs nothing */
+float *d_stem(int k, int side);                         /* stem k's place for the block being made, or 0 (core/dsp.c, core/fx.c) */
 void d_click(int accent);
 float d_live(int t, int id);                            /* a sound parameter as the newest voice has it, 0..1 */
 int d_filter_id(int t, int f);

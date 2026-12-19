@@ -2744,10 +2744,12 @@ void x_mix(float *l, float *r, int n)
             const int mu = SMKM[bus] & 8 ? SMXV[bus][3] > 0.5f : SMAM[bus] & 8 ? SMAV[bus][3] > 0.5f : (P.rmute >> bus & 1);     /* (its mute lane on the timeline: 515) */
             const float g = mu ? 0 : (lv * 1.25f) * (lv * 1.25f);
             const float gl = g * cosf(pn * 3.14159265f * 0.5f) * 1.41421356f, gr = g * sinf(pn * 3.14159265f * 0.5f) * 1.41421356f;     /* (exactly unity in the middle: a return from before sounds as it did) */
-            float pk = 0;
+            float pk = 0, *const sl = d_stem(FD_NT + bus, 0), *const sr = d_stem(FD_NT + bus, 1);      /* (its stem, when a render asks: 580) */
             for (i = 0; i < n; i++) {
                 const float a = g_bus[bus][0][i] * gl, b = g_bus[bus][1][i] * gr;
                 l[i] += a, r[i] += b;
+                if (sl)
+                    sl[i] = a, sr[i] = b;
                 pk = fabsf(a) > pk ? fabsf(a) : fabsf(b) > pk ? fabsf(b) : pk;
             }
             g_rmeter[bus] = pk > g_rmeter[bus] ? pk : g_rmeter[bus] * 0.985f;

@@ -18596,4 +18596,23 @@ a double-click lays the whole of it. The C button shows a wave for it. LOOP's pi
 ## 578. The loop's ends brought to the playhead (the owner, 19 December)
 
 LOOP STARTS AT THE PLAYHEAD and LOOP ENDS AT THE PLAYHEAD in the right-click list of the arranger's ruler, its loop strip and an empty place in a row. The
-other end stays, or goes along when the playhead is past it; the loop is turned on. Self-test `audio574`; `docs/WEB.md`: the ordered run is 78.
+other end stays, or goes along when the playhead is past it; the loop is turned on. Self-test `audio574`; `docs/WEB.md`: the ordered run was 78 with it.
+
+## 579. EXPORT AS A WAV FILE has the arranger's own sounds when the engine is the Move's (the owner, 19 December)
+
+"It does not match what is on the arranger." The file is made by a second engine in the page. It was given only the sounds this page held; a sound that
+was a file on the Move was missing there, and an engine plays one of its own sounds where a file is missing. So the clips lay in the right places and
+played a drum sound. ZONES' and MULTI's recordings were never given to it, with the engine in the page either.
+- `renderSounds` (`web/js/main/04-library.js`) gives it every sound the project names (`refsOf`): from the Move by `/sound/track/place`, as the zip export
+  asks; a ZONES' and a MULTI's recordings as the page hands them to its own engine. `/sound` hands out an AIFF too (`plat/net/serve.c`), which the zip missed as well.
+- A sound that cannot be had is silent in the file and named in the message.
+- The metronome is left out of the file. A soloed track is heard alone, as on the arranger, and the message says so.
+Tests: self-test `render579`, run by hand against `fd-host` too (audio clips of a WAV and an AIFF, a MULTI, a ZONES, all files of the host's); `web/sounds-test.mjs`.
+
+## 580. EXPORT STEMS (the owner, 19 December)
+
+FILE, EXPORT STEMS: the arrangement as a WAV for each track, RETURN A and RETURN B, zipped. Each begins at bar 1 and all are as long.
+- One pass: `d_stems` (`core/dsp.c`, `core/fx.c`) keeps what each track and return adds to the master, so they carry level, pan, mute, sends and ducking as
+  played. The master's DRIVE, GLUE, effects, level and limiter are not in them. 32-bit float, so nothing over 0 dB is lost. Asked for by the page's render alone.
+- Solo is ignored. A track that makes no sound is left out; one routed only into another track is heard in that one's stem.
+- Added up they are the song, to the bit the test prints, with the master at rest. Tests: `web/test.mjs`, self-test `render579`; `docs/WEB.md`: the ordered run is 79.

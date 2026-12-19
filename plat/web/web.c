@@ -301,10 +301,16 @@ EXPORT void w_init(void)
 static float g_in[256];
 static int g_in_ok;
 EXPORT float *w_in(void) { g_in_ok = 1; return g_in; }
+/* a render's stems (core/core.h d_stems): asked for once (1), each w_render after leaves them here, ten times the left's 128 frames and the right's */
+static float g_stem[FD_NSTEM * 2 * 128];
+static int g_stem_on;
+EXPORT float *w_stems(int on) { g_stem_on = on; if (!on) d_stems(0, 0); return g_stem; }
 EXPORT float *w_render(int frames)
 {
     if (frames > 128)
         frames = 128;
+    if (g_stem_on)
+        memset(g_stem, 0, sizeof g_stem), d_stems(g_stem, 128);
     if (g_in_ok)
         rc_input(g_in, g_in + 128), g_in_ok = 0;
     q_process(g_out, g_out + 128, frames);

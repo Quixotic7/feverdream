@@ -19,7 +19,7 @@ import { Fm1Relay } from "./fm1relay.js";
 import { prebuiltWhy, startEngine } from "./extdev.js";
 import { hsName, IVNAME } from "./harmon.js";
 import { pickPoint, Rope, seated } from "./qtpatch.js";
-import { bundle, fileFor, isZip, nameOf, poolOf, refsOf, unbundle, unusedOf, wavFloat, wavRead } from "./bundle.js";
+import { bundle, fileFor, isZip, nameOf, poolOf, refsOf, unbundle, unusedOf, unzip, wavFloat, wavRead, zipParts, zonesSrc } from "./bundle.js";
 import { bootScene } from "./boot.js";
 import { AGENT, AGENT_ZAP, C64, FLOOR, GENIUS_BIG, GENIUS_HA, LIFT, ROBOT } from "./genius.js";
 import { decode as instDecode, isInstrument, kindOf as instKind, labelOf as instLabel, resolve as instResolve, textOf as instText } from "./multi.js";
@@ -2138,7 +2138,7 @@ function samplesFollow() {
 setInterval(() => { if (KEEP && dirty && node && S && !drag) { dirty = false; node.port.postMessage({ save: "auto" }); } }, 2500);
 function gotProject(bytes, why) {
   if (why === "auto") { kvSet("project", bytes); return; }
-  if (why === "export") { exportWav(bytes); return; }
+  if (why === "export" || why === "stems") { exportWav(bytes, why === "stems"); return; }
   if (why === "bundle") { exportBundle(bytes); return; }
   if (why === "report") { saveReport(bytes); return; }
   hand(new Blob([bytes], { type: "application/json" }), "feverdream-project.json");
@@ -3058,29 +3058,57 @@ function hand(blob, name) {                             // a file for the person
 }
 // The song as a sound file. A second copy of the engine plays the project as fast as it can, away from the speakers:
 // the arrangement from its first bar to its last if it holds anything, else eight bars of what each track is playing.
-async function exportWav(bytes) {
+// stems: a file for each track and return instead, all as long, from what each gives the master (docs/M0-AUDIT.md 579, 580)
+let rendering = false;
+async function exportWav(bytes, stems = false) {
+  if (rendering) return say("A RENDER IS ALREADY BEING MADE.");
+  rendering = true;
   try {
-    say("RENDERING THE SONG...");
+    say("GATHERING THE SONG'S SOUNDS...");
     const x = startEngine(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), extDevices).x;      // with the same devices from outside as the engine that plays
     const tx = sender(x), run = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob); };       // a second engine, given the same commands
     if (!run("w_load", bytes).ok) throw new Error("THE PROJECT WOULD NOT LOAD");
-    for (const q of userSamples.values()) run("w_sample", q.t, q.slot, new Float32Array(q.data), q.name, q.ch, q.rate || 0);
-    const proj = fromSnapshot(utf8.decode(bytes));
+    const proj = fromSnapshot(utf8.decode(bytes)), lost = await renderSounds(x, run, proj);
     let end = 0;
     for (const k of proj.tracks) { const it = k.items || [], ar = k.arr || []; for (let i = 0; i + 3 < it.length; i += 4) end = Math.max(end, Math.ceil((it[i] + it[i + 1]) / 16)); for (let i = 0; i + 2 < ar.length; i += 3) end = Math.max(end, ar[i] + ar[i + 1]); }
-    const bpm = proj.bpm || 120, bars = end || 8;
+    const bpm = proj.bpm || 120, bars = end || 8, solo = proj.tracks.some((k) => k.solo);
+    run("w_metro", 0);                                    // (the metronome is for playing along, not for the file)
+    if (stems) for (let t = 0; t < 8; t++) if (proj.tracks[t].solo) run("w_solo", t, 0);
     if (proj.master < 0.05) run("w_master", 0.8);             // the volume was down for listening; the file is not silent for it
     if (end) { run("w_arrloop", 0, 0); run("w_arrseek", 0); run("w_arrmode", 1); run("w_play", 1); }
     else { let any = false; for (let t = 0; t < 8; t++) { const c = tr(t).clip; if (c >= 0) { run("w_launch", t, c); any = true; } } if (!any) run("w_play", 1); }
-    const main = Math.ceil(bars * 240 / bpm * 44100 / 128), total = main + Math.ceil(44100 * 3 / 128), L = new Float32Array(total * 128), R = new Float32Array(total * 128);
+    const main = Math.ceil(bars * 240 / bpm * 44100 / 128), total = main + Math.ceil(44100 * 3 / 128), NS = stems ? 10 : 1;
+    const snd = new Array(NS).fill(null), top = new Float32Array(NS), from = stems ? x.w_stems(1) : 0;       // each a left and a right as one piece, kept from the first block that sounds
+    let last = 0;                                         // the last frame that sounds, in any of them
     for (let i = 0; i < total; i++) {
       if (i === main) run("w_play", 0);                 // the last notes and the echoes ring out
-      const f = new Float32Array(x.memory.buffer, x.w_render(128), 256);
-      L.set(f.subarray(0, 128), i * 128); R.set(f.subarray(128, 256), i * 128);
+      const at = x.w_render(128), f = new Float32Array(x.memory.buffer, stems ? from : at, NS * 256);
+      for (let k = 0; k < NS; k++) {
+        let pk = 0;
+        for (let j = k * 256; j < k * 256 + 256; j++) { const a = f[j] < 0 ? -f[j] : f[j]; if (a > pk) pk = a; }
+        if (pk > top[k]) top[k] = pk;
+        if (pk >= 1e-4) last = i + 1;
+        if (!pk) continue;
+        if (!snd[k]) snd[k] = new Float32Array(total * 256);
+        snd[k].set(f.subarray(k * 256, k * 256 + 128), i * 128); snd[k].set(f.subarray(k * 256 + 128, k * 256 + 256), (total + i) * 128);
+      }
       if (i % 500 === 499) { say("RENDERING THE SONG... " + Math.round(i / total * 100) + " PERCENT"); await new Promise((r) => setTimeout(r, 0)); }
     }
-    let n = total * 128;
-    while (n > main * 128 && Math.abs(L[n - 1]) < 1e-4 && Math.abs(R[n - 1]) < 1e-4) n--;       // no need to keep the silence after the tail
+    const n = Math.max(main, last) * 128, secs = (n / 44100).toFixed(1), what = end ? end + (end === 1 ? " BAR" : " BARS") + " OF THE ARRANGEMENT" : "8 BARS OF THE SESSION";       // no need to keep the silence after the tail
+    const lack = lost.length ? " " + lost.length + (lost.length === 1 ? " SOUND" : " SOUNDS") + " COULD NOT BE HAD AND " + (lost.length === 1 ? "IS" : "ARE") + " NOT IN IT: " + lost.join(", ").slice(0, 60) + "." : "";
+    if (stems) {
+      const name = (proj.name || "feverdream").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "feverdream", files = [];
+      for (let k = 0; k < NS; k++) {
+        if (!snd[k] || top[k] < 1e-4) continue;
+        const two = new Float32Array(n * 2), label = k < 8 ? (k + 1) + " " + trackName(k) : trackName(7 - k);
+        two.set(snd[k].subarray(0, n), 0); two.set(snd[k].subarray(total * 128, total * 128 + n), n); snd[k] = null;
+        files.push({ name: name + "-stems/" + label.replace(/[^A-Za-z0-9 _-]+/g, "_").trim() + ".wav", data: wavFloat(two, 44100, 2) });
+      }
+      if (!files.length) return say("NOTHING TO EXPORT: NO TRACK MAKES A SOUND." + lack);
+      hand(new Blob(zipParts(files), { type: "application/zip" }), name + "-stems.zip");
+      return say("EXPORTED " + files.length + (files.length === 1 ? " STEM" : " STEMS") + " AS " + name.toUpperCase() + "-STEMS.ZIP, " + secs + " SECONDS EACH: " + what + "." + lack);
+    }
+    const L = snd[0] ? snd[0].subarray(0, n) : new Float32Array(n), R = snd[0] ? snd[0].subarray(total * 128, total * 128 + n) : L;
     const wav = new DataView(new ArrayBuffer(44 + n * 4)), str = (at, t) => { for (let i = 0; i < t.length; i++) wav.setUint8(at + i, t.charCodeAt(i)); };
     str(0, "RIFF"); wav.setUint32(4, 36 + n * 4, true); str(8, "WAVEfmt "); wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 2, true);
     wav.setUint32(24, 44100, true); wav.setUint32(28, 44100 * 4, true); wav.setUint16(32, 4, true); wav.setUint16(34, 16, true); str(36, "data"); wav.setUint32(40, n * 4, true);
@@ -3091,8 +3119,52 @@ async function exportWav(bytes) {
       wav.setInt16(44 + i * 4, Math.round(l * 32767), true); wav.setInt16(46 + i * 4, Math.round(r * 32767), true);
     }
     hand(new Blob([wav.buffer], { type: "audio/wav" }), "feverdream.wav");
-    say("EXPORTED " + (n / 44100).toFixed(1) + " SECONDS AS FEVERDREAM.WAV: " + (end ? end + " BARS OF THE ARRANGEMENT" : "8 BARS OF THE SESSION") + ", PEAK " + Math.round(peak * 100) + " PERCENT.");
-  } catch (err) { say("COULD NOT EXPORT: " + String(err.message || err).toUpperCase().slice(0, 60)); }
+    say("EXPORTED " + secs + " SECONDS AS FEVERDREAM.WAV: " + what + (solo ? ", THE SOLOED TRACK ALONE" : "") + ", PEAK " + Math.round(peak * 100) + " PERCENT." + lack);
+  } catch (err) { say("COULD NOT EXPORT: " + String(err.message || err).toUpperCase().slice(0, 60)); } finally { rendering = false; }
+}
+// Every sound a project plays, into a second engine that has none of them: what this page holds, and where the engine is
+// the Move's, the files there, asked of it as the zip export asks. Gives the names of those that could not be had
+async function renderSounds(x, run, proj) {
+  const lost = [], zones = new Map(), was = new Map();
+  const far = async (t, slot) => { try { const r = await fetch("./sound/" + t + "/" + slot, { cache: "no-store" }); return r.ok ? await r.arrayBuffer() : null; } catch { return null; } };
+  const blob = (b) => { const u = new Uint8Array(b.buffer, b.byteOffset, b.byteLength), p = x.w_blob(u.length); if (p) new Uint8Array(x.memory.buffer, p, u.length).set(u); return p; };
+  const str = (p) => { const m = new Uint8Array(x.memory.buffer); let e = p; while (m[e]) e++; return utf8.decode(m.subarray(p, e)); };
+  const multi = async (t, kind, txt, get) => {            // an instrument of many recordings, as the page hands one to its own engine (multiHand, zonesHand)
+    const text = new TextEncoder().encode(txt), k = blob(text) ? x.w_multi_begin(t, kind, text.length) : -1, want = [];
+    for (let i = 0; i < k; i++) want.push(str(x.w_multi_want(t, i)));
+    for (let i = 0; i < k; i++) { const d = await get(want[i]); if (!d || !blob(d.data) || !x.w_multi_put(t, i, d.frames, d.ch, d.rate || 44100)) lost.push(nameOf(want[i])); }
+    if (k >= 0) x.w_multi_commit(t);
+    return k >= 0;
+  };
+  for (const r of refsOf(proj)) {
+    if (r.zone) { if (!zones.has(r.t)) zones.set(r.t, []); zones.get(r.t).push(r); continue; }
+    const src = proj.tracks[r.t].devices.find((d) => d.role === "src"), mine = userSamples.get(r.t + ":" + r.slot), key = r.t + ":" + r.slot;
+    if (proj.tracks[r.t].type === 0 && isInstrument(r.ref)) continue;
+    let q = null;
+    if (engine) {
+      const again = proj.tracks[r.t].type + " " + r.ref;  // (a file played at several places is fetched once)
+      if (!was.has(again)) { const ab = await far(r.t, r.slot); let d = null; try { d = ab && await decodeSound(ab, !!src && src.type === 31); } catch {} was.set(again, d && { data: d.data, name: nameOf(r.ref), ch: d.ch, rate: d.rate || 0 }); }
+      q = was.get(again);
+    }
+    if (!q && mine) q = { data: new Float32Array(mine.data), name: mine.name, ch: mine.ch, rate: mine.rate || 0 };
+    if (!q || !run("w_sample", r.t, r.slot, q.data, q.name, q.ch, q.rate).ok) { lost.push(nameOf(r.ref) || key); run("w_sample", r.t, r.slot, new Float32Array(64), ""); }      // (silent, and named: an engine plays one of its own sounds where a file is missing)
+  }
+  for (const [t, l] of zones) {                           // ZONES: each zone's sound by its name
+    const by = new Map(l.map((r) => [r.ref, r]));
+    await multi(t, 0, l.map((r) => "<region> fd_zone=" + r.slot + " fd_sample=" + r.ref + "\n").join(""), async (ref) => {
+      if (!engine) { const z = await zoneData(ref); return z && { data: z.data.slice(0, z.n * z.ch), frames: z.n, ch: z.ch, rate: z.rate }; }
+      const r = by.get(ref), ab = r ? await far(t, r.slot) : null; return ab ? instDecode(ab, pcmOf, 2880000) : null;
+    });
+  }
+  for (let t = 0; t < 8; t++) {                           // MULTI: its instrument's file and the recordings that names
+    const d = proj.tracks[t].type === 0 && proj.tracks[t].devices.find((q) => q.role === "src"), y = d && CAT.byType.get(d.type), path = d && d.path;
+    if (!y || y.panel !== "multi" || !path || !isInstrument(path)) continue;
+    let src = muSrc.get(path) || keptSrc(path);
+    if (!src && engine) for (const p of [0, 3]) { const root = (libCache.get("i" + p + ":") || {}).dir; if (root && path.startsWith(root + "/")) src = farSrc(p, path.slice(root.length + 1)); }
+    const txt = src ? await instText(src.main, src.get) : null, dir = src && src.main.includes("/") ? src.main.slice(0, src.main.lastIndexOf("/")) : "";
+    if (!txt || !(await multi(t, instKind(src.main), txt, async (w) => { const ab = await src.get(instResolve(dir, w)); return ab ? instDecode(ab, pcmOf, 2880000) : null; }))) lost.push(instLabel(path));
+  }
+  return [...new Set(lost)];
 }
 // MIDI devices of this computer, where the browser has Web MIDI. What comes in goes to the engine named by the device
 // it came from: the engine plays it on every track that hears it (a track's MIDI From and Monitor, and the control
@@ -3292,7 +3364,8 @@ function fileMenu(x) {
     { sep: true },
     { label: "SAVE AS A FILE", tip: "Save the project as a file on this computer. It points at its sounds where they are; they are not in it. Command S", pick: saveProject },
     { label: "EXPORT WITH ITS SOUNDS", tip: "The project as one folder, zipped, with every sound it plays copied inside: for another computer, or to keep", pick: () => node.port.postMessage({ save: "bundle" }) },
-    { label: "EXPORT AS A WAV FILE", tip: "The song as a sound file: the arrangement, or eight bars of the session if the arrangement is empty", pick: () => node.port.postMessage({ save: "export" }) },
+    { label: "EXPORT AS A WAV FILE", tip: "The song as a sound file: the arrangement, or eight bars of the session if the arrangement is empty. A soloed track is heard alone, as it is here", pick: () => node.port.postMessage({ save: "export" }) },
+    { label: "EXPORT STEMS", tip: "The arrangement as a WAV file for each track and return, zipped. Each begins at bar 1 and all are as long, so they line up in another program. With their levels, pans and effects, without the master's. Solo is ignored; a muted or silent track is left out", pick: () => node.port.postMessage({ save: "stems" }) },
     { sep: true },
     { label: "FIND MISSING SOUNDS" + (missingList().length ? "  " + missingList().length : ""), tip: missingList().length ? "Missing: " + [...new Set(missingList().map((r) => nameOf(r.ref)))].join(", ").slice(0, 90) + ". Choose their files, and each goes where a sound of its name is missing"
       : "No sound is missing", pick: () => { if (missingList().length) findPicker.click(); else say("NOTHING IS MISSING."); } },
@@ -10492,6 +10565,36 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.audio574Result = out; console.log("AUDIO TRACKS, THE OWNER'S LIST page check", JSON.stringify(out));
     return out;
   },
+  // A render (docs/M0-AUDIT.md 579, 580): the arranger's items are in the WAV where they lie, their sounds the engine's own files too when it is elsewhere (the Move's);
+  // the stems are a file each, all as long, solo or not. Nothing is saved to this computer: the file is caught. -> fdSelfTest.render579Result
+  render579: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, till = async (f, n = 80) => { for (let i = 0; i < n && !f(); i++) await wait(100); return !!f(); };
+    const t = 6, it = () => arrParse()[t], at = (p) => it().find((q) => q.at === p), heard = () => (flash && flash.text) || "", mk = URL.createObjectURL, ck = HTMLAnchorElement.prototype.click; let got = null;
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    const bpm = S.state[1], metro = model.metro | 0; setArrange(true); send("w_tracktype", t, 3); send("w_arrback"); send("w_metro", 1); await wait(500); select(t, 0);
+    for (let q = 0; q < 8; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0);      // (the timelines emptied)
+    await till(() => arrParse().every((q) => !q.length));
+    const root = engine ? (libCache.get("1:") || {}).dir : "", tone = Float32Array.from({ length: 22050 }, (_, i) => 0.5 * Math.sin(i * 0.05));
+    const put = async (p, rel) => { if (engine) audioInto(t, { c: -1, why: "line", at: p }, "S", (pl) => send("w_padfile", t, pl, root + "/" + rel), root + "/" + rel); else audioInto(t, { c: -1, why: "line", at: p }, "S" + p, (pl) => putSound(t, pl, tone, "S" + p), "page:S" + p); return till(() => at(p) && !layWaits.length); };
+    out.laid = await put(16, "Drums/Kick/Kick Round.wav") && await put(64, "Drums/Snare/Snare Tight.aif");
+    send("w_arrlay", 0, 32, 16, 0); send("w_solo", t, 1); await wait(500);
+    URL.createObjectURL = (b) => { got = b; return "blob:caught"; }; HTMLAnchorElement.prototype.click = function () { if (!/^blob:caught/.test(this.href)) ck.call(this); };
+    try {
+      const render = async (w) => { got = null; node.port.postMessage({ save: w }); await till(() => got, 600); const b = got ? new Uint8Array(await got.arrayBuffer()) : null; await wait(100); return b; };
+      const s16 = 15 / bpm * 44100, peak = (w, a, b) => { let m = 0; const n = w.data.length / w.ch; for (let i = Math.max(0, Math.round(a * s16)); i < Math.min(n, Math.round(b * s16)); i++) m = Math.max(m, Math.abs(w.data[i])); return m; };
+      const song = wavRead((await render("export")) || new Uint8Array(0)), words = heard(); out.song = !!song;
+      if (song) { const pk = [[0, 15.5], [16, 17], [33, 47], [64, 65]].map(([a, b]) => peak(song, a, b)); out.peaks = pk.map((q) => q.toFixed(3)).join(); out.where = pk[0] < 1e-3 && pk[1] > 1e-3 && pk[3] > 1e-3 && pk[2] < pk[1] * 0.5; }      // (soloed: the kit's item is not in it, nor the metronome)
+      out.words = /BARS OF THE ARRANGEMENT, THE SOLOED TRACK ALONE, PEAK/.test(words) && !/COULD NOT/.test(words); out.said = words;
+      const z = await render("stems"), files = z ? await unzip(z) : new Map(), w = [...files].map(([n, b]) => [n.replace(/^.*\//, ""), wavRead(b)]); out.files = w.map(([n]) => n).join();
+      const mine = w.find(([n]) => n.startsWith("7 ")), kit = w.find(([n]) => n.startsWith("1 ")); out.stems = !!mine && !!kit && new Set(w.map(([, q]) => q.data.length)).size === 1 && w.every(([, q]) => q.ch === 2 && q.rate === 44100);
+      if (out.stems) out.apart = peak(mine[1], 0, 15.5) === 0 && peak(mine[1], 16, 17) > 0.01 && peak(mine[1], 64, 65) > 0.01 && peak(mine[1], 34, 47) < 0.01 && peak(kit[1], 32, 48) > 0.01 && peak(kit[1], 0, 31) === 0;
+      out.stemWords = /^EXPORTED \d+ STEMS? AS .*-STEMS\.ZIP, .* SECONDS EACH: \d+ BARS OF THE ARRANGEMENT\.$/.test(heard()); out.said2 = heard();
+    } finally { URL.createObjectURL = mk; HTMLAnchorElement.prototype.click = ck; }
+    send("w_solo", t, 0); send("w_metro", metro); await wait(200);
+    out.ok = ["laid", "song", "where", "words", "stems", "apart", "stemWords"].every((q) => out[q]);
+    window.fdSelfTest.render579Result = out; console.log("A RENDER page check", JSON.stringify(out));
+    return out;
+  },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
   // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
   top567: async () => {
@@ -12010,7 +12113,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

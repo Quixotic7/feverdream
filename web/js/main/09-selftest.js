@@ -3104,6 +3104,36 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.audio574Result = out; console.log("AUDIO TRACKS, THE OWNER'S LIST page check", JSON.stringify(out));
     return out;
   },
+  // A render (docs/M0-AUDIT.md 579, 580): the arranger's items are in the WAV where they lie, their sounds the engine's own files too when it is elsewhere (the Move's);
+  // the stems are a file each, all as long, solo or not. Nothing is saved to this computer: the file is caught. -> fdSelfTest.render579Result
+  render579: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, till = async (f, n = 80) => { for (let i = 0; i < n && !f(); i++) await wait(100); return !!f(); };
+    const t = 6, it = () => arrParse()[t], at = (p) => it().find((q) => q.at === p), heard = () => (flash && flash.text) || "", mk = URL.createObjectURL, ck = HTMLAnchorElement.prototype.click; let got = null;
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    const bpm = S.state[1], metro = model.metro | 0; setArrange(true); send("w_tracktype", t, 3); send("w_arrback"); send("w_metro", 1); await wait(500); select(t, 0);
+    for (let q = 0; q < 8; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0);      // (the timelines emptied)
+    await till(() => arrParse().every((q) => !q.length));
+    const root = engine ? (libCache.get("1:") || {}).dir : "", tone = Float32Array.from({ length: 22050 }, (_, i) => 0.5 * Math.sin(i * 0.05));
+    const put = async (p, rel) => { if (engine) audioInto(t, { c: -1, why: "line", at: p }, "S", (pl) => send("w_padfile", t, pl, root + "/" + rel), root + "/" + rel); else audioInto(t, { c: -1, why: "line", at: p }, "S" + p, (pl) => putSound(t, pl, tone, "S" + p), "page:S" + p); return till(() => at(p) && !layWaits.length); };
+    out.laid = await put(16, "Drums/Kick/Kick Round.wav") && await put(64, "Drums/Snare/Snare Tight.aif");
+    send("w_arrlay", 0, 32, 16, 0); send("w_solo", t, 1); await wait(500);
+    URL.createObjectURL = (b) => { got = b; return "blob:caught"; }; HTMLAnchorElement.prototype.click = function () { if (!/^blob:caught/.test(this.href)) ck.call(this); };
+    try {
+      const render = async (w) => { got = null; node.port.postMessage({ save: w }); await till(() => got, 600); const b = got ? new Uint8Array(await got.arrayBuffer()) : null; await wait(100); return b; };
+      const s16 = 15 / bpm * 44100, peak = (w, a, b) => { let m = 0; const n = w.data.length / w.ch; for (let i = Math.max(0, Math.round(a * s16)); i < Math.min(n, Math.round(b * s16)); i++) m = Math.max(m, Math.abs(w.data[i])); return m; };
+      const song = wavRead((await render("export")) || new Uint8Array(0)), words = heard(); out.song = !!song;
+      if (song) { const pk = [[0, 15.5], [16, 17], [33, 47], [64, 65]].map(([a, b]) => peak(song, a, b)); out.peaks = pk.map((q) => q.toFixed(3)).join(); out.where = pk[0] < 1e-3 && pk[1] > 1e-3 && pk[3] > 1e-3 && pk[2] < pk[1] * 0.5; }      // (soloed: the kit's item is not in it, nor the metronome)
+      out.words = /BARS OF THE ARRANGEMENT, THE SOLOED TRACK ALONE, PEAK/.test(words) && !/COULD NOT/.test(words); out.said = words;
+      const z = await render("stems"), files = z ? await unzip(z) : new Map(), w = [...files].map(([n, b]) => [n.replace(/^.*\//, ""), wavRead(b)]); out.files = w.map(([n]) => n).join();
+      const mine = w.find(([n]) => n.startsWith("7 ")), kit = w.find(([n]) => n.startsWith("1 ")); out.stems = !!mine && !!kit && new Set(w.map(([, q]) => q.data.length)).size === 1 && w.every(([, q]) => q.ch === 2 && q.rate === 44100);
+      if (out.stems) out.apart = peak(mine[1], 0, 15.5) === 0 && peak(mine[1], 16, 17) > 0.01 && peak(mine[1], 64, 65) > 0.01 && peak(mine[1], 34, 47) < 0.01 && peak(kit[1], 32, 48) > 0.01 && peak(kit[1], 0, 31) === 0;
+      out.stemWords = /^EXPORTED \d+ STEMS? AS .*-STEMS\.ZIP, .* SECONDS EACH: \d+ BARS OF THE ARRANGEMENT\.$/.test(heard()); out.said2 = heard();
+    } finally { URL.createObjectURL = mk; HTMLAnchorElement.prototype.click = ck; }
+    send("w_solo", t, 0); send("w_metro", metro); await wait(200);
+    out.ok = ["laid", "song", "where", "words", "stems", "apart", "stemWords"].every((q) => out[q]);
+    window.fdSelfTest.render579Result = out; console.log("A RENDER page check", JSON.stringify(out));
+    return out;
+  },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
   // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
   top567: async () => {
@@ -4622,7 +4652,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

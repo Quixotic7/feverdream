@@ -2396,6 +2396,11 @@ static int mix_held(int t, float *mx)
     return hm & ((1 << MX_NP) - 1);
 }
 
+static float *g_stems;                                  /* the stems of a render (d_stems): only a page's second engine, which makes a file, asks for them */
+static int g_stemn, g_stemat;
+void d_stems(float *buf, int frames) { g_stems = buf, g_stemn = frames, g_stemat = 0; }
+float *d_stem(int k, int side) { return g_stems && g_stemat < g_stemn ? g_stems + (k * 2 + side) * g_stemn + g_stemat : 0; }
+
 void d_render(float *l, float *r, int n)
 {
     float tl[MAXN], tr[MAXN];
@@ -2541,6 +2546,8 @@ void d_render(float *l, float *r, int n)
             for (dd = 0; dd <= FD_NT; dd++) {           /* to each place it goes: the master, and the tracks it feeds, each route at its own level */
                 float *const ol = dd ? IN[dd - 1][0] : l, *const orr = dd ? IN[dd - 1][1] : r, to = want >> dd & 1 ? 1.0f : 0.0f;
                 float gg = g_rg[t][dd];
+                float *const sl = dd ? 0 : d_stem(t, 0), *const sr = dd ? 0 : d_stem(t, 1);
+                const float g1 = gg;
                 if (!(g_live[t] >> dd & 1))
                     continue;
                 if (gg == to)
@@ -2552,6 +2559,14 @@ void d_render(float *l, float *r, int n)
                         gg = gg < 0 ? 0 : gg > 1 ? 1 : gg;
                         ol[i] += tl[i] * gg, orr[i] += tr[i] * gg;
                     }
+                if (sl) {                               /* the track's stem: what it gave the master, the route's fade as it was */
+                    float sg = g1;
+                    for (i = 0; i < n && g_stemat + i < g_stemn; i++) {
+                        if (g1 != to)
+                            sg += to > sg ? 1.0f / ROUTE_FADE : -1.0f / ROUTE_FADE, sg = sg < 0 ? 0 : sg > 1 ? 1 : sg;
+                        sl[i] = tl[i] * sg, sr[i] = tr[i] * sg;
+                    }
+                }
                 g_rg[t][dd] = gg;
                 if (dd)
                     g_fed[dd - 1] = 1;
@@ -2567,6 +2582,8 @@ void d_render(float *l, float *r, int n)
         g_meter[t] = pk > g_meter[t] ? pk : g_meter[t] * 0.985f;
     }
     x_mix(l, r, n);
+    if (g_stems)
+        g_stemat += n;
     {
         const fd_rec *q = rc_get();                     /* a recording made from a track: that track as it left its fader */
         if (q->src > RS_TRACK && q->src <= RS_LAST && q->state != RC_IDLE && q->state != RC_DONE)

@@ -748,11 +748,11 @@ static int on_file(const char *path, char *out, int cap)
     }
     if (!g_have || sscanf(path, "/sound/%d/%d", &t, &s) != 2 || t < 0 || t >= FD_NT || s < 0 || s >= FD_NSLOT)
         return 0;
-    if (!fd_host_file(g_copy.t[t].slot[s].path, out, cap) || !(dot = strrchr(out, '.')) || strcasecmp(dot, ".wav"))
+    if (!fd_host_file(g_copy.t[t].slot[s].path, out, cap) || !(dot = strrchr(out, '.')) || !so_lib_sound(dot))
         return 0;
     if (!(f = fopen(out, "rb")))
         return 0;
-    t = fread(h, 1, 12, f) == 12 && !memcmp(h, "RIFF", 4) && !memcmp(h + 8, "WAVE", 4);
+    t = fread(h, 1, 12, f) == 12 && ((!memcmp(h, "RIFF", 4) && !memcmp(h + 8, "WAVE", 4)) || (!memcmp(h, "FORM", 4) && !memcmp(h + 8, "AIF", 3)));     /* (an AIFF too: a render and a zip missed it, 579) */
     fclose(f);
     return t;
 }
