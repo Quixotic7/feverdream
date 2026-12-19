@@ -18616,3 +18616,9 @@ FILE, EXPORT STEMS: the arrangement as a WAV for each track, RETURN A and RETURN
   played. The master's DRIVE, GLUE, effects, level and limiter are not in them. 32-bit float, so nothing over 0 dB is lost. Asked for by the page's render alone.
 - Solo is ignored. A track that makes no sound is left out; one routed only into another track is heard in that one's stem.
 - Added up they are the song, to the bit the test prints, with the master at rest. Tests: `web/test.mjs`, self-test `render579`; `docs/WEB.md`: the ordered run is 79.
+
+## 581. The song's file is at full level (the owner, 19 December: "Export at full level")
+
+EXPORT AS A WAV FILE followed the master's level, which is the volume one listens at: a song worked on quietly came out as quiet, 31 dB down for one at
+0.135. It is rendered with the master at 0 dB now, always; DRIVE, GLUE, the master's effects and the limiter are in it as before. A level the master's own
+clip or a lane on the timeline moves is still followed. Stems never had the master's level. Self-test `render579` (its `level`).

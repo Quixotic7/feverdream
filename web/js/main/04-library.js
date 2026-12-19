@@ -684,7 +684,7 @@ async function exportWav(bytes, stems = false) {
     const bpm = proj.bpm || 120, bars = end || 8, solo = proj.tracks.some((k) => k.solo);
     run("w_metro", 0);                                    // (the metronome is for playing along, not for the file)
     if (stems) for (let t = 0; t < 8; t++) if (proj.tracks[t].solo) run("w_solo", t, 0);
-    if (proj.master < 0.05) run("w_master", 0.8);             // the volume was down for listening; the file is not silent for it
+    run("w_master", 0.8);                                  // at full level, 0 dB, always: the master's level is the volume one listens at, and is not the file's (the owner, 581)
     if (end) { run("w_arrloop", 0, 0); run("w_arrseek", 0); run("w_arrmode", 1); run("w_play", 1); }
     else { let any = false; for (let t = 0; t < 8; t++) { const c = tr(t).clip; if (c >= 0) { run("w_launch", t, c); any = true; } } if (!any) run("w_play", 1); }
     const main = Math.ceil(bars * 240 / bpm * 44100 / 128), total = main + Math.ceil(44100 * 3 / 128), NS = stems ? 10 : 1;
@@ -974,7 +974,7 @@ function fileMenu(x) {
     { sep: true },
     { label: "SAVE AS A FILE", tip: "Save the project as a file on this computer. It points at its sounds where they are; they are not in it. Command S", pick: saveProject },
     { label: "EXPORT WITH ITS SOUNDS", tip: "The project as one folder, zipped, with every sound it plays copied inside: for another computer, or to keep", pick: () => node.port.postMessage({ save: "bundle" }) },
-    { label: "EXPORT AS A WAV FILE", tip: "The song as a sound file: the arrangement, or eight bars of the session if the arrangement is empty. A soloed track is heard alone, as it is here", pick: () => node.port.postMessage({ save: "export" }) },
+    { label: "EXPORT AS A WAV FILE", tip: "The song as a sound file: the arrangement, or eight bars of the session if the arrangement is empty. At full level, whatever the master's volume is. A soloed track is heard alone, as it is here", pick: () => node.port.postMessage({ save: "export" }) },
     { label: "EXPORT STEMS", tip: "The arrangement as a WAV file for each track and return, zipped. Each begins at bar 1 and all are as long, so they line up in another program. With their levels, pans and effects, without the master's. Solo is ignored; a muted or silent track is left out", pick: () => node.port.postMessage({ save: "stems" }) },
     { sep: true },
     { label: "FIND MISSING SOUNDS" + (missingList().length ? "  " + missingList().length : ""), tip: missingList().length ? "Missing: " + [...new Set(missingList().map((r) => nameOf(r.ref)))].join(", ").slice(0, 90) + ". Choose their files, and each goes where a sound of its name is missing"

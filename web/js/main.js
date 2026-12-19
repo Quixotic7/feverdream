@@ -3074,7 +3074,7 @@ async function exportWav(bytes, stems = false) {
     const bpm = proj.bpm || 120, bars = end || 8, solo = proj.tracks.some((k) => k.solo);
     run("w_metro", 0);                                    // (the metronome is for playing along, not for the file)
     if (stems) for (let t = 0; t < 8; t++) if (proj.tracks[t].solo) run("w_solo", t, 0);
-    if (proj.master < 0.05) run("w_master", 0.8);             // the volume was down for listening; the file is not silent for it
+    run("w_master", 0.8);                                  // at full level, 0 dB, always: the master's level is the volume one listens at, and is not the file's (the owner, 581)
     if (end) { run("w_arrloop", 0, 0); run("w_arrseek", 0); run("w_arrmode", 1); run("w_play", 1); }
     else { let any = false; for (let t = 0; t < 8; t++) { const c = tr(t).clip; if (c >= 0) { run("w_launch", t, c); any = true; } } if (!any) run("w_play", 1); }
     const main = Math.ceil(bars * 240 / bpm * 44100 / 128), total = main + Math.ceil(44100 * 3 / 128), NS = stems ? 10 : 1;
@@ -3364,7 +3364,7 @@ function fileMenu(x) {
     { sep: true },
     { label: "SAVE AS A FILE", tip: "Save the project as a file on this computer. It points at its sounds where they are; they are not in it. Command S", pick: saveProject },
     { label: "EXPORT WITH ITS SOUNDS", tip: "The project as one folder, zipped, with every sound it plays copied inside: for another computer, or to keep", pick: () => node.port.postMessage({ save: "bundle" }) },
-    { label: "EXPORT AS A WAV FILE", tip: "The song as a sound file: the arrangement, or eight bars of the session if the arrangement is empty. A soloed track is heard alone, as it is here", pick: () => node.port.postMessage({ save: "export" }) },
+    { label: "EXPORT AS A WAV FILE", tip: "The song as a sound file: the arrangement, or eight bars of the session if the arrangement is empty. At full level, whatever the master's volume is. A soloed track is heard alone, as it is here", pick: () => node.port.postMessage({ save: "export" }) },
     { label: "EXPORT STEMS", tip: "The arrangement as a WAV file for each track and return, zipped. Each begins at bar 1 and all are as long, so they line up in another program. With their levels, pans and effects, without the master's. Solo is ignored; a muted or silent track is left out", pick: () => node.port.postMessage({ save: "stems" }) },
     { sep: true },
     { label: "FIND MISSING SOUNDS" + (missingList().length ? "  " + missingList().length : ""), tip: missingList().length ? "Missing: " + [...new Set(missingList().map((r) => nameOf(r.ref)))].join(", ").slice(0, 90) + ". Choose their files, and each goes where a sound of its name is missing"
@@ -10571,7 +10571,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, till = async (f, n = 80) => { for (let i = 0; i < n && !f(); i++) await wait(100); return !!f(); };
     const t = 6, it = () => arrParse()[t], at = (p) => it().find((q) => q.at === p), heard = () => (flash && flash.text) || "", mk = URL.createObjectURL, ck = HTMLAnchorElement.prototype.click; let got = null;
     if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
-    const bpm = S.state[1], metro = model.metro | 0; setArrange(true); send("w_tracktype", t, 3); send("w_arrback"); send("w_metro", 1); await wait(500); select(t, 0);
+    const bpm = S.state[1], metro = model.metro | 0, vol = model.master; send("w_master", 0.3); setArrange(true); send("w_tracktype", t, 3); send("w_arrback"); send("w_metro", 1); await wait(500); select(t, 0);
     for (let q = 0; q < 8; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0);      // (the timelines emptied)
     await till(() => arrParse().every((q) => !q.length));
     const root = engine ? (libCache.get("1:") || {}).dir : "", tone = Float32Array.from({ length: 22050 }, (_, i) => 0.5 * Math.sin(i * 0.05));
@@ -10583,15 +10583,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const render = async (w) => { got = null; node.port.postMessage({ save: w }); await till(() => got, 600); const b = got ? new Uint8Array(await got.arrayBuffer()) : null; await wait(100); return b; };
       const s16 = 15 / bpm * 44100, peak = (w, a, b) => { let m = 0; const n = w.data.length / w.ch; for (let i = Math.max(0, Math.round(a * s16)); i < Math.min(n, Math.round(b * s16)); i++) m = Math.max(m, Math.abs(w.data[i])); return m; };
       const song = wavRead((await render("export")) || new Uint8Array(0)), words = heard(); out.song = !!song;
-      if (song) { const pk = [[0, 15.5], [16, 17], [33, 47], [64, 65]].map(([a, b]) => peak(song, a, b)); out.peaks = pk.map((q) => q.toFixed(3)).join(); out.where = pk[0] < 1e-3 && pk[1] > 1e-3 && pk[3] > 1e-3 && pk[2] < pk[1] * 0.5; }      // (soloed: the kit's item is not in it, nor the metronome)
+      if (song) { const pk = [[0, 15.5], [16, 17], [33, 47], [64, 65]].map(([a, b]) => peak(song, a, b)); out.peaks = pk.map((q) => q.toFixed(3)).join(); out.level = pk[1] > 0.2; out.where = pk[0] < 1e-3 && pk[1] > 1e-3 && pk[3] > 1e-3 && pk[2] < pk[1] * 0.5; }      // (soloed: the kit's item is not in it, nor the metronome)
       out.words = /BARS OF THE ARRANGEMENT, THE SOLOED TRACK ALONE, PEAK/.test(words) && !/COULD NOT/.test(words); out.said = words;
       const z = await render("stems"), files = z ? await unzip(z) : new Map(), w = [...files].map(([n, b]) => [n.replace(/^.*\//, ""), wavRead(b)]); out.files = w.map(([n]) => n).join();
       const mine = w.find(([n]) => n.startsWith("7 ")), kit = w.find(([n]) => n.startsWith("1 ")); out.stems = !!mine && !!kit && new Set(w.map(([, q]) => q.data.length)).size === 1 && w.every(([, q]) => q.ch === 2 && q.rate === 44100);
       if (out.stems) out.apart = peak(mine[1], 0, 15.5) === 0 && peak(mine[1], 16, 17) > 0.01 && peak(mine[1], 64, 65) > 0.01 && peak(mine[1], 34, 47) < 0.01 && peak(kit[1], 32, 48) > 0.01 && peak(kit[1], 0, 31) === 0;
       out.stemWords = /^EXPORTED \d+ STEMS? AS .*-STEMS\.ZIP, .* SECONDS EACH: \d+ BARS OF THE ARRANGEMENT\.$/.test(heard()); out.said2 = heard();
     } finally { URL.createObjectURL = mk; HTMLAnchorElement.prototype.click = ck; }
-    send("w_solo", t, 0); send("w_metro", metro); await wait(200);
-    out.ok = ["laid", "song", "where", "words", "stems", "apart", "stemWords"].every((q) => out[q]);
+    send("w_solo", t, 0); send("w_metro", metro); send("w_master", vol); await wait(200);
+    out.ok = ["laid", "song", "level", "where", "words", "stems", "apart", "stemWords"].every((q) => out[q]);
     window.fdSelfTest.render579Result = out; console.log("A RENDER page check", JSON.stringify(out));
     return out;
   },

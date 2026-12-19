@@ -3110,7 +3110,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, till = async (f, n = 80) => { for (let i = 0; i < n && !f(); i++) await wait(100); return !!f(); };
     const t = 6, it = () => arrParse()[t], at = (p) => it().find((q) => q.at === p), heard = () => (flash && flash.text) || "", mk = URL.createObjectURL, ck = HTMLAnchorElement.prototype.click; let got = null;
     if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
-    const bpm = S.state[1], metro = model.metro | 0; setArrange(true); send("w_tracktype", t, 3); send("w_arrback"); send("w_metro", 1); await wait(500); select(t, 0);
+    const bpm = S.state[1], metro = model.metro | 0, vol = model.master; send("w_master", 0.3); setArrange(true); send("w_tracktype", t, 3); send("w_arrback"); send("w_metro", 1); await wait(500); select(t, 0);
     for (let q = 0; q < 8; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0);      // (the timelines emptied)
     await till(() => arrParse().every((q) => !q.length));
     const root = engine ? (libCache.get("1:") || {}).dir : "", tone = Float32Array.from({ length: 22050 }, (_, i) => 0.5 * Math.sin(i * 0.05));
@@ -3122,15 +3122,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const render = async (w) => { got = null; node.port.postMessage({ save: w }); await till(() => got, 600); const b = got ? new Uint8Array(await got.arrayBuffer()) : null; await wait(100); return b; };
       const s16 = 15 / bpm * 44100, peak = (w, a, b) => { let m = 0; const n = w.data.length / w.ch; for (let i = Math.max(0, Math.round(a * s16)); i < Math.min(n, Math.round(b * s16)); i++) m = Math.max(m, Math.abs(w.data[i])); return m; };
       const song = wavRead((await render("export")) || new Uint8Array(0)), words = heard(); out.song = !!song;
-      if (song) { const pk = [[0, 15.5], [16, 17], [33, 47], [64, 65]].map(([a, b]) => peak(song, a, b)); out.peaks = pk.map((q) => q.toFixed(3)).join(); out.where = pk[0] < 1e-3 && pk[1] > 1e-3 && pk[3] > 1e-3 && pk[2] < pk[1] * 0.5; }      // (soloed: the kit's item is not in it, nor the metronome)
+      if (song) { const pk = [[0, 15.5], [16, 17], [33, 47], [64, 65]].map(([a, b]) => peak(song, a, b)); out.peaks = pk.map((q) => q.toFixed(3)).join(); out.level = pk[1] > 0.2; out.where = pk[0] < 1e-3 && pk[1] > 1e-3 && pk[3] > 1e-3 && pk[2] < pk[1] * 0.5; }      // (soloed: the kit's item is not in it, nor the metronome)
       out.words = /BARS OF THE ARRANGEMENT, THE SOLOED TRACK ALONE, PEAK/.test(words) && !/COULD NOT/.test(words); out.said = words;
       const z = await render("stems"), files = z ? await unzip(z) : new Map(), w = [...files].map(([n, b]) => [n.replace(/^.*\//, ""), wavRead(b)]); out.files = w.map(([n]) => n).join();
       const mine = w.find(([n]) => n.startsWith("7 ")), kit = w.find(([n]) => n.startsWith("1 ")); out.stems = !!mine && !!kit && new Set(w.map(([, q]) => q.data.length)).size === 1 && w.every(([, q]) => q.ch === 2 && q.rate === 44100);
       if (out.stems) out.apart = peak(mine[1], 0, 15.5) === 0 && peak(mine[1], 16, 17) > 0.01 && peak(mine[1], 64, 65) > 0.01 && peak(mine[1], 34, 47) < 0.01 && peak(kit[1], 32, 48) > 0.01 && peak(kit[1], 0, 31) === 0;
       out.stemWords = /^EXPORTED \d+ STEMS? AS .*-STEMS\.ZIP, .* SECONDS EACH: \d+ BARS OF THE ARRANGEMENT\.$/.test(heard()); out.said2 = heard();
     } finally { URL.createObjectURL = mk; HTMLAnchorElement.prototype.click = ck; }
-    send("w_solo", t, 0); send("w_metro", metro); await wait(200);
-    out.ok = ["laid", "song", "where", "words", "stems", "apart", "stemWords"].every((q) => out[q]);
+    send("w_solo", t, 0); send("w_metro", metro); send("w_master", vol); await wait(200);
+    out.ok = ["laid", "song", "level", "where", "words", "stems", "apart", "stemWords"].every((q) => out[q]);
     window.fdSelfTest.render579Result = out; console.log("A RENDER page check", JSON.stringify(out));
     return out;
   },
