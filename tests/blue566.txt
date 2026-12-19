@@ -1,0 +1,27 @@
+# Session Mode says who plays a clip (docs/M0-AUDIT.md 566): the arranger's blue and the track's colour in turn, its session's white and the track's
+# colour; the clock stopped, the session's clip white, the arranger's as at rest. A scene is lit only when its clips play in their sessions.
+speech 1
+step 1                  # track 1: a step in its clip 1
+page lay 1 64           # .. and that clip on the timeline, four bars
+tap 50                  # Session Mode
+led note 92 3           # stopped: the track's colour, not white, though the clip was the one playing last
+tap 85
+wait 600
+seen note 92 125        # blue
+unseen note 92 120      # never white
+expect afol=7ff
+led cc 43 119           # scene 1: no scene was launched, grey
+shot blue566
+tap 85
+wait 300
+led note 92 3
+pad 25 100              # launched by hand
+pad 25 0
+wait 100
+led note 92 120         # the clock stopped: white, it starts with Play
+tap 85
+wait 600
+seen note 92 120
+unseen note 92 125
+led cc 43 126           # its scene green
+tap 85

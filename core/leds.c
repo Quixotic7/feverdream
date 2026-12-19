@@ -148,6 +148,9 @@ static uint8_t pad_led(int pad, int blink)
             return C_RED;                                               /* a new clip being recorded (REC_CLIP), from its start until it ends (docs/BETA19-SPEC.md 1, 538) */
         if (Q.playing && p->clip == sc && p->queued != -1)
             return blink ? m_track_col(tt) : m_track_dim(tt);         /* about to stop */
+        if (p->clip == sc && used && (P.afol >> tt & 1))     /* its track follows its arrangement: blue, coming and going, while the arranger plays it; the clock stopped, as at rest, for the
+                                                                timeline says what Play starts (566: the page's blue edge) */
+            return Q.playing && blink ? C_BLUE : m_track_col(tt);
         if (p->clip == sc && used)
             return Q.playing ? (blink ? C_WHITE : m_track_col(tt)) : C_WHITE;
         if (used)
@@ -529,9 +532,10 @@ void leds_update(uint32_t now)
             if (col > 2 || scn >= FD_NC) led_send(0, N_PAD0 + i, C_OFF);
             else {
                 const int has = !m_clip_empty(&P.sclip[col][scn]), pl = Q.playing && Q.sx[col].clip == scn;
+                const int fol = P.afol >> (FD_NT + col) & 1;     /* (by its arranger: blue, as a track's; and with the clock stopped its session's clip white, as a track's: 566) */
                 const int cp = C.ccb_has && C.ccb_t == FD_NT + col && C.ccb_c == scn && (C.copy.down || C.ccb_wait);     /* the copied clip while Copy is held or its paste waits (538); one about to stop: as a track's (275) */
                 led_send(0, N_PAD0 + i, (uint8_t)(cp ? (blink ? C_WHITE : C_LGREY) : Q.playing && Q.sx[col].queued == scn ? (blink ? C_GREEN : C_DGREEN)
-                                        : pl && Q.sx[col].queued != -1 ? (blink ? C_LGREY : C_DGREY) : pl ? (blink ? C_WHITE : C_LGREY) : has ? C_LGREY
+                                        : pl && Q.sx[col].queued != -1 ? (blink ? C_LGREY : C_DGREY) : pl && has && fol ? (blink ? C_BLUE : C_LGREY) : pl ? (blink ? C_WHITE : C_LGREY) : has && !fol && Q.sx[col].clip == scn ? C_WHITE : has ? C_LGREY
                                         : col == C.strk && scn == P.ssel[col] ? C_DGREY : C_OFF));
             }
             continue;

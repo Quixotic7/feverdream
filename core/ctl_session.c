@@ -549,13 +549,14 @@ int lo_plays(int lo, int c);
 /* the scene's lights ask what its button launches and stops (310): every lane owner, the returns' and the master's clips with the tracks'
  * (BETA-18-REVIEW-3 V3, docs/M0-AUDIT.md 331). Playing: a clip of the row plays and nothing of another row does; a head on an empty clip
  * plays nothing (324) */
-int c_scene_playing(int scene)
+int c_arr_plays(int lo, int c) { return Q.playing && c >= 0 && (P.afol >> lo & 1) && lo_clip(lo) == c; }
+int c_scene_playing(int scene)                          /* (in their sessions: the arranger playing the same clips is no scene, 566) */
 {
     int lo, any = 0;
     if (!Q.playing)
         return 0;
     for (lo = 0; lo < FD_NT + 3; lo++) {
-        if (lo_plays(lo, scene))
+        if (lo_plays(lo, scene) && !c_arr_plays(lo, scene))
             any = 1;
         else if (lo_plays(lo, lo_clip(lo)))
             return 0;

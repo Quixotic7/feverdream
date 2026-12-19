@@ -1350,7 +1350,8 @@ static void draw_layout(gfx *s)
 /* CLIP: RemoteFM4Move's session view. The eight tracks across, as the pads lie, and the four scenes on the pads down:
  * a 14 x 2 bar over the selected track (a muted one: dashed); a playing clip filled with a black play mark; a queued
  * one outlined, a lit play mark blinking in it; a stopping one filled with a black square, blinking to its outline; a
- * clip outlined; an empty slot a dot; the chosen clip in brackets (docs/mockups/move-screen 3). */
+ * clip outlined; an empty slot a dot; the chosen clip in brackets (docs/mockups/move-screen 3). One the arranger plays:
+ * outlined, as at rest, with a lit play mark that stays (566; its pad blue) */
 static void draw_clips(gfx *s)
 {
     const int bl = (C.now / 250u) & 1u, sv = c_ssview();       /* sv: among the returns, their clips on the first three columns (34 E) */
@@ -1371,7 +1372,8 @@ static void draw_clips(gfx *s)
                 continue;
             const int has = sv ? !m_clip_empty(&P.sclip[c][sc]) : c_clip_has(c, sc);
             const fd_play *pq = sv ? &Q.sx[c] : &Q.tr[c];
-            const int playing = Q.playing && pq->clip == sc && has, queued = pq->queued == sc;
+            const int arr = has && c_arr_plays(sv ? FD_NT + c : c, sc) && pq->queued == -1;
+            const int playing = Q.playing && pq->clip == sc && has && !arr, queued = pq->queued == sc;
             const int stopping = playing && pq->queued == -2;
             int k;
             if (sv ? c == C.strk && sc == P.ssel[c] : c == C.trk && sc == P.t[c].clip_sel) {  /* the chosen clip: brackets at the cell's corners, the clip smaller inside them */
@@ -1387,7 +1389,7 @@ static void draw_clips(gfx *s)
                     g_rect(s, x + 3, y + 3, 8, 7, 1);
                 else
                     g_fill(s, x + 6, y + 5, 2, 2, 1);
-                for (k = 0; k < 3 && !stopping && (playing || queued); k++)
+                for (k = 0; k < 3 && !stopping && (playing || queued || arr); k++)
                     g_vl(s, x + 6 + k, y + 4 + k, 5 - 2 * k, !playing);
                 continue;
             }
@@ -1397,7 +1399,7 @@ static void draw_clips(gfx *s)
                     g_fill(s, x + 4, y + 4, 6, 5, 0);
                 for (k = 0; k < 4 && !stopping; k++)    /* the play mark, black */
                     g_vl(s, x + 5 + k, y + 3 + k, 7 - 2 * k, 0);
-            } else if (queued && !bl) {                 /* getting ready: the play mark, lit, coming and going */
+            } else if ((queued && !bl) || arr) {                 /* getting ready: the play mark, lit, coming and going */
                 g_rect(s, x, y, 14, 13, 1);
                 for (k = 0; k < 4; k++)
                     g_vl(s, x + 5 + k, y + 3 + k, 7 - 2 * k, 1);

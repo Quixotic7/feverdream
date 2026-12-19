@@ -65,7 +65,7 @@ cc 49 0
 said Loop doubled, 28 steps
 tap 50                  # Session Mode: Note/Session alone; still among the returns, their clips on the first three columns
 expect mode=session
-led note 92 118         # (return A's clip 1, in the top row: it holds locks)
+led note 92 120         # (return A's clip 1, in the top row: it starts with Play, so it is white with the clock stopped, as a track's is: 566)
 pad 25 100              # launched
 pad 25 0
 said Clip 1                # (the track's words: the track's press code, 275)

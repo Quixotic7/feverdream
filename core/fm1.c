@@ -2483,7 +2483,8 @@ static void draw_session(void)
                 fillr(x, y, 12, 12, OFF);
                 continue;
             }
-            const int playing = Q.playing && Q.tr[k].clip == cl, queued = Q.tr[k].queued == cl,
+            const int arr = c_arr_plays(k, cl) && Q.tr[k].queued == -1;     /* (the arranger plays it: as at rest, a blue edge, as on the page: 566) */
+            const int playing = Q.playing && Q.tr[k].clip == cl && !arr, queued = Q.tr[k].queued == cl,
                       stopping = Q.tr[k].queued == -2 && Q.tr[k].clip == cl;
             if (playing && !stopping) {
                 fillr(x, y, 12, 12, trk_col(k));
@@ -2493,6 +2494,8 @@ static void draw_session(void)
                 fillr(x, y, 12, 12, mix565(trk_hex(k), 0x0b0d13, 0.4f)), box(x, y, 12, 12, INK);
             } else
                 fillr(x, y, 12, 12, mix565(trk_hex(k), 0x0b0d13, stopping ? 0.55f : 0.25f));
+            if (arr)
+                box(x, y, 12, 12, mix565(0x2f6bff, 0x2f6bff, 1));
         }
     for (int k = 0; k < FD_NT; k++)
         rect(5 + k * 14, 24, 12, 2, k == t ? INK : PANEL);

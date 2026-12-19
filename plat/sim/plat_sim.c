@@ -239,6 +239,17 @@ int main(int argc, char **argv)
                 printf("changed %s\n", got);
         } else if (!strcmp(cmd, "budget")) {            /* what this machine can play, as the Move sets it: tenths of a percent of a block; 0 none */
             fd_budget(atoi(a));
+        } else if (!strcmp(cmd, "seen") || !strcmp(cmd, "unseen")) {      /* seen note N COLOUR: over the next second that light is this colour at some time; unseen: at none (one that comes and goes: 566) */
+            int i, was = 0;
+            for (i = 0; i < 20; i++) {
+                run(50);
+                fd_frame(screen, now);
+                was |= fd_led(!strcmp(a, "cc"), atoi(b)) == atoi(c);
+            }
+            if (was != !strcmp(cmd, "seen")) {
+                printf("FAIL line %d: %s %s %s is %s %s in a second\n", ln, cmd, a, b, was ? "once" : "never", c);
+                fails++;
+            }
         } else if (!strcmp(cmd, "led")) {
             fd_frame(screen, now);
             if (fd_led(!strcmp(a, "cc"), atoi(b)) != atoi(c)) {

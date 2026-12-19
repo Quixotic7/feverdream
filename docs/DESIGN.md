@@ -272,7 +272,7 @@ Move's colour meanings are kept exactly and never used for anything else. Track 
 | Green | playing, the playhead, queued to play | steps, clips |
 | Red | recording, automation | Record, encoder LEDs, automation range on steps |
 | Pink | sampling: this pad can take a sample | pads in Sampling Mode |
-| Blue | solo | track buttons |
+| Blue | solo; in Session Mode, a clip the arranger plays (coming and going with its track's colour) | track buttons; clips |
 | Pulsing | selected and waiting, or about to change | selected Set, queued clip |
 
 Feverdream adds three meanings, each a variation of one above:

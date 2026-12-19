@@ -328,6 +328,7 @@ const char *c_par_label(const fd_target *g);                    /* a value's lab
 int c_ev_range(const fd_target *g, float v, char *num16, char *spoken64);    /* EVIL GENIUS: a chord on a pitch, its DEPTH as RANGE */
 int c_route_text(const fd_target *g, char *num16, char *spoken64);     /* a route to several places: all of them, M+2+3 (docs/M0-AUDIT.md 137) */
 int c_scene_playing(int scene);
+int c_arr_plays(int lo, int c);                         /* the arranger, not its session, plays clip c of lane owner lo now (566) */
 int c_scene_has(int scene);                     /* the row holds a clip: a track's, a return's or the master's (331) */
 void c_ov_item(int i, char *out, int cap);
 void fd_page_addr(const char *s);                       /* the host says where its page is served: "name.local:port" */

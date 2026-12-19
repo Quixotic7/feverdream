@@ -18495,3 +18495,12 @@ Cause: every load of a sound went into the track's chosen clip (`loadStarter`, `
 
 Tests: `audio-test` (the length, the pitch, the silence after, one undo and redo, the project's text, 40 s as two clips and their seam, a clip's
 sound changed, not read yet, missing, no such place); `tests/lay565.txt` (the Move's later reading); self-test `drop565`; `docs/WEB.md`: the ordered run is 76.
+
+## 566. The Move's Session Mode shows a clip the arranger plays in blue, as the page does (the owner: "they could show blue to match the gui")
+
+- Pads (`core/leds.c`): a clip its arranger plays comes and goes between blue and its track's colour (a return's: blue and grey), where one its session
+  plays does between white and its colour. With the clock stopped, a track that follows its arrangement shows its clips as at rest; a return's
+  session clip is white then, as a track's was. Queued, recorded into, stopping and copied are as before.
+- A scene's light is green only when its clips play in their sessions (`c_scene_playing`, the FM-1's scene lights too).
+- The Move's screen, which has no colour: outlined, as at rest, with a lit play mark that stays. The FM-1's SESSION: a blue edge.
+- Test: `tests/blue566.txt`; the simulator's `seen` and `unseen` say what a light is over the next second.
