@@ -1098,7 +1098,7 @@ function drawTop() {
     text(x + 3, 8, nm, over ? INK : DIM);
   });
   dith(167, 5, 1, 13, "hl");
-  button(172, 5, 18, 13, (cc) => tri(179, 9, cc), playing, { tip: "Play. Space", click: () => send("w_play", 1) }, ACC.ok);
+  button(172, 5, 18, 13, (cc) => tri(179, 9, cc), playing, { tip: "Play. Space. With Shift, from the start, or from the loop's start while the loop is on", click: () => (mods.shift ? playFromTop() : send("w_play", 1)) }, ACC.ok);
   button(192, 5, 18, 13, (cc) => rect(198, 9, 5, 5, cc), false, { tip: arrange && !playing ? "Back to bar 1" : "Stop. Space", click: () => { if (arrange && !playing) send("w_arrseek", 0); else send("w_play", 0); } });
   const ar = tr(sel.t).type === 3, lit = ar ? recOn() && (recState() !== 2 || Math.floor(now / 300) % 2 === 0) : rec;       // on an audio track it records sound
   button(212, 5, 18, 13, (cc) => { rect(219, 9, 3, 5, lit ? PAPER : REC); rect(218, 10, 5, 3, lit ? PAPER : REC); }, lit,

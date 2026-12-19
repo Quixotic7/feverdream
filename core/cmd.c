@@ -1934,7 +1934,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     /* ---------------------------------------------------------------- what plays */
     case FC_PLAY:                                       /* Play picks up the clips that were playing when it stopped, and no others: a track that was silent stays silent */
         if (k->a == 2)
-            q_retrigger();
+            q_from_top();
         else
             q_play(k->a != 0);
         break;

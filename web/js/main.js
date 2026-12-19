@@ -3485,7 +3485,7 @@ function drawTop() {
     text(x + 3, 8, nm, over ? INK : DIM);
   });
   dith(167, 5, 1, 13, "hl");
-  button(172, 5, 18, 13, (cc) => tri(179, 9, cc), playing, { tip: "Play. Space", click: () => send("w_play", 1) }, ACC.ok);
+  button(172, 5, 18, 13, (cc) => tri(179, 9, cc), playing, { tip: "Play. Space. With Shift, from the start, or from the loop's start while the loop is on", click: () => (mods.shift ? playFromTop() : send("w_play", 1)) }, ACC.ok);
   button(192, 5, 18, 13, (cc) => rect(198, 9, 5, 5, cc), false, { tip: arrange && !playing ? "Back to bar 1" : "Stop. Space", click: () => { if (arrange && !playing) send("w_arrseek", 0); else send("w_play", 0); } });
   const ar = tr(sel.t).type === 3, lit = ar ? recOn() && (recState() !== 2 || Math.floor(now / 300) % 2 === 0) : rec;       // on an audio track it records sound
   button(212, 5, 18, 13, (cc) => { rect(219, 9, 3, 5, lit ? PAPER : REC); rect(218, 10, 5, 3, lit ? PAPER : REC); }, lit,
@@ -4700,6 +4700,11 @@ function laneTouch(r, on) {
   } else if (laneHeld) { const h = laneHeld; laneHeld = null; send("w_lanetouch", h.t, 0, h.dv, h.id); }
 }
 function backSign(x, y, c) { rect(x + 6, y, 1, 7, c); rect(x, y + 3, 5, 1, c); rect(x + 3, y + 1, 1, 5, c); rect(x + 2, y + 2, 1, 3, c); }      // BACK TO ARRANGEMENT: an arrow back into a bar
+// Play from the top (567): the arrangement from the loop's start while the loop is on, else from bar 1, and every clip a session plays from its first step
+function playFromTop() {
+  send("w_play", 2);
+  say(arrWriting() ? "EVERY PLAYING CLIP BEGINS AGAIN." : S.state[11] > 0 ? "PLAYING FROM THE LOOP'S START, " + posWords(S.state[10] | 0).toUpperCase() + "." : "PLAYING FROM THE START.");
+}
 const arrWriting = () => !!(S && (S.state[8] & 8));
 const WRITING_WHY = "The session is being written here: the timeline is for looking until the writing ends (its button in the top bar)";
 function arrParse() {                                   // each track's items: { at, len, clip, off }, in sixteenths (js/view.js)
@@ -10428,6 +10433,24 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.strips526Result = out; console.log("THE RETURNS AND THE MASTER ON THE ARRANGER page check", JSON.stringify(out));
     return out;
   },
+  // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
+  // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
+  top567: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", at = () => S.state[9] * 16 + S.state[12] * 16;
+    const key = (shiftKey) => dispatchEvent(new KeyboardEvent("keydown", { key: " ", shiftKey, bubbles: true })), near = (a) => at() >= a && at() < a + 12;
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    send("w_arrloop", 0, 0); send("w_arrseek", 6); await wait(300);
+    key(true); await wait(500); out.start = S.state[0] > 0 && near(0) && heard() === "PLAYING FROM THE START.";
+    send("w_arrseek", 6); await wait(300); out.moved = near(96); key(true); await wait(400); out.startPlaying = S.state[0] > 0 && near(0);
+    send("w_arrloop", 3, 2); await wait(200); key(true); await wait(400); out.loop = near(48) && heard() === "PLAYING FROM THE LOOP'S START, BAR 4.";
+    key(false); await wait(400); out.stops = !(S.state[0] > 0); send("w_arrseek", 4); await wait(300); key(false); await wait(400); out.goesOn = S.state[0] > 0 && near(64);
+    send("w_play", 0); await wait(300); mouse = { x: -1, y: -1 }; draw(performance.now()); const b = hits.find((h) => (h.tip || "").startsWith("Play. Space. With Shift"));
+    if (b) { const was = mods.shift; mods.shift = true; b.click(); mods.shift = was; await wait(400); } out.button = !!b && S.state[0] > 0 && near(48);
+    send("w_play", 0); send("w_arrloop", 0, 0); send("w_arrseek", 0); await wait(300);
+    out.ok = ["start", "moved", "startPlaying", "loop", "stops", "goesOn", "button"].every((q) => out[q]);
+    window.fdSelfTest.top567Result = out; console.log("PLAY FROM THE TOP page check", JSON.stringify(out));
+    return out;
+  },
   // A sound let go on an audio track lands where it is let go (docs/M0-AUDIT.md 565): an empty slot a new clip, a clip its sound changed and the
   // chosen one left alone; on the timeline a clip as long as the sound, from the grid's line, one undo; on an item the sound its clip
   // plays; the same sound again takes no second place; a file from this computer the same. -> fdSelfTest.drop565Result
@@ -11912,7 +11935,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -20149,6 +20172,7 @@ addEventListener("keydown", (e) => {
   if (view === "boot") { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); run(); } return; }
   if (!S) return;
   const sxOn = showMaster && strip >= 0, sxWho = () => (strip === 2 ? "THE MASTER" : "A RETURN");     // among the strips the keys are the strip's, as a track's; what has no meaning there says so (267)
+  if (e.key === " " && e.shiftKey) { e.preventDefault(); if (!e.repeat) playFromTop(); return; }      // (from the top, as the Move's Shift + Play: 567)
   if (e.key === " ") { e.preventDefault(); send("w_play", S.state[0] > 0 ? 0 : 1); return; }
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && sxOn && !recOn()) { e.preventDefault(); say(sxWho() + "'S CLIPS HOLD LOCKS, NOT SOUND: R RECORDS NO SOUND INTO THEM."); return; }      // (a sound being recorded is still stopped by R, below, wherever the page stands: 267)
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && ((!sxOn && tr(sel.t).type === 3) || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip

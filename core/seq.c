@@ -708,6 +708,31 @@ void q_retrigger(void)
             sx_start(t, Q.tick);
 }
 
+/* From the top (567): the arrangement's playhead to the loop's start while the loop is on, else to bar 1, and what follows it plays from there, part way
+ * into an item where the loop begins in one; the clips the sessions play begin again. Not while the session is written into it: its place stays */
+void q_from_top(void)
+{
+    int t;
+    if (Q.arec) {
+        q_retrigger();
+        return;
+    }
+    if (!Q.playing) {
+        Q.apos = P.loop_n ? (int)P.loop_a : 0;
+        q_play(1);
+        return;
+    }
+    silence();
+    g_origin = Q.tick;
+    q_arr_seek16(P.loop_n ? (int)P.loop_a : 0);
+    for (t = 0; t < FD_NT; t++)
+        if (!fol(t))
+            start_head(t, Q.tick);
+    for (t = 0; t < 3; t++)
+        if (!fol(FD_NT + t) && Q.sx[t].clip >= 0)
+            sx_start(t, Q.tick);
+}
+
 void q_launch_at(int t, int c, int when)                /* a track's play head, or a strip's at FD_NT + s (274) */
 {
     fd_play *p = QP(t);

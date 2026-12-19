@@ -1262,7 +1262,7 @@ below, its meter on the screen.
 | Shift + pad | select the clip without launching it | [M, from 18.8] |
 | Copy + pad, then pad | copy a clip (section 7.7) | [M] |
 | Delete + pad | delete a clip; one Undo brings it back | [M] |
-| Shift + Play | retrigger every playing clip | [M] |
+| Shift + Play | from the top: the arrangement from the loop's start, or bar 1 with no loop, and every playing clip from its first step | [M, the owner's] |
 | **Track button** | launch the scene beside it on all 8 tracks; a scene with no clips stops every clip | [New] |
 | **Track button, double click** | stop every clip at the launch quantize. The first click queues the scene and the second takes that back and queues the stop, so the scene is never heard. With the launch quantize at none the scene starts at the first click and stops at the second | [New] |
 | Slide along a row | the same: launch the scene | [M+, Move's slide, turned] |
@@ -1402,7 +1402,7 @@ Other Shift combinations:
 | Gesture | Does | |
 |---|---|---|
 | Shift + Undo | redo | [M] |
-| Shift + Play | retrigger | [M] |
+| Shift + Play | from the top: the loop's start, or bar 1; every playing clip from its first step | [M, the owner's] |
 | Shift + Capture | clear what Capture is holding | [M] |
 | Capture, Note Mode | quick click: what was just played into the clip, as it is let go. Held: the page list, the track's devices on the top row of pads and the marked one's pages on the other three; a pad or the wheel moves the mark, letting go goes there, Back closes it, a press of the wheel pins it: then each pad press goes there at once, the knobs are that page's, and a second press of the wheel, Back or Capture closes it. On a kit, pad 3 is the chosen pad's sound (docs/mockups/move-screen 22 to 27) | [New] |
 | Capture, Session Mode and the mixer | quick click: captures as it is let go. Held: the mixer's nine pages, TRACK 1 to MASTER 8 on the top row, CLIP on the second row's first pad, a marked return's own pages on the third; the mark, going and the pin as in Note Mode (docs/mockups/move-screen 29) | [New] |

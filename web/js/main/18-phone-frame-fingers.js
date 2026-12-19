@@ -624,6 +624,7 @@ addEventListener("keydown", (e) => {
   if (view === "boot") { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); run(); } return; }
   if (!S) return;
   const sxOn = showMaster && strip >= 0, sxWho = () => (strip === 2 ? "THE MASTER" : "A RETURN");     // among the strips the keys are the strip's, as a track's; what has no meaning there says so (267)
+  if (e.key === " " && e.shiftKey) { e.preventDefault(); if (!e.repeat) playFromTop(); return; }      // (from the top, as the Move's Shift + Play: 567)
   if (e.key === " ") { e.preventDefault(); send("w_play", S.state[0] > 0 ? 0 : 1); return; }
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && sxOn && !recOn()) { e.preventDefault(); say(sxWho() + "'S CLIPS HOLD LOCKS, NOT SOUND: R RECORDS NO SOUND INTO THEM."); return; }      // (a sound being recorded is still stopped by R, below, wherever the page stands: 267)
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && ((!sxOn && tr(sel.t).type === 3) || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip

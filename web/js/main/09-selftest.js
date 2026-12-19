@@ -3069,6 +3069,24 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.strips526Result = out; console.log("THE RETURNS AND THE MASTER ON THE ARRANGER page check", JSON.stringify(out));
     return out;
   },
+  // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
+  // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
+  top567: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", at = () => S.state[9] * 16 + S.state[12] * 16;
+    const key = (shiftKey) => dispatchEvent(new KeyboardEvent("keydown", { key: " ", shiftKey, bubbles: true })), near = (a) => at() >= a && at() < a + 12;
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    send("w_arrloop", 0, 0); send("w_arrseek", 6); await wait(300);
+    key(true); await wait(500); out.start = S.state[0] > 0 && near(0) && heard() === "PLAYING FROM THE START.";
+    send("w_arrseek", 6); await wait(300); out.moved = near(96); key(true); await wait(400); out.startPlaying = S.state[0] > 0 && near(0);
+    send("w_arrloop", 3, 2); await wait(200); key(true); await wait(400); out.loop = near(48) && heard() === "PLAYING FROM THE LOOP'S START, BAR 4.";
+    key(false); await wait(400); out.stops = !(S.state[0] > 0); send("w_arrseek", 4); await wait(300); key(false); await wait(400); out.goesOn = S.state[0] > 0 && near(64);
+    send("w_play", 0); await wait(300); mouse = { x: -1, y: -1 }; draw(performance.now()); const b = hits.find((h) => (h.tip || "").startsWith("Play. Space. With Shift"));
+    if (b) { const was = mods.shift; mods.shift = true; b.click(); mods.shift = was; await wait(400); } out.button = !!b && S.state[0] > 0 && near(48);
+    send("w_play", 0); send("w_arrloop", 0, 0); send("w_arrseek", 0); await wait(300);
+    out.ok = ["start", "moved", "startPlaying", "loop", "stops", "goesOn", "button"].every((q) => out[q]);
+    window.fdSelfTest.top567Result = out; console.log("PLAY FROM THE TOP page check", JSON.stringify(out));
+    return out;
+  },
   // A sound let go on an audio track lands where it is let go (docs/M0-AUDIT.md 565): an empty slot a new clip, a clip its sound changed and the
   // chosen one left alone; on the timeline a clip as long as the sound, from the grid's line, one undo; on an item the sound its clip
   // plays; the same sound again takes no second place; a file from this computer the same. -> fdSelfTest.drop565Result
@@ -4553,7 +4571,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

@@ -1106,6 +1106,11 @@ function laneTouch(r, on) {
   } else if (laneHeld) { const h = laneHeld; laneHeld = null; send("w_lanetouch", h.t, 0, h.dv, h.id); }
 }
 function backSign(x, y, c) { rect(x + 6, y, 1, 7, c); rect(x, y + 3, 5, 1, c); rect(x + 3, y + 1, 1, 5, c); rect(x + 2, y + 2, 1, 3, c); }      // BACK TO ARRANGEMENT: an arrow back into a bar
+// Play from the top (567): the arrangement from the loop's start while the loop is on, else from bar 1, and every clip a session plays from its first step
+function playFromTop() {
+  send("w_play", 2);
+  say(arrWriting() ? "EVERY PLAYING CLIP BEGINS AGAIN." : S.state[11] > 0 ? "PLAYING FROM THE LOOP'S START, " + posWords(S.state[10] | 0).toUpperCase() + "." : "PLAYING FROM THE START.");
+}
 const arrWriting = () => !!(S && (S.state[8] & 8));
 const WRITING_WHY = "The session is being written here: the timeline is for looking until the writing ends (its button in the top bar)";
 function arrParse() {                                   // each track's items: { at, len, clip, off }, in sixteenths (js/view.js)

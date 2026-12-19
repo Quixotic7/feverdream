@@ -18504,3 +18504,15 @@ sound changed, not read yet, missing, no such place); `tests/lay565.txt` (the Mo
 - A scene's light is green only when its clips play in their sessions (`c_scene_playing`, the FM-1's scene lights too).
 - The Move's screen, which has no colour: outlined, as at rest, with a lit play mark that stays. The FM-1's SESSION: a blue edge.
 - Test: `tests/blue566.txt`; the simulator's `seen` and `unseen` say what a light is over the next second.
+
+## 567. Shift + Play plays from the top: the loop's start, or bar 1 (the owner's)
+
+The owner: "Is there a way to trigger playing arranger from start or loop start if loop is on? [..] on Move you could use shift + play". There was
+not: PLAY a 2 (Move's retrigger) began the clips again and left the arrangement's playhead where it was.
+
+- `PLAY` a 2, `q_from_top`: the arrangement from the loop's start while the loop is on, else from bar 1, an item the loop begins in played from part
+  way in; every clip a session plays from its first step, as before. From a stop it starts the clock (counted in as Play is). While the session is
+  written into the arrangement (ARR_REC) the place stays: only the clips begin again.
+- Move: Shift + Play (and Note/Session held + Play): `PLAY FROM` / `START` or `LOOP`, said "From the start", "From the loop's start, bar N".
+- Page: Shift + Space, and Shift + a click on Play. Plain Play and Space go on from where it stopped, as before.
+- Tests: `tests/top567.txt` (the simulator's state has `apos`, and `page loop BAR N`); self-test `top567`; `docs/WEB.md`: the ordered run is 77.

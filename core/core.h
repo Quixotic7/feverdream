@@ -1499,6 +1499,7 @@ void q_clock_out(int on);                               /* the clock goes out as
 extern volatile int fd_fm1_link;                        /* the host's link to it: 0 none, 1 looking, 2 connecting, 3 connected (plat/fm1/fm1link.c), for the page */
 extern volatile int fd_host_fm1;                        /* the host looks for an FM-1 control surface (Setup's FM-1 row, HOST_SET a 4; core/fm1.h) */
 void q_retrigger(void);
+void q_from_top(void);                                  /* .. and the arrangement from the loop's start, or bar 1 (567) */
 void q_sx_home(void);
 const fd_param *m_sx_param(const fd_project *p, int s, uint32_t inst, int param);     /* the value a lock on a strip names, or 0 (review 11) */
 float m_lock_clamp(const fd_param *pr, float v);                                  /* a project opened or made: each strip plays its chosen clip from its start (review 7) */

@@ -263,6 +263,7 @@ int main(int argc, char **argv)
             else if (!strcmp(a, "key")) fd_test_cmd(FC_PAD, atoi(b) - 1, -1, atoi(c), 100);
             else if (!strcmp(a, "colour")) fd_test_cmd(FC_TRACK_COLOUR, atoi(b) - 1, -1, atoi(c), 0);     /* page colour T N: track T given colour N, 0 to 7; -1 its default (548) */
             else if (!strcmp(a, "lay")) fd_test_cmd(FC_ARR_LAY, atoi(b) - 1, -1, 0, atoi(c));        /* page lay T N: T's clip 1 on its timeline, from its start, N sixteenths long (563) */
+            else if (!strcmp(a, "loop")) fd_test_cmd(FC_ARR_LOOP, -1, -1, atoi(b) - 1, atoi(c));     /* page loop BAR N: the loop from that bar, N bars; 0 off (567) */
             else if (!strcmp(a, "back")) fd_test_cmd(FC_ARR_BACK, -1, -1, 0, 0);                     /* page back: BACK TO ARRANGEMENT (563) */
             else if (!strcmp(a, "trigger") || !strcmp(a, "gate") || !strcmp(a, "toggle"))      /* page gate T C: clip C of T (from 1; 9 to 11 return A, B, the master) set to that MODE, as the page's MODE list sets it (275) */
                 fd_test_cmd(FC_CLIP_LAUNCH, atoi(b) - 1, atoi(c) - 1, 0, a[0] == 't' && a[1] == 'r' ? CM_TRIGGER : a[0] == 'g' ? CM_GATE : CM_TOGGLE);
