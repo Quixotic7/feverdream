@@ -295,6 +295,13 @@ try {
     });
     let up = "";
     for (let i = 0; i < 80 && up !== "101"; i++) { up = await open(""); if (up !== "101") await sleep(100); }      // (one at a time: the host has a few places)
+    {   // the name the page was asked for by (docs/M0-AUDIT.md 597): one a page elsewhere can have pointed at this host is turned away, though the page's own name is the same
+      const P1 = ":" + (PORT + 1), ask = (hostName) => new Promise((r) => { const so = connect(PORT + 1, "127.0.0.1"); let got = ""; so.on("error", () => r("")); so.on("data", (d) => { got += d.toString("latin1"); if (got.includes("\r\n")) { so.destroy(); r(got.slice(9, 12)); } }); so.on("connect", () => so.write("GET /lib/0 HTTP/1.1\r\nHost: " + hostName + "\r\n\r\n")); });
+      const bad = [], good = [];
+      for (const h of ["evil.example" + P1, "move.local.evil.example" + P1, "10.0.0.5.evil.example", "notlocal"+ ".com" + P1]) { bad.push(await open("http://" + h, h)); bad.push(await ask(h)); await sleep(20); }
+      for (const h of ["127.0.0.1" + P1, "move.local" + P1, "MOVE.LOCAL" + P1, "10.0.0.148" + P1, "[::1]" + P1, "move" + P1, "move.lan", "move.home.arpa" + P1, "move.local." + P1]) { good.push(await open("http://" + h, h)); await sleep(20); }
+      ok("a name that can be pointed at this host from outside is not answered, the socket or a file; the Move's own names and numbers are", bad.every((q) => q === "403") && good.every((q) => q === "101"), "turned away: " + bad.join(" ") + "; let in: " + good.join(" "));
+    }
     const far = [await open("http://example.com"), await open("https://example.com"), await open("null"), await open("http://move.local.example.com", "move.local:7730"), await open("http://move.local:80", "move.local:7730"), await open("http://localhost.example.com")];
     const own = [await open(""), await open("http://move.local:7730", "move.local:7730"), await open("https://move.local", "move.local"), await open("http://localhost:7731", "move.local:7730"), await open("http://127.0.0.1:5000", "move.local:7730")];
     ok("the socket is opened for this host's page, this computer's and a program, and for no other page", far.every((q) => q === "403") && own.every((q) => q === "101"), "others: " + far.join(" ") + "; its own: " + own.join(" "));

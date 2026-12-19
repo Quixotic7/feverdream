@@ -350,6 +350,7 @@ function notesCopy(cut) {                               // true: there were seve
 }
 function notesPaste(at = -1) {                          // at: the step the first goes to; else after themselves, or in another clip at the steps they had
   const q = noteCopy, t = sel.t, c = sel.c; if (!q) return say("NO NOTES ARE COPIED YET.");
+  if (showMaster && strip >= 0) return say(SNAME[strip] + "'S CLIPS HOLD LOCKS, NOT NOTES: NOTHING IS PASTED THERE.");      // (never into the track hidden behind it, 598)
   if (tr(t).type === 3 || !clipOf(model, t, c)) return say("NOTES ARE PASTED INTO A CLIP OF NOTES.");
   if ((tr(t).type === 2) !== (tr(q.t).type === 2)) return say("A KIT'S NOTES ARE ITS PADS: THEY PASTE INTO A KIT'S CLIP, AND OTHER NOTES INTO OTHERS.");
   const Q = clipOf(model, t, c), room = Math.max(1, Q.pages | 0) * 16, same = t === q.t && c === q.c, s0 = at >= 0 ? at : same ? q.next : q.at, by = s0 - q.at;
@@ -707,18 +708,20 @@ function drawClip() {
   const noteBoxTake = (b) => {
     noteBox = { u0: b.u0, r0: b.r0, u1: noteU(mouse.x), r1: noteR(mouse.y) };
     const a = Math.min(noteBox.u0, noteBox.u1), z = Math.max(noteBox.u0, noteBox.u1), ra = Math.floor(Math.min(noteBox.r0, noteBox.r1)), rz = Math.ceil(Math.max(noteBox.r0, noteBox.r1)), got = new Set(b.base);
-    for (const n of notes) { const r = rowOf(n.p), u = posOf(n); if (r >= ra && r < rz && u < z && u + Math.max(1, n.lu) > a) got.add(nKey(n.s, n.p)); }
+    for (const n of notes) { const r = rowOf(n.p), u = posOf(n); if (n.s < len && r >= ra && r < rz && u < z && u + Math.max(1, n.lu) > a) got.add(nKey(n.s, n.p)); }
     notesSet(t, c, [...got]);
   };
   const notesMenu = (p) => {                            // the right-click, or a finger held
+    if (isx) return;                                    // (a return's or the master's clip holds no notes)
+    const here = notes.filter((q) => q.s < len);        // (what lies past the clip's end is not seen, and is not chosen: 598)
     const h = noteAt(p.x, p.y), st = Math.floor(unitAt(p.x) / 24), n = many ? many.size : 0;
     if (h && !isMany(h.n)) { noteMany = null; selNote = { t, c, s: h.n.s, p: h.n.p }; return openMenu(mouse.x, mouse.y, (isKit ? padLabel(h.n.p - 36) : noteName(h.n.p)) + ", STEP " + (h.n.s + 1), [{ label: "DELETE", tip: "Take this note out", pick: () => { send("w_toggle", t, c, h.n.s, h.n.p); selNote = null; } }]); }
     openMenu(mouse.x, mouse.y, n ? n + " NOTES" : "STEP " + (st + 1), [
       ...(n ? [{ label: "COPY", tip: "Remember them all, to paste with PASTE HERE or " + CMDKEY + "+V", pick: () => notesCopy(false) }, { label: "CUT", tip: "Remember them all and take them out", pick: () => notesCopy(true) },
         { label: "DUPLICATE", tip: "Put a copy of them all straight after them, from the next beat on", pick: () => { if (notesCopy(false)) notesPaste(); } }, { label: "DELETE", tip: "Take them all out. Undo brings them back", pick: () => notesDel() },
         { label: "CHOOSE NONE", tip: "Let them go", pick: () => { noteMany = null; selNote = null; } }] : []),
-      ...(h ? [] : [{ label: "PASTE HERE", tip: noteCopy ? "Put the copied notes in, the first at step " + (st + 1) : "No notes are copied yet", pick: () => notesPaste(st) }]),
-      ...(notes.length > 1 && !n ? [{ label: "CHOOSE ALL", tip: "Every note of the clip", pick: () => { notesSet(t, c, notes.map((q) => nKey(q.s, q.p))); notesSay(); } }] : [])]);
+      ...(h || isx ? [] : [{ label: "PASTE HERE", tip: noteCopy ? "Put the copied notes in, the first at step " + (st + 1) : "No notes are copied yet", pick: () => notesPaste(st) }]),
+      ...(here.length > 1 && !n && !isx ? [{ label: "CHOOSE ALL", tip: "Every note of the clip", pick: () => { notesSet(t, c, here.map((q) => nKey(q.s, q.p))); notesSay(); } }] : [])]);
   };
   const mx = mouse.x - ox, inG = mx >= gx && mx < gx + gwid && mouse.y >= gy && mouse.y < gy + ghei, hov = inG && !drag ? noteAt(mouse.x, mouse.y) : null, hz = hov ? zoneOf(hov, mx) : 0;
   const qp = inG ? pitchAt(mouse.y) : 0, qn = inG ? (isKit ? padLabel(qp - 36) : noteName(qp)) : "", qs = inG ? Math.floor(unitAt(mouse.x) / 24) : 0;

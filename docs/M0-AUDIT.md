@@ -18724,3 +18724,36 @@ A tester plays a device of their own that bends with the hand, and kept a change
 is handed had no pressure. `fd_inctx` has `press` at its end: the track's pressure, 0 to 1, every stretch (the hardest of its pads, and what comes in by MIDI), on a kit's pad
 as well. Devices built before it load as they did. One that cannot do without it says so (`FD_DEV_PRESS`): a Feverdream too old to give it refuses it, by the rule
 there already was for flags it does not know. Written here from the request; nothing was taken from the tester's change. Test: `dev-test`; `devices/README.md`.
+
+## 595. Work that could be lost, found by the design session's review of beta 22 (the owner, 19 December: "Fix them now")
+
+- **Undo gave back a timeline's item with another clip's notes.** A step of the timeline keeps which slot an item's own clip lies in, not what is in it; a deleted item's slot is free, and
+  the next own clip on that row took it. Undone past both, the item played the second one's notes, its own gone. Older than beta 18. What a slot holds is kept when another clip is put
+  in it and a step could bring back an item that plays it, with the step that puts it there, and goes and comes with that step (`u_own_keep`, `core/model.c`).
+- **Notes pasted as a group into a slot that was no clip were played and not saved** (beta 22): `note_group` did not make the slot a clip. Its steps take the track's own values first
+  now, as a note put in alone does, and a pad's condition and ratchet are kept within their range.
+- **An edit could be folded into an older step.** A clip as it was last kept for undo was not kept again, though other steps had come since; that step's own undo then left the edit
+  in, or an edit of a clip in a slot another had held was no step at all. It is folded into the newest step alone now.
+- **Clips held, more than 64 different ones refused:** what was held before stays.
+Tests: `clip-test`, four hundred random sessions undone and redone, the project compared at every step; `clip-fuzz`.
+
+## 596. A project file that will not open is kept (the review)
+
+One that is spoiled, or made by a later version, was written over by the next save. It is put aside first, as `project.json.unread1` and on, beside the project, and the log says so.
+Test: `scripts/powerloss.sh`.
+
+## 597. Names that can be pointed at the Move (the review; 569's gap)
+
+569 asked whether a page's own name is the one it asked this host by. A page elsewhere can have its name answer with the Move's address, and then both are the same. The name itself is
+asked about now, for every request (`host_ok`, `plat/net/net.c`): an address, localhost, a name with no dot, and the endings of home networks (.local, .lan, .home, .internal,
+.localdomain, .home.arpa, .fritz.box) are answered; any other gets a 403 and a line that says how to open it. Who reaches the Move by a name of their own on the
+internet, or by a virtual network's, opens it by its number. Not covered, as before: a program that is no browser, and another device that opens the Move's page. Test: `web/host-test.mjs`.
+
+## 598. Four faults of beta 22's page (the review)
+
+- After a press with Shift the next plain press in the arranger was taken as with SELECT on: what lies under a press was drawn by the keys of the press before.
+- Delete took the notes chosen in the clip view when an item of the timeline had been pressed since.
+- PASTE HERE with a return shown put notes into the track hidden behind it; CHOOSE ALL took notes past the clip's end, unseen.
+- A cut took its clips away though the engine had refused to hold them. It waits for the answer now.
+Self-test `many586`, whose five new checks fail on beta 22's page.
+Left for the owner: the Move's way back to the arrangement, and the review's smaller findings (`docs/reviews/BETA-22-REVIEW.md`, not kept here).

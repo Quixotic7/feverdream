@@ -807,9 +807,11 @@ function manyCopy(cut) {                                // held by the engine, t
   if (cut && arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
   const its = manyItems(); if (!its.length) return;
   send("w_arrgroup", 3, 0, 0, its.map((i) => [i.t, i.at]));
-  arrCopy = { many: its.length, t: Math.min(...its.map((i) => i.t)), shape: its.map((i) => ({ t: i.t, at: i.at })), base: Math.min(...its.map((i) => i.at)), cb: clipboard };
-  if (cut) { send("w_arrgroup", 2, 0, 0, its.map((i) => [i.t, i.at])); arrMany = []; selArr = null; }
-  say(its.length + " CLIPS ARE " + (cut ? "CUT." : "COPIED."));
+  whenDone(() => {                                      // (said, and for a cut taken off, only once the engine holds them: one refused, as more than it can hold, leaves them where they are, and what was copied before: 598)
+    arrCopy = { many: its.length, t: Math.min(...its.map((i) => i.t)), shape: its.map((i) => ({ t: i.t, at: i.at })), base: Math.min(...its.map((i) => i.at)), cb: clipboard };
+    if (cut) { gest.begin(); send("w_arrgroup", 2, 0, 0, its.map((i) => [i.t, i.at])); arrMany = []; selArr = null; }
+    say(its.length + " CLIPS ARE " + (cut ? "CUT." : "COPIED."));
+  });
 }
 function manyPaste(at, dr) {                            // the first at sixteenth at, dr rows from where they were
   const q = arrCopy; send("w_arrgroup", 4, at, dr);

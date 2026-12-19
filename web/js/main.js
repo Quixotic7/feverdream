@@ -4511,9 +4511,11 @@ function manyCopy(cut) {                                // held by the engine, t
   if (cut && arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
   const its = manyItems(); if (!its.length) return;
   send("w_arrgroup", 3, 0, 0, its.map((i) => [i.t, i.at]));
-  arrCopy = { many: its.length, t: Math.min(...its.map((i) => i.t)), shape: its.map((i) => ({ t: i.t, at: i.at })), base: Math.min(...its.map((i) => i.at)), cb: clipboard };
-  if (cut) { send("w_arrgroup", 2, 0, 0, its.map((i) => [i.t, i.at])); arrMany = []; selArr = null; }
-  say(its.length + " CLIPS ARE " + (cut ? "CUT." : "COPIED."));
+  whenDone(() => {                                      // (said, and for a cut taken off, only once the engine holds them: one refused, as more than it can hold, leaves them where they are, and what was copied before: 598)
+    arrCopy = { many: its.length, t: Math.min(...its.map((i) => i.t)), shape: its.map((i) => ({ t: i.t, at: i.at })), base: Math.min(...its.map((i) => i.at)), cb: clipboard };
+    if (cut) { gest.begin(); send("w_arrgroup", 2, 0, 0, its.map((i) => [i.t, i.at])); arrMany = []; selArr = null; }
+    say(its.length + " CLIPS ARE " + (cut ? "CUT." : "COPIED."));
+  });
 }
 function manyPaste(at, dr) {                            // the first at sixteenth at, dr rows from where they were
   const q = arrCopy; send("w_arrgroup", 4, at, dr);
@@ -10817,6 +10819,12 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // keys: cut, then pasted at the playhead though they are gone; Delete
     lastPick = "item"; key("x", 1); out.cut = await till(() => where() === "16/48 32 "); send("w_arrseek16", 160); await wait(250); focusKind = "track"; key("v", 1); out.paste = await till(() => where() === "16/48/176 32/160 "); out.pasted = arrMany.length === 2 && manyAt(2, 160);
     lastPick = "item"; key("Delete"); out.del = await till(() => where() === "16/48 32 ");
+    // a Shift press, then at once a plain one: the plain one is plain (598): the clip pressed is chosen alone, and a drag from an empty place lays a clip
+    arrMany = []; selArr = null; frame1(); await press(X(52), Y(1), shift); ev("pointerdown", X(36), Y(2)); ev("pointerup", X(36), Y(2)); await wait(80); frame1(); out.plain = !arrMany.length && !!selArr && selArr.t === 2 && selArr.at === 32;
+    // ninety of them cannot be held: a cut takes nothing away, and says so in the engine's words
+    { for (let q = 4; q < 7; q++) for (let i = 0; i < 30; i++) { send("w_arrlay", q, 320 + i * 4, 4, 0, 0); send("w_arredit", q, 320 + i * 4, 6, 0); } const big = () => [4, 5, 6].reduce((n, q) => n + arrParse()[q].filter((i) => i.at >= 320 && i.own).length, 0); await till(() => big() === 90);
+      out.ninety = big() === 90; manySet([4, 5, 6].flatMap((q) => arrParse()[q].filter((i) => i.at >= 320).map((i) => ({ t: q, at: i.at })))); lastPick = "item"; key("x", 1); await till(() => /64 DIFFERENT CLIPS/.test(heard())); await wait(300); out.cutRefused = big() === 90 && /64 DIFFERENT CLIPS/.test(heard());
+      send("w_arrgroup", 2, 0, 0, [4, 5, 6].flatMap((q) => arrParse()[q].filter((i) => i.at >= 320).map((i) => [q, i.at]))); arrMany = []; selArr = null; await till(() => !big()); }
     // an empty place pressed: none chosen; a plain drag there lays a clip as ever
     await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, shift); await press(X(130), Y(3)); out.letGo = !arrMany.length; await pull(X(96) + 2, Y(3), X(112) - 2, Y(3)); out.lays = await till(() => where() === "16/48 32 96"); send("w_arredit", 3, 96, 5, 0); await till(() => where() === "16/48 32 ");
     // a finger: SELECT, the box, then the drag; a tap takes one; a hold opens their list
@@ -10841,8 +10849,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       await pull(o.x, o.y, e.x, e.y); await press(far.x, far.y, shift); await pull(Math.round(a.x + cw * 9), o.y, Math.round(a.x + cw * 11), Math.round(a.y - rh), shift); out.nmore = manyNotes().length === 4;
       mouse = { x: a.x, y: a.y }; menu = null; openListAt(mouse); out.nmenu = !!menu && menu.items.map((q) => q.label).join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE"; menu = null;
     }
+    // notes past the clip's end are not chosen by CHOOSE ALL; with a return shown nothing is pasted into the track behind it; a clip pressed on the timeline is what Delete takes, not notes chosen before
+    if (out.spots) {
+      noteMany = null; selNote = null; send("w_noteput", t, c, 40, 60, 90, 24); await till(() => / 40:60|^40:60/.test(N())); mouse = { x: far.x, y: far.y }; menu = null; openListAt(mouse); const all = menu && menu.items.find((q) => q.label === "CHOOSE ALL"); menu = null; if (all) all.pick(); out.all = !!all && manyNotes().length === 4; send("w_toggle", t, c, 40, 60); await till(() => !/40:60/.test(N()));
+      notesCopy(false); const n0 = N(); selectStrip(0); notesPaste(8); await wait(250); out.strip = / HOLD LOCKS, NOT NOTES/.test(heard()) && N() === n0; showMaster = false; strip = -1; select(t, c); await wait(60);
+      setArrange(true); send("w_arrlay", t, 400, 16, c, 0); await till(() => arrParse()[t].some((i) => i.at === 400)); ui.tab = 1; select(t, c); const ks = clipOf(model, t, c).notes.map((q) => nKey(q[0], q[2])); notesSet(t, c, ks); arrShow(t, arrParse()[t].find((i) => i.at === 400)); lastPick = "item"; key("Delete");
+      out.itemFirst = await till(() => !arrParse()[t].some((i) => i.at === 400)) && N() === n0; setArrange(false);
+    }
     noteMany = null; selNote = null; noteCopy = null; arrCopy = null; ui.bopen = bop; arrX = arrX0; arrY = arrY0; lastPtr = touch0; fingers.clear(); two = null; send("w_arrseek", 0); await wait(200);
-    out.at = where(); const want = ["box", "moved", "follow", "down", "undo", "edge", "clicks", "less", "alt", "altChosen", "cut", "paste", "pasted", "del", "letGo", "lays", "button", "on", "fbox", "fmove", "ftap", "fhold", "group2", "grid", "spots", "nbox", "nmove", "nfollow", "nundo", "nfinger", "nfmove", "nlet", "npaste", "ndel", "ncut", "ncutPaste", "nmore", "nmenu"];
+    out.at = where(); const want = ["box", "moved", "follow", "down", "undo", "edge", "clicks", "less", "alt", "altChosen", "cut", "paste", "pasted", "del", "plain", "ninety", "cutRefused", "all", "strip", "itemFirst", "letGo", "lays", "button", "on", "fbox", "fmove", "ftap", "fhold", "group2", "grid", "spots", "nbox", "nmove", "nfollow", "nundo", "nfinger", "nfmove", "nlet", "npaste", "ndel", "ncut", "ncutPaste", "nmore", "nmenu"];
     out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join();
     window.fdSelfTest.many586Result = out; console.log("SEVERAL AT ONCE page check", JSON.stringify(out));
     return out;
@@ -19327,6 +19342,7 @@ function notesCopy(cut) {                               // true: there were seve
 }
 function notesPaste(at = -1) {                          // at: the step the first goes to; else after themselves, or in another clip at the steps they had
   const q = noteCopy, t = sel.t, c = sel.c; if (!q) return say("NO NOTES ARE COPIED YET.");
+  if (showMaster && strip >= 0) return say(SNAME[strip] + "'S CLIPS HOLD LOCKS, NOT NOTES: NOTHING IS PASTED THERE.");      // (never into the track hidden behind it, 598)
   if (tr(t).type === 3 || !clipOf(model, t, c)) return say("NOTES ARE PASTED INTO A CLIP OF NOTES.");
   if ((tr(t).type === 2) !== (tr(q.t).type === 2)) return say("A KIT'S NOTES ARE ITS PADS: THEY PASTE INTO A KIT'S CLIP, AND OTHER NOTES INTO OTHERS.");
   const Q = clipOf(model, t, c), room = Math.max(1, Q.pages | 0) * 16, same = t === q.t && c === q.c, s0 = at >= 0 ? at : same ? q.next : q.at, by = s0 - q.at;
@@ -19684,18 +19700,20 @@ function drawClip() {
   const noteBoxTake = (b) => {
     noteBox = { u0: b.u0, r0: b.r0, u1: noteU(mouse.x), r1: noteR(mouse.y) };
     const a = Math.min(noteBox.u0, noteBox.u1), z = Math.max(noteBox.u0, noteBox.u1), ra = Math.floor(Math.min(noteBox.r0, noteBox.r1)), rz = Math.ceil(Math.max(noteBox.r0, noteBox.r1)), got = new Set(b.base);
-    for (const n of notes) { const r = rowOf(n.p), u = posOf(n); if (r >= ra && r < rz && u < z && u + Math.max(1, n.lu) > a) got.add(nKey(n.s, n.p)); }
+    for (const n of notes) { const r = rowOf(n.p), u = posOf(n); if (n.s < len && r >= ra && r < rz && u < z && u + Math.max(1, n.lu) > a) got.add(nKey(n.s, n.p)); }
     notesSet(t, c, [...got]);
   };
   const notesMenu = (p) => {                            // the right-click, or a finger held
+    if (isx) return;                                    // (a return's or the master's clip holds no notes)
+    const here = notes.filter((q) => q.s < len);        // (what lies past the clip's end is not seen, and is not chosen: 598)
     const h = noteAt(p.x, p.y), st = Math.floor(unitAt(p.x) / 24), n = many ? many.size : 0;
     if (h && !isMany(h.n)) { noteMany = null; selNote = { t, c, s: h.n.s, p: h.n.p }; return openMenu(mouse.x, mouse.y, (isKit ? padLabel(h.n.p - 36) : noteName(h.n.p)) + ", STEP " + (h.n.s + 1), [{ label: "DELETE", tip: "Take this note out", pick: () => { send("w_toggle", t, c, h.n.s, h.n.p); selNote = null; } }]); }
     openMenu(mouse.x, mouse.y, n ? n + " NOTES" : "STEP " + (st + 1), [
       ...(n ? [{ label: "COPY", tip: "Remember them all, to paste with PASTE HERE or " + CMDKEY + "+V", pick: () => notesCopy(false) }, { label: "CUT", tip: "Remember them all and take them out", pick: () => notesCopy(true) },
         { label: "DUPLICATE", tip: "Put a copy of them all straight after them, from the next beat on", pick: () => { if (notesCopy(false)) notesPaste(); } }, { label: "DELETE", tip: "Take them all out. Undo brings them back", pick: () => notesDel() },
         { label: "CHOOSE NONE", tip: "Let them go", pick: () => { noteMany = null; selNote = null; } }] : []),
-      ...(h ? [] : [{ label: "PASTE HERE", tip: noteCopy ? "Put the copied notes in, the first at step " + (st + 1) : "No notes are copied yet", pick: () => notesPaste(st) }]),
-      ...(notes.length > 1 && !n ? [{ label: "CHOOSE ALL", tip: "Every note of the clip", pick: () => { notesSet(t, c, notes.map((q) => nKey(q.s, q.p))); notesSay(); } }] : [])]);
+      ...(h || isx ? [] : [{ label: "PASTE HERE", tip: noteCopy ? "Put the copied notes in, the first at step " + (st + 1) : "No notes are copied yet", pick: () => notesPaste(st) }]),
+      ...(here.length > 1 && !n && !isx ? [{ label: "CHOOSE ALL", tip: "Every note of the clip", pick: () => { notesSet(t, c, here.map((q) => nKey(q.s, q.p))); notesSay(); } }] : [])]);
   };
   const mx = mouse.x - ox, inG = mx >= gx && mx < gx + gwid && mouse.y >= gy && mouse.y < gy + ghei, hov = inG && !drag ? noteAt(mouse.x, mouse.y) : null, hz = hov ? zoneOf(hov, mx) : 0;
   const qp = inG ? pitchAt(mouse.y) : 0, qn = inG ? (isKit ? padLabel(qp - 36) : noteName(qp)) : "", qs = inG ? Math.floor(unitAt(mouse.x) / 24) : 0;
@@ -20537,6 +20555,7 @@ cv.addEventListener("pointerdown", (e) => {
   if (touchDown(e)) return;                             // a second finger: Cmd held, or the start of a two-finger gesture
   const p = at(e);
   mouse = p; shiftHeld = e.shiftKey;                    // (Shift held before this window had the keys: known by the press itself, 586)
+  mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) };      // (before the picture is drawn for this press: what is under it goes by these, and they were the last press's, 598)
   draw(now);                                            // so the press lands on what is there now, not on the last frame's picture
   halfAt(p);                                            // (any press in a half makes it the one Tab works in: 510)
   if (S && view === "main" && e.button === 0 && p.y >= TABY && p.x >= BWID) send("w_mark", sel.t, sel.c);     // a clip may be about to change: keep it for undo
@@ -20832,7 +20851,7 @@ addEventListener("keydown", (e) => {
   }
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selPt && lastPick === "point") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrPointDel(selPt.t, selPt.id, selPt.pos); return; }      // a lane's point chosen
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && lastPick === "item" && manyItems().length) { e.preventDefault(); manyDel(); return; }      // several (586)
-  if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && !sxOn && manyNotes().length) { e.preventDefault(); notesDel(); return; }      // several notes (587)
+  if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && !sxOn && !(arrange && lastPick === "item") && manyNotes().length) { e.preventDefault(); notesDel(); return; }      // several notes (587)
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selArr && lastPick === "item") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", selArr.t, selArr.at, 5, 0); selArr = null; say("THE ITEM IS DELETED."); return; }      // (the timeline's point and item only while the timeline was what was last pressed: a title pressed since is the effect's Delete, BETA-18-REVIEW-4 Z5, 346)
   if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && selNote && selNote.t === sel.t && selNote.c === sel.c && model && !sxOn) {      // the chosen note
     e.preventDefault();
