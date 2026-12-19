@@ -3742,14 +3742,14 @@ function stripMix(s, now = null, locked = null) {       // now: what its clip's 
 const folMark = (x, y, ink) => { const fx = x + CW - 11, fy = y + ((ROW - 7) >> 1); rect(fx, fy, 5, 1, ink); rect(fx + 4, fy, 1, 5, ink); rect(fx + 2, fy + 4, 5, 1, ink); rect(fx + 3, fy + 5, 3, 1, ink); rect(fx + 4, fy + 6, 1, 1, ink); };      // a slot's FOLLOW: an arrow that turns down
 // A strip's column in SESS and MIX: drawn as a track's is, in its own colour
 function drawStripCol(s, x, k0) {
-  const { blink, tall, by, ty, fy, fh } = k0, st = stripSt(s), c = SCOL[s], me = showMaster && strip === s, name = stripName(s), who = SNAME[s].toLowerCase();
-  hit(x, SY, CW, HEAD, { tip: SNAME[s] + ": " + name + ". Click for its devices and its clips below" + (s < 2 ? ". What the tracks send to " + "AB"[s] + " comes here" : ": every track and both returns come here"), click: () => { selectStrip(s); say(SNAME[s] + ". ITS DEVICES AND ITS CLIPS ARE BELOW."); }, menu: () => trackMenu(sxT(s)) });     // (the track's column menu, its rows that have a meaning there: 276)
-  fillr(x + 1, SY + 1, CW - 3, HEAD - 2, me ? c : OFF);
-  ntext(x + 4, SY + 3, name, me ? PAPER : c, CW - 8);
+  const { blink, tall, by, ty, fy, fh } = k0, st = stripSt(s), c = SCOL[s], me = showMaster && strip === s, name = stripName(s), who = SNAME[s].toLowerCase(), hc = rowByArr(8 + s) ? DIM : c;
+  hit(x, SY, CW, HEAD, { tip: SNAME[s] + ": " + name + (rowByArr(8 + s) ? HEADTIP : "") + ". Click for its devices and its clips below" + (s < 2 ? ". What the tracks send to " + "AB"[s] + " comes here" : ": every track and both returns come here"), click: () => { selectStrip(s); say(SNAME[s] + ". ITS DEVICES AND ITS CLIPS ARE BELOW."); }, menu: () => trackMenu(sxT(s)) });     // (the track's column menu, its rows that have a meaning there: 276)
+  fillr(x + 1, SY + 1, CW - 3, HEAD - 2, me ? hc : OFF);
+  ntext(x + 4, SY + 3, name, me ? PAPER : hc, CW - 8);
   rect(x + CW - 1, SY + HEAD, 1, TABY - SY - HEAD, LINE);
   for (let k = rowTop; k < Math.min(ROWS, rowTop + VIS); k++) {
-    const y = rowY(k), used = st.used >> k & 1, on = st.clip === k && S.state[0] > 0, cue = st.queued === k, chosen = me && sselOf(s) === k, lit = on || (cue && blink);
-    const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: (used ? sclipName(s, k) + " of " + who + ", its locks" : "Empty slot of " + who) + (chosen ? ", chosen" : ". Click to choose it") + ". Double-click for its lanes of locks; right-click for more" + (used ? ". Drag it to another slot to move it; with Alt, to copy it" : ""),
+    const y = rowY(k), used = st.used >> k & 1, pl = slotPlays(8 + s, st.clip, k), on = pl === "session", cue = st.queued === k, chosen = me && sselOf(s) === k, lit = on || (cue && blink);
+    const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: (used ? sclipName(s, k) + " of " + who + ", its locks" + (pl === "arr" ? ARRTIP : "") : "Empty slot of " + who) + (chosen ? ", chosen" : ". Click to choose it") + ". Double-click for its lanes of locks; right-click for more" + (used ? ". Drag it to another slot to move it; with Alt, to copy it" : ""),
       click: () => selectStrip(s, k), dbl: () => { selectStrip(s, k); if (!used) newClip(sxT(s), k); ui.tab = 1; }, menu: () => clipMenu(sxT(s), k),
       drag: () => clipCarry(sxT(s), k), drop: clipDrop, end: () => { if (carry && carry.clip) carry = null; } });     // (dragged to another slot: 369)     // (the track's slot menu and new clip, 274)
     if (used) {
@@ -3768,10 +3768,11 @@ function drawStripCol(s, x, k0) {
     }
     if (on && used) box(x + 2, y + 1, CW - 5, ROW - 2, INK);
     if (chosen) { box(x + 1, y, CW - 3, ROW, INK); box(x + 2, y + 1, CW - 5, ROW - 2, INK); }
+    if (pl === "arr" && used) arrEdge(x, y, chosen);
   }
   if (!mixView) {
-    const y = STOPY, going = st.clip >= 0 && S.state[0] > 0, wait = st.queued === -2;
-    const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: going ? "Stop " + who + "'s clip" + (S.state[0] > 0 ? " at the next bar" : "") : who[0].toUpperCase() + who.slice(1) + " plays no clip", click: () => send("w_sclip", s, 1) });
+    const y = STOPY, going = st.clip >= 0, wait = st.queued === -2;      // (with the clock stopped too, as a track's: 564)
+    const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: going ? "Stop " + who + "'s clip" + (S.state[0] > 0 ? " at the next bar" : ": it will not start with the others") : who[0].toUpperCase() + who.slice(1) + " plays no clip", click: () => send("w_sclip", s, 1) });
     fillr(x + 2, y + 1, CW - 5, ROW - 2, over ? GREY : WELL);
     rect(x + ((CW - 6) >> 1), y + ((ROW - 5) >> 1), 5, 5, wait ? (blink ? c : GREY) : going ? (over ? INK : c) : GREY);
   }
@@ -3884,26 +3885,34 @@ function stripMove(from) {
   seldev = "sfx" + strip + ":" + to;
   say(stripDevName(L[from].dev) + " IS NOW EFFECT " + (to + 1) + " OF " + SNAME[strip] + ".");
 }
+// What a slot shows of its player (564). Row r of the engine's (a track 0 to 7, a strip 8 + s) plays clip k: "session", its session plays it, or
+// with the clock stopped will with Play: bright, a white edge; "arr", the arranger plays it now: an edge in ARRC, the block as at rest, for
+// nothing was launched here. A row that follows its arrangement shows none with the clock stopped: the timeline says what Play starts
+const ARRC = "#2f6bff";
+const slotPlays = (r, clip, k) => (clip !== k ? "" : !follows(r) ? "session" : S.state[0] > 0 ? "arr" : "");
+const rowByArr = (r) => !mixView && follows(r);         // a column's name is grey in the session while its row follows its arrangement, as a row's is in the arranger while it plays its session (564)
+const ARRTIP = ". The arranger is playing it", HEADTIP = ". It plays the arrangement: launch a clip or a scene and it plays its session";
+function arrEdge(x, y, me) { if (!me) box(x + 1, y, CW - 3, ROW, ARRC); box(x + 2, y + 1, CW - 5, ROW - 2, ARRC); }      // two dots thick; on the chosen clip one, inside its white one
 function drawSession() {
   const blink = Math.floor(now / 180) % 2, tall = MIXH >= 80, by = tall ? TABY - 19 : MIXY + 18, ty = (ROW - 8) >> 1;
   const fy = MIXY + 7, fh = by - 8 - fy;              // a tall mixer's meter and fader
   for (let t = 0; t < 8; t++) {
-    const x = t * CW, T = tr(t), c = tcol(t), isSel = t === sel.t, name = names[t] || "";
-    hit(x, SY, CW, HEAD, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it; right-click for more", click: () => select(t, T.clip >= 0 ? T.clip : sel.t === t ? sel.c : 0), dbl: () => rename(t, Math.min(t * CW, W - 88), SY),
+    const x = t * CW, T = tr(t), c = tcol(t), isSel = t === sel.t, name = names[t] || "", hc = rowByArr(t) ? DIM : c;
+    hit(x, SY, CW, HEAD, { tip: "Track " + (t + 1) + " " + name + (rowByArr(t) ? HEADTIP : "") + ". Double-click to rename it; right-click for more", click: () => select(t, T.clip >= 0 ? T.clip : sel.t === t ? sel.c : 0), dbl: () => rename(t, Math.min(t * CW, W - 88), SY),
       menu: () => trackMenu(t) });
-    fillr(x + 1, SY + 1, CW - 3, HEAD - 2, isSel ? c : OFF);      // a track's header: a block of its colour when it is the chosen one, else a dark block with its name in its colour
-    text(x + 4, SY + 3, t + 1, isSel ? PAPER : c);
-    ntext(x + 14, SY + 3, name, isSel ? PAPER : c, CW - (CW >= 70 ? 30 : 18));
+    fillr(x + 1, SY + 1, CW - 3, HEAD - 2, isSel ? hc : OFF);      // a track's header: a block of its colour when it is the chosen one, else a dark block with its name in its colour; grey for the colour while it plays the arrangement (564)
+    text(x + 4, SY + 3, t + 1, isSel ? PAPER : hc);
+    ntext(x + 14, SY + 3, name, isSel ? PAPER : hc, CW - (CW >= 70 ? 30 : 18));
     if (CW >= 70) {                                   // what kind of track it is; a click changes that
       const ko = hit(x + CW - 16, SY + 1, 13, HEAD - 2, { tip: name + " is " + KINDS[T.type][1] + ". Click to make it another kind of track", click: () => kindMenu(t, Math.min(x, W - 150), SY + HEAD) });
-      if (ko) box(x + CW - 16, SY + 1, 13, HEAD - 2, isSel ? PAPER : c);
-      icon(x + CW - 13, SY + 3, T.type === 3 ? "audio" : T.type === 2 ? "grid" : T.type === 1 ? "bars" : T.engine === 1 ? "keys" : "wave", isSel ? PAPER : c);
+      if (ko) box(x + CW - 16, SY + 1, 13, HEAD - 2, isSel ? PAPER : hc);
+      icon(x + CW - 13, SY + 3, T.type === 3 ? "audio" : T.type === 2 ? "grid" : T.type === 1 ? "bars" : T.engine === 1 ? "keys" : "wave", isSel ? PAPER : hc);
     }
     rect(x + CW - 1, SY + HEAD, 1, TABY - SY - HEAD, LINE);
     for (let k = rowTop; k < Math.min(ROWS, rowTop + VIS); k++) {
-      const y = rowY(k), used = (T.used >> k & 1) | (madeOf(t) >> k & 1), on = T.clip === k, cue = T.queued === k, me = isSel && sel.c === k, lit = on || (cue && blink);
+      const y = rowY(k), used = (T.used >> k & 1) | (madeOf(t) >> k & 1), pl = slotPlays(t, T.clip, k), on = pl === "session", cue = T.queued === k, me = isSel && sel.c === k, lit = on || (cue && blink);
       // the clip itself chooses it, to edit; its button on the left plays or stops it
-      const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: used ? "Clip " + (k + 1) + " of " + name + (me ? ", chosen. Double-click for its notes" : ". Click to choose it; double-click for its notes") + ". Drag it to another slot to move it; with Alt, to copy it"
+      const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: used ? "Clip " + (k + 1) + " of " + name + (pl === "arr" ? ARRTIP : "") + (me ? ", chosen. Double-click for its notes" : ". Click to choose it; double-click for its notes") + ". Drag it to another slot to move it; with Alt, to copy it"
         : "Empty slot" + (me ? ", chosen. Double-click for a new clip in it" : ". Click to choose it; double-click for a new clip in it"), click: () => select(t, k), dbl: () => { select(t, k); if (!used) newClip(t, k); ui.tab = 1; },
         drag: () => clipCarry(t, k), drop: clipDrop, end: () => { if (carry && carry.clip) carry = null; },     // (dragged to another slot: 369)
         menu: () => clipMenu(t, k) });
@@ -3918,7 +3927,7 @@ function drawSession() {
         const bw = Math.min(ROW + 1, 18);
         const ink = PAPER;                                // a clip is a block of its track's colour: bright while it plays, sunk while it waits
         fillr(x + 2, y + 1, CW - 5, ROW - 2, lit ? c : fade(c, over ? 0.85 : 0.68));
-        const ob = hit(x + 2, y + 1, bw, ROW - 2, { tip: pressTip(t, k, on, name), ...pressOf(t, k, () => { if (!on) select(t, k); }) });
+        const ob = hit(x + 2, y + 1, bw, ROW - 2, { tip: pressTip(t, k, T.clip === k, name), ...pressOf(t, k, () => { if (!on) select(t, k); }) });
         if (ob) rect(x + 3, y + 2, bw - 1, ROW - 4, PAPER);
         const ic = ob ? c : PAPER, ix = x + 2 + ((bw - 4) >> 1), iy = y + ((ROW - 5) >> 1);
         if (on) rect(ix, iy, 5, 5, ic); else tri(ix, iy, ic);
@@ -3941,6 +3950,7 @@ function drawSession() {
       }
       if (on && used) box(x + 2, y + 1, CW - 5, ROW - 2, INK);       // playing: a white edge
       if (me) { box(x + 1, y, CW - 3, ROW, INK); box(x + 2, y + 1, CW - 5, ROW - 2, INK); }      // the chosen clip: a white edge two dots thick
+      if (pl === "arr" && used) arrEdge(x, y, me);
     }
     if (!mixView) {   // under the clips: the track's stop. Lit while one of its clips plays; it blinks while the stop waits for its bar
       const y = STOPY, going = T.clip >= 0, wait = T.queued === -2;
@@ -3994,7 +4004,7 @@ function drawSession() {
     const y = rowY(k);
     const over = hit(x + 1, y, W - x - 2, ROW - 1, { tip: "Launch scene " + (k + 1) + (snames[k] ? ", " + snames[k] : "") + ". Right-click to name it", click: () => send("w_scene", k), menu: () => sceneMenu(k) });
     // a scene waits for its bar while any track has its clip queued: it flashes. It is lit while every track that has a clip in its row plays that clip
-    const rows = [0, 1, 2, 3, 4, 5, 6, 7].map(tr), cue = rows.some((T) => T.queued === k), mine = rows.filter((T) => T.used >> k & 1), lit = cue ? blink : mine.length > 0 && mine.every((T) => T.clip === k);
+    const rows = [0, 1, 2, 3, 4, 5, 6, 7].map(tr), cue = rows.some((T) => T.queued === k), mine = [0, 1, 2, 3, 4, 5, 6, 7].filter((t) => rows[t].used >> k & 1), lit = cue ? blink : mine.length > 0 && mine.every((t) => slotPlays(t, rows[t].clip, k) === "session");     // (in their sessions: the arranger playing the same clips is no scene, 564)
     fillr(x + 2, y + 1, W - x - 4, ROW - 2, lit ? ACC.ok : over ? GREY : OFF);
     if (lit && !cue) box(x + 2, y + 1, W - x - 4, ROW - 2, INK);
     tri(x + 8, y + ((ROW - 5) >> 1), lit ? PAPER : over ? ACC.ok : DIM); ntext(x + 16, y + ty, String(snames[k] || k + 1), lit ? PAPER : snames[k] || over ? INK : DIM, W - x - 18);
@@ -10349,6 +10359,49 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.strips526Result = out; console.log("THE RETURNS AND THE MASTER ON THE ARRANGER page check", JSON.stringify(out));
     return out;
   },
+  // What the session view shows of who plays (docs/M0-AUDIT.md 564): a clip its session plays has a white edge, with the clock stopped
+  // too, a return's as a track's; one the arranger plays has a blue one, its block as at rest; a column that follows its arrangement has
+  // a grey name, whole grey when it is the chosen one, in the session and not in MIX. -> fdSelfTest.sess564Result
+  sess564: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => { mouse = { x: -1, y: -1 }; draw(performance.now()); };
+    const hex = (c) => (c[0] === "#" ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : c.match(/\d+/g).map(Number)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const t = 1, o = 4;                                 // a track, and one not looked at that stays chosen
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.strips = true; setArrange(false); mixView = false; rowTop = 0; await wait(200);
+    newClip(t, 0); send("w_toggle", t, 0, 0, 60); selectStrip(0, 0); await wait(300); send("w_slock", 0, 2, 16, 1, 0.7); await wait(300);
+    select(o, 3); send("w_arrback"); await wait(500); frame1();
+    // the slot's edge at its upper side, and its block just under the edge; the column's name, any dot of it; its header's block
+    const X = (c) => TOPX + c * CW, edge = (c, col) => is(X(c) + 30, rowY(0) + 1, col), block = (c, col) => is(X(c) + CW - 7, rowY(0) + ROW - 4, col);
+    const name = (c, col) => { for (let x = X(c) + 4; x < X(c) + 50; x++) for (let y = SY + 3; y < SY + 11; y++) if (is(x, y, col)) return true; return false; }, head = (c, col) => is(X(c) + 2, SY + 2, col);
+    const A = 8, cA = SCOL[0], ct = tcol(t), slot = (re) => hits.find((q) => re.test(q.tip || "")), hd = (nm) => hits.find((q) => (q.tip || "").startsWith(nm));
+    const tipT = () => slot(new RegExp("^Clip 1 of " + trackName(t) + "\\. The arranger is playing it\\. Click to choose it")), tipA = () => slot(/, its locks\. The arranger is playing it\. Click to choose it/);
+    // every row follows its arrangement: grey names, and nothing shown as about to play
+    out.grey = name(t, DIM) && !name(t, ct) && name(A, DIM) && !name(A, cA) && head(o, DIM) && head(t, OFF);
+    out.headTip = /^Track 2 .*\. It plays the arrangement: launch a clip or a scene and it plays its session\. Double-click/.test((hd("Track 2 ") || {}).tip || "") && (hd(SNAME[0] + ": ") || { tip: "" }).tip.includes(". It plays the arrangement: launch a clip");
+    out.restArr = !edge(t, INK) && !edge(t, ARRC) && !edge(A, INK) && !edge(A, ARRC);
+    // the arranger plays both: blue, the block as at rest, the button still a way to launch it
+    for (let q = 0; q < 9; q++) if (q === 8 || (tr(q).used & 1)) send("w_arrlay", q, 0, 64, 0); send("w_arrseek", 0); await wait(300); send("w_play", 1); await wait(600); frame1();
+    out.blue = edge(t, ARRC) && edge(A, ARRC) && follows(t) && follows(8) && tr(t).clip === 0 && stripSt(0).clip === 0;
+    out.blueRest = !block(t, ct) && !block(A, cA); out.blueTip = !!tipT() && !!tipA();
+    const scene = () => { const h = hits.find((q) => (q.tip || "").startsWith("Launch scene 1")); return !!h && is(h.x + 3, h.y + 4, ACC.ok); };
+    out.noScene = [0, 1, 2, 3, 4, 5, 6, 7].every((q) => !(tr(q).used & 1) || tr(q).clip === 0) && !scene();      // (every clip of scene 1 played by the arranger: no scene was launched)
+    select(t, 0); await wait(100); frame1(); out.blueChosen = is(X(t) + 30, rowY(0), INK) && edge(t, ARRC) && head(t, DIM); select(o, 3);
+    mixView = true; await wait(100); frame1(); out.mixOwn = name(t, ct) && !name(t, DIM); mixView = false; await wait(100);
+    send("w_play", 0); await wait(400); frame1(); out.stopArr = !edge(t, ARRC) && !edge(t, INK) && !edge(A, ARRC) && !edge(A, INK);
+    // launched in the session: white, the names in their colours; with the clock stopped the same, the return's as the track's
+    send("w_play", 1); await wait(300); send("w_launch", t, 0); send("w_sclip", 0, 0, 0, 0); await wait(600); frame1();
+    const white = () => edge(t, INK) && edge(A, INK) && block(t, ct) && block(A, cA) && name(t, ct) && name(A, cA) && !tipT() && !tipA();
+    for (let i = 0; i < 20 && !(tr(t).clip === 0 && tr(t).queued < 0 && stripSt(0).queued < 0); i++) { await wait(200); } frame1();
+    out.white = !follows(t) && !follows(8) && white();
+    send("w_play", 0); await wait(400); frame1(); out.whiteStopped = !(S.state[0] > 0) && white();
+    // .. and the return's own stop, with the clock stopped: it will not start with the others, as a track's
+    const sb = slot(/^Stop .*'s clip: it will not start with the others$/); out.stopTip = !!sb; if (sb) { sb.click(); await wait(400); frame1(); } out.stopped = !edge(A, INK) && stripSt(0).clip < 0 && edge(t, INK);
+    send("w_scene", 0); await wait(500); frame1(); out.scene = scene();      // (launched: lit)
+    out.ok = ["grey", "headTip", "restArr", "blue", "blueRest", "blueTip", "noScene", "scene", "blueChosen", "mixOwn", "stopArr", "white", "whiteStopped", "stopTip", "stopped"].every((k) => out[k]);
+    window.fdSelfTest.sess564Result = out; console.log("WHO PLAYS, IN THE SESSION page check", JSON.stringify(out));
+    return out;
+  },
   // What plays, Live's way (docs/M0-AUDIT.md 527): switching between SESSION, ARRANGE and MIX sends no ARR_MODE and changes
   // nothing heard; a stop launched on a track takes it to its session, its name DIM in the arranger, said once while the arranger
   // is shown; BACK TO ARRANGEMENT lit with its count in its tip; clicked, every track back, said, dark again. -> fdSelfTest.back527Result
@@ -10745,7 +10798,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.shown = s.length === 9 && dot(s[6].x + 3, s[6].y + 3) === PAL[5] && dot(s[0].x + 3, s[0].y + 3) === PAL[t]; out.markDefault = marks() === "DEFAULT";
     if (s[6]) await click(s[6].x + 6, s[6].y + 6);
     out.sky = !menu && model.tracks[t].col === 5 && tcol(t) === PAL[5] && heard() === nm() + " IS NOW SKY.";
-    mouse = { x: -1, y: -1 }; frame1(); out.header = dot(TOPX + t * CW + 8, SY + 2) === PAL[5];
+    send("w_launch", t, -1); await wait(400); mouse = { x: -1, y: -1 }; frame1(); out.header = dot(TOPX + t * CW + 8, SY + 2) === PAL[5]; send("w_arrback"); await wait(400);      // (on its session: grey while it follows its arrangement, 564)
     // the arranger's row: the same list
     setArrange(true); arrY = 0; await wait(300); frame1(); const ax = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x;
     mouse = { x: -1, y: -1 }; frame1(); out.arrRow = dot(ax + 1, ARY[t] + 1) === PAL[5];
@@ -11742,7 +11795,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

@@ -18458,3 +18458,17 @@ The owner's choice (18 December), in place of answer 13:
 
 `arr_blank` and `rec_may_launch` say it. The simulator has `page lay T N` and `page back`. Test: `tests/play563.txt`, which fails
 before the change; `tests/follow517.txt` is the empty project, unchanged but for its note.
+
+## 564. The session view shows who plays: the returns' clips with the clock stopped, the arranger's clips in blue, grey names (the owner, trying beta 20)
+
+Three things the owner saw on the page, in `web/js/main/05-session.js`:
+- A return's and the master's playing clip lost its white edge when the clock stopped, though Play starts it again; a track's kept it. Both
+  are now drawn by one rule, `slotPlays`. Their stop button too is lit with the clock stopped, and says so in a track's words.
+- A clip the arranger plays looked launched. It now has a blue edge (`ARRC`, two dots; one inside the white edge of the chosen clip), its block as
+  at rest and its button a play sign, and its tip says `The arranger is playing it`. With the clock stopped, a row that follows its arrangement
+  shows none: the timeline says what Play starts. A scene is lit only when its clips play in their sessions.
+- A column's name is grey (`DIM`) in the session while its track or strip follows its arrangement, its header whole grey when it is the chosen one, as a
+  row's name is grey in the arranger while it plays its session (527). In MIX the names keep their colours. The header's tip says
+  `It plays the arrangement: launch a clip or a scene and it plays its session`.
+
+Self-test `sess564`; `colour559` looks at the header's colour with its track on its session. `docs/WEB.md`: the ordered run is 75.

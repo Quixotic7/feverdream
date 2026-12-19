@@ -3069,6 +3069,49 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.strips526Result = out; console.log("THE RETURNS AND THE MASTER ON THE ARRANGER page check", JSON.stringify(out));
     return out;
   },
+  // What the session view shows of who plays (docs/M0-AUDIT.md 564): a clip its session plays has a white edge, with the clock stopped
+  // too, a return's as a track's; one the arranger plays has a blue one, its block as at rest; a column that follows its arrangement has
+  // a grey name, whole grey when it is the chosen one, in the session and not in MIX. -> fdSelfTest.sess564Result
+  sess564: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => { mouse = { x: -1, y: -1 }; draw(performance.now()); };
+    const hex = (c) => (c[0] === "#" ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : c.match(/\d+/g).map(Number)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const t = 1, o = 4;                                 // a track, and one not looked at that stays chosen
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.strips = true; setArrange(false); mixView = false; rowTop = 0; await wait(200);
+    newClip(t, 0); send("w_toggle", t, 0, 0, 60); selectStrip(0, 0); await wait(300); send("w_slock", 0, 2, 16, 1, 0.7); await wait(300);
+    select(o, 3); send("w_arrback"); await wait(500); frame1();
+    // the slot's edge at its upper side, and its block just under the edge; the column's name, any dot of it; its header's block
+    const X = (c) => TOPX + c * CW, edge = (c, col) => is(X(c) + 30, rowY(0) + 1, col), block = (c, col) => is(X(c) + CW - 7, rowY(0) + ROW - 4, col);
+    const name = (c, col) => { for (let x = X(c) + 4; x < X(c) + 50; x++) for (let y = SY + 3; y < SY + 11; y++) if (is(x, y, col)) return true; return false; }, head = (c, col) => is(X(c) + 2, SY + 2, col);
+    const A = 8, cA = SCOL[0], ct = tcol(t), slot = (re) => hits.find((q) => re.test(q.tip || "")), hd = (nm) => hits.find((q) => (q.tip || "").startsWith(nm));
+    const tipT = () => slot(new RegExp("^Clip 1 of " + trackName(t) + "\\. The arranger is playing it\\. Click to choose it")), tipA = () => slot(/, its locks\. The arranger is playing it\. Click to choose it/);
+    // every row follows its arrangement: grey names, and nothing shown as about to play
+    out.grey = name(t, DIM) && !name(t, ct) && name(A, DIM) && !name(A, cA) && head(o, DIM) && head(t, OFF);
+    out.headTip = /^Track 2 .*\. It plays the arrangement: launch a clip or a scene and it plays its session\. Double-click/.test((hd("Track 2 ") || {}).tip || "") && (hd(SNAME[0] + ": ") || { tip: "" }).tip.includes(". It plays the arrangement: launch a clip");
+    out.restArr = !edge(t, INK) && !edge(t, ARRC) && !edge(A, INK) && !edge(A, ARRC);
+    // the arranger plays both: blue, the block as at rest, the button still a way to launch it
+    for (let q = 0; q < 9; q++) if (q === 8 || (tr(q).used & 1)) send("w_arrlay", q, 0, 64, 0); send("w_arrseek", 0); await wait(300); send("w_play", 1); await wait(600); frame1();
+    out.blue = edge(t, ARRC) && edge(A, ARRC) && follows(t) && follows(8) && tr(t).clip === 0 && stripSt(0).clip === 0;
+    out.blueRest = !block(t, ct) && !block(A, cA); out.blueTip = !!tipT() && !!tipA();
+    const scene = () => { const h = hits.find((q) => (q.tip || "").startsWith("Launch scene 1")); return !!h && is(h.x + 3, h.y + 4, ACC.ok); };
+    out.noScene = [0, 1, 2, 3, 4, 5, 6, 7].every((q) => !(tr(q).used & 1) || tr(q).clip === 0) && !scene();      // (every clip of scene 1 played by the arranger: no scene was launched)
+    select(t, 0); await wait(100); frame1(); out.blueChosen = is(X(t) + 30, rowY(0), INK) && edge(t, ARRC) && head(t, DIM); select(o, 3);
+    mixView = true; await wait(100); frame1(); out.mixOwn = name(t, ct) && !name(t, DIM); mixView = false; await wait(100);
+    send("w_play", 0); await wait(400); frame1(); out.stopArr = !edge(t, ARRC) && !edge(t, INK) && !edge(A, ARRC) && !edge(A, INK);
+    // launched in the session: white, the names in their colours; with the clock stopped the same, the return's as the track's
+    send("w_play", 1); await wait(300); send("w_launch", t, 0); send("w_sclip", 0, 0, 0, 0); await wait(600); frame1();
+    const white = () => edge(t, INK) && edge(A, INK) && block(t, ct) && block(A, cA) && name(t, ct) && name(A, cA) && !tipT() && !tipA();
+    for (let i = 0; i < 20 && !(tr(t).clip === 0 && tr(t).queued < 0 && stripSt(0).queued < 0); i++) { await wait(200); } frame1();
+    out.white = !follows(t) && !follows(8) && white();
+    send("w_play", 0); await wait(400); frame1(); out.whiteStopped = !(S.state[0] > 0) && white();
+    // .. and the return's own stop, with the clock stopped: it will not start with the others, as a track's
+    const sb = slot(/^Stop .*'s clip: it will not start with the others$/); out.stopTip = !!sb; if (sb) { sb.click(); await wait(400); frame1(); } out.stopped = !edge(A, INK) && stripSt(0).clip < 0 && edge(t, INK);
+    send("w_scene", 0); await wait(500); frame1(); out.scene = scene();      // (launched: lit)
+    out.ok = ["grey", "headTip", "restArr", "blue", "blueRest", "blueTip", "noScene", "scene", "blueChosen", "mixOwn", "stopArr", "white", "whiteStopped", "stopTip", "stopped"].every((k) => out[k]);
+    window.fdSelfTest.sess564Result = out; console.log("WHO PLAYS, IN THE SESSION page check", JSON.stringify(out));
+    return out;
+  },
   // What plays, Live's way (docs/M0-AUDIT.md 527): switching between SESSION, ARRANGE and MIX sends no ARR_MODE and changes
   // nothing heard; a stop launched on a track takes it to its session, its name DIM in the arranger, said once while the arranger
   // is shown; BACK TO ARRANGEMENT lit with its count in its tip; clicked, every track back, said, dark again. -> fdSelfTest.back527Result
@@ -3465,7 +3508,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.shown = s.length === 9 && dot(s[6].x + 3, s[6].y + 3) === PAL[5] && dot(s[0].x + 3, s[0].y + 3) === PAL[t]; out.markDefault = marks() === "DEFAULT";
     if (s[6]) await click(s[6].x + 6, s[6].y + 6);
     out.sky = !menu && model.tracks[t].col === 5 && tcol(t) === PAL[5] && heard() === nm() + " IS NOW SKY.";
-    mouse = { x: -1, y: -1 }; frame1(); out.header = dot(TOPX + t * CW + 8, SY + 2) === PAL[5];
+    send("w_launch", t, -1); await wait(400); mouse = { x: -1, y: -1 }; frame1(); out.header = dot(TOPX + t * CW + 8, SY + 2) === PAL[5]; send("w_arrback"); await wait(400);      // (on its session: grey while it follows its arrangement, 564)
     // the arranger's row: the same list
     setArrange(true); arrY = 0; await wait(300); frame1(); const ax = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x;
     mouse = { x: -1, y: -1 }; frame1(); out.arrRow = dot(ax + 1, ARY[t] + 1) === PAL[5];
@@ -4462,7 +4505,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
