@@ -813,6 +813,18 @@ static void test_routes(void)
     snprintf(why, sizeof why, "soloed: %.4f; another track soloed: %.6f, %d voices; the track it feeds muted: %.6f, %d voices", through, shut, v, listen(0.5, 0), d_voices());
     ok("solo and mute follow a route: a soloed track is heard through the one it feeds, and muting that one silences it", through > 0.005f && shut < 1e-5f && v >= 0 && listen(0.3, 0) < 1e-5f, why);      /* (its voices play on, unheard: docs/M0-AUDIT.md 135) */
 
+    {                                                   /* a track that goes to the master and into another as well: soloed, the other is not heard (the owner, 575) */
+        int both, only;
+        sine_held(1);
+        route(AU_OUT(1), AU_IN(2), 1, 0);
+        only = (C(FC_TRACK_SOLO, 1, -1, 1, 0, 0, 0), P.t[1].nomst && q_open(1) && q_open(2) && q_shut(2));
+        P.t[1].nomst = 0;
+        both = q_open(1) && !q_open(2) && !q_open(3);
+        C(FC_TRACK_SOLO, 1, -1, 0, 0, 0, 0);
+        snprintf(why, sizeof why, "its only way out through track 3: %s; to the master too: track 3 %s", only ? "track 3 carries it" : "NOT heard", both ? "shut, track 2 heard" : "STILL OPEN");
+        ok("a soloed track is heard through another only when it has no way of its own to the master", only && both && q_open(2), why);
+    }
+
     sine_held(1);                                       /* notes sent on: track 2's clip plays track 4's sampler as well */
     C(FC_DEVICE_POWER, 1, -1, 1, 0, 0, 0);              /* its own instrument off: it is only a sequencer now */
     listen(0.5, 0);

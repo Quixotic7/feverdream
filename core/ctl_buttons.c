@@ -165,6 +165,8 @@ static int rec_new(const char *before)                  /* REC_CLIP sent and sai
         Q.playing && Q.tr[t].queued == c ? " from the next bar" : "");
     return 1;
 }
+int c_rec_new(void) { return rec_new(0); }
+int c_rec_takes(int t) { return rec_takes(t); }
 /* each tick: the new clip the Move began has ended, by whatever ended it, said once with the bars it came to */
 static void rnew_watch(void)
 {

@@ -177,10 +177,22 @@ void shift_step(int i)
             msg("NO EMPTY", "CLIP");
             return;
         }
+        if (Q.playing && c_rec_takes(C.trk)) {          /* the clock running: recorded into from its LAUNCH AT on, growing a bar at a time, until Record or Play (the owner, 576) */
+            int b;
+            for (b = 0; b < FD_NC && !fd_clip_blank(&P.t[C.trk].clip[b]); b++)
+                ;
+            if (b < FD_NC) {
+                C.spage[C.trk] = 0;
+                if (cmd(FC_LAUNCH, C.trk, b, 4, 0, 0, 0))     /* chosen first: the new clip goes into the chosen slot */
+                    c_rec_new();
+                return;
+            }
+        }
         {
             const float speed = c->speed;
             cmd(FC_LAUNCH, C.trk, k, 2, 0, 0, 0);       /* chosen, and playing from the next bar */
-            cmdq(FC_PARAM_SET, C.trk, k, DV_SEQ, CL_SPEED, -1, 0, speed, 0, 0);     /* at the speed of the one it was made from: which makes it a clip */
+            if (speed != 5)                             /* at the speed of the one it was made from. At the plain speed the slot stays a new one: Record and Play record a clip that grows into it (576) */
+                cmdq(FC_PARAM_SET, C.trk, k, DV_SEQ, CL_SPEED, -1, 0, speed, 0, 0);
         }
         C.spage[C.trk] = 0;
         {

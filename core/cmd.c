@@ -661,6 +661,7 @@ static int rec_land(void)
     touch_clip(t, c), touch_track(t);
     m_pad_sample(&P.t[t].slot[q->slot]);
     d_sample_lend(t, q->slot, q->buf, n, q->name);
+    m_au_fresh(cl);
     cl->au = (uint8_t)(q->slot + 1), cl->as = (float)((double)lat / n), cl->ae = (float)((double)(lat + body) / n);
     cl->ae = cl->ae > 1 ? 1 : cl->ae;
     cl->len = (uint16_t)steps, cl->speed = 5, cl->used = 1;
@@ -1806,6 +1807,7 @@ static int arr_lay(const fd_cmd *k, fd_reply *r)
 static void au_give(fd_clip *cl, int place, double n16, int from, int len)
 {
     const double e = (from + len) / n16;
+    m_au_fresh(cl);                                     /* (a new clip: LOOP as a new player's, its own; one that had a sound keeps its values) */
     cl->au = (uint8_t)(place + 1), cl->used = 1;
     cl->as = (float)(from / n16), cl->ae = (float)(fabs(e - 1) * n16 < 0.001 ? 1 : e > FD_AE_MAX ? FD_AE_MAX : e);
     cl->speed = 5;                                      /* (a step a sixteenth) */
@@ -3861,7 +3863,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                         return refuse_code(r, FD_E_REC_BUSY, REC_BUSY);     /* (461) */
                     break;                              /* (to the value it has: nothing is done, no step kept, 467) */
                 }
-                if (c >= 0 && c < FD_NC)                /* which clip it means */
+                if (c >= 0 && c < (dv == DV_SOUND && tr->type == TY_AUDIO ? FD_NCA : FD_NC))     /* which clip it means (a timeline's own too, whose LOOP values are its own: 574) */
                     tr->clip_sel = (uint8_t)c;
                 if (dv == DV_MIX && g_name && !(k->flags & FD_CF_CONT))     /* a pad held as a fader: its hold is a step of undo. A knob's turn, which names none, is not */
                     u_push_mix(g_name, t, k->a);
@@ -3913,6 +3915,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     b[SCB_TIME2] = (int16_t)(now * 30000.0f + 0.5f);
                 }
                 dev_set(t, dv, k->a, v);
+                if (dv == DV_SOUND && tr->type == TY_AUDIO)     /* (the clip's own: 574) */
+                    touch_clip(t, tr->clip_sel % FD_NCA);
             }
         }
         tr->pad_sel = pad0, tr->clip_sel = clip0, tr->lay_sel = lay0;
@@ -4819,6 +4823,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             else
                 edit(k, t, c);
         }
+        if (k->a == 0 && k->b >= 0)
+            m_au_fresh(cl);
         if (k->a == 0)
             cl->au = (uint8_t)(k->b < 0 ? 0 : k->b + 1), cl->as = 0, cl->ae = 1, cl->used = 1;
         else if (k->a == 1)

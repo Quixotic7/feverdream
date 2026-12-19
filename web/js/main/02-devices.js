@@ -100,7 +100,8 @@ function fromModel() {
   for (const [st, inst, pa] of q.locks || []) { const k = inst + ":" + pa; (lockAtSteps.get(k) || lockAtSteps.set(k, []).get(k)).push(st); }
   for (const a of lockAtSteps.values()) a.sort((m, n) => m - n);
   const whereAt = (d) => (id) => lockAtSteps.get(d.id + ":" + id);
-  const src = devAt(sel.t, 2), one = (d) => d ? params(CAT, d, lockAt(d), playAt(d), whereAt(d)) : new Map();
+  const src0 = devAt(sel.t, 2), lpq = src0 && tr(sel.t).type === 3 ? clipOf(model, sel.t, sel.c).lp : null, src = lpq ? { ...src0, p: { ...src0.p, ...Object.fromEntries(lpq.map((v, i) => [i, v])) } } : src0;      // (an audio track's player shows the chosen clip's values: 574)
+  const one = (d) => d ? params(CAT, d, lockAt(d), playAt(d), whereAt(d)) : new Map();
   par = one(src); mix = one(find(L, "mix")); seqPar = params(CAT, find(L, "seq")); stripPar = one(devAt(sel.t, 12));
   ins = [0, 1, 2, 3].map((i) => one(find(L, "ins", i)));
   insPlay = [0, 1, 2, 3].map((i) => { const d = find(L, "ins", i), m = d && now.get(d.id); return d ? params(CAT, d, null, m ? (id) => m.get(id) : null) : new Map(); });     // (as they play: for a SCOPE's picture, scPlayP)

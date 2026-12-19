@@ -496,10 +496,10 @@ int main(void)
         same = st_from_text(&b, ta, na);
         tb = st_to_text(&b, &nb);
         snprintf(d, sizeof d, "%zu bytes; clip 2: sound %d, %.3f to %.3f; LOOP %s, pitch %d; place 1 holds \"%s\"", na, b.t[AT].clip[2].au - 1,
-                 (double)b.t[AT].clip[2].as, (double)b.t[AT].clip[2].ae, (int)b.t[AT].synth[LP_MODE] == LM_SLICE ? "SLICE" : "?", (int)b.t[AT].synth[LP_PITCH], b.t[AT].slot[1].path);
+                 (double)b.t[AT].clip[2].as, (double)b.t[AT].clip[2].ae, (int)b.t[AT].clip[0].lp[LP_MODE] == LM_SLICE ? "SLICE" : "?", (int)b.t[AT].clip[0].lp[LP_PITCH], b.t[AT].slot[1].path);
         ok("an audio track is saved and opened as it was", same && na == nb && !memcmp(ta, tb, na) && b.t[AT].type == TY_AUDIO && b.t[AT].clip[2].au == 2
-           && fabsf(b.t[AT].clip[2].as - 0.125f) < 1e-6f && fabsf(b.t[AT].clip[2].ae - 0.625f) < 1e-6f && (int)b.t[AT].synth[LP_MODE] == LM_SLICE
-           && (int)b.t[AT].synth[LP_PITCH] == -5 && !strcmp(b.t[AT].slot[1].path, "page:TICKS") && b.t[AT].ins[0] == IN_GATE && b.t[AT].id_seq == 0, d);
+           && fabsf(b.t[AT].clip[2].as - 0.125f) < 1e-6f && fabsf(b.t[AT].clip[2].ae - 0.625f) < 1e-6f && b.t[AT].clip[0].lpon && (int)b.t[AT].clip[0].lp[LP_MODE] == LM_SLICE
+           && (int)b.t[AT].clip[0].lp[LP_PITCH] == -5 && (int)b.t[AT].clip[2].lp[LP_PITCH] == 0 && (int)b.t[AT].synth[LP_PITCH] == 0 && !strcmp(b.t[AT].slot[1].path, "page:TICKS") && b.t[AT].ins[0] == IN_GATE && b.t[AT].id_seq == 0, d);
         free(ta), free(tb);
     }
 
@@ -582,6 +582,42 @@ int main(void)
         d_sample_missing(AT, 1, 0);
         ok("a place there is not is refused", refused(FC_AUDIO_LAY, AT, -1, 0, 16, 0, 0), g_why);
         ok("and a track of another kind", refused(FC_AUDIO_LAY, 2, -1, 0, 0, 0, 0), g_why);
+    }
+
+    /* ---- LOOP's values are the clip's (docs/M0-AUDIT.md 574) */
+    {
+        fd_tline *const tl = &P.t[AT].tl;
+        fd_clip *const q = P.t[AT].clip;
+        static fd_project b;
+        const char *why = 0;
+        char *ta;
+        size_t na = 0;
+        double p1, p2;
+        (void)why;
+        fresh(120);
+        K(FC_AUDIO_LAY, AT, -1, -1, 0, 0, 0, 0);        /* a sine of a hundred frames a wave, one bar */
+        K(FC_ARR_EDIT, AT, -1, -1, 0, 4, 0, 0);         /* duplicated after itself */
+        snprintf(d, sizeof d, "%d items, clips %d and %d", tl->na, tl->arr[0].clip, tl->arr[1].clip);
+        ok("a timeline's audio clip duplicated is another clip", tl->na == 2 && tl->arr[0].clip != tl->arr[1].clip && q[tl->arr[1].clip].lpon, d);
+        {
+            const fd_cmd k = { FC_PARAM_SET, 0, 0, AT, (int16_t)tl->arr[1].clip, DV_SOUND, -1, LP_MODE, -1, (int32_t)src(), LM_WARP }, k2 = { FC_PARAM_SET, 0, 0, AT, (int16_t)tl->arr[1].clip, DV_SOUND, -1, LP_PITCH, -1, (int32_t)src(), 12 };
+            fd_cmd_apply(&k, 0, 0, 0), fd_cmd_apply(&k2, 0, 0, 0);
+        }
+        nout = 0;
+        w_play(1);
+        rec(4);
+        p1 = period(22050, 66150), p2 = period(110250, 154350);
+        snprintf(d, sizeof d, "PITCH 12 on the second alone: a wave every %.2f frames in the first, %.2f in the second; the chosen clip and the track %.0f %.0f", p1, p2, (double)q[0].lp[LP_PITCH], (double)P.t[AT].synth[LP_PITCH]);
+        ok("and its LOOP is its own: the first plays on as it was", fabs(p1 - 100) < 0.05 && fabs(p2 - 50) < 0.5 && P.t[AT].synth[LP_PITCH] == 0 && P.t[AT].clip_sel == 0, d);
+        w_play(0);
+        ta = st_to_text(&P, &na);
+        ok("kept with the project, a clip at a time", st_from_text(&b, ta, na) && b.t[AT].clip[tl->arr[1].clip].lp[LP_PITCH] == 12 && b.t[AT].clip[tl->arr[0].clip].lp[LP_PITCH] == 0, "");
+        free(ta);
+        fresh(120);                                     /* a project from before: its clips play by the track's values until one is turned */
+        q[0].lpon = 0, q[3] = q[0], P.t[AT].synth[LP_MODE] = LM_FREE, P.t[AT].synth[LP_PITCH] = -7;
+        ok("a clip of an older project plays by the track's values", m_au_vals(&P.t[AT], 0)[LP_PITCH] == -7 && m_au_vals(&P.t[AT], 3)[LP_PITCH] == -7, "");
+        set(AT, src(), LP_PITCH, 5);
+        ok("one turned takes them all with it and leaves the others", q[0].lpon && q[0].lp[LP_PITCH] == 5 && q[0].lp[LP_MODE] == LM_FREE && m_au_vals(&P.t[AT], 3)[LP_PITCH] == -7, "");
     }
 
     /* ---- a track's kind */

@@ -1916,7 +1916,9 @@ float dev_get(int track, int dv, int id)
         default: return c->dir;
         }
     case DV_SOUND:
-        if (t->type == TY_SYNTH || t->type == TY_AUDIO)
+        if (t->type == TY_AUDIO)                        /* the chosen clip's own (574) */
+            return id >= 0 && id < LP_NP ? m_au_vals(t, t->clip_sel)[id] : 0;
+        if (t->type == TY_SYNTH)
             return t->synth[id % FD_NSYNV];
         if (t->type == TY_KIT && t->slot[slot_of(t)].src == SRC_EXT)
             return t->slot[slot_of(t)].x[id % FD_NSYNV];
@@ -2011,7 +2013,18 @@ void dev_set(int track, int dv, int id, float v)
         }
         break;
     case DV_SOUND:
-        if (t->type == TY_SYNTH || t->type == TY_AUDIO) t->synth[id % FD_NSYNV] = v;
+        if (t->type == TY_AUDIO) {                      /* into the chosen clip, which from now on has values of its own (574); with no clip there, the track's */
+            fd_clip *q = &t->clip[t->clip_sel % FD_NCA];
+            if (id < 0 || id >= LP_NP)
+                break;
+            if (!q->used)
+                t->synth[id] = v;
+            else {
+                if (!q->lpon)
+                    memcpy(q->lp, t->synth, sizeof q->lp), q->lpon = 1;
+                q->lp[id] = v;
+            }
+        } else if (t->type == TY_SYNTH) t->synth[id % FD_NSYNV] = v;
         else if (t->type == TY_KIT && t->slot[slot_of(t)].src == SRC_DRUM) t->slot[slot_of(t)].d[id % DR_NP] = v;
         else if (t->type == TY_KIT && t->slot[slot_of(t)].src == SRC_EXT) t->slot[slot_of(t)].x[id % FD_NSYNV] = v;
         else t->slot[slot_of(t)].p[id % SM_NP] = v;

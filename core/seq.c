@@ -136,7 +136,21 @@ static int open_out(int t)                              /* some way of t's sound
 /* Mute and solo, with routes. A track's way out is itself and every track its sound passes through on the way to
  * the master, by any of its routes. It is shut if every way out has something muted on it. With something soloed,
  * a track is let by if it or anything on its way out is soloed (it is part of what was soloed), and its sound still
- * passes, without its own notes, if a soloed track's sound comes through it. */
+ * passes, without its own notes, if a soloed track's sound has no other way to the master than through it. A soloed track that goes to the
+ * master itself is heard by that way alone: a track it feeds besides is as shut as any that is not soloed, its sends with it (the owner, 575) */
+static unsigned carriers(int t)                         /* the tracks t's sound cannot do without: from each that does not go to the master itself, those it goes into */
+{
+    unsigned seen = 0, todo = P.t[t].nomst ? outs_of(t) : 0;
+    int u;
+    while (todo) {
+        for (u = 0; !(todo >> u & 1); u++)
+            ;
+        todo &= ~(1u << u), seen |= 1u << u;
+        if (P.t[u].nomst)
+            todo |= outs_of(u) & ~seen;
+    }
+    return seen & ~(1u << t);
+}
 static int gate(int t, int carry)
 {
     const unsigned mine = below(t) | 1u << t;
@@ -148,7 +162,7 @@ static int gate(int t, int carry)
     if (!solo || own)
         return 1;
     for (i = 0; carry && i < FD_NT; i++)                /* a soloed track's sound comes through this one */
-        if (P.t[i].solo && (below(i) >> t & 1))
+        if (P.t[i].solo && (carriers(i) >> t & 1))
             return 1;
     return 0;
 }

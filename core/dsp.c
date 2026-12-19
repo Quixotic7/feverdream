@@ -1213,6 +1213,7 @@ typedef struct {
     int fmode;                                          /* the mode the block before played in, or -1: FREE takes over where another left off */
     double fcyc;                                        /* FREE: the turn of the clip that has had its head */
     double ws, wlen, wrate, wloop, wt0;
+    float level;                                        /* LEVEL as the last block left it */
 } lp_t;
 static lp_t LP[FD_NT];
 static float WHANN[WG];
@@ -1364,9 +1365,10 @@ float d_loop_pos(int t)
 static void lp_render(int t, float *l, float *r, int n)
 {
     lp_t *z = &LP[t];
-    const float *v = P.t[t].synth;
-    const float level = v[LP_LEVEL] * v[LP_LEVEL] * 1.5625f;
     const fd_clip *c = z->armed && z->c >= 0 ? &P.t[t].clip[z->c] : 0;
+    const float *v = m_au_vals(&P.t[t], z->armed ? z->c : -1);     /* (the clip's own: 574) */
+    const float lev0 = z->h[0].on || z->h[1].on || z->w[0].on || z->w[1].on || !c ? z->level : v[LP_LEVEL] * v[LP_LEVEL] * 1.5625f, lev1 = c ? v[LP_LEVEL] * v[LP_LEVEL] * 1.5625f : z->level, levs = (lev1 - lev0) / (float)(n > 0 ? n : 1);     /* from the last block's to this one's, so one clip
+                                                                                                                    after another at another LEVEL is no click */
     const int slot = c ? c->au - 1 : -1;
     const sample_t *sm = slot >= 0 && slot < FD_NPAD ? &SAM[t][slot] : 0;
     int i, k;
@@ -1463,7 +1465,7 @@ static void lp_render(int t, float *l, float *r, int n)
                     if (++g->age >= g->len)
                         g->on = 0;
                 }
-                y *= level;
+                y *= lev0 + levs * (float)i;
                 l[i] += y, r[i] += y;
             }
         }
@@ -1517,13 +1519,14 @@ static void lp_render(int t, float *l, float *r, int n)
                     break;
                 }
             }
-            y *= h->g * level * edge;
+            y *= h->g * (lev0 + levs * (float)i) * edge;
             l[i] += y, r[i] += y;
             h->pos += h->inc, h->left -= h->inc;
             if (h->left <= LP_DOWN * h->inc && h->dg >= 0)      /* its piece is nearly played: down before the next one's sound is reached */
                 h->dg = -1.0f / LP_DOWN;
         }
     }
+    z->level = lev1;
 }
 
 /* ------------------------------------------------------------------ the calls */

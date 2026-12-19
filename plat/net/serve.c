@@ -412,7 +412,7 @@ static void on_message(int cl, const uint8_t *d, int n)
             int16_t v[4];
             memcpy(v, d + 1, 8);
             K[cl].t = (int16_t)(v[0] < 0 ? 0 : v[0] >= FD_NT ? FD_NT - 1 : v[0]);
-            K[cl].c = (int16_t)(v[1] < 0 ? 0 : ((v[1] & 0xff) >= FD_NC ? FD_NC - 1 : v[1] & 0xff) | (v[1] & 0x1f00));     /* (above the clip: which of an ELASTICAT's sounds the outline is of, w_tele) */
+            K[cl].c = (int16_t)(v[1] < 0 ? 0 : ((v[1] & 0xff) >= FD_NCA ? FD_NCA - 1 : v[1] & 0xff) | (v[1] & 0x1f00));     /* (the timeline's own clips too, 16 to 79: 573) */     /* (above the clip: which of an ELASTICAT's sounds the outline is of, w_tele) */
             K[cl].wa = v[2], K[cl].wb = v[3];           /* the stretch of the sample's outline it is looking at (a page that sends none: the whole) */
         }
         break;

@@ -488,6 +488,12 @@ static void write_clip(FILE *f, const fd_clip *q, int c)
                 }
                 if (q->au)                              /* what an audio track plays of it: the sound's place and one, and the stretch */
                     fprintf(f, "\"au\":[%d,%.6g,%.6g],", q->au, (double)q->as, (double)q->ae);
+                if (q->lpon) {                          /* LOOP's values of its own (574); a build before this one plays it by the track's */
+                    fprintf(f, "\"lp\":[");
+                    for (i = 0; i < LP_NP; i++)
+                        fprintf(f, "%s%.6g", i ? "," : "", (double)q->lp[i]);
+                    fprintf(f, "],");
+                }
                 if (q->tn || q->tseed) {                /* what TUMBLE plays of it: its seed, then the notes in the polygon */
                     fprintf(f, "\"tum\":[%d", q->tseed);
                     for (i = 0; i < q->tn; i++)
@@ -1774,6 +1780,18 @@ static void read_clip(const jn *x, fd_clip *c, int fmt)
             c->au = (uint8_t)(av[0] < 0 || av[0] > 16 ? 0 : av[0]);
             c->as = (float)(av[1] < 0 ? 0 : av[1] > 0.999 ? 0.999 : av[1]);
             c->ae = (float)(av[2] <= c->as ? 1 : av[2] > FD_AE_MAX ? FD_AE_MAX : av[2]);
+        }
+    }
+    {
+        double lv[LP_NP];
+        int i2;
+        if (jarr(jget(x, "lp"), lv, LP_NP) == LP_NP) {
+            for (i2 = 0; i2 < LP_NP; i2++) {
+                const fd_param *q2 = dev_param(dev_loop(), i2);
+                const double lo = q2->kind == K_CONT ? 0 : q2->min, hi = q2->kind == K_CONT ? 1 : q2->max;
+                c->lp[i2] = (float)(!(lv[i2] == lv[i2]) ? lo : lv[i2] < lo ? lo : lv[i2] > hi ? hi : lv[i2]);
+            }
+            c->lpon = 1;
         }
     }
     c->pages = (uint16_t)jnum(x, "pages", 1), c->la = (uint16_t)jnum(x, "la", 0), c->len = (uint16_t)jnum(x, "len", 16);

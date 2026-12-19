@@ -346,6 +346,8 @@ typedef struct {
      * number of steps is played at its own speed (565) */
     uint8_t au;
     float as, ae;
+    uint8_t lpon;               /* an audio clip has LOOP's values of its own, lp (574); 0: it plays by the track's, as every clip did before */
+    float lp[LP_NP];
     /* how it launches (docs/mockups/session/NOTES.md 2): mode CM_*; lat when, CL_* (CL_PROJ: as the project's
      * launch); fol what follows it, CF_*, once it has gone round `after` times (1..64) since it was launched */
     uint8_t mode, lat, fol, after;
@@ -612,6 +614,8 @@ void m_project_blank(fd_project *p);                   /* the same, every track 
 void m_demo(void);                                      /* the demo project, into an empty one (demo.c) */
 void m_track_init(fd_track *t, int idx, int type);
 void m_clip_init(fd_clip *c);
+void m_au_fresh(fd_clip *c);                            /* an audio clip given its first sound: LOOP's values its own, as a new player's (574) */
+const float *m_au_vals(const fd_track *k, int c);       /* LOOP's values as clip c plays by them: its own, else the track's */
 /* the starter presets. An engine's are counted and named; loading one sets the track's engine and all its values */
 int m_preset_n(int engine);
 const char *m_preset_name(int engine, int i);

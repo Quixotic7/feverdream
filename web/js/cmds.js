@@ -82,7 +82,7 @@ export const CALLS = {
   w_set: ["PARAM_SET", (t, dv, id, v) => {
     const x = X, L = x && x.lock, own = !!L && (L.t !== undefined ? L.t === t : dv !== DV_MIX || (!!x.sel && x.sel.t === t));     // (the lock context names its owner, the lane owner: a step chosen on a return locks only the return's values, BETA-18-REVIEW-2 R3, docs/M0-AUDIT.md 306)
     const lock = own && L.step >= 0 && (LOCKABLE.has(dv) || dv === DV_MIX) ? L : null;     // (the mixer too, of the track whose step is chosen: its level, pan and sends)
-    const c = lock ? lock.c : dv === DV_SEQ && x && x.sel && x.sel.t === t ? x.sel.c : -1;
+    const c = lock ? lock.c : (dv === DV_SEQ || (dv === 2 && x && x.au && x.au(t))) && x && x.sel && x.sel.t === t ? x.sel.c : -1;      // (LOOP's values are the audio clip's shown: 574)
     return F(t, c, id, lock ? lock.step : x && x.arm === false ? -2 : -1, x && x.inst ? x.inst(t, dv) | 0 : 0, v, { dv, lock: !!lock });      // -2: knob moves are not written (the top bar's third record button is off), so Record does not lock it on the playing step
   }],
   // a lock off the chosen step: one (parameter id of device inst), or with id -1 every lock on the step

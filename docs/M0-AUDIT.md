@@ -18558,3 +18558,42 @@ A trace of Chrome showed some thousand images read back from the graphics proces
 on the page's canvas: after some 4,000 of them Chrome stops drawing it with the graphics processor, for good. A fresh page with nothing but
 such reads goes from 60 to 4 frames a second. The page itself never reads its picture back; one left playing 25 minutes stayed at 60.
 `pix` in `web/js/main/09-selftest.js` reads a copy, made once a frame (`drawnN`).
+
+## 573. A timeline's own audio clip is shown its sound when the engine is the Move's (the owner, 19 December)
+
+"The waveform stops rendering in the clip view", and FIT said the clip holds no sound: the host took a page's chosen clip no further than 15
+(`plat/net/serve.c`, message 2), so for a clip of the timeline's own (16 to 79) it sent session clip 16's outline and length. The browser's own
+engine had no such limit, which hid it. Test: `web/host-test.mjs`.
+
+## 574. LOOP's values belong to the audio clip, not to the track (the owner: "each clip should be unique")
+
+MODE, GRID, PITCH, LENGTH, REVERSE, LEVEL and FOR were the track's, so every audio clip on it shared them, a duplicate with the clip it came from.
+- `fd_clip` has `lpon` and `lp[LP_NP]`; `lp_render` plays a clip by its own (`m_au_vals`). `dev_get` and `dev_set` on an audio track's player mean the chosen
+  clip; PARAM_SET takes the clip in c, a timeline's own too. A clip given its first sound starts as a new player does (`m_au_fresh`). LEVEL goes from
+  one clip's to the next's over a block, so it is no click.
+- A project from before: its clips play by the track's values, as they did, until one is turned; that one then has its own, all seven. Saved as "lp" in
+  the clip, format 6 stays; beta 20 plays such a clip by the track's values.
+- Page: the device shows the chosen clip's values. Turning one, or dragging the stretch in the device, with a linked item chosen on the timeline makes
+  the item its own first, as an edit of its notes does; before, only with the CLIP tab open.
+Tests: `audio-test` (the pitch of a clip and its duplicate, the file, an older project); self-test `audio574`.
+
+## 575. Solo: a track the soloed one feeds is heard only when it is needed (the owner, 19 December)
+
+Track 4, soloed, went to the master and into track 3 as well; track 3 was let through, with its own sends, so a delay was heard from a track that was
+not soloed. A soloed track's sound now passes through another only where it has no way to the master of its own (`carriers`, `core/seq.c`). Test: `seq-test`.
+
+## 576. Shift + Step 14 records a new clip while it plays (the owner, 19 December)
+
+It made a clip of one bar and launched it. With the clock running it is REC_CLIP now: from the clip's LAUNCH AT on, a bar longer for every bar, until
+Record (at the bar) or Play. With the clock stopped the slot is chosen; Record and Play then record a clip that grows into it (it was made one bar by being
+given its speed). On an audio or a TUMBLE track as before. Test: `tests/newclip576.txt`.
+
+## 577. A drag along an audio track's row lays the sound last used on it (the owner, 19 December)
+
+It laid the track's first session clip. The sound last dropped, laid or chosen there is laid now (`auBrush`), as a clip of its own where it is the timeline's;
+a double-click lays the whole of it. The C button shows a wave for it. LOOP's picture has FIND IN BROWSER in its right-click list, as a sampler's sound has.
+
+## 578. The loop's ends brought to the playhead (the owner, 19 December)
+
+LOOP STARTS AT THE PLAYHEAD and LOOP ENDS AT THE PLAYHEAD in the right-click list of the arranger's ruler, its loop strip and an empty place in a row. The
+other end stays, or goes along when the playhead is past it; the loop is turned on. Self-test `audio574`; `docs/WEB.md`: the ordered run is 78.

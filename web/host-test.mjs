@@ -361,6 +361,12 @@ try {
     const own = await until(() => (C2.peaks || []).length >= 2, 4000), p2 = (C2.peaks || []).find((q) => q.c === 2) || { w: [] }, p1 = (C2.peaks || []).find((q) => q.c === 1) || {};
     ok("the page's own client asks for clips' peaks and is given them as the browser's engine gives them", own && p2.t === 3 && p2.n === 64000 && p2.w.length === 128 && [...p2.w].join() === p.pk.join() && p1.n === 0, p2.n + " frames, " + p2.w.length + " peaks");
     ok("what moves says when an audio track's sounds have become others, that track's six bits alone", moved && still, m0 + " then " + m1);
+    // a timeline's own clip chosen (16 and up): its sound's length and outline come as a session clip's do (the owner's, docs/M0-AUDIT.md 573)
+    C2.send("w_audiolay", 3, -1, 32, 0);
+    const laid = await until(() => C2.model.tracks[3].clips.some((q) => q.i === 16 && q.au), 4000);
+    C2.port.postMessage({ sel: { t: 3, c: 16 } });
+    const seen = await until(() => C2.tele.live[1] > 1 && C2.tele.wave[4 + 100] > 100, 3000);
+    ok("a clip of the timeline's own is shown its sound: its length, its outline", laid && seen && Math.abs(C2.tele.live[1] - 64000 / 44100) < 0.01, "length " + C2.tele.live[1].toFixed(3) + " s, outline " + C2.tele.wave[4 + 10] + " and " + C2.tele.wave[4 + 100]);
     C2.close();
     PA.ws.close(), PB.ws.close();
   }

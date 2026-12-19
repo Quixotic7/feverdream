@@ -233,7 +233,9 @@ function audioSoundEdit(t, c, what) {
 function audioMenu(t, c) {
   const q = clipOf(model, t, c);
   if (!q.au) return;
+  const path = (model.tracks[t].sounds || [])[q.au[0] - 1] || "";
   openMenu(mouse.x, mouse.y, clipName(t, c), [
+    ...(path ? [{ label: "FIND IN BROWSER", tip: "Open the browser at the folder this sound's file lies in, with it chosen", pick: () => soundFind({ path, name: soundName(CAT, path) }) }] : []),
     { label: "TRIM TO THE STRETCH", tip: "Cut away what lies before the stretch's start and after its end: the clip's sound is then just what it plays. The new sound is kept with the project in a place of its own; other clips that play the old one are left alone. Undo goes back", pick: () => audioSoundEdit(t, c, 0) },
     { label: "NORMALIZE", tip: "Make the clip's sound as loud as it can be without clipping. The new sound is kept with the project in a place of its own; the file it came from is not touched. Undo goes back", pick: () => audioSoundEdit(t, c, 1) },
     { label: "SLICE TO KIT...", tip: "Cut the stretch into equal slices, a pad of a kit each, with a clip of notes on the kit's track that plays them in order: the same sound, now in pieces to play and rearrange", pick: () => setTimeout(() => sliceAsk(t, c), 0) }]);

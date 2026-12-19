@@ -3069,6 +3069,41 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.strips526Result = out; console.log("THE RETURNS AND THE MASTER ON THE ARRANGER page check", JSON.stringify(out));
     return out;
   },
+  // The owner's list on audio tracks (docs/M0-AUDIT.md 573 to 578): LOOP's values the clip's alone, from the device too, a linked item made its own by
+  // them; a drag along an audio row lays the sound last used; the sound found in the browser from its picture; the loop's ends brought
+  // to the playhead. -> fdSelfTest.audio574Result
+  audio574: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f) => { for (let i = 0; i < 60 && !f(); i++) await wait(100); frame1(); return !!f(); };
+    const t = 6, cl = (c) => clipOf(model, t, c), it = () => arrParse()[t], at = (p) => it().find((q) => q.at === p), heard = () => (flash && flash.text) || "", lp = (c, i) => (cl(c).lp ? cl(c).lp[i] : null);
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    const arrX0 = arrX, arrY0 = arrY, bop = ui.bopen; ui.bopen = false;
+    setArrange(true); send("w_tracktype", t, 3); send("w_arrback"); await wait(500); select(t, 0);
+    audioInto(t, { c: 0, why: "slot", fresh: true }, "KICK", (p) => send("w_builtin", t, p, 0), "builtin:0"); await till(() => cl(0).au && !layWaits.length);
+    audioInto(t, { c: -1, why: "line", at: 64 }, "SNARE", (p) => send("w_builtin", t, p, 1), "builtin:1"); await till(() => at(64) && !layWaits.length);
+    arrX = 0; arrY = 0; ui.abwd = 24; send("w_arrgrid", 0, 1); await wait(400); frame1(); frame1();
+    // a linked item, duplicated; the second's PITCH turned in the device, the DEVICES tab shown: it alone changes, and is its own
+    send("w_arrlay", t, 0, 16, 0); await till(() => at(0)); send("w_arredit", t, 0, 4, 0); await till(() => at(16)); out.linked = !at(0).own && !at(16).own;
+    ui.tab = 0; select(t, 0); lastPick = "item"; selArr = { t, at: 16 }; frame1(); send("w_set", t, 2, 2, 7); await till(() => at(16).own && lp(at(16).clip, 2) === 7);
+    out.alone = at(16).own && !at(0).own && lp(at(16).clip, 2) === 7 && lp(0, 2) !== 7;
+    select(t, at(16).clip); await wait(100); frame1(); out.shown = val(par.get(2)) === 7; select(t, 0); await wait(100); frame1(); out.shownOther = val(par.get(2)) !== 7;
+    // the sound last used: the snare, chosen on the timeline, is what a drag along the row lays; then the kick, its clip chosen
+    const ox = TOPX, gx = ox + TLW, X = (p) => gx + Math.round(p * BWD / 16) - Math.round(arrX), ev = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const pull = async (a, b) => { const y = ARY[t] + 5; ev("pointermove", X(a) + 2, y); frame1(); ev("pointerdown", X(a) + 2, y); for (let i = 1; i <= 4; i++) { ev("pointermove", X(a) + 2 + (X(b) - X(a) - 4) * i / 4, y); frame1(); } ev("pointerup", X(b) - 2, y); await till(() => at(a)); };
+    const place = (q) => cl(q.clip).au[0]; select(t, at(64).clip); await wait(100); frame1(); await pull(128, 160); out.snare = !!at(128) && place(at(128)) === place(at(64)) && at(128).len === 32 && at(128).clip !== at(64).clip;
+    selArr = null; select(t, 0); await wait(100); frame1(); await pull(192, 224); out.kick = !!at(192) && place(at(192)) === cl(0).au[0];
+    // the picture's list: the sound in the browser
+    select(t, 0); frame1(); menu = null; audioMenu(t, 0); out.find = !!menu && menu.items[0].label === "FIND IN BROWSER"; if (out.find) { const g0 = menu.items[0]; menu = null; g0.pick(); frame1(); out.found = ui.bopen && bcat === "SAMPLES" && bsel === "sampleKICK"; } ui.bopen = false;
+    // the loop from the playhead, by the ruler's list
+    send("w_arrloop16", 32, 64); send("w_arrseek16", 48); await wait(400); mouse = { x: gx + 40, y: SY + LSH + 4 }; frame1();
+    const ruler = () => hits.find((h) => /Click to move the playhead here/.test(h.tip || "")), pick = async (w) => { mouse = { x: gx + 40, y: SY + LSH + 4 }; frame1(); const r = ruler(); menu = null; if (r && r.menu) r.menu(); const m = menu && menu.items.find((q) => q.label === w); menu = null; if (m) m.pick(); await wait(400); frame1(); return [S.state[10] | 0, S.state[11] | 0].join(); };
+    out.start = (await pick("LOOP STARTS AT THE PLAYHEAD")) === "48,48" && heard() === "THE LOOP IS ON, BAR 4 TO BAR 7."; send("w_arrseek16", 60); await wait(300); out.end = (await pick("LOOP ENDS AT THE PLAYHEAD")) === "48,12";
+    send("w_arrseek16", 20); await wait(300); out.endBefore = (await pick("LOOP ENDS AT THE PLAYHEAD")) === "8,12"; out.strip = hits.some((h) => h.y === SY && h.h === LSH && h.menu);
+    send("w_arrloop", 0, 0); send("w_arrseek", 0); arrX = arrX0; arrY = arrY0; ui.bopen = bop; delete auLast[t]; await wait(200);
+    out.ok = ["linked", "alone", "shown", "shownOther", "snare", "kick", "find", "found", "start", "end", "endBefore", "strip"].every((q) => out[q]);
+    window.fdSelfTest.audio574Result = out; console.log("AUDIO TRACKS, THE OWNER'S LIST page check", JSON.stringify(out));
+    return out;
+  },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
   // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
   top567: async () => {
@@ -4587,7 +4622,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

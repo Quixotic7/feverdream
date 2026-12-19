@@ -148,6 +148,13 @@ void m_clip_init(fd_clip *c)
         m_trig_default(&c->t[i]);
 }
 
+void m_au_fresh(fd_clip *c)
+{
+    if (!c->au && !c->lpon)
+        memset(c->lp, 0, sizeof c->lp), dev_defaults(dev_loop(), c->lp, LP_NP), c->lpon = 1;
+}
+const float *m_au_vals(const fd_track *k, int c) { return c >= 0 && c < FD_NCA && k->clip[c].lpon ? k->clip[c].lp : k->synth; }
+
 static const float SYN_INIT[4][SY_NP] = {
     /* bass */ { 0, 1, -1, 0.12f, 0.35f, 0.5f, 0, 0, 0.38f, 0.25f, 0.72f, 0.5f, 0, 0.32f, 0.1f, 0.2f, 0, 0.4f, 0.7f, 0.18f, 0.6f, 0.7f, 0.4f, 0, 0, 0, 0.5f },
     /* lead */ { 0, 0, 0, 0.2f, 0.5f, 0, 0, 0.1f, 0.6f, 0.3f, 0.65f, 0.5f, 0, 0.4f, 0.4f, 0.3f, 0, 0.45f, 0.8f, 0.3f, 0.6f, 0.65f, 0.55f, 0, 0.05f, 0, 0.5f },

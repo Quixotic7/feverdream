@@ -461,12 +461,13 @@ const send1 = (f, ...a) => {
   if (f === "w_lockstep") return;                       // which step is chosen for locking is the page's own business: the lock rides in each command
   if (f === "w_mark") { if (!drag) gest.begin(); return; }
   if ((f === "w_pad" && a[2] > 0) || (f === "w_midiin" && (a[1] & 0xf0) === 0x90 && a[3] > 0)) zHandAt = performance.now();     // a note played by hand: ZONES' chosen zone follows it (zonesFollow)
-  const m = command(f, a, { lock: { t: loT(), c: loC(), step: lockStep }, sel, inst: instOf, arm: !noRec && ui.arm !== false });     // (the chosen step's owner, the lane owner: a return's step locks only the return's values, BETA-18-REVIEW-2 R3, 306)        // the call as a command (js/cmds.js): what it means is all in the record
+  const m = command(f, a, { lock: { t: loT(), c: loC(), step: lockStep }, sel, inst: instOf, arm: !noRec && ui.arm !== false, au: (q) => q >= 0 && q < 8 && tr(q).type === 3 });     // (the chosen step's owner, the lane owner: a return's step locks only the return's values, BETA-18-REVIEW-2 R3, 306)        // the call as a command (js/cmds.js): what it means is all in the record
   if (!m) return;
   { const t0 = m.k.t, i0 = !model || !(t0 >= 0 && t0 < 8) ? -1 : m.k.c >= 0 && m.k.c < 16 ? m.k.c : model.tracks[t0].clip | 0;     // the page's copy of its clip; with no session clip named, the track's chosen one (503)
     const bc = busyClip(m.name, m.k, i0 >= 0 ? { ...clipOf(model, t0, i0), i: i0 } : null); if (bc >= 0 && recSlot(m.k.t, bc)) { recBusy(m.k.t, bc); return false; } }     // (its clip being recorded into: not sent, 474)
   let flags = null;
-  if (arrange && ui.tab === 1 && isClipEdit(m.name, m.k) && m.k.c >= 0 && m.k.c < 16) {      // the first change to a linked item's notes, opened from the timeline: it becomes its own (the arranger's notes 1), one step of undo with the change
+  const auEdit = m.k.t >= 0 && m.k.t < 8 && tr(m.k.t).type === 3 && (m.name === "AUDIO_CLIP" || (m.name === "PARAM_SET" && m.k.dv === 2));      // an audio clip's stretch or its LOOP, from the device as from the clip's editor (574)
+  if (arrange && (auEdit || (ui.tab === 1 && isClipEdit(m.name, m.k))) && m.k.c >= 0 && m.k.c < 16) {      // the first change to a linked item's notes, opened from the timeline: it becomes its own (the arranger's notes 1), one step of undo with the change
     const it = arrChosen();
     if (ownTo && (!it || it.t !== ownTo.t || it.at !== ownTo.at)) ownTo = null;
     if (ownTo && ownTo.t === m.k.t && ownTo.from === m.k.c) m.k.c = ownTo.to, flags = FLAG_CONT;
@@ -524,6 +525,7 @@ function select(t, c) {
   if (t !== sel.t || showMaster) seldev = "";          // (a return's device chosen is not the track's: 297)
   showMaster = false; strip = -1; SQS = -1;            // (the steps' and modulators' owner with it, not a frame later: BETA-18-REVIEW-2 T4, 318)
   if (t !== sel.t && kit && model && model.tracks[t]) layChoose(t, model.tracks[t].pad | 0, model.tracks[t].laysel | 0);      // the layer that track's pad shows
+  if (model && S && t < 8 && tr(t).type === 3) auUsed(t, c);
   sel = { t, c };
   node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.a > 0 || wz.b < 1 ? wz.b : 0, wp: wz.wp | 0 } });
 }
