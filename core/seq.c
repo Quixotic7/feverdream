@@ -606,7 +606,7 @@ void q_arr_mode(int on)
 float q_arr_frac(void)                                  /* how far through its bar the timeline is */
 {
     const float f = ((float)(Q.apos & 15) + 1.0f - (float)(g_anext - Q.tick) / (float)FD_STEP) / 16.0f;
-    return Q.playing ? (f < 0 ? 0 : f > 1 ? 1 : f) : 0;
+    return Q.playing ? (f < 0 ? 0 : f > 1 ? 1 : f) : (float)(Q.apos & 15) / 16.0f;     /* (with the clock stopped, the sixteenth it stands on: 568) */
 }
 
 /* The host's own (docs/M0-AUDIT.md 100). A count-in: with Record on, Play is answered by so many bars of the

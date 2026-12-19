@@ -3082,8 +3082,16 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     key(false); await wait(400); out.stops = !(S.state[0] > 0); send("w_arrseek", 4); await wait(300); key(false); await wait(400); out.goesOn = S.state[0] > 0 && near(64);
     send("w_play", 0); await wait(300); mouse = { x: -1, y: -1 }; draw(performance.now()); const b = hits.find((h) => (h.tip || "").startsWith("Play. Space. With Shift"));
     if (b) { const was = mods.shift; mods.shift = true; b.click(); mods.shift = was; await wait(400); } out.button = !!b && S.state[0] > 0 && near(48);
+    // the playhead with the clock stopped: where it was stopped or put, to the sixteenth, not at its bar's start (568): a click on the ruler at GRID 1/16, then at BAR
+    send("w_play", 0); send("w_arrloop", 0, 0); await wait(300); const bop = ui.bopen; ui.bopen = false; setArrange(true); arrX = 0; ui.abwd = 96; send("w_arrgrid", 4, 3); await wait(400);
+    const frame1 = () => { draw(performance.now()); }, ruler = () => hits.find((h) => /Click to move the playhead here/.test(h.tip || "")); mouse = { x: TOPX + TLW + 30, y: SY + LSH + 4 }; frame1();
+    const clickAt = async (p) => { const r = ruler(); if (r) r.click({ x: TOPX + TLW + Math.round(p * BWD / 16) + 1, y: r.y + 2 }); await wait(400); mouse = { x: -1, y: -1 }; frame1(); const g = Math.round(at()); mouse = { x: TOPX + TLW + 30, y: SY + LSH + 4 }; frame1(); return g; };
+    const lineAt = (p) => { mouse = { x: -1, y: -1 }; frame1(); const d = window.fdSelfTest.dot(TOPX + TLW + Math.round(p * BWD / 16), ARY[7] + 4), e = [1, 3, 5].map((i) => parseInt(HEADC.slice(i, i + 2), 16)); const ok = Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; mouse = { x: TOPX + TLW + 30, y: SY + LSH + 4 }; frame1(); return ok; };
+    out.grid16 = (await clickAt(22)) === 22 && lineAt(22) && !lineAt(16); send("w_arrgrid", 0, 3); await wait(300); out.gridBar = (await clickAt(22)) === 16 && lineAt(16);
+    send("w_arrseek16", 5); await wait(300); key(false); await wait(600); key(false); await wait(400); out.stopsWhere = !(S.state[0] > 0) && Math.round(at()) > 5 && Math.round(at()) < 16;
+    ui.bopen = bop;
     send("w_play", 0); send("w_arrloop", 0, 0); send("w_arrseek", 0); await wait(300);
-    out.ok = ["start", "moved", "startPlaying", "loop", "stops", "goesOn", "button"].every((q) => out[q]);
+    out.ok = ["start", "moved", "startPlaying", "loop", "stops", "goesOn", "button", "grid16", "gridBar", "stopsWhere"].every((q) => out[q]);
     window.fdSelfTest.top567Result = out; console.log("PLAY FROM THE TOP page check", JSON.stringify(out));
     return out;
   },

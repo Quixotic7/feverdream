@@ -18516,3 +18516,10 @@ not: PLAY a 2 (Move's retrigger) began the clips again and left the arrangement'
 - Move: Shift + Play (and Note/Session held + Play): `PLAY FROM` / `START` or `LOOP`, said "From the start", "From the loop's start, bar N".
 - Page: Shift + Space, and Shift + a click on Play. Plain Play and Space go on from where it stopped, as before.
 - Tests: `tests/top567.txt` (the simulator's state has `apos`, and `page loop BAR N`); self-test `top567`; `docs/WEB.md`: the ordered run is 77.
+
+## 568. With the clock stopped the arranger's playhead stands on its sixteenth, not at its bar's start (the owner, trying beta 20)
+
+The owner: "the playhead in arranger always stops on or jumps to the nearest bar when you click. It should use the grid size". The engine had it right:
+a stop and a click on the ruler (GRID's line) leave `Q.apos` on a sixteenth, and Play goes on from there. `q_arr_frac` told the page 0 with the
+clock stopped, so the playhead, the position in the top bar and a paste at the playhead were at the bar's start. It tells the sixteenth now.
+Self-test: `top567`, a click at GRID 1/16 and at BAR, and a stop within a bar.
