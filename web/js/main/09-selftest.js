@@ -2343,6 +2343,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   // chosen through the picker's own change. -> fdSelfTest.x3Result
   x3: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const until = async (f, ms = 10000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await wait(50); frame1(); };      // (what it waits for itself, not a fixed time: a busy machine takes longer to read a file, 562)
     const wav = (name) => { const n = 4410, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, s) => [...s].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
       w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
       v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
@@ -2359,18 +2360,18 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       ui.bopen = false; select(st, 0); frame1();                        // (set-ups: the browser folded, the sampler track chosen)
       const mx = TOPX + 3 * CW, my = SY + HEAD + 20;
       // 1. a track shown: the file loads into its sampler, as before
-      dropAt(wav("x3beep.wav"), mx, my); await wait(800); frame1();
+      dropAt(wav("x3beep.wav"), mx, my); await until(() => /^LOADED X3BEEP/.test(heard()) && kept() !== k0 && devs() !== d0);
       out.tWords = heard(); out.tLoaded = /^LOADED X3BEEP/.test(out.tWords) && kept() !== k0;
-      for (let i = 0; i < 3 && devs() !== d0; i++) { send("w_undo", 0); await wait(300); }
+      for (let i = 0; i < 3 && devs() !== d0; i++) { const d = devs(); send("w_undo", 0); await until(() => devs() !== d); }
       for (const k of [...userSamples.keys()]) if (!JSON.parse(k0).includes(k)) userSamples.delete(k);
       keepSamples();
       const k1 = kept(), d1 = devs();
       // 2. return A shown: a file let go on the page changes nothing, and the words are said
       selectStrip(0); frame1();                                         // (set-up: return A shown, the sampler track behind it)
-      dropAt(wav("x3beep.wav"), mx, my); await wait(800); frame1();
+      say(""); dropAt(wav("x3beep.wav"), mx, my); await until(() => heard() !== ""); await wait(800); frame1();      // (then long enough for a load it should not make)
       out.rWords = heard(); out.rRefused = out.rWords === "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: X3BEEP.WAV IS NEITHER." && kept() === k1 && devs() === d1 && sel.t === st && showMaster;
       // 3. the picker answering while return A is shown: the same
-      say(""); pick(wav("x3pick.wav")); await wait(800); frame1();
+      say(""); pick(wav("x3pick.wav")); await until(() => heard() !== ""); await wait(800); frame1();
       out.pWords = heard(); out.pRefused = out.pWords === "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: X3PICK.WAV IS NEITHER." && kept() === k1 && devs() === d1;
       out.clean = kept() === k0 && devs() === d0;
     }

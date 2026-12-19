@@ -18338,7 +18338,7 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 - `docs/WEB.md`: a track's colour; the ordered run is 72 (`colour559` after `colour558`).
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 72 of
-72 and 72 of 72, `restored.ok` true for every test of both.
+72 and 71 of 72 (`x3`, whose wait for a file to load was too short: 562), `restored.ok` true for every test of both.
 
 ## 560. Taller rows in the arranger, and the notes of their clips (docs/ARRANGER-FEEDBACK-SPEC.md 4, page part; answer 7)
 
@@ -18380,6 +18380,18 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
   half alone; REV; FREE; an item that starts part way in; another sound in its place asked for again; nothing at 30 dots.
   `web/host-test.mjs`: the page's own client asks a host for two clips' peaks and is given them.
 - `docs/WEB.md`: the audio clips; the ordered run is 74 (`sound561` after `tall560`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 74 of
+74 and 74 of 74, `restored.ok` true for every test of both.
+
+## 562. `x3` waits for the sound to load, not for a fixed time (the design session's answer on 559's gates)
+
+- In one ordered run of 559, `x3` failed: the sound file it drops on a track had not loaded 800 ms later, and its `LOADED X3BEEP`
+  came in the test's next step. Nothing in the page was wrong.
+- `web/js/main/09-selftest.js` (`x3`): it waits for the load itself, its words, the page's own copy of the sound and the track's
+  devices in the project, up to 10 s; for each undo, until the project has changed; and for a refusal's words, then 800 ms
+  more, in which a load that should not come would. What it checks is as it was.
+- Seen with a file made to take 2 s to read: the test as it was fails, this one passes.
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 74 of
 74 and 74 of 74, `restored.ok` true for every test of both.
