@@ -2366,17 +2366,22 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       for (const k of [...userSamples.keys()]) if (!JSON.parse(k0).includes(k)) userSamples.delete(k);
       keepSamples();
       const k1 = kept(), d1 = devs();
-      // 2. return A shown: a file let go on the page changes nothing, and the words are said
+      // 2. return A shown: a file let go on its own panel changes nothing, and the words are said (on a track's column it goes to that track, 591: last)
       selectStrip(0); frame1();                                         // (set-up: return A shown, the sampler track behind it)
-      say(""); dropAt(wav("x3beep.wav"), mx, my); await until(() => heard() !== ""); await wait(800); frame1();      // (then long enough for a load it should not make)
+      say(""); dropAt(wav("x3beep.wav"), mx, TABY + 60); await until(() => heard() !== ""); await wait(800); frame1();      // (then long enough for a load it should not make)
       out.rWords = heard(); out.rRefused = out.rWords === "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: X3BEEP.WAV IS NEITHER." && kept() === k1 && devs() === d1 && sel.t === st && showMaster;
       // 3. the picker answering while return A is shown: the same
       say(""); pick(wav("x3pick.wav")); await until(() => heard() !== ""); await wait(800); frame1();
       out.pWords = heard(); out.pRefused = out.pWords === "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: X3PICK.WAV IS NEITHER." && kept() === k1 && devs() === d1;
       out.clean = kept() === k0 && devs() === d0;
+      // 4. still shown, let go on the sampler's column: that track is chosen, and it loads there
+      say(""); dropAt(wav("x3col.wav"), TOPX + st * CW + 20, my); await until(() => /^LOADED X3COL/.test(heard())); out.column = /^LOADED X3COL/.test(heard()) && !showMaster && sel.t === st && kept() !== k0;
+      for (let i = 0; i < 3 && devs() !== d0; i++) { const d = devs(); send("w_undo", 0); await until(() => devs() !== d, 2000); }
+      for (const k of [...userSamples.keys()]) if (!JSON.parse(k0).includes(k)) userSamples.delete(k);
+      keepSamples();
     }
     ui.bopen = was.bopen; select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
-    out.ok = st !== undefined && out.tLoaded && out.rRefused && out.pRefused && out.clean;
+    out.ok = st !== undefined && out.tLoaded && out.rRefused && out.pRefused && out.clean && out.column;
     window.fdSelfTest.x3Result = out; console.log("X3 A SOUND FILE WITH A RETURN SHOWN page check", JSON.stringify(out));
     return out;
   },

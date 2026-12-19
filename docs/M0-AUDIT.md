@@ -18689,7 +18689,8 @@ stays; with Cmd, or a second finger held, it is as it was. In FREE only the mark
 ## 591. A sound file let go on a track's column or row goes to that track (the Nettle review's 4)
 
 Only an audio track was looked for under the pointer; a file let go on a kit went into the chosen clip of an audio track elsewhere. The track under the pointer is the one
-now, and is chosen. A synth, an empty track, a return and the master say they cannot hold it, and nothing changes. The file is read for the track it was let go
+now, and is chosen. A synth, an empty track, a return and the master say they cannot hold it, and nothing changes. With a return shown (352) a file let go on its panel is refused as before; on a
+track's column it goes there, and that track is shown. The file is read for the track it was let go
 on, whichever is chosen by the time it is read. A file let go on an audio track was loaded and then said to be unreadable: the words named things that
 function no longer had. Self-test `four588`; `docs/WEB.md`: the ordered run was 81 with it.
 
