@@ -1532,7 +1532,7 @@ static void row_stop(int h, int k)
     fd_play *p = h < FD_NT ? &Q.tr[h] : &Q.sx[(h - FD_NT) % 3];
     if (p->queued == k) {                               /* a wait for the row ends; one for another row's clip still starts (V2, 330) */
         p->queued = -1;
-        if (h < FD_NT && p->clip >= 0 && p->clip != k && p->clip < FD_NCA && !P.t[h].clip[p->clip].used)
+        if (p->clip >= (h < FD_NT ? 0 : FD_NC) && p->clip != k && p->clip < FD_NCA && !m_tclips(&P, h)[p->clip].used)     /* (a strip's own clip too: 554) */
             launch_at(h, -1, q_when(h, -1));            /* (.. and a track whose wait was all that let it play on a slot emptied before stops at its launch time, as
                                                            a delete's does: clip-fuzz's seed 693, 533) */
     }

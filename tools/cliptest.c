@@ -2293,6 +2293,36 @@ static void test_pins553(void)
     ok("an item's own clip let go while its track waits for it or plays it in its session: as a clip deleted (553)", a && b && c && d, why);
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
 }
+static void test_pins554(void)
+{
+    char why[400];
+    int way, res[2] = { 0, 0 }, own;
+    /* a return plays its timeline's own clip, which an undo empties while a launch waits; that wait dropped, by its clip moved to the master or its row taken
+     * out: the return stops at its launch time, as a track does (533; clip-fuzz's seed 4569) */
+    for (way = 0; way < 2; way++) {
+        fresh();
+        slock(0, 0, 0, 0, 0.3f), slock(0, 3, 0, 0, 0.5f);
+        C(FC_ARR_PUT, FD_NT, -1, 0, 2, 0, 0);
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+        C(FC_CLIP_MOVE, FD_NT, 0, FD_NT + 2, 11, 0, 0), own = stl(0)->arr[0].clip;
+        play(0.1);
+        res[way] = own >= FD_NC && Q.sx[0].clip == own;
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        C(FC_LAUNCH, FD_NT, 3, 0, 0, 0, 0);
+        res[way] &= !P.sclip[0][own].used && Q.sx[0].clip == own && Q.sx[0].queued == 3;
+        if (way)
+            C(FC_SCENE_OP, -1, -1, 3, 3, 0, 0);
+        else
+            C(FC_CLIP_MOVE, FD_NT, 3, FD_NT + 2, 1, 0, 0);
+        res[way] = res[way] ? Q.sx[0].queued == -2 ? 1 : -1 : 0;
+        play(2.5);
+        res[way] = res[way] == 1 && Q.sx[0].clip == -1 ? 1 : res[way] == 1 ? -2 : res[way];
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    snprintf(why, sizeof why, "its wait's clip moved away %d, its row taken out %d (1: stops)", res[0], res[1]);
+    ok("a return left on an emptied own clip of its timeline stops once the launch it waits for is gone (554)", res[0] == 1 && res[1] == 1, why);
+}
 static void test_pins546(void)
 {
     char why[200];
@@ -2333,6 +2363,7 @@ int main(void)
     test_pins546();
     test_pins552();
     test_pins553();
+    test_pins554();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

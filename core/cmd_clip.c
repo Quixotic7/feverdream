@@ -49,7 +49,8 @@ void clip_player_leave(int t, int c)
         q_rec_gone(t, c);                               /* (a wait a new clip's recording keeps on it, too: clip-fuzz's seed 911, 519) */
     if (p->queued == c)
         p->queued = -1;
-    if (p->queued == -1 && p->clip >= 0 && (p->clip == c || (!SXT(t) && p->clip < FD_NCA && !cx_clip(t, p->clip)->used)))
+    if (p->queued == -1 && p->clip >= 0 && (p->clip == c || ((!SXT(t) || p->clip >= FD_NC) && p->clip < FD_NCA && !cx_clip(t, p->clip)->used)))     /* (a strip holds its chosen
+                                                           session clip, used or not; an own clip of its timeline is as a track's: clip-fuzz's seed 4569, 554) */
         cx_launch_at(t, -1, q_when(t, -1));
 }
 /* the timeline's hold on session clip c of track t (or strip, FD_NT + s: 515), which is about to leave it: how many items play it, how many own clips

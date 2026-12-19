@@ -510,9 +510,11 @@ static const step PIN846[] = { { S_SCENE, 0, 0, 1, 3, 0 }, { S_LAUNCH, 6, 15, 1,
 static const step PIN2295[] = { { S_MOVE, 6, 1, 2, 3, 0 }, { S_REC_START, 6, 7, 0, 0, 0 }, { S_LAUNCH, 6, 2, 1, 0, 0 }, { S_SCENE, 0, 0, 0, 3, 0 }, { S_LAUNCH, 6, 6, 0, 0, 0 } };
 /* a recording withdrawn gives back a wait on an item's own clip, and the item is taken out (553) */
 static const step PIN3165[] = { { S_EDIT, 0, 1, 3, 6, 32 }, { S_REC_START, 0, 3, 0, 0, 0 }, { S_REC_NOW, 0, 0, 0, 0, 0 }, { S_EDIT, 0, 0, 7, 5, 24 } };
+/* a return left on its timeline's own clip, emptied by an undo, its wait then moved away (554) */
+static const step PIN4569[] = { { S_MOVE, 8, 0, 10, 11, 0 }, { S_TIME, 0, 0, 0, 0, 1 }, { S_UNDO, 0, 0, 0, 0, 0 }, { S_LAUNCH, 8, 3, 1, 0, 0 }, { S_MOVE, 8, 3, 10, 1, 0 } };
 static int pins(void)
 {
-    static const struct { const char *name; const step *seq; int n; } PIN[] = { { "720", PIN720, 4 }, { "933", PIN933, 6 }, { "827", PIN827, 3 }, { "83", PIN83, 3 }, { "846", PIN846, 3 }, { "2295", PIN2295, 5 }, { "3165", PIN3165, 4 } };
+    static const struct { const char *name; const step *seq; int n; } PIN[] = { { "720", PIN720, 4 }, { "933", PIN933, 6 }, { "827", PIN827, 3 }, { "83", PIN83, 3 }, { "846", PIN846, 3 }, { "2295", PIN2295, 5 }, { "3165", PIN3165, 4 }, { "4569", PIN4569, 5 } };
     int i, k, rule, fails = 0;
     char why[600];
     for (i = 0; i < (int)(sizeof PIN / sizeof PIN[0]); i++)

@@ -18298,3 +18298,17 @@ failing; `make move` builds.
 
 Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; clip-fuzz, 1,000 seeds, 0
 failing; `make move` builds.
+
+## 554. A return or the master left on an emptied own clip of its timeline (clip-fuzz's seed 4569)
+
+- The cause: 533's stop, for a track left on an emptied slot when its last wait is dropped, passes over the returns and the
+  master, whose player always holds its chosen clip, used or not. That is so of their session clips; an own clip of their
+  timeline (16 to 79, 515) is played as a track's is. A return playing one that an undo had emptied, with a launch waiting,
+  stayed on it once that launch's clip was moved away or its row taken out.
+- The fix, by 533's rule: the same stop, at its launch time, for a strip that plays an emptied own clip (`clip_player_leave`,
+  `core/cmd_clip.c`; `row_stop`, `core/cmd.c`). Its session clips are as before.
+- Tests: `tools/cliptest.c` `test_pins554` (the wait's clip moved to the master; its row taken out); `tools/clipfuzz.c`: seed 4569's
+  five steps pinned. Both fail before the fix and pass after it. The fault is older than the round (`b501df1`).
+- clip-fuzz over 5,000 seeds: 0 failing.
+
+Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; `make move` builds.
