@@ -18622,3 +18622,15 @@ FILE, EXPORT STEMS: the arrangement as a WAV for each track, RETURN A and RETURN
 EXPORT AS A WAV FILE followed the master's level, which is the volume one listens at: a song worked on quietly came out as quiet, 31 dB down for one at
 0.135. It is rendered with the master at 0 dB now, always; DRIVE, GLUE, the master's effects and the limiter are in it as before. A level the master's own
 clip or a lane on the timeline moves is still followed. Stems never had the master's level. Self-test `render579` (its `level`).
+
+## 582. An item just copied is the one the clip view shows (the owner, 20 December)
+
+An audio clip copied on the timeline by Alt and a drag was marked as chosen there, while the clip view and the device went on with the clip it was copied
+from, so an edit meant for the copy changed the first. The page cannot know the copy's clip until the engine has made it, and nothing went back to ask.
+`arrPick` chooses the item at once and shows its clip when the engine's answer and its revision are here. It serves every way an item is made or changed:
+Alt and a drag, PASTE HERE, DUPLICATE, a drag along an empty row, a double-click, a move along a row or to another, the left edge. A sound dropped on the timeline
+shows its new clip too. What the person chooses meanwhile stands. Self-tests `items524` (`altShown`), `audio574` (`copyShown`, `copyEdited`, `dupShown`).
+
+## 583. MOVE LOOP TO PLAYHEAD (the owner, 20 December)
+
+First in the lists of audit 578: the loop goes to the playhead, as long as it was, and is on. Self-test `audio574` (`moved`).

@@ -2930,6 +2930,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const n0 = items(t).length, w0 = itemWords(t, at(t, base + 64));
     await dragTo(bx(base + 64) + 8, ry(t), bx(base + 96) + 8, ry(t), { altKey: true });
     out.ghostCopy = !!mid && mid.copy === true && mid.t === t;
+    out.altShown = sel.t === t && sel.c === at(t, base + 96).clip;
     out.altCopy = items(t).length === n0 + 1 && !!at(t, base + 64) && !!at(t, base + 96) && heard() === w0 + " IS COPIED TO BAR " + ((base + 96) / 16 + 1) + ".";
     // Alt and a drag onto another track's row: an own copy there
     const m0 = items(t2).length;
@@ -2947,7 +2948,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       await dragTo(bx(base + 64) + 8, ry(t), bx(base + 256) + 8, ry(au), { altKey: true });
       out.audioRefused = items(au).length === a0 && items(t).length === n2 && heard() === "AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + (names[t] || "TRACK " + (t + 1)) + ".";
     }
-    out.ok = out.renameFirst && out.tipLinked && out.boxOpen && out.linkedNamed && out.tipOwn && out.ownNamed && out.ghostCopy && out.altCopy && out.ghostOnRow && out.altOther
+    out.ok = out.renameFirst && out.tipLinked && out.boxOpen && out.linkedNamed && out.tipOwn && out.ownNamed && out.ghostCopy && out.altCopy && out.altShown && out.ghostOnRow && out.altOther
       && out.copyUndo && out.audioRefused === true;
     arrX = arrX0;                                       // (the arranger scrolled back as found: the view is the page's, not the project's)
     window.fdSelfTest.items524Result = out; console.log("THE ARRANGER'S ITEMS page check", JSON.stringify(out));
@@ -3099,8 +3100,16 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const ruler = () => hits.find((h) => /Click to move the playhead here/.test(h.tip || "")), pick = async (w) => { mouse = { x: gx + 40, y: SY + LSH + 4 }; frame1(); const r = ruler(); menu = null; if (r && r.menu) r.menu(); const m = menu && menu.items.find((q) => q.label === w); menu = null; if (m) m.pick(); await wait(400); frame1(); return [S.state[10] | 0, S.state[11] | 0].join(); };
     out.start = (await pick("LOOP STARTS AT THE PLAYHEAD")) === "48,48" && heard() === "THE LOOP IS ON, BAR 4 TO BAR 7."; send("w_arrseek16", 60); await wait(300); out.end = (await pick("LOOP ENDS AT THE PLAYHEAD")) === "48,12";
     send("w_arrseek16", 20); await wait(300); out.endBefore = (await pick("LOOP ENDS AT THE PLAYHEAD")) === "8,12"; out.strip = hits.some((h) => h.y === SY && h.h === LSH && h.menu);
+    send("w_arrloop16", 8, 12); send("w_arrseek16", 96); await wait(300); out.moved = (await pick("MOVE LOOP TO PLAYHEAD")) === "96,12" && heard() === "THE LOOP IS ON, " + posWords(96).toUpperCase() + " TO " + posWords(108).toUpperCase() + ".";
+    // an audio clip of the timeline's own copied by Alt and a drag: the copy is chosen, and it is what the clip view and the device show and change (582)
+    { const y = ARY[t] + 5, a = 128, b = 256, alt = { altKey: true }, ev2 = (type, x) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...alt })); };
+      arrX = 0; await wait(100); frame1(); select(t, 0); await wait(100); frame1(); const src = at(a).clip, p0 = lp(src, 2);
+      ev2("pointermove", X(a) + 12); frame1(); ev2("pointerdown", X(a) + 12); for (let i = 1; i <= 6; i++) { ev2("pointermove", X(a) + 12 + (X(b) - X(a)) * i / 6); frame1(); } ev2("pointerup", X(b) + 12); await till(() => at(b)); await wait(200); frame1();
+      const now2 = at(b); out.copyShown = !!now2 && now2.clip !== src && sel.t === t && sel.c === now2.clip && !!selArr && selArr.at === b;
+      send("w_set", t, 2, 2, -3); await till(() => now2 && lp(now2.clip, 2) === -3); out.copyEdited = !!now2 && lp(now2.clip, 2) === -3 && lp(src, 2) === p0;
+      itemMenu(t, at(b), b); const dup = menu && menu.items.find((q) => q.label === "DUPLICATE"), e = now2 ? b + now2.len : b; menu = null; if (dup) dup.pick(); await till(() => at(e)); await wait(200); frame1(); out.dupShown = !!at(e) && sel.c === at(e).clip && sel.c !== now2.clip; }
     send("w_arrloop", 0, 0); send("w_arrseek", 0); arrX = arrX0; arrY = arrY0; ui.bopen = bop; delete auLast[t]; await wait(200);
-    out.ok = ["linked", "alone", "shown", "shownOther", "snare", "kick", "find", "found", "start", "end", "endBefore", "strip"].every((q) => out[q]);
+    out.ok = ["linked", "alone", "shown", "shownOther", "snare", "kick", "find", "found", "start", "end", "endBefore", "strip", "moved", "copyShown", "copyEdited", "dupShown"].every((q) => out[q]);
     window.fdSelfTest.audio574Result = out; console.log("AUDIO TRACKS, THE OWNER'S LIST page check", JSON.stringify(out));
     return out;
   },

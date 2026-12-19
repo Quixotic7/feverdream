@@ -253,6 +253,7 @@ async function run() {
       newWatch();                                       // a new clip being recorded: a bar more, or its end
       kitWatch();                                       // a kit heard: its take-off answered, or taken off by an undo (359)
       landWatch();                                      // a clip pasted or moved onto another track: its words, with what did not fit (366)
+      arrPickWatch();                                   // an item just laid or copied: its clip shown below (582)
       soundLandWatch();                                 // a sound let go on an audio track: its clip made, or asked for again (565)
       bakeWatch(); padBakeWatch(); grabWatch(); kitTryWatch();
       recWatch();                                       // a recording that began or ended since the last look

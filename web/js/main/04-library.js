@@ -491,6 +491,7 @@ function answered(a) {
   if (!p) { if (!a.ok && a.words) say(String(a.words).toUpperCase() + "."); return; }
   const i = landWaits.findIndex((q) => q.id === a.id);
   if (p.f === "w_audiolay") layAnswer(a);
+  if (p.f === "w_arrlay" || p.f === "w_arredit") arrPickAnswer(a);
   pending.delete(a.id);
   const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
   if (bk) { if (a.ok) bk.ans = a; else baked = null; }
