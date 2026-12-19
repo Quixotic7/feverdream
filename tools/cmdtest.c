@@ -297,6 +297,14 @@ static void session(void)
     C(FC_ARR_LANE, FD_NT + 2, -1, 0, MX_LEVEL, 8, 0.6f);
     C(FC_ARR_VIEW, FD_NT + 1, -1, 2, MX_PAN, 40, 0);
     cmd(FC_ARR_EDIT, 2, -1, -1, 3, 216, 8, 512, 0, 0, 0, 0);
+    {   /* several items, and several notes, at once (584, 585) */
+        uint8_t b[5] = { 3, 0, 2, 0, 0 };
+        cmd(FC_ARR_GROUP, -1, -1, -1, -1, 0, 32, 1, 0, b, 5, 0);
+        if (P.t[1].clip[0].nn) {
+            b[0] = P.t[1].clip[0].n[0].step, b[1] = P.t[1].clip[0].n[0].pitch, b[2] = (uint8_t)(b[1] + 1);
+            cmd(FC_NOTE_GROUP, 1, 0, -1, -1, 1, 24 * 9, 0, 0, b, 3, 0);
+        }
+    }
     {   /* lanes of any value (516): a lane of track 2's instrument's first value a step could lock, a point in it, the mixer's PAN lane added
          * and taken out */
         int pp;

@@ -1049,6 +1049,42 @@ static int CX(int op, int t, int c, int pad, int a, int b, int d, float v)     /
     const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, (int16_t)c, -1, (int16_t)pad, a, b, d, v };
     return fd_cmd_apply(&k, 0, 0, &R) ? R.result : -1000;
 }
+/* a command with a blob, done, undone and done again: each exact; a refusal changes nothing. 1 done and exact, 0 refused and nothing changed, -1 wrong */
+static int group_round(int op, int t, int c, int a, int b, int d, const uint8_t *blob, int n)
+{
+    const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, (int16_t)c, -1, -1, a, b, d, 0 };
+    char *before = text(), *after, *u, *rd;
+    const int d0 = u_depth(), done = fd_cmd_apply(&k, blob, n, &R);
+    int res;
+    after = text();
+    if (!done)
+        return res = same(before, after) && u_depth() == d0 ? 0 : -1, free(before), free(after), res;
+    UNDO();
+    u = text();
+    REDO();
+    rd = text();
+    res = same(before, u) && same(after, rd) ? 1 : -1;
+    free(before), free(after), free(u), free(rd);
+    return res;
+}
+static int put5(uint8_t *b, int n, int t, int at) { b += n * 5, b[0] = (uint8_t)t, b[1] = (uint8_t)at, b[2] = (uint8_t)(at >> 8), b[3] = (uint8_t)(at >> 16), b[4] = 0; return n + 1; }
+static int tl_sound(void)                               /* no two items over one sixteenth; an own clip in use when an item plays it, and only then */
+{
+    int t, i, j, c;
+    for (t = 0; t < FD_NT + 3; t++) {
+        const fd_tline *tl = m_tl(&P, t);
+        for (i = 0; i < tl->na; i++)
+            for (j = 0; j < i; j++)
+                if (tl->arr[i].at < tl->arr[j].at + tl->arr[j].len && tl->arr[j].at < tl->arr[i].at + tl->arr[i].len)
+                    return 0;
+        for (c = FD_NC; c < FD_NCA; c++)
+            if ((m_tclips(&P, t)[c].used != 0) != (m_own_refs(tl, c) > 0))
+                return 0;
+    }
+    return 1;
+}
+static uint32_t g_gr = 12345;
+static int rnd(int n) { g_gr = g_gr * 1664525u + 1013904223u; return (int)((g_gr >> 8) % (uint32_t)n); }
 static int slock(int s, int c, int step, int param, float v)    /* a lock on strip s's MIX, on that step of its clip c */
 {
     const fd_cmd k = { FC_PARAM_SET, 0, 0, (int16_t)(FD_NT + s), (int16_t)c, -1, -1, param, step, (int32_t)SX_MIX_INST(s), v };
@@ -1185,6 +1221,101 @@ static void test_strips(void)
         snprintf(why, sizeof why, "result %d \"%s\"; unchanged %d, depth %d to %d", r1, R.err, same(before, after), d0, u_depth());
         ok("ARR_EDIT 8 from a strip onto a track: refused with the clips' words, nothing changed", r1 == -1000 && !strcmp(R.err, "Clips paste between tracks, or between returns and master") && same(before, after) && u_depth() == d0, why);
         free(before), free(after);
+    }
+    {   /* several items at once (ARR_GROUP, docs/M0-AUDIT.md 584) */
+        static uint8_t bl[5 * 11 * FD_NARR];
+        int n, x, y, z, bad = 0, did = 0, no = 0, sound = 1;
+        fresh();
+        notes(1, 2, 3), notes(2, 0, 2);
+        CX(FC_ARR_LAY, 1, -1, -1, 0, 16, 2, 0), CX(FC_ARR_LAY, 1, -1, -1, 32, 16, 2, 0), CX(FC_ARR_LAY, 2, -1, -1, 16, 16, 0, 0), CX(FC_ARR_LAY, 2, -1, -1, 64, 16, 0, 0);
+        n = put5(bl, 0, 1, 0), n = put5(bl, n, 1, 32), n = put5(bl, n, 2, 20);
+        x = group_round(FC_ARR_GROUP, -1, -1, 0, 16, 0, bl, n * 5);
+        snprintf(why, sizeof why, "%d; track 2 at %u and %u, track 3 %d items", x, P.t[1].arr[0].at, P.t[1].arr[1].at, P.t[2].na);
+        ok("ARR_GROUP: three items of two tracks a bar later, over each other's places, none lost; one step of undo, exact", x == 1 && P.t[1].na == 2 && m_arr_at(m_tl(&P, 1), 16) >= 0 && m_arr_at(m_tl(&P, 1), 48) >= 0 && m_arr_at(m_tl(&P, 1), 0) < 0
+               && P.t[2].na == 2 && m_arr_at(m_tl(&P, 2), 32) >= 0 && P.t[1].arr[0].clip == 2, why);
+        n = put5(bl, 0, 1, 16), n = put5(bl, n, 2, 32);
+        x = group_round(FC_ARR_GROUP, -1, -1, 0, 48, 1, bl, n * 5);
+        y = m_arr_at(m_tl(&P, 2), 64), z = m_arr_at(m_tl(&P, 3), 80);
+        snprintf(why, sizeof why, "%d; track 3's at 64 plays clip %d, track 4's at 80 clip %d", x, y >= 0 ? P.t[2].arr[y].clip : -1, z >= 0 ? P.t[3].arr[z].clip : -1);
+        ok(".. a track down: each a clip of its new track's own, what it is laid over gives way", x == 1 && y >= 0 && z >= 0 && P.t[2].arr[y].clip >= FD_NC && P.t[2].clip[P.t[2].arr[y].clip].nn == 3 && P.t[3].clip[P.t[3].arr[z].clip].nn == 2
+               && P.t[2].na == 1 && P.t[1].na == 1 && tl_sound(), why);
+        x = P.t[2].arr[0].clip;
+        n = put5(bl, 0, 2, 64), n = put5(bl, n, 1, 48);
+        y = group_round(FC_ARR_GROUP, -1, -1, 1, 64, 0, bl, n * 5);
+        ok(".. copied: an own clip's copy has one of its own, a linked one's plays the same clip", y == 1 && P.t[2].na == 2 && P.t[2].arr[1].clip != x && P.t[2].arr[1].clip >= FD_NC && P.t[1].na == 2 && P.t[1].arr[1].clip == 2 && tl_sound(), "");
+        x = group_round(FC_ARR_GROUP, -1, -1, 2, 0, 0, bl, n * 5);
+        ok(".. taken out", x == 1 && P.t[2].na == 1 && P.t[1].na == 1 && tl_sound(), "");
+        n = put5(bl, 0, 1, 112), n = put5(bl, n, 2, 130);
+        ok(".. all or none: one named before bar 1 refuses them all, nothing changed", group_round(FC_ARR_GROUP, -1, -1, 0, -120, 0, bl, n * 5) == 0 && !strcmp(R.err, "An item cannot start before bar 1, or past the timeline's end"), R.err);
+        ok(".. and one moved off the tracks", group_round(FC_ARR_GROUP, -1, -1, 0, 0, 6, bl, n * 5) == 0, R.err);
+        for (x = 0; x < 4000; x++) {                    /* by chance, over every row */
+            const int h = rnd(11), all = rnd(4);
+            if (x % 400 == 0) {
+                fresh();
+                for (y = 0; y < 4; y++)
+                    notes(y + 1, y, 2), slock(y % 3, y, 0, 0, 0.3f);
+            }
+            if (P.t[h % 8].na < 40)
+                CX(FC_ARR_LAY, h, -1, -1, rnd(40) * 8, 8 + rnd(3) * 8, h < 8 ? rnd(4) : rnd(4), 0);
+            n = 0;
+            for (y = 0; y < 11; y++)
+                for (z = 0; z < m_tl(&P, y)->na; z++)
+                    if ((all == 0 || rnd(3) == 0) && (y < 8) == (h < 8))
+                        n = put5(bl, n, y, (int)m_tl(&P, y)->arr[z].at + rnd(m_tl(&P, y)->arr[z].len));
+            if (!n)
+                continue;
+            z = group_round(FC_ARR_GROUP, -1, -1, rnd(8) == 0 ? 2 : rnd(2), (rnd(21) - 8) * 8, rnd(3) - 1, bl, n * 5);
+            bad += z < 0, did += z == 1, no += z == 0, sound &= tl_sound();
+        }
+        snprintf(why, sizeof why, "%d done, %d refused, %d wrong; timelines %s", did, no, bad, sound ? "sound" : "BROKEN");
+        ok(".. four thousand by chance: undo and redo exact, a refusal changes nothing, no two items over one sixteenth, own clips held by their items alone", !bad && sound && did > 1000 && no > 100, why);
+    }
+    {   /* several notes at once (NOTE_GROUP, docs/M0-AUDIT.md 585) */
+        static uint8_t bl[3 * FD_NN];
+        fd_clip *cl = &P.t[1].clip[0];
+        int n = 0, x, y, bad = 0, did = 0, no = 0, sound = 1;
+        fresh();
+        for (x = 0; x < 4; x++)
+            C(FC_NOTE_PUT, 1, 0, x, 60 + x, 100, 24);
+        C(FC_NOTE_EDIT, 1, 0, 1, 61, 3, 5), C(FC_TRIG_SET, 1, 0, 3, 0, 40, 0);
+        bl[0] = 1, bl[1] = 61, bl[2] = 63, bl[3] = 2, bl[4] = 62, bl[5] = 64, bl[6] = 3, bl[7] = 63, bl[8] = 65, n = 3;
+        x = group_round(FC_NOTE_GROUP, 1, 0, 0, 24, 0, bl, n * 3);
+        for (y = 0, n = 0; y < cl->nn; y++)
+            n += (cl->n[y].step == 2 && cl->n[y].pitch == 63) || (cl->n[y].step == 3 && cl->n[y].pitch == 64) || (cl->n[y].step == 4 && cl->n[y].pitch == 65) || (cl->n[y].step == 0 && cl->n[y].pitch == 60);
+        ok("NOTE_GROUP: three notes a step later and two semitones up, over each other's steps; one step of undo, exact", x == 1 && n == 4 && cl->nn == 4, "");
+        for (y = 0; y < cl->nn; y++)
+            if (cl->n[y].step == 2)
+                n = cl->n[y].micro + 100 * cl->n[y].len;
+        ok(".. the nudge kept, and a step's own values gone with its note", n % 100 == 5 && cl->t[4].chance == 40, "");
+        bl[0] = 2, bl[1] = 63, bl[2] = 60, bl[3] = 3, bl[4] = 64, bl[5] = 61;
+        ok(".. onto a note that stays: refused, nothing changed", group_round(FC_NOTE_GROUP, 1, 0, 0, -48, 0, bl, 6) == 0 && !strcmp(R.err, "A note of that pitch is on that step already"), R.err);
+        ok(".. out of the clip: refused", group_round(FC_NOTE_GROUP, 1, 0, 0, -72, 0, bl, 6) == 0, R.err);
+        bl[2] = 63, bl[5] = 64;
+        ok(".. copied, then taken out", group_round(FC_NOTE_GROUP, 1, 0, 1, 24 * 16, 0, bl, 6) == 1 && cl->nn == 6 && group_round(FC_NOTE_GROUP, 1, 0, 2, 0, 0, bl, 6) == 1 && cl->nn == 4, "");
+        for (x = 0; x < 4000; x++) {
+            if (x % 500 == 0)
+                fresh();
+            if (cl->nn < 300)
+                C(FC_NOTE_PUT, 1, 0, rnd(64), 48 + rnd(24), 100, 24);
+            for (y = 0, n = 0; y < cl->nn; y++)
+                if (rnd(3) == 0)
+                    bl[n * 3] = cl->n[y].step, bl[n * 3 + 1] = cl->n[y].pitch, bl[n * 3 + 2] = cl->n[y].pitch, n++;
+            if (!n)
+                continue;
+            {
+                const int up = rnd(5) - 2, was = cl->nn, op = rnd(10) == 0 ? 2 : rnd(6) == 0;
+                for (y = 0; y < n; y++)
+                    bl[y * 3 + 2] = (uint8_t)(bl[y * 3 + 2] + up);
+                y = group_round(FC_NOTE_GROUP, 1, 0, op, rnd(2) ? 24 * (rnd(17) - 4) : rnd(300) - 60, 0, bl, n * 3);
+                if (y == 1 && cl->nn != was + (op == 1 ? n : op == 2 ? -n : 0))
+                    sound = 0;
+            }
+            bad += y < 0, did += y == 1, no += y == 0;
+            for (y = 0; y < 64 && sound; y++)
+                sound = m_step_notes(cl, y, 0) <= FD_CHORD;
+        }
+        snprintf(why, sizeof why, "%d done, %d refused, %d wrong", did, no, bad);
+        ok(".. four thousand by chance: undo and redo exact, none lost, none refused in part, no step over eight", !bad && sound && did > 500 && no > 100, why);
     }
     /* the owner's answer 6 for a strip: its clip moved to another strip, or deleted, while items play it */
     for (i = 0; i < 2; i++) {

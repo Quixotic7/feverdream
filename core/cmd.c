@@ -1763,9 +1763,35 @@ static int arr_edit(int t, int pos, int op, int d, int to, fd_reply *r)
 /* ARR_LAY: clip d of track t, or of track (or strip) pad, laid on t's timeline. Another track's clip is laid as a clip of t's own, its notes and all; a
  * strip's onto another strip as one too, its locks carried onto the same kind of device as CLIP_PUT carries them; never between a track and a strip
  * (docs/ARRANGER-STRIPS-SPEC.md 2 and its answer 1, 515) */
-static int arr_lay(const fd_cmd *k, fd_reply *r)
+/* the clip an item laid on track t plays when it is laid from clip c of track `from`: c itself where it is a session clip of t's; else a clip of t's timeline's
+ * own, a copy. -1: no room for one */
+static int item_clip(int from, int t, int c)
 {
     static fd_clip src;                                 /* (a clip is large: not on apply's stack, which re-enters) */
+    fd_tline *const tl = m_tl(&P, t);
+    fd_clip *const cls = m_tclips(&P, t);
+    int cl = c;
+    if (from != t) {                                    /* another track's: an own copy here, notes and all */
+        const fd_clip *const of = &m_tclips(&P, from)[c];
+        if ((cl = m_own_slot(tl, cls)) < 0)
+            return -1;
+        if (SXT(t)) {                                   /* (a strip's: its locks carried onto the same kind of device, as CLIP_PUT's) */
+            src = *of;
+            clip_into(&src, from, t, cl, 0, 0);
+        } else
+            cls[cl] = *of;
+        cls[cl].used = 1;
+        if (!cls[cl].name[0])                           /* (named by the clip it was made from, as before) */
+            snprintf(cls[cl].name, sizeof cls[cl].name, "CLIP %d", (c < FD_NC ? c : of->src) + 1);
+        cls[cl].src = 255;                              /* made from no session clip of this row: LINK is refused (the design session's answer 6, 515) */
+    } else if (cl >= FD_NC)
+        cl = m_own_copy(tl, cls, cl);
+    if (cl >= 0 && cl != c)
+        touch_clip(t, cl);
+    return cl;
+}
+static int arr_lay(const fd_cmd *k, fd_reply *r)
+{
     const int t = k->t, sx = SXT(t);
     const int from = k->pad < 0 || k->pad >= FD_NT + 3 || k->pad == t ? t : (k->pad >= FD_NT) != sx ? -2 : k->pad;      /* pad: the track the clip is of (the owner, audit 183) */
     fd_tline *const tl = m_tl(&P, t);
@@ -1782,24 +1808,160 @@ static int arr_lay(const fd_cmd *k, fd_reply *r)
     if (from == t && cl >= FD_NC && m_own_slot(tl, cls) < 0)
         return refuse(r, "No room for another clip of its own: a track has 64");
     u_push_arr("LAY ITEM", t);
-    if (from != t) {                                    /* another track's: an own copy here, notes and all */
-        const fd_clip *const of = &m_tclips(&P, from)[k->d];
-        cl = m_own_slot(tl, cls);
-        if (sx) {                                       /* (a strip's: its locks carried onto the same kind of device, as CLIP_PUT's) */
-            src = *of;
-            clip_into(&src, from, t, cl, 0, 0);
-        } else
-            cls[cl] = *of;
-        cls[cl].used = 1;
-        if (!cls[cl].name[0])                           /* (named by the clip it was made from, as before) */
-            snprintf(cls[cl].name, sizeof cls[cl].name, "CLIP %d", (k->d < FD_NC ? k->d : of->src) + 1);
-        cls[cl].src = 255;                              /* made from no session clip of this row: LINK is refused (the design session's answer 6, 515) */
-    } else if (cl >= FD_NC)
-        cl = m_own_copy(tl, cls, cl);
-    if (cl != k->d)
-        touch_clip(t, cl);
+    cl = item_clip(from, t, cl);
     r->result = m_arr_lay(tl, k->a, k->b, cl, (int)k->v);
     touch_arr(t);
+    return 1;
+}
+/* Several items at once (ARR_GROUP, docs/M0-AUDIT.md 584). Tried first on copies of the timelines' items, so a refusal changes nothing; then one step of undo
+ * for every track it touches */
+static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
+{
+    enum { ROWS = FD_NT + 3 };
+    static struct { uint8_t t, clip; fd_arr a; } g[ROWS * FD_NARR];
+    static fd_tline sim;
+    static const char *const WHAT[3] = { "MOVE CLIPS", "COPY CLIPS", "DELETE CLIPS" };
+    const int n = nb / 5;
+    uint32_t rows = 0, to = 0;
+    int i, j, t;
+    if (!b || n < 1 || n > ROWS * FD_NARR || k->a < 0 || k->a > 2)
+        return refuse(r, "No items named");
+    for (i = 0; i < n; i++, b += 5) {
+        const uint32_t pos = (uint32_t)b[1] | (uint32_t)b[2] << 8 | (uint32_t)b[3] << 16 | (uint32_t)b[4] << 24;
+        const int own = (t = b[0]) < ROWS ? m_arr_at(m_tl(&P, t), (int)pos) : -1, t2 = t + (k->a == 2 ? 0 : k->d);
+        if (own < 0)
+            return refuse(r, "No item there");
+        g[i].t = (uint8_t)t, g[i].a = m_tl(&P, t)->arr[own], g[i].clip = g[i].a.clip, rows |= 1u << t;
+        for (j = 0; j < i; j++)
+            if (g[j].t == t && g[j].a.at == g[i].a.at)
+                return refuse(r, "An item is named twice");
+        if (k->a == 2)
+            continue;
+        if (t2 < 0 || t2 >= ROWS || SXT(t2) != SXT(t))
+            return refuse(r, "Clips move between tracks, or between returns and master");
+        if (t2 != t && !SXT(t) && (P.t[t].type == TY_AUDIO || P.t[t2].type == TY_AUDIO))
+            return refuse(r, "An audio track's item stays on its own track");
+        if ((int64_t)g[i].a.at + k->b < 0 || (int64_t)g[i].a.at + k->b > FD_ARR_END)
+            return refuse(r, "An item cannot start before bar 1, or past the timeline's end");
+        to |= 1u << t2;
+    }
+    for (t = 0; t < ROWS && k->a != 2; t++) {           /* room for them all? */
+        const fd_tline *const tl = m_tl(&P, t);
+        const fd_clip *const cls = m_tclips(&P, t);
+        int need = 0, have = 0, c;
+        if (!(to >> t & 1))
+            continue;
+        memcpy(sim.arr, tl->arr, sizeof sim.arr), sim.na = tl->na;
+        for (i = 0; i < n && k->a == 0; i++)
+            if (g[i].t == t)
+                m_arr_del(&sim, m_arr_at(&sim, (int)g[i].a.at));
+        for (i = 0; i < n; i++)
+            if (g[i].t + k->d == t) {
+                need += k->d != 0 || (k->a == 1 && g[i].a.clip >= FD_NC);
+                if (m_arr_lay(&sim, (int)g[i].a.at + k->b, g[i].a.len, g[i].a.clip, g[i].a.off) < 0)
+                    return refuse(r, "No room: a timeline row holds 64 items");
+            }
+        for (c = FD_NC; c < FD_NCA; c++)
+            have += !cls[c].used && !m_own_refs(tl, c);
+        if (need > have)
+            return refuse(r, "No room for more clips of their own: a track has 64");
+    }
+    u_group_begin(g_name ? g_name : WHAT[k->a]);
+    for (t = 0; t < ROWS; t++)
+        if ((rows | to) >> t & 1)
+            u_push_arr(WHAT[k->a], t);
+    u_group_end();
+    if (k->a == 1 || (k->a == 0 && k->d))               /* their clips first, while the items they come from still hold them */
+        for (i = 0; i < n; i++) {
+            const int c = item_clip(g[i].t, g[i].t + k->d, g[i].clip);
+            if (c >= 0)
+                g[i].clip = (uint8_t)c;
+        }
+    if (k->a != 1)
+        for (i = 0; i < n; i++)
+            m_arr_del(m_tl(&P, g[i].t), m_arr_at(m_tl(&P, g[i].t), (int)g[i].a.at));
+    if (k->a != 2)
+        for (i = 0; i < n; i++)
+            m_arr_lay(m_tl(&P, g[i].t + k->d), (int)g[i].a.at + k->b, g[i].a.len, g[i].clip, g[i].a.off);
+    for (t = 0; t < ROWS; t++)
+        if ((rows | to) >> t & 1)
+            touch_arr(t);
+    r->result = n;
+    return 1;
+}
+/* Several notes of a clip at once (NOTE_GROUP, docs/M0-AUDIT.md 585) */
+static int note_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
+{
+    static fd_note g[FD_NN], at[FD_NN];                 /* as they are, and as they will be */
+    static fd_trig was[FD_NS];
+    static uint8_t in[FD_NN], left[FD_NS];              /* named; the notes a step keeps */
+    fd_clip *const cl = &P.t[k->t].clip[k->c];
+    const int n = nb / 3;
+    int i, j;
+    if (!b || n < 1 || n > FD_NN || k->a < 0 || k->a > 2)
+        return refuse(r, "No notes named");
+    if (k->b < -FD_NS * FD_SUB || k->b > FD_NS * FD_SUB)
+        return refuse(r, "No such step");
+    memset(in, 0, sizeof in), memset(left, 0, sizeof left);
+    for (i = 0; i < n; i++, b += 3) {
+        for (j = 0; j < cl->nn && !(cl->n[j].step == b[0] && cl->n[j].pitch == b[1]); j++)
+            ;
+        if (j == cl->nn)
+            return refuse(r, "No such note");
+        if (in[j])
+            return refuse(r, "A note is named twice");
+        in[j] = 1, g[i] = at[i] = cl->n[j];
+        if (k->a == 2)
+            continue;
+        if (b[2] > 127)
+            return refuse(r, "No such step or pitch");
+        if (k->b % FD_SUB == 0) {                       /* by whole steps: its nudge is kept as it is */
+            const int s = g[i].step + k->b / FD_SUB;
+            if (s < 0 || s >= FD_NS)
+                return refuse(r, "A note would fall outside the clip");
+            at[i].step = (uint8_t)s;
+        } else {
+            const int pos = g[i].step * FD_SUB + g[i].micro + k->b, s = (pos + 6) / FD_SUB;
+            if (pos < -6 || s >= FD_NS)
+                return refuse(r, "A note would fall outside the clip");
+            at[i].step = (uint8_t)s, at[i].micro = (int8_t)(pos - s * FD_SUB);
+        }
+        at[i].pitch = b[2];
+    }
+    for (j = 0; j < cl->nn; j++)
+        if (!in[j] || k->a == 1)
+            left[cl->n[j].step]++;
+    if (k->a != 2) {
+        static uint8_t full[FD_NS];
+        if (k->a == 1 && cl->nn + n > FD_NN)
+            return refuse(r, "The clip holds all the notes it can");
+        memcpy(full, left, sizeof full);
+        for (i = 0; i < n; i++) {
+            for (j = 0; j < cl->nn; j++)
+                if ((!in[j] || k->a == 1) && cl->n[j].step == at[i].step && cl->n[j].pitch == at[i].pitch)
+                    return refuse(r, "A note of that pitch is on that step already");
+            for (j = 0; j < i; j++)
+                if (at[j].step == at[i].step && at[j].pitch == at[i].pitch)
+                    return refuse(r, "Two of them would be the same note");
+            if (++full[at[i].step] > FD_CHORD)
+                return refuse(r, "That step holds all the notes it can");
+        }
+    }
+    edit(k, k->t, k->c);
+    memcpy(was, cl->t, sizeof was);
+    if (k->a != 1)
+        for (i = 0; i < n; i++)
+            for (j = cl->nn - 1; j >= 0; j--)
+                if (cl->n[j].step == g[i].step && cl->n[j].pitch == g[i].pitch) {
+                    m_note_del(cl, j);
+                    break;
+                }
+    for (i = 0; i < n && k->a != 2; i++) {
+        if (at[i].step != g[i].step && !left[at[i].step] && !m_step_notes(cl, at[i].step, 0) && !m_step_locks(cl, at[i].step))
+            cl->t[at[i].step] = was[g[i].step];         /* the step's own values go with the notes to a step that had nothing */
+        cl->n[cl->nn++] = at[i];
+    }
+    r->result = n;
     return 1;
 }
 /* Clip cl of an audio track plays the sound in a place, n16 sixteenths long at the project's tempo (565): from its sixteenth `from`, over len
@@ -4672,6 +4834,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         n->step = (uint8_t)ns, n->micro = (int8_t)(pos - ns * FD_SUB), n->pitch = (uint8_t)np;
         break;
     }
+    case FC_NOTE_GROUP:
+        return note_group(k, blob, nblob, r);
     case FC_STEP_CLEAR:
         if (k->a < 0 || k->a >= FD_NS)
             return refuse(r, "No such step");
@@ -5240,6 +5404,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         return arr_lay(k, r);
     case FC_AUDIO_LAY:
         return audio_lay(k, r);
+    case FC_ARR_GROUP:
+        return arr_group(k, blob, nblob, r);
     case FC_ARR_EDIT:
         return arr_edit(t, k->a, k->b, k->d, k->pad, r);
     case FC_ARR_GRID:                                   /* the arrange view's GRID and zoom: kept with the project, no step of undo (the owner, audit 183) */
