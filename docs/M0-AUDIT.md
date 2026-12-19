@@ -18362,3 +18362,24 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 73 of
 73 and 73 of 73, `restored.ok` true for every test of both.
+
+## 561. An audio clip's sound in a taller row (docs/ARRANGER-FEEDBACK-SPEC.md 4, page part)
+
+- `web/js/main/05-session.js` (`arrSound`, called by `arrMini` for an audio track's row): under the item's name, its clip's peaks in
+  the row's colour, a whole dot a column. The stretch `au[1]` to `au[2]` lies over the clip's length, round and round from
+  the item's offset; backwards with REV; in FREE at the sound's own speed and PITCH, then nothing until the clip comes
+  round. A column that covers more than one peak shows the loudest.
+- The peaks (Builder E's 551) are kept by track and clip (`peaksKept`) under the clip's sound (`au[0]`) and its track's count
+  of changed sounds (`S.state` 178 and 179, six bits a track); asked for when either is another, and again after 3 s with
+  no answer; forgotten with the project (`projectGone`). Until they come, and for a clip with no sound, the tint.
+- `web/js/worklet.js`: `{ peaks: [[t, c], ..] }` answered one clip at each look (32 ms), so several clips never cost one block
+  together. `web/js/remote.js`: message 12 sent, 143 read; nothing is kept to send while the engine is out of reach.
+- In FREE the engine plays a sound at the rate it was kept at, which the page is not told: 44,100 a second is taken, what
+  every sound the page takes in is brought to, so one kept at another rate is drawn a little long or short there.
+- Self-test `sound561`: a sound of four steps of loudness on an audio track: its columns over two rounds, asked for once; its middle
+  half alone; REV; FREE; an item that starts part way in; another sound in its place asked for again; nothing at 30 dots.
+  `web/host-test.mjs`: the page's own client asks a host for two clips' peaks and is given them.
+- `docs/WEB.md`: the audio clips; the ordered run is 74 (`sound561` after `tall560`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 74 of
+74 and 74 of 74, `restored.ok` true for every test of both.

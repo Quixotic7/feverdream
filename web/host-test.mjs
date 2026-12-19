@@ -41,6 +41,7 @@ function client() {
     if (d.snapshot) { c.model = fromSnapshot(utf8.decode(d.snapshot)); c.snaps = (c.snaps || 0) + 1; }
     if (d.delta && c.model) { c.deltas = (c.deltas || 0) + 1; if (!applyDelta(c.model, JSON.parse(utf8.decode(d.delta)))) c.port.postMessage({ want: "snapshot" }); }
     if (d.state) c.tele = d;
+    if (d.peaks) (c.peaks = c.peaks || []).push(d.peaks);
     if (d.catalog) c.cat = catalogFrom(d.catalog);
     if (d.refused) c.refused.push(d.refused);
     if (d.answer && !d.answer.ok) c.refused.push(d.answer.words);      // (the answer every command gets since protocol 4: a refused one's words, docs/M0-AUDIT.md 491)
@@ -331,6 +332,9 @@ try {
     const got = await until(() => PA.peaks.length >= 1, 4000), p = PA.peaks[0] || { pk: [] };
     ok("an audio clip's 128 peaks, for any clip a page names", got && p.t === 3 && p.c === 2 && p.frames === 64000 && Math.abs(p.pk[10] - 64) <= 3 && Math.abs(p.pk[100] - 191) <= 3,
       "track " + p.t + " clip " + p.c + ", " + p.frames + " frames, " + p.pk[10] + " early and " + p.pk[100] + " late");
+    C2.port.postMessage({ peaks: [[3, 2], [3, 1]] });      // (the page's own asking, js/remote.js: 561)
+    const own = await until(() => (C2.peaks || []).length >= 2, 4000), p2 = (C2.peaks || []).find((q) => q.c === 2) || { w: [] }, p1 = (C2.peaks || []).find((q) => q.c === 1) || {};
+    ok("the page's own client asks for clips' peaks and is given them as the browser's engine gives them", own && p2.t === 3 && p2.n === 64000 && p2.w.length === 128 && [...p2.w].join() === p.pk.join() && p1.n === 0, p2.n + " frames, " + p2.w.length + " peaks");
     ok("what moves says when an audio track's sounds have become others, that track's six bits alone", moved && still, m0 + " then " + m1);
     C2.close();
     PA.ws.close(), PB.ws.close();

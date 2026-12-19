@@ -1138,6 +1138,7 @@ function chainSign(x, y, c) { box(x, y + 1, 5, 5, c); box(x + 3, y + 1, 5, 5, c)
 // Answers whether it drew anything: what has nothing to show keeps its tint
 function arrMini(t, it, x, w, y, h, x16, x0, x1, c) {
   if (t >= 8 || !model) return false;
+  if (rowAudio(t)) return arrSound(t, it, x, w, y, h, x0, x1, c);
   const q = clipOf(model, t, it.clip), A = (q.la | 0) * 16 + (q.lo | 0), L = Math.max(1, q.len | 0), sl = stepLen16(q.speed & 7), round = L * sl;
   const notes = (q.notes || []).filter((n) => n[0] >= A && n[0] < A + L);      // (what the loop plays)
   if (!notes.length) return false;
@@ -1156,6 +1157,38 @@ function arrMini(t, it, x, w, y, h, x16, x0, x1, c) {
       const xa = Math.max(a, x16(s)), xe = x16(Math.min(end, s + nt[4] / 24 * sl)), xb = Math.min(b, Math.max(x16(s) + 1, xe - (xe - x16(s) >= 3 ? 1 : 0)));
       rect(xa, yOf(nt[2]), xb - xa, bh, c);
     }
+  }
+  return true;
+}
+// An audio clip's sound in a tall row (561): its 128 peaks, kept by track and clip with what they were asked for, the clip's sound
+// (au[0]) and how often its track's sounds have changed (S.state 178 and 179, six bits a track); asked for again when either is
+// another, and after 3 s with no answer
+const peaksKept = new Map();
+const peaksKey = (t, au) => au[0] + ":" + ((S.state[178 + (t >> 2)] | 0) >> (t % 4 * 6) & 63);
+function peaksOf(t, c, au) {
+  const id = t + ":" + c, key = peaksKey(t, au), ms = performance.now();
+  let p = peaksKept.get(id);
+  if (!p) peaksKept.set(id, p = { w: null, n: 0, key: "", ask: "", at: 0 });
+  if (p.key !== key && (p.ask !== key || ms - p.at > 3000)) { p.ask = key; p.at = ms; if (node) node.port.postMessage({ peaks: [[t, c]] }); }
+  return p;
+}
+function peaksGot(m) { const p = peaksKept.get(m.t + ":" + m.c); if (p) { p.key = p.ask; p.n = m.n; p.w = m.w; } }
+// The clip plays au[1] to au[2] of its sound over its length, round and round from the item's offset, backwards with REV; in FREE at the
+// sound's own speed and its PITCH, then nothing until it comes round
+function arrSound(t, it, x, w, y, h, x0, x1, c) {
+  const q = clipOf(model, t, it.clip), au = q.au;
+  if (!au) return false;
+  const pk = peaksOf(t, it.clip, au);
+  if (!pk.w || !pk.n) return false;
+  const d = find(model.tracks[t].devices, "src"), P = (i) => (d && d.p && d.p[i]) || 0, as = Math.max(0, au[1]), ae = au[2] > as ? Math.min(1, au[2]) : 1, pw = BWD / 16, L = Math.max(1, q.len | 0) * stepLen16(q.speed & 7), free = Math.round(P(0)) === 2, rev = P(4) > 0.5;
+  const each = free ? 15 / S.state[1] * 44100 * Math.pow(2, Math.round(P(2)) / 12) / pk.n : (ae - as) / L;      // how much of the sound a sixteenth plays
+  for (let px = Math.max(x + 1, x0); px < Math.min(x + w - 1, x1); px++) {
+    const u = ((px - x) / pw + (it.off | 0)) % L, a = u * each, b = Math.min(ae - as, a + each / pw);
+    if (a >= ae - as) continue;                         // (FREE: the stretch has ended)
+    let i0 = Math.floor((rev ? ae - b : as + a) * 128), i1 = Math.ceil((rev ? ae - a : as + b) * 128), m = 0;
+    i0 = Math.max(0, Math.min(127, i0)); i1 = Math.max(i0 + 1, Math.min(128, i1));
+    for (let i = i0; i < i1; i++) m = Math.max(m, pk.w[i]);
+    const bh = Math.max(1, Math.round(m / 255 * h)); rect(px, y + ((h - bh) >> 1), 1, bh, c);
   }
   return true;
 }

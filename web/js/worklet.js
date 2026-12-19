@@ -22,7 +22,7 @@ class Feverdream extends AudioWorkletProcessor {
     // the engine, the four calls it takes for devices from outside, and each device module the page found (js/extdev.js)
     this.ext = startEngine(new WebAssembly.Module(o.processorOptions.wasm), o.processorOptions.devices || []);
     this.x = this.ext.x;
-    this.sel = { t: 0, c: 0 };
+    this.sel = { t: 0, c: 0 }; this.peaks = [];
     this.fxw = [];
     this.n = 0;
     this.state = new Float32Array(180);
@@ -38,6 +38,7 @@ class Feverdream extends AudioWorkletProcessor {
       else if (d.big) this.big = d.big;             // the stretch ELASTICAT's large view shows: its outline is sent too
       else if (d.k) this.cmd(d.name, d.k, d.blob, d.flags, d.id);
       else if (d.want === "snapshot") this.tell(true);
+      else if (d.peaks) this.peaks.push(...d.peaks);      // audio clips' peaks, [t, c] each: one at each look (561)
       else if (d.save) {                           // the project as its file's text, back to the page
         const ptr = x.w_save(), n = x.w_savelen();
         if (ptr && n) this.port.postMessage({ project: new Uint8Array(x.memory.buffer, ptr, n).slice(), why: d.save });
@@ -148,6 +149,10 @@ class Feverdream extends AudioWorkletProcessor {
       this.n = 0;
       const { t, c } = this.sel;
       x.w_rec_settle();                   // a recording that has ended is put away here: there is no other thread in a page's engine
+      if (this.peaks.length && x.w_peaks) {
+        const [t2, c2] = this.peaks.shift(), p = new Uint8Array(x.memory.buffer, x.w_peaks(t2, c2), 132).slice();
+        this.port.postMessage({ peaks: { t: t2, c: c2, n: new DataView(p.buffer).getUint32(0, true), w: p.slice(4) } });
+      }
       this.tell(false);                   // what changed in the project since the last look (this may grow the memory: views are made after it)
       const mem = x.memory.buffer;
       const state = this.state = new Float32Array(mem, x.w_state(), 212).slice();     // (188 the tracks' and the transport's; then 8 a strip, part 36)

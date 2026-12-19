@@ -43,9 +43,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 
 `?fresh&vol=0&selftest` gives the page `window.fdSelfTest`: one check a function, each answering an object with `ok`
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
-without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541`, `menu542`, `zoom556`, `pan557`, `colour558`, `colour559` and `tall560`, in the order they are
+without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541`, `menu542`, `zoom556`, `pan557`, `colour558`, `colour559`, `tall560` and `sound561`, in the order they are
 written in `web/js/main/09-selftest.js`, then `strips()` (the order of `stKeepNames` there); a change lands when two
-such runs, one after the other on one freshly loaded page, both pass, 73 of 73, every `restored.ok` true.
+such runs, one after the other on one freshly loaded page, both pass, 74 of 74, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -62,10 +62,10 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
    (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 73 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+5. With `Runtime.evaluate`, run the 74 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 73 takes about 7 minutes.
+A run of the 74 takes about 7 minutes.
 
 ## How it is built
 
@@ -141,13 +141,16 @@ as last seen with ` (GONE)`. A lane's right-click has DELETE THE LANE. A lane is
 track list scrolls the arranger's rows up and down when they are taller than the room. Double-clicked, a strip's
 timeline-only item opens its clip in the clip editor, as a strip's session clip opens.
 
-**Taller rows** (beta 20, audit 560). The lower edge of a row in the track list, a track's, a return's or the master's, is a
+**Taller rows** (beta 20, audits 560 and 561). The lower edge of a row in the track list, a track's, a return's or the master's, is a
 handle: dragged, the row is that tall, up to 432 dots, kept with the project; double-clicked, it is small again. Small is
 the one height the page works out for every row from the room there is (14 to 30 dots); a tall row does not change it. From
 40 dots an item shows its clip under its name: a note clip's notes as small bars, time across and pitch up, the clip's
 loop repeated from the item's offset, its lowest note at the foot and its highest at the top, an octave at least; a kit's,
-a row for each pad that has notes, the lowest pad at the foot. A clip with no notes, and a return's or the master's, has
-its tint, as every item has under 40 dots.
+a row for each pad that has notes, the lowest pad at the foot. An audio clip's is its sound, as its LOOP plays it: the
+stretch over the clip's length, round after round, backwards with REV, in FREE at its own speed and then nothing. The page
+asks the engine for a clip's 128 peaks when it first draws it so, keeps them, and asks again when the clip's sound or its
+track's sounds change. A clip with nothing to show, and a return's or the master's, has its tint, as every item has under
+40 dots.
 
 **Recording knob moves into the lanes.** Beside KNOB MOVES in the top bar, a switch: knob moves go into the timeline's
 lanes (a lane's line with points) or into the playing clip as locks (a step with a lock's diamond, the start). It is the

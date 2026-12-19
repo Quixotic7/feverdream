@@ -1893,6 +1893,7 @@ async function run() {
     node.port.onmessage = (e) => {
       if (e.data.sound && e.data.seq != null) return listenGot(e.data);
       if (e.data.listenEnd) { if (lis.want) { listenStop("quiet"); say("THE MOVE HAS ITS SOUND BACK: SOUND OUT, MOVE. CLICK LISTEN TO HEAR IT HERE."); } return; }       // the host's sound, for a page that listens (a piece has its number; a place's sound, below, has none)
+      if (e.data.peaks) return peaksGot(e.data.peaks);
       if (!e.data.state) {
         if (e.data.hostProjects !== undefined) hostProj = e.data.hostProjects;
         if (e.data.projects) projGot(e.data.projects);
@@ -2894,7 +2895,7 @@ const fakeNo = (m, code, words) => ({ data: { answer: { id: (m && m.id) >>> 0, o
 // (and, as one opened at the Move reaches the page by its epoch: the commands waiting for answers, a kit's take-off and the kit heard,
 // silently, and a drag in progress, dropped with its end not sent; the next edit is a step of undo of its own. Notes held on keys stay)
 function projectGone() {
-  delete ui.abwd; arrY = 0;                             // (another project: the arranger's zoom is its own step again, 513, and its rows from the top, 557)
+  peaksKept.clear(); delete ui.abwd; arrY = 0;                             // (another project: the arranger's zoom is its own step again, 513, and its rows from the top, 557)
   landWaits = []; recNews = []; pending.clear();
   const b = kitBack; kitBack = null; kitOff = null; kitTry = null;
   if (b && b.next) b.next(false);                       // (its waiter told: not taken off, nothing said)
@@ -4729,6 +4730,7 @@ function chainSign(x, y, c) { box(x, y + 1, 5, 5, c); box(x + 3, y + 1, 5, 5, c)
 // Answers whether it drew anything: what has nothing to show keeps its tint
 function arrMini(t, it, x, w, y, h, x16, x0, x1, c) {
   if (t >= 8 || !model) return false;
+  if (rowAudio(t)) return arrSound(t, it, x, w, y, h, x0, x1, c);
   const q = clipOf(model, t, it.clip), A = (q.la | 0) * 16 + (q.lo | 0), L = Math.max(1, q.len | 0), sl = stepLen16(q.speed & 7), round = L * sl;
   const notes = (q.notes || []).filter((n) => n[0] >= A && n[0] < A + L);      // (what the loop plays)
   if (!notes.length) return false;
@@ -4747,6 +4749,38 @@ function arrMini(t, it, x, w, y, h, x16, x0, x1, c) {
       const xa = Math.max(a, x16(s)), xe = x16(Math.min(end, s + nt[4] / 24 * sl)), xb = Math.min(b, Math.max(x16(s) + 1, xe - (xe - x16(s) >= 3 ? 1 : 0)));
       rect(xa, yOf(nt[2]), xb - xa, bh, c);
     }
+  }
+  return true;
+}
+// An audio clip's sound in a tall row (561): its 128 peaks, kept by track and clip with what they were asked for, the clip's sound
+// (au[0]) and how often its track's sounds have changed (S.state 178 and 179, six bits a track); asked for again when either is
+// another, and after 3 s with no answer
+const peaksKept = new Map();
+const peaksKey = (t, au) => au[0] + ":" + ((S.state[178 + (t >> 2)] | 0) >> (t % 4 * 6) & 63);
+function peaksOf(t, c, au) {
+  const id = t + ":" + c, key = peaksKey(t, au), ms = performance.now();
+  let p = peaksKept.get(id);
+  if (!p) peaksKept.set(id, p = { w: null, n: 0, key: "", ask: "", at: 0 });
+  if (p.key !== key && (p.ask !== key || ms - p.at > 3000)) { p.ask = key; p.at = ms; if (node) node.port.postMessage({ peaks: [[t, c]] }); }
+  return p;
+}
+function peaksGot(m) { const p = peaksKept.get(m.t + ":" + m.c); if (p) { p.key = p.ask; p.n = m.n; p.w = m.w; } }
+// The clip plays au[1] to au[2] of its sound over its length, round and round from the item's offset, backwards with REV; in FREE at the
+// sound's own speed and its PITCH, then nothing until it comes round
+function arrSound(t, it, x, w, y, h, x0, x1, c) {
+  const q = clipOf(model, t, it.clip), au = q.au;
+  if (!au) return false;
+  const pk = peaksOf(t, it.clip, au);
+  if (!pk.w || !pk.n) return false;
+  const d = find(model.tracks[t].devices, "src"), P = (i) => (d && d.p && d.p[i]) || 0, as = Math.max(0, au[1]), ae = au[2] > as ? Math.min(1, au[2]) : 1, pw = BWD / 16, L = Math.max(1, q.len | 0) * stepLen16(q.speed & 7), free = Math.round(P(0)) === 2, rev = P(4) > 0.5;
+  const each = free ? 15 / S.state[1] * 44100 * Math.pow(2, Math.round(P(2)) / 12) / pk.n : (ae - as) / L;      // how much of the sound a sixteenth plays
+  for (let px = Math.max(x + 1, x0); px < Math.min(x + w - 1, x1); px++) {
+    const u = ((px - x) / pw + (it.off | 0)) % L, a = u * each, b = Math.min(ae - as, a + each / pw);
+    if (a >= ae - as) continue;                         // (FREE: the stretch has ended)
+    let i0 = Math.floor((rev ? ae - b : as + a) * 128), i1 = Math.ceil((rev ? ae - a : as + b) * 128), m = 0;
+    i0 = Math.max(0, Math.min(127, i0)); i1 = Math.max(i0 + 1, Math.min(128, i1));
+    for (let i = i0; i < i1; i++) m = Math.max(m, pk.w[i]);
+    const bh = Math.max(1, Math.round(m / 255 * h)); rect(px, y + ((h - bh) >> 1), 1, bh, c);
   }
   return true;
 }
@@ -10772,6 +10806,40 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.tall560Result = out; console.log("TALL ROWS AND THEIR NOTES page check", JSON.stringify(out));
     return out;
   },
+  // An audio clip's sound in a tall row (docs/M0-AUDIT.md 561): its peaks, asked for once and kept; the stretch it plays over the
+  // clip's length, again each round, from the item's offset; a part of the sound alone; backwards with REV; in FREE at its own
+  // speed, then nothing; another sound in its place, asked for again. -> fdSelfTest.sound561Result
+  sound561: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const arrX0 = arrX, arrY0 = arrY, t = 7, base = 512, AH = 100, ph = AH - 17;
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 96; setArrange(true); send("w_arrgrid", 0, 3); send("w_tracktype", t, 3, 0); await wait(500);
+    const sound = (lv) => { const d = new Float32Array(44100); for (let i = 0; i < d.length; i++) d[i] = lv[Math.floor(i * 4 / d.length)] * (i % 8 < 4 ? 1 : -1); return d; };      // a second in four steps of loudness
+    send("w_sample", t, 0, sound([0.8, 0.4, 0.2, 0]), "S561A", 1); send("w_audioclip", t, 0, 0, 0, 0); send("w_cliplen", t, 0, 16); await wait(500);
+    send("w_arrlay", t, base, 32, 0, 0); send("w_arrview", t, 3, 0, AH); await wait(500); arrX = base * 6 - 60; arrY = 1e6; mouse = { x: -1, y: -1 };
+    const pm = node.port.postMessage; let asks = 0; node.port.postMessage = function (m, ...a) { if (m && m.peaks) asks++; return pm.call(this, m, ...a); };
+    try {
+      frame1(); await wait(400); frame1(); frame1();
+      const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0;
+      const tall = (p) => { const x = gx + Math.round((base + p) * 6) - Math.round(arrX); let n = 0; for (let d = 0; d < ph; d++) if (is(x, ARY[t] + 13 + d, tcol(t))) n++; return n; };
+      const near = (p, lv) => Math.abs(tall(p) - Math.max(1, lv * ph)) <= 3, all = (l) => l.every(([p, lv]) => (lv === null ? tall(p) === 0 : near(p, lv)));
+      out.seen = [2, 6, 10, 14].map(tall).join(); out.stretched = all([[2, 0.8], [6, 0.4], [10, 0.2], [14, 0], [18, 0.8], [22, 0.4], [30, 0]]);
+      out.once = asks <= 1 && peaksKept.has(t + ":0"); const a0 = asks; for (let i = 0; i < 5; i++) frame1(); await wait(200); out.kept = asks === a0;
+      send("w_audioclip", t, 0, 1, 0, 0.25); send("w_audioclip", t, 0, 2, 0, 0.75); await wait(400); frame1(); out.part = all([[4, 0.4], [12, 0.2], [20, 0.4]]);
+      send("w_audioclip", t, 0, 1, 0, 0); send("w_audioclip", t, 0, 2, 0, 1); send("w_set", t, 2, 4, 1); await wait(400); frame1(); out.rev = all([[2, 0], [6, 0.2], [10, 0.4], [14, 0.8]]);
+      send("w_set", t, 2, 4, 0); send("w_set", t, 2, 0, 2); await wait(400); frame1();
+      const sec = 44100 / 44100 / (15 / S.state[1]); out.free = all([[sec * 0.125, 0.8], [sec * 0.375, 0.4], [sec * 0.625, 0.2], [sec + 1, sec + 1 < 16 ? null : 0.8]]);
+      send("w_set", t, 2, 0, 0); send("w_arredit", t, base, 2, base + 8); await wait(400); frame1(); out.offset = all([[10, 0.2], [14, 0], [18, 0.8]]);      // (its start dragged in: what is heard at every bar stays)
+      const a1 = asks; send("w_sample", t, 0, sound([0.2, 0.2, 0.8, 0.8]), "S561B", 1); await wait(500); frame1(); await wait(400); frame1(); out.again = asks > a1 && all([[18, 0.2], [26, 0.8]]);
+      send("w_arrview", t, 3, 0, 30); await wait(300); frame1(); out.low = arrRowH(t) === Math.max(30, ARH) && tall(18) === 0;
+    } finally { delete node.port.postMessage; }
+    arrX = arrX0; arrY = arrY0;
+    out.ok = ["stretched", "once", "kept", "part", "rev", "free", "offset", "again", "low"].every((q) => out[q]);
+    window.fdSelfTest.sound561Result = out; console.log("THE SOUND IN A TALL ROW page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -11673,7 +11741,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

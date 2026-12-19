@@ -3526,6 +3526,40 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.tall560Result = out; console.log("TALL ROWS AND THEIR NOTES page check", JSON.stringify(out));
     return out;
   },
+  // An audio clip's sound in a tall row (docs/M0-AUDIT.md 561): its peaks, asked for once and kept; the stretch it plays over the
+  // clip's length, again each round, from the item's offset; a part of the sound alone; backwards with REV; in FREE at its own
+  // speed, then nothing; another sound in its place, asked for again. -> fdSelfTest.sound561Result
+  sound561: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const arrX0 = arrX, arrY0 = arrY, t = 7, base = 512, AH = 100, ph = AH - 17;
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 96; setArrange(true); send("w_arrgrid", 0, 3); send("w_tracktype", t, 3, 0); await wait(500);
+    const sound = (lv) => { const d = new Float32Array(44100); for (let i = 0; i < d.length; i++) d[i] = lv[Math.floor(i * 4 / d.length)] * (i % 8 < 4 ? 1 : -1); return d; };      // a second in four steps of loudness
+    send("w_sample", t, 0, sound([0.8, 0.4, 0.2, 0]), "S561A", 1); send("w_audioclip", t, 0, 0, 0, 0); send("w_cliplen", t, 0, 16); await wait(500);
+    send("w_arrlay", t, base, 32, 0, 0); send("w_arrview", t, 3, 0, AH); await wait(500); arrX = base * 6 - 60; arrY = 1e6; mouse = { x: -1, y: -1 };
+    const pm = node.port.postMessage; let asks = 0; node.port.postMessage = function (m, ...a) { if (m && m.peaks) asks++; return pm.call(this, m, ...a); };
+    try {
+      frame1(); await wait(400); frame1(); frame1();
+      const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0;
+      const tall = (p) => { const x = gx + Math.round((base + p) * 6) - Math.round(arrX); let n = 0; for (let d = 0; d < ph; d++) if (is(x, ARY[t] + 13 + d, tcol(t))) n++; return n; };
+      const near = (p, lv) => Math.abs(tall(p) - Math.max(1, lv * ph)) <= 3, all = (l) => l.every(([p, lv]) => (lv === null ? tall(p) === 0 : near(p, lv)));
+      out.seen = [2, 6, 10, 14].map(tall).join(); out.stretched = all([[2, 0.8], [6, 0.4], [10, 0.2], [14, 0], [18, 0.8], [22, 0.4], [30, 0]]);
+      out.once = asks <= 1 && peaksKept.has(t + ":0"); const a0 = asks; for (let i = 0; i < 5; i++) frame1(); await wait(200); out.kept = asks === a0;
+      send("w_audioclip", t, 0, 1, 0, 0.25); send("w_audioclip", t, 0, 2, 0, 0.75); await wait(400); frame1(); out.part = all([[4, 0.4], [12, 0.2], [20, 0.4]]);
+      send("w_audioclip", t, 0, 1, 0, 0); send("w_audioclip", t, 0, 2, 0, 1); send("w_set", t, 2, 4, 1); await wait(400); frame1(); out.rev = all([[2, 0], [6, 0.2], [10, 0.4], [14, 0.8]]);
+      send("w_set", t, 2, 4, 0); send("w_set", t, 2, 0, 2); await wait(400); frame1();
+      const sec = 44100 / 44100 / (15 / S.state[1]); out.free = all([[sec * 0.125, 0.8], [sec * 0.375, 0.4], [sec * 0.625, 0.2], [sec + 1, sec + 1 < 16 ? null : 0.8]]);
+      send("w_set", t, 2, 0, 0); send("w_arredit", t, base, 2, base + 8); await wait(400); frame1(); out.offset = all([[10, 0.2], [14, 0], [18, 0.8]]);      // (its start dragged in: what is heard at every bar stays)
+      const a1 = asks; send("w_sample", t, 0, sound([0.2, 0.2, 0.8, 0.8]), "S561B", 1); await wait(500); frame1(); await wait(400); frame1(); out.again = asks > a1 && all([[18, 0.2], [26, 0.8]]);
+      send("w_arrview", t, 3, 0, 30); await wait(300); frame1(); out.low = arrRowH(t) === Math.max(30, ARH) && tall(18) === 0;
+    } finally { delete node.port.postMessage; }
+    arrX = arrX0; arrY = arrY0;
+    out.ok = ["stretched", "once", "kept", "part", "rev", "free", "offset", "again", "low"].every((q) => out[q]);
+    window.fdSelfTest.sound561Result = out; console.log("THE SOUND IN A TALL ROW page check", JSON.stringify(out));
+    return out;
+  },
   strips: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), heard = () => (flash && flash.text) || "";
     const sc = () => ((model.sclips || [])[0] || []).find((q) => q.i === sselOf(0)) || { notes: [], locks: [] }, t0 = sel.t, tName = trackName(t0);
@@ -4427,7 +4461,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

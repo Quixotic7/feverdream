@@ -163,6 +163,7 @@ async function run() {
     node.port.onmessage = (e) => {
       if (e.data.sound && e.data.seq != null) return listenGot(e.data);
       if (e.data.listenEnd) { if (lis.want) { listenStop("quiet"); say("THE MOVE HAS ITS SOUND BACK: SOUND OUT, MOVE. CLICK LISTEN TO HEAR IT HERE."); } return; }       // the host's sound, for a page that listens (a piece has its number; a place's sound, below, has none)
+      if (e.data.peaks) return peaksGot(e.data.peaks);
       if (!e.data.state) {
         if (e.data.hostProjects !== undefined) hostProj = e.data.hostProjects;
         if (e.data.projects) projGot(e.data.projects);
