@@ -362,7 +362,7 @@ cv.addEventListener("pointerdown", (e) => {
   infoNow = true;                                       // (a press: the Info box takes what is under it at once)
   if (touchDown(e)) return;                             // a second finger: Cmd held, or the start of a two-finger gesture
   const p = at(e);
-  mouse = p;
+  mouse = p; shiftHeld = e.shiftKey;                    // (Shift held before this window had the keys: known by the press itself, 586)
   draw(now);                                            // so the press lands on what is there now, not on the last frame's picture
   halfAt(p);                                            // (any press in a half makes it the one Tab works in: 510)
   if (S && view === "main" && e.button === 0 && p.y >= TABY && p.x >= BWID) send("w_mark", sel.t, sel.c);     // a clip may be about to change: keep it for undo
@@ -401,7 +401,7 @@ function holdWatch() {                                  // a press kept still fo
 cv.addEventListener("pointermove", (e) => {
   if (touchMove(e)) return;                             // a second finger's, or a two-finger gesture's
   infoPointer(e);
-  mouse = at(e); altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey || touchCmd();
+  mouse = at(e); altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey || touchCmd(); shiftHeld = e.shiftKey;
   if (!drag || drag.dead) return;
   const d = { dx: mouse.x - drag.p.x, dy: mouse.y - drag.p.y };
   // a finger never rests still: a touch is a tap until it has gone 8 points, a mouse 2
@@ -609,6 +609,8 @@ addEventListener("keydown", (e) => {
     else if (k === "c" && !edit) { e.preventDefault(); copyChosen(); }
     else if (k === "x" && !edit) {                     // the chosen steps, or the chosen clip when the slots were what was last pressed (as Delete's rule: 366)
       e.preventDefault();
+      if (ui.tab === 1 && lastPick === "notes" && notesCopy(true)) return;
+      if (arrange && lastPick === "item" && manyItems().length) return manyCopy(true);
       if (stepsOn()) copySteps(true);
       else if (!arrange && gridFocus && focusKind === "clip") { if (showMaster && strip >= 0) cutClip(sxT(strip), sselOf(strip)); else cutClip(sel.t, sel.c); }
       else say(CMDKEY.toUpperCase() + "+X CUTS THE CHOSEN STEPS, OR THE CHOSEN CLIP. CHOOSE A STEP, OR PRESS A CLIP'S SLOT, FIRST.");
@@ -633,6 +635,7 @@ addEventListener("keydown", (e) => {
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && ((!sxOn && tr(sel.t).type === 3) || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip
   if (focusKind === "browser" && !menu && ui.bopen && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); browKey(e.key); return; }
   if (e.key === "Escape" && focusKind === "browser" && !menu && (kitHear || hearSrc)) { if (!kitTryCancel()) { hearStop(); say("STOPPED."); } return; }
+  if (e.key === "Escape" && !menu && !askBox && !bakeWin && !mapping && (arrMany.length || noteMany)) { arrMany = []; noteMany = null; say("NONE OF THEM IS CHOSEN NOW."); return; }
   if (e.key === "Escape") { if (menu) menu = null; else if (askBox) { askBox = null; say("NOT DONE."); } else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockNone(); send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
   if ((e.key === "Delete" || e.key === "Backspace") && !arrange && gridFocus && focusKind === "clip") { e.preventDefault(); if (sxOn) deleteClip(sxT(strip), sselOf(strip)); else deleteClip(sel.t, sel.c); return; }      // the chosen clip, when the slots were what was last pressed: a return's or the master's too (BETA-18-REVIEW-3 U2, 325)
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && lastPick === "points" && selPts && selPts.pos.size) { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrPointsDel(); return; }      // the chosen points (530)
@@ -640,6 +643,8 @@ addEventListener("keydown", (e) => {
     e.preventDefault(); selPt = null; selArr = null; say("NOTHING IS CHOSEN ON THE TIMELINE."); return;
   }
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selPt && lastPick === "point") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrPointDel(selPt.t, selPt.id, selPt.pos); return; }      // a lane's point chosen
+  if ((e.key === "Delete" || e.key === "Backspace") && arrange && lastPick === "item" && manyItems().length) { e.preventDefault(); manyDel(); return; }      // several (586)
+  if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && !sxOn && manyNotes().length) { e.preventDefault(); notesDel(); return; }      // several notes (587)
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selArr && lastPick === "item") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", selArr.t, selArr.at, 5, 0); selArr = null; say("THE ITEM IS DELETED."); return; }      // (the timeline's point and item only while the timeline was what was last pressed: a title pressed since is the effect's Delete, BETA-18-REVIEW-4 Z5, 346)
   if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && selNote && selNote.t === sel.t && selNote.c === sel.c && model && !sxOn) {      // the chosen note
     e.preventDefault();

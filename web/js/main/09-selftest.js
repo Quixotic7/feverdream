@@ -3143,6 +3143,62 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.render579Result = out; console.log("A RENDER page check", JSON.stringify(out));
     return out;
   },
+  // Several clips of the arranger, several notes of a clip, chosen by a box and moved, copied, cut and pasted together (docs/M0-AUDIT.md 586, 587): by the mouse with
+  // Shift and by a finger with SELECT. -> fdSelfTest.many586Result
+  many586: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f) => { for (let i = 0; i < 40 && !f(); i++) await wait(50); await wait(60); frame1(); return !!f(); };
+    const heard = () => (flash && flash.text) || "", touch0 = lastPtr;
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: o.pointerType === "touch" ? 7 : 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const pull = async (x0, y0, x1, y1, o = {}) => { ev("pointermove", x0, y0, o); frame1(); ev("pointerdown", x0, y0, o); for (let i = 1; i <= 8; i++) { ev("pointermove", x0 + Math.round((x1 - x0) * i / 8), y0 + Math.round((y1 - y0) * i / 8), o); frame1(); } ev("pointerup", x1, y1, o); frame1(); await wait(60); frame1(); };
+    const press = async (x, y, o = {}) => { ev("pointermove", x, y, o); frame1(); ev("pointerdown", x, y, o); ev("pointerup", x, y, o); await wait(60); frame1(); };
+    const key = (k, cmd) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: !!cmd && MAC, ctrlKey: !!cmd && !MAC, bubbles: true })), finger = { pointerType: "touch" }, shift = { shiftKey: true };
+    if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    const bop = ui.bopen, arrX0 = arrX, arrY0 = arrY; ui.bopen = false; setArrange(true); send("w_arrback"); send("w_arrgrid", 0, -1); ui.abwd = 24; selMode = false; arrMany = []; selArr = null; await wait(300);
+    for (let q = 0; q < 11; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0); await till(() => arrParse().every((q) => !q.length)); for (let q = 1; q < 4; q++) if (tr(q).type !== 0) { send("w_tracktype", q, 0); await wait(200); }
+    for (const [t, at] of [[1, 16], [1, 48], [2, 32]]) send("w_arrlay", t, at, 16, 0, 0); await till(() => arrParse()[1].length === 2 && arrParse()[2].length === 1); arrX = 0; arrY = 0; frame1(); frame1();
+    const gx = TOPX + TLW, X = (p) => gx + Math.round(p * BWD / 16) - Math.round(arrX), Y = (t) => ARY[t] + 6, where = () => [1, 2, 3].map((t) => arrParse()[t].map((i) => i.at).sort((a, b) => a - b).join("/")).join(" ");
+    // the mouse: Shift and a drag over the three; one dragged moves them all, one undo puts them back
+    await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, shift); out.box = arrMany.length === 3 && heard() === "3 CLIPS ARE CHOSEN. DRAG ONE: THEY ALL MOVE." && sel.t === 1;
+    await pull(X(52), Y(1), X(52 + 32), Y(1)); out.moved = await till(() => where() === "48/80 64 "); out.follow = arrMany.length === 3 && manyAt(1, 48) && manyAt(2, 64);
+    await pull(X(52), Y(1), X(52), Y(2)); out.down = await till(() => where() === " 48/80 64"); send("w_undo", 0); out.undo = await till(() => where() === "48/80 64 "); send("w_undo", 0); await till(() => where() === "16/48 32 ");
+    // never before bar 1: held at the first of them
+    await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, shift); await pull(X(52), Y(1), X(52) - 200, Y(1)); out.edge = await till(() => where() === "0/32 16 "); send("w_undo", 0); await till(() => where() === "16/48 32 ");
+    // Shift and a click: one less, one more; Alt and a drag: copies
+    arrMany = []; selArr = null; await press(X(52), Y(1), shift); await press(X(36), Y(2), shift); out.clicks = arrMany.length === 2; await press(X(36), Y(2), shift); out.less = !arrMany.length && !!selArr && selArr.at === 48; await press(X(36), Y(2), shift);
+    await pull(X(52), Y(1), X(52 + 64), Y(1), { altKey: true }); out.alt = await till(() => where() === "16/48/112 32/96 "); out.altChosen = arrMany.length === 2 && manyAt(1, 112);
+    // keys: cut, then pasted at the playhead though they are gone; Delete
+    lastPick = "item"; key("x", 1); out.cut = await till(() => where() === "16/48 32 "); send("w_arrseek16", 160); await wait(250); focusKind = "track"; key("v", 1); out.paste = await till(() => where() === "16/48/176 32/160 "); out.pasted = arrMany.length === 2 && manyAt(2, 160);
+    lastPick = "item"; key("Delete"); out.del = await till(() => where() === "16/48 32 ");
+    // an empty place pressed: none chosen; a plain drag there lays a clip as ever
+    await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, shift); await press(X(130), Y(3)); out.letGo = !arrMany.length; await pull(X(96) + 2, Y(3), X(112) - 2, Y(3)); out.lays = await till(() => where() === "16/48 32 96"); send("w_arredit", 3, 96, 5, 0); await till(() => where() === "16/48 32 ");
+    // a finger: SELECT, the box, then the drag; a tap takes one; a hold opens their list
+    frame1(); const sb = hits.find((h) => /^Select: off/.test(h.tip || "")); out.button = !!sb; if (sb) await press(sb.x + 8, sb.y + 4, finger); out.on = selMode; frame1();
+    await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, finger); out.fbox = arrMany.length === 3; await pull(X(52), Y(1), X(52 + 16), Y(1), finger); out.fmove = await till(() => where() === "32/64 48 ");
+    await press(X(52), Y(2), finger); out.ftap = arrMany.length === 2 && !manyAt(2, 48); ev("pointermove", X(36), Y(1), finger); frame1(); ev("pointerdown", X(36), Y(1), finger); await wait(700); out.fhold = !!menu && menu.items.map((q) => q.label).join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE"; ev("pointerup", X(36), Y(1), finger); menu = null; frame1();
+    await pull(X(36), Y(1), X(100), Y(1), finger); out.group2 = await till(() => where() === "96/128 48 "); selMode = false; arrMany = []; selArr = null;
+    // the notes of a clip: four notes, a box from an empty place, dragged a step later and two rows up; undone; copied, cut, pasted
+    setArrange(false); ui.tab = 1; const t = 1, c = 7, N = () => clipOf(model, t, c).notes.map((q) => q[0] + ":" + q[2]).sort().join(" "); select(t, c); ui.grid = 0; send("w_set", t, 0, 4, 1); await wait(200); ui.scRows = ui.scRows || []; ui.scRows[t] = 0;
+    for (const [s, p] of [[2, 60], [3, 62], [4, 64], [12, 60]]) send("w_noteput", t, c, s, p, 90, 24); await till(() => clipOf(model, t, c).notes.length === 4); rollKey = -1; frame1(); frame1();
+    const grid = () => hits.find((h) => /Click to put a note here|a note .* long, velocity|^$/.test(h.tip || "") && h.dbl && h.menu && h.y > TABY && h.w > 200); out.grid = !!grid();
+    const spot = (s, p) => { const G = grid(); for (let y = G.y + 2; y < G.y + G.h; y += 2) for (let x = G.x + 2; x < G.x + G.w; x += 3) { mouse = { x, y }; frame1(); const h = grid(), m = /^(\S+), step (\d+)/.exec((h && h.tip) || ""); if (m && +m[2] === s + 1 && m[1] === noteName(p)) return { x: x + 3, y: y + 1 }; } return null; };
+    const a = spot(2, 60), b = spot(4, 64), far = spot(7, 60); out.spots = !!a && !!b && !!far;
+    if (out.spots) {
+      const cw = (far.x - a.x) / 5, rh = (a.y - b.y) / 4, o = { x: Math.round(a.x - cw), y: Math.round(a.y + rh) }, e = { x: Math.round(b.x + cw), y: Math.round(b.y - rh) };
+      await pull(o.x, o.y, e.x, e.y); out.nbox = manyNotes().length === 3 && N() === "12:60 2:60 3:62 4:64";
+      await pull(a.x, a.y, Math.round(a.x + cw), Math.round(a.y - 2 * rh)); out.nmove = await till(() => N() === "12:60 3:62 4:64 5:66"); out.nfollow = manyNotes().length === 3; send("w_undo", 0); out.nundo = await till(() => N() === "12:60 2:60 3:62 4:64");
+      noteMany = null; await pull(o.x, o.y, e.x, e.y, finger); out.nfinger = manyNotes().length === 3; await pull(a.x, a.y, Math.round(a.x + cw * 4), a.y, { ...finger }); out.nfmove = await till(() => N() === "12:60 6:60 7:62 8:64"); send("w_undo", 0); await till(() => N() === "12:60 2:60 3:62 4:64");
+      await pull(o.x, o.y, e.x, e.y); await press(far.x, far.y); out.nlet = !manyNotes().length && N() === "12:60 2:60 3:62 4:64";      // (let go, and no note put there)
+      await pull(o.x, o.y, e.x, e.y); key("c", 1); key("v", 1); out.npaste = await till(() => N() === "12:60 2:60 3:62 4:64 6:60 7:62 8:64"); key("Delete"); out.ndel = await till(() => N() === "12:60 2:60 3:62 4:64");
+      await pull(o.x, o.y, e.x, e.y); key("x", 1); out.ncut = await till(() => N() === "12:60"); key("v", 1); out.ncutPaste = await till(() => N() === "12:60 2:60 3:62 4:64");
+      await pull(o.x, o.y, e.x, e.y); await press(far.x, far.y, shift); await pull(Math.round(a.x + cw * 9), o.y, Math.round(a.x + cw * 11), Math.round(a.y - rh), shift); out.nmore = manyNotes().length === 4;
+      mouse = { x: a.x, y: a.y }; menu = null; openListAt(mouse); out.nmenu = !!menu && menu.items.map((q) => q.label).join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE"; menu = null;
+    }
+    noteMany = null; selNote = null; noteCopy = null; arrCopy = null; ui.bopen = bop; arrX = arrX0; arrY = arrY0; lastPtr = touch0; fingers.clear(); two = null; send("w_arrseek", 0); await wait(200);
+    out.at = where(); const want = ["box", "moved", "follow", "down", "undo", "edge", "clicks", "less", "alt", "altChosen", "cut", "paste", "pasted", "del", "letGo", "lays", "button", "on", "fbox", "fmove", "ftap", "fhold", "group2", "grid", "spots", "nbox", "nmove", "nfollow", "nundo", "nfinger", "nfmove", "nlet", "npaste", "ndel", "ncut", "ncutPaste", "nmore", "nmenu"];
+    out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join();
+    window.fdSelfTest.many586Result = out; console.log("SEVERAL AT ONCE page check", JSON.stringify(out));
+    return out;
+  },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
   // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
   top567: async () => {
@@ -4661,7 +4717,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

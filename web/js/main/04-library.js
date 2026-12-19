@@ -492,6 +492,7 @@ function answered(a) {
   const i = landWaits.findIndex((q) => q.id === a.id);
   if (p.f === "w_audiolay") layAnswer(a);
   if (p.f === "w_arrlay" || p.f === "w_arredit") arrPickAnswer(a);
+  doneAnswer(a);
   pending.delete(a.id);
   const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
   if (bk) { if (a.ok) bk.ans = a; else baked = null; }
@@ -601,6 +602,8 @@ function pasteSteps(to) {
 }
 function copyChosen() {
   if (!S || !model) return;
+  if (ui.tab === 1 && lastPick === "notes" && notesCopy(false)) return;      // several notes chosen (587)
+  if (arrange && (lastPick === "item" || focusKind === "track") && manyItems().length) return manyCopy(false);
   if (arrange && (lastPick === "item" || focusKind === "track") && arrChosen()) { const it = arrChosen(); return arrCopyItem(it.t, it); }      // an item chosen on the timeline, by a press or a list's row, and nothing pressed since: it is what is copied (361)
   if (stepsOn()) return copySteps(false);
   const ot = shownT(), oc = shownC();                  // a return shown: its own, as its menus' COPY rows (BETA-18-REVIEW A5, 287)
@@ -611,8 +614,10 @@ function copyChosen() {
 }
 function pasteChosen() {
   if (!S || !model) return;
+  if (noteCopy && noteCopy.cb === clipboard && noteCopy.ac === arrCopy && ui.tab === 1 && !(showMaster && strip >= 0) && (lastPick === "notes" || focusKind === "clip")) return notesPaste();      // notes, copied last (587)
   const itemLast = !!arrCopy && (!clipboard || arrCopy.cb === clipboard);      // (an item copied after anything else: Cmd+V pastes what was copied last, 435)
   if (arrange && (lastPick === "item" || focusKind === "track") && itemLast && showMaster && strip >= 0) return say(SNAME[strip] + " HAS NO ITEMS ON THE TIMELINE: CHOOSE A TRACK, THEN PASTE THE ITEM.");      // (never onto the hidden track: BETA-18-REVIEW-6 S11)
+  if (arrange && (lastPick === "item" || focusKind === "track") && itemLast && arrCopy.many) { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); return manyPaste(asnap(Math.round((S.state[9] + S.state[12]) * 16)), 0); }      // several: on the rows they came from
   if (arrange && (lastPick === "item" || focusKind === "track") && itemLast) return arrPaste(sel.t, asnap(Math.round((S.state[9] + S.state[12]) * 16)));      // an item: at the playhead, on the chosen track
   const cb = clipboard;
   if (!cb) return say("NOTHING IS COPIED YET. " + CMDKEY.toUpperCase() + "+C COPIES THE CHOSEN CLIP, TRACK OR DEVICE.");

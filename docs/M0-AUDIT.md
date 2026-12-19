@@ -18634,3 +18634,33 @@ shows its new clip too. What the person chooses meanwhile stands. Self-tests `it
 ## 583. MOVE LOOP TO PLAYHEAD (the owner, 19 December)
 
 First in the lists of audit 578: the loop goes to the playhead, as long as it was, and is on. Self-test `audio574` (`moved`).
+
+## 584. Several items of the timeline at once: ARR_GROUP (the owner, 19 December)
+
+"It would be nice to have a way to drag select and move multiple clips on the arranger and also ... multiple steps notes in the clip view. It should also work for
+touch screens like iPad." One command for the group, so it is one step of undo and all or none: moved, copied, taken out, held, and laid from what is held.
+It is tried first on copies of the rows' items; a refusal leaves everything as it was. What is held (`g_ahold`, at most 64 different clips) lies outside the project, as
+CLIP_HOLD's clip does, so a cut group pastes when it is gone; the sounds it plays count as used. Tests: `clip-test`, by hand and 4,000 by chance.
+
+## 585. Several notes of a clip at once: NOTE_GROUP
+
+Moved, copied and taken out by their steps and pitches, each with the pitch it goes to (a group moved by rows of a scale goes by unequal steps); put in whole for a
+paste, every value with them. By whole steps a note keeps its nudge. Tests: `clip-test`, by hand and 4,000 by chance.
+
+## 586. The arranger: SELECT, and Shift with a mouse
+
+- SELECT, beside GRID: on, a drag draws a box and the clips it covers are chosen; a press takes one more or one less. Off, a drag on an empty place lays a clip, as it did
+  (the owner's choice). With a mouse, Shift does the same without the button. A box may begin on a clip that is not chosen, for rows with no empty place.
+- Any of the chosen dragged moves them all, along the grid and between rows; Alt copies. They stop at bar 1 and at the last row of their kind; with an audio clip
+  among them they stay on their rows. The edges of a chosen one are not handles.
+- Cmd+C, Cmd+X, Cmd+V (the playhead, the same rows), Delete, Escape; PASTE HERE puts the topmost on the row pressed. A right-click, or a finger held: COPY, CUT, DUPLICATE,
+  DELETE, CHOOSE NONE. An empty place pressed lets them go.
+- Shift held before the page had the keyboard is known from the pointer itself.
+
+## 587. The clip view's notes
+
+- A drag from an empty place of the note grid draws a box, by mouse or finger; it did nothing before. Shift and a press: one more or less; Shift and a drag: another box.
+- Any of them dragged moves them all, by the steps' grid and the rows shown; Alt copies. They stop at the clip's ends and the top and bottom row.
+- Cmd+C, Cmd+X, Cmd+V: after themselves, from the next beat, or in another clip at the steps they had. The right-click list, which the grid had not: the same, with PASTE
+  HERE and CHOOSE ALL. With several chosen a press on an empty place lets them go and puts no note there.
+Self-test `many586`, by mouse and finger events; `docs/WEB.md`: the ordered run is 80. Not tried: a finger on an iPad itself.

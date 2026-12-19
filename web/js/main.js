@@ -1935,7 +1935,7 @@ async function run() {
           const back = e.data.why === "restore";
           if (e.data.loaded) {
             projectGone();
-            arrClip.fill(-1); selArr = null; selPt = null; selPts = null; rollKey = -1; select(0, 0); fixPitch = true;
+            arrClip.fill(-1); selArr = null; arrMany = []; noteMany = null; doneWaits = []; selPt = null; selPts = null; rollKey = -1; select(0, 0); fixPitch = true;
             if (!back) dropSamples();                   // another project: the sound files loaded into the last one do not belong to it
             missTold = -1;
             if (!back && bundleIn) { const b = bundleIn; bundleIn = null; feedBundle(b); }       // one opened with its sounds: they go in now
@@ -1986,7 +1986,7 @@ async function run() {
       newWatch();                                       // a new clip being recorded: a bar more, or its end
       kitWatch();                                       // a kit heard: its take-off answered, or taken off by an undo (359)
       landWatch();                                      // a clip pasted or moved onto another track: its words, with what did not fit (366)
-      arrPickWatch();                                   // an item just laid or copied: its clip shown below (582)
+      doneWatch(); arrPickWatch();                                   // an item just laid or copied: its clip shown below (582)
       soundLandWatch();                                 // a sound let go on an audio track: its clip made, or asked for again (565)
       bakeWatch(); padBakeWatch(); grabWatch(); kitTryWatch();
       recWatch();                                       // a recording that began or ended since the last look
@@ -2883,6 +2883,7 @@ function answered(a) {
   const i = landWaits.findIndex((q) => q.id === a.id);
   if (p.f === "w_audiolay") layAnswer(a);
   if (p.f === "w_arrlay" || p.f === "w_arredit") arrPickAnswer(a);
+  doneAnswer(a);
   pending.delete(a.id);
   const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
   if (bk) { if (a.ok) bk.ans = a; else baked = null; }
@@ -2992,6 +2993,8 @@ function pasteSteps(to) {
 }
 function copyChosen() {
   if (!S || !model) return;
+  if (ui.tab === 1 && lastPick === "notes" && notesCopy(false)) return;      // several notes chosen (587)
+  if (arrange && (lastPick === "item" || focusKind === "track") && manyItems().length) return manyCopy(false);
   if (arrange && (lastPick === "item" || focusKind === "track") && arrChosen()) { const it = arrChosen(); return arrCopyItem(it.t, it); }      // an item chosen on the timeline, by a press or a list's row, and nothing pressed since: it is what is copied (361)
   if (stepsOn()) return copySteps(false);
   const ot = shownT(), oc = shownC();                  // a return shown: its own, as its menus' COPY rows (BETA-18-REVIEW A5, 287)
@@ -3002,8 +3005,10 @@ function copyChosen() {
 }
 function pasteChosen() {
   if (!S || !model) return;
+  if (noteCopy && noteCopy.cb === clipboard && noteCopy.ac === arrCopy && ui.tab === 1 && !(showMaster && strip >= 0) && (lastPick === "notes" || focusKind === "clip")) return notesPaste();      // notes, copied last (587)
   const itemLast = !!arrCopy && (!clipboard || arrCopy.cb === clipboard);      // (an item copied after anything else: Cmd+V pastes what was copied last, 435)
   if (arrange && (lastPick === "item" || focusKind === "track") && itemLast && showMaster && strip >= 0) return say(SNAME[strip] + " HAS NO ITEMS ON THE TIMELINE: CHOOSE A TRACK, THEN PASTE THE ITEM.");      // (never onto the hidden track: BETA-18-REVIEW-6 S11)
+  if (arrange && (lastPick === "item" || focusKind === "track") && itemLast && arrCopy.many) { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); return manyPaste(asnap(Math.round((S.state[9] + S.state[12]) * 16)), 0); }      // several: on the rows they came from
   if (arrange && (lastPick === "item" || focusKind === "track") && itemLast) return arrPaste(sel.t, asnap(Math.round((S.state[9] + S.state[12]) * 16)));      // an item: at the playhead, on the chosen track
   const cb = clipboard;
   if (!cb) return say("NOTHING IS COPIED YET. " + CMDKEY.toUpperCase() + "+C COPIES THE CHOSEN CLIP, TRACK OR DEVICE.");
@@ -4425,6 +4430,89 @@ function arrPickWatch() {
   if (it) arrShow(q.t, it);
 }
 function arrShow(t, it) { rowSelect(t, it.clip); lastPick = "item"; selArr = { t, at: it.at }; }      // an item chosen, its clip with it
+// ---- several items chosen at once (the owner, 19 December; 586): by a box drawn with Shift held, or with SELECT on, which is a finger's way; by Shift
+// and a click, or with SELECT on a click, one more or one less. selArr is the first of them and its clip is the one shown; another item or an empty
+// place pressed lets them go. arrMany: their places, [{ t, at }]; at least two, or none
+let arrMany = [], selMode = false, itemBox = null, manyGhost = null, doneWaits = [];      // itemBox: { p0, p1, y0, y1, base }, in sixteenths and dots down the rows; manyGhost: { dt, dr, copy }; doneWaits: what follows a command done
+const boxing = () => selMode || mods.shift || shiftHeld;
+const manyAt = (t, at) => arrMany.some((q) => q.t === t && q.at === at);
+function manyItems() {                                  // the chosen items as they are now, first to last; none unless there are two
+  if (arrMany.length < 2 || !S || !S.arr) return [];
+  const rows = arrParse(), out = [];
+  for (const q of arrMany) { const it = rows[q.t].find((i) => i.at === q.at); if (it) out.push({ ...it, t: q.t }); }
+  return out.sort((a, b) => a.at - b.at || a.t - b.t);
+}
+function manySet(list, show = true) {                   // chosen: these [{ t, at }]. One alone is chosen as a click chooses it
+  arrMany = list.length > 1 ? list.map((q) => ({ t: q.t, at: q.at })) : [];
+  if (!list.length) { selArr = null; return; }
+  if (!show) return;
+  const f = list.reduce((a, b) => (b.at < a.at || (b.at === a.at && b.t < a.t) ? b : a)), it = arrParse()[f.t].find((i) => i.at === f.at);
+  seldev = ""; if (it) arrShow(f.t, it);
+}
+function manyFollow() {                                 // let go once the first of them is not the chosen item any more
+  if (arrMany.length && !(selArr && manyAt(selArr.t, selArr.at))) arrMany = [];
+}
+function manyToggle(t, at) {
+  const had = arrMany.length ? arrMany : selArr && arrParse()[selArr.t].some((i) => i.at === selArr.at) ? [{ ...selArr }] : [];
+  manySet(had.some((q) => q.t === t && q.at === at) ? had.filter((q) => q.t !== t || q.at !== at) : [...had, { t, at }]); manySay();
+}
+const manySay = () => say(arrMany.length ? arrMany.length + " CLIPS ARE CHOSEN. DRAG ONE: THEY ALL MOVE." : selArr ? "ONE CLIP IS CHOSEN." : "NO CLIP IS CHOSEN.");
+function whenDone(fn) { doneWaits.push({ id: sentId, fn, ans: null }); }      // after the command just sent: when it is done and this page's copy shows it. Refused: nothing, its words are said
+function doneAnswer(a) { const i = doneWaits.findIndex((q) => q.id === a.id); if (i >= 0) { if (a.ok) doneWaits[i].ans = a; else doneWaits.splice(i, 1); } }
+function doneWatch() { for (const q of [...doneWaits]) if (q.ans && revAt(q.ans.rev)) { doneWaits.splice(doneWaits.indexOf(q), 1); q.fn(q.ans); } }
+// where the chosen items would go: by dt sixteenths and dr rows, held so none is before bar 1 and none leaves its kind of row (tracks, or returns and master;
+// an audio track's stay on their track)
+function manyFit(its, dt, dr) {
+  dt = Math.max(dt, -Math.min(...its.map((i) => i.at)));
+  const ok = (d) => its.every((i) => { const b = i.t + d; return b >= 0 && b < ANR && (b >= 8) === (i.t >= 8) && (!d || !(rowAudio(i.t) || rowAudio(b))); });
+  while (dr && !ok(dr)) dr -= Math.sign(dr);
+  return { dt, dr };
+}
+function manyMove(dt, dr, copy) {
+  if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
+  const its = manyItems(); if (!its.length || (!dt && !dr)) return;
+  send("w_arrgroup", copy ? 1 : 0, dt, dr, its.map((i) => [i.t, i.at]));
+  whenDone(() => manySet(its.map((i) => ({ t: i.t + dr, at: i.at + dt }))));
+  say(its.length + " CLIPS ARE " + (copy ? "COPIED." : "MOVED."));
+}
+function manyDel() {
+  if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
+  const its = manyItems(); if (!its.length) return;
+  send("w_arrgroup", 2, 0, 0, its.map((i) => [i.t, i.at])); arrMany = []; selArr = null; say(its.length + " CLIPS ARE DELETED. UNDO BRINGS THEM BACK.");
+}
+function manyCopy(cut) {                                // held by the engine, their clips with them, so they paste when they are gone too
+  if (cut && arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
+  const its = manyItems(); if (!its.length) return;
+  send("w_arrgroup", 3, 0, 0, its.map((i) => [i.t, i.at]));
+  arrCopy = { many: its.length, t: Math.min(...its.map((i) => i.t)), shape: its.map((i) => ({ t: i.t, at: i.at })), base: Math.min(...its.map((i) => i.at)), cb: clipboard };
+  if (cut) { send("w_arrgroup", 2, 0, 0, its.map((i) => [i.t, i.at])); arrMany = []; selArr = null; }
+  say(its.length + " CLIPS ARE " + (cut ? "CUT." : "COPIED."));
+}
+function manyPaste(at, dr) {                            // the first at sixteenth at, dr rows from where they were
+  const q = arrCopy; send("w_arrgroup", 4, at, dr);
+  whenDone(() => manySet(q.shape.map((i) => ({ t: i.t + dr, at: i.at - q.base + at }))));
+  say(q.many + " CLIPS ARE PASTED AT " + posWords(at).toUpperCase() + ".");
+}
+const manySpan = (its) => { const a = Math.min(...its.map((i) => i.at)), n = Math.max(...its.map((i) => i.at + i.len)) - a; return Math.ceil(n / agrid()) * agrid(); };
+function manyMenu() {
+  const n = manyItems().length;
+  openMenu(mouse.x, mouse.y, n + " CLIPS", [
+    { label: "COPY", tip: "Remember them all, to paste with PASTE HERE or " + CMDKEY + "+V at the playhead", pick: () => manyCopy(false) },
+    { label: "CUT", tip: "Remember them all and take them off the timeline", pick: () => manyCopy(true) },
+    { label: "DUPLICATE", tip: "Lay a copy of them all straight after them, on the grid", pick: () => manyMove(manySpan(manyItems()), 0, true) },
+    { label: "DELETE", tip: "Take them all off the timeline. Undo brings them back", pick: () => manyDel() },
+    { label: "CHOOSE NONE", tip: "Let them go", pick: () => { arrMany = []; selArr = null; } }]);
+}
+// The box: from where the press began to the pointer, what it covers chosen as it grows; with Shift, beside what was chosen. Held at the timeline's edge it goes on
+function boxStart(p, posF) { return (itemBox = { p0: posF(p.x), p1: posF(p.x), y0: p.y + arrY, y1: p.y + arrY, base: (mods.shift || shiftHeld) ? (arrMany.length ? [...arrMany] : selArr ? [{ ...selArr }] : []) : [], moved: false }); }
+function boxTake(posF) {
+  const q = itemBox; if (!q) return;
+  q.p1 = posF(mouse.x); q.y1 = mouse.y + arrY; q.moved = true;
+  const a = Math.min(q.p0, q.p1), b = Math.max(q.p0, q.p1), ya = Math.min(q.y0, q.y1) - arrY, yb = Math.max(q.y0, q.y1) - arrY, rows = arrParse(), got = [...q.base];
+  for (let t = 0; t < ANR; t++) if (ARY[t] < yb && ARY[t] + arrRowH(t) > ya) for (const it of rows[t]) if (it.at < b && it.at + it.len > a && !got.some((g2) => g2.t === t && g2.at === it.at)) got.push({ t, at: it.at });
+  arrMany = got; selArr = got.length ? { t: got[0].t, at: got[0].at } : null;
+}
+function boxEnd(kept) { const q = itemBox; itemBox = null; if (q && q.moved && kept) { lastPick = "item"; manySet(arrMany); lastPick = "item"; manySay(); } }
 function soundLandWatch() {
   for (const q of [...layWaits]) {
     if (q.again && performance.now() >= q.again) { if (performance.now() > q.until) { layWaits.splice(layWaits.indexOf(q), 1); say("COULD NOT READ " + q.name + "."); } else layAsk(q); continue; }
@@ -4704,6 +4792,7 @@ function pickGone(m, here) {
 }
 function pickFollow() {
   if (!model || !S) return;
+  manyFollow();
   if (selArr && pickGone(selArr, !!S.arr && arrParse()[selArr.t].some((i) => i.at === selArr.at))) selArr = null;
   if (selPt && pickGone(selPt, !!rowTl(selPt.t) && lanePts(selPt.t, selPt.id).some((q) => q[0] === selPt.pos))) selPt = null;
 }
@@ -4877,6 +4966,7 @@ function arrCopyItem(t, it) { arrCopy = { t, len: it.len, clip: it.clip, off: it
 function arrPaste(t, at) {                              // the copied item laid there, trimming what it covers
   if (!arrCopy) return say("NO ITEM IS COPIED YET.");
   if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
+  if (arrCopy.many) return manyPaste(at, t - arrCopy.t);      // (several: the topmost on this row, 586)
   if (rowKind(arrCopy.t) !== rowKind(t)) return say("CLIPS PASTE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.");      // (never between a track and a strip: the engine's words, 526)
   if (arrCopy.t !== t) {                                // another track's (the owner, audit 183): an own copy of its clip, notes and all
     const au = rowAudio, from = trackName(rowPT(arrCopy.t));
@@ -5125,15 +5215,20 @@ function drawArrange() {
   if (loopRows.length) for (const h of hits) if (h.y === SY && h.h === LSH && h.x >= ox + gx - 1 && !h.menu && (h.tip || "").length) h.menu = () => openMenu(mouse.x, mouse.y, "THE LOOP", loopRows);
   const zStart = (p) => (arrZ0 = { bw: BWD, at: (p.x - ox - gx + arrX) / BWD }), zDrag = (d, z0) => arrZoomAt(z0.bw * Math.exp(-d.dy * 0.02), z0.at, mouse.x - ox - gx);
   const zEnd = () => { const z0 = arrZ0; arrZ0 = null; if (z0) arrZoomEnd(z0.bw); };
-  hit(gx, RY, gw - 88, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" : "",
+  hit(gx, RY, gw - 132, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" : "",
     start: zStart, drag: zDrag, end: zEnd, click: (p) => send("w_arrseek16", asnap(posAt(p))), ...(loopRows.length ? { menu: () => openMenu(mouse.x, mouse.y, "THE LOOP", loopRows) } : {}) });
+  const boxPos = (mx) => Math.max(0, (mx - ox - gx + Math.round(arrX)) / pw);      // (a box's edges: anywhere, off the grid)
   const clip0 = clip; clip = { x: gx, y: top, w: gw, h: room };      // the rows: clipped to their room, which scrolls (528)
   g.save(); g.beginPath(); g.rect(gx, top, gw, room); g.clip();
   for (let t = 0; t < ANR; t++) {                      // the rows of items (the strips' too: 526)
     const y = ARY[t], c = rowCol(t), name = rowName(t), bc = brush(t), AR = rh[t], two = AR >= 22;
     { let ly = y + AR; lanes[t].forEach(({ id, h }) => { arrLane(t, id, ly, h, gx, gw, x16(0), pw, 0, 1e9, writing ? WRITING_WHY : null); ly += h; }); }
     const paint = (p0) => { const e = afloor(posAt(mouse)), a = Math.min(p0, e), b = Math.max(p0, e) + agrid(); ghost = { t, at: a, len: b - a, clip: bc, off: 0 }; };
-    hit(gx, y, gw, AR - 1, { tip: writing ? WRITING_WHY : mp >= 0 ? name + ", " + posWords(afloor(mp)) + ", empty. Drag along to lay " + (bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc)) + " here; double-click for " + (rowAudio(t) ? "the whole of it" : "four bars of it") + (arrCopy ? "; right-click to paste the copied item" : "") : "",
+    const boxOn = (p) => boxStart(p, boxPos), boxHit = { start: boxOn, drag: () => boxTake(boxPos), end: () => boxEnd(false), drop: () => boxEnd(true) };
+    hit(gx, y, gw, AR - 1, boxing() && !writing ? { tip: "Draw a box: the clips it covers are chosen. Drag one of them and they all move", cursor: "crosshair", ...boxHit,
+      click: () => { if (arrMany.length || selArr) { arrMany = []; selArr = null; say("NO CLIP IS CHOSEN."); } },
+      menu: () => { const at = afloor(mp); openMenu(mouse.x, mouse.y, (name + ", " + posWords(at)).toUpperCase(), [{ label: "PASTE HERE", tip: arrCopy ? "Lay what is copied here, trimming what it covers" : "No item is copied yet", pick: () => arrPaste(t, at) }, ...loopRows]); } }
+      : { tip: writing ? WRITING_WHY : mp >= 0 ? name + ", " + posWords(afloor(mp)) + ", empty. Drag along to lay " + (bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc)) + " here; double-click for " + (rowAudio(t) ? "the whole of it" : "four bars of it") + (arrCopy ? "; right-click to paste the copied item" : "") : "",
       start: (p) => afloor(posAt(p)), drag: (d, p0) => { if (!writing) paint(p0); }, end: () => { ghost = null; },
       drop: () => { if (ghost && !writing) { send("w_arrlay", t, ghost.at, ghost.len, ghost.clip, 0); arrPick(t, ghost.at); } },
       click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); selArr = null; if (t >= 8) { if (!showMaster || strip !== t - 8) selectStrip(t - 8); } else if (t !== sel.t || showMaster) select(t, bc < 16 ? bc : Math.max(0, Math.min(15, tr(t).clip))); },
@@ -5143,29 +5238,34 @@ function drawArrange() {
       const x = x16(it.at), w = Math.max(2, Math.round(it.len * pw) - 1);
       if (x + w < gx || x > W) continue;
       const here = follows(t) && (abar + frac) * 16 >= it.at && (abar + frac) * 16 < it.at + it.len, me = selArr && selArr.t === t && selArr.at === it.at, label = rowClip(t, it.clip), linked = !it.own;
+      const inMany = arrMany.length > 1 && manyAt(t, it.at), boxy = boxing() && !writing;
       const moved = (d) => asnap(it.at + d.dx / pw), longer = (d) => Math.max(agrid(), asnap(it.at + it.len + d.dx / pw) - it.at), lefter = (d) => Math.min(it.at + it.len - 1, asnap(it.at + d.dx / pw));
       const tip0 = label + " of " + name + (linked ? ", linked to its session clip" : ", its own clip") + ", " + posWords(it.at) + " for " + (it.len % 16 ? it.len + " sixteenths" : it.len / 16 + (it.len === 16 ? " bar" : " bars"));
       const over = hit(x, y, w, AR - 1, { tip: writing ? tip0 + ". " + WRITING_WHY : tip0 + ". Drag to move it; drag either edge; double-click for its notes; right-click for more; Delete takes it out",
-        click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); (lastPick = "item", selArr = { t, at: it.at }); seldev = ""; rowSelect(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); say(itemWords(t, it) + (linked ? ", LINKED." : ", ITS OWN CLIP.")); },
-        dbl: () => { if (writing) return; rowSelect(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); ui.tab = 1; },
-        start: () => { arrAlt = altHeld; return 0; },     // (Alt held as the drag begins: a copy, 524; the ghost on the row it would land on, 525)
-        drag: (d) => { if (writing) return; const r = arrRowAt(mouse.y), to = r >= 0 ? r : ghost ? ghost.t : t; ghost = { t: to, at: moved(d), len: it.len, clip: it.clip, off: it.off, copy: arrAlt }; }, end: () => { ghost = null; },
+        click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); if (boxy) { manyToggle(t, it.at); lastPick = "item"; return; } arrMany = []; (lastPick = "item", selArr = { t, at: it.at }); seldev = ""; rowSelect(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); say(itemWords(t, it) + (linked ? ", LINKED." : ", ITS OWN CLIP.")); },
+        dbl: () => { if (writing) return; if (boxy) { manyToggle(t, it.at); lastPick = "item"; return; } arrMany = []; rowSelect(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); ui.tab = 1; },
+        start: (p) => { arrAlt = altHeld; return inMany ? { many: manyItems() } : boxy && !me ? { box: boxOn(p) } : 0; },     // (one of several chosen: all of them; with SELECT or Shift, one not chosen: the box begins on it, 586. Alt held as the drag begins: a copy, 524; the ghost on the row it would land on, 525)
+        drag: (d, k) => { if (writing) return; const r = arrRowAt(mouse.y); if (k && k.box) return boxTake(boxPos); if (k && k.many) { manyGhost = { ...manyFit(k.many, moved(d) - it.at, (r >= 0 ? r : t + (manyGhost ? manyGhost.dr : 0)) - t), copy: arrAlt }; return; }
+          const to = r >= 0 ? r : ghost ? ghost.t : t; ghost = { t: to, at: moved(d), len: it.len, clip: it.clip, off: it.off, copy: arrAlt }; }, end: () => { ghost = null; manyGhost = null; boxEnd(false); },
         drop: () => {
+          if (itemBox) return boxEnd(true);
+          if (manyGhost) return manyMove(manyGhost.dt, manyGhost.dr, manyGhost.copy);
           if (!ghost) return;
           const to = ghost.t, at = ghost.at;
           if (ghost.copy) { if (to !== t || at !== it.at) arrDragCopy(t, it, to, at); }
           else if (to !== t) arrDragMove(t, it, to, at);
           else if (at !== it.at) { send("w_arredit", t, it.at, 0, at); arrPick(t, at); } },
-        menu: () => itemMenu(t, it, asnap(posAt(mouse))) });
-      const hr = hit(x + w - 4, y, 5, AR - 1, { tip: "The end of " + label + ". Drag to make it longer or shorter", cursor: "ew-resize",
+        menu: () => (inMany ? manyMenu() : itemMenu(t, it, asnap(posAt(mouse)))) });
+      const hr = boxy || inMany ? false : hit(x + w - 4, y, 5, AR - 1, { tip: "The end of " + label + ". Drag to make it longer or shorter", cursor: "ew-resize",
         drag: (d) => { if (!writing) ghost = { t, at: it.at, len: longer(d), clip: it.clip, off: it.off }; }, end: () => { ghost = null; },
         drop: () => { if (ghost && ghost.len !== it.len) send("w_arredit", t, it.at, 1, ghost.len); } });
-      const hl = hit(x, y, 4, AR - 1, { tip: "The start of " + label + ". Drag to move it; what is heard at every bar stays as it was", cursor: "ew-resize",
+      const hl = boxy || inMany ? false : hit(x, y, 4, AR - 1, { tip: "The start of " + label + ". Drag to move it; what is heard at every bar stays as it was", cursor: "ew-resize",
         drag: (d) => { if (!writing) { const a = lefter(d); ghost = { t, at: a, len: it.at + it.len - a, clip: it.clip, off: it.off }; } }, end: () => { ghost = null; },
         drop: () => { if (ghost && ghost.at !== it.at) { send("w_arredit", t, it.at, 2, ghost.at); arrPick(t, ghost.at); } } });
       rect(x, y + 1, w, AR - 3, PAPER);
-      box(x, y + 1, w, AR - 3, over || me ? c : fade(c, 0.6));
-      if (me) box(x + 1, y + 2, w - 2, AR - 5, c);
+      const going = inMany && manyGhost && !manyGhost.copy;      // (being moved with the others: faded where it was, so where it would lie is what shows)
+      box(x, y + 1, w, AR - 3, going ? fade(c, 0.4) : inMany ? INK : over || me ? c : fade(c, 0.6));
+      if ((me || inMany) && !going) box(x + 1, y + 2, w - 2, AR - 5, inMany ? INK : c);
       if (hl) rect(x, y + 1, 2, AR - 3, INK);           // an edge under the pointer: white, a handle
       if (hr) rect(x + w - 2, y + 1, 2, AR - 3, INK);
       const lw = Math.min(w - 2, two ? w - 2 : cased(() => tw(label)) + 6 + (linked ? 10 : 0));
@@ -5176,6 +5276,10 @@ function drawArrange() {
       if (two) { rect(x + 1, y + 11, w - 2, 1, over || me ? c : fade(c, 0.6)); if (AR < ARTALL || !arrMini(t, it, x, w, y + 13, AR - 17, x16, gx, W, c)) dith(x + 2, y + 13, w - 4, AR - 17, APAT[t % 8], c); }
       else if (w - lw > 6) dith(x + lw + 2, y + 3, w - lw - 4, AR - 7, APAT[t % 8], c);
     }
+    if (manyGhost) for (const it of manyItems()) if (it.t + manyGhost.dr === t) {      // .. and where several would (586)
+      const x = x16(it.at + manyGhost.dt), w = Math.max(2, Math.round(it.len * pw) - 1); dith(x, y + 1, w, AR - 3, "d50", c); box(x, y + 1, w, AR - 3, INK);
+      if (manyGhost.copy && w > 8) { rect(x + 2, y + 3, 7, 9, PAPER); text(x + 3, y + 4, "+", c); }
+    }
     if (ghost && ghost.t === t) {                       // where a dragged or new item would lie
       const x = x16(ghost.at), w = Math.max(2, Math.round(ghost.len * pw) - 1);
       dith(x, y + 1, w, AR - 3, "d50", c); box(x, y + 1, w, AR - 3, c);
@@ -5183,13 +5287,21 @@ function drawArrange() {
       rect(x + 2, y + 3, tw(gl) + 4, 9, PAPER); text(x + 4, y + 4, gl, c);
     }
   }
+  if (itemBox && itemBox.moved) {                         // the box, over the rows; held at an edge, the timeline goes on under it
+    const q = itemBox, mx = mouse.x - ox, step = Math.max(2, Math.round(gw / 90));
+    if (mx > gx + gw - 8 || mx < gx + 4) { arrX = Math.max(0, arrX + (mx < gx + 4 ? -step : step)); boxTake(boxPos); }
+    const a = x16(Math.min(q.p0, q.p1)), b = x16(Math.max(q.p0, q.p1)), ya = Math.min(q.y0, q.y1) - Math.round(arrY), yb = Math.max(q.y0, q.y1) - Math.round(arrY);
+    dith(a, ya, Math.max(1, b - a), Math.max(1, yb - ya), "d12", INK); box(a, ya, Math.max(2, b - a), Math.max(2, yb - ya), INK);
+  }
   g.restore(); clip = clip0;
   const px = Math.round(bx(abar) + frac * BWD), pc = writing ? REC : HEADC;      // the playhead: red while the session is written here
   rect(px, RY, 1, gridH + HEAD, pc); rect(px - 3, RY, 7, 4, pc);
   g.restore(); clip = null;
   { // GRID and the zoom, over the ruler's right end (answer 3)
     const x = W - 86, gi = gridI(), zi = zoomI();
-    rect(x - 2, RY, 88, HEAD - 1, PAPER);
+    rect(x - 46, RY, 132, HEAD - 1, PAPER);
+    button(x - 44, RY + 1, 42, 11, "SELECT", selMode, { tip: "Select: " + (selMode ? "on. A drag draws a box and the clips it covers are chosen; a click adds one or lets it go. Click for laying clips down again" : "off. Click, and a drag draws a box to choose clips. With a mouse, Shift and a drag does it without this"),
+      click: () => { selMode = !selMode; say(selMode ? "SELECT IS ON: DRAW A BOX OVER CLIPS, THEN DRAG ONE OF THEM." : "SELECT IS OFF: A DRAG LAYS A CLIP DOWN."); } });
     const go = hit(x, RY + 1, 58, 11, { tip: "Grid: " + AGRIDW[gi].toLowerCase() + ". Laying, moving, trimming, splitting, the loop, the playhead's click and a lane's points land on it. Kept with the project, as the zoom is. Click to choose",
       click: () => openMenu(ox + x, RY + 13, "GRID", AGRIDW.map((w, i) => ({ label: w, on: i === gi, pick: () => { send("w_arrgrid", i, -1); say("THE TIMELINE'S GRID: " + w + "."); } }))) });
     fillr(x, RY + 1, 58, 11, OFF); if (go) box(x, RY + 1, 58, 11, INK);
@@ -5203,7 +5315,7 @@ function drawArrange() {
   hits.push({ x: ox, y: top, w: gx, h: room, wheel: (dx, dy) => { arrY += dy; }, pan });      // the track list: the wheel scrolls the rows up and down (answer 16)
   const atX = () => (mouse.x - ox - gx + arrX) / BWD;     // (the time under the pointer, in bars)
   hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else if (e && e.shiftKey) arrX += dy; else arrY += dy; }, pan });      // the timeline, Live's way: the wheel scrolls the rows; with Shift, or sideways, it moves time (557)
-  hits.push({ x: ox + gx, y: RY, w: gw - 88, h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
+  hits.push({ x: ox + gx, y: RY, w: gw - 132, h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
     pan: { cursor: "move", start: () => zStart(mouse), drag: zDrag, end: zEnd } });
 }
 
@@ -10620,6 +10732,62 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.render579Result = out; console.log("A RENDER page check", JSON.stringify(out));
     return out;
   },
+  // Several clips of the arranger, several notes of a clip, chosen by a box and moved, copied, cut and pasted together (docs/M0-AUDIT.md 586, 587): by the mouse with
+  // Shift and by a finger with SELECT. -> fdSelfTest.many586Result
+  many586: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f) => { for (let i = 0; i < 40 && !f(); i++) await wait(50); await wait(60); frame1(); return !!f(); };
+    const heard = () => (flash && flash.text) || "", touch0 = lastPtr;
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: o.pointerType === "touch" ? 7 : 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const pull = async (x0, y0, x1, y1, o = {}) => { ev("pointermove", x0, y0, o); frame1(); ev("pointerdown", x0, y0, o); for (let i = 1; i <= 8; i++) { ev("pointermove", x0 + Math.round((x1 - x0) * i / 8), y0 + Math.round((y1 - y0) * i / 8), o); frame1(); } ev("pointerup", x1, y1, o); frame1(); await wait(60); frame1(); };
+    const press = async (x, y, o = {}) => { ev("pointermove", x, y, o); frame1(); ev("pointerdown", x, y, o); ev("pointerup", x, y, o); await wait(60); frame1(); };
+    const key = (k, cmd) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: !!cmd && MAC, ctrlKey: !!cmd && !MAC, bubbles: true })), finger = { pointerType: "touch" }, shift = { shiftKey: true };
+    if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    const bop = ui.bopen, arrX0 = arrX, arrY0 = arrY; ui.bopen = false; setArrange(true); send("w_arrback"); send("w_arrgrid", 0, -1); ui.abwd = 24; selMode = false; arrMany = []; selArr = null; await wait(300);
+    for (let q = 0; q < 11; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0); await till(() => arrParse().every((q) => !q.length)); for (let q = 1; q < 4; q++) if (tr(q).type !== 0) { send("w_tracktype", q, 0); await wait(200); }
+    for (const [t, at] of [[1, 16], [1, 48], [2, 32]]) send("w_arrlay", t, at, 16, 0, 0); await till(() => arrParse()[1].length === 2 && arrParse()[2].length === 1); arrX = 0; arrY = 0; frame1(); frame1();
+    const gx = TOPX + TLW, X = (p) => gx + Math.round(p * BWD / 16) - Math.round(arrX), Y = (t) => ARY[t] + 6, where = () => [1, 2, 3].map((t) => arrParse()[t].map((i) => i.at).sort((a, b) => a - b).join("/")).join(" ");
+    // the mouse: Shift and a drag over the three; one dragged moves them all, one undo puts them back
+    await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, shift); out.box = arrMany.length === 3 && heard() === "3 CLIPS ARE CHOSEN. DRAG ONE: THEY ALL MOVE." && sel.t === 1;
+    await pull(X(52), Y(1), X(52 + 32), Y(1)); out.moved = await till(() => where() === "48/80 64 "); out.follow = arrMany.length === 3 && manyAt(1, 48) && manyAt(2, 64);
+    await pull(X(52), Y(1), X(52), Y(2)); out.down = await till(() => where() === " 48/80 64"); send("w_undo", 0); out.undo = await till(() => where() === "48/80 64 "); send("w_undo", 0); await till(() => where() === "16/48 32 ");
+    // never before bar 1: held at the first of them
+    await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, shift); await pull(X(52), Y(1), X(52) - 200, Y(1)); out.edge = await till(() => where() === "0/32 16 "); send("w_undo", 0); await till(() => where() === "16/48 32 ");
+    // Shift and a click: one less, one more; Alt and a drag: copies
+    arrMany = []; selArr = null; await press(X(52), Y(1), shift); await press(X(36), Y(2), shift); out.clicks = arrMany.length === 2; await press(X(36), Y(2), shift); out.less = !arrMany.length && !!selArr && selArr.at === 48; await press(X(36), Y(2), shift);
+    await pull(X(52), Y(1), X(52 + 64), Y(1), { altKey: true }); out.alt = await till(() => where() === "16/48/112 32/96 "); out.altChosen = arrMany.length === 2 && manyAt(1, 112);
+    // keys: cut, then pasted at the playhead though they are gone; Delete
+    lastPick = "item"; key("x", 1); out.cut = await till(() => where() === "16/48 32 "); send("w_arrseek16", 160); await wait(250); focusKind = "track"; key("v", 1); out.paste = await till(() => where() === "16/48/176 32/160 "); out.pasted = arrMany.length === 2 && manyAt(2, 160);
+    lastPick = "item"; key("Delete"); out.del = await till(() => where() === "16/48 32 ");
+    // an empty place pressed: none chosen; a plain drag there lays a clip as ever
+    await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, shift); await press(X(130), Y(3)); out.letGo = !arrMany.length; await pull(X(96) + 2, Y(3), X(112) - 2, Y(3)); out.lays = await till(() => where() === "16/48 32 96"); send("w_arredit", 3, 96, 5, 0); await till(() => where() === "16/48 32 ");
+    // a finger: SELECT, the box, then the drag; a tap takes one; a hold opens their list
+    frame1(); const sb = hits.find((h) => /^Select: off/.test(h.tip || "")); out.button = !!sb; if (sb) await press(sb.x + 8, sb.y + 4, finger); out.on = selMode; frame1();
+    await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, finger); out.fbox = arrMany.length === 3; await pull(X(52), Y(1), X(52 + 16), Y(1), finger); out.fmove = await till(() => where() === "32/64 48 ");
+    await press(X(52), Y(2), finger); out.ftap = arrMany.length === 2 && !manyAt(2, 48); ev("pointermove", X(36), Y(1), finger); frame1(); ev("pointerdown", X(36), Y(1), finger); await wait(700); out.fhold = !!menu && menu.items.map((q) => q.label).join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE"; ev("pointerup", X(36), Y(1), finger); menu = null; frame1();
+    await pull(X(36), Y(1), X(100), Y(1), finger); out.group2 = await till(() => where() === "96/128 48 "); selMode = false; arrMany = []; selArr = null;
+    // the notes of a clip: four notes, a box from an empty place, dragged a step later and two rows up; undone; copied, cut, pasted
+    setArrange(false); ui.tab = 1; const t = 1, c = 7, N = () => clipOf(model, t, c).notes.map((q) => q[0] + ":" + q[2]).sort().join(" "); select(t, c); ui.grid = 0; send("w_set", t, 0, 4, 1); await wait(200); ui.scRows = ui.scRows || []; ui.scRows[t] = 0;
+    for (const [s, p] of [[2, 60], [3, 62], [4, 64], [12, 60]]) send("w_noteput", t, c, s, p, 90, 24); await till(() => clipOf(model, t, c).notes.length === 4); rollKey = -1; frame1(); frame1();
+    const grid = () => hits.find((h) => /Click to put a note here|a note .* long, velocity|^$/.test(h.tip || "") && h.dbl && h.menu && h.y > TABY && h.w > 200); out.grid = !!grid();
+    const spot = (s, p) => { const G = grid(); for (let y = G.y + 2; y < G.y + G.h; y += 2) for (let x = G.x + 2; x < G.x + G.w; x += 3) { mouse = { x, y }; frame1(); const h = grid(), m = /^(\S+), step (\d+)/.exec((h && h.tip) || ""); if (m && +m[2] === s + 1 && m[1] === noteName(p)) return { x: x + 3, y: y + 1 }; } return null; };
+    const a = spot(2, 60), b = spot(4, 64), far = spot(7, 60); out.spots = !!a && !!b && !!far;
+    if (out.spots) {
+      const cw = (far.x - a.x) / 5, rh = (a.y - b.y) / 4, o = { x: Math.round(a.x - cw), y: Math.round(a.y + rh) }, e = { x: Math.round(b.x + cw), y: Math.round(b.y - rh) };
+      await pull(o.x, o.y, e.x, e.y); out.nbox = manyNotes().length === 3 && N() === "12:60 2:60 3:62 4:64";
+      await pull(a.x, a.y, Math.round(a.x + cw), Math.round(a.y - 2 * rh)); out.nmove = await till(() => N() === "12:60 3:62 4:64 5:66"); out.nfollow = manyNotes().length === 3; send("w_undo", 0); out.nundo = await till(() => N() === "12:60 2:60 3:62 4:64");
+      noteMany = null; await pull(o.x, o.y, e.x, e.y, finger); out.nfinger = manyNotes().length === 3; await pull(a.x, a.y, Math.round(a.x + cw * 4), a.y, { ...finger }); out.nfmove = await till(() => N() === "12:60 6:60 7:62 8:64"); send("w_undo", 0); await till(() => N() === "12:60 2:60 3:62 4:64");
+      await pull(o.x, o.y, e.x, e.y); await press(far.x, far.y); out.nlet = !manyNotes().length && N() === "12:60 2:60 3:62 4:64";      // (let go, and no note put there)
+      await pull(o.x, o.y, e.x, e.y); key("c", 1); key("v", 1); out.npaste = await till(() => N() === "12:60 2:60 3:62 4:64 6:60 7:62 8:64"); key("Delete"); out.ndel = await till(() => N() === "12:60 2:60 3:62 4:64");
+      await pull(o.x, o.y, e.x, e.y); key("x", 1); out.ncut = await till(() => N() === "12:60"); key("v", 1); out.ncutPaste = await till(() => N() === "12:60 2:60 3:62 4:64");
+      await pull(o.x, o.y, e.x, e.y); await press(far.x, far.y, shift); await pull(Math.round(a.x + cw * 9), o.y, Math.round(a.x + cw * 11), Math.round(a.y - rh), shift); out.nmore = manyNotes().length === 4;
+      mouse = { x: a.x, y: a.y }; menu = null; openListAt(mouse); out.nmenu = !!menu && menu.items.map((q) => q.label).join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE"; menu = null;
+    }
+    noteMany = null; selNote = null; noteCopy = null; arrCopy = null; ui.bopen = bop; arrX = arrX0; arrY = arrY0; lastPtr = touch0; fingers.clear(); two = null; send("w_arrseek", 0); await wait(200);
+    out.at = where(); const want = ["box", "moved", "follow", "down", "undo", "edge", "clicks", "less", "alt", "altChosen", "cut", "paste", "pasted", "del", "letGo", "lays", "button", "on", "fbox", "fmove", "ftap", "fhold", "group2", "grid", "spots", "nbox", "nmove", "nfollow", "nundo", "nfinger", "nfmove", "nlet", "npaste", "ndel", "ncut", "ncutPaste", "nmore", "nmenu"];
+    out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join();
+    window.fdSelfTest.many586Result = out; console.log("SEVERAL AT ONCE page check", JSON.stringify(out));
+    return out;
+  },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
   // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
   top567: async () => {
@@ -12138,7 +12306,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -18959,6 +19127,52 @@ function drawAudioClip() {
   }
 }
 const SPEEDS = ["1/16X", "1/8X", "1/4X", "1/2X", "3/4X", "1X", "3/2X", "2X"], STEPLEN = ["a whole note", "a half note", "a quarter note", "an eighth note", "an eighth-note triplet", "a sixteenth note", "a sixteenth-note triplet", "a thirty-second note"];
+// ---- several notes chosen at once (the owner, 19 December; 587): a box drawn from an empty place of the note grid, by the mouse or a finger; Shift and a click
+// one more or one less. noteMany: { t, c, set } of "step:pitch"; null: none, or one, which is selNote
+let noteMany = null, noteBox = null, noteCopy = null;      // noteBox: { u0, u1, r0, r1, base }, in parts of a step and rows; noteCopy: { notes, t, c, next, cb, ac }
+const nKey = (s, p) => s + ":" + p;
+function manyNotes(t = sel.t, c = sel.c) {              // the chosen notes of the clip shown, as the project has them now; none unless there are two
+  if (!noteMany || noteMany.t !== t || noteMany.c !== c || noteMany.set.size < 2 || !model) return [];
+  return clipOf(model, t, c).notes.filter((n) => noteMany.set.has(nKey(n[0], n[2])));
+}
+function notesSet(t, c, keys) {
+  noteMany = keys.length > 1 ? { t, c, set: new Set(keys) } : null;
+  if (keys.length) { const [s, p] = keys[0].split(":").map(Number); selNote = { t, c, s, p }; } else selNote = null;
+  lastPick = "notes";
+}
+const notesSay = () => say(noteMany ? noteMany.set.size + " NOTES ARE CHOSEN. DRAG ONE: THEY ALL MOVE." : selNote ? "ONE NOTE IS CHOSEN." : "NO NOTE IS CHOSEN.");
+const noteClipNo = (t, c) => (ownTo && ownTo.t === t && ownTo.from === c ? ownTo.to : c);      // (the first change under a linked item makes the item's clip its own, 362)
+function notesMove(t, c, du, to, copy) {                // to: the pitch each goes to, by its pitch
+  const ns = manyNotes(t, c); if (!ns.length) return;
+  if (send("w_notegroup", t, c, copy ? 1 : 0, du, ns.map((n) => [n[0], n[2], to(n[2])])) === false) return;
+  const c2 = noteClipNo(t, c), keys = ns.map((n) => nKey(du % 24 ? Math.floor((n[0] * 24 + n[1] + du + 6) / 24) : n[0] + du / 24, to(n[2])));
+  whenDone(() => { if (sel.t === t && sel.c === c2) { notesSet(t, c2, keys); } });
+  say(ns.length + " NOTES ARE " + (copy ? "COPIED." : "MOVED."));
+}
+function notesDel() {
+  const ns = manyNotes(); if (!ns.length) return false;
+  if (send("w_notegroup", sel.t, sel.c, 2, 0, ns.map((n) => [n[0], n[2], n[2]])) === false) return true;
+  noteMany = null; selNote = null; say(ns.length + " NOTES ARE DELETED. UNDO BRINGS THEM BACK."); return true;
+}
+function notesCopy(cut) {                               // true: there were several to copy
+  const ns = manyNotes(); if (!ns.length) return false;
+  const a = Math.min(...ns.map((n) => n[0])), b = Math.max(...ns.map((n) => n[0] + Math.max(1, Math.ceil((n[1] + n[4]) / 24))));
+  noteCopy = { notes: ns.map((n) => [...n]), t: sel.t, c: sel.c, at: a, span: Math.ceil((b - a) / 4) * 4, next: a + (cut ? 0 : Math.ceil((b - a) / 4) * 4), cb: clipboard, ac: arrCopy };
+  if (cut) notesDel();
+  say(ns.length + " NOTES ARE " + (cut ? "CUT. " : "COPIED. ") + CMDKEY.toUpperCase() + "+V PASTES THEM" + (cut ? "." : " AFTER THEMSELVES, OR AT THE SAME STEPS OF ANOTHER CLIP.")); return true;
+}
+function notesPaste(at = -1) {                          // at: the step the first goes to; else after themselves, or in another clip at the steps they had
+  const q = noteCopy, t = sel.t, c = sel.c; if (!q) return say("NO NOTES ARE COPIED YET.");
+  if (tr(t).type === 3 || !clipOf(model, t, c)) return say("NOTES ARE PASTED INTO A CLIP OF NOTES.");
+  if ((tr(t).type === 2) !== (tr(q.t).type === 2)) return say("A KIT'S NOTES ARE ITS PADS: THEY PASTE INTO A KIT'S CLIP, AND OTHER NOTES INTO OTHERS.");
+  const Q = clipOf(model, t, c), room = Math.max(1, Q.pages | 0) * 16, same = t === q.t && c === q.c, s0 = at >= 0 ? at : same ? q.next : q.at, by = s0 - q.at;
+  if (q.notes.some((n) => n[0] + by >= room || n[0] + by < 0)) return say("THEY DO NOT FIT THERE: THE CLIP HAS " + room + " STEPS. MAKE IT LONGER, OR PASTE THEM EARLIER.");
+  if (send("w_notegroup", t, c, 3, 0, q.notes.map((n) => [n[0] + by, n[1], n[2], n[3], Math.max(1, n[4]), ...(n.length > 7 ? [100 - n[5], n[6], n[7] - 1] : [0, 0, 0])])) === false) return;
+  const c2 = noteClipNo(t, c), keys = q.notes.map((n) => nKey(n[0] + by, n[2]));
+  if (same) { q.next = s0 + q.span; q.c = c2; }
+  whenDone(() => { if (sel.t === t && sel.c === c2) notesSet(t, c2, keys); });
+  say(q.notes.length + " NOTES ARE PASTED AT STEP " + (s0 + 1) + ".");
+}
 let selNote = null, noteHand = null;                    // the chosen note { t, c, s, p }; a note being moved or stretched, drawn where it would land
 // A list's button, as the lanes' VELOCITY: its value and a caret; a click opens its list
 function dropBtn(x, y, w, label, col, o) {
@@ -19256,14 +19470,18 @@ function drawClip() {
   const SNAP = [24, 12, 1][Math.max(0, Math.min(2, ui.grid | 0))], posOf = (n) => n.s * 24 + n.m, xOf = (u) => gx + (u / 24 - sx) * cw;
   const hand = noteHand && noteHand.t === t && noteHand.c === c ? noteHand : null, chosen = selNote && selNote.t === t && selNote.c === c ? selNote : null;
   g.save(); g.beginPath(); g.rect(gx, gy - 1, gwid + 1, ghei + 2); g.clip();
+  const many = noteMany && noteMany.t === t && noteMany.c === c && noteMany.set.size > 1 ? noteMany.set : null, isMany = (n) => !!many && many.has(nKey(n.s, n.p)), handAll = hand && hand.many ? hand : null;
+  if (handAll && handAll.copy) for (const n of notes) if (isMany(n)) {      // (several being copied: they stay, dimmer, and their copies are drawn where they would land)
+    const r = rowOf(n.p) - top, xa = Math.round(xOf(posOf(n))), xb = Math.max(xa + 3, Math.round(xOf(posOf(n) + n.lu))); if (r >= 0 && r < vis) rect(xa + 1, gy + r * RH, xb - xa - 1, RH - 1, fade(col, 0.5));
+  }
   for (const n of notes) {
-    const held = hand && hand.s === n.s && hand.p === n.p, u = held ? hand.u : posOf(n), lu = held ? hand.lu : n.lu, r = rowOf(held ? hand.pitch : n.p) - top;
+    const all = handAll && isMany(n), held = all || (hand && !hand.many && hand.s === n.s && hand.p === n.p), u = all ? posOf(n) + hand.du : held ? hand.u : posOf(n), lu = held && !all ? hand.lu : n.lu, r = rowOf(all ? pitchOf(rowOf(n.p) + hand.dr) : held ? hand.pitch : n.p) - top;
     const xa = Math.round(xOf(u)), xb = Math.max(xa + 3, Math.round(xOf(u + lu)));
     if (r < 0 || r >= vis || xb <= gx || xa >= gx + gwid) continue;
     const y = gy + r * RH, w = xb - xa;
     rect(xa + 1, y, w - 1, RH - 1, held ? INK : play >= n.s && play < n.s + n.l ? INK : col);
     if (n.v < 80 && w > 5 && !held) dith(xa + 2, y + 1, w - 3, RH - 3, "d50", PAPER);      // a soft note is lighter
-    if (chosen && chosen.s === n.s && chosen.p === n.p && !held) box(xa, y - 1, w + 1, RH + 1, INK);      // the chosen one
+    if ((isMany(n) || (chosen && chosen.s === n.s && chosen.p === n.p)) && !held) box(xa, y - 1, w + 1, RH + 1, INK);      // the chosen one
   }
   // the item's later rounds: dim, for looking, drawn where they are heard. An item that starts part way into its
   // clip (off steps in) comes round again off steps sooner, so each later round sits off steps to the left of a
@@ -19291,11 +19509,29 @@ function drawClip() {
   const putAt = (p) => {                                // a note where there is none
     const u = Math.floor(unitAt(p.x) / SNAP) * SNAP, st = Math.floor(u / 24), m = u - st * 24, pitch = pitchAt(p.y), there = notes.find((n) => n.s === st && n.p === pitch);
     if (st >= len) return;
+    noteMany = null;
     lastPitch = pitch; if (isKit) send("w_padsel", t, pitch - 36);
     if (there) { selNote = { t, c, s: st, p: pitch }; return say("THAT STEP HAS A NOTE OF THAT PITCH ALREADY: IT IS CHOSEN."); }
     if (SNAP === 24) send("w_toggle", t, c, st, pitch);
     else { send("w_noteput", t, c, st, pitch, 100, SNAP === 12 ? 12 : 0); if (m) send("w_noteedit", t, c, st, pitch, 3, m); }
     selNote = { t, c: ownTo && ownTo.t === t && ownTo.from === c ? ownTo.to : c, s: st, p: pitch };      // (chosen where it landed: the first note under a linked item made the item's clip its own, the design session's (b), docs/M0-AUDIT.md 362)
+  };
+  const noteU = (px) => Math.max(0, ((Math.max(gx, Math.min(gx + gwid, px - ox)) - gx) / cw + sx) * 24), noteR = (py) => top + (Math.max(gy, Math.min(gy + ghei, py)) - gy) / RH;      // a place in the grid, off its lines
+  const noteBoxTake = (b) => {
+    noteBox = { u0: b.u0, r0: b.r0, u1: noteU(mouse.x), r1: noteR(mouse.y) };
+    const a = Math.min(noteBox.u0, noteBox.u1), z = Math.max(noteBox.u0, noteBox.u1), ra = Math.floor(Math.min(noteBox.r0, noteBox.r1)), rz = Math.ceil(Math.max(noteBox.r0, noteBox.r1)), got = new Set(b.base);
+    for (const n of notes) { const r = rowOf(n.p), u = posOf(n); if (r >= ra && r < rz && u < z && u + Math.max(1, n.lu) > a) got.add(nKey(n.s, n.p)); }
+    notesSet(t, c, [...got]);
+  };
+  const notesMenu = (p) => {                            // the right-click, or a finger held
+    const h = noteAt(p.x, p.y), st = Math.floor(unitAt(p.x) / 24), n = many ? many.size : 0;
+    if (h && !isMany(h.n)) { noteMany = null; selNote = { t, c, s: h.n.s, p: h.n.p }; return openMenu(mouse.x, mouse.y, (isKit ? padLabel(h.n.p - 36) : noteName(h.n.p)) + ", STEP " + (h.n.s + 1), [{ label: "DELETE", tip: "Take this note out", pick: () => { send("w_toggle", t, c, h.n.s, h.n.p); selNote = null; } }]); }
+    openMenu(mouse.x, mouse.y, n ? n + " NOTES" : "STEP " + (st + 1), [
+      ...(n ? [{ label: "COPY", tip: "Remember them all, to paste with PASTE HERE or " + CMDKEY + "+V", pick: () => notesCopy(false) }, { label: "CUT", tip: "Remember them all and take them out", pick: () => notesCopy(true) },
+        { label: "DUPLICATE", tip: "Put a copy of them all straight after them, from the next beat on", pick: () => { if (notesCopy(false)) notesPaste(); } }, { label: "DELETE", tip: "Take them all out. Undo brings them back", pick: () => notesDel() },
+        { label: "CHOOSE NONE", tip: "Let them go", pick: () => { noteMany = null; selNote = null; } }] : []),
+      ...(h ? [] : [{ label: "PASTE HERE", tip: noteCopy ? "Put the copied notes in, the first at step " + (st + 1) : "No notes are copied yet", pick: () => notesPaste(st) }]),
+      ...(notes.length > 1 && !n ? [{ label: "CHOOSE ALL", tip: "Every note of the clip", pick: () => { notesSet(t, c, notes.map((q) => nKey(q.s, q.p))); notesSay(); } }] : [])]);
   };
   const mx = mouse.x - ox, inG = mx >= gx && mx < gx + gwid && mouse.y >= gy && mouse.y < gy + ghei, hov = inG && !drag ? noteAt(mouse.x, mouse.y) : null, hz = hov ? zoneOf(hov, mx) : 0;
   const qp = inG ? pitchAt(mouse.y) : 0, qn = inG ? (isKit ? padLabel(qp - 36) : noteName(qp)) : "", qs = inG ? Math.floor(unitAt(mouse.x) / 24) : 0;
@@ -19303,14 +19539,23 @@ function drawClip() {
   hit(gx, gy, gwid, ghei, { cursor: hov ? (hz ? "ew-resize" : "move") : "default",
     tip: !inG ? "" : hov ? qn + ", step " + (hov.n.s + 1) + ": a note " + parts(hov.n.lu) + " long, velocity " + hov.n.v + (hov.n.m ? ", " + Math.abs(hov.n.m) + " twenty-fourths of a step " + (hov.n.m < 0 ? "early" : "late") : "")
         + (hz === 2 ? ". Drag its end to make it longer or shorter" : hz === 1 ? ". Drag its start: its end stays" : ". Drag it to another step or pitch; drag an end for its length; double-click or Delete takes it out")
-      : qn + ", step " + (qs + 1) + ", empty. Click to put a note here",
+      : qn + ", step " + (qs + 1) + ", empty. Click to put a note here; drag to draw a box and choose the notes it covers",
     start: (p) => {
-      const h = noteAt(p.x, p.y);
-      if (!h) return {};
+      const h = noteAt(p.x, p.y), more = mods.shift || shiftHeld;
+      lastPick = "notes";
+      if (!h || more) return { box: { u0: noteU(p.x), r0: noteR(p.y), base: more ? (many ? [...many] : chosen ? [nKey(chosen.s, chosen.p)] : []) : [] } };      // an empty place, or Shift: a box if it is dragged (587)
+      if (isMany(h.n) && !zoneOf(h, p.x - ox)) return { many: manyNotes(t, c), n: h.n, alt: altHeld };
+      noteMany = null;
       selNote = { t, c, s: h.n.s, p: h.n.p }; lastPitch = h.n.p; if (isKit) send("w_padsel", t, h.n.p - 36);
       return { n: h.n, zone: zoneOf(h, p.x - ox), u0: posOf(h.n), row0: rowOf(h.n.p) };
     },
     drag: (d, k) => {
+      if (k.box) return noteBoxTake(k.box);
+      if (k.many) {                                     // all of them, as far as the first and the last can go
+        const s0 = Math.min(...k.many.map((n) => n[0])), s1 = Math.max(...k.many.map((n) => n[0])), rs = k.many.map((n) => rowOf(n[2]));
+        const du = Math.max(-s0 * 24, Math.min((len - 1 - s1) * 24, Math.round(d.dx / cw * 24 / SNAP) * SNAP)), dr = Math.max(-Math.min(...rs), Math.min(rows - 1 - Math.max(...rs), Math.round(d.dy / RH)));
+        noteHand = { t, c, many: true, du, dr, copy: k.alt }; return;
+      }
       if (!k.n) return;
       const raw = d.dx / cw * 24, end0 = k.u0 + k.n.lu, lim = len * 24;
       let u = k.u0, lu = k.n.lu, pitch = k.n.p;
@@ -19321,15 +19566,27 @@ function drawClip() {
     },
     drop: () => {                                       // let go: it lands
       const h = noteHand;
+      if (noteBox) { noteBox = null; return notesSay(); }
+      if (h && h.many) { if (h.du || h.dr) notesMove(t, c, h.du, (p) => pitchOf(rowOf(p) + h.dr), h.copy); return; }
       if (!h || h.t !== t || h.c !== c) return;
       if (h.zone === 2) { if (h.lu !== h.lu0) send("w_noteedit", t, c, h.s, h.p, 1, h.lu); }
       else if (h.zone === 1) { if (h.u !== h.u0 && send("w_noteedit", t, c, h.s, h.p, 4, h.u) !== false) selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.p }; }      // (not sent: the note chosen stays the one there, 474)
       else if ((h.u !== h.u0 || h.pitch !== h.p) && send("w_notemove", t, c, h.s, h.p, h.u, h.pitch) !== false) { selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.pitch }; lastPitch = h.pitch; if (isKit) send("w_padsel", t, h.pitch - 36); }
     },
-    end: () => { noteHand = null; },
-    click: (p) => { if (!noteAt(p.x, p.y)) putAt(p); },  // a note pressed and let go is chosen, not taken out
+    end: () => { noteHand = null; noteBox = null; },
+    menu: () => notesMenu(mouse),
+    click: (p) => {
+      const h = noteAt(p.x, p.y), more = mods.shift || shiftHeld;
+      if (more) { if (!h) return; const key = nKey(h.n.s, h.n.p), had = many ? [...many] : chosen ? [nKey(chosen.s, chosen.p)] : []; notesSet(t, c, had.includes(key) ? had.filter((q) => q !== key) : [...had, key]); return notesSay(); }
+      if (h) { noteMany = null; selNote = { t, c, s: h.n.s, p: h.n.p }; return; }
+      if (many) { noteMany = null; selNote = null; return say("NO NOTE IS CHOSEN."); }      // (an empty place with several chosen: they are let go, and nothing is put there)
+      putAt(p); },  // a note pressed and let go is chosen, not taken out
     dbl: (p) => { const h = noteAt(p.x, p.y); if (h) { send("w_toggle", t, c, h.n.s, h.n.p); selNote = null; } else putAt(p); } });
-  if (inG && !hov && !drag) { const u = Math.floor(unitAt(mouse.x) / SNAP) * SNAP; box(Math.round(xOf(u)), gy + (rowOf(qp) - top) * RH - 1, Math.max(4, Math.round(cw * (SNAP === 1 ? 24 : SNAP) / 24)) + 1, RH + 1, col); }
+  if (noteBox) {
+    const xa = Math.round(xOf(Math.min(noteBox.u0, noteBox.u1))), xb = Math.round(xOf(Math.max(noteBox.u0, noteBox.u1))), ya = gy + Math.round((Math.min(noteBox.r0, noteBox.r1) - top) * RH), yb = gy + Math.round((Math.max(noteBox.r0, noteBox.r1) - top) * RH);
+    const x0 = Math.max(gx, xa), x1 = Math.min(gx + gwid, xb), y1 = Math.max(gy, ya), y2 = Math.min(gy + ghei, yb); if (x1 > x0 && y2 > y1) { dith(x0, y1, x1 - x0, y2 - y1, "d12", INK); box(x0, y1, x1 - x0, y2 - y1, INK); }
+  }
+  if (inG && !hov && !drag && !many && !(mods.shift || shiftHeld)) { const u = Math.floor(unitAt(mouse.x) / SNAP) * SNAP; box(Math.round(xOf(u)), gy + (rowOf(qp) - top) * RH - 1, Math.max(4, Math.round(cw * (SNAP === 1 ? 24 : SNAP) / 24)) + 1, RH + 1, col); }
   const has = new Array(cols).fill(0), hv0 = new Array(len).fill(0);
   for (const n of notes) if (n.s < len) hv0[n.s] = Math.max(hv0[n.s], n.v);
   for (let i = 0; i < cols; i++) has[i] = hv0[(sx + i) % len];
@@ -20115,7 +20372,7 @@ cv.addEventListener("pointerdown", (e) => {
   infoNow = true;                                       // (a press: the Info box takes what is under it at once)
   if (touchDown(e)) return;                             // a second finger: Cmd held, or the start of a two-finger gesture
   const p = at(e);
-  mouse = p;
+  mouse = p; shiftHeld = e.shiftKey;                    // (Shift held before this window had the keys: known by the press itself, 586)
   draw(now);                                            // so the press lands on what is there now, not on the last frame's picture
   halfAt(p);                                            // (any press in a half makes it the one Tab works in: 510)
   if (S && view === "main" && e.button === 0 && p.y >= TABY && p.x >= BWID) send("w_mark", sel.t, sel.c);     // a clip may be about to change: keep it for undo
@@ -20154,7 +20411,7 @@ function holdWatch() {                                  // a press kept still fo
 cv.addEventListener("pointermove", (e) => {
   if (touchMove(e)) return;                             // a second finger's, or a two-finger gesture's
   infoPointer(e);
-  mouse = at(e); altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey || touchCmd();
+  mouse = at(e); altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey || touchCmd(); shiftHeld = e.shiftKey;
   if (!drag || drag.dead) return;
   const d = { dx: mouse.x - drag.p.x, dy: mouse.y - drag.p.y };
   // a finger never rests still: a touch is a tap until it has gone 8 points, a mouse 2
@@ -20362,6 +20619,8 @@ addEventListener("keydown", (e) => {
     else if (k === "c" && !edit) { e.preventDefault(); copyChosen(); }
     else if (k === "x" && !edit) {                     // the chosen steps, or the chosen clip when the slots were what was last pressed (as Delete's rule: 366)
       e.preventDefault();
+      if (ui.tab === 1 && lastPick === "notes" && notesCopy(true)) return;
+      if (arrange && lastPick === "item" && manyItems().length) return manyCopy(true);
       if (stepsOn()) copySteps(true);
       else if (!arrange && gridFocus && focusKind === "clip") { if (showMaster && strip >= 0) cutClip(sxT(strip), sselOf(strip)); else cutClip(sel.t, sel.c); }
       else say(CMDKEY.toUpperCase() + "+X CUTS THE CHOSEN STEPS, OR THE CHOSEN CLIP. CHOOSE A STEP, OR PRESS A CLIP'S SLOT, FIRST.");
@@ -20386,6 +20645,7 @@ addEventListener("keydown", (e) => {
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && ((!sxOn && tr(sel.t).type === 3) || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip
   if (focusKind === "browser" && !menu && ui.bopen && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); browKey(e.key); return; }
   if (e.key === "Escape" && focusKind === "browser" && !menu && (kitHear || hearSrc)) { if (!kitTryCancel()) { hearStop(); say("STOPPED."); } return; }
+  if (e.key === "Escape" && !menu && !askBox && !bakeWin && !mapping && (arrMany.length || noteMany)) { arrMany = []; noteMany = null; say("NONE OF THEM IS CHOSEN NOW."); return; }
   if (e.key === "Escape") { if (menu) menu = null; else if (askBox) { askBox = null; say("NOT DONE."); } else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockNone(); send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
   if ((e.key === "Delete" || e.key === "Backspace") && !arrange && gridFocus && focusKind === "clip") { e.preventDefault(); if (sxOn) deleteClip(sxT(strip), sselOf(strip)); else deleteClip(sel.t, sel.c); return; }      // the chosen clip, when the slots were what was last pressed: a return's or the master's too (BETA-18-REVIEW-3 U2, 325)
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && lastPick === "points" && selPts && selPts.pos.size) { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrPointsDel(); return; }      // the chosen points (530)
@@ -20393,6 +20653,8 @@ addEventListener("keydown", (e) => {
     e.preventDefault(); selPt = null; selArr = null; say("NOTHING IS CHOSEN ON THE TIMELINE."); return;
   }
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selPt && lastPick === "point") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrPointDel(selPt.t, selPt.id, selPt.pos); return; }      // a lane's point chosen
+  if ((e.key === "Delete" || e.key === "Backspace") && arrange && lastPick === "item" && manyItems().length) { e.preventDefault(); manyDel(); return; }      // several (586)
+  if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && !sxOn && manyNotes().length) { e.preventDefault(); notesDel(); return; }      // several notes (587)
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selArr && lastPick === "item") { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); send("w_arredit", selArr.t, selArr.at, 5, 0); selArr = null; say("THE ITEM IS DELETED."); return; }      // (the timeline's point and item only while the timeline was what was last pressed: a title pressed since is the effect's Delete, BETA-18-REVIEW-4 Z5, 346)
   if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && selNote && selNote.t === sel.t && selNote.c === sel.c && model && !sxOn) {      // the chosen note
     e.preventDefault();

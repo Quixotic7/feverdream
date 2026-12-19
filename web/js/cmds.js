@@ -203,6 +203,14 @@ export const CALLS = {
   w_arrput: ["ARR_PUT", (t, bar, len, clip) => F(t, -1, bar, len, clip)],
   w_arrlay: ["ARR_LAY", (t, at, len, clip, off = 0, from = -1) => F(t, -1, at, len, clip, off, { pad: from })],     // from: another track's clip, laid here as an own copy     // the timeline by sixteenths (docs/mockups/arranger/NOTES.md): an item, off sixteenths into its clip
   w_arredit: ["ARR_EDIT", (t, at, op, d, to = -1) => F(t, -1, at, op, d, 0, { pad: to })],     // (op 8: moved to track or strip to, from sixteenth d, 515)     // the item over sixteenth at: 0 moved to d, 1 d long, 2 its left edge to d, 3 split at d, 4 duplicated, 5 deleted
+  // several items at once (584): op 0 moved, 1 copied, 2 taken out, 3 held, 4 what is held laid; by b sixteenths (4: from sixteenth b), d rows; list: [track or strip, a sixteenth each covers]
+  w_arrgroup: ["ARR_GROUP", (op, b = 0, d = 0, list = []) => {
+    const blob = new Uint8Array(list.length * 5), v = new DataView(blob.buffer);
+    list.forEach(([t, at], i) => { blob[i * 5] = t; v.setUint32(i * 5 + 1, at, true); });
+    return F(-1, -1, op, b, d, 0, list.length ? { blob } : {});
+  }],
+  // several notes at once (585): op 0 moved, 1 copied, 2 taken out, by b parts of a step: list [step, pitch, to pitch]; op 3 put in whole: list [step, nudge, pitch, velocity, length, and a kit's three]
+  w_notegroup: ["NOTE_GROUP", (t, c, op, b, list) => F(t, c, op, b, 0, 0, { blob: op === 3 ? Uint8Array.from(list.flatMap((n) => [n[0], n[1] & 255, n[2], n[3], n[4] & 255, n[4] >> 8, n[5] | 0, n[6] | 0, n[7] | 0])) : Uint8Array.from(list.flat()) })],
   w_arrgrid: ["ARR_GRID", (grid, zoom) => F(-1, -1, grid, zoom)],     // the arrange view's GRID and zoom, kept with the project (-1: as it is)
   w_alane: ["ARR_ALANE", (t, a, inst = 0, id = 0, lane = -1) => F(t, -1, a, id, inst, 0, { pad: lane })],     // a 0: the lane of device inst's value id (inst 0: the mixer's), shown, made if none; a 1: lane number lane taken out (516)
   w_arrback: ["ARR_BACK", () => F(-1, -1)],             // BACK TO ARRANGEMENT: every track and strip follows its arrangement again (517)
@@ -217,7 +225,7 @@ export const CALLS = {
 };
 
 // the commands that change a clip's own content: the first of a gesture is a step for undo, the rest go on with it
-const EDITS = new Set(["ARR_LANE", "ARR_SPAN", "NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "STEP_CLEAR", "STEP_UNSET", "CLIP_LEN", "CLIP_SPAN", "CLIP_LOOP", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
+const EDITS = new Set(["ARR_LANE", "ARR_SPAN", "NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_GROUP", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "STEP_CLEAR", "STEP_UNSET", "CLIP_LEN", "CLIP_SPAN", "CLIP_LOOP", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
 export const FLAG_CONT = 1;
 export const FLAG_BACK = 2;                           // a sound put back where it was: no step of undo (core/cmd.h, FD_CF_BACK)
 
@@ -232,7 +240,7 @@ export const isClipEdit = (name, k) => SEDIT(name, k) || (EDITS.has(name) && nam
 // the page's copy of the clip the record names, its index in q.i; for a clip's own SPEED .. DIRECTION with no session clip named, the track's
 // chosen clip. With it a shape or a value as the clip has it already is told apart: the engine takes it and does nothing (RR_NOTHING), so it is
 // sent. A move, a copy and a paste are left to the engine's answer (code 2, its words). The clips of returns and the master are never recorded into
-const BUSY = new Set(["NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "TUMBLE", "STEP_TOOL", "NOTE_PUT", "NOTE_DEL", "NOTE_EDIT", "STEP_CLEAR", "FN", "NOTE_MOVE", "LANE_MODE", "STEP_UNSET", "PARAM_UNLOCK"]);
+const BUSY = new Set(["NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "TUMBLE", "STEP_TOOL", "NOTE_PUT", "NOTE_DEL", "NOTE_EDIT", "STEP_CLEAR", "FN", "NOTE_MOVE", "NOTE_GROUP", "LANE_MODE", "STEP_UNSET", "PARAM_UNLOCK"]);
 const CL_SPEED = 8, CL_FEEL = 9, CL_LEN = 10, CL_DIR = 11, NS = 256, NPAGE = 16;     // (core/core.h: a clip's own values on the sequencer; FD_NS steps, FD_NPAGE pages)
 const SEQ_RANGE = { [CL_SPEED]: [0, 7], [CL_FEEL]: [0, 1], [CL_LEN]: [1, NS], [CL_DIR]: [0, 3] };     // (core/devices.c: FD_NSPEED, the two feels, FD_NS, DIR_N)
 // would CLIP_SPAN, CLIP_LOOP or CLIP_LEN leave the clip's shape as it is? By the engine's arithmetic (core/cmd.c span_do, loop_do and len_do, core/model.c

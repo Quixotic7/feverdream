@@ -753,6 +753,89 @@ function arrPickWatch() {
   if (it) arrShow(q.t, it);
 }
 function arrShow(t, it) { rowSelect(t, it.clip); lastPick = "item"; selArr = { t, at: it.at }; }      // an item chosen, its clip with it
+// ---- several items chosen at once (the owner, 19 December; 586): by a box drawn with Shift held, or with SELECT on, which is a finger's way; by Shift
+// and a click, or with SELECT on a click, one more or one less. selArr is the first of them and its clip is the one shown; another item or an empty
+// place pressed lets them go. arrMany: their places, [{ t, at }]; at least two, or none
+let arrMany = [], selMode = false, itemBox = null, manyGhost = null, doneWaits = [];      // itemBox: { p0, p1, y0, y1, base }, in sixteenths and dots down the rows; manyGhost: { dt, dr, copy }; doneWaits: what follows a command done
+const boxing = () => selMode || mods.shift || shiftHeld;
+const manyAt = (t, at) => arrMany.some((q) => q.t === t && q.at === at);
+function manyItems() {                                  // the chosen items as they are now, first to last; none unless there are two
+  if (arrMany.length < 2 || !S || !S.arr) return [];
+  const rows = arrParse(), out = [];
+  for (const q of arrMany) { const it = rows[q.t].find((i) => i.at === q.at); if (it) out.push({ ...it, t: q.t }); }
+  return out.sort((a, b) => a.at - b.at || a.t - b.t);
+}
+function manySet(list, show = true) {                   // chosen: these [{ t, at }]. One alone is chosen as a click chooses it
+  arrMany = list.length > 1 ? list.map((q) => ({ t: q.t, at: q.at })) : [];
+  if (!list.length) { selArr = null; return; }
+  if (!show) return;
+  const f = list.reduce((a, b) => (b.at < a.at || (b.at === a.at && b.t < a.t) ? b : a)), it = arrParse()[f.t].find((i) => i.at === f.at);
+  seldev = ""; if (it) arrShow(f.t, it);
+}
+function manyFollow() {                                 // let go once the first of them is not the chosen item any more
+  if (arrMany.length && !(selArr && manyAt(selArr.t, selArr.at))) arrMany = [];
+}
+function manyToggle(t, at) {
+  const had = arrMany.length ? arrMany : selArr && arrParse()[selArr.t].some((i) => i.at === selArr.at) ? [{ ...selArr }] : [];
+  manySet(had.some((q) => q.t === t && q.at === at) ? had.filter((q) => q.t !== t || q.at !== at) : [...had, { t, at }]); manySay();
+}
+const manySay = () => say(arrMany.length ? arrMany.length + " CLIPS ARE CHOSEN. DRAG ONE: THEY ALL MOVE." : selArr ? "ONE CLIP IS CHOSEN." : "NO CLIP IS CHOSEN.");
+function whenDone(fn) { doneWaits.push({ id: sentId, fn, ans: null }); }      // after the command just sent: when it is done and this page's copy shows it. Refused: nothing, its words are said
+function doneAnswer(a) { const i = doneWaits.findIndex((q) => q.id === a.id); if (i >= 0) { if (a.ok) doneWaits[i].ans = a; else doneWaits.splice(i, 1); } }
+function doneWatch() { for (const q of [...doneWaits]) if (q.ans && revAt(q.ans.rev)) { doneWaits.splice(doneWaits.indexOf(q), 1); q.fn(q.ans); } }
+// where the chosen items would go: by dt sixteenths and dr rows, held so none is before bar 1 and none leaves its kind of row (tracks, or returns and master;
+// an audio track's stay on their track)
+function manyFit(its, dt, dr) {
+  dt = Math.max(dt, -Math.min(...its.map((i) => i.at)));
+  const ok = (d) => its.every((i) => { const b = i.t + d; return b >= 0 && b < ANR && (b >= 8) === (i.t >= 8) && (!d || !(rowAudio(i.t) || rowAudio(b))); });
+  while (dr && !ok(dr)) dr -= Math.sign(dr);
+  return { dt, dr };
+}
+function manyMove(dt, dr, copy) {
+  if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
+  const its = manyItems(); if (!its.length || (!dt && !dr)) return;
+  send("w_arrgroup", copy ? 1 : 0, dt, dr, its.map((i) => [i.t, i.at]));
+  whenDone(() => manySet(its.map((i) => ({ t: i.t + dr, at: i.at + dt }))));
+  say(its.length + " CLIPS ARE " + (copy ? "COPIED." : "MOVED."));
+}
+function manyDel() {
+  if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
+  const its = manyItems(); if (!its.length) return;
+  send("w_arrgroup", 2, 0, 0, its.map((i) => [i.t, i.at])); arrMany = []; selArr = null; say(its.length + " CLIPS ARE DELETED. UNDO BRINGS THEM BACK.");
+}
+function manyCopy(cut) {                                // held by the engine, their clips with them, so they paste when they are gone too
+  if (cut && arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
+  const its = manyItems(); if (!its.length) return;
+  send("w_arrgroup", 3, 0, 0, its.map((i) => [i.t, i.at]));
+  arrCopy = { many: its.length, t: Math.min(...its.map((i) => i.t)), shape: its.map((i) => ({ t: i.t, at: i.at })), base: Math.min(...its.map((i) => i.at)), cb: clipboard };
+  if (cut) { send("w_arrgroup", 2, 0, 0, its.map((i) => [i.t, i.at])); arrMany = []; selArr = null; }
+  say(its.length + " CLIPS ARE " + (cut ? "CUT." : "COPIED."));
+}
+function manyPaste(at, dr) {                            // the first at sixteenth at, dr rows from where they were
+  const q = arrCopy; send("w_arrgroup", 4, at, dr);
+  whenDone(() => manySet(q.shape.map((i) => ({ t: i.t + dr, at: i.at - q.base + at }))));
+  say(q.many + " CLIPS ARE PASTED AT " + posWords(at).toUpperCase() + ".");
+}
+const manySpan = (its) => { const a = Math.min(...its.map((i) => i.at)), n = Math.max(...its.map((i) => i.at + i.len)) - a; return Math.ceil(n / agrid()) * agrid(); };
+function manyMenu() {
+  const n = manyItems().length;
+  openMenu(mouse.x, mouse.y, n + " CLIPS", [
+    { label: "COPY", tip: "Remember them all, to paste with PASTE HERE or " + CMDKEY + "+V at the playhead", pick: () => manyCopy(false) },
+    { label: "CUT", tip: "Remember them all and take them off the timeline", pick: () => manyCopy(true) },
+    { label: "DUPLICATE", tip: "Lay a copy of them all straight after them, on the grid", pick: () => manyMove(manySpan(manyItems()), 0, true) },
+    { label: "DELETE", tip: "Take them all off the timeline. Undo brings them back", pick: () => manyDel() },
+    { label: "CHOOSE NONE", tip: "Let them go", pick: () => { arrMany = []; selArr = null; } }]);
+}
+// The box: from where the press began to the pointer, what it covers chosen as it grows; with Shift, beside what was chosen. Held at the timeline's edge it goes on
+function boxStart(p, posF) { return (itemBox = { p0: posF(p.x), p1: posF(p.x), y0: p.y + arrY, y1: p.y + arrY, base: (mods.shift || shiftHeld) ? (arrMany.length ? [...arrMany] : selArr ? [{ ...selArr }] : []) : [], moved: false }); }
+function boxTake(posF) {
+  const q = itemBox; if (!q) return;
+  q.p1 = posF(mouse.x); q.y1 = mouse.y + arrY; q.moved = true;
+  const a = Math.min(q.p0, q.p1), b = Math.max(q.p0, q.p1), ya = Math.min(q.y0, q.y1) - arrY, yb = Math.max(q.y0, q.y1) - arrY, rows = arrParse(), got = [...q.base];
+  for (let t = 0; t < ANR; t++) if (ARY[t] < yb && ARY[t] + arrRowH(t) > ya) for (const it of rows[t]) if (it.at < b && it.at + it.len > a && !got.some((g2) => g2.t === t && g2.at === it.at)) got.push({ t, at: it.at });
+  arrMany = got; selArr = got.length ? { t: got[0].t, at: got[0].at } : null;
+}
+function boxEnd(kept) { const q = itemBox; itemBox = null; if (q && q.moved && kept) { lastPick = "item"; manySet(arrMany); lastPick = "item"; manySay(); } }
 function soundLandWatch() {
   for (const q of [...layWaits]) {
     if (q.again && performance.now() >= q.again) { if (performance.now() > q.until) { layWaits.splice(layWaits.indexOf(q), 1); say("COULD NOT READ " + q.name + "."); } else layAsk(q); continue; }
@@ -1032,6 +1115,7 @@ function pickGone(m, here) {
 }
 function pickFollow() {
   if (!model || !S) return;
+  manyFollow();
   if (selArr && pickGone(selArr, !!S.arr && arrParse()[selArr.t].some((i) => i.at === selArr.at))) selArr = null;
   if (selPt && pickGone(selPt, !!rowTl(selPt.t) && lanePts(selPt.t, selPt.id).some((q) => q[0] === selPt.pos))) selPt = null;
 }
@@ -1205,6 +1289,7 @@ function arrCopyItem(t, it) { arrCopy = { t, len: it.len, clip: it.clip, off: it
 function arrPaste(t, at) {                              // the copied item laid there, trimming what it covers
   if (!arrCopy) return say("NO ITEM IS COPIED YET.");
   if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
+  if (arrCopy.many) return manyPaste(at, t - arrCopy.t);      // (several: the topmost on this row, 586)
   if (rowKind(arrCopy.t) !== rowKind(t)) return say("CLIPS PASTE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.");      // (never between a track and a strip: the engine's words, 526)
   if (arrCopy.t !== t) {                                // another track's (the owner, audit 183): an own copy of its clip, notes and all
     const au = rowAudio, from = trackName(rowPT(arrCopy.t));
@@ -1453,15 +1538,20 @@ function drawArrange() {
   if (loopRows.length) for (const h of hits) if (h.y === SY && h.h === LSH && h.x >= ox + gx - 1 && !h.menu && (h.tip || "").length) h.menu = () => openMenu(mouse.x, mouse.y, "THE LOOP", loopRows);
   const zStart = (p) => (arrZ0 = { bw: BWD, at: (p.x - ox - gx + arrX) / BWD }), zDrag = (d, z0) => arrZoomAt(z0.bw * Math.exp(-d.dy * 0.02), z0.at, mouse.x - ox - gx);
   const zEnd = () => { const z0 = arrZ0; arrZ0 = null; if (z0) arrZoomEnd(z0.bw); };
-  hit(gx, RY, gw - 88, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" : "",
+  hit(gx, RY, gw - 132, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" : "",
     start: zStart, drag: zDrag, end: zEnd, click: (p) => send("w_arrseek16", asnap(posAt(p))), ...(loopRows.length ? { menu: () => openMenu(mouse.x, mouse.y, "THE LOOP", loopRows) } : {}) });
+  const boxPos = (mx) => Math.max(0, (mx - ox - gx + Math.round(arrX)) / pw);      // (a box's edges: anywhere, off the grid)
   const clip0 = clip; clip = { x: gx, y: top, w: gw, h: room };      // the rows: clipped to their room, which scrolls (528)
   g.save(); g.beginPath(); g.rect(gx, top, gw, room); g.clip();
   for (let t = 0; t < ANR; t++) {                      // the rows of items (the strips' too: 526)
     const y = ARY[t], c = rowCol(t), name = rowName(t), bc = brush(t), AR = rh[t], two = AR >= 22;
     { let ly = y + AR; lanes[t].forEach(({ id, h }) => { arrLane(t, id, ly, h, gx, gw, x16(0), pw, 0, 1e9, writing ? WRITING_WHY : null); ly += h; }); }
     const paint = (p0) => { const e = afloor(posAt(mouse)), a = Math.min(p0, e), b = Math.max(p0, e) + agrid(); ghost = { t, at: a, len: b - a, clip: bc, off: 0 }; };
-    hit(gx, y, gw, AR - 1, { tip: writing ? WRITING_WHY : mp >= 0 ? name + ", " + posWords(afloor(mp)) + ", empty. Drag along to lay " + (bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc)) + " here; double-click for " + (rowAudio(t) ? "the whole of it" : "four bars of it") + (arrCopy ? "; right-click to paste the copied item" : "") : "",
+    const boxOn = (p) => boxStart(p, boxPos), boxHit = { start: boxOn, drag: () => boxTake(boxPos), end: () => boxEnd(false), drop: () => boxEnd(true) };
+    hit(gx, y, gw, AR - 1, boxing() && !writing ? { tip: "Draw a box: the clips it covers are chosen. Drag one of them and they all move", cursor: "crosshair", ...boxHit,
+      click: () => { if (arrMany.length || selArr) { arrMany = []; selArr = null; say("NO CLIP IS CHOSEN."); } },
+      menu: () => { const at = afloor(mp); openMenu(mouse.x, mouse.y, (name + ", " + posWords(at)).toUpperCase(), [{ label: "PASTE HERE", tip: arrCopy ? "Lay what is copied here, trimming what it covers" : "No item is copied yet", pick: () => arrPaste(t, at) }, ...loopRows]); } }
+      : { tip: writing ? WRITING_WHY : mp >= 0 ? name + ", " + posWords(afloor(mp)) + ", empty. Drag along to lay " + (bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc)) + " here; double-click for " + (rowAudio(t) ? "the whole of it" : "four bars of it") + (arrCopy ? "; right-click to paste the copied item" : "") : "",
       start: (p) => afloor(posAt(p)), drag: (d, p0) => { if (!writing) paint(p0); }, end: () => { ghost = null; },
       drop: () => { if (ghost && !writing) { send("w_arrlay", t, ghost.at, ghost.len, ghost.clip, 0); arrPick(t, ghost.at); } },
       click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); selArr = null; if (t >= 8) { if (!showMaster || strip !== t - 8) selectStrip(t - 8); } else if (t !== sel.t || showMaster) select(t, bc < 16 ? bc : Math.max(0, Math.min(15, tr(t).clip))); },
@@ -1471,29 +1561,34 @@ function drawArrange() {
       const x = x16(it.at), w = Math.max(2, Math.round(it.len * pw) - 1);
       if (x + w < gx || x > W) continue;
       const here = follows(t) && (abar + frac) * 16 >= it.at && (abar + frac) * 16 < it.at + it.len, me = selArr && selArr.t === t && selArr.at === it.at, label = rowClip(t, it.clip), linked = !it.own;
+      const inMany = arrMany.length > 1 && manyAt(t, it.at), boxy = boxing() && !writing;
       const moved = (d) => asnap(it.at + d.dx / pw), longer = (d) => Math.max(agrid(), asnap(it.at + it.len + d.dx / pw) - it.at), lefter = (d) => Math.min(it.at + it.len - 1, asnap(it.at + d.dx / pw));
       const tip0 = label + " of " + name + (linked ? ", linked to its session clip" : ", its own clip") + ", " + posWords(it.at) + " for " + (it.len % 16 ? it.len + " sixteenths" : it.len / 16 + (it.len === 16 ? " bar" : " bars"));
       const over = hit(x, y, w, AR - 1, { tip: writing ? tip0 + ". " + WRITING_WHY : tip0 + ". Drag to move it; drag either edge; double-click for its notes; right-click for more; Delete takes it out",
-        click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); (lastPick = "item", selArr = { t, at: it.at }); seldev = ""; rowSelect(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); say(itemWords(t, it) + (linked ? ", LINKED." : ", ITS OWN CLIP.")); },
-        dbl: () => { if (writing) return; rowSelect(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); ui.tab = 1; },
-        start: () => { arrAlt = altHeld; return 0; },     // (Alt held as the drag begins: a copy, 524; the ghost on the row it would land on, 525)
-        drag: (d) => { if (writing) return; const r = arrRowAt(mouse.y), to = r >= 0 ? r : ghost ? ghost.t : t; ghost = { t: to, at: moved(d), len: it.len, clip: it.clip, off: it.off, copy: arrAlt }; }, end: () => { ghost = null; },
+        click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); if (boxy) { manyToggle(t, it.at); lastPick = "item"; return; } arrMany = []; (lastPick = "item", selArr = { t, at: it.at }); seldev = ""; rowSelect(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); say(itemWords(t, it) + (linked ? ", LINKED." : ", ITS OWN CLIP.")); },
+        dbl: () => { if (writing) return; if (boxy) { manyToggle(t, it.at); lastPick = "item"; return; } arrMany = []; rowSelect(t, it.clip); (lastPick = "item", selArr = { t, at: it.at }); ui.tab = 1; },
+        start: (p) => { arrAlt = altHeld; return inMany ? { many: manyItems() } : boxy && !me ? { box: boxOn(p) } : 0; },     // (one of several chosen: all of them; with SELECT or Shift, one not chosen: the box begins on it, 586. Alt held as the drag begins: a copy, 524; the ghost on the row it would land on, 525)
+        drag: (d, k) => { if (writing) return; const r = arrRowAt(mouse.y); if (k && k.box) return boxTake(boxPos); if (k && k.many) { manyGhost = { ...manyFit(k.many, moved(d) - it.at, (r >= 0 ? r : t + (manyGhost ? manyGhost.dr : 0)) - t), copy: arrAlt }; return; }
+          const to = r >= 0 ? r : ghost ? ghost.t : t; ghost = { t: to, at: moved(d), len: it.len, clip: it.clip, off: it.off, copy: arrAlt }; }, end: () => { ghost = null; manyGhost = null; boxEnd(false); },
         drop: () => {
+          if (itemBox) return boxEnd(true);
+          if (manyGhost) return manyMove(manyGhost.dt, manyGhost.dr, manyGhost.copy);
           if (!ghost) return;
           const to = ghost.t, at = ghost.at;
           if (ghost.copy) { if (to !== t || at !== it.at) arrDragCopy(t, it, to, at); }
           else if (to !== t) arrDragMove(t, it, to, at);
           else if (at !== it.at) { send("w_arredit", t, it.at, 0, at); arrPick(t, at); } },
-        menu: () => itemMenu(t, it, asnap(posAt(mouse))) });
-      const hr = hit(x + w - 4, y, 5, AR - 1, { tip: "The end of " + label + ". Drag to make it longer or shorter", cursor: "ew-resize",
+        menu: () => (inMany ? manyMenu() : itemMenu(t, it, asnap(posAt(mouse)))) });
+      const hr = boxy || inMany ? false : hit(x + w - 4, y, 5, AR - 1, { tip: "The end of " + label + ". Drag to make it longer or shorter", cursor: "ew-resize",
         drag: (d) => { if (!writing) ghost = { t, at: it.at, len: longer(d), clip: it.clip, off: it.off }; }, end: () => { ghost = null; },
         drop: () => { if (ghost && ghost.len !== it.len) send("w_arredit", t, it.at, 1, ghost.len); } });
-      const hl = hit(x, y, 4, AR - 1, { tip: "The start of " + label + ". Drag to move it; what is heard at every bar stays as it was", cursor: "ew-resize",
+      const hl = boxy || inMany ? false : hit(x, y, 4, AR - 1, { tip: "The start of " + label + ". Drag to move it; what is heard at every bar stays as it was", cursor: "ew-resize",
         drag: (d) => { if (!writing) { const a = lefter(d); ghost = { t, at: a, len: it.at + it.len - a, clip: it.clip, off: it.off }; } }, end: () => { ghost = null; },
         drop: () => { if (ghost && ghost.at !== it.at) { send("w_arredit", t, it.at, 2, ghost.at); arrPick(t, ghost.at); } } });
       rect(x, y + 1, w, AR - 3, PAPER);
-      box(x, y + 1, w, AR - 3, over || me ? c : fade(c, 0.6));
-      if (me) box(x + 1, y + 2, w - 2, AR - 5, c);
+      const going = inMany && manyGhost && !manyGhost.copy;      // (being moved with the others: faded where it was, so where it would lie is what shows)
+      box(x, y + 1, w, AR - 3, going ? fade(c, 0.4) : inMany ? INK : over || me ? c : fade(c, 0.6));
+      if ((me || inMany) && !going) box(x + 1, y + 2, w - 2, AR - 5, inMany ? INK : c);
       if (hl) rect(x, y + 1, 2, AR - 3, INK);           // an edge under the pointer: white, a handle
       if (hr) rect(x + w - 2, y + 1, 2, AR - 3, INK);
       const lw = Math.min(w - 2, two ? w - 2 : cased(() => tw(label)) + 6 + (linked ? 10 : 0));
@@ -1504,6 +1599,10 @@ function drawArrange() {
       if (two) { rect(x + 1, y + 11, w - 2, 1, over || me ? c : fade(c, 0.6)); if (AR < ARTALL || !arrMini(t, it, x, w, y + 13, AR - 17, x16, gx, W, c)) dith(x + 2, y + 13, w - 4, AR - 17, APAT[t % 8], c); }
       else if (w - lw > 6) dith(x + lw + 2, y + 3, w - lw - 4, AR - 7, APAT[t % 8], c);
     }
+    if (manyGhost) for (const it of manyItems()) if (it.t + manyGhost.dr === t) {      // .. and where several would (586)
+      const x = x16(it.at + manyGhost.dt), w = Math.max(2, Math.round(it.len * pw) - 1); dith(x, y + 1, w, AR - 3, "d50", c); box(x, y + 1, w, AR - 3, INK);
+      if (manyGhost.copy && w > 8) { rect(x + 2, y + 3, 7, 9, PAPER); text(x + 3, y + 4, "+", c); }
+    }
     if (ghost && ghost.t === t) {                       // where a dragged or new item would lie
       const x = x16(ghost.at), w = Math.max(2, Math.round(ghost.len * pw) - 1);
       dith(x, y + 1, w, AR - 3, "d50", c); box(x, y + 1, w, AR - 3, c);
@@ -1511,13 +1610,21 @@ function drawArrange() {
       rect(x + 2, y + 3, tw(gl) + 4, 9, PAPER); text(x + 4, y + 4, gl, c);
     }
   }
+  if (itemBox && itemBox.moved) {                         // the box, over the rows; held at an edge, the timeline goes on under it
+    const q = itemBox, mx = mouse.x - ox, step = Math.max(2, Math.round(gw / 90));
+    if (mx > gx + gw - 8 || mx < gx + 4) { arrX = Math.max(0, arrX + (mx < gx + 4 ? -step : step)); boxTake(boxPos); }
+    const a = x16(Math.min(q.p0, q.p1)), b = x16(Math.max(q.p0, q.p1)), ya = Math.min(q.y0, q.y1) - Math.round(arrY), yb = Math.max(q.y0, q.y1) - Math.round(arrY);
+    dith(a, ya, Math.max(1, b - a), Math.max(1, yb - ya), "d12", INK); box(a, ya, Math.max(2, b - a), Math.max(2, yb - ya), INK);
+  }
   g.restore(); clip = clip0;
   const px = Math.round(bx(abar) + frac * BWD), pc = writing ? REC : HEADC;      // the playhead: red while the session is written here
   rect(px, RY, 1, gridH + HEAD, pc); rect(px - 3, RY, 7, 4, pc);
   g.restore(); clip = null;
   { // GRID and the zoom, over the ruler's right end (answer 3)
     const x = W - 86, gi = gridI(), zi = zoomI();
-    rect(x - 2, RY, 88, HEAD - 1, PAPER);
+    rect(x - 46, RY, 132, HEAD - 1, PAPER);
+    button(x - 44, RY + 1, 42, 11, "SELECT", selMode, { tip: "Select: " + (selMode ? "on. A drag draws a box and the clips it covers are chosen; a click adds one or lets it go. Click for laying clips down again" : "off. Click, and a drag draws a box to choose clips. With a mouse, Shift and a drag does it without this"),
+      click: () => { selMode = !selMode; say(selMode ? "SELECT IS ON: DRAW A BOX OVER CLIPS, THEN DRAG ONE OF THEM." : "SELECT IS OFF: A DRAG LAYS A CLIP DOWN."); } });
     const go = hit(x, RY + 1, 58, 11, { tip: "Grid: " + AGRIDW[gi].toLowerCase() + ". Laying, moving, trimming, splitting, the loop, the playhead's click and a lane's points land on it. Kept with the project, as the zoom is. Click to choose",
       click: () => openMenu(ox + x, RY + 13, "GRID", AGRIDW.map((w, i) => ({ label: w, on: i === gi, pick: () => { send("w_arrgrid", i, -1); say("THE TIMELINE'S GRID: " + w + "."); } }))) });
     fillr(x, RY + 1, 58, 11, OFF); if (go) box(x, RY + 1, 58, 11, INK);
@@ -1531,7 +1638,7 @@ function drawArrange() {
   hits.push({ x: ox, y: top, w: gx, h: room, wheel: (dx, dy) => { arrY += dy; }, pan });      // the track list: the wheel scrolls the rows up and down (answer 16)
   const atX = () => (mouse.x - ox - gx + arrX) / BWD;     // (the time under the pointer, in bars)
   hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else if (e && e.shiftKey) arrX += dy; else arrY += dy; }, pan });      // the timeline, Live's way: the wheel scrolls the rows; with Shift, or sideways, it moves time (557)
-  hits.push({ x: ox + gx, y: RY, w: gw - 88, h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
+  hits.push({ x: ox + gx, y: RY, w: gw - 132, h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
     pan: { cursor: "move", start: () => zStart(mouse), drag: zDrag, end: zEnd } });
 }
 
