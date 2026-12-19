@@ -1204,6 +1204,17 @@ function laneTouch(r, on) {
   } else if (laneHeld) { const h = laneHeld; laneHeld = null; send("w_lanetouch", h.t, 0, h.dv, h.id); }
 }
 function backSign(x, y, c) { rect(x + 6, y, 1, 7, c); rect(x, y + 3, 5, 1, c); rect(x + 3, y + 1, 1, 5, c); rect(x + 2, y + 2, 1, 3, c); }      // BACK TO ARRANGEMENT: an arrow back into a bar
+function rowsSign(x, y, c, open) { for (let i = 0; i < 3; i++) { const w = open ? 2 * i + 1 : 5 - 2 * i; rect(x + 3 - (w >> 1), y + i, w, 1, c); rect(x + 3 - (w >> 1), y + 6 - i, w, 1, c); } }      // every row taller: away from each other; small again: towards each other (592)
+// Every track's row tall enough to show its notes or its sound, or every row small again (the owner, 19 December: by a finger the edges were hard to take hold of;
+// 592). A row taller already stays as it is. The chosen track stays where it was on the screen
+const ARSHOW = 44, rowsTall = () => [0, 1, 2, 3, 4, 5, 6, 7].every((t) => arrRowH(t) >= ARTALL);
+function rowsAll() {
+  const close = rowsTall(), k = showMaster && strip >= 0 ? 8 + strip : sel.t, top = SY + LSH + HEAD, was = ARY[k] - top;
+  let sent = false;
+  for (let t = 0; t < (close ? ANR : 8); t++) { const h = close ? 0 : Math.max(ARSHOW, (rowTl(t) && rowTl(t).ah) | 0); if (((rowTl(t) && rowTl(t).ah) | 0) !== h) { send("w_arrview", t, 3, 0, h); sent = true; } }
+  if (sent) whenDone(() => { let y = 0; for (let t = 0; t < k; t++) y += arrRowH(t) + arrLanes(t).reduce((n, q) => n + q.h, 0); arrY = Math.max(0, y - Math.max(0, was)); });
+  say(close ? "EVERY TRACK IS SMALL AGAIN." : "EVERY TRACK SHOWS ITS NOTES OR ITS SOUND. TWO FINGERS, OR THE WHEEL, SCROLL THE ROWS.");
+}
 // Play from the top (567): the arrangement from the loop's start while the loop is on, else from bar 1, and every clip a session plays from its first step
 function playFromTop() {
   send("w_play", 2);
@@ -1412,19 +1423,20 @@ function drawArrange() {
   const sx = Math.round(arrX), x16 = (p) => gx + Math.round(p * pw) - sx, bx = (b) => x16(b * 16), posAt = (p) => Math.max(0, Math.floor((p.x - ox - gx + sx) / pw));
   const mp = mouse.x - ox >= gx ? posAt(mouse) : -1;
   // the corner: the loop, or while the session is written here WRITING; and the way to the master's devices
-  if (writing) { rect(3, RY + 4, 5, 5, REC); text(12, RY + 3, "WRITING", REC); hit(0, RY, 64, HEAD, { tip: WRITING_WHY }); }
+  if (writing) { rect(3, RY + 4, 5, 5, REC); text(10, RY + 3, "WRITING", REC); hit(0, RY, 54, HEAD, { tip: WRITING_WHY }); }
   else {                                                // the LOOP switch: a block of the loop's colour while it is on, dark while it is off (512)
-    const ol = hit(0, RY, 64, HEAD, { tip: "The loop is " + (ln ? "on" : "off") + ". Click to turn it " + (ln ? "off" : "on"), click: () => loopTurn(la, ln) });
-    fillr(2, RY + 1, 60, 11, ln ? HEADC : OFF); if (ol) box(2, RY + 1, 60, 11, INK);
-    text(2 + ((60 - tw("LOOP")) >> 1), RY + 3, "LOOP", ln ? PAPER : INK);
+    const ol = hit(0, RY, 54, HEAD, { tip: "The loop is " + (ln ? "on" : "off") + ". Click to turn it " + (ln ? "off" : "on"), click: () => loopTurn(la, ln) });
+    fillr(2, RY + 1, 50, 11, ln ? HEADC : OFF); if (ol) box(2, RY + 1, 50, 11, INK);
+    text(2 + ((50 - tw("LOOP")) >> 1), RY + 3, "LOOP", ln ? PAPER : INK);
   }
   {                                                     // BACK TO ARRANGEMENT, beside LOOP and MASTER (527): lit while any row plays its session
-    const n = onSession(), bo = hit(108, RY + 1, 22, 11, { tip: n ? n + " TRACKS PLAY THEIR SESSION. Click: every track plays the arrangement again" : "Every track plays the arrangement",
+    const n = onSession(), bo = hit(94, RY + 1, 18, 11, { tip: n ? n + " TRACKS PLAY THEIR SESSION. Click: every track plays the arrangement again" : "Every track plays the arrangement",
       click: () => { if (!onSession()) return; send("w_arrback"); say("EVERY TRACK PLAYS THE ARRANGEMENT AGAIN."); } });
-    fillr(108, RY + 1, 22, 11, n ? HEADC : OFF); if (bo) box(108, RY + 1, 22, 11, INK);
-    backSign(116, RY + 3, n ? PAPER : DIM);
+    fillr(94, RY + 1, 18, 11, n ? HEADC : OFF); if (bo) box(94, RY + 1, 18, 11, INK);
+    backSign(100, RY + 3, n ? PAPER : DIM);
   }
-  button(66, RY + 1, 40, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
+  { const tall = rowsTall(); button(114, RY + 1, 18, 11, (cc) => rowsSign(120, RY + 3, cc, !tall), tall, { tip: tall ? "Every track is tall. Click: all of them small again, the returns and the master too" : "Make every track tall enough to show its notes or its sound. Click again for small. One track alone: drag its lower edge, or with a finger its name, up or down", click: rowsAll }); }
+  button(54, RY + 1, 38, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
     click: () => { if (showMaster) select(sel.t, sel.c); else { selectStrip(2); ui.tab = 0; } } });
   rect(0, RY + HEAD - 1, W, 1, LINE);
   rect(gx - 1, SY, 1, TABY - SY, LINE);
@@ -1435,10 +1447,13 @@ function drawArrange() {
   for (let t = 0; t < ANR; t++) {
     const sx3 = t - 8, AR = rh[t], isStrip = t >= 8, T = isStrip ? null : tr(t), st3 = isStrip ? stripSt(sx3) : null;
     const y = ARY[t], c = rowCol(t), isSel = isStrip ? showMaster && strip === sx3 : t === sel.t && !showMaster, name = rowName(t), ty = (ARH - 8) >> 1, bc = brush(t), anyShown = rowLanes(t).some((l) => l.show), shown = lanes[t].length > 0, pts = aPoints(t);
+    // its height: by its lower edge, and for a finger, which that is too thin for, by its name: up or down (592)
+    const high = { start: () => AR, drag: (d, h0) => { const nh = Math.min(ALHMAX, Math.round(h0 + d.dy)), v = nh <= ARH ? 0 : nh; if (v !== ((rowTl(t) && rowTl(t).ah) | 0)) send("w_arrview", t, 3, 0, v); } }, byFinger = lastPtr !== "mouse", fTip = byFinger ? ". Drag it up or down for its height" : "";
     let ly = y + AR;
     lanes[t].forEach(({ id, h, param }, li) => {        // its lanes' names, under it; a lane's lower edge is its height's handle
       const nm = laneName(t, id), gone = laneGone(t, id);
-      const ov = hit(0, ly, TLW - 1, h - 3, { tip: nm + " of " + name + " on the timeline: the mixer's moves, written while the session was recorded into the arrangement, or drawn by hand\n- Right-click: clear the lane", menu: () => arrLaneMenu(t, id) });
+      const ov = hit(0, ly, TLW - 1, h - 3, { tip: nm + " of " + name + " on the timeline: the mixer's moves, written while the session was recorded into the arrangement, or drawn by hand\n- Right-click: clear the lane" + (byFinger ? "\n- Drag it up or down: its height" : ""), menu: () => arrLaneMenu(t, id),
+        ...(byFinger ? { start: () => h, drag: (d, h0) => { const nh = Math.max(18, Math.min(ALHMAX, Math.round(h0 + d.dy))); if (nh !== alaneAt(t, id).h) send("w_arrview", t, 2, param, nh, id); } } : {}) });
       text(16, ly + Math.min(5, (h - 8) >> 1), fitw(nm, TLW - 32), ov && !gone ? c : DIM);
       if (li === 0) {                                   // the first lane's: + for ADD A LANE (answer 16)
         const py = ly + Math.max(0, Math.min(3, (h - 13) >> 1));
@@ -1450,12 +1465,12 @@ function drawArrange() {
       ly += h;
     });
     if (isStrip) {                                      // a strip's: as the session's column header has it, its name with no box, its words as the tip, no renaming (answers 11)
-      hit(0, y, TLW - 1, AR, { tip: SNAME[sx3] + ": " + stripName(sx3) + ". Click for its devices and its clips below" + (sx3 < 2 ? ". What the tracks send to " + "AB"[sx3] + " comes here" : ": every track and both returns come here"),
+      hit(0, y, TLW - 1, AR, { tip: SNAME[sx3] + ": " + stripName(sx3) + ". Click for its devices and its clips below" + (sx3 < 2 ? ". What the tracks send to " + "AB"[sx3] + " comes here" : ": every track and both returns come here") + fTip, ...(byFinger ? high : {}),
         click: () => { selArr = null; selectStrip(sx3); say(SNAME[sx3] + ". ITS DEVICES AND ITS CLIPS ARE BELOW."); }, menu: () => trackMenu(sxT(sx3)) });
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
       ntext(16, y + ty, stripName(sx3), !follows(t) ? DIM : isSel ? PAPER : c, 36);      // (DIM: it plays its session, 527)
     } else {
-      hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it; right-click for more", click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc < 16 ? bc : Math.max(0, Math.min(15, T.clip))); }, dbl: () => rename(t, 0, y + ((ARH - HEAD) >> 1)), menu: () => trackMenu(t) });
+      hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it; right-click for more" + fTip, ...(byFinger ? high : {}), click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc < 16 ? bc : Math.max(0, Math.min(15, T.clip))); }, dbl: () => rename(t, 0, y + ((ARH - HEAD) >> 1)), menu: () => trackMenu(t) });
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
       rect(2, y + ty - 1, 11, 9, isSel ? PAPER : c);
       text(5, y + ty, t + 1, isSel ? c : PAPER);
@@ -1483,8 +1498,9 @@ function drawArrange() {
       rect(119, by, 12, 11, PAPER); fillr(119, by, 12, 11, bg); if (lo) box(119, by, 12, 11, INK); laneSign(121, by + 2, fg, shown);
     }
     const he = edge(y + AR - 2, TLW - 1, 3, { tip: name + " is " + AR + " dots tall. Drag its lower edge for its height, up to 432; double-click for small", cursor: "ns-resize",
-      start: () => AR, drag: (d, h0) => { const nh = Math.min(ALHMAX, Math.round(h0 + d.dy)), v = nh <= ARH ? 0 : nh; if (v !== ((rowTl(t) && rowTl(t).ah) | 0)) send("w_arrview", t, 3, 0, v); }, dbl: () => { send("w_arrview", t, 3, 0, 0); say(name.toUpperCase() + " IS SMALL AGAIN."); } });
+      ...high, dbl: () => { send("w_arrview", t, 3, 0, 0); say(name.toUpperCase() + " IS SMALL AGAIN."); } });
     rect(0, y + AR - 1, W, 1, t === LR && !shown ? INK : GREY); if (he) rect(0, y + AR - 1, TLW - 1, 1, INK);
+    if (byFinger && AR >= 30) { const gc = isSel ? PAPER : GREY; rect(28, y + AR - 4, 14, 1, gc); rect(28, y + AR - 2, 14, 1, gc); }      // where a finger may pull: two short lines under the name
   }
   g.restore(); clip = null;
   // the timeline: clipped to its own part of the screen

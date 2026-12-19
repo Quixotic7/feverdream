@@ -3233,6 +3233,27 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.four588Result = out; console.log("BETA 22'S FOUR page check", JSON.stringify(out));
     return out;
   },
+  // Every track tall by one button, and a track's height by a finger on its name (docs/M0-AUDIT.md 592). -> fdSelfTest.rows592Result
+  rows592: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f) => { for (let i = 0; i < 40 && !f(); i++) await wait(50); await wait(60); frame1(); return !!f(); };
+    const ah = (t) => (rowTl(t) && rowTl(t).ah) | 0, heard = () => (flash && flash.text) || "", ptr0 = lastPtr, finger = { pointerType: "touch" };
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: o.pointerType === "touch" ? 7 : 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const press = async (x, y, o = {}) => { ev("pointermove", x, y, o); frame1(); ev("pointerdown", x, y, o); ev("pointerup", x, y, o); await wait(60); frame1(); };
+    const pull = async (x, y0, y1, o = {}) => { ev("pointermove", x, y0, o); frame1(); ev("pointerdown", x, y0, o); for (let i = 1; i <= 8; i++) { ev("pointermove", x, y0 + Math.round((y1 - y0) * i / 8), o); frame1(); await wait(15); } ev("pointerup", x, y1, o); await wait(200); frame1(); };
+    if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    const was = [...Array(ANR).keys()].map(ah), y0 = arrY; setArrange(true); for (let t = 0; t < ANR; t++) if (ah(t)) send("w_arrview", t, 3, 0, 0); await till(() => [...Array(ANR).keys()].every((t) => !ah(t))); arrY = 0; lastPtr = "mouse"; select(5, 0); frame1(); frame1();
+    const btn = (w) => hits.find((h) => new RegExp(w).test(h.tip || "") && h.h === 11), top = SY + LSH + HEAD, b = btn("^Make every track tall enough"); out.button = !!b;
+    const at5 = ARY[5] - top; if (b) await press(b.x + 8, b.y + 5); out.tall = await till(() => [0, 1, 2, 3, 4, 5, 6, 7].every((t) => ah(t) === ARSHOW)); out.strips = !ah(8) && !ah(10); frame1(); frame1(); out.stays = Math.abs(ARY[5] - top - at5) <= 1; out.shows = arrRowH(0) >= ARTALL;
+    const b2 = btn("^Every track is tall\\. Click"); out.lit = !!b2; if (b2) await press(b2.x + 8, b2.y + 5, finger); out.small = await till(() => [...Array(ANR).keys()].every((t) => !ah(t))); arrY = 0; frame1(); frame1();
+    // a finger on a track's name, drawn down and up; a tap there chooses it still; a mouse on the name does not change its height
+    const x = OX + 20, hd = (t) => { const h = hits.find((q) => new RegExp("^Track " + (t + 1) + " ").test(q.tip || "") && q.click); return h ? { x: h.x + 20, y: h.y + (ARH >> 1) } : null; };
+    lastPtr = "touch"; frame1(); let p = hd(1); out.head = !!p && !!x; if (p) { await pull(p.x, p.y, p.y + 60, finger); out.down = ah(1) === ARH + 60; p = hd(1); await pull(p.x, p.y + 30, p.y + 10, finger); out.up = ah(1) === ARH + 40; await press(p.x, p.y, finger); out.tap = sel.t === 1 && ah(1) === ARH + 40; await pull(p.x, p.y + 30, p.y - 200, finger); out.least = ah(1) === 0; }
+    lastPtr = "mouse"; frame1(); p = hd(2); if (p) { await pull(p.x, p.y, p.y + 50); out.mouse = ah(2) === 0; }
+    for (let t = 0; t < ANR; t++) if (ah(t) !== was[t]) send("w_arrview", t, 3, 0, was[t]); arrY = y0; lastPtr = ptr0; fingers.clear(); two = null; await wait(200);
+    const want = ["button", "tall", "strips", "stays", "shows", "lit", "small", "head", "down", "up", "tap", "least", "mouse"]; out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join(); out.heard = heard();
+    window.fdSelfTest.rows592Result = out; console.log("ROWS' HEIGHTS page check", JSON.stringify(out));
+    return out;
+  },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
   // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
   top567: async () => {
@@ -4751,7 +4772,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

@@ -18691,4 +18691,13 @@ stays; with Cmd, or a second finger held, it is as it was. In FREE only the mark
 Only an audio track was looked for under the pointer; a file let go on a kit went into the chosen clip of an audio track elsewhere. The track under the pointer is the one
 now, and is chosen. A synth, an empty track, a return and the master say they cannot hold it, and nothing changes. The file is read for the track it was let go
 on, whichever is chosen by the time it is read. A file let go on an audio track was loaded and then said to be unreadable: the words named things that
-function no longer had. Self-test `four588`; `docs/WEB.md`: the ordered run is 81.
+function no longer had. Self-test `four588`; `docs/WEB.md`: the ordered run was 81 with it.
+
+## 592. Every track tall by one button; a track's height by a finger (the owner, 19 December)
+
+"It's hard to drag and expand tracks to see the notes and waveforms" on the iPad: a row's handle is its lower edge, three dots.
+- A button at the head of the track list, beside BACK TO ARRANGEMENT: every track tall enough to show its notes or its sound (44 dots; one taller already stays); again, every
+  row small, the returns' and the master's too. The chosen track stays where it was on the screen. LOOP, MASTER and BACK are narrower for it.
+- By a finger a track's height is drawn by its name, up or down, as far as the edge would; a lane's by its own. A tap chooses the track as before, a hold opens its list. The mouse
+  keeps the edge: its name does not move a row. Two short lines under the name show the place on a tall row.
+No step of undo, as a row's height never was. Self-test `rows592`; `docs/WEB.md`: the ordered run is 82.

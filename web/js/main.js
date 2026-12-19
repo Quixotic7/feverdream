@@ -4881,6 +4881,17 @@ function laneTouch(r, on) {
   } else if (laneHeld) { const h = laneHeld; laneHeld = null; send("w_lanetouch", h.t, 0, h.dv, h.id); }
 }
 function backSign(x, y, c) { rect(x + 6, y, 1, 7, c); rect(x, y + 3, 5, 1, c); rect(x + 3, y + 1, 1, 5, c); rect(x + 2, y + 2, 1, 3, c); }      // BACK TO ARRANGEMENT: an arrow back into a bar
+function rowsSign(x, y, c, open) { for (let i = 0; i < 3; i++) { const w = open ? 2 * i + 1 : 5 - 2 * i; rect(x + 3 - (w >> 1), y + i, w, 1, c); rect(x + 3 - (w >> 1), y + 6 - i, w, 1, c); } }      // every row taller: away from each other; small again: towards each other (592)
+// Every track's row tall enough to show its notes or its sound, or every row small again (the owner, 19 December: by a finger the edges were hard to take hold of;
+// 592). A row taller already stays as it is. The chosen track stays where it was on the screen
+const ARSHOW = 44, rowsTall = () => [0, 1, 2, 3, 4, 5, 6, 7].every((t) => arrRowH(t) >= ARTALL);
+function rowsAll() {
+  const close = rowsTall(), k = showMaster && strip >= 0 ? 8 + strip : sel.t, top = SY + LSH + HEAD, was = ARY[k] - top;
+  let sent = false;
+  for (let t = 0; t < (close ? ANR : 8); t++) { const h = close ? 0 : Math.max(ARSHOW, (rowTl(t) && rowTl(t).ah) | 0); if (((rowTl(t) && rowTl(t).ah) | 0) !== h) { send("w_arrview", t, 3, 0, h); sent = true; } }
+  if (sent) whenDone(() => { let y = 0; for (let t = 0; t < k; t++) y += arrRowH(t) + arrLanes(t).reduce((n, q) => n + q.h, 0); arrY = Math.max(0, y - Math.max(0, was)); });
+  say(close ? "EVERY TRACK IS SMALL AGAIN." : "EVERY TRACK SHOWS ITS NOTES OR ITS SOUND. TWO FINGERS, OR THE WHEEL, SCROLL THE ROWS.");
+}
 // Play from the top (567): the arrangement from the loop's start while the loop is on, else from bar 1, and every clip a session plays from its first step
 function playFromTop() {
   send("w_play", 2);
@@ -5089,19 +5100,20 @@ function drawArrange() {
   const sx = Math.round(arrX), x16 = (p) => gx + Math.round(p * pw) - sx, bx = (b) => x16(b * 16), posAt = (p) => Math.max(0, Math.floor((p.x - ox - gx + sx) / pw));
   const mp = mouse.x - ox >= gx ? posAt(mouse) : -1;
   // the corner: the loop, or while the session is written here WRITING; and the way to the master's devices
-  if (writing) { rect(3, RY + 4, 5, 5, REC); text(12, RY + 3, "WRITING", REC); hit(0, RY, 64, HEAD, { tip: WRITING_WHY }); }
+  if (writing) { rect(3, RY + 4, 5, 5, REC); text(10, RY + 3, "WRITING", REC); hit(0, RY, 54, HEAD, { tip: WRITING_WHY }); }
   else {                                                // the LOOP switch: a block of the loop's colour while it is on, dark while it is off (512)
-    const ol = hit(0, RY, 64, HEAD, { tip: "The loop is " + (ln ? "on" : "off") + ". Click to turn it " + (ln ? "off" : "on"), click: () => loopTurn(la, ln) });
-    fillr(2, RY + 1, 60, 11, ln ? HEADC : OFF); if (ol) box(2, RY + 1, 60, 11, INK);
-    text(2 + ((60 - tw("LOOP")) >> 1), RY + 3, "LOOP", ln ? PAPER : INK);
+    const ol = hit(0, RY, 54, HEAD, { tip: "The loop is " + (ln ? "on" : "off") + ". Click to turn it " + (ln ? "off" : "on"), click: () => loopTurn(la, ln) });
+    fillr(2, RY + 1, 50, 11, ln ? HEADC : OFF); if (ol) box(2, RY + 1, 50, 11, INK);
+    text(2 + ((50 - tw("LOOP")) >> 1), RY + 3, "LOOP", ln ? PAPER : INK);
   }
   {                                                     // BACK TO ARRANGEMENT, beside LOOP and MASTER (527): lit while any row plays its session
-    const n = onSession(), bo = hit(108, RY + 1, 22, 11, { tip: n ? n + " TRACKS PLAY THEIR SESSION. Click: every track plays the arrangement again" : "Every track plays the arrangement",
+    const n = onSession(), bo = hit(94, RY + 1, 18, 11, { tip: n ? n + " TRACKS PLAY THEIR SESSION. Click: every track plays the arrangement again" : "Every track plays the arrangement",
       click: () => { if (!onSession()) return; send("w_arrback"); say("EVERY TRACK PLAYS THE ARRANGEMENT AGAIN."); } });
-    fillr(108, RY + 1, 22, 11, n ? HEADC : OFF); if (bo) box(108, RY + 1, 22, 11, INK);
-    backSign(116, RY + 3, n ? PAPER : DIM);
+    fillr(94, RY + 1, 18, 11, n ? HEADC : OFF); if (bo) box(94, RY + 1, 18, 11, INK);
+    backSign(100, RY + 3, n ? PAPER : DIM);
   }
-  button(66, RY + 1, 40, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
+  { const tall = rowsTall(); button(114, RY + 1, 18, 11, (cc) => rowsSign(120, RY + 3, cc, !tall), tall, { tip: tall ? "Every track is tall. Click: all of them small again, the returns and the master too" : "Make every track tall enough to show its notes or its sound. Click again for small. One track alone: drag its lower edge, or with a finger its name, up or down", click: rowsAll }); }
+  button(54, RY + 1, 38, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
     click: () => { if (showMaster) select(sel.t, sel.c); else { selectStrip(2); ui.tab = 0; } } });
   rect(0, RY + HEAD - 1, W, 1, LINE);
   rect(gx - 1, SY, 1, TABY - SY, LINE);
@@ -5112,10 +5124,13 @@ function drawArrange() {
   for (let t = 0; t < ANR; t++) {
     const sx3 = t - 8, AR = rh[t], isStrip = t >= 8, T = isStrip ? null : tr(t), st3 = isStrip ? stripSt(sx3) : null;
     const y = ARY[t], c = rowCol(t), isSel = isStrip ? showMaster && strip === sx3 : t === sel.t && !showMaster, name = rowName(t), ty = (ARH - 8) >> 1, bc = brush(t), anyShown = rowLanes(t).some((l) => l.show), shown = lanes[t].length > 0, pts = aPoints(t);
+    // its height: by its lower edge, and for a finger, which that is too thin for, by its name: up or down (592)
+    const high = { start: () => AR, drag: (d, h0) => { const nh = Math.min(ALHMAX, Math.round(h0 + d.dy)), v = nh <= ARH ? 0 : nh; if (v !== ((rowTl(t) && rowTl(t).ah) | 0)) send("w_arrview", t, 3, 0, v); } }, byFinger = lastPtr !== "mouse", fTip = byFinger ? ". Drag it up or down for its height" : "";
     let ly = y + AR;
     lanes[t].forEach(({ id, h, param }, li) => {        // its lanes' names, under it; a lane's lower edge is its height's handle
       const nm = laneName(t, id), gone = laneGone(t, id);
-      const ov = hit(0, ly, TLW - 1, h - 3, { tip: nm + " of " + name + " on the timeline: the mixer's moves, written while the session was recorded into the arrangement, or drawn by hand\n- Right-click: clear the lane", menu: () => arrLaneMenu(t, id) });
+      const ov = hit(0, ly, TLW - 1, h - 3, { tip: nm + " of " + name + " on the timeline: the mixer's moves, written while the session was recorded into the arrangement, or drawn by hand\n- Right-click: clear the lane" + (byFinger ? "\n- Drag it up or down: its height" : ""), menu: () => arrLaneMenu(t, id),
+        ...(byFinger ? { start: () => h, drag: (d, h0) => { const nh = Math.max(18, Math.min(ALHMAX, Math.round(h0 + d.dy))); if (nh !== alaneAt(t, id).h) send("w_arrview", t, 2, param, nh, id); } } : {}) });
       text(16, ly + Math.min(5, (h - 8) >> 1), fitw(nm, TLW - 32), ov && !gone ? c : DIM);
       if (li === 0) {                                   // the first lane's: + for ADD A LANE (answer 16)
         const py = ly + Math.max(0, Math.min(3, (h - 13) >> 1));
@@ -5127,12 +5142,12 @@ function drawArrange() {
       ly += h;
     });
     if (isStrip) {                                      // a strip's: as the session's column header has it, its name with no box, its words as the tip, no renaming (answers 11)
-      hit(0, y, TLW - 1, AR, { tip: SNAME[sx3] + ": " + stripName(sx3) + ". Click for its devices and its clips below" + (sx3 < 2 ? ". What the tracks send to " + "AB"[sx3] + " comes here" : ": every track and both returns come here"),
+      hit(0, y, TLW - 1, AR, { tip: SNAME[sx3] + ": " + stripName(sx3) + ". Click for its devices and its clips below" + (sx3 < 2 ? ". What the tracks send to " + "AB"[sx3] + " comes here" : ": every track and both returns come here") + fTip, ...(byFinger ? high : {}),
         click: () => { selArr = null; selectStrip(sx3); say(SNAME[sx3] + ". ITS DEVICES AND ITS CLIPS ARE BELOW."); }, menu: () => trackMenu(sxT(sx3)) });
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
       ntext(16, y + ty, stripName(sx3), !follows(t) ? DIM : isSel ? PAPER : c, 36);      // (DIM: it plays its session, 527)
     } else {
-      hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it; right-click for more", click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc < 16 ? bc : Math.max(0, Math.min(15, T.clip))); }, dbl: () => rename(t, 0, y + ((ARH - HEAD) >> 1)), menu: () => trackMenu(t) });
+      hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it; right-click for more" + fTip, ...(byFinger ? high : {}), click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc < 16 ? bc : Math.max(0, Math.min(15, T.clip))); }, dbl: () => rename(t, 0, y + ((ARH - HEAD) >> 1)), menu: () => trackMenu(t) });
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
       rect(2, y + ty - 1, 11, 9, isSel ? PAPER : c);
       text(5, y + ty, t + 1, isSel ? c : PAPER);
@@ -5160,8 +5175,9 @@ function drawArrange() {
       rect(119, by, 12, 11, PAPER); fillr(119, by, 12, 11, bg); if (lo) box(119, by, 12, 11, INK); laneSign(121, by + 2, fg, shown);
     }
     const he = edge(y + AR - 2, TLW - 1, 3, { tip: name + " is " + AR + " dots tall. Drag its lower edge for its height, up to 432; double-click for small", cursor: "ns-resize",
-      start: () => AR, drag: (d, h0) => { const nh = Math.min(ALHMAX, Math.round(h0 + d.dy)), v = nh <= ARH ? 0 : nh; if (v !== ((rowTl(t) && rowTl(t).ah) | 0)) send("w_arrview", t, 3, 0, v); }, dbl: () => { send("w_arrview", t, 3, 0, 0); say(name.toUpperCase() + " IS SMALL AGAIN."); } });
+      ...high, dbl: () => { send("w_arrview", t, 3, 0, 0); say(name.toUpperCase() + " IS SMALL AGAIN."); } });
     rect(0, y + AR - 1, W, 1, t === LR && !shown ? INK : GREY); if (he) rect(0, y + AR - 1, TLW - 1, 1, INK);
+    if (byFinger && AR >= 30) { const gc = isSel ? PAPER : GREY; rect(28, y + AR - 4, 14, 1, gc); rect(28, y + AR - 2, 14, 1, gc); }      // where a finger may pull: two short lines under the name
   }
   g.restore(); clip = null;
   // the timeline: clipped to its own part of the screen
@@ -10822,6 +10838,27 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.four588Result = out; console.log("BETA 22'S FOUR page check", JSON.stringify(out));
     return out;
   },
+  // Every track tall by one button, and a track's height by a finger on its name (docs/M0-AUDIT.md 592). -> fdSelfTest.rows592Result
+  rows592: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f) => { for (let i = 0; i < 40 && !f(); i++) await wait(50); await wait(60); frame1(); return !!f(); };
+    const ah = (t) => (rowTl(t) && rowTl(t).ah) | 0, heard = () => (flash && flash.text) || "", ptr0 = lastPtr, finger = { pointerType: "touch" };
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: o.pointerType === "touch" ? 7 : 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const press = async (x, y, o = {}) => { ev("pointermove", x, y, o); frame1(); ev("pointerdown", x, y, o); ev("pointerup", x, y, o); await wait(60); frame1(); };
+    const pull = async (x, y0, y1, o = {}) => { ev("pointermove", x, y0, o); frame1(); ev("pointerdown", x, y0, o); for (let i = 1; i <= 8; i++) { ev("pointermove", x, y0 + Math.round((y1 - y0) * i / 8), o); frame1(); await wait(15); } ev("pointerup", x, y1, o); await wait(200); frame1(); };
+    if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    const was = [...Array(ANR).keys()].map(ah), y0 = arrY; setArrange(true); for (let t = 0; t < ANR; t++) if (ah(t)) send("w_arrview", t, 3, 0, 0); await till(() => [...Array(ANR).keys()].every((t) => !ah(t))); arrY = 0; lastPtr = "mouse"; select(5, 0); frame1(); frame1();
+    const btn = (w) => hits.find((h) => new RegExp(w).test(h.tip || "") && h.h === 11), top = SY + LSH + HEAD, b = btn("^Make every track tall enough"); out.button = !!b;
+    const at5 = ARY[5] - top; if (b) await press(b.x + 8, b.y + 5); out.tall = await till(() => [0, 1, 2, 3, 4, 5, 6, 7].every((t) => ah(t) === ARSHOW)); out.strips = !ah(8) && !ah(10); frame1(); frame1(); out.stays = Math.abs(ARY[5] - top - at5) <= 1; out.shows = arrRowH(0) >= ARTALL;
+    const b2 = btn("^Every track is tall\\. Click"); out.lit = !!b2; if (b2) await press(b2.x + 8, b2.y + 5, finger); out.small = await till(() => [...Array(ANR).keys()].every((t) => !ah(t))); arrY = 0; frame1(); frame1();
+    // a finger on a track's name, drawn down and up; a tap there chooses it still; a mouse on the name does not change its height
+    const x = OX + 20, hd = (t) => { const h = hits.find((q) => new RegExp("^Track " + (t + 1) + " ").test(q.tip || "") && q.click); return h ? { x: h.x + 20, y: h.y + (ARH >> 1) } : null; };
+    lastPtr = "touch"; frame1(); let p = hd(1); out.head = !!p && !!x; if (p) { await pull(p.x, p.y, p.y + 60, finger); out.down = ah(1) === ARH + 60; p = hd(1); await pull(p.x, p.y + 30, p.y + 10, finger); out.up = ah(1) === ARH + 40; await press(p.x, p.y, finger); out.tap = sel.t === 1 && ah(1) === ARH + 40; await pull(p.x, p.y + 30, p.y - 200, finger); out.least = ah(1) === 0; }
+    lastPtr = "mouse"; frame1(); p = hd(2); if (p) { await pull(p.x, p.y, p.y + 50); out.mouse = ah(2) === 0; }
+    for (let t = 0; t < ANR; t++) if (ah(t) !== was[t]) send("w_arrview", t, 3, 0, was[t]); arrY = y0; lastPtr = ptr0; fingers.clear(); two = null; await wait(200);
+    const want = ["button", "tall", "strips", "stays", "shows", "lit", "small", "head", "down", "up", "tap", "least", "mouse"]; out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join(); out.heard = heard();
+    window.fdSelfTest.rows592Result = out; console.log("ROWS' HEIGHTS page check", JSON.stringify(out));
+    return out;
+  },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
   // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
   top567: async () => {
@@ -12340,7 +12377,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
