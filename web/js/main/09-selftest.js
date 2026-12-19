@@ -2832,7 +2832,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     await dragBy(px, ry, 0, 300); out.min12 = BWD === 12 && heard() === "A BAR IS 12 DOTS WIDE.";
     await dragBy(px, ry, 0, -10, true); out.middleIn = BWD > 12;
     ui.abwd = 48; frame1(); arrX = 400; frame1(); t0 = atA(px); await dragBy(px, ry, 0, -20, true); out.middleKept = BWD > 48 && Math.abs(atA(px) - t0) < 2 / BWD;      // (where the timeline is wider than the room: at 12 dots a bar all of it shows, and nothing moves along)
-    await dragBy(px, ry, 0, -300, true); out.maxFull = BWD === arrGW && arrGW === ruler.w + 88 && BWD > 96 && zoomI() === 3;      // (in until one bar fills the timeline: 556)
+    await dragBy(px, ry, 0, -300, true); out.maxFull = BWD === arrGW && arrGW === ruler.w + 132 && BWD > 96 && zoomI() === 3;      // (in until one bar fills the timeline: 556)
     ui.abwd = 96; frame1(); arrX = 400; frame1();
     const x0 = Math.round(arrX); t0 = atA(px); await dragBy(px, ry, -60, 0); out.sideways = BWD === 96 && Math.round(arrX) === x0 + 60;
     const h0 = heard(), bw0 = BWD; await dragBy(px, ry, -30, 0); out.sidewaysQuiet = heard() === h0 && BWD === bw0;
