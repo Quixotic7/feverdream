@@ -147,10 +147,7 @@ function markedItems(f) {                               // every marked sample t
 function loadStarter(t, i, label) {                     // a starter sound onto a track: a kit's chosen pad, a sampler, or an audio track's chosen clip
   const T = tr(t), nm = names[t] || "TRACK " + (t + 1), pad = t === sel.t ? curSlot(t) : 0;
   if (T.type === 3) {
-    const c = t === sel.t ? sel.c : 0, at = audioPlace(t, c);
-    if (at < 0) return say(nm + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST.");
-    send("w_builtin", t, at, i); send("w_audioclip", t, c, 0, at, 0); select(t, c); pendingFit = { t, c, until: now + 2000 };
-    return say("LOADED " + label + " INTO CLIP " + (c + 1) + " OF " + nm);
+    return void audioInto(t, takeSpot(t), label, (at) => send("w_builtin", t, at, i), "builtin:" + i);
   }
   if (T.type === 4) return say(nm + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
   if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
@@ -267,13 +264,14 @@ async function loadMoveKit(rel, label, t) {
 async function loadFar(t, url, file, label) {           // a file of the Move's, from a page whose engine is here: fetched, then loaded as this computer's own would be
   if (tr(t).type === 4) return say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
   if (tr(t).type === 0 && !smpLike(tr(t)) && !isZones(t)) return say((names[t] || "") + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+  const spot = tr(t).type === 3 ? takeSpot(t) : null;     // (where it was let go, before the wait: 565)
   say("FETCHING " + label + (libFar ? " FROM THE MOVE..." : "..."));
   try {
     const r = await fetch(url, { cache: "no-store" });
     if (!r.ok) throw new Error("not there");
     const ab = await r.arrayBuffer();
     if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0);
-    await loadFile({ name: file, arrayBuffer: async () => ab });
+    await loadFile({ name: file, arrayBuffer: async () => ab }, false, spot);
   } catch { say("COULD NOT FETCH " + label + " FROM THE MOVE."); }
 }
 function libList(place, rel) {                          // a folder's listing, asked for once; null while it is on its way
@@ -291,10 +289,7 @@ function loadHostFile(t, path, label) {                     // a file of the hos
   if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
   if (path.length >= 160) return say("THAT FILE'S PATH IS " + path.length + " LETTERS LONG, AND A PROJECT KEEPS 159 AT THE MOST. MOVE OR RENAME IT.");
   if (T.type === 3) {
-    const c = t === sel.t ? sel.c : 0, at = audioPlace(t, c);
-    if (at < 0) return say(nm + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST.");
-    send("w_padfile", t, at, path); send("w_audioclip", t, c, 0, at, 0); select(t, c); pendingFit = { t, c, until: now + 2000 };
-    return say("LOADED " + label + " INTO CLIP " + (c + 1) + " OF " + nm);
+    return void audioInto(t, takeSpot(t), label, (at) => send("w_padfile", t, at, path), path);
   }
   const slot = T.type === 2 ? (t === sel.t ? curSlot(t) : 0) : poolSlot(t);
   send("w_padfile", t, slot, path);
@@ -402,7 +397,7 @@ function browserItems(cat) {
       const own = ownSounds();
       own.forEach((r) => { const label = soundName(CAT, r.ref), q = { t: r.t, slot: r.slot, path: r.ref, name: label, zone: r.zone };
         list.push({ label, kind: "sample", tag: "", hear: { wav: () => soundWav(q) }, tip: "Kept with this project, and played by " + trackName(r.t),
-          load: async (t) => { const w = await soundWav(q); if (!w) return say("COULD NOT GET " + label + " FROM WHERE IT IS KEPT."); if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); await loadFile({ name: label + ".wav", arrayBuffer: async () => w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength) }); } }); });
+          load: async (t) => { const spot = tr(t).type === 3 ? takeSpot(t) : null, w = await soundWav(q); if (!w) return say("COULD NOT GET " + label + " FROM WHERE IT IS KEPT."); if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); await loadFile({ name: label + ".wav", arrayBuffer: async () => w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength) }, false, spot); } }); });
       if (!own.length) list.push({ head: "THIS PROJECT KEEPS NO SOUNDS OF ITS OWN YET." });
     }
   } else if (cat === "SAMPLES" && bplace > 0 && LIBS[bplace].has) {      // a folder of one of the host's libraries
@@ -580,6 +575,11 @@ function browserDrop(it, t, s) {
   const padish = it.kind === "sample" || it.kind === "drum synth" || (it.tag === "PAD" && String(it.kind).endsWith(" preset"));
   const lr = t === sel.t && !pr && padish && layRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
   if (lr) { seldev = "sound"; if (lr.i < 0) { if (layNew(t, lr.pad) < 0) return; } else layChoose(t, lr.pad, lr.i); }       /* let go over a layer of the chosen pad: that layer takes it; over the row past the last, it is one more layer */
+  if (it.kind === "sample" && tr(t).type === 3) {       // onto an audio track: where it is let go, a slot, an item or a place on the timeline (565)
+    const q = audioSpot(t);
+    if (!q) return say(arrange ? WRITING_WHY.toUpperCase() + "." : "THAT SLOT OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PUT IN IT.");
+    spotNow = q; loadOn(it, t, at); spotNow = null; return;
+  }
   if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); loadOn(it, t, at);
 }
 // What is carried is a thing from the browser (a row of its list: it has a kind), which browserDrop takes onto a return or the master. A

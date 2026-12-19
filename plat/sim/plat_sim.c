@@ -257,6 +257,9 @@ int main(int argc, char **argv)
                 fd_test_cmd(FC_CLIP_LAUNCH, atoi(b) - 1, atoi(c) - 1, 0, a[0] == 't' && a[1] == 'r' ? CM_TRIGGER : a[0] == 'g' ? CM_GATE : CM_TOGGLE);
             else if (!strcmp(a, "mfxdel")) fd_test_cmd(FC_MIDI_FX, atoi(b) - 1, -1, 0, atoi(c) - 1);      /* page mfxdel T PLACE: the page takes the MIDI effect at that place out (from 1) */      /* page key T NOTE: a key played on the page's keyboard into track T */
             run(40);
+        } else if (!strcmp(cmd, "soundfile")) {         /* soundfile FILE T RESULT: a page gives track T's place 1 a file of this machine, and lays it on the timeline at once: not read yet, 0; a moment later 1 (565) */
+            const int tt = atoi(b) - 1, r0 = (fd_test_cmd(FC_TRACK_TYPE, tt, -1, 3, 0), run(40), fd_test_sound(tt, 0, a, 0), fd_test_sound(tt, 0, 0, 32)), r1 = (run(200), fd_test_sound(tt, 0, 0, 32));
+            if (r0 != 0 || r1 != atoi(c)) { printf("FAIL line %d: a file laid on the timeline: %d at once (0 wanted), %d once read (%s wanted)\n", ln, r0, r1, c), fails++; }
         } else if (!strcmp(cmd, "ledburst")) {          /* ledburst CC MAX: what one frame queues for the lights when control CC is pressed (a track's button: a track
                                                            change), counted in packets; at most MAX, the ring holding 1024 (docs/BETA19-SPEC.md 3, 539) */
             uint8_t lp[20][4];

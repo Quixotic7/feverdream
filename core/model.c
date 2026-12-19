@@ -2851,6 +2851,16 @@ void u_push_arr(const char *what, int t)                /* -10: track t's timeli
     tl_take(t, &U[u_room(what, t, -10)].tl);
     u_n++, u_r = 0;
 }
+/* .. as one step with the newest, where that is a sound put in a place of the same track (565): both undone, both redone */
+void u_push_arr_on(const char *what, int t)
+{
+    const int on = u_last_place(t) >= 0 && U[u_n - 1].c == -2;
+    if (on)
+        snprintf(U[u_n - 1].what, sizeof U[u_n - 1].what, "%s", what);
+    u_push_arr(what, t);
+    if (on && u_n > 1)
+        U[u_n - 1].j = 1;
+}
 void u_push_row(const char *what, int rs)               /* -9: a scene's row, kept by cmd.c as rs */
 {
     U[u_room(what, 0, -9)].ps = (int8_t)rs;

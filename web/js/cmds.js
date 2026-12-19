@@ -109,6 +109,7 @@ export const CALLS = {
   w_grab: ["GRAB", (t, slot, bars) => F(t, -1, slot, bars)],
   w_trackcol: ["TRACK_COLOUR", (t, col) => F(t, -1, col)],      // track t's colour, 0 to 7 in the Move's order; -1 its default, its number's
   w_projcol: ["PROJECT_COLOUR", (col) => F(-1, -1, col)],
+  w_audiolay: ["AUDIO_LAY", (t, c, at, place) => F(t, c, at, place)],      // the sound in a place into clip c, or (c -1) on the timeline from sixteenth at (565)
   w_audioclip: ["AUDIO_CLIP", (t, c, part, slot, v) => F(t, c, part, slot, 0, v)],
   // a preset into track t: a synth's makes it the track's instrument; an effect's goes into the effect at place at, or with at -1 is added
   w_presetload: ["PRESET_LOAD", (t, at, text, chain = false, convert = false) => F(t, -1, at, (chain ? 1 : 0) | (convert ? 2 : 0), 0, 0, { blob: new TextEncoder().encode(text) })],      // convert: a rack makes the track a synth track first (7.4)      // chain: a synth's chain, its effects too (docs/M0-AUDIT.md 139)
@@ -285,7 +286,7 @@ export function gesture() {
     see: (t, c) => seen.add(t + ":" + c),          // (a clip this gesture has already changed by another way: an item made its own for it)
     // the flags for a record: it goes on with the gesture if this clip was already changed in it
     flags: (name, k) => {
-      if (name === "TRACK_COLOUR") return 0;           // (each choice a step of undo of its own: 559)
+      if (name === "TRACK_COLOUR" || name === "AUDIO_LAY") return 0;      // (each choice a step of undo of its own: 559; each sound let go: 565)
       if (SEDIT(name, k)) { const key2 = "strip:" + k.a; if (seen.has(key2)) return FLAG_CONT; seen.add(key2); return 0; }
       const clipEdit = (EDITS.has(name) && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));     // (a zone chosen is no edit: it leaves the gesture's step of undo alone)
       if (!clipEdit) return FLAG_CONT;

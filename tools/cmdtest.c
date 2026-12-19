@@ -193,6 +193,7 @@ static void session(void)
     C(FC_FN, 1, 0, 5, 1, LF_VEL, 0);
     C(FC_TRACK_TYPE, 7, -1, TY_AUDIO, 0, 0, 0);         /* a track becomes an audio track: a sound into it, a clip that plays a stretch of it */
     cmd(FC_PAD_SAMPLE, 7, -1, -1, -1, 3, 0, 0, 0, sample, (int)sizeof sample, 0);
+    C(FC_AUDIO_LAY, 7, -1, 32, 3, 0, 0);                /* .. and laid on the timeline (565) */
     C(FC_AUDIO_CLIP, 7, 1, 0, 3, 0, 0);
     C(FC_AUDIO_CLIP, 7, 1, 1, 0, 0, 0.25f);
     C(FC_AUDIO_CLIP, 7, 1, 2, 0, 0, 0.75f);
@@ -418,6 +419,7 @@ int main(void)
         char *before, *after, *again;
         size_t n0 = 0, n1 = 0, n2 = 0;
         if (L[i].k.op == FC_UNDO || L[i].k.op == FC_UNDO_MARK || L[i].k.op == FC_CLIP_PUT     /* (CLIP_PUT pastes the clip CLIP_HOLD keeps outside the project, by design: docs/PAGE-CLIPS-SPEC.md 2, 366) */
+            || L[i].k.op == FC_AUDIO_LAY     /* (as long as the sound: the project names its file, which a host reads and this check does not: 565) */
             || (L[i].k.op == FC_SCENE_OP && L[i].k.b == 1))     /* (.. and a scene's paste the row its copy keeps outside, which a project opened forgets as it forgets a held clip: the owner's
                                                                    answer 8, 500) */
             continue;

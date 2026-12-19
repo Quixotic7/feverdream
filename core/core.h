@@ -342,7 +342,8 @@ typedef struct {
     uint16_t tseed;
     /* what an audio track plays of this clip: one of the track's sixteen sounds (au: one more than its place, 0 none)
      * and the stretch of it between two points, each 0..1 of the sound. The clip's loop length is how long that
-     * stretch lasts */
+     * stretch lasts. ae may lie past the sound's end, up to FD_AE_MAX: silence, so a sound that lasts no whole
+     * number of steps is played at its own speed (565) */
     uint8_t au;
     float as, ae;
     /* how it launches (docs/mockups/session/NOTES.md 2): mode CM_*; lat when, CL_* (CL_PROJ: as the project's
@@ -350,6 +351,7 @@ typedef struct {
     uint8_t mode, lat, fol, after;
     uint8_t src;                /* an own clip: the session clip it was made from, which LINK IT TO ITS CLIP AGAIN goes back to */
 } fd_clip;
+#define FD_AE_MAX 64.0f
 enum { CM_TRIGGER, CM_GATE, CM_TOGGLE, CM_N };
 enum { CL_PROJ, CL_ONCE, CL_BEAT, CL_BAR, CL_N };       /* (the project's own: LAT_*, CL_* less one) */
 enum { LAT_ONCE, LAT_BEAT, LAT_BAR, LAT_N };
@@ -867,6 +869,7 @@ int u_pad_oldest(void);                                 /* the oldest step that 
 int u_newest_is(const char *what, int t);                /* 1: the newest step of undo is of track t and named what, with nothing to redo (docs/M0-AUDIT.md 133) */
 int u_last_place(int t);                                /* the newest step, when it is a place's sound of track t: its number, else -1 */
 int u_place_newest(int t, int slot);                    /* 1: the newest step of undo is what place slot of track t held (docs/M0-AUDIT.md 132) */
+void u_push_arr_on(const char *what, int t);            /* as u_push_arr, one step with a place's sound put just before (565) */
 int u_join_clip(int c, const char *what);               /* .. and clip c, given that sound, joins it, named what if not 0: 1 if it did */
 void u_pad_swap(int ps);
 void u_pad_drop(int ps);

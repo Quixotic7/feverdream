@@ -507,7 +507,7 @@ function putSound(t, slot, data, name, ch = 1, back = false) {
   keepSamples(); dirty = true;
   (back ? sendBack : send)("w_sample", t, slot, data, name, ch);
 }
-async function loadFile(file, asNew = false) {           // asNew: on a kit, as one more layer of the chosen pad
+async function loadFile(file, asNew = false, spot = null) {      // asNew: on a kit, as one more layer of the chosen pad. spot: where on the audio track chosen (audioSpot; none: its chosen clip)
   if (!S || !file) return;
   if (/\.(fizzsnd|fizzlib)$/i.test(file.name)) {         // a sound of FIZZ's, or a library of them: FM TONE presets (docs/M0-AUDIT.md 102)
     if (!(await importLibrary(new Uint8Array(await file.arrayBuffer())))) say("THAT FILE HOLDS NO FIZZ SOUNDS. NOTHING WAS CHANGED.");
@@ -522,11 +522,12 @@ async function loadFile(file, asNew = false) {           // asNew: on a kit, as 
   try {
     const buf = await decodeSound(await file.arrayBuffer(), wavesLike(model.tracks[sel.t])), n = buf.n, data = buf.data, ch = buf.ch;
     if (T.type === 3) {                                // an audio track: into the chosen clip, which is made as long as the sound
-      const t = sel.t, c = sel.c, at = audioPlace(t, c), nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23), steps = fitSteps(n / 44100);
-      if (at < 0) { say((names[t] || "") + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST."); return; }
-      keepFile(t, at, { t, slot: at, name: nm2, data: data.slice(), ch });
-      keepSamples(); dirty = true;
-      send("w_sample", t, at, data, nm2, ch); send("w_audioclip", t, c, 0, at, 0); send("w_cliplen", t, c, steps);
+      const t = sel.t, nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
+      audioInto(t, spot || ownSpot(t), nm2 + (buf.length > n ? " (ITS FIRST MINUTE)" : ""), (at) => {
+        keepFile(t, at, { t, slot: at, name: nm2, data: data.slice(), ch });
+        keepSamples(); dirty = true;
+        send("w_sample", t, at, data, nm2, ch);
+      });
       say("LOADED " + nm2 + " INTO CLIP " + (c + 1) + ": " + (n / 44100).toFixed(2) + " SECONDS, " + (steps >= 16 ? steps / 16 + (steps === 16 ? " BAR" : " BARS") : steps + " STEPS") + (buf.length > n ? ". ONLY ITS FIRST MINUTE WAS KEPT." : "."));
       return;
     }
@@ -563,7 +564,9 @@ addEventListener("drop", (e) => {
   if (S && model && showMaster && strip >= 0 && files[0] && !/\.(fizzsnd|fizzlib)$/i.test(files[0].name)) return fileOnStrip(files[0]);     // (a return or the master shown: X3, 352)
   if (S && model && isZones(sel.t) && !/\.(fizzsnd|fizzlib)$/i.test(files[0] ? files[0].name : "")) return zonesLoadFiles(sel.t, files);
   if (S && model && isWaves(sel.t) && wvDropAt) for (const [dx, dy, dw, dh, o] of wvDropAt) if (mouse.x >= dx && mouse.x < dx + dw && mouse.y >= dy && mouse.y < dy + dh) wvOsc = o;      // let go on an oscillator: its table
-  loadFile(files[0]);
+  const t = S && model && view === "main" && files[0] && !/\.(fizzsnd|fizzlib)$/i.test(files[0].name) && !isInstrument(files[0].name) ? dropTrack() : -1, spot = t >= 0 && tr(t).type === 3 ? audioSpot(t) : null;      // let go over an audio track: there, as a sound from the browser is (565)
+  if (spot && (t !== sel.t || showMaster)) select(t, Math.max(0, Math.min(15, tr(t).clip)));
+  loadFile(files[0], false, spot);
 });
 // Sound files dropped from this computer on the browser's samples (docs/M0-AUDIT.md 120): copied into MY SAMPLES on
 // the engine's host, the Move when that is where it is: into the folder shown, or the folder they are let go on. A

@@ -854,20 +854,18 @@ async function soundDrop(q, t) {
     return libSave(q, bfolderOver != null ? bfolderOver : bpath[1]);
   }
   if (t < 0 || tr(t).type !== 3) return say("LET " + q.name + " GO ON AN AUDIO TRACK'S CLIP, OR IN MY SAMPLES IN THE BROWSER.");
-  const row = !arrange && mouse.y < TABY && !inBig() ? Math.floor((mouse.y - SY - HEAD) / ROW) + rowTop : -1, c = row >= 0 && row < MAXROW ? row : t === sel.t ? sel.c : 0, at = audioPlace(t, c), nm = names[t] || "TRACK " + (t + 1);
-  if (at < 0) return say(nm + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST.");
-  if (engine && !/^(page|proj|builtin):/.test(q.path)) {  // a file on the engine's own computer: the clip points at it where it is
-    send("w_padfile", t, at, q.path); send("w_audioclip", t, c, 0, at, 0); select(t, c); pendingFit = { t, c, until: now + 2000 };
-    return say(q.name + " IS IN CLIP " + (c + 1) + " OF " + nm + ".");
-  }
+  const spot = audioSpot(t);                             // (a slot, an item, a place on the timeline: 565)
+  if (!spot) return say(arrange ? WRITING_WHY.toUpperCase() + "." : "THAT SLOT OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PUT IN IT.");
+  if (engine && !/^(page|proj|builtin):/.test(q.path)) return void audioInto(t, spot, q.name, (at) => send("w_padfile", t, at, q.path), q.path);      // a file on the engine's own computer: the clip points at it where it is
   const wav = await soundWav(q);
   if (!wav) return say("COULD NOT GET " + q.name + " OUT OF ITS SAMPLER.");
   try {
-    const buf = await decodeSound(wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength)), steps = fitSteps(buf.n / 44100);
-    keepFile(t, at, { t, slot: at, name: q.name, data: buf.data.slice(), ch: buf.ch });
-    keepSamples(); dirty = true;
-    send("w_sample", t, at, buf.data, q.name, buf.ch); send("w_audioclip", t, c, 0, at, 0); send("w_cliplen", t, c, steps); select(t, c);
-    say(q.name + " IS IN CLIP " + (c + 1) + " OF " + nm + ": " + (buf.n / 44100).toFixed(2) + " SECONDS.");
+    const buf = await decodeSound(wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength));
+    audioInto(t, spot, q.name, (at) => {
+      keepFile(t, at, { t, slot: at, name: q.name, data: buf.data.slice(), ch: buf.ch });
+      keepSamples(); dirty = true;
+      send("w_sample", t, at, buf.data, q.name, buf.ch);
+    });
   } catch { say("COULD NOT READ " + q.name + "."); }
 }
 // ---- your own samples on the engine's host, written to: a sound kept as a file, a folder made, a name changed.

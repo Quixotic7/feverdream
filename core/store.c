@@ -1773,7 +1773,7 @@ static void read_clip(const jn *x, fd_clip *c, int fmt)
         if (jarr(jget(x, "au"), av, 3) == 3) {
             c->au = (uint8_t)(av[0] < 0 || av[0] > 16 ? 0 : av[0]);
             c->as = (float)(av[1] < 0 ? 0 : av[1] > 0.999 ? 0.999 : av[1]);
-            c->ae = (float)(av[2] <= c->as ? 1 : av[2] > 1 ? 1 : av[2]);
+            c->ae = (float)(av[2] <= c->as ? 1 : av[2] > FD_AE_MAX ? FD_AE_MAX : av[2]);
         }
     }
     c->pages = (uint16_t)jnum(x, "pages", 1), c->la = (uint16_t)jnum(x, "la", 0), c->len = (uint16_t)jnum(x, "len", 16);

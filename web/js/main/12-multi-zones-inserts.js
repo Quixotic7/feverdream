@@ -629,7 +629,7 @@ function soundPic(x, y, w, h, tall) {
     hit(x, y, w, h, { tip: "Clip " + (c + 1) + " holds no sound yet. Click to choose a sound file, or drop one on the page", click: () => picker.click() });
     return;
   }
-  const as = au[1], ae = au[2], xs = Math.round(as * (w - 1)), xe = Math.max(xs + 2, Math.round(ae * (w - 1)) + 1);
+  const as = au[1], ae = Math.min(1, au[2]), xs = Math.round(as * (w - 1)), xe = Math.max(xs + 2, Math.round(ae * (w - 1)) + 1);
   for (let i = 0; i < w; i++) { const bh = Math.max(1, Math.round(wv[4 + Math.floor(i * 128 / w)] / 255 * (h - 2))); rect(x + i, y + ((h - bh) >> 1), 1, bh, i >= xs && i < xe ? col : GREY); }
   if (mode === 1 && par.get(1)) {                       // SLICE: where each piece begins
     const per = [4, 2, 1, 0.5][val(par.get(1))] || 1, n = Math.max(1, Math.round(q.len / per));

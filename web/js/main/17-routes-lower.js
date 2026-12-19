@@ -283,9 +283,10 @@ function drawAudioClip() {
   button(53, y0 + 48, 16, 13, "X2", false, { tip: "Twice as long: " + Math.min(256, len * 2) + " steps. In REPITCH the sound plays half as fast, and lower; in WARP half as fast at the same pitch", click: () => { send("w_cliplen", t, c, Math.min(256, len * 2)); say("CLIP " + (c + 1) + " NOW LASTS " + Math.min(256, len * 2) + " STEPS."); } });
   text(3, y0 + 65, bt, DIM);
   if (y1 - y0 >= 96) {
-    const secs = S.live[1], fit = q.au && secs > 0 ? fitSteps(secs * (q.au[2] - q.au[1])) : 0;
+    const secs = S.live[1], fit = q.au && secs > 0 ? fitSteps(secs * (Math.min(1, q.au[2]) - q.au[1])) : 0;
     button(3, y0 + 77, 66, 13, "FIT", false, { tip: fit ? "Set the length to the whole bars nearest the stretch's own length at this tempo: " + fit + " steps" : "Nothing to fit yet: the clip holds no sound",
-      click: () => { if (!fit) return say("NOTHING TO FIT: CLIP " + (c + 1) + " HOLDS NO SOUND."); send("w_cliplen", t, c, fit); say("CLIP " + (c + 1) + " NOW LASTS " + fit + " STEPS, THE NEAREST TO ITS SOUND'S OWN LENGTH."); } });
+      click: () => { if (!fit) return say("NOTHING TO FIT: CLIP " + (c + 1) + " HOLDS NO SOUND."); if (q.au[2] > 1) send("w_audioclip", t, c, 2, 0, 1); send("w_cliplen", t, c, fit);      // (the silence past the sound's end taken off: 565)
+        say("CLIP " + (c + 1) + " NOW LASTS " + fit + " STEPS, THE NEAREST TO ITS SOUND'S OWN LENGTH."); } });
   }
   if (y1 - y0 >= 114 && q.au) button(3, y0 + 94, 66, 13, "NO SOUND", false, { tip: "Take the sound out of this clip. The sound itself stays in the track", click: () => { send("w_audioclip", t, c, 0, -1, 0); say("CLIP " + (c + 1) + " OF " + name + " HOLDS NO SOUND NOW."); } });
   if (y1 - y0 >= 131 && q.au) button(3, y0 + 111, 66, 13, "SOUND...", false, { tip: "What can be done to this clip's sound: trim it to the stretch, normalize it, slice it onto a kit. A right-click on the picture opens the same list", click: () => audioMenu(t, c) }, col);
@@ -296,15 +297,15 @@ function drawAudioClip() {
     text(gx, y0 + 5, m, REC);
     if ((S.live[11] | 0) < 3) { const lx = gx + tw(m) + 8, lw = Math.min(60, gw - tw(m) - 100), lv = Math.min(1, Math.sqrt(Math.max(0, S.live[10]))); if (lw > 12) { rect(lx, y0 + 6, lw, 5, OFF); rect(lx, y0 + 6, Math.round(lv * lw), 5, lv > 0.97 ? REC : ACC.ok); } }
   } else text(gx, y0 + 5, (sound[1] || "").slice(0, 24), col);
-  if (q.au && S.live[1] > 0 && !(here && rst)) { const s = (S.live[1] * (q.au[2] - q.au[1])).toFixed(2) + " S OF " + S.live[1].toFixed(2); text(gx + gw - tw(s), y0 + 5, s, DIM); }
+  if (q.au && S.live[1] > 0 && !(here && rst)) { const s = (S.live[1] * (Math.min(1, q.au[2]) - q.au[1])).toFixed(2) + " S OF " + S.live[1].toFixed(2); text(gx + gw - tw(s), y0 + 5, s, DIM); }
   else if (!q.au || (here && rst)) {                    // nothing here yet, or being recorded: what a recording is made from
     const fl = "FROM " + afWord(t), fw = tw(fl) + 8;
     if (gw > fw + 150) button(gx + gw - fw, y0 + 2, fw, 11, fl, false, { tip: "What REC records: " + recWords(t).toLowerCase() + ". Click to choose where this track's input comes from", click: () => audioFromMenu(t, BWID + gx + gw - fw, y0 + 14) }, col);
   }
   soundPic(gx, gy, gw, gh, true);
   if (q.au) {                                           // under the picture: the clip's beats along the stretch, and what the mode does with it
-    const xs = Math.round(q.au[1] * (gw - 1)), xe = Math.round(q.au[2] * (gw - 1)) + 1;
-    if ((xe - xs) / (len / 4) >= 3) for (let s = 0; s <= len; s += 4) rect(gx + xs + Math.min(xe - xs - 1, Math.round(s / len * (xe - xs))), gy + gh + 2, 1, s % 16 === 0 ? 5 : 2, s % 16 === 0 ? INK : DIM);
+    const xs = Math.round(q.au[1] * (gw - 1)), xe = Math.round(q.au[2] * (gw - 1)) + 1;      // (past the picture's end where the clip outlasts its sound: 565)
+    if ((xe - xs) / (len / 4) >= 3) for (let s = 0; s <= len && Math.round(s / len * (xe - xs)) <= gw; s += 4) rect(gx + xs + Math.min(xe - xs - 1, Math.round(s / len * (xe - xs))), gy + gh + 2, 1, s % 16 === 0 ? 5 : 2, s % 16 === 0 ? INK : DIM);
     const m = mode === 0 ? (sh == null ? "REPITCH" : Math.abs(sh) < 0.05 ? "REPITCH: AT ITS OWN SPEED AND PITCH" : "REPITCH: " + Math.abs(sh).toFixed(1) + " SEMITONES " + (sh > 0 ? "UP" : "DOWN") + " TO LAST " + bt)
       : mode === 1 ? "SLICE: ITS OWN PITCH, EACH PIECE ON ITS BEAT" : mode === 3 ? "WARP: STRETCHED TO LAST " + bt + ", AT ITS OWN PITCH" + (par.get(2) && val(par.get(2)) ? " MOVED " + par.get(2).text : "") : "FREE: ITS OWN SPEED, FROM THE CLIP'S START";
     text(gx, gy + gh + 8, fitw(m, gw), DIM);
@@ -1068,7 +1069,7 @@ function drawStatus() {
     : drag && carry && carry.pad != null ? "CARRYING PAD " + (carry.pad + 1) + " " + carry.label + ". LET GO ON ANOTHER PAD TO MOVE IT THERE; THE TWO CHANGE PLACES IF THAT ONE HOLDS A SOUND. HOLD ALT TO COPY IT."
     : drag && carry && carry.clip ? "CARRYING " + carry.label + " OF " + trackName(carry.clip.t) + ". LET GO ON ANOTHER SLOT TO MOVE IT THERE, REPLACING WHAT IS THERE; HOLD ALT TO COPY IT. ESCAPE LEAVES IT WHERE IT WAS."
     : drag && carry && carry.sound ? "CARRYING " + carry.label + ". LET GO ON AN AUDIO TRACK'S CLIP, OR IN MY SAMPLES IN THE BROWSER TO KEEP IT AS A FILE THERE."
-    : drag && carry ? (carry.move != null ? "MOVING " + carry.label + ". LET GO WHERE IT SHOULD SIT IN THE CHAIN." : "CARRYING " + carry.label + ". LET GO OVER A TRACK" + (carry.kind === "effect" || carry.kind === "midi effect" ? ", OR IN THE CHAIN OF DEVICES." : ".")) : "";
+    : drag && carry ? (carry.move != null ? "MOVING " + carry.label + ". LET GO WHERE IT SHOULD SIT IN THE CHAIN." : "CARRYING " + carry.label + ". LET GO OVER A TRACK" + (carry.kind === "effect" || carry.kind === "midi effect" ? ", OR IN THE CHAIN OF DEVICES." : carry.kind === "sample" ? ". ON AN AUDIO TRACK: ON AN EMPTY SLOT OR THE TIMELINE FOR A NEW CLIP, ON A CLIP TO CHANGE ITS SOUND." : ".")) : "";
   const flashing = now < flash.until, pointed = prompt || (over ? over.tip : "");
   status = flashing ? flash.text : PHONE || !infoOn() ? helpFlat(pointed) || "READY." : "";
   {                                                     // at the lower left: the Info box's switch
@@ -1096,7 +1097,8 @@ function drawStatus() {
     const big = carryBrowsed() && inBig();               // (inside a large view: round the large view, in the lane owner's colour: X2, 351)
     if (big && (sd >= 0 || t >= 0)) box(TOPX, SY, W - TOPX, TABY - SY, sd >= 0 ? SCOL[sd] : tcol(t));
     else if (sd >= 0) { if (mouse.y < TABY) box(TOPX + (8 + sd) * CW, SY, CW - 1, TABY - SY, SCOL[sd]); else box(BWID, TABY, W - BWID, H - STAT - TABY, SCOL[sd]); }
-    if (t >= 0 && !big && carry.move == null && carry.mmove == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(TOPX, ARY[t], W - TOPX, arrRowH(t) - 1, tcol(t)); else if (mouse.y < TABY) box(TOPX + t * CW, SY, CW - 1, TABY - SY, tcol(t)); else box(BWID, TABY, W - BWID, H - STAT - TABY, tcol(t)); }
+    if (t >= 0 && !big && mouse.y < TABY && (carry.kind === "sample" || carry.sound) && tr(t).type === 3 && audioMark(t)) ;      // (a sound over an audio track: the slot, the item or the sixteenth it would land on, 565)
+    else if (t >= 0 && !big && carry.move == null && carry.mmove == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(TOPX, ARY[t], W - TOPX, arrRowH(t) - 1, tcol(t)); else if (mouse.y < TABY) box(TOPX + t * CW, SY, CW - 1, TABY - SY, tcol(t)); else box(BWID, TABY, W - BWID, H - STAT - TABY, tcol(t)); }
     const cc = carry.clip ? (carry.clip.t < 0 ? SCOL[-1 - carry.clip.t] : tcol(carry.clip.t)) : null;     // a clip carried: the slot under the pointer framed in its colour, and only that (369)
     if (cc) { const to = slotAt(); if (to && !(to.t === carry.clip.t && to.k === carry.clip.k)) box(TOPX + (to.t < 0 ? 7 - to.t : to.t) * CW + 1, rowY(to.k), CW - 3, ROW - 1, cc); }
     const tag = ((carry.pad != null || carry.clip) && cmdHeld && !carry.clip ? "+ LAYER " : (carry.pad != null || carry.clip) && altHeld ? "+ " : "") + carry.label;      // (a copy, while Alt is held; more layers for the pad under it, while Cmd or Ctrl is)

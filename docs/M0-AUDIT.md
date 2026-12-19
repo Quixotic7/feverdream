@@ -18472,3 +18472,26 @@ Three things the owner saw on the page, in `web/js/main/05-session.js`:
   `It plays the arrangement: launch a clip or a scene and it plays its session`.
 
 Self-test `sess564`; `colour559` looks at the header's colour with its track on its session. `docs/WEB.md`: the ordered run is 75.
+
+## 565. A sound let go on an audio track lands where it is let go: a slot, an item, the timeline (the owner, trying beta 20)
+
+The owner: a sound dragged from the browser onto the session replaced the audio of the track's clip, "even if I dragged it to a empty clip slot".
+Cause: every load of a sound went into the track's chosen clip (`loadStarter`, `loadHostFile`, `loadFile` in the page); where it was let go was not looked at.
+
+- Page, `audioSpot`: an empty slot: a new clip there; a slot with a clip: that clip's sound is changed. In the arranger an empty place: a new
+  clip there, from GRID's line at or before the pointer, as long as the sound; an item: the sound of the clip it plays is changed, the item
+  stays as it is (a linked one's clip is the session's, as everywhere). On the track's header, its mixer, its row's name or the lower part: its
+  chosen clip, as a double-click does. While it is carried, what it would land on is marked. The same for a sound carried out of a
+  sampler, the sounds of THIS PROJECT, the Move's files and a file dropped from the computer. A sound the track holds already (the same
+  file, the same starter sound) takes no second place of its sixteen.
+- Engine, `AUDIO_LAY` (135): the page could not make a timeline's own clip, which is kept only while an item plays it; and the length was fitted by
+  watching the chosen clip for two seconds. Now the engine, which knows the sound, does both: on the timeline new clips named by the sound, at the
+  sound's own speed; a sound longer than 256 steps is laid as several, one after the other; in a session clip the whole bars nearest its length, as
+  before. One step of undo with the sound put in its place (`u_push_arr_on`, as `u_join_clip` for a clip).
+- A sound that lasts no whole number of steps: its clip is the next whole step long and its stretch ends past the sound (`ae` over 1, to
+  `FD_AE_MAX`): silence, so it is heard at its own pitch. Kept in the project as such; a beta 19 reads it as 1 (the sound a little slow). Format 6 stays.
+- A host that reads a file after the command that names it (the Move): `fd_host_slot_waiting`; AUDIO_LAY answers 0, changes nothing, and the page
+  asks again until the sound is there, 15 s at most. A file that cannot be found is refused.
+
+Tests: `audio-test` (the length, the pitch, the silence after, one undo and redo, the project's text, 40 s as two clips and their seam, a clip's
+sound changed, not read yet, missing, no such place); `tests/lay565.txt` (the Move's later reading); self-test `drop565`; `docs/WEB.md`: the ordered run is 76.

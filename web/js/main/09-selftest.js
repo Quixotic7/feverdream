@@ -3069,6 +3069,53 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.strips526Result = out; console.log("THE RETURNS AND THE MASTER ON THE ARRANGER page check", JSON.stringify(out));
     return out;
   },
+  // A sound let go on an audio track lands where it is let go (docs/M0-AUDIT.md 565): an empty slot a new clip, a clip its sound changed and the
+  // chosen one left alone; on the timeline a clip as long as the sound, from the grid's line, one undo; on an item the sound its clip
+  // plays; the same sound again takes no second place; a file from this computer the same. -> fdSelfTest.drop565Result
+  drop565: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const ev = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const t = 6, cl = (c) => clipOf(model, t, c), it = () => arrParse()[t], snd = () => model.tracks[t].sounds || [], landed = async () => { for (let i = 0; i < 60 && layWaits.length; i++) await wait(100); await wait(150); frame1(); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    const arrX0 = arrX, arrY0 = arrY, hear0 = ui.hear; ui.hear = false;
+    setArrange(false); mixView = false; rowTop = 0; ui.bopen = true; bcat = "SAMPLES"; bplace = 0; bscroll = 0; send("w_tracktype", t, 3); send("w_arrback"); await wait(500); select(t, 0); await wait(200); frame1();
+    const row = (n) => hits.filter((h) => h.drag && h.x < BWID && /, sample[,. ]/.test(h.tip || ""))[n];      // (the starter sounds' rows)
+    const pull = async (n, x, y, look) => { mouse = { x: -1, y: -1 }; frame1(); const r = row(n); if (!r) return ""; const rx = r.x + 30, ry = r.y + 4; ev("pointermove", rx, ry); ev("pointerdown", rx, ry); for (let i = 1; i <= 4; i++) { ev("pointermove", rx + (x - rx) * i / 4, ry + (y - ry) * i / 4); frame1(); } const nm = (carry && carry.label) || ""; if (look) look(); ev("pointerup", x, y); await landed(); return nm; };
+    const till = async (f) => { for (let i = 0; i < 60 && !f(); i++) await wait(100); frame1(); return !!f(); };      // (as long as the engine takes, up to 6 s)
+    const sx = TOPX + t * CW + 40, sy = (k) => rowY(k) + 5;
+    // the session: an empty slot, though the first is chosen; then a clip that has a sound, another chosen
+    const a = await pull(0, sx, sy(2));
+    out.newClip = !!a && !!cl(2).au && !cl(0).au && sel.t === t && sel.c === 2 && heard().startsWith(a + " IS A NEW CLIP IN SLOT 3 OF "); const len2 = cl(2).len;
+    select(t, 5); await wait(100); const b = await pull(1, sx, sy(2));
+    out.changed = !!b && b !== a && !!cl(2).au && !cl(5).au && sel.c === 2 && heard().startsWith("LOADED " + b + " INTO CLIP 3 OF "); out.wholeBars = [4, 8, 16, 32, 64, 128, 256].includes(len2) && cl(2).au[2] === 1;
+    const au2 = cl(2).au && cl(2).au[0]; send("w_undo", 0); await till(() => cl(2).au && snd()[cl(2).au[0] - 1] === "builtin:0"); out.undoSlot = !!au2 && !!cl(2).au && cl(2).len === len2;
+    // the timeline: from the grid's line, as long as the sound, its speed its own; one undo
+    setArrange(true); arrX = 0; arrY = 0; send("w_arrgrid", 0, 2); await wait(400); frame1(); frame1();
+    const n0 = snd().filter(Boolean).length, gx = TOPX + TLW, ax = (p) => gx + Math.round(p * BWD / 16), ay = () => ARY[t] + 6, grid = agrid();
+    let mark = false; const c1 = await pull(0, ax(grid * 2) + 3, ay(), () => { const d = window.fdSelfTest.dot(ax(grid * 2), ARY[t] + 4); mark = d[0] > 200 && d[1] > 200; });
+    const i1 = it().find((q) => q.at === grid * 2), secs = i1 && i1.len * 15 / S.state[1];
+    out.mark = mark; out.laid = c1 === a && it().length === 1 && !!i1 && i1.own && cl(i1.clip).au && cl(i1.clip).len === i1.len && cl(i1.clip).au[2] >= 1 && cl(i1.clip).au[2] * (i1.len - 1) < i1.len + 0.02 * i1.len; out.saidLine = heard().startsWith(a + " IS ON THE TIMELINE OF ") && heard().includes(" AT BAR ");
+    out.itemChosen = !!selArr && selArr.t === t && selArr.at === grid * 2 && secs > 0;
+    send("w_undo", 0); out.undoLine = await till(() => it().length === 0); send("w_undo", 1); out.redoLine = await till(() => it().length === 1);
+    const c2 = await pull(0, ax(grid * 6) + 3, ay()); out.samePlace = c2 === a && it().length === 2 && snd().filter(Boolean).length === n0;
+    // on an item: the sound its clip plays changes, the item stays
+    const len1 = i1 && i1.len, c3 = i1 ? await pull(1, ax(grid * 2) + 2, ay()) : ""; const i2 = it().find((q) => q.at === grid * 2);
+    out.onItem = c3 === b && it().length === 2 && !!i2 && i2.len === len1 && i2.clip === i1.clip && heard().includes(" IS WHAT ") && cl(i2.clip).au[0] !== cl(it().find((q) => q.at === grid * 6).clip).au[0];
+    // a file from this computer, let go on the timeline: 1.1 seconds at its own speed
+    const N = Math.round(44100 * 1.1), w = new DataView(new ArrayBuffer(44 + N * 2)), str = (o, q) => [...q].forEach((ch, i) => w.setUint8(o + i, ch.charCodeAt(0)));
+    str(0, "RIFF"); w.setUint32(4, 36 + N * 2, true); str(8, "WAVEfmt "); w.setUint32(16, 16, true); w.setUint16(20, 1, true); w.setUint16(22, 1, true); w.setUint32(24, 44100, true); w.setUint32(28, 88200, true); w.setUint16(32, 2, true); w.setUint16(34, 16, true); str(36, "data"); w.setUint32(40, N * 2, true);
+    for (let i = 0; i < N; i++) w.setInt16(44 + i * 2, 9000 * Math.sin(i / 20), true);
+    const dt = new DataTransfer(); dt.items.add(new File([w.buffer], "drop565.wav", { type: "audio/wav" }));
+    { const r = cv.getBoundingClientRect(), x = ax(grid * 9) + 3, y = ay(), de = new DragEvent("drop", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, bubbles: true, cancelable: true, dataTransfer: dt }); cv.dispatchEvent(de); }
+    await till(() => it().some((q) => q.at === grid * 9)); await landed(); const i3 = it().find((q) => q.at === grid * 9), n16 = 1.1 * S.state[1] / 15;
+    out.file = !!i3 && i3.len === Math.ceil(n16 - 0.02) && Math.abs(cl(i3.clip).au[2] - i3.len / n16) < 0.01 && cl(i3.clip).name === "DROP565";
+    arrX = arrX0; arrY = arrY0; ui.hear = hear0;
+    out.ok = ["newClip", "changed", "wholeBars", "undoSlot", "mark", "laid", "saidLine", "itemChosen", "undoLine", "redoLine", "samePlace", "onItem", "file"].every((k) => out[k]);
+    if (!out.ok) out.seen = { a, b, c1, c2, c3, len2, items: it(), sounds: snd().filter(Boolean).length, said: heard(), waits: layWaits.length };
+    window.fdSelfTest.drop565Result = out; console.log("A SOUND LET GO ON AN AUDIO TRACK page check", JSON.stringify(out));
+    return out;
+  },
   // What the session view shows of who plays (docs/M0-AUDIT.md 564): a clip its session plays has a white edge, with the clock stopped
   // too, a return's as a track's; one the arranger plays has a blue one, its block as at rest; a column that follows its arrangement has
   // a grey name, whole grey when it is the chosen one, in the session and not in MIX. -> fdSelfTest.sess564Result
@@ -3480,8 +3527,9 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       select((t + 1) % 8, 0); mouse = { x: -1, y: -1 }; frame1(); const a = dot(ox + 3, ARY[t] + ((ARH - 8) >> 1));
       select(t, 0); frame1(); out.rows.push(a === want[t] && dot(ox + 1, ARY[t] + 1) === want[t]);
     }
-    setArrange(false); await wait(300);
+    setArrange(false); for (let t = 0; t < 8; t++) send("w_launch", t, -1); await wait(500);      // (on their sessions: grey while they follow the arrangement, 564)
     for (let t = 0; t < 8; t++) { select(t, 0); mouse = { x: -1, y: -1 }; frame1(); out.heads.push(dot(ox + t * CW + 8, SY + 2) === want[t]); }
+    send("w_arrback"); await wait(300);
     arrY = arrY0;
     out.ok = out.rows.every((v) => v) && out.heads.every((v) => v);
     window.fdSelfTest.colour558Result = out; console.log("THE TRACKS' COLOURS page check", JSON.stringify(out));
@@ -4505,7 +4553,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

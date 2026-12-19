@@ -40,6 +40,8 @@ static int set(int t, uint32_t inst, int id, float v)
     const fd_cmd k = { FC_PARAM_SET, 0, 0, (int16_t)t, -1, -1, -1, id, -1, (int32_t)inst, v };
     return fd_cmd_apply(&k, 0, 0, 0);
 }
+static int g_waits;                                     /* the host still reads a sound (565) */
+int fd_host_slot_waiting(int t, int slot) { (void)t, (void)slot; return g_waits; }
 static void sound(int t, int slot, const float *pcm, int n, const char *name)
 {
     char *blob = calloc(1, 24 + sizeof(float) * (size_t)n);
@@ -499,6 +501,74 @@ int main(void)
            && fabsf(b.t[AT].clip[2].as - 0.125f) < 1e-6f && fabsf(b.t[AT].clip[2].ae - 0.625f) < 1e-6f && (int)b.t[AT].synth[LP_MODE] == LM_SLICE
            && (int)b.t[AT].synth[LP_PITCH] == -5 && !strcmp(b.t[AT].slot[1].path, "page:TICKS") && b.t[AT].ins[0] == IN_GATE && b.t[AT].id_seq == 0, d);
         free(ta), free(tb);
+    }
+
+    /* ---- a sound laid on the timeline (AUDIO_LAY, docs/M0-AUDIT.md 565) */
+    {
+        fd_tline *const tl = &P.t[AT].tl;
+        fd_clip *const q = P.t[AT].clip;
+        static float LONG[44100 * 40];
+        static fd_project b;
+        char *ta;
+        size_t na = 0;
+        int u0;
+        double per;
+        for (i = 0; i < 44100 * 40; i++)
+            LONG[i] = 0.25f * (float)sin(2 * PI * 441.0 * i / FD_SR);
+        fresh(130);                                     /* two seconds are 17.33 sixteenths */
+        C(FC_PAD_BUILTIN, AT, -1, 3, 0, 0, 0);          /* (something in place 3 before) */
+        u0 = u_depth();
+        sound(AT, 3, SINE, NSND, "SINE ON THE LINE");
+        K(FC_AUDIO_LAY, AT, -1, -1, 32, 3, 0, 0);
+        snprintf(d, sizeof d, "%d item(s): at %u, %d long, clip %d \"%s\", %d steps, its stretch to %.4f; %d step(s) of undo", tl->na, (unsigned)tl->arr[0].at, tl->arr[0].len, tl->arr[0].clip, q[16].name, q[16].len, (double)q[16].ae, u_depth() - u0);
+        ok("a sound let go on the timeline is a clip of its own there, as long as the sound", tl->na == 1 && tl->arr[0].at == 32 && tl->arr[0].len == 18 && tl->arr[0].clip == 16 && q[16].used && q[16].au == 4
+           && q[16].len == 18 && fabsf(q[16].ae - 18 / 17.33333f) < 1e-4f && !strcmp(q[16].name, "SINE ON THE"), d);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        snprintf(d, sizeof d, "undone: %d item(s), place 3 holds \"%s\"", tl->na, d_sample_name(AT, 3));
+        ok("one undo takes the clip and its sound away, what the place held back in it", tl->na == 0 && !q[16].used && strcmp(d_sample_name(AT, 3), "SINE ON THE LINE"), d);
+        C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+        ok(".. and one redo brings both back", tl->na == 1 && q[16].used && q[16].au == 4 && !strcmp(d_sample_name(AT, 3), "SINE ON THE LINE"), d_sample_name(AT, 3));
+        C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+        nout = 0;
+        w_play(1);
+        rec(8);                                         /* bar 3 begins at 3.69 s; the sound ends at 5.69 */
+        per = period(44100 * 4, 44100 * 5);
+        snprintf(d, sizeof d, "a wave every %.3f frames (100 as recorded); level %.3f before, %.3f in it, %.4f after it ends", per, peak(0, 44100 * 3.6), peak(44100 * 4, 44100 * 5), peak(44100 * 5.75, nout));
+        ok("it plays at the sound's own speed, though it lasts no whole number of steps, and is silent after", fabs(per - 100) < 0.02 && peak(0, 44100 * 3.6) < 1e-4f && peak(44100 * 4, 44100 * 5) > 0.02f && peak(44100 * 5.75, nout) < 1e-3f, d);
+        w_play(0);
+        ta = st_to_text(&P, &na);
+        ok("the stretch past the sound's end is kept with the project", st_from_text(&b, ta, na) && fabsf(b.t[AT].clip[16].ae - q[16].ae) < 1e-5f, "");
+        free(ta);
+        fresh(120);                                     /* 40 seconds: twenty bars, more than a clip can be */
+        sound(AT, 4, LONG, 44100 * 40, "LONG");
+        u0 = u_depth();
+        K(FC_AUDIO_LAY, AT, -1, -1, 0, 4, 0, 0);
+        snprintf(d, sizeof d, "%d items: %d and %d long, the second at %u, its stretch %.3f to %.3f", tl->na, tl->arr[0].len, tl->arr[1].len, (unsigned)tl->arr[1].at, (double)q[17].as, (double)q[17].ae);
+        ok("a sound longer than a clip is laid as several, one after the other", tl->na == 2 && tl->arr[0].len == 256 && tl->arr[1].at == 256 && tl->arr[1].len == 64 && fabsf(q[17].as - 0.8f) < 1e-6f && q[17].ae == 1, d);
+        nout = 0;
+        w_play(1);
+        rec(41);
+        snprintf(d, sizeof d, "the largest step near the seam %.4f of the level (one clip crosses over to another within 0.13); a wave every %.3f", maxstep(44100 * 31, 44100 * 33) / peak(44100 * 30, 44100 * 31), period(44100 * 33, 44100 * 39));
+        ok("and the seam between two cannot be heard", maxstep(44100 * 31, 44100 * 33) / peak(44100 * 30, 44100 * 31) < 0.13f && fabs(period(44100 * 33, 44100 * 39) - 100) < 0.02, d);
+        w_play(0);
+        fresh(130);                                     /* into a clip: whole bars in the session, its own length on the timeline */
+        K(FC_AUDIO_LAY, AT, 5, -1, 0, 0, 0, 0);
+        K(FC_AUDIO_LAY, AT, -1, -1, 0, 0, 0, 0);
+        K(FC_AUDIO_LAY, AT, tl->arr[0].clip, -1, 0, 1, 0, 0);
+        snprintf(d, sizeof d, "clip 6: sound %d, %d steps, %.2f to %.2f; the timeline's: sound %d, %d steps, the item %d long", q[5].au, q[5].len, (double)q[5].as, (double)q[5].ae, q[16].au, q[16].len, tl->arr[0].len);
+        ok("a sound into a clip: whole bars in the session, the sound's own length in a timeline's clip, its item as it was", q[5].used && q[5].au == 1 && q[5].len == 16 && q[5].ae == 1 && q[16].au == 2 && q[16].len == 18 && tl->na == 1 && tl->arr[0].len == 18, d);
+        {
+            const fd_cmd k = { FC_AUDIO_LAY, 0, 0, AT, -1, -1, -1, 64, 0, 0, 0 };
+            fd_reply r;
+            const int d1 = u_depth(), done = (g_waits = 1, fd_cmd_apply(&k, 0, 0, &r));
+            g_waits = 0;
+            ok("a place whose sound is not read yet: not refused, 0 clips, nothing changed", done && r.result == 0 && tl->na == 1 && u_depth() == d1, "");
+        }
+        d_sample_missing(AT, 1, 1);
+        ok("one whose file is missing is refused", refused(FC_AUDIO_LAY, AT, -1, 0, 1, 0, 0), g_why);
+        d_sample_missing(AT, 1, 0);
+        ok("a place there is not is refused", refused(FC_AUDIO_LAY, AT, -1, 0, 16, 0, 0), g_why);
+        ok("and a track of another kind", refused(FC_AUDIO_LAY, 2, -1, 0, 0, 0, 0), g_why);
     }
 
     /* ---- a track's kind */

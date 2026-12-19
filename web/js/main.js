@@ -1983,6 +1983,7 @@ async function run() {
       newWatch();                                       // a new clip being recorded: a bar more, or its end
       kitWatch();                                       // a kit heard: its take-off answered, or taken off by an undo (359)
       landWatch();                                      // a clip pasted or moved onto another track: its words, with what did not fit (366)
+      soundLandWatch();                                 // a sound let go on an audio track: its clip made, or asked for again (565)
       bakeWatch(); padBakeWatch(); grabWatch(); kitTryWatch();
       recWatch();                                       // a recording that began or ended since the last look
       if (pendingKit) {                                 // a kit just loaded: once the engine has said which of its sounds it could not find, the kit's own copies go in
@@ -2876,6 +2877,7 @@ function answered(a) {
   const p = a.id ? pending.get(a.id) : undefined;
   if (!p) { if (!a.ok && a.words) say(String(a.words).toUpperCase() + "."); return; }
   const i = landWaits.findIndex((q) => q.id === a.id);
+  if (p.f === "w_audiolay") layAnswer(a);
   pending.delete(a.id);
   const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
   if (bk) { if (a.ok) bk.ans = a; else baked = null; }
@@ -4296,6 +4298,75 @@ function audioPlace(t, c) {
   for (let i = 0; i < 16; i++) if (!used.has(i)) return i;
   return -1;
 }
+// Where a sound carried over audio track t would land (docs/M0-AUDIT.md 565): { c } a clip it goes into: the slot under the pointer, the clip an
+// item under it plays (item: where that item is); { at } the timeline's sixteenth, for new clips there; else the track's chosen clip, as a
+// double-click loads it. null: nothing is put there now (a slot or a timeline being written)
+function audioSpot(t) {
+  const own = { c: t === sel.t && !showMaster ? sel.c : Math.max(0, Math.min(15, tr(t).clip)), why: "chosen" };
+  if (bigOver() || mouse.y >= TABY) return own;
+  if (!arrange) { const q = slotAt(); return !q || q.t !== t ? own : recSlot(t, q.k) ? null : { c: q.k, why: "slot", fresh: !slotUsed(t, q.k) }; }
+  if (mouse.x < TOPX + TLW) return own;
+  if (arrWriting()) return null;
+  const p = Math.max(0, Math.floor((mouse.x - TOPX - TLW + Math.round(arrX)) / (BWD / 16))), it = arrParse()[t].find((q) => p >= q.at && p < q.at + q.len);
+  return it ? { c: it.clip, why: "item", item: it.at } : { c: -1, why: "line", at: afloor(p) };
+}
+const ownSpot = (t) => ({ c: t === sel.t && !showMaster ? sel.c : 0, why: "chosen" });
+let spotNow = null;                                     // where the sound being let go lands: set by the drop for the load it calls, which takes it at once (takeSpot)
+function takeSpot(t) { const q = spotNow; spotNow = null; return q || ownSpot(t); }
+// A sound into an audio track where `spot` says. put(place): sends the sound into that place of the track's sixteen. path: what the project would
+// call it; where the track holds that very sound already, that place is used again. The engine then makes the clip, or the timeline's clips, as long
+// as the sound (AUDIO_LAY); a file it has not read yet is asked about again until it has
+let layWaits = [];                                      // [{ id, t, spot, place, name, until, again, ans }]
+function audioInto(t, spot, name, put, path = "") {
+  const held = (model.tracks[t].sounds || []).findIndex((q, i) => path && q === path && !(tr(t).miss >> i & 1)), place = held >= 0 ? held : audioPlace(t, spot.c);
+  if (place < 0) { say(trackName(t) + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST."); return false; }
+  if (held < 0) put(place);
+  const q = { id: 0, t, spot, place, name, until: performance.now() + 15000, again: 0, ans: null };
+  layWaits.push(q); layAsk(q);
+  return true;
+}
+function layAsk(q) { const s0 = sentId; q.again = 0; send("w_audiolay", q.t, q.spot.c, q.spot.at | 0, q.place); if (sentId !== s0) q.id = sentId; }
+function layAnswer(a) {                                 // the engine's answer to one of them: done, how many clips play it; 0: not read yet; refused: its words are said as any refusal's
+  const i = layWaits.findIndex((q) => q.id && q.id === a.id); if (i < 0) return;
+  const q = layWaits[i]; q.id = 0;
+  if (!a.ok) layWaits.splice(i, 1);
+  else if (a.result > 0) q.ans = a;
+  else q.again = performance.now() + 120;
+}
+const lenWords = (n) => (n % 16 ? (n / 16 >= 1 ? (n / 16).toFixed(2).replace(/0$/, "") + " BARS" : n + (n === 1 ? " STEP" : " STEPS")) : n / 16 + (n === 16 ? " BAR" : " BARS"));
+function soundLandWatch() {
+  for (const q of [...layWaits]) {
+    if (q.again && performance.now() >= q.again) { if (performance.now() > q.until) { layWaits.splice(layWaits.indexOf(q), 1); say("COULD NOT READ " + q.name + "."); } else layAsk(q); continue; }
+    if (!q.ans || !revAt(q.ans.rev)) continue;
+    layWaits.splice(layWaits.indexOf(q), 1);
+    const { spot, t } = q, nm = trackName(t);
+    if (spot.why === "line") {
+      const run = arrParse()[t].filter((i) => i.at >= spot.at && i.own).sort((a, b) => a.at - b.at).slice(0, q.ans.result), len = run.reduce((n, i) => n + i.len, 0);
+      select(t, t === sel.t ? sel.c : Math.max(0, Math.min(15, tr(t).clip))); lastPick = "item"; selArr = { t, at: spot.at };
+      say(q.name + " IS ON THE TIMELINE OF " + nm + " AT " + posWords(spot.at).toUpperCase() + ": " + lenWords(len) + (run.length > 1 ? ", IN " + run.length + " CLIPS" : "") + ".");
+    } else if (spot.why === "item") {
+      lastPick = "item"; selArr = { t, at: spot.item }; say(q.name + " IS WHAT " + rowClip(t, spot.c) + " OF " + nm + " PLAYS NOW.");
+    } else {
+      select(t, spot.c);
+      const len = clipOf(model, t, spot.c).len | 0;
+      say(spot.fresh ? q.name + " IS A NEW CLIP IN SLOT " + (spot.c + 1) + " OF " + nm + ": " + lenWords(len) + "." : "LOADED " + q.name + " INTO CLIP " + (spot.c + 1) + " OF " + nm + ": " + lenWords(len) + ".");
+    }
+  }
+}
+// The mark of where a carried sound would land: the slot, the item, or the sixteenth on the timeline. true: drawn, in place of the track's frame
+function audioMark(t) {
+  const q = audioSpot(t), c = tcol(t);
+  if (!q) return true;
+  if (q.why === "slot") { box(TOPX + t * CW + 1, rowY(q.c), CW - 3, ROW - 1, c); return true; }
+  const pw = BWD / 16, gx = TOPX + TLW, x = (p) => gx + Math.round(p * pw) - Math.round(arrX), h = arrRowH(t) - 1;
+  if (q.why === "item") { const it = arrParse()[t].find((i) => i.at === q.item), a = Math.max(gx, x(it.at)), b = Math.min(W, x(it.at + it.len)); box(a, ARY[t], Math.max(3, b - a), h, INK); return true; }
+  if (q.why === "line") {                               // from its sixteenth on: as long as it is, where its length is known (it was heard)
+    const pcm = hearing && carry && hearing.label === carry.label && hearing.pcm, n = pcm ? Math.max(1, Math.ceil(pcm.length / (pcm.rate || 44100) * S.state[1] / 15 - 0.02)) : 0, a = Math.max(gx, x(q.at)), b = Math.min(W, n ? x(q.at + n) : a + 24);
+    rect(a, ARY[t], 2, h, INK); rect(a, ARY[t], Math.max(3, b - a), 1, INK); rect(a, ARY[t] + h - 1, Math.max(3, b - a), 1, INK); if (n) rect(Math.max(a, b - 1), ARY[t], 1, h, INK);
+    return true;
+  }
+  return false;
+}
 let pendingFit = null;                                  // a clip whose length waits to be fitted to its sound, once the engine has said how long that is
 function drawEdit() {                                   // a name being typed: over its track's header, wide enough for all of it
   if (!edit) return;
@@ -5295,10 +5366,7 @@ function markedItems(f) {                               // every marked sample t
 function loadStarter(t, i, label) {                     // a starter sound onto a track: a kit's chosen pad, a sampler, or an audio track's chosen clip
   const T = tr(t), nm = names[t] || "TRACK " + (t + 1), pad = t === sel.t ? curSlot(t) : 0;
   if (T.type === 3) {
-    const c = t === sel.t ? sel.c : 0, at = audioPlace(t, c);
-    if (at < 0) return say(nm + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST.");
-    send("w_builtin", t, at, i); send("w_audioclip", t, c, 0, at, 0); select(t, c); pendingFit = { t, c, until: now + 2000 };
-    return say("LOADED " + label + " INTO CLIP " + (c + 1) + " OF " + nm);
+    return void audioInto(t, takeSpot(t), label, (at) => send("w_builtin", t, at, i), "builtin:" + i);
   }
   if (T.type === 4) return say(nm + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
   if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
@@ -5415,13 +5483,14 @@ async function loadMoveKit(rel, label, t) {
 async function loadFar(t, url, file, label) {           // a file of the Move's, from a page whose engine is here: fetched, then loaded as this computer's own would be
   if (tr(t).type === 4) return say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
   if (tr(t).type === 0 && !smpLike(tr(t)) && !isZones(t)) return say((names[t] || "") + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+  const spot = tr(t).type === 3 ? takeSpot(t) : null;     // (where it was let go, before the wait: 565)
   say("FETCHING " + label + (libFar ? " FROM THE MOVE..." : "..."));
   try {
     const r = await fetch(url, { cache: "no-store" });
     if (!r.ok) throw new Error("not there");
     const ab = await r.arrayBuffer();
     if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0);
-    await loadFile({ name: file, arrayBuffer: async () => ab });
+    await loadFile({ name: file, arrayBuffer: async () => ab }, false, spot);
   } catch { say("COULD NOT FETCH " + label + " FROM THE MOVE."); }
 }
 function libList(place, rel) {                          // a folder's listing, asked for once; null while it is on its way
@@ -5439,10 +5508,7 @@ function loadHostFile(t, path, label) {                     // a file of the hos
   if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
   if (path.length >= 160) return say("THAT FILE'S PATH IS " + path.length + " LETTERS LONG, AND A PROJECT KEEPS 159 AT THE MOST. MOVE OR RENAME IT.");
   if (T.type === 3) {
-    const c = t === sel.t ? sel.c : 0, at = audioPlace(t, c);
-    if (at < 0) return say(nm + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST.");
-    send("w_padfile", t, at, path); send("w_audioclip", t, c, 0, at, 0); select(t, c); pendingFit = { t, c, until: now + 2000 };
-    return say("LOADED " + label + " INTO CLIP " + (c + 1) + " OF " + nm);
+    return void audioInto(t, takeSpot(t), label, (at) => send("w_padfile", t, at, path), path);
   }
   const slot = T.type === 2 ? (t === sel.t ? curSlot(t) : 0) : poolSlot(t);
   send("w_padfile", t, slot, path);
@@ -5550,7 +5616,7 @@ function browserItems(cat) {
       const own = ownSounds();
       own.forEach((r) => { const label = soundName(CAT, r.ref), q = { t: r.t, slot: r.slot, path: r.ref, name: label, zone: r.zone };
         list.push({ label, kind: "sample", tag: "", hear: { wav: () => soundWav(q) }, tip: "Kept with this project, and played by " + trackName(r.t),
-          load: async (t) => { const w = await soundWav(q); if (!w) return say("COULD NOT GET " + label + " FROM WHERE IT IS KEPT."); if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); await loadFile({ name: label + ".wav", arrayBuffer: async () => w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength) }); } }); });
+          load: async (t) => { const spot = tr(t).type === 3 ? takeSpot(t) : null, w = await soundWav(q); if (!w) return say("COULD NOT GET " + label + " FROM WHERE IT IS KEPT."); if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); await loadFile({ name: label + ".wav", arrayBuffer: async () => w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength) }, false, spot); } }); });
       if (!own.length) list.push({ head: "THIS PROJECT KEEPS NO SOUNDS OF ITS OWN YET." });
     }
   } else if (cat === "SAMPLES" && bplace > 0 && LIBS[bplace].has) {      // a folder of one of the host's libraries
@@ -5728,6 +5794,11 @@ function browserDrop(it, t, s) {
   const padish = it.kind === "sample" || it.kind === "drum synth" || (it.tag === "PAD" && String(it.kind).endsWith(" preset"));
   const lr = t === sel.t && !pr && padish && layRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
   if (lr) { seldev = "sound"; if (lr.i < 0) { if (layNew(t, lr.pad) < 0) return; } else layChoose(t, lr.pad, lr.i); }       /* let go over a layer of the chosen pad: that layer takes it; over the row past the last, it is one more layer */
+  if (it.kind === "sample" && tr(t).type === 3) {       // onto an audio track: where it is let go, a slot, an item or a place on the timeline (565)
+    const q = audioSpot(t);
+    if (!q) return say(arrange ? WRITING_WHY.toUpperCase() + "." : "THAT SLOT OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PUT IN IT.");
+    spotNow = q; loadOn(it, t, at); spotNow = null; return;
+  }
   if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); loadOn(it, t, at);
 }
 // What is carried is a thing from the browser (a row of its list: it has a kind), which browserDrop takes onto a return or the master. A
@@ -6774,20 +6845,18 @@ async function soundDrop(q, t) {
     return libSave(q, bfolderOver != null ? bfolderOver : bpath[1]);
   }
   if (t < 0 || tr(t).type !== 3) return say("LET " + q.name + " GO ON AN AUDIO TRACK'S CLIP, OR IN MY SAMPLES IN THE BROWSER.");
-  const row = !arrange && mouse.y < TABY && !inBig() ? Math.floor((mouse.y - SY - HEAD) / ROW) + rowTop : -1, c = row >= 0 && row < MAXROW ? row : t === sel.t ? sel.c : 0, at = audioPlace(t, c), nm = names[t] || "TRACK " + (t + 1);
-  if (at < 0) return say(nm + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST.");
-  if (engine && !/^(page|proj|builtin):/.test(q.path)) {  // a file on the engine's own computer: the clip points at it where it is
-    send("w_padfile", t, at, q.path); send("w_audioclip", t, c, 0, at, 0); select(t, c); pendingFit = { t, c, until: now + 2000 };
-    return say(q.name + " IS IN CLIP " + (c + 1) + " OF " + nm + ".");
-  }
+  const spot = audioSpot(t);                             // (a slot, an item, a place on the timeline: 565)
+  if (!spot) return say(arrange ? WRITING_WHY.toUpperCase() + "." : "THAT SLOT OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PUT IN IT.");
+  if (engine && !/^(page|proj|builtin):/.test(q.path)) return void audioInto(t, spot, q.name, (at) => send("w_padfile", t, at, q.path), q.path);      // a file on the engine's own computer: the clip points at it where it is
   const wav = await soundWav(q);
   if (!wav) return say("COULD NOT GET " + q.name + " OUT OF ITS SAMPLER.");
   try {
-    const buf = await decodeSound(wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength)), steps = fitSteps(buf.n / 44100);
-    keepFile(t, at, { t, slot: at, name: q.name, data: buf.data.slice(), ch: buf.ch });
-    keepSamples(); dirty = true;
-    send("w_sample", t, at, buf.data, q.name, buf.ch); send("w_audioclip", t, c, 0, at, 0); send("w_cliplen", t, c, steps); select(t, c);
-    say(q.name + " IS IN CLIP " + (c + 1) + " OF " + nm + ": " + (buf.n / 44100).toFixed(2) + " SECONDS.");
+    const buf = await decodeSound(wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength));
+    audioInto(t, spot, q.name, (at) => {
+      keepFile(t, at, { t, slot: at, name: q.name, data: buf.data.slice(), ch: buf.ch });
+      keepSamples(); dirty = true;
+      send("w_sample", t, at, buf.data, q.name, buf.ch);
+    });
   } catch { say("COULD NOT READ " + q.name + "."); }
 }
 // ---- your own samples on the engine's host, written to: a sound kept as a file, a folder made, a name changed.
@@ -10359,6 +10428,53 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.strips526Result = out; console.log("THE RETURNS AND THE MASTER ON THE ARRANGER page check", JSON.stringify(out));
     return out;
   },
+  // A sound let go on an audio track lands where it is let go (docs/M0-AUDIT.md 565): an empty slot a new clip, a clip its sound changed and the
+  // chosen one left alone; on the timeline a clip as long as the sound, from the grid's line, one undo; on an item the sound its clip
+  // plays; the same sound again takes no second place; a file from this computer the same. -> fdSelfTest.drop565Result
+  drop565: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const ev = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const t = 6, cl = (c) => clipOf(model, t, c), it = () => arrParse()[t], snd = () => model.tracks[t].sounds || [], landed = async () => { for (let i = 0; i < 60 && layWaits.length; i++) await wait(100); await wait(150); frame1(); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    const arrX0 = arrX, arrY0 = arrY, hear0 = ui.hear; ui.hear = false;
+    setArrange(false); mixView = false; rowTop = 0; ui.bopen = true; bcat = "SAMPLES"; bplace = 0; bscroll = 0; send("w_tracktype", t, 3); send("w_arrback"); await wait(500); select(t, 0); await wait(200); frame1();
+    const row = (n) => hits.filter((h) => h.drag && h.x < BWID && /, sample[,. ]/.test(h.tip || ""))[n];      // (the starter sounds' rows)
+    const pull = async (n, x, y, look) => { mouse = { x: -1, y: -1 }; frame1(); const r = row(n); if (!r) return ""; const rx = r.x + 30, ry = r.y + 4; ev("pointermove", rx, ry); ev("pointerdown", rx, ry); for (let i = 1; i <= 4; i++) { ev("pointermove", rx + (x - rx) * i / 4, ry + (y - ry) * i / 4); frame1(); } const nm = (carry && carry.label) || ""; if (look) look(); ev("pointerup", x, y); await landed(); return nm; };
+    const till = async (f) => { for (let i = 0; i < 60 && !f(); i++) await wait(100); frame1(); return !!f(); };      // (as long as the engine takes, up to 6 s)
+    const sx = TOPX + t * CW + 40, sy = (k) => rowY(k) + 5;
+    // the session: an empty slot, though the first is chosen; then a clip that has a sound, another chosen
+    const a = await pull(0, sx, sy(2));
+    out.newClip = !!a && !!cl(2).au && !cl(0).au && sel.t === t && sel.c === 2 && heard().startsWith(a + " IS A NEW CLIP IN SLOT 3 OF "); const len2 = cl(2).len;
+    select(t, 5); await wait(100); const b = await pull(1, sx, sy(2));
+    out.changed = !!b && b !== a && !!cl(2).au && !cl(5).au && sel.c === 2 && heard().startsWith("LOADED " + b + " INTO CLIP 3 OF "); out.wholeBars = [4, 8, 16, 32, 64, 128, 256].includes(len2) && cl(2).au[2] === 1;
+    const au2 = cl(2).au && cl(2).au[0]; send("w_undo", 0); await till(() => cl(2).au && snd()[cl(2).au[0] - 1] === "builtin:0"); out.undoSlot = !!au2 && !!cl(2).au && cl(2).len === len2;
+    // the timeline: from the grid's line, as long as the sound, its speed its own; one undo
+    setArrange(true); arrX = 0; arrY = 0; send("w_arrgrid", 0, 2); await wait(400); frame1(); frame1();
+    const n0 = snd().filter(Boolean).length, gx = TOPX + TLW, ax = (p) => gx + Math.round(p * BWD / 16), ay = () => ARY[t] + 6, grid = agrid();
+    let mark = false; const c1 = await pull(0, ax(grid * 2) + 3, ay(), () => { const d = window.fdSelfTest.dot(ax(grid * 2), ARY[t] + 4); mark = d[0] > 200 && d[1] > 200; });
+    const i1 = it().find((q) => q.at === grid * 2), secs = i1 && i1.len * 15 / S.state[1];
+    out.mark = mark; out.laid = c1 === a && it().length === 1 && !!i1 && i1.own && cl(i1.clip).au && cl(i1.clip).len === i1.len && cl(i1.clip).au[2] >= 1 && cl(i1.clip).au[2] * (i1.len - 1) < i1.len + 0.02 * i1.len; out.saidLine = heard().startsWith(a + " IS ON THE TIMELINE OF ") && heard().includes(" AT BAR ");
+    out.itemChosen = !!selArr && selArr.t === t && selArr.at === grid * 2 && secs > 0;
+    send("w_undo", 0); out.undoLine = await till(() => it().length === 0); send("w_undo", 1); out.redoLine = await till(() => it().length === 1);
+    const c2 = await pull(0, ax(grid * 6) + 3, ay()); out.samePlace = c2 === a && it().length === 2 && snd().filter(Boolean).length === n0;
+    // on an item: the sound its clip plays changes, the item stays
+    const len1 = i1 && i1.len, c3 = i1 ? await pull(1, ax(grid * 2) + 2, ay()) : ""; const i2 = it().find((q) => q.at === grid * 2);
+    out.onItem = c3 === b && it().length === 2 && !!i2 && i2.len === len1 && i2.clip === i1.clip && heard().includes(" IS WHAT ") && cl(i2.clip).au[0] !== cl(it().find((q) => q.at === grid * 6).clip).au[0];
+    // a file from this computer, let go on the timeline: 1.1 seconds at its own speed
+    const N = Math.round(44100 * 1.1), w = new DataView(new ArrayBuffer(44 + N * 2)), str = (o, q) => [...q].forEach((ch, i) => w.setUint8(o + i, ch.charCodeAt(0)));
+    str(0, "RIFF"); w.setUint32(4, 36 + N * 2, true); str(8, "WAVEfmt "); w.setUint32(16, 16, true); w.setUint16(20, 1, true); w.setUint16(22, 1, true); w.setUint32(24, 44100, true); w.setUint32(28, 88200, true); w.setUint16(32, 2, true); w.setUint16(34, 16, true); str(36, "data"); w.setUint32(40, N * 2, true);
+    for (let i = 0; i < N; i++) w.setInt16(44 + i * 2, 9000 * Math.sin(i / 20), true);
+    const dt = new DataTransfer(); dt.items.add(new File([w.buffer], "drop565.wav", { type: "audio/wav" }));
+    { const r = cv.getBoundingClientRect(), x = ax(grid * 9) + 3, y = ay(), de = new DragEvent("drop", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, bubbles: true, cancelable: true, dataTransfer: dt }); cv.dispatchEvent(de); }
+    await till(() => it().some((q) => q.at === grid * 9)); await landed(); const i3 = it().find((q) => q.at === grid * 9), n16 = 1.1 * S.state[1] / 15;
+    out.file = !!i3 && i3.len === Math.ceil(n16 - 0.02) && Math.abs(cl(i3.clip).au[2] - i3.len / n16) < 0.01 && cl(i3.clip).name === "DROP565";
+    arrX = arrX0; arrY = arrY0; ui.hear = hear0;
+    out.ok = ["newClip", "changed", "wholeBars", "undoSlot", "mark", "laid", "saidLine", "itemChosen", "undoLine", "redoLine", "samePlace", "onItem", "file"].every((k) => out[k]);
+    if (!out.ok) out.seen = { a, b, c1, c2, c3, len2, items: it(), sounds: snd().filter(Boolean).length, said: heard(), waits: layWaits.length };
+    window.fdSelfTest.drop565Result = out; console.log("A SOUND LET GO ON AN AUDIO TRACK page check", JSON.stringify(out));
+    return out;
+  },
   // What the session view shows of who plays (docs/M0-AUDIT.md 564): a clip its session plays has a white edge, with the clock stopped
   // too, a return's as a track's; one the arranger plays has a blue one, its block as at rest; a column that follows its arrangement has
   // a grey name, whole grey when it is the chosen one, in the session and not in MIX. -> fdSelfTest.sess564Result
@@ -10770,8 +10886,9 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       select((t + 1) % 8, 0); mouse = { x: -1, y: -1 }; frame1(); const a = dot(ox + 3, ARY[t] + ((ARH - 8) >> 1));
       select(t, 0); frame1(); out.rows.push(a === want[t] && dot(ox + 1, ARY[t] + 1) === want[t]);
     }
-    setArrange(false); await wait(300);
+    setArrange(false); for (let t = 0; t < 8; t++) send("w_launch", t, -1); await wait(500);      // (on their sessions: grey while they follow the arrangement, 564)
     for (let t = 0; t < 8; t++) { select(t, 0); mouse = { x: -1, y: -1 }; frame1(); out.heads.push(dot(ox + t * CW + 8, SY + 2) === want[t]); }
+    send("w_arrback"); await wait(300);
     arrY = arrY0;
     out.ok = out.rows.every((v) => v) && out.heads.every((v) => v);
     window.fdSelfTest.colour558Result = out; console.log("THE TRACKS' COLOURS page check", JSON.stringify(out));
@@ -11795,7 +11912,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -14695,7 +14812,7 @@ function soundPic(x, y, w, h, tall) {
     hit(x, y, w, h, { tip: "Clip " + (c + 1) + " holds no sound yet. Click to choose a sound file, or drop one on the page", click: () => picker.click() });
     return;
   }
-  const as = au[1], ae = au[2], xs = Math.round(as * (w - 1)), xe = Math.max(xs + 2, Math.round(ae * (w - 1)) + 1);
+  const as = au[1], ae = Math.min(1, au[2]), xs = Math.round(as * (w - 1)), xe = Math.max(xs + 2, Math.round(ae * (w - 1)) + 1);
   for (let i = 0; i < w; i++) { const bh = Math.max(1, Math.round(wv[4 + Math.floor(i * 128 / w)] / 255 * (h - 2))); rect(x + i, y + ((h - bh) >> 1), 1, bh, i >= xs && i < xe ? col : GREY); }
   if (mode === 1 && par.get(1)) {                       // SLICE: where each piece begins
     const per = [4, 2, 1, 0.5][val(par.get(1))] || 1, n = Math.max(1, Math.round(q.len / per));
@@ -18585,9 +18702,10 @@ function drawAudioClip() {
   button(53, y0 + 48, 16, 13, "X2", false, { tip: "Twice as long: " + Math.min(256, len * 2) + " steps. In REPITCH the sound plays half as fast, and lower; in WARP half as fast at the same pitch", click: () => { send("w_cliplen", t, c, Math.min(256, len * 2)); say("CLIP " + (c + 1) + " NOW LASTS " + Math.min(256, len * 2) + " STEPS."); } });
   text(3, y0 + 65, bt, DIM);
   if (y1 - y0 >= 96) {
-    const secs = S.live[1], fit = q.au && secs > 0 ? fitSteps(secs * (q.au[2] - q.au[1])) : 0;
+    const secs = S.live[1], fit = q.au && secs > 0 ? fitSteps(secs * (Math.min(1, q.au[2]) - q.au[1])) : 0;
     button(3, y0 + 77, 66, 13, "FIT", false, { tip: fit ? "Set the length to the whole bars nearest the stretch's own length at this tempo: " + fit + " steps" : "Nothing to fit yet: the clip holds no sound",
-      click: () => { if (!fit) return say("NOTHING TO FIT: CLIP " + (c + 1) + " HOLDS NO SOUND."); send("w_cliplen", t, c, fit); say("CLIP " + (c + 1) + " NOW LASTS " + fit + " STEPS, THE NEAREST TO ITS SOUND'S OWN LENGTH."); } });
+      click: () => { if (!fit) return say("NOTHING TO FIT: CLIP " + (c + 1) + " HOLDS NO SOUND."); if (q.au[2] > 1) send("w_audioclip", t, c, 2, 0, 1); send("w_cliplen", t, c, fit);      // (the silence past the sound's end taken off: 565)
+        say("CLIP " + (c + 1) + " NOW LASTS " + fit + " STEPS, THE NEAREST TO ITS SOUND'S OWN LENGTH."); } });
   }
   if (y1 - y0 >= 114 && q.au) button(3, y0 + 94, 66, 13, "NO SOUND", false, { tip: "Take the sound out of this clip. The sound itself stays in the track", click: () => { send("w_audioclip", t, c, 0, -1, 0); say("CLIP " + (c + 1) + " OF " + name + " HOLDS NO SOUND NOW."); } });
   if (y1 - y0 >= 131 && q.au) button(3, y0 + 111, 66, 13, "SOUND...", false, { tip: "What can be done to this clip's sound: trim it to the stretch, normalize it, slice it onto a kit. A right-click on the picture opens the same list", click: () => audioMenu(t, c) }, col);
@@ -18598,15 +18716,15 @@ function drawAudioClip() {
     text(gx, y0 + 5, m, REC);
     if ((S.live[11] | 0) < 3) { const lx = gx + tw(m) + 8, lw = Math.min(60, gw - tw(m) - 100), lv = Math.min(1, Math.sqrt(Math.max(0, S.live[10]))); if (lw > 12) { rect(lx, y0 + 6, lw, 5, OFF); rect(lx, y0 + 6, Math.round(lv * lw), 5, lv > 0.97 ? REC : ACC.ok); } }
   } else text(gx, y0 + 5, (sound[1] || "").slice(0, 24), col);
-  if (q.au && S.live[1] > 0 && !(here && rst)) { const s = (S.live[1] * (q.au[2] - q.au[1])).toFixed(2) + " S OF " + S.live[1].toFixed(2); text(gx + gw - tw(s), y0 + 5, s, DIM); }
+  if (q.au && S.live[1] > 0 && !(here && rst)) { const s = (S.live[1] * (Math.min(1, q.au[2]) - q.au[1])).toFixed(2) + " S OF " + S.live[1].toFixed(2); text(gx + gw - tw(s), y0 + 5, s, DIM); }
   else if (!q.au || (here && rst)) {                    // nothing here yet, or being recorded: what a recording is made from
     const fl = "FROM " + afWord(t), fw = tw(fl) + 8;
     if (gw > fw + 150) button(gx + gw - fw, y0 + 2, fw, 11, fl, false, { tip: "What REC records: " + recWords(t).toLowerCase() + ". Click to choose where this track's input comes from", click: () => audioFromMenu(t, BWID + gx + gw - fw, y0 + 14) }, col);
   }
   soundPic(gx, gy, gw, gh, true);
   if (q.au) {                                           // under the picture: the clip's beats along the stretch, and what the mode does with it
-    const xs = Math.round(q.au[1] * (gw - 1)), xe = Math.round(q.au[2] * (gw - 1)) + 1;
-    if ((xe - xs) / (len / 4) >= 3) for (let s = 0; s <= len; s += 4) rect(gx + xs + Math.min(xe - xs - 1, Math.round(s / len * (xe - xs))), gy + gh + 2, 1, s % 16 === 0 ? 5 : 2, s % 16 === 0 ? INK : DIM);
+    const xs = Math.round(q.au[1] * (gw - 1)), xe = Math.round(q.au[2] * (gw - 1)) + 1;      // (past the picture's end where the clip outlasts its sound: 565)
+    if ((xe - xs) / (len / 4) >= 3) for (let s = 0; s <= len && Math.round(s / len * (xe - xs)) <= gw; s += 4) rect(gx + xs + Math.min(xe - xs - 1, Math.round(s / len * (xe - xs))), gy + gh + 2, 1, s % 16 === 0 ? 5 : 2, s % 16 === 0 ? INK : DIM);
     const m = mode === 0 ? (sh == null ? "REPITCH" : Math.abs(sh) < 0.05 ? "REPITCH: AT ITS OWN SPEED AND PITCH" : "REPITCH: " + Math.abs(sh).toFixed(1) + " SEMITONES " + (sh > 0 ? "UP" : "DOWN") + " TO LAST " + bt)
       : mode === 1 ? "SLICE: ITS OWN PITCH, EACH PIECE ON ITS BEAT" : mode === 3 ? "WARP: STRETCHED TO LAST " + bt + ", AT ITS OWN PITCH" + (par.get(2) && val(par.get(2)) ? " MOVED " + par.get(2).text : "") : "FREE: ITS OWN SPEED, FROM THE CLIP'S START";
     text(gx, gy + gh + 8, fitw(m, gw), DIM);
@@ -19370,7 +19488,7 @@ function drawStatus() {
     : drag && carry && carry.pad != null ? "CARRYING PAD " + (carry.pad + 1) + " " + carry.label + ". LET GO ON ANOTHER PAD TO MOVE IT THERE; THE TWO CHANGE PLACES IF THAT ONE HOLDS A SOUND. HOLD ALT TO COPY IT."
     : drag && carry && carry.clip ? "CARRYING " + carry.label + " OF " + trackName(carry.clip.t) + ". LET GO ON ANOTHER SLOT TO MOVE IT THERE, REPLACING WHAT IS THERE; HOLD ALT TO COPY IT. ESCAPE LEAVES IT WHERE IT WAS."
     : drag && carry && carry.sound ? "CARRYING " + carry.label + ". LET GO ON AN AUDIO TRACK'S CLIP, OR IN MY SAMPLES IN THE BROWSER TO KEEP IT AS A FILE THERE."
-    : drag && carry ? (carry.move != null ? "MOVING " + carry.label + ". LET GO WHERE IT SHOULD SIT IN THE CHAIN." : "CARRYING " + carry.label + ". LET GO OVER A TRACK" + (carry.kind === "effect" || carry.kind === "midi effect" ? ", OR IN THE CHAIN OF DEVICES." : ".")) : "";
+    : drag && carry ? (carry.move != null ? "MOVING " + carry.label + ". LET GO WHERE IT SHOULD SIT IN THE CHAIN." : "CARRYING " + carry.label + ". LET GO OVER A TRACK" + (carry.kind === "effect" || carry.kind === "midi effect" ? ", OR IN THE CHAIN OF DEVICES." : carry.kind === "sample" ? ". ON AN AUDIO TRACK: ON AN EMPTY SLOT OR THE TIMELINE FOR A NEW CLIP, ON A CLIP TO CHANGE ITS SOUND." : ".")) : "";
   const flashing = now < flash.until, pointed = prompt || (over ? over.tip : "");
   status = flashing ? flash.text : PHONE || !infoOn() ? helpFlat(pointed) || "READY." : "";
   {                                                     // at the lower left: the Info box's switch
@@ -19398,7 +19516,8 @@ function drawStatus() {
     const big = carryBrowsed() && inBig();               // (inside a large view: round the large view, in the lane owner's colour: X2, 351)
     if (big && (sd >= 0 || t >= 0)) box(TOPX, SY, W - TOPX, TABY - SY, sd >= 0 ? SCOL[sd] : tcol(t));
     else if (sd >= 0) { if (mouse.y < TABY) box(TOPX + (8 + sd) * CW, SY, CW - 1, TABY - SY, SCOL[sd]); else box(BWID, TABY, W - BWID, H - STAT - TABY, SCOL[sd]); }
-    if (t >= 0 && !big && carry.move == null && carry.mmove == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(TOPX, ARY[t], W - TOPX, arrRowH(t) - 1, tcol(t)); else if (mouse.y < TABY) box(TOPX + t * CW, SY, CW - 1, TABY - SY, tcol(t)); else box(BWID, TABY, W - BWID, H - STAT - TABY, tcol(t)); }
+    if (t >= 0 && !big && mouse.y < TABY && (carry.kind === "sample" || carry.sound) && tr(t).type === 3 && audioMark(t)) ;      // (a sound over an audio track: the slot, the item or the sixteenth it would land on, 565)
+    else if (t >= 0 && !big && carry.move == null && carry.mmove == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(TOPX, ARY[t], W - TOPX, arrRowH(t) - 1, tcol(t)); else if (mouse.y < TABY) box(TOPX + t * CW, SY, CW - 1, TABY - SY, tcol(t)); else box(BWID, TABY, W - BWID, H - STAT - TABY, tcol(t)); }
     const cc = carry.clip ? (carry.clip.t < 0 ? SCOL[-1 - carry.clip.t] : tcol(carry.clip.t)) : null;     // a clip carried: the slot under the pointer framed in its colour, and only that (369)
     if (cc) { const to = slotAt(); if (to && !(to.t === carry.clip.t && to.k === carry.clip.k)) box(TOPX + (to.t < 0 ? 7 - to.t : to.t) * CW + 1, rowY(to.k), CW - 3, ROW - 1, cc); }
     const tag = ((carry.pad != null || carry.clip) && cmdHeld && !carry.clip ? "+ LAYER " : (carry.pad != null || carry.clip) && altHeld ? "+ " : "") + carry.label;      // (a copy, while Alt is held; more layers for the pad under it, while Cmd or Ctrl is)
@@ -19913,7 +20032,7 @@ function putSound(t, slot, data, name, ch = 1, back = false) {
   keepSamples(); dirty = true;
   (back ? sendBack : send)("w_sample", t, slot, data, name, ch);
 }
-async function loadFile(file, asNew = false) {           // asNew: on a kit, as one more layer of the chosen pad
+async function loadFile(file, asNew = false, spot = null) {      // asNew: on a kit, as one more layer of the chosen pad. spot: where on the audio track chosen (audioSpot; none: its chosen clip)
   if (!S || !file) return;
   if (/\.(fizzsnd|fizzlib)$/i.test(file.name)) {         // a sound of FIZZ's, or a library of them: FM TONE presets (docs/M0-AUDIT.md 102)
     if (!(await importLibrary(new Uint8Array(await file.arrayBuffer())))) say("THAT FILE HOLDS NO FIZZ SOUNDS. NOTHING WAS CHANGED.");
@@ -19928,11 +20047,12 @@ async function loadFile(file, asNew = false) {           // asNew: on a kit, as 
   try {
     const buf = await decodeSound(await file.arrayBuffer(), wavesLike(model.tracks[sel.t])), n = buf.n, data = buf.data, ch = buf.ch;
     if (T.type === 3) {                                // an audio track: into the chosen clip, which is made as long as the sound
-      const t = sel.t, c = sel.c, at = audioPlace(t, c), nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23), steps = fitSteps(n / 44100);
-      if (at < 0) { say((names[t] || "") + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST."); return; }
-      keepFile(t, at, { t, slot: at, name: nm2, data: data.slice(), ch });
-      keepSamples(); dirty = true;
-      send("w_sample", t, at, data, nm2, ch); send("w_audioclip", t, c, 0, at, 0); send("w_cliplen", t, c, steps);
+      const t = sel.t, nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
+      audioInto(t, spot || ownSpot(t), nm2 + (buf.length > n ? " (ITS FIRST MINUTE)" : ""), (at) => {
+        keepFile(t, at, { t, slot: at, name: nm2, data: data.slice(), ch });
+        keepSamples(); dirty = true;
+        send("w_sample", t, at, data, nm2, ch);
+      });
       say("LOADED " + nm2 + " INTO CLIP " + (c + 1) + ": " + (n / 44100).toFixed(2) + " SECONDS, " + (steps >= 16 ? steps / 16 + (steps === 16 ? " BAR" : " BARS") : steps + " STEPS") + (buf.length > n ? ". ONLY ITS FIRST MINUTE WAS KEPT." : "."));
       return;
     }
@@ -19969,7 +20089,9 @@ addEventListener("drop", (e) => {
   if (S && model && showMaster && strip >= 0 && files[0] && !/\.(fizzsnd|fizzlib)$/i.test(files[0].name)) return fileOnStrip(files[0]);     // (a return or the master shown: X3, 352)
   if (S && model && isZones(sel.t) && !/\.(fizzsnd|fizzlib)$/i.test(files[0] ? files[0].name : "")) return zonesLoadFiles(sel.t, files);
   if (S && model && isWaves(sel.t) && wvDropAt) for (const [dx, dy, dw, dh, o] of wvDropAt) if (mouse.x >= dx && mouse.x < dx + dw && mouse.y >= dy && mouse.y < dy + dh) wvOsc = o;      // let go on an oscillator: its table
-  loadFile(files[0]);
+  const t = S && model && view === "main" && files[0] && !/\.(fizzsnd|fizzlib)$/i.test(files[0].name) && !isInstrument(files[0].name) ? dropTrack() : -1, spot = t >= 0 && tr(t).type === 3 ? audioSpot(t) : null;      // let go over an audio track: there, as a sound from the browser is (565)
+  if (spot && (t !== sel.t || showMaster)) select(t, Math.max(0, Math.min(15, tr(t).clip)));
+  loadFile(files[0], false, spot);
 });
 // Sound files dropped from this computer on the browser's samples (docs/M0-AUDIT.md 120): copied into MY SAMPLES on
 // the engine's host, the Move when that is where it is: into the folder shown, or the folder they are let go on. A

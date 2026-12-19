@@ -37,6 +37,7 @@ static uint32_t g_markh[FD_NT][FD_NCA];          /* each clip as it was when las
 
 __attribute__((weak)) void fd_host_sounds(void) {}
 __attribute__((weak)) void fd_host_track_sounds(int t) { (void)t; }
+__attribute__((weak)) int fd_host_slot_waiting(int t, int slot) { (void)t, (void)slot; return 0; }       /* 1: a place's sound is named and not read yet (565) */
 __attribute__((weak)) void fd_host_slot_sound(int t, int slot) { (void)t, (void)slot; }       /* one place's sound, from what the project now says it holds */
 __attribute__((weak)) void fd_host_log(const char *line) { (void)line; }
 __attribute__((weak)) const char *fd_host_log_path(void) { return 0; }
@@ -1784,6 +1785,77 @@ static int arr_lay(const fd_cmd *k, fd_reply *r)
         touch_clip(t, cl);
     r->result = m_arr_lay(tl, k->a, k->b, cl, (int)k->v);
     touch_arr(t);
+    return 1;
+}
+/* Clip cl of an audio track plays the sound in a place, n16 sixteenths long at the project's tempo (565): from its sixteenth `from`, over len
+ * steps, at its own speed. len 0: the whole of it, over the whole bars nearest its length, a quarter bar to sixteen, as the page's FIT has it */
+static void au_give(fd_clip *cl, int place, double n16, int from, int len)
+{
+    cl->au = (uint8_t)(place + 1), cl->as = 0, cl->ae = 1, cl->used = 1;
+    if (!len) {
+        double bars = 0.25;
+        while (bars < 16 && n16 / 16 > bars * 1.4142)
+            bars *= 2;
+        len = (int)(bars * 16);
+    } else {
+        const double e = (from + len) / n16;
+        cl->as = (float)(from / n16), cl->ae = (float)(fabs(e - 1) * n16 < 0.001 ? 1 : e > FD_AE_MAX ? FD_AE_MAX : e);
+        cl->speed = 5;                                  /* (a step a sixteenth) */
+    }
+    cl->len = (uint16_t)len;
+    m_clip_bound(cl);
+}
+static int audio_lay(const fd_cmd *k, fd_reply *r)
+{
+    const int t = k->t, c = k->c, place = k->b;
+    fd_tline *const tl = m_tl(&P, t);
+    fd_clip *const cls = m_tclips(&P, t);
+    double n16;
+    int steps, i, n, room = 0;
+    if (SXT(t) || P.t[t].type != TY_AUDIO)
+        return refuse(r, "Only an audio track's clips hold sound");
+    if (place < 0 || place >= 16 || P.t[t].slot[place].src != SRC_SAMPLE || (!P.t[t].slot[place].path[0] && d_sample_secs(t, place) <= 0))
+        return refuse(r, "That place holds no sound");
+    if (c >= FD_NCA || (c >= FD_NC && !cls[c].used) || (c < 0 && (k->a < 0 || k->a > FD_ARR_END)))
+        return refuse(r, "No such clip, or no such place on the timeline");
+    n16 = d_sample_secs(t, place) * (double)P.bpm / 15;
+    if (n16 <= 0 || fd_host_slot_waiting(t, place)) {   /* the host reads a file after the command that names it: till then the place holds nothing, or what it held */
+        r->result = 0;
+        return 1;
+    }
+    if (d_slot_missing(t, place))
+        return refuse(r, "That sound could not be found or read");
+    if (fabs(n16 - floor(n16 + 0.5)) < 0.02 && n16 > 0.5)     /* a loop cut to its steps, but for a few frames: those steps */
+        n16 = floor(n16 + 0.5);
+    steps = (int)ceil(n16 - 1e-6);
+    steps = steps < 1 ? 1 : steps;
+    if (c >= 0) {                                       /* into a clip: one step with the sound put in its place, as AUDIO_CLIP's */
+        const int ps = u_last_place(t);
+        if (ps >= 0 && ps < NPSN && PSN[ps].used == 2 && PSN[ps].t == t && PSN[ps].pad == place && u_join_clip(c, g_name ? g_name : "CLIP SOUND"))
+            touch_clip(t, c);
+        else
+            edit(k, t, c);
+        au_give(&cls[c], place, n16, 0, c < FD_NC ? 0 : steps > FD_NS ? FD_NS : steps);
+        r->result = 1;
+        return 1;
+    }
+    n = (steps + FD_NS - 1) / FD_NS;
+    for (i = FD_NC; i < FD_NCA; i++)
+        room += !cls[i].used && !m_own_refs(tl, i);
+    if (room < n || tl->na + n > FD_NARR)
+        return refuse(r, "No room on the timeline: a track has 64 items");
+    u_push_arr_on(g_name ? g_name : "LAY SOUND", t);
+    for (i = 0; i < n; i++) {
+        const int cl = m_own_slot(tl, cls), from = i * FD_NS, len = steps - from > FD_NS ? FD_NS : steps - from;
+        m_clip_init(&cls[cl]);
+        snprintf(cls[cl].name, sizeof cls[cl].name, "%.11s", d_sample_name(t, place));
+        cls[cl].src = 255;                              /* made from no session clip: LINK is refused, as another track's copy's is */
+        au_give(&cls[cl], place, n16, from, len);
+        m_arr_lay(tl, k->a + from, len, cl, 0);
+        touch_clip(t, cl);
+    }
+    touch_arr(t);
+    r->result = n;
     return 1;
 }
 static int scene_op(int k, int op, fd_reply *r)
@@ -5153,6 +5225,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_ARR_LAY:                                    /* (an own clip's item pasted: a clip of its own too) */
         return arr_lay(k, r);
+    case FC_AUDIO_LAY:
+        return audio_lay(k, r);
     case FC_ARR_EDIT:
         return arr_edit(t, k->a, k->b, k->d, k->pad, r);
     case FC_ARR_GRID:                                   /* the arrange view's GRID and zoom: kept with the project, no step of undo (the owner, audit 183) */

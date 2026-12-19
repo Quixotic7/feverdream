@@ -704,6 +704,75 @@ function audioPlace(t, c) {
   for (let i = 0; i < 16; i++) if (!used.has(i)) return i;
   return -1;
 }
+// Where a sound carried over audio track t would land (docs/M0-AUDIT.md 565): { c } a clip it goes into: the slot under the pointer, the clip an
+// item under it plays (item: where that item is); { at } the timeline's sixteenth, for new clips there; else the track's chosen clip, as a
+// double-click loads it. null: nothing is put there now (a slot or a timeline being written)
+function audioSpot(t) {
+  const own = { c: t === sel.t && !showMaster ? sel.c : Math.max(0, Math.min(15, tr(t).clip)), why: "chosen" };
+  if (bigOver() || mouse.y >= TABY) return own;
+  if (!arrange) { const q = slotAt(); return !q || q.t !== t ? own : recSlot(t, q.k) ? null : { c: q.k, why: "slot", fresh: !slotUsed(t, q.k) }; }
+  if (mouse.x < TOPX + TLW) return own;
+  if (arrWriting()) return null;
+  const p = Math.max(0, Math.floor((mouse.x - TOPX - TLW + Math.round(arrX)) / (BWD / 16))), it = arrParse()[t].find((q) => p >= q.at && p < q.at + q.len);
+  return it ? { c: it.clip, why: "item", item: it.at } : { c: -1, why: "line", at: afloor(p) };
+}
+const ownSpot = (t) => ({ c: t === sel.t && !showMaster ? sel.c : 0, why: "chosen" });
+let spotNow = null;                                     // where the sound being let go lands: set by the drop for the load it calls, which takes it at once (takeSpot)
+function takeSpot(t) { const q = spotNow; spotNow = null; return q || ownSpot(t); }
+// A sound into an audio track where `spot` says. put(place): sends the sound into that place of the track's sixteen. path: what the project would
+// call it; where the track holds that very sound already, that place is used again. The engine then makes the clip, or the timeline's clips, as long
+// as the sound (AUDIO_LAY); a file it has not read yet is asked about again until it has
+let layWaits = [];                                      // [{ id, t, spot, place, name, until, again, ans }]
+function audioInto(t, spot, name, put, path = "") {
+  const held = (model.tracks[t].sounds || []).findIndex((q, i) => path && q === path && !(tr(t).miss >> i & 1)), place = held >= 0 ? held : audioPlace(t, spot.c);
+  if (place < 0) { say(trackName(t) + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST."); return false; }
+  if (held < 0) put(place);
+  const q = { id: 0, t, spot, place, name, until: performance.now() + 15000, again: 0, ans: null };
+  layWaits.push(q); layAsk(q);
+  return true;
+}
+function layAsk(q) { const s0 = sentId; q.again = 0; send("w_audiolay", q.t, q.spot.c, q.spot.at | 0, q.place); if (sentId !== s0) q.id = sentId; }
+function layAnswer(a) {                                 // the engine's answer to one of them: done, how many clips play it; 0: not read yet; refused: its words are said as any refusal's
+  const i = layWaits.findIndex((q) => q.id && q.id === a.id); if (i < 0) return;
+  const q = layWaits[i]; q.id = 0;
+  if (!a.ok) layWaits.splice(i, 1);
+  else if (a.result > 0) q.ans = a;
+  else q.again = performance.now() + 120;
+}
+const lenWords = (n) => (n % 16 ? (n / 16 >= 1 ? (n / 16).toFixed(2).replace(/0$/, "") + " BARS" : n + (n === 1 ? " STEP" : " STEPS")) : n / 16 + (n === 16 ? " BAR" : " BARS"));
+function soundLandWatch() {
+  for (const q of [...layWaits]) {
+    if (q.again && performance.now() >= q.again) { if (performance.now() > q.until) { layWaits.splice(layWaits.indexOf(q), 1); say("COULD NOT READ " + q.name + "."); } else layAsk(q); continue; }
+    if (!q.ans || !revAt(q.ans.rev)) continue;
+    layWaits.splice(layWaits.indexOf(q), 1);
+    const { spot, t } = q, nm = trackName(t);
+    if (spot.why === "line") {
+      const run = arrParse()[t].filter((i) => i.at >= spot.at && i.own).sort((a, b) => a.at - b.at).slice(0, q.ans.result), len = run.reduce((n, i) => n + i.len, 0);
+      select(t, t === sel.t ? sel.c : Math.max(0, Math.min(15, tr(t).clip))); lastPick = "item"; selArr = { t, at: spot.at };
+      say(q.name + " IS ON THE TIMELINE OF " + nm + " AT " + posWords(spot.at).toUpperCase() + ": " + lenWords(len) + (run.length > 1 ? ", IN " + run.length + " CLIPS" : "") + ".");
+    } else if (spot.why === "item") {
+      lastPick = "item"; selArr = { t, at: spot.item }; say(q.name + " IS WHAT " + rowClip(t, spot.c) + " OF " + nm + " PLAYS NOW.");
+    } else {
+      select(t, spot.c);
+      const len = clipOf(model, t, spot.c).len | 0;
+      say(spot.fresh ? q.name + " IS A NEW CLIP IN SLOT " + (spot.c + 1) + " OF " + nm + ": " + lenWords(len) + "." : "LOADED " + q.name + " INTO CLIP " + (spot.c + 1) + " OF " + nm + ": " + lenWords(len) + ".");
+    }
+  }
+}
+// The mark of where a carried sound would land: the slot, the item, or the sixteenth on the timeline. true: drawn, in place of the track's frame
+function audioMark(t) {
+  const q = audioSpot(t), c = tcol(t);
+  if (!q) return true;
+  if (q.why === "slot") { box(TOPX + t * CW + 1, rowY(q.c), CW - 3, ROW - 1, c); return true; }
+  const pw = BWD / 16, gx = TOPX + TLW, x = (p) => gx + Math.round(p * pw) - Math.round(arrX), h = arrRowH(t) - 1;
+  if (q.why === "item") { const it = arrParse()[t].find((i) => i.at === q.item), a = Math.max(gx, x(it.at)), b = Math.min(W, x(it.at + it.len)); box(a, ARY[t], Math.max(3, b - a), h, INK); return true; }
+  if (q.why === "line") {                               // from its sixteenth on: as long as it is, where its length is known (it was heard)
+    const pcm = hearing && carry && hearing.label === carry.label && hearing.pcm, n = pcm ? Math.max(1, Math.ceil(pcm.length / (pcm.rate || 44100) * S.state[1] / 15 - 0.02)) : 0, a = Math.max(gx, x(q.at)), b = Math.min(W, n ? x(q.at + n) : a + 24);
+    rect(a, ARY[t], 2, h, INK); rect(a, ARY[t], Math.max(3, b - a), 1, INK); rect(a, ARY[t] + h - 1, Math.max(3, b - a), 1, INK); if (n) rect(Math.max(a, b - 1), ARY[t], 1, h, INK);
+    return true;
+  }
+  return false;
+}
 let pendingFit = null;                                  // a clip whose length waits to be fitted to its sound, once the engine has said how long that is
 function drawEdit() {                                   // a name being typed: over its track's header, wide enough for all of it
   if (!edit) return;

@@ -293,6 +293,8 @@ static void load_track(int t)
 /* one place's sound is to be read again (a preset was put on a pad): a bit a place, set where the sound is made and
  * taken by the control thread at its next step */
 static uint64_t g_want[FD_NT];
+static uint64_t g_reading[FD_NT];                       /* asked for and not read yet: AUDIO_LAY waits for it (565) */
+int fd_host_slot_waiting(int t, int slot) { return (int)((__atomic_load_n(&g_want[t & (FD_NT - 1)], __ATOMIC_ACQUIRE) | __atomic_load_n(&g_reading[t & (FD_NT - 1)], __ATOMIC_ACQUIRE)) >> (slot & (FD_NSLOT - 1)) & 1); }
 void fd_host_slot_sound(int t, int slot) { __atomic_fetch_or(&g_want[t & (FD_NT - 1)], (uint64_t)1 << (slot & (FD_NSLOT - 1)), __ATOMIC_RELEASE); }
 
 /* A command replaced the whole project (cmd.h). It runs under the lock, where no file may be read: the tracks start
@@ -1186,7 +1188,9 @@ int fd_ui_step(uint32_t now_ms)
     {
         int t, s;
         for (t = 0; t < FD_NT; t++) {
-            const uint64_t w = __atomic_exchange_n(&g_want[t], 0, __ATOMIC_ACQUIRE);
+            const uint64_t w = __atomic_load_n(&g_want[t], __ATOMIC_ACQUIRE);
+            __atomic_store_n(&g_reading[t], w, __ATOMIC_RELEASE);      /* (marked before it is taken: never neither) */
+            __atomic_fetch_and(&g_want[t], ~w, __ATOMIC_ACQ_REL);
             for (s = 0; s < FD_NSLOT && w; s++)
                 if (w >> s & 1 && !load_slot(t, s)) {   /* a sound a command named that cannot be read: said, here on the unit too */
                     app_lock();
@@ -1196,6 +1200,7 @@ int fd_ui_step(uint32_t now_ms)
                     app_unlock();
                     say("Cannot read sample");
                 }
+            __atomic_store_n(&g_reading[t], 0, __ATOMIC_RELEASE);
         }
     }
     if (C.rec_ask) {                                    /* a recording asked for with the pads (core/ctl.c, Sampling Mode). Its memory,
@@ -1388,6 +1393,18 @@ int fd_test_cmd(int op, int t, int c, int a, int b)
     return ok;
 }
 
+int fd_test_sound(int t, int place, const char *path, int at)      /* path: a place given a file, as PAD_FILE; else that place laid on the timeline (AUDIO_LAY, 565): its result */
+{
+    fd_cmd k;
+    fd_reply r;
+    memset(&k, 0, sizeof k);
+    k.op = (uint16_t)(path ? FC_PAD_FILE : FC_AUDIO_LAY), k.t = (int16_t)t, k.c = -1, k.dv = -1, k.pad = -1, k.a = path ? place : at, k.b = path ? 0 : place;
+    cmd_lock();
+    if (!fd_cmd_apply(&k, path, path ? (int)strlen(path) : 0, &r))
+        r.result = -1;
+    app_unlock();
+    return r.result;
+}
 int fd_say_take(char *out, int cap) { return say_take(out, cap); }
 int fd_speech_open(void) { return say_open(); }
 

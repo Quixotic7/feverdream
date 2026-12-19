@@ -1373,7 +1373,7 @@ static void lp_render(int t, float *l, float *r, int n)
     if (sm && sm->d && sm->n > 16 && c->len > 0) {
         const int mode = (int)(v[LP_MODE] + 0.5f) % LM_N, rev = v[LP_REV] > 0.5f;
         z->wg = v[LP_FOR] < 0.5f ? WG_DRUMS : WG;
-        const double a = c->as < 0 ? 0 : c->as > 0.999f ? 0.999f : c->as, b = c->ae <= a ? 1 : c->ae > 1 ? 1 : c->ae;
+        const double a = c->as < 0 ? 0 : c->as > 0.999f ? 0.999f : c->as, b = c->ae <= a ? 1 : c->ae > FD_AE_MAX ? FD_AE_MAX : c->ae;     /* (past 1: silence after the sound, 565) */
         const double s = a * sm->n, e = b * sm->n, len = e - s > 8 ? e - s : 8;
         const double loop = (double)c->len * FD_SPEED_TICKS[c->speed & 7];
         const double t1 = z->end, t0 = t1 - z->n * z->tpf > 0 ? t1 - z->n * z->tpf : 0;
