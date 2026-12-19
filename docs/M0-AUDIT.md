@@ -18439,3 +18439,22 @@ Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered r
 
 Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 74 of
 74 and 74 of 74, `restored.ok` true for every test of both.
+
+## 563. The Move's Play plays the arrangement, as the page's does (the owner, trying beta 19 with the page open)
+
+The owner: "pressing play on the move will always switch to session view [..] play button on the move should do the same as
+pressing play in the browser and start the arranger." Two causes, both in `core/ctl_buttons.c`:
+- 517's answer 13: each track and strip with nothing on its timeline under the playhead was launched by the Move's Play and Record.
+  With an item on track 1 alone, one Play took the seven other tracks, the returns and the master to their sessions, and that was saved.
+- In Note Mode the track in hand, playing nothing, had its chosen clip launched, whatever its timeline held.
+
+The owner's choice (18 December), in place of answer 13:
+- With anything on any timeline (an item or a lane's point), the Move's Play, with Shift too, launches nothing: it is the page's Play.
+- With nothing on any timeline, where the page's Play is silent, the chosen clips are launched as before, so the Move alone is heard.
+- Record follows the same rule: it takes no track off an arrangement with something on it. On a track that plays its session it
+  launches the clip in hand to be recorded into, as before. A new clip recorded into an empty chosen slot (535) is as it was: that
+  one track goes to its session, the others stay.
+- A track already on its session stays on it, as with the page's Play; BACK TO ARRANGEMENT brings it back.
+
+`arr_blank` and `rec_may_launch` say it. The simulator has `page lay T N` and `page back`. Test: `tests/play563.txt`, which fails
+before the change; `tests/follow517.txt` is the empty project, unchanged but for its note.

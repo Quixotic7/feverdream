@@ -1,6 +1,7 @@
 # What plays, Live's way, on the Move (docs/ARRANGER-STRIPS-SPEC.md 6, the design session's answers 10 and 13, docs/M0-AUDIT.md 517): a new
-# project's tracks and strips follow their arrangements, empty; a clip launched in Session Mode takes its track to its session alone; the
-# Move's Play launches the chosen clip of every other track and strip on an empty timeline, which takes it to its session too, and plays.
+# project's tracks and strips follow their arrangements, empty; a clip launched in Session Mode takes its track to its session alone; with
+# nothing on any timeline, the Move's Play launches the chosen clip of every other track and strip, which takes it to its session too, and plays
+# (563; with anything on a timeline it launches nothing: play563.txt).
 speech 1
 expect afol=7ff
 step 1                  # track 1: a step in its clip 1

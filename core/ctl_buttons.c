@@ -110,16 +110,30 @@ static void capture_now(void)                          /* what was just played, 
     g_keep = 0;
 }
 
-/* The Move has no arranger, so its Play and its Record count as a launch where needed (the owner's choice, answer 13, 517): each track and strip
- * that follows its arrangement with nothing on its timeline at the playhead launches its chosen clip, which takes it to its session, as any
- * launch does. One with something under the playhead plays it on. a: LAUNCH's a (2: with the clock stopped, the clip waits for Play) */
-static void move_launch_but(int a, int skip)
+/* Nothing at all on any timeline: no item and no lane's point, on no track and no strip (563) */
+static int arr_blank(void)
 {
     int h;
     for (h = 0; h < FD_NT + 3; h++)
-        if (h != skip && (P.afol >> h & 1) && m_arr_at(m_tl(&P, h), Q.apos) < 0)
+        if (m_tl(&P, h)->na || m_tl(&P, h)->napt)
+            return 0;
+    return 1;
+}
+/* The Move's Play is the page's: it plays the arrangement, and takes no track off it (the owner, docs/M0-AUDIT.md 563; before, 517, each track
+ * with nothing under the playhead was launched). Only a project with nothing on any timeline, where the page's Play is silent, launches: each
+ * track and strip that follows its empty arrangement plays its chosen clip, which takes it to its session, as any launch does. Record the same.
+ * a: LAUNCH's a (2: with the clock stopped, the clip waits for Play) */
+static void move_launch_but(int a, int skip)
+{
+    int h;
+    if (!arr_blank())
+        return;
+    for (h = 0; h < FD_NT + 3; h++)
+        if (h != skip && (P.afol >> h & 1))
             cmd(FC_LAUNCH, h, h < FD_NT ? P.t[h].clip_sel % FD_NC : P.ssel[h - FD_NT] < FD_NC ? P.ssel[h - FD_NT] : Q.sx[h - FD_NT].clip >= 0 && Q.sx[h - FD_NT].clip < FD_NC ? Q.sx[h - FD_NT].clip : 0, a, 0, 0, 0);
 }
+/* Record may launch the clip in hand, to be recorded into: not on a track (or strip) h that follows an arrangement with something on it (563) */
+static int rec_may_launch(int h) { return !(P.afol >> h & 1) || arr_blank(); }
 static void move_launch_empty(int a) { move_launch_but(a, -1); }
 
 /* A new clip recorded, as the page's record button on an empty slot records one (REC_CLIP, docs/BETA19-SPEC.md 1): into the chosen track's chosen
@@ -256,16 +270,16 @@ static void on_cc(int cc, int v)
             C.spage[c_lo()] = 0;
             msg("CLIP", "CLEARED");
         } else if (C.shift.down || C.shift_latch || C.toggle.down) {
-            if (!Q.playing)                             /* (from a stop: a Play, and a launch where needed, 517) */
+            if (!Q.playing)                             /* (from a stop: a Play, and a launch where Play launches, 563) */
                 move_launch_empty(2);
             cmd(FC_PLAY, -1, -1, 2, 0, 0, 0);
             say("Retrigger");
         } else {
-            /* Note Mode: the track in hand is heard, even if its clip was stopped in Session Mode */
+            /* With nothing on any timeline (563), and in Note Mode: the track in hand is heard, even if its clip was stopped in Session Mode */
             /* .. and with record on, an empty clip too: it is about to be played into (docs/M0-AUDIT.md 51) */
             if (c_lo() >= FD_NT) {                      /* .. among the returns, the chosen one's clip, not the track's behind (34 E; 259) */
                 const int s2 = c_lo() - FD_NT;
-                if (!Q.playing && !c_ssview() && Q.sx[s2].clip < 0 && (!m_clip_empty(c_clip()) || Q.rec))     /* (as a track's: and with record on, an empty one; in Session Mode nothing launched, as a track's: 289) */
+                if (!Q.playing && arr_blank() && !c_ssview() && Q.sx[s2].clip < 0 && (!m_clip_empty(c_clip()) || Q.rec))     /* (as a track's: and with record on, an empty one; in Session Mode nothing launched, as a track's: 289) */
                     cmd(FC_LAUNCH, FD_NT + s2, P.ssel[s2], 2, 0, 0, 0);     /* (the track's, on its address: 275) */
             } else if (!Q.playing && !q_counting() && Q.rec && rec_new_here()) {     /* from a stop with Record on, an empty slot: a new clip, which starts the
                                                                                        clock itself, counted in as Play is (docs/BETA19-SPEC.md 1) */
@@ -274,21 +288,21 @@ static void on_cc(int cc, int v)
                 if (C.set_count)
                     snprintf(ci, sizeof ci, "Count in, %d bar%s. ", C.set_count, C.set_count == 1 ? "" : "s");
                 if (!rec_new(ci) && !Q.playing && !q_counting()) {     /* refused (said): Play as it was before beta 19, the chosen clip launched in Note Mode */
-                    if (C.mode == MODE_NOTE && Q.tr[C.trk].clip < 0)
+                    if (C.mode == MODE_NOTE && arr_blank() && Q.tr[C.trk].clip < 0)
                         cmd(FC_LAUNCH, C.trk, T()->clip_sel, 2, 0, 0, 0);
                     cmd(FC_PLAY, -1, -1, 1, 0, 0, 0);
                     if (q_counting()) say("Count in, %d bar%s", C.set_count, C.set_count == 1 ? "" : "s");
                     else say(Q.playing ? "Playing" : "Stopped");
                 }
                 break;
-            } else if (!Q.playing && C.mode == MODE_NOTE && Q.tr[C.trk].clip < 0 && (c_clip_has(C.trk, T()->clip_sel) || (Q.rec && rec_takes(C.trk))))
+            } else if (!Q.playing && arr_blank() && C.mode == MODE_NOTE && Q.tr[C.trk].clip < 0 && (c_clip_has(C.trk, T()->clip_sel) || (Q.rec && rec_takes(C.trk))))
                 cmd(FC_LAUNCH, C.trk, T()->clip_sel, 2, 0, 0, 0);
             if (q_counting()) {                         /* Play while it counts in: nothing starts */
                 cmd(FC_PLAY, -1, -1, 0, 0, 0, 0);
                 say("Stopped");
                 break;
             }
-            if (!Q.playing)                             /* the Move has no arranger: its Play is a launch where needed (answer 13, 517) */
+            if (!Q.playing)                             /* nothing on any timeline: the chosen clips (563) */
                 move_launch_empty(2);
             cmd(FC_PLAY, -1, -1, !Q.playing, 0, 0, 0);
             if (q_counting()) say("Count in, %d bar%s", C.set_count, C.set_count == 1 ? "" : "s");
@@ -319,7 +333,7 @@ static void on_cc(int cc, int v)
         }
         if (down && !Q.rec && Q.playing && rec_new_here()) {     /* Record on, the clock running, the chosen slot empty: a new clip there, in place of RECORD 1 */
             if (rec_new(0))
-                move_launch_empty(0);                   /* (answer 13: every other track and strip as Record does) */
+                move_launch_empty(0);                   /* (every other track and strip as Record does, 563) */
             break;
         }
         if (down) {
@@ -328,17 +342,17 @@ static void on_cc(int cc, int v)
              * be played into. Before this there was no way to record into an empty clip (docs/M0-AUDIT.md 51) */
             if (c_lo() >= FD_NT) {                      /* among the returns: the strip's clip, to be recorded into, never the track's behind (259) */
                 const int s2 = c_lo() - FD_NT;
-                if (Q.rec && Q.playing && !c_ssview() && Q.sx[s2].clip < 0 && Q.sx[s2].queued < 0) {     /* (in Session Mode nothing launched, as a track's: 289) */
+                if (Q.rec && Q.playing && rec_may_launch(FD_NT + s2) && !c_ssview() && Q.sx[s2].clip < 0 && Q.sx[s2].queued < 0) {     /* (in Session Mode nothing launched, as a track's: 289) */
                     cmd(FC_LAUNCH, FD_NT + s2, P.ssel[s2], 0, 0, 0, 0);     /* (the track's, on its address: 275) */
                     say("Record on. Clip %d from the next bar", P.ssel[s2] + 1);
                 } else
                     say(Q.rec ? "Record on" : "Record off");
-            } else if (Q.rec && Q.playing && C.mode == MODE_NOTE && Q.tr[C.trk].clip < 0 && Q.tr[C.trk].queued < 0 && rec_takes(C.trk)) {
+            } else if (Q.rec && Q.playing && rec_may_launch(C.trk) && C.mode == MODE_NOTE && Q.tr[C.trk].clip < 0 && Q.tr[C.trk].queued < 0 && rec_takes(C.trk)) {
                 cmd(FC_LAUNCH, C.trk, T()->clip_sel, 0, 0, 0, 0);
                 say("Record on. Clip %d from the next bar", T()->clip_sel + 1);
             } else
                 say(Q.rec ? "Record on" : "Record off");
-            if (Q.rec && Q.playing)                     /* .. and its Record, the same, for every other track and strip (answer 13, 517) */
+            if (Q.rec && Q.playing)                     /* .. and every other track and strip, where Play launches them (563) */
                 move_launch_empty(0);
         }
         break;
