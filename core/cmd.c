@@ -33,7 +33,6 @@ static fd_dirty g_dirty;
 static int g_touched;
 volatile int fd_host_fm1;                       /* (core.h) */
 volatile int fd_fm1_link;                       /* (core.h) */
-static uint32_t g_markh[FD_NT][FD_NCA];          /* each clip as it was when last kept for undo: its hash */
 
 __attribute__((weak)) void fd_host_sounds(void) {}
 __attribute__((weak)) void fd_host_track_sounds(int t) { (void)t; }
@@ -118,6 +117,8 @@ static void touch_track(int t) { g_dirty.track |= (uint8_t)(1u << t), g_touched 
 void fd_touch_track(int t) { if (t >= 0 && t < FD_NT) touch_track(t); }
 static void touch_clip(int t, int c);
 static uint64_t g_owngone[FD_NT + 3];                  /* the own clips the command has let go, a bit each: their tracks' players are seen to when it is done (553) */
+static uint32_t g_markhs[3][FD_NCA];                   /* (a strip's own clips too: 515) */
+static uint32_t g_markh[FD_NT][FD_NCA];          /* each clip as it was when last kept for undo: its hash */
 static void touch_arr(int t)                           /* (and its own clips: in use while an item plays them). t FD_NT + s: a strip's (515) */
 {
     fd_clip *const cl = m_tclips(&P, t);
@@ -259,7 +260,6 @@ static uint32_t clip_hash(const fd_clip *c)
  * undo undid). It is the sender's own, not the command's: it does not cross a wire, and it lasts one command */
 static const char *g_what, *g_name;
 void fd_cmd_undo_name(const char *what) { g_what = what; }
-static uint32_t g_markhs[3][FD_NCA];                   /* (a strip's own clips too: 515) */
 /* every clip's kept mark forgotten, the tracks' and the strips' (after an undo, a scene's row, a project opened): the next edit
  * of any clip is a step of undo again. The strips' were never forgotten (BETA-18-REVIEW B1, docs/M0-AUDIT.md 290) */
 static void marks_forget(void) { memset(g_markh, 0, sizeof g_markh), memset(g_markhs, 0, sizeof g_markhs); }
@@ -276,11 +276,11 @@ static void mark(int t, int c)
     const uint32_t h = clip_hash(SXCL(t, c));
     if (SXT(t)) {                                       /* a strip's: its own step of undo (255) */
         const int ci = (unsigned)c < FD_NCA ? c : 0;  /* (its timeline's own clips too: 515) */
-        if (h != g_markhs[t - FD_NT][ci])
+        if (h != g_markhs[t - FD_NT][ci] || !u_newest_clip(t, ci))
             u_push_sclip(g_name ? g_name : "EDIT", t - FD_NT, ci), g_markhs[t - FD_NT][ci] = h;
         return;
     }
-    if (h != g_markh[t][c])
+    if (h != g_markh[t][c] || !u_newest_clip(t, c))     /* (kept already as it is, and nothing since: the same step. With another step since, an edit folded into the old one would stay when that one's own undo came, 595) */
         u_push(g_name ? g_name : "EDIT", t, c), g_markh[t][c] = h;
     else if (g_name)
         u_rename(g_name, t, c);
@@ -734,6 +734,7 @@ static int rec_land_tl(void)
         const int cl = m_own_slot(tl, cls), len = steps - from > FD_NS ? FD_NS : steps - from;
         if (cl < 0 || tl->na >= FD_NARR)
             break;
+        u_own_keep(t, cl);
         m_clip_init(&cls[cl]);
         snprintf(cls[cl].name, sizeof cls[cl].name, "%.11s", q->name);
         cls[cl].src = 255, cls[cl].used = 1;
@@ -1418,6 +1419,16 @@ int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, f
     g_busy = 1;                                         /* until the change is marked for saving too: st_mark asks whether a command made it */
     g_prep = prep, g_name = what;
     i = apply(k, blob, nblob, r);
+    u_own_seal(i);
+    {   /* another clip lies there now: its first edit is a step of undo, even where its notes are those last marked in that slot (595) */
+        int h, c2;
+        for (h = 0; h < FD_NT + 3; u_own_put[h++] = 0)
+            for (c2 = FD_NC; u_own_put[h] && c2 < FD_NCA; c2++)
+                if (u_own_put[h] >> (c2 - FD_NC) & 1) {
+                    if (h < FD_NT) g_markh[h][c2] = 0;
+                    else g_markhs[h - FD_NT][c2] = 0;
+                }
+    }
     if (!i && r->code == FD_OK)                         /* not done: never answered as done, whatever path it left by (488) */
         r->code = FD_E_REFUSED;
     own_gone();
@@ -1858,6 +1869,7 @@ static int clip_own(const fd_clip *of, int from, int t, int c)
     if (cl < 0)
         return -1;
     src = *of;
+    u_own_keep(t, cl);
     if (SXT(t))                                         /* (a strip's: its locks carried onto the same kind of device, as CLIP_PUT's) */
         clip_into(&src, from, t, cl, 0, 0);
     else
@@ -1952,13 +1964,18 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
     }
     if (k->a == 3) {                                    /* held: each clip once */
         int nc = 0;
+        for (i = 0; i < n; i++) {                       /* (counted first: refused, what was held before stays) */
+            for (j = 0; j < i && !(g[j].t == g[i].t && g[j].clip == g[i].clip); j++)
+                ;
+            if (j == i && ++nc > AG_HOLD)
+                return refuse(r, "That is more than 64 different clips: copy fewer at once");
+        }
+        nc = 0;
         g_ahold.n = 0, g_ahold.base = (int)g[0].a.at;
         for (i = 0; i < n; i++) {
             for (j = 0; j < nc && !(g_ahold.of[j].t == g[i].t && g_ahold.of[j].c == g[i].clip); j++)
                 ;
             if (j == nc) {
-                if (nc == AG_HOLD)
-                    return refuse(r, "That is more than 64 different clips: copy fewer at once");
                 g_ahold.of[nc].t = g[i].t, g_ahold.of[nc].c = g[i].clip, g_aholdc[nc] = m_tclips(&P, g[i].t)[g[i].clip], nc++;
             }
             g[i].h = (int16_t)j;
@@ -2031,7 +2048,7 @@ static int note_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
         if (b[2] > 127 || b[3] < 1 || b[3] > 127 || mi < -(FD_SUB - 1) || mi > FD_SUB - 1 || len < 1 || len > FD_NS * FD_SUB || b[6] > 100)
             return refuse(r, "No such note");
         memset(&at[i], 0, sizeof at[i]);
-        at[i].step = b[0], at[i].micro = (int8_t)mi, at[i].pitch = b[2], at[i].vel = b[3], at[i].len = (uint16_t)len, at[i].nch = b[6], at[i].cond = b[7], at[i].nrt = b[8];
+        at[i].step = b[0], at[i].micro = (int8_t)mi, at[i].pitch = b[2], at[i].vel = b[3], at[i].len = (uint16_t)len, at[i].nch = b[6] > 99 ? 99 : b[6], at[i].cond = b[7] < FD_NCOND ? b[7] : 0, at[i].nrt = b[8] > 7 ? 7 : b[8];
         g[i] = at[i];
         for (j = 0; j < cl->nn; j++)
             in[j] |= cl->n[j].step == b[0] && cl->n[j].pitch == b[2];
@@ -2092,8 +2109,17 @@ static int note_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
     for (i = 0; i < n && k->a != 2; i++) {
         if (at[i].step != g[i].step && !left[at[i].step] && !m_step_notes(cl, at[i].step, 0) && !m_step_locks(cl, at[i].step))
             cl->t[at[i].step] = was[g[i].step];         /* the step's own values go with the notes to a step that had nothing */
+        if (put && !m_step_notes(cl, at[i].step, 0) && !m_step_locks(cl, at[i].step)) {      /* put in on a step with nothing on it: the track's own values first, as a note put in alone (595) */
+            fd_trig *const q = &cl->t[at[i].step], w = *q;
+            fd_trig fresh;
+            m_trig_default(&fresh);
+            if (w.chance == fresh.chance && w.cond == fresh.cond && w.ratch == fresh.ratch && w.func == fresh.func && w.amt == fresh.amt && w.flags == fresh.flags)
+                *q = P.t[k->t].deftrig, q->gvel = w.gvel, q->gmicro = w.gmicro, q->glen = w.glen;
+        }
         cl->n[cl->nn++] = at[i];
     }
+    if (k->a != 2)
+        cl->used = 1;                                   /* (a slot that was no clip is one now: without it the notes were played and not saved, 595) */
     r->result = n;
     return 1;
 }
@@ -2188,6 +2214,7 @@ static int audio_lay(const fd_cmd *k, fd_reply *r)
     u_push_arr_on(g_name ? g_name : "LAY SOUND", t);
     for (i = 0; i < n; i++) {
         const int cl = m_own_slot(tl, cls), from = i * FD_NS, len = steps - from > FD_NS ? FD_NS : steps - from;
+        u_own_keep(t, cl);
         m_clip_init(&cls[cl]);
         snprintf(cls[cl].name, sizeof cls[cl].name, "%.11s", d_sample_name(t, place));
         cls[cl].src = 255;                              /* made from no session clip: LINK is refused, as another track's copy's is */
@@ -3407,7 +3434,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 const fd_play *pl = i < FD_NT ? &Q.tr[i] : &Q.sx[i - FD_NT];
                 g_uplay[i] = (uint8_t)(pl->clip >= 0 && pl->clip < FD_NCA && m_tclips(&P, i)[pl->clip].used);
             }
+            memset(u_own_moved, 0, sizeof u_own_moved);
             r->result = (k->a ? u_redo() : u_undo()) != 0;
+            for (i = 0; i < FD_NT + 3; i++) {           /* (the timeline's own clips whose slot it gave back, or took again: 595) */
+                int c2;
+                for (c2 = FD_NC; u_own_moved[i] && c2 < FD_NCA; c2++)
+                    if (u_own_moved[i] >> (c2 - FD_NC) & 1)
+                        touch_clip(i, c2);
+            }
             if (r->result && !k->a && u_rc_t >= 0 && u_rc_t < FD_NT) {     /* REC_CLIP's own step undone: the slot is as it was, nothing plays it or waits on it, and the
                                                                              * chosen clip is the one before, whatever the slot's used mark (395) */
                 const int rt = u_rc_t, rcl = u_rc_c, s0 = u_rc_sel & (FD_NC - 1), now = P.t[rt].clip_sel;

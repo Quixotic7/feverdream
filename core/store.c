@@ -652,6 +652,17 @@ int st_save(const fd_project *p)
         return 0;
     if (g_file_ok)
         rename(path, bak);                              /* the one before, if it is known to be whole: a spoiled file is not put over a good one */
+    else if (access(path, F_OK) == 0) {                 /* a file that would not open, spoiled or made by a later version: put aside under a name of its own, not written over (596) */
+        char aside[460];
+        int i;
+        for (i = 1; i < 100; i++) {
+            snprintf(aside, sizeof aside, "%s.unread%d", path, i);
+            if (access(aside, F_OK) != 0)
+                break;
+        }
+        if (rename(path, aside) == 0)
+            fd_host_log("project: the file that would not open is kept beside it, as project.json.unread");
+    }
     if (rename(tmp, path) != 0)
         return 0;
     g_file_ok = 1;

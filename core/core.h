@@ -858,6 +858,10 @@ void u_sel_redo(int t, int sel, int sela);              /* the group just undone
 void u_mark_move(int t, int from, int to, int sel, int sela);       /* the newest step (and those joined to it): clip from of track or strip t moved to slot to (380); sel, sela the chosen clip before the move and as it left it (454) */
 extern int u_mv_sel, u_mv_sela;
 void u_mark_rec(int sel0);                              /* the newest step is REC_CLIP's own; sel0 the chosen clip before it (395) */
+void u_own_keep(int t, int c);                          /* before a clip is put in slot c (FD_NC on) of t's timeline's own: what it held goes with the step (595) */
+int u_newest_clip(int t, int c);
+void u_own_seal(int done);                              /* after each command */
+extern uint64_t u_own_moved[FD_NT + 3], u_own_put[FD_NT + 3];
 extern int u_rc_t, u_rc_c, u_rc_sel;                    /* the last undo or redo took back REC_CLIP's own step: its track, slot, the chosen clip before; u_rc_t -1 none */
 void m_clip_crop(const fd_track *k, const fd_clip *s, fd_clip *d);     /* s cropped to its loop, into d: CLIP_OP 4 and 5 (532) */
 void m_clip_bound(fd_clip *c);                          /* its loop within its 256 steps, its pages reaching the loop's end (395) */

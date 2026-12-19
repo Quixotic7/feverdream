@@ -1290,6 +1290,101 @@ static void test_strips(void)
         snprintf(why, sizeof why, "%d done, %d refused, %d wrong; timelines %s", did, no, bad, sound ? "sound" : "BROKEN");
         ok(".. four thousand by chance: undo and redo exact, a refusal changes nothing, no two items over one sixteenth, own clips held by their items alone", !bad && sound && did > 1000 && no > 100, why);
     }
+    {   /* a deleted item's own clip after another took its slot (docs/M0-AUDIT.md 595): undone far enough, the item plays its own notes again */
+        static uint8_t bl[5 * 11 * FD_NARR];
+        static char *T[16];
+        int trial, i, n, x, bad = 0, steps = 0, redo = 0, over = 0;
+        fresh();
+        notes(1, 0, 1), notes(1, 1, 3);
+        CX(FC_ARR_LAY, 1, -1, -1, 0, 16, 0, 0), CX(FC_ARR_EDIT, 1, -1, -1, 0, 6, 0, 0), CX(FC_ARR_LAY, 1, -1, -1, 64, 16, 1, 0);
+        x = P.t[1].tl.arr[m_arr_at(m_tl(&P, 1), 0)].clip;
+        CX(FC_ARR_EDIT, 1, -1, -1, 0, 5, 0, 0), CX(FC_ARR_EDIT, 1, -1, -1, 64, 6, 0, 0);
+        i = P.t[1].clip[x].nn;                          /* (its slot holds the other's three notes now) */
+        UNDO(), UNDO();
+        snprintf(why, sizeof why, "clip %d held %d notes when the other had it; given back with %d", x, i, P.t[1].clip[x].nn);
+        ok("an item deleted, another made its own in its place, both undone: its own notes are back", i == 3 && P.t[1].clip[x].nn == 1 && m_arr_at(m_tl(&P, 1), 0) >= 0, why);
+        REDO(), REDO();
+        ok(".. and redone, the other's", P.t[1].clip[x].nn == 3 && m_arr_at(m_tl(&P, 1), 0) < 0, "");
+        for (trial = 0; trial < 400; trial++) {
+            fresh();
+            for (i = 0; i < 3; i++)
+                notes(1 + i, i, 1 + i), notes(1 + i, 3, 4), slock(i % 3, i, 0, 0, 0.3f);
+            u_clear();
+            T[0] = text(), n = 1;
+            for (i = 0; i < 60 && n < 12 && u_depth() < 10; i++) {
+                const int t = rnd(8) == 0 ? FD_NT + rnd(3) : 1 + rnd(3), at = rnd(8) * 8, d0 = u_depth();
+                const fd_tline *tl = m_tl(&P, t);
+                char *now;
+                switch (rnd(7)) {
+                case 0: case 1: CX(FC_ARR_LAY, t, -1, -1, at, 8 + 8 * rnd(2), tl->na && rnd(2) ? tl->arr[rnd(tl->na)].clip : rnd(4), 0); break;
+                case 2: case 3: CX(FC_ARR_EDIT, t, -1, -1, at, 3 + rnd(5), at + 4, 0); break;
+                case 4: CX(FC_ARR_EDIT, t, -1, t < FD_NT ? 1 + rnd(3) : FD_NT + rnd(3), at, 8, rnd(8) * 8, 0); break;
+                case 5: {
+                    int m = 0, y, z;
+                    for (y = 0; y < FD_NT; y++)
+                        for (z = 0; z < m_tl(&P, y)->na; z++)
+                            if (rnd(2))
+                                m = put5(bl, m, y, (int)m_tl(&P, y)->arr[z].at);
+                    if (m) {
+                        const fd_cmd gk = { FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, rnd(3), (rnd(5) - 1) * 8, rnd(3) - 1, 0 };
+                        fd_cmd_apply(&gk, bl, m * 5, &R);
+                    }
+                    break;
+                }
+                default:
+                    if (t < FD_NT && tl->na)
+                        C(FC_NOTE_PUT, t, tl->arr[rnd(tl->na)].clip, rnd(16), 40 + rnd(40), 100, 24);
+                }
+                for (x = 0; x < FD_NT + 3; x++)         /* (a slot written over while a step names it) */
+                    over += tl_sound() ? 0 : 1000;
+                now = text();
+                if (u_depth() == d0) {
+                    if (!same(now, T[n - 1]))
+                        bad += 1000000;                 /* (changed with no step: not this test's to see) */
+                    free(now);
+                    continue;
+                }
+                T[n++] = now;
+            }
+            x = n - 1;                                  /* (how far back the journal goes: it may not reach the start) */
+            for (i = n - 2; i >= 0 && u_depth(); i--) {
+                char *now;
+                UNDO(), now = text(), steps++, x = i;
+                bad += !same(now, T[i]);
+                free(now);
+            }
+            for (i = x + 1; i < n && u_redo_depth(); i++) {
+                char *now;
+                REDO(), now = text(), redo++;
+                bad += !same(now, T[i]);
+                free(now);
+            }
+            for (i = 0; i < n; i++)
+                free(T[i]);
+        }
+        snprintf(why, sizeof why, "%d undone, %d redone, %d not as they were; timelines %s", steps, redo, bad, over ? "BROKEN" : "sound");
+        ok("four hundred random sessions on the timelines, undone to their start and redone: every project on the way exactly as it was", !bad && !over && steps > 1500 && redo == steps, why);
+        {                                               /* more clips held than the hold takes: refused, and what was held before stays */
+            int m = 0, y, z;
+            fresh();
+            notes(1, 0, 1);
+            CX(FC_ARR_LAY, 1, -1, -1, 0, 8, 0, 0);
+            {
+                const fd_cmd h = { FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 3, 0, 0, 0 };
+                m = put5(bl, 0, 1, 0);
+                fd_cmd_apply(&h, bl, m * 5, &R);
+                for (y = 2; y < 5; y++)
+                    for (notes(y, 0, 1), z = 0; z < 30; z++)
+                        CX(FC_ARR_LAY, y, -1, -1, z * 8, 8, 0, 0), CX(FC_ARR_EDIT, y, -1, -1, z * 8, 6, 0, 0);
+                for (m = 0, y = 2; y < 5; y++)
+                    for (z = 0; z < 30; z++)
+                        m = put5(bl, m, y, z * 8);
+                x = fd_cmd_apply(&h, bl, m * 5, &R);
+            }
+            y = CX(FC_ARR_GROUP, -1, -1, -1, 4, 160, 0, 0);
+            ok("ninety clips are more than can be held: refused, and the one held before is still what is pasted", !x && y == 1 && m_arr_at(m_tl(&P, 1), 160) >= 0, R.err);
+        }
+    }
     {   /* several notes at once (NOTE_GROUP, docs/M0-AUDIT.md 585) */
         static uint8_t bl[3 * FD_NN];
         fd_clip *cl = &P.t[1].clip[0];
@@ -1318,6 +1413,20 @@ static void test_strips(void)
             for (y = 0, n = 0; y < cl->nn; y++)
                 n += (cl->n[y].step == 20 && cl->n[y].micro == -6 && cl->n[y].vel == 90 && cl->n[y].len == 30 && cl->n[y].nch == 25 && cl->n[y].cond == 2 && cl->n[y].nrt == 1) || (cl->n[y].step == 0 && cl->n[y].vel == 33);
             ok(".. put in with every value of theirs, the one there of that pitch gives way", x == 1 && n == 2 && cl->nn == 5, "");
+            {                                           /* into a slot that is no clip: it is one now, and kept with the project (595) */
+                static fd_project q2;
+                const uint8_t w2[9] = { 3, 0, 60, 100, 24, 0, 25, 200, 250 };
+                size_t tn = 0;
+                char *tx;
+                int was = P.t[1].clip[9].used;
+                fd_cmd_apply(&(fd_cmd){ FC_NOTE_GROUP, 0, 0, 1, 9, -1, -1, 3, 0, 0, 0 }, w2, 9, &R);
+                tx = st_to_text(&P, &tn);
+                y = st_from_text(&q2, tx, tn) ? q2.t[1].clip[9].nn : -1;
+                free(tx);
+                snprintf(why, sizeof why, "a clip before: %d; after: %d; saved and opened: %d note(s), chance %d, condition %d, ratchet %d", was, P.t[1].clip[9].used, y, 100 - q2.t[1].clip[9].n[0].nch, q2.t[1].clip[9].n[0].cond, q2.t[1].clip[9].n[0].nrt);
+                ok(".. into an empty slot they are kept with the project, their values within what a note can have", !was && P.t[1].clip[9].used && y == 1 && P.t[1].clip[9].n[0].cond < FD_NCOND && P.t[1].clip[9].n[0].nrt <= 7 && P.t[1].clip[9].n[0].nch <= 99
+                       && P.t[1].clip[9].t[3].chance == P.t[1].deftrig.chance, why);
+            }
         }
         for (x = 0; x < 4000; x++) {
             if (x % 500 == 0)

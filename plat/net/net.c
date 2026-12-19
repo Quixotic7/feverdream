@@ -155,6 +155,31 @@ static const char *header(const char *req, const char *name);
 /* May the page that sent this ask for things to be done? A browser names the page a request comes from (Origin): one this host served (its own name in
  * Host), or one of the computer the browser runs on. None named: no browser's page (a program, a test). Any other page is turned away: a POST
  * since 88, the socket since 569. *o, *on: the page's name, its length (0, 0: none named) */
+/* Is the name the request asks this host by one that a page elsewhere could not have had pointed here? A web page can have its own name answer with the Move's address, and is
+ * then, to a browser, the Move's own page (docs/M0-AUDIT.md 597). An address, localhost, a name with no dot in it and the endings kept for home networks are nobody's
+ * to point; any other name is turned away, for everything. No Host: no browser */
+static int host_ok(const char *req)
+{
+    static const char *const END[] = { ".local", ".lan", ".home", ".internal", ".localdomain", ".home.arpa", ".fritz.box" };
+    const char *h = header(req, "Host");
+    size_t n, i;
+    if (!h)
+        return 1;
+    n = strcspn(h, "\r\n ");
+    if (n && h[0] == '[')                               /* an address of the long kind */
+        return 1;
+    for (i = 0; i < n && h[i] != ':'; i++)
+        ;
+    n = i;
+    if (n && h[n - 1] == '.')
+        n--;
+    if (strspn(h, "0123456789.") >= n || !memchr(h, '.', n))
+        return 1;
+    for (i = 0; i < sizeof END / sizeof END[0]; i++)
+        if (n > strlen(END[i]) && !strncasecmp(h + n - strlen(END[i]), END[i], strlen(END[i])))
+            return 1;
+    return 0;
+}
 static int page_ok(const char *req, const char **o, size_t *on)
 {
     const char *h = header(req, "Host"), *p;
@@ -199,6 +224,11 @@ static void http(int i)
         return;
     }
     end[2] = 0;                                         /* the header block as one string */
+    if (!host_ok(req)) {
+        static const char SAY[] = "This is not a name Feverdream answers to. Open it as move.local, or by the Move's number on your network.\n";
+        reply(c, "403 Forbidden", "text/plain", SAY, sizeof SAY - 1);
+        return;
+    }
     if (!strncmp(req, "POST ", 5)) {
         /* POST (docs/M0-AUDIT.md 88): something written into the person's own sample library. The whole body is
          * waited for; then only a page this host served, or one of the computer its browser runs on, is heard: a

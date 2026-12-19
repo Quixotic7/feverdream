@@ -812,6 +812,12 @@ int m_own_copy(fd_tline *t, fd_clip *cl, int from)
     const int c = m_own_slot(t, cl);
     if (c < 0 || from < 0 || from >= FD_NCA)
         return -1;
+    {                                                   /* (what the slot held, for undo: whose clips these are is not told here) */
+        int h;
+        for (h = 0; h < FD_NT + 3 && m_tclips(&P, h) != cl; h++)
+            ;
+        u_own_keep(h, c);
+    }
     cl[c] = cl[from];
     cl[c].used = 1;
     cl[c].src = (uint8_t)(from < FD_NC ? from : cl[from].src);
@@ -2484,7 +2490,7 @@ typedef struct { uint8_t na, nal; fd_arr arr[FD_NARR]; uint16_t napt; fd_alane a
 /* the strips' effects, kept for undo (docs/M0-AUDIT.md 234): what each place holds, its values, its id, its data beside them */
 typedef struct { uint8_t ret[2], ret_ins[2], xk[3][FD_NINS], rnone; uint16_t xoff; float retp[2][FD_INSP], xp[3][FD_NINS][FD_INSP], fx[FX_NP];
                  uint32_t id_fx[4], xid[3][FD_NINS]; int16_t xblob[3][FD_NINS][FD_MBLOB]; fd_mm sxm[3]; } fd_strips;
-static struct { char what[24]; int8_t t, c, ps, pb, qs, kv, mt, mf, mto, msel, msela, rcsel, scb[FD_NT], sca[FD_NT]; uint8_t j, rshape, psel[FD_NT], asel[FD_NT]; uint16_t rp; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
+static struct { uint32_t id; char what[24]; int8_t t, c, ps, pb, qs, kv, mt, mf, mto, msel, msela, rcsel, scb[FD_NT], sca[FD_NT]; uint8_t j, rshape, psel[FD_NT], asel[FD_NT]; uint16_t rp; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
 __attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
 __attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
 __attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
@@ -2493,8 +2499,24 @@ __attribute__((weak)) void u_type_drop(int ts) { (void)ts; }
 __attribute__((weak)) void u_row_swap(int rs) { (void)rs; }
 __attribute__((weak)) void u_row_drop(int rs) { (void)rs; }
 static void sxn_free(int k);
+/* A clip of a timeline's own lies in a slot that is free once no item plays it; the journal's steps name the slot, not what was in it. So what a slot held is kept
+ * when another clip is about to be put in it, if a step could bring back an item that plays it: with the step that puts the other there, and undone and redone with
+ * that step (docs/M0-AUDIT.md 595). With no place left the oldest steps go, so no step is left that would give back the wrong notes */
+#define NOWNK 96
+static struct { uint32_t id; int8_t t; int16_t c; uint8_t on; fd_clip was; } g_ownk[NOWNK];      /* id: the step it goes with; 0: this command's, not known yet */
+static uint32_t g_uid, g_ucmd;                          /* g_ucmd: the newest step when this command began */
+uint64_t u_own_moved[FD_NT + 3];                        /* the slots the last undo or redo changed, a bit each from FD_NC on: for who tells the pages */
+uint64_t u_own_put[FD_NT + 3];                          /* .. and those this command puts a clip in */
+static void ownk_free(uint32_t id)
+{
+    int i;
+    for (i = 0; i < NOWNK; i++)
+        if (g_ownk[i].on && g_ownk[i].id == id)
+            g_ownk[i].on = 0;
+}
 static void u_gone(int i)
 {
+    ownk_free(U[i].id);
     if (U[i].c == -2 || U[i].c == -6) u_pad_drop(U[i].ps), U[i].c = -3;
     else if (U[i].c == -5) u_type_drop(U[i].ps), U[i].c = -3;
     else if (U[i].c == -9) u_row_drop(U[i].ps), U[i].c = -3;
@@ -2588,6 +2610,66 @@ static void chain_put(fd_track *k, const fd_chain *o)
  * opens one knows its count before it writes */
 static const char *u_gname;
 static int u_gn;
+void u_own_keep(int t, int c)                           /* slot c of track (or strip) t is about to be written over */
+{
+    int i, k, hit = 0;
+    if (t < 0 || t >= FD_NT + 3 || c < FD_NC || c >= FD_NCA)
+        return;
+    u_own_put[t] |= 1ull << (c - FD_NC);
+    for (i = u_n - 1; i >= 0 && (int32_t)(U[i].id - g_ucmd) > 0; i--)      /* (this command has kept the slot itself as a step of its own: cmd_clip.c's do) */
+        if ((U[i].t == t && U[i].c == c) || (t >= FD_NT && U[i].c == -12 && U[i].t == t - FD_NT && U[i].ps == c))
+            return;
+    for (i = 0; i < u_n && !hit; i++)
+        for (k = 0; U[i].c == -10 && U[i].t == t && k < U[i].tl.na && !hit; k++)
+            hit = U[i].tl.arr[k].clip == c;
+    if (!hit)
+        return;
+    for (i = 0; i < NOWNK; i++)                         /* (kept already in this command: what it held before the command is what counts) */
+        if (g_ownk[i].on && !g_ownk[i].id && g_ownk[i].t == t && g_ownk[i].c == c)
+            return;
+    for (;;) {
+        for (i = 0; i < NOWNK && g_ownk[i].on; i++)
+            ;
+        if (i < NOWNK)
+            break;
+        if (!u_n)
+            return;                                     /* (no step left that could ask for it) */
+        for (k = 1; k < u_n && U[k].j; k++)
+            ;
+        for (i = 0; i < k; i++)
+            u_gone(i);
+        memmove(&U[0], &U[k], sizeof U[0] * (size_t)(NUNDO - k));
+        u_n -= k;
+    }
+    g_ownk[i].on = 1, g_ownk[i].id = 0, g_ownk[i].t = (int8_t)t, g_ownk[i].c = (int16_t)c, g_ownk[i].was = m_tclips(&P, t)[c];
+}
+int u_newest_clip(int t, int c)                         /* 1: the newest step is of clip c of track (or strip) t */
+{
+    return u_n > 0 && (t < FD_NT ? U[u_n - 1].t == t && U[u_n - 1].c == c : U[u_n - 1].c == -12 && U[u_n - 1].t == t - FD_NT && U[u_n - 1].ps == c);
+}
+void u_own_seal(int done)                               /* the command is over: what it kept goes with its newest step; refused, or no step kept, it is let go */
+{
+    int i;
+    for (i = 0; i < NOWNK; i++)
+        if (g_ownk[i].on && !g_ownk[i].id) {
+            if (done && u_n)
+                g_ownk[i].id = U[u_n - 1].id;
+            else
+                g_ownk[i].on = 0;
+        }
+    g_ucmd = g_uid;
+}
+static void ownk_swap(uint32_t id)
+{
+    int i;
+    for (i = 0; i < NOWNK; i++)
+        if (g_ownk[i].on && g_ownk[i].id == id) {
+            fd_clip *const live = &m_tclips(&P, g_ownk[i].t)[g_ownk[i].c];
+            u_tmp = *live, *live = g_ownk[i].was, g_ownk[i].was = u_tmp;
+            u_own_moved[g_ownk[i].t] |= 1ull << (g_ownk[i].c - FD_NC);
+            m_own_drop(m_tl(&P, g_ownk[i].t), m_tclips(&P, g_ownk[i].t));
+        }
+}
 void u_group_begin(const char *name) { u_gname = name ? name : "EDIT", u_gn = 0; }
 void u_group_end(void) { u_gname = 0, u_gn = 0; }
 static int u_room(const char *what, int t, int c)
@@ -2605,6 +2687,7 @@ static int u_room(const char *what, int t, int c)
         u_n -= k;
     }
     snprintf(U[u_n].what, sizeof U[u_n].what, "%s", u_gname ? u_gname : what);
+    U[u_n].id = ++g_uid ? g_uid : ++g_uid;
     U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c, U[u_n].j = (uint8_t)(u_gname && u_gn++ > 0 && u_n > 0), U[u_n].rp = 0, U[u_n].mt = -1, U[u_n].msel = -1, U[u_n].msela = -1, U[u_n].rcsel = -1, memset(U[u_n].scb, -1, sizeof U[u_n].scb);
     for (i = 0; i < FD_NT; i++)                         /* every track's chosen clip as the step found it (H2, 501) */
         U[u_n].psel[i] = U[u_n].asel[i] = P.t[i].clip_sel;
@@ -3081,6 +3164,7 @@ static const char *u_swap(int i)
 {
     u_was_chain = U[i].c < 0 && U[i].c != -7 && U[i].c != -8 && U[i].c != -9 && U[i].c != -10 && U[i].c != -11 && U[i].c != -12 && U[i].c != -13 && U[i].c != -14 && U[i].c != -15, u_was_track = U[i].t;
     u_was_what = U[i].what;
+    ownk_swap(U[i].id);
     if (U[i].mt >= 0)
         u_mv_t = U[i].mt, u_mv_from = U[i].mf, u_mv_to = U[i].mto, u_mv_sel = U[i].msel, u_mv_sela = U[i].msela;
     if (U[i].rcsel >= 0)
