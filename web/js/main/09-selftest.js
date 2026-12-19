@@ -26,7 +26,7 @@ function stFxHead(s, i) {
 }
 if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   cmd: (...a) => send(...a),                            // (a command from the console, as the page sends it)
-  peek: () => ({ model, mfxp, state: S && S.state ? [...S.state] : null }),     // (what the page holds, for a check from the console)
+  peek: () => ({ model, mfxp, state: S && S.state ? [...S.state] : null, faults: drawFaults }),     // (what the page holds, for a check from the console)
   log: (n = 8) => PAGE_LOG.slice(-n),                   // (the page's own log: its last lines)
   // the strips among the page's own (docs/M0-AUDIT.md 269): a step chosen on return A is let go when a track is chosen, and
   // the other way round, as from one track to another; the keys Enter, R, F2 and Cmd+R on a strip, each said, none acting on
@@ -355,7 +355,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   z4: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
     const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, m: { ...mouse }, tab: ui.tab, sx: scrollX };
-    const hex = (c) => parseInt(String(c).slice(1), 16) | 0, col = (x, y) => { const d = g.getImageData(x * SS, y * SS, 1, 1).data; return (d[0] << 16) | (d[1] << 8) | d[2]; };
+    const hex = (c) => parseInt(String(c).slice(1), 16) | 0, col = (x, y) => { const d = pix(x * SS, y * SS, 1, 1).data; return (d[0] << 16) | (d[1] << 8) | d[2]; };
     const added = stripPlaces(0).length < 1;
     if (added) { send("w_stripfx", 0, 0, 1); await wait(400); }
     select(1, 0); frame1();
@@ -2271,7 +2271,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   // from the browser's list. -> fdSelfTest.x2Result
   x2: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
-    const col = (x, y) => { const d = g.getImageData(x * SS, y * SS, 1, 1).data; return (d[0] << 16) | (d[1] << 8) | d[2]; }, hx = (c) => parseInt(String(c).slice(1), 16) | 0;
+    const col = (x, y) => { const d = pix(x * SS, y * SS, 1, 1).data; return (d[0] << 16) | (d[1] << 8) | d[2]; }, hx = (c) => parseInt(String(c).slice(1), 16) | 0;
     const find = (re) => hits.find((h) => re.test(h.tip || ""));
     const mid = (h) => stPress(h.x + (h.w >> 1), h.y + (h.h >> 1));
     const ev = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); frame1(); };
@@ -2550,7 +2550,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     {   // W3
       select(1, 0); frame1();
       const mx = TOPX + 8 * CW + 10, my = SY + 30, was = { ...mouse }, A = parseInt(String(SCOL[0]).slice(1), 16) | 0;
-      const col = (x, y) => { const d = g.getImageData(x * SS, y * SS, 1, 1).data; return (d[0] << 16) | (d[1] << 8) | d[2]; };
+      const col = (x, y) => { const d = pix(x * SS, y * SS, 1, 1).data; return (d[0] << 16) | (d[1] << 8) | d[2]; };
       const markOf = (c) => { carry = c; drag = { moved: true, r: {} }; mouse = { x: mx, y: my }; frame1(); const m = col(mouse.x + 10, mouse.y + 8) === A; carry = null; drag = null; return m; };
       out.w3Browser = markOf({ label: "W3", kind: "DELAY preset" });
       out.w3NotMarked = [{ label: "W3", smove: 1 }, { label: "W3", mmove: 0 }, { label: "W3", save: true }, { label: "W3", rack: 1 }, { label: "W3", sound: { name: "W3" } }].map((c) => !markOf(c));
@@ -2695,7 +2695,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       select(1, 0); frame1();
       const mx = TOPX + 8 * CW + 10, my = SY + 30, was = { ...mouse };
       carry = { label: "T8", kind: "DELAY preset" }; drag = { moved: true, r: {} }; mouse = { x: mx, y: my };     // (a row of the browser, as a person carries one: W3, 336)
-      const col = (x, y) => { const d = g.getImageData(x * SS, y * SS, 1, 1).data; return (d[0] << 16) | (d[1] << 8) | d[2]; };
+      const col = (x, y) => { const d = pix(x * SS, y * SS, 1, 1).data; return (d[0] << 16) | (d[1] << 8) | d[2]; };
       frame1(); out.t8Mark = col(mouse.x + 10, mouse.y + 8) === (parseInt(String(SCOL[0]).slice(1), 16) | 0);
       carry = null; drag = null; mouse = was; frame1();
     }
@@ -3114,7 +3114,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const a = await pull(0, sx, sy(2));
     out.newClip = !!a && !!cl(2).au && !cl(0).au && sel.t === t && sel.c === 2 && heard().startsWith(a + " IS A NEW CLIP IN SLOT 3 OF "); const len2 = cl(2).len;
     select(t, 5); await wait(100); const b = await pull(1, sx, sy(2));
-    out.changed = !!b && b !== a && !!cl(2).au && !cl(5).au && sel.c === 2 && heard().startsWith("LOADED " + b + " INTO CLIP 3 OF "); out.wholeBars = [4, 8, 16, 32, 64, 128, 256].includes(len2) && cl(2).au[2] === 1;
+    out.changed = !!b && b !== a && !!cl(2).au && !cl(5).au && sel.c === 2 && heard().startsWith("LOADED " + b + " INTO CLIP 3 OF "); out.ownLength = cl(2).au[2] >= 1 && cl(2).au[2] * (cl(2).len - 1) < cl(2).len * 1.02;      // (the sound's own length, not fitted to bars: 571)
     const au2 = cl(2).au && cl(2).au[0]; send("w_undo", 0); await till(() => cl(2).au && snd()[cl(2).au[0] - 1] === "builtin:0"); out.undoSlot = !!au2 && !!cl(2).au && cl(2).len === len2;
     // the timeline: from the grid's line, as long as the sound, its speed its own; one undo
     setArrange(true); arrX = 0; arrY = 0; send("w_arrgrid", 0, 2); await wait(400); frame1(); frame1();
@@ -3137,7 +3137,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     await till(() => it().some((q) => q.at === grid * 9)); await landed(); const i3 = it().find((q) => q.at === grid * 9), n16 = 1.1 * S.state[1] / 15;
     out.file = !!i3 && i3.len === Math.ceil(n16 - 0.02) && Math.abs(cl(i3.clip).au[2] - i3.len / n16) < 0.01 && cl(i3.clip).name === "DROP565";
     arrX = arrX0; arrY = arrY0; ui.hear = hear0;
-    out.ok = ["newClip", "changed", "wholeBars", "undoSlot", "mark", "laid", "saidLine", "itemChosen", "undoLine", "redoLine", "samePlace", "onItem", "file"].every((k) => out[k]);
+    out.ok = ["newClip", "changed", "ownLength", "undoSlot", "mark", "laid", "saidLine", "itemChosen", "undoLine", "redoLine", "samePlace", "onItem", "file"].every((k) => out[k]);
     if (!out.ok) out.seen = { a, b, c1, c2, c3, len2, items: it(), sounds: snd().filter(Boolean).length, said: heard(), waits: layWaits.length };
     window.fdSelfTest.drop565Result = out; console.log("A SOUND LET GO ON AN AUDIO TRACK page check", JSON.stringify(out));
     return out;
@@ -4158,7 +4158,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const slot = 0, dv = 4, P = (i) => ins[slot].get(i), at = () => devRects.find((d) => d.kind === "ins" && d.slot === slot);
     const lit = () => {                                  // the well's dots that are not its ground: how many, and a print of them
       frame1(); const r = at(); if (!r) return [0, ""];
-      const k = cv.width / FW, px = g.getImageData(Math.round((r.x + 5) * k), Math.round((r.y + DH + 5) * k), Math.round(298 * k), Math.round(120 * k)).data;
+      const k = cv.width / FW, px = pix(Math.round((r.x + 5) * k), Math.round((r.y + DH + 5) * k), Math.round(298 * k), Math.round(120 * k)).data;
       let n = 0, h = 0;
       for (let i = 0; i < px.length; i += 4 * 3) { const on = px[i] + px[i + 1] + px[i + 2] > 120; if (on) { n++; h = (h * 31 + i) >>> 0; } }
       return [n, h];
@@ -4203,7 +4203,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.state = lightState().state; out.why = lightState().why; out.frames = lightState().frames; out.loadMs = Math.round(performance.now() - t0);
     await run(30); out.wOpen = devRects.find((d) => d.kind === "ins" && d.slot === 0).w;
     // two tones and no more: every dot of the picture is the ink or the paper
-    const tones = () => { frame1(); const wl = hits.filter((q) => String(q.tip || "").startsWith("LIGHTHOUSE, the film")).pop(), k = cv.width / FW, d = g.getImageData(Math.round((wl.x + 40) * k), Math.round((wl.y + 6) * k), Math.round(180 * k), Math.round(100 * k)).data, m = new Map();
+    const tones = () => { frame1(); const wl = hits.filter((q) => String(q.tip || "").startsWith("LIGHTHOUSE, the film")).pop(), k = cv.width / FW, d = pix(Math.round((wl.x + 40) * k), Math.round((wl.y + 6) * k), Math.round(180 * k), Math.round(100 * k)).data, m = new Map();
       for (let i = 0; i < d.length; i += 4) { const key = d[i] + "," + d[i + 1] + "," + d[i + 2]; m.set(key, (m.get(key) || 0) + 1); } return [...m].sort((a, b) => b[1] - a[1]); };
     send("w_set", t, dv, 13, 1); await W2(200); setInt(dv, P(15), 1); await run(60);        // MONO, the film's own, EVOLVE at its top: there in a moment
     const tn = tones(); out.tones = tn.length; out.mono = tn.slice(0, 2).map((x) => x[0]).sort().join(" ");
@@ -4260,7 +4260,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     while ((zoeState().state !== "ready" || zoeState().frame < 0) && zoeState().state !== "failed" && performance.now() - t0 < 40000) { frame1(); await W2(200); }
     out.state = zoeState().state; out.why = zoeState().why; out.frames = zoeState().frames; out.loadMs = Math.round(performance.now() - t0);
     await run(20); out.wOpen = devRects.find((d) => d.kind === "ins" && d.slot === 0).w;
-    const tones = () => { frame1(); const wl = hits.filter((q) => String(q.tip || "").startsWith("ZOETROPE")).pop(), k = cv.width / FW, d = g.getImageData(Math.round((wl.x + 40) * k), Math.round((wl.y + 6) * k), Math.round(180 * k), Math.round(100 * k)).data, m = new Map();
+    const tones = () => { frame1(); const wl = hits.filter((q) => String(q.tip || "").startsWith("ZOETROPE")).pop(), k = cv.width / FW, d = pix(Math.round((wl.x + 40) * k), Math.round((wl.y + 6) * k), Math.round(180 * k), Math.round(100 * k)).data, m = new Map();
       let sum = 0, lv = true; const L8 = new Set([0, 36, 73, 109, 146, 182, 219, 255]);
       for (let i = 0; i < d.length; i += 4) { const key = d[i] + "," + d[i + 1] + "," + d[i + 2]; m.set(key, (m.get(key) || 0) + 1); sum += d[i] + d[i + 1] + d[i + 2]; if (!L8.has(d[i]) || !L8.has(d[i + 1]) || !L8.has(d[i + 2])) lv = false; }
       return { n: m.size, top: [...m].sort((a, b) => b[1] - a[1]).slice(0, 2).map((x) => x[0]).sort().join(" "), mean: sum / (d.length / 4 * 3), levels8: lv }; };
@@ -4318,7 +4318,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     setInt(dv, P(15), 13); await W2(200); await run(6); { const p1 = zoeLook().part; await run(8); const p2 = zoeLook().part; const x = tones(); out.morphHue = { moves: p1 !== p2 && p2 > 0 && p2 < 1, levels8: x.levels8, n: x.n }; }
     out.morphWord = one("MORPH: ") ? one("MORPH: ").tip.split(".")[0] : ""; setInt(dv, P(3), 2); setInt(dv, P(15), 0); await W2(200);
     // PIXEL: at 8X the picture is of few, large pixels: far fewer changes of colour along a row than at 1X; and a pixel is whole dots, hard-edged
-    const edges = () => { frame1(); const wl = hits.filter((q) => String(q.tip || "").startsWith("ZOETROPE")).pop(), k = cv.width / FW, d = g.getImageData(Math.round((wl.x + 20) * k), Math.round((wl.y + 60) * k), Math.round(256 * k), 1).data; let n = 0, runs = [], len = 1;
+    const edges = () => { frame1(); const wl = hits.filter((q) => String(q.tip || "").startsWith("ZOETROPE")).pop(), k = cv.width / FW, d = pix(Math.round((wl.x + 20) * k), Math.round((wl.y + 60) * k), Math.round(256 * k), 1).data; let n = 0, runs = [], len = 1;
       for (let i = 4; i < d.length; i += 4) { if (d[i] !== d[i - 4] || d[i + 1] !== d[i - 3] || d[i + 2] !== d[i - 2]) { n++; runs.push(len); len = 1; } else len++; } return { n, k, least: runs.length > 2 ? Math.min(...runs.slice(1)) : 0 }; };
     setInt(dv, P(6), 1); await W2(200); await run(3); const e1 = edges(); send("w_set", t, dv, 2, 1); await W2(200); await run(3); const e8 = edges(); out.pixel = { edges1: e1.n, edges8: e8.n, least8: e8.least / e8.k, word: one("PIXEL  ") ? one("PIXEL  ").tip.split("\n")[0] : "" };
     send("w_set", t, dv, 2, 0); setInt(dv, P(6), 0); send("w_set", t, dv, 13, 0.5); send("w_set", t, dv, 9, 0.7); await W2(200); await run(3);
@@ -4436,7 +4436,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const slot = 0, dv = 4, P = (i) => ins[slot].get(i), at = () => devRects.find((d) => d.kind === "ins" && d.slot === slot);
     const look = () => {                                 // the well: how many dots are lit, a print of them, and their mean colour
       frame1(); const r = at(); if (!r) return { n: 0, h: 0, rgb: [0, 0, 0] };
-      const k = cv.width / FW, px = g.getImageData(Math.round((r.x + 5) * k), Math.round((r.y + DH + 5) * k), Math.round(298 * k), Math.round(120 * k)).data;
+      const k = cv.width / FW, px = pix(Math.round((r.x + 5) * k), Math.round((r.y + DH + 5) * k), Math.round(298 * k), Math.round(120 * k)).data;
       let n = 0, h = 0, R = 0, G = 0, B = 0;
       for (let i = 0; i < px.length; i += 4 * 3) { const on = px[i] + px[i + 1] + px[i + 2] > 150; if (on) { n++; h = (h * 31 + i) >>> 0; R += px[i]; G += px[i + 1]; B += px[i + 2]; } }
       return { n, h, rgb: n ? [Math.round(R / n), Math.round(G / n), Math.round(B / n)] : [0, 0, 0] };
@@ -4484,7 +4484,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const at = () => devRects.find((d) => d.kind === "ins" && d.slot === slot);
     draw(performance.now()); let r = at(); if (!r) return { n: 0, h: 0, rgb: [0, 0, 0] };
     if (r.x < OX + 4 || r.x + 310 > FW) { scrollX = Math.max(0, r.x + scrollX - 40 - OX); draw(performance.now()); draw(performance.now()); r = at(); if (!r) return { n: 0, h: 0, rgb: [0, 0, 0] }; }     // (not all in sight: brought in)
-    const k = cv.width / FW, px = g.getImageData(Math.round((r.x + 5) * k), Math.round((r.y + DH + 5) * k), Math.round(298 * k), Math.round(120 * k)).data;
+    const k = cv.width / FW, px = pix(Math.round((r.x + 5) * k), Math.round((r.y + DH + 5) * k), Math.round(298 * k), Math.round(120 * k)).data;
     let n = 0, h = 0, R = 0, G = 0, B = 0;
     for (let i = 0; i < px.length; i += 4 * 3) { const on = px[i] + px[i + 1] + px[i + 2] > 150; if (on) { n++; h = (h * 31 + i) >>> 0; R += px[i]; G += px[i + 1]; B += px[i + 2]; } }
     return { n, h, rgb: n ? [Math.round(R / n), Math.round(G / n), Math.round(B / n)] : [0, 0, 0], x: r.x };
@@ -4516,7 +4516,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   hitsOf: (word) => { draw(performance.now()); return hits.filter((q) => String(q.tip || "").includes(word)).map((q) => ({ x: q.x, y: q.y, w: q.w, h: q.h, tip: String(q.tip).slice(0, 60) })); },
   menuOf: () => (menu && menu.items ? menu.items.map((q) => q.label) : null), lockSteps: () => [...lockSet], feverScene: () => feverScene(),
   // the colour of one dot of the page as last drawn, and a lock sign read at its place: "filled", "hollow" or "none" (167)
-  dot: (x, y) => { const k = cv.width / FW, d = g.getImageData(Math.floor((x + 0.5) * k), Math.floor((y + 0.5) * k), 1, 1).data; return [d[0], d[1], d[2]]; },
+  dot: (x, y) => { const k = cv.width / FW, d = pix(Math.floor((x + 0.5) * k), Math.floor((y + 0.5) * k), 1, 1).data; return [d[0], d[1], d[2]]; },
   lockFaint: (v) => { if (v > 0) LOCK_FAINT = v; return LOCK_FAINT; },
   signAt: (x, y) => { const T = window.fdSelfTest, e = T.dot(x, y), m = T.dot(x + 1, y + 1), o = T.dot(x - 1, y), same = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 24;
     return same(e, o) ? "none" : same(e, m) ? "filled" : "hollow"; },
@@ -4571,6 +4571,14 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   console.log("QUARTET patching check", JSON.stringify(out));
   return out;
 } };
+// The picture's dots for a test: read from a copy of it, made once a frame. Read back from the picture itself, some four thousand times, Chrome draws
+// the page without its graphics processor from then on, four frames a second, and the later tests fail for it (572). The page itself never reads it
+let pixCv = null, pixG = null, pixAt = -1;
+function pix(x, y, w, h) {
+  if (!pixCv || pixCv.width !== cv.width || pixCv.height !== cv.height) { pixCv = document.createElement("canvas"); pixCv.width = cv.width; pixCv.height = cv.height; pixG = pixCv.getContext("2d", { willReadFrequently: true }); pixAt = -1; }
+  if (pixAt !== drawnN) { pixAt = drawnN; pixG.clearRect(0, 0, pixCv.width, pixCv.height); pixG.drawImage(cv, 0, 0); }
+  return pixG.getImageData(x, y, w, h);
+}
 // Each self-test of the ordered run (the 52, edit304 to x1, and strips) puts back what it changed (refactor phase 3, step 2),
 // also when it fails or throws: before it, the project's text as the engine has it, and what the page has chosen,
 // shows, holds and keeps; after it, the project loaded back by the page's own restore (which empties the undo journal,

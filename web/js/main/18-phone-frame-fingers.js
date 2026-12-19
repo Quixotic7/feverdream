@@ -159,13 +159,16 @@ function frame(ts) {
 // frame is tried. What was drawn before the fault still answers; the fault is told once, to the screen reader's line
 // and the page's log, and a line at the foot says how to keep the project (Cmd+S draws nothing).
 let drawFault = "";
+let drawFaults = [];                                    // the last faults in a frame, each once as it began: for a check
+let drawnN = 0;                                         // frames drawn (the self-tests' copy of the picture is made anew for each: pix, 572)
 function draw(ts) {
+  drawnN++;
   try { drawAll(ts); drawFault = ""; }
   catch (e) {
     const m = String((e && e.message) || e);
     for (let i = 0; i < 16; i++) g.restore();           // (the clip of whatever part broke: with nothing left to restore this does nothing)
     clip = null;
-    if (m !== drawFault) { drawFault = m; pageLog("ERROR in the frame: " + ((e && e.stack) || m)); words.textContent = said = "PART OF THE SCREEN COULD NOT BE DRAWN. CMD+S STILL SAVES THE PROJECT: SAVE IT, THEN LOAD THE PAGE AGAIN."; }
+    if (m !== drawFault) { drawFault = m; drawFaults.push(m + " | " + String((e && e.stack) || "").split("\n").slice(1, 4).map((q) => q.trim()).join(" < ")); if (drawFaults.length > 20) drawFaults.shift(); pageLog("ERROR in the frame: " + ((e && e.stack) || m)); words.textContent = said = "PART OF THE SCREEN COULD NOT BE DRAWN. CMD+S STILL SAVES THE PROJECT: SAVE IT, THEN LOAD THE PAGE AGAIN."; }
     try {
       g.setTransform(SS, 0, 0, SS, 0, 0);
       rect(0, H - STAT, FW, STAT, REC);

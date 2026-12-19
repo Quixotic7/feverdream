@@ -18,7 +18,10 @@
  *        page's own engine is asked for them (core/fx.c x_fx_view). They come after what moves (132)
  *     9  the projects kept on the host, please (where the host keeps any: the Move): answered with 139
  *    10  do this to a project: a byte (core/ctl.h PROJ_OPEN .. PROJ_RENAME), then the project's name, or the new name for
- *        SAVE AS and RENAME. Answered with 139: the list, saying whether it was taken
+ *        SAVE AS and RENAME. Answered with 139: the list, saying whether it was taken ("took": 1 yes, 0 the host is busy).
+ *        PROJ_FORGET deletes a project for good, so it takes two (569): the first, 4, deletes nothing ("took" 2: say it
+ *        again); then 132 (4 + 128) with the same name from the same page within ten minutes does it, once ("took" 3: no such
+ *        first one)
  *    11  its FM-1 (plat/fm1/fm1pipe.h): a byte, 0 none here any more, 1 one here (said every two seconds: then a byte, 0 USB
  *        or 1 Bluetooth, and its port's name), 2 its bytes, in the Wi-Fi build's framing. Only where the host gives
  *        serve_host.fm1_in (the Move)
@@ -87,6 +90,8 @@ void d_trash_release(void);
 
 typedef struct { int on, fresh; int16_t t, c, wa, wb; int listen, spk; long heard; uint32_t lseq; int nfx, fxs[FD_TELE_FX], fxn[FD_TELE_FX], fxt; } client;     /* fxt: a strip the page has chosen, FD_PT_STRIP, or -1 (240) */     /* nfx..: the effects' pictures on its screen (8) */     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
 static client K[MAXC];
+static struct { char name[64]; long until; } FORGET[MAXC];     /* a project a page asked to forget, and how long it may confirm it (message 10, 569) */
+static long now_ms(void);
 static serve_host H;
 static pthread_t g_thread;
 static volatile int g_run, g_nclients;
@@ -326,11 +331,11 @@ static void on_open(int cl)
     if (cl < 0 || cl >= MAXC)
         return;
     memset(&K[cl], 0, sizeof K[cl]);
+    FORGET[cl].name[0] = 0;
     peaks_forget(cl);
     K[cl].on = 1, K[cl].fresh = 1;
     g_nclients++;
 }
-static long now_ms(void);
 /* who listens, told to the tap: any listener, and whether any of them wants the host itself quiet */
 static void listen_count(void)
 {
@@ -425,7 +430,16 @@ static void on_message(int cl, const uint8_t *d, int n)
         if (d[0] == 10 && n >= 2) {
             const int nn = n - 2 > 63 ? 63 : n - 2;
             memcpy(nm, d + 2, (size_t)nn), nm[nn] = 0;
-            took = H.proj(d[1], nm, 0, 0);
+            if (d[1] == 4) {                            /* PROJ_FORGET: nothing yet, the same again with 128 does it */
+                snprintf(FORGET[cl].name, sizeof FORGET[cl].name, "%s", nm), FORGET[cl].until = now_ms() + 600000;
+                took = 2;
+            } else if (d[1] == 132) {
+                const int sure = nm[0] && !strcmp(FORGET[cl].name, nm) && now_ms() < FORGET[cl].until;
+                took = sure ? H.proj(4, nm, 0, 0) : 3;
+                if (took != 0)                          /* (busy: it may be confirmed again) */
+                    FORGET[cl].name[0] = 0;
+            } else
+                took = H.proj(d[1], nm, 0, 0);
         }
         k = H.proj(0, 0, j, (int)sizeof j - 16);
         if (k > 1 && took >= 0)                         /* (the list's own closing brace: whether this ask was taken, before it) */

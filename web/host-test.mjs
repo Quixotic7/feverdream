@@ -284,6 +284,31 @@ try {
       "the whole begins at " + whole[0] + " of 255 and is " + whole[64] + " at its middle; the stretch from its middle begins at " + part[0]);
   }
   C.close();
+  // ---- who may give orders, and a project deleted for good (docs/M0-AUDIT.md 569): a socket asked for by a page of somewhere else is not opened; this
+  // host's own page, one of this computer and a program that names none are. PROJ_FORGET (4) deletes nothing; 132 after it, from the same page, does
+  {
+    const h = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT + 1), "--www", web, "--seconds", "20", "--projects"], { stdio: "ignore" });
+    const open = (origin, hostName = "127.0.0.1:" + (PORT + 1)) => new Promise((r) => {
+      const so = connect(PORT + 1, "127.0.0.1"); let got = "";
+      so.on("error", () => r("no answer")); so.on("data", (d) => { got += d.toString("latin1"); if (got.includes("\r\n")) { so.destroy(); r(got.slice(9, 12)); } });
+      so.on("connect", () => so.write("GET /ws HTTP/1.1\r\nHost: " + hostName + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" + (origin ? "Origin: " + origin + "\r\n" : "") + "\r\n"));
+    });
+    let up = "";
+    for (let i = 0; i < 80 && up !== "101"; i++) { up = await open(""); if (up !== "101") await sleep(100); }      // (one at a time: the host has a few places)
+    const far = [await open("http://example.com"), await open("https://example.com"), await open("null"), await open("http://move.local.example.com", "move.local:7730"), await open("http://move.local:80", "move.local:7730"), await open("http://localhost.example.com")];
+    const own = [await open(""), await open("http://move.local:7730", "move.local:7730"), await open("https://move.local", "move.local"), await open("http://localhost:7731", "move.local:7730"), await open("http://127.0.0.1:5000", "move.local:7730")];
+    ok("the socket is opened for this host's page, this computer's and a program, and for no other page", far.every((q) => q === "403") && own.every((q) => q === "101"), "others: " + far.join(" ") + "; its own: " + own.join(" "));
+    const page = () => new Promise((r) => { const ws = new WebSocket("ws://127.0.0.1:" + (PORT + 1) + "/ws"), q = { ws, got: [] }; ws.binaryType = "arraybuffer"; ws.onopen = () => r(q);
+      ws.onmessage = ({ data }) => { const b = typeof data === "string" ? [] : new Uint8Array(data); if (b[0] === 139) q.got.push(JSON.parse(utf8.decode(b.subarray(1)))); }; });
+    const A = await page(), B = await page();
+    const ask = async (q, what, name) => { const n = q.got.length; q.ws.send(new Uint8Array([10, what, ...new TextEncoder().encode(name)])); await until(() => q.got.length > n, 3000); return q.got[q.got.length - 1] || {}; };
+    const l0 = await ask(A, 5, ""), gone = l0.list.find((q) => q !== l0.open), other = l0.list.find((q) => q !== l0.open && q !== gone) || l0.open;
+    const one = await ask(A, 4, gone), bB = await ask(B, 132, gone), wrong = await ask(A, 132, other), kept = wrong.list.includes(gone) && wrong.list.includes(other) && one.list.length === l0.list.length;
+    const two = await ask(A, 132, gone), lost = await ask(A, 4, gone), done = await ask(A, 132, gone), again = await ask(A, 132, gone);
+    ok("a project is deleted only by two messages of one page, the second naming it again", kept && one.took === 2 && bB.took === 3 && wrong.took === 3 && two.took === 3 && two.list.includes(gone) && lost.took === 2 && done.took === 1 && !done.list.includes(gone) && again.took === 3,
+      "took " + [one, bB, wrong, two, lost, done, again].map((q) => q.took).join(" ") + "; " + l0.list.length + " projects, then " + (done.list || []).length);
+    A.ws.close(); B.ws.close(); h.kill();
+  }
   // ---- the epoch (refactor phase 1, docs/M0-AUDIT.md 489, 491): one page opens a project while another is connected; the other is sent the whole
   // project with a higher epoch. Read from the wire itself: the hello's "epoch", and 130's revision, epoch, then the text from byte 8. The page that
   // asked is answered by 142, its seq and code 0; the other is not

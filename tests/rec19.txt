@@ -53,7 +53,8 @@ said Recording ends at the bar.
 wait 2100
 said Clip 2 recorded, 1 bar.
 expect rnew=-1
-led note 85 124         # (red no more once it ends; nothing was played, so it is lit as the chosen empty slot is, as any used clip without notes is today)
+unseen note 85 127      # (red no more once it ends)
+seen note 85 120        # (.. but a clip that plays, though nothing was played into it: white and its track's colour in turn, 570)
 expect rec=0
 expect pclip=1          # (it plays on)
 tap 85

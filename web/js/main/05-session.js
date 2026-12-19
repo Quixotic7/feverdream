@@ -754,8 +754,8 @@ function soundLandWatch() {
       lastPick = "item"; selArr = { t, at: spot.item }; say(q.name + " IS WHAT " + rowClip(t, spot.c) + " OF " + nm + " PLAYS NOW.");
     } else {
       select(t, spot.c);
-      const len = clipOf(model, t, spot.c).len | 0;
-      say(spot.fresh ? q.name + " IS A NEW CLIP IN SLOT " + (spot.c + 1) + " OF " + nm + ": " + lenWords(len) + "." : "LOADED " + q.name + " INTO CLIP " + (spot.c + 1) + " OF " + nm + ": " + lenWords(len) + ".");
+      const cq = clipOf(model, t, spot.c), len = cq.len | 0, cut = cq.au && cq.au[2] < 0.999 ? ", AS MUCH AS A CLIP HOLDS: ON THE TIMELINE THE WHOLE OF IT FITS" : "";      // (its own length and speed: 571)
+      say(spot.fresh ? q.name + " IS A NEW CLIP IN SLOT " + (spot.c + 1) + " OF " + nm + ": " + lenWords(len) + cut + "." : "LOADED " + q.name + " INTO CLIP " + (spot.c + 1) + " OF " + nm + ": " + lenWords(len) + cut + ".");
     }
   }
 }

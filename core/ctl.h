@@ -216,7 +216,8 @@ extern fd_ctl C;
 typedef struct { int track, dv; const fd_dev *d; const fd_param *p; int trig; } fd_target;
 
 int c_shift(void);
-int c_clip_has(int t, int c);                   /* 1: that slot holds a clip with something in it */
+int c_clip_has(int t, int c);                   /* 1: that slot holds a clip: something in it, or made and named with nothing in it yet (570) */
+int c_clip_full(int t, int c);                  /* 1: a clip with something in it */
 int c_ret_page(int bus);                        /* the page of its values a return's effect shows */
 int c_target(int enc, fd_target *o);            /* what encoder enc does now; 0: nothing, it is dark */
 int c_held_steps(int out[16]);                  /* the steps held down, as steps of the clip */

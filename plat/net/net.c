@@ -151,6 +151,23 @@ static const char *type_of(const char *path)
 }
 
 /* a header's value, or 0; the header block is ended with a 0 */
+static const char *header(const char *req, const char *name);
+/* May the page that sent this ask for things to be done? A browser names the page a request comes from (Origin): one this host served (its own name in
+ * Host), or one of the computer the browser runs on. None named: no browser's page (a program, a test). Any other page is turned away: a POST
+ * since 88, the socket since 569. *o, *on: the page's name, its length (0, 0: none named) */
+static int page_ok(const char *req, const char **o, size_t *on)
+{
+    const char *h = header(req, "Host"), *p;
+    const size_t hl = h ? strcspn(h, "\r\n ") : 0;
+    size_t n;
+    *o = header(req, "Origin"), *on = *o ? strcspn(*o, "\r\n ") : 0;
+    if (!*o)
+        return 1;
+    if ((!strncmp(*o, "http://localhost", 16) || !strncmp(*o, "http://127.0.0.1", 16)) && (*on == 16 || (*o)[16] == ':'))
+        return 1;
+    n = !strncmp(*o, "http://", 7) ? 7 : !strncmp(*o, "https://", 8) ? 8 : 0, p = *o + n;
+    return n && h && hl && *on == hl + n && !strncasecmp(p, h, hl);
+}
 static const char *header(const char *req, const char *name)
 {
     const size_t n = strlen(name);
@@ -186,8 +203,10 @@ static void http(int i)
         /* POST (docs/M0-AUDIT.md 88): something written into the person's own sample library. The whole body is
          * waited for; then only a page this host served, or one of the computer its browser runs on, is heard: a
          * browser sends a page's origin with every POST, and any other page's is turned away before anything is done. */
-        const char *cl = header(req, "Content-Length"), *o = header(req, "Origin"), *h = header(req, "Host");
-        const size_t len = cl ? (size_t)strtoul(cl, 0, 10) : 0, hn = (size_t)(end + 4 - req), on = o ? strcspn(o, "\r\n ") : 0, hl = h ? strcspn(h, "\r\n ") : 0;
+        const char *cl = header(req, "Content-Length"), *o;
+        size_t on;
+        const int from_ok = page_ok(req, &o, &on);
+        const size_t len = cl ? (size_t)strtoul(cl, 0, 10) : 0, hn = (size_t)(end + 4 - req);
         char out[200] = "";
         int st = 0;
         if (len > POST_MAX) {
@@ -200,9 +219,7 @@ static void http(int i)
         }
         c->cors[0] = 0;
         if (o) {
-            const int local = (!strncmp(o, "http://localhost", 16) || !strncmp(o, "http://127.0.0.1", 16)) && (on == 16 || o[16] == ':');
-            const int own = h && on == hl + 7 && !strncmp(o, "http://", 7) && !strncmp(o + 7, h, hl);
-            if ((!local && !own) || on >= sizeof c->cors) {
+            if (!from_ok || on >= sizeof c->cors) {
                 reply(c, "403 Forbidden", "text/plain", "not from that page\n", 19);
                 return;
             }
@@ -225,7 +242,13 @@ static void http(int i)
         char cat[128], acc[32], h[256];
         uint8_t dig[20];
         const size_t kn = strcspn(key, "\r\n ");
+        const char *o;
+        size_t on;
         int hn;
+        if (!page_ok(req, &o, &on)) {                   /* a page of somewhere else, open in a browser on this network: the socket takes orders, so it is not opened (569) */
+            reply(c, "403 Forbidden", "text/plain", "not from that page\n", 19);
+            return;
+        }
         if (kn > 64) {
             drop(i);
             return;

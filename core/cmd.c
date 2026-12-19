@@ -487,8 +487,10 @@ static int audio_cross(int from, int to)
 static const char *const REC_BUSY = "That clip is being recorded. Edit it when the recording ends";     /* (within a reply's 63 characters: 473) */
 int fd_cmd_rec_busy(const fd_reply *r) { return r && r->result == -1 && r->code == FD_E_REC_BUSY; }     /* (by its code, never its words: 488) */
 /* CLIP_SPAN's and CLIP_LEN's change of a clip's shape: the commands' own code, and the judgement of 461 on a copy (the same casts, 467) */
+static void len_by_hand(fd_clip *cl, int was);
 void span_do(fd_clip *cl, const fd_cmd *k)
 {
+    const int was = cl->len;
     int top;
     if (k->a >= 0) {                                    /* another first page: the loop from its first step; the same page keeps its step (531) */
         const uint16_t la = (uint16_t)(k->a >= FD_NPAGE ? FD_NPAGE - 1 : k->a);
@@ -503,21 +505,33 @@ void span_do(fd_clip *cl, const fd_cmd *k)
     if (k->d >= 0)
         cl->pages = (uint16_t)(k->d < 1 ? 1 : k->d > FD_NPAGE ? FD_NPAGE : k->d);
     cl->used = 1;
+    len_by_hand(cl, was);
     m_clip_bound(cl);                                   /* (the one guard: 395) */
 }
 /* CLIP_LOOP's: the loop from step a, b steps long, within step 256; the pages grow to its end (531) */
 void loop_do(fd_clip *cl, const fd_cmd *k)
 {
+    const int was = cl->len;
     const int a = k->a < 0 ? 0 : k->a >= FD_NS ? FD_NS - 1 : k->a;
     cl->la = (uint16_t)(a / 16), cl->lo = (uint8_t)(cl->au ? 0 : a % 16);
     cl->len = (uint16_t)(k->b < 1 ? 1 : k->b > FD_NS - m_clip_start(cl) ? FD_NS - m_clip_start(cl) : k->b);
     cl->used = 1;
+    len_by_hand(cl, was);
     m_clip_bound(cl);
+}
+/* An audio clip was `was` steps long and is given a length by hand: its sound fills that length, so the silence past the sound's end goes (ae over 1:
+ * AUDIO_LAY, 565); twice or half as long keeps it, as twice or half the speed (571) */
+static void len_by_hand(fd_clip *cl, int was)
+{
+    if (cl->au && cl->ae > 1 && cl->len != was && cl->len != 2 * was && 2 * cl->len != was)
+        cl->ae = 1;
 }
 void len_do(fd_clip *cl, const fd_cmd *k)
 {
+    const int was = cl->len;
     cl->len = (uint16_t)(k->a < 1 ? 1 : k->a > FD_NS ? FD_NS : k->a);
     cl->used = 1;
+    len_by_hand(cl, was);
     m_clip_bound(cl);                                   /* (within its loop's room: a loop from page 9 holds 128 steps, 455) */
 }
 /* the commands of class RC_CLIP and RC_SHAPE (cmd.def), before anything: 1 refused; 2 it would change nothing, so it does nothing, an OK reply and no
@@ -1788,20 +1802,13 @@ static int arr_lay(const fd_cmd *k, fd_reply *r)
     return 1;
 }
 /* Clip cl of an audio track plays the sound in a place, n16 sixteenths long at the project's tempo (565): from its sixteenth `from`, over len
- * steps, at its own speed. len 0: the whole of it, over the whole bars nearest its length, a quarter bar to sixteen, as the page's FIT has it */
+ * steps, at its own speed */
 static void au_give(fd_clip *cl, int place, double n16, int from, int len)
 {
-    cl->au = (uint8_t)(place + 1), cl->as = 0, cl->ae = 1, cl->used = 1;
-    if (!len) {
-        double bars = 0.25;
-        while (bars < 16 && n16 / 16 > bars * 1.4142)
-            bars *= 2;
-        len = (int)(bars * 16);
-    } else {
-        const double e = (from + len) / n16;
-        cl->as = (float)(from / n16), cl->ae = (float)(fabs(e - 1) * n16 < 0.001 ? 1 : e > FD_AE_MAX ? FD_AE_MAX : e);
-        cl->speed = 5;                                  /* (a step a sixteenth) */
-    }
+    const double e = (from + len) / n16;
+    cl->au = (uint8_t)(place + 1), cl->used = 1;
+    cl->as = (float)(from / n16), cl->ae = (float)(fabs(e - 1) * n16 < 0.001 ? 1 : e > FD_AE_MAX ? FD_AE_MAX : e);
+    cl->speed = 5;                                      /* (a step a sixteenth) */
     cl->len = (uint16_t)len;
     m_clip_bound(cl);
 }
@@ -1835,7 +1842,7 @@ static int audio_lay(const fd_cmd *k, fd_reply *r)
             touch_clip(t, c);
         else
             edit(k, t, c);
-        au_give(&cls[c], place, n16, 0, c < FD_NC ? 0 : steps > FD_NS ? FD_NS : steps);
+        au_give(&cls[c], place, n16, 0, steps > FD_NS ? FD_NS : steps);
         r->result = 1;
         return 1;
     }

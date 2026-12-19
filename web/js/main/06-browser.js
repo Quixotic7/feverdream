@@ -22,7 +22,7 @@ function findFocus() { const r = cv.getBoundingClientRect(); findIn.style.left =
 // ---- the projects kept on the Move (the owner, 7 December 2026: "save, name and load projects on the Move itself").
 // The Move does each as its own PROJECTS list does (core/app.c proj_step): opening one saves the one left first. The page
 // asks (serve.c 9, 10) and shows the list the Move gives back. A project's folder has underscores; it is shown with spaces
-const PJ = { OPEN: 1, NEW: 2, COPY: 3, FORGET: 4, SAVE: 5, SAVEAS: 7, RENAME: 8 };
+const PJ = { OPEN: 1, NEW: 2, COPY: 3, FORGET: 4, SAVE: 5, SAVEAS: 7, RENAME: 8, SURE: 132 };      // (FORGET deletes nothing by itself: the Move waits for SURE, which YES sends: 569)
 let hostProj = false, projInfo = null, projAskT = 0, projWait = null;      // projWait: the count of things done when one was asked, until it moves
 const projShow = (f) => String(f || "").replace(/_/g, " ").toUpperCase();
 function projList() { const t = performance.now(); if (node && hostProj && t - projAskT > 1500) { projAskT = t; node.port.postMessage({ projList: true }); } }
@@ -30,8 +30,11 @@ function projDo(what, name, said) {
   if (!node || !hostProj) return say("PROJECTS ON THE MOVE: OPEN THIS PAGE FROM THE MOVE.");
   projWait = projInfo ? projInfo.seq : -1; projAskT = 0; node.port.postMessage({ projDo: { what, name: name || "" } }); if (said) say(said);
 }
+const projAskForget = (f) => { if (node && hostProj) node.port.postMessage({ projDo: { what: PJ.FORGET, name: f } }); };      // (the first of the two: nothing is done, nothing said)
 function projGot(j) {
   projInfo = j;
+  if (j.took === 2) return;
+  if (j.took === 3) { projWait = null; return say("NOTHING WAS FORGOTTEN. RIGHT-CLICK THE PROJECT AND ASK AGAIN."); }
   if (j.took === 0) return say("THE MOVE IS BUSY WITH A PROJECT. TRY AGAIN IN A MOMENT.");
   if (projWait !== null && j.seq !== projWait && !j.busy) { projWait = null; say(j.ok ? ["", "OPENED", "NEW PROJECT", "COPY KEPT", "FORGOTTEN", "SAVED", "SAVED", "SAVED AS", "RENAMED"][j.what] + ": " + projShow(j.msg) + "." : "NOT DONE: " + j.msg.toUpperCase() + "."); }
   if (j.busy || projWait !== null) projAskT = performance.now() - 1200;                 // (asked again soon, to hear how it went)
@@ -62,8 +65,8 @@ function projRows(list) {
       { label: "SAVE A COPY", tip: "Keep a copy of it beside it, and stay in this one", pick: () => projDo(PJ.COPY, "", "A COPY OF " + projShow(f) + " IS KEPT.") },
     ] : [
       { label: "OPEN", tip: "Open it. " + projShow(open) + " is saved first", pick: () => it.act() },
-      { label: "FORGET...", tip: "Delete it from the Move for good, with the sounds it stores", pick: () => setTimeout(() => openMenu(mouse.x, mouse.y, "FORGET " + projShow(f) + "?", [
-        { label: "YES. THIS CANNOT BE UNDONE", tip: "Its folder on the Move is deleted, with the sounds it stores", pick: () => projDo(PJ.FORGET, f, "FORGETTING " + projShow(f) + ".") }]), 0) },
+      { label: "FORGET...", tip: "Delete it from the Move for good, with the sounds it stores", pick: () => setTimeout(() => { projAskForget(f); openMenu(mouse.x, mouse.y, "FORGET " + projShow(f) + "?", [
+        { label: "YES. THIS CANNOT BE UNDONE", tip: "Its folder on the Move is deleted, with the sounds it stores", pick: () => projDo(PJ.SURE, f, "FORGETTING " + projShow(f) + ".") }]); }, 0) },
     ]);
     list.push(it);
   }

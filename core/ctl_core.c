@@ -44,7 +44,9 @@ fd_clip *c_clip(void) { const int lo = c_lo(); return lo >= FD_NT ? &P.sclip[lo 
 int c_shift(void) { return C.shift.down || C.shift_latch || C.toggle.down; }
 /* Does that slot hold a clip? One with something in it: notes, locks, a polygon's notes or a sound. A slot only marked
  * as in use (it was chosen once, or emptied) is an empty slot, as the page shows it (docs/M0-AUDIT.md 49) */
-int c_clip_has(int t, int c) { return P.t[t].clip[c].used && !m_clip_empty(&P.t[t].clip[c]); }
+int c_clip_full(int t, int c) { return P.t[t].clip[c].used && !m_clip_empty(&P.t[t].clip[c]); }
+int c_clip_has(int t, int c) { return c_clip_full(t, c) || (P.t[t].clip[c].used && P.t[t].clip[c].name[0]); }      /* (a clip made and empty has its name, which is what tells it from an
+                                                                                                                empty slot, as on the page: the owner, 570) */
 int c_loop_mode(void) { return C.mode == MODE_NOTE && (C.loop_latch || (C.loop.down && !Q.fill)); }
 const char *const SP_NAME[SP_N] = { "CLIP", "TRACK", "LEVEL", "PAN", "SEND A", "SEND B", "RETURN A", "RETURN B", "MASTER" };
 const char *const RET_NAME[3] = { "DELAY", "REVERB", "CHORUS" };

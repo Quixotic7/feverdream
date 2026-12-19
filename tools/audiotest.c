@@ -551,12 +551,25 @@ int main(void)
         snprintf(d, sizeof d, "the largest step near the seam %.4f of the level (one clip crosses over to another within 0.13); a wave every %.3f", maxstep(44100 * 31, 44100 * 33) / peak(44100 * 30, 44100 * 31), period(44100 * 33, 44100 * 39));
         ok("and the seam between two cannot be heard", maxstep(44100 * 31, 44100 * 33) / peak(44100 * 30, 44100 * 31) < 0.13f && fabs(period(44100 * 33, 44100 * 39) - 100) < 0.02, d);
         w_play(0);
-        fresh(130);                                     /* into a clip: whole bars in the session, its own length on the timeline */
+        fresh(130);                                     /* into a clip: as long as the sound, in the session (571) as on the timeline */
         K(FC_AUDIO_LAY, AT, 5, -1, 0, 0, 0, 0);
         K(FC_AUDIO_LAY, AT, -1, -1, 0, 0, 0, 0);
         K(FC_AUDIO_LAY, AT, tl->arr[0].clip, -1, 0, 1, 0, 0);
         snprintf(d, sizeof d, "clip 6: sound %d, %d steps, %.2f to %.2f; the timeline's: sound %d, %d steps, the item %d long", q[5].au, q[5].len, (double)q[5].as, (double)q[5].ae, q[16].au, q[16].len, tl->arr[0].len);
-        ok("a sound into a clip: whole bars in the session, the sound's own length in a timeline's clip, its item as it was", q[5].used && q[5].au == 1 && q[5].len == 16 && q[5].ae == 1 && q[16].au == 2 && q[16].len == 18 && tl->na == 1 && tl->arr[0].len == 18, d);
+        ok("a sound into a clip: the sound's own length, in the session and in a timeline's clip, its item as it was", q[5].used && q[5].au == 1 && q[5].len == 18 && fabsf(q[5].ae - 18 / 17.33333f) < 1e-4f && q[16].au == 2 && q[16].len == 18 && tl->na == 1 && tl->arr[0].len == 18, d);
+        {                                               /* a length given by hand: the sound fills it (571) */
+            float x2, x1, e16, u;
+            C(FC_CLIP_LEN, AT, 5, 36, 0, 0, 0), x2 = q[5].ae;
+            C(FC_CLIP_LEN, AT, 5, 18, 0, 0, 0), x1 = q[5].ae;
+            C(FC_CLIP_LEN, AT, 5, 16, 0, 0, 0), e16 = q[5].ae;
+            C(FC_UNDO, -1, -1, 0, 0, 0, 0), u = q[5].ae;
+            snprintf(d, sizeof d, "its stretch ends at %.4f twice as long, %.4f half of that, %.4f at 16 steps; undone %.4f and %d steps", (double)x2, (double)x1, (double)e16, (double)u, q[5].len);
+            ok("given a length by hand the sound fills it; twice and half as long are twice and half the speed", x2 > 1.03f && x1 > 1.03f && e16 == 1 && u > 1.03f && q[5].len == 18, d);
+            sound(AT, 6, LONG, 44100 * 40, "LONG");
+            K(FC_AUDIO_LAY, AT, 6, -1, 0, 6, 0, 0);
+            snprintf(d, sizeof d, "%d steps, its stretch to %.4f", q[6].len, (double)q[6].ae);
+            ok("a sound longer than a clip, in the session: its first 256 steps, at its own speed", q[6].len == 256 && fabsf(q[6].ae - 256 / (40 * 130 / 15.0f)) < 1e-4f, d);
+        }
         {
             const fd_cmd k = { FC_AUDIO_LAY, 0, 0, AT, -1, -1, -1, 64, 0, 0, 0 };
             fd_reply r;

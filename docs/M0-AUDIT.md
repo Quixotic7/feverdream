@@ -18523,3 +18523,38 @@ The owner: "the playhead in arranger always stops on or jumps to the nearest bar
 a stop and a click on the ruler (GRID's line) leave `Q.apos` on a sixteenth, and Play goes on from there. `q_arr_frac` told the page 0 with the
 clock stopped, so the playhead, the position in the top bar and a paste at the playhead were at the bar's start. It tells the sixteenth now.
 Self-test: `top567`, a click at GRID 1/16 and at BAR, and a stop within a bar.
+
+## 569. The socket is opened only for our own pages, and a project is deleted in two steps (QA finding F1; the owner, 19 December)
+
+Held back until now at the owner's word. Any page open in a browser on the same Wi-Fi could open `/ws` and give orders; one message deleted a project.
+- `plat/net/net.c`, `page_ok`: the page named by Origin must be this host's own (the name in Host, http or https) or one of the computer the
+  browser runs on; any other is answered 403. No Origin, no browser's page: let in, so the FM-1's tools and the tests are as they were. A POST
+  asks the same function.
+- `PROJ_FORGET` over the socket (message 10): 4 deletes nothing and is answered `"took": 2`; 132 with the same name from the same page within ten
+  minutes does it. The page sends the first when FORGET... opens its question and the second on YES.
+- Not covered, as the owner chose: another device on the Wi-Fi that opens the Move's page itself. No pairing code.
+Tests: `web/host-test.mjs`, six other pages refused and five of ours let in; seven messages, one deletion.
+
+## 570. A clip with nothing in it is a clip on the Move, as on the page (the owner, 19 December)
+
+A recording nothing was played into, a copy of an empty clip: the Move lit its pad as an empty slot, and a press stopped the track. `c_clip_has` now
+takes a used clip that has its name (what the page goes by) though nothing is in it: lit in its track's colour, launched by a press, taken by Copy and
+Delete, drawn on the screen and the FM-1. Whether a scene is playing still asks for something in the clip (`c_clip_full`, 324). A slot only chosen
+has no name and stays an empty slot. Tests: `tests/empty570.txt`, `tests/rec19.txt`.
+
+## 571. A sound put into a session clip keeps its own length and speed (the owner, 19 December)
+
+"Use the audio's own length, clip settings can then stretch it to a specific length." It was fitted to a quarter bar, a half, one, two, four, eight or
+sixteen bars, so three bars became four, slower. `AUDIO_LAY` gives a session clip what it gives the timeline's (565): the next whole step, at the
+sound's own speed, 256 steps at the most (the page says when that is not all of it).
+- A length given by hand (LASTS, the Move's loop length): the sound fills it exactly, the silence past its end gone (`len_by_hand`). X2 and /2 keep it:
+  exactly half and twice the speed. FIT is as it was: the bars nearest.
+Tests: `audio-test`; self-test `drop565`.
+
+## 572. The self-tests read the picture from a copy (found releasing beta 20)
+
+Late in a second ordered run on one page the last tests failed: the page drew at 2 to 9 frames a second and the engine's answers took two seconds.
+A trace of Chrome showed some thousand images read back from the graphics processor in each frame. The cause is the tests' own `getImageData`
+on the page's canvas: after some 4,000 of them Chrome stops drawing it with the graphics processor, for good. A fresh page with nothing but
+such reads goes from 60 to 4 frames a second. The page itself never reads its picture back; one left playing 25 minutes stayed at 60.
+`pix` in `web/js/main/09-selftest.js` reads a copy, made once a frame (`drawnN`).
