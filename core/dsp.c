@@ -2993,8 +2993,8 @@ static int load_aiff(FILE *f, int aifc, sample_t *s, int keep2)
         return 0;
     if (frames > (long)(ssnd_n / (uint32_t)(ch * bps)))
         frames = (long)(ssnd_n / (uint32_t)(ch * bps));
-    if (frames > (long)rate * 60)
-        frames = (long)rate * 60;
+    if (frames > (long)rate * (keep2 ? FD_SND_SECS : FD_SND_SECS_AU))      /* (an audio track's, folded to one, may be longer: 593) */
+        frames = (long)rate * (keep2 ? FD_SND_SECS : FD_SND_SECS_AU);
     if (frames < 2 || fseek(f, ssnd, SEEK_SET) != 0)
         return 0;
     raw = malloc((size_t)frames * (size_t)(ch * bps));
@@ -3030,7 +3030,7 @@ static int load_aiff(FILE *f, int aifc, sample_t *s, int keep2)
     return frames >= 2;
 }
 
-/* a WAV file: PCM 8, 16, 24 or 32 bits or 32-bit float, any channels, folded to one. At most a minute is kept. Or
+/* a WAV file: PCM 8, 16, 24 or 32 bits or 32-bit float, any channels, folded to one. At most a minute is kept, an audio track's four (593). Or
  * an AIFF file (above) */
 int d_sample_load(int t, int slot, const char *path)
 {
@@ -3077,8 +3077,8 @@ int d_sample_load(int t, int slot, const char *path)
             uint8_t *raw;
             long i;
             int c, keep2;
-            if (frames > (long)rate * 60)
-                frames = (long)rate * 60;
+            if (frames > (long)rate * (P.t[t].type == TY_AUDIO ? FD_SND_SECS_AU : FD_SND_SECS))
+                frames = (long)rate * (P.t[t].type == TY_AUDIO ? FD_SND_SECS_AU : FD_SND_SECS);
             if (frames < 2 || (fmt_tag != 1 && fmt_tag != 3) || ch > 8 || rate < 1000)
                 break;
             raw = malloc((size_t)frames * (size_t)(ch * bps));

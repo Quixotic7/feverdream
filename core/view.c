@@ -159,9 +159,9 @@ EXPORT float *w_live(int t, int c)
         g_live[0] = d_loop_pos(t), g_live[1] = au ? (float)d_sample_secs(t, au - 1) : 0, g_live[2] = (float)Q.tr[t].clip;
     }
     {   /* the recorder, whatever is chosen: its state (rec.c: 0 nothing, 1 waiting for its bar, 2 recording, 3 ending at the bar, 4 and 5 being put away),
-         * the track and clip it records into, the seconds so far, the input's level, what it records from */
+         * the track and clip it records into (onto the timeline: -1 less the sixteenth it begins at, 593), the seconds so far, the input's level, what it records from */
         const fd_rec *q = rc_get();
-        g_live[6] = (float)q->state, g_live[7] = (float)q->t, g_live[8] = (float)q->c, g_live[9] = (float)q->n / FD_SR, g_live[10] = rc_in_peak(), g_live[11] = (float)q->src;
+        g_live[6] = (float)q->state, g_live[7] = (float)q->t, g_live[8] = (float)(q->c < 0 && q->state != RC_IDLE ? -1 - q->at : q->c), g_live[9] = (float)q->n / FD_SR, g_live[10] = rc_in_peak(), g_live[11] = (float)q->src;
     }
     {   /* what moves a note's values (docs/M0-AUDIT.md 80): the random sources of the track's instrument (a kit's chosen pad's) as its newest note found
          * them, four of them; then how hard the track's newest note was struck, its pitch wheel (a half: at rest), its mod wheel and its pressure */

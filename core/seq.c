@@ -510,6 +510,7 @@ static int tl_locks(int h, const fd_tline *tl, float pos, fd_lock *out)
     return n;
 }
 static int fol(int h) { return P.afol >> h & 1; }       /* track (or strip) h follows its arrangement (517) */
+static int arr_ix(int h) { return rc_tl(h) ? -1 : m_arr_at(m_tl(&P, h), Q.apos); }      /* the item under the playhead; none while the track is recorded onto (593) */
 static void arr_now(int64_t at, int force)             /* (the strips' timelines too, at FD_NT + s: 515; those that follow it, 517) */
 {
     int t;
@@ -518,7 +519,7 @@ static void arr_now(int64_t at, int force)             /* (the strips' timelines
         if (!fol(t))
             continue;
         const fd_tline *tl = m_tl(&P, t);
-        const int i = m_arr_at(tl, Q.apos), want = i < 0 ? -1 : tl->arr[i].clip;
+        const int i = arr_ix(t), want = i < 0 ? -1 : tl->arr[i].clip;
         if (want < 0 && p->clip < 0 && p->queued == -1)
             continue;
         if (force || want != p->clip || (i >= 0 && (int)tl->arr[i].at == Q.apos)) {
@@ -586,7 +587,7 @@ void q_arr_follow(int h, int on)
     if (on && !(was >> h & 1) && Q.playing) {           /* back on its arrangement: from where the playhead is, at once */
         fd_play *p = QP(h);
         const fd_tline *tl = m_tl(&P, h);
-        const int i = m_arr_at(tl, Q.apos), want = i < 0 ? -1 : tl->arr[i].clip;
+        const int i = arr_ix(h), want = i < 0 ? -1 : tl->arr[i].clip;
         p->queued = (int8_t)(want < 0 ? -2 : want), p->qtick = Q.tick;
         p->qoff = i < 0 ? 0 : (int64_t)(Q.apos - (int)tl->arr[i].at + tl->arr[i].off) * FD_STEP + (Q.tick - (g_anext - FD_STEP));
         if (p->qoff < 0)
@@ -603,7 +604,7 @@ void q_arr_resync(int h)
     if (h < 0 || h >= FD_NT + 3 || !fol(h) || !Q.playing)
         return;
     p = QP(h), tl = m_tl(&P, h);
-    i = m_arr_at(tl, Q.apos), want = i < 0 ? -1 : tl->arr[i].clip;
+    i = arr_ix(h), want = i < 0 ? -1 : tl->arr[i].clip;
     if (p->queued != -1 ? p->queued == (want < 0 ? -2 : want) : p->clip == want)
         return;
     p->queued = (int8_t)(want < 0 ? -2 : want), p->qtick = Q.tick;
@@ -611,6 +612,34 @@ void q_arr_resync(int h)
     if (p->qoff < 0)
         p->qoff = 0;
 }
+void q_arr_landed(int h)
+{
+    fd_play *p = QP(h);
+    if (h >= 0 && h < FD_NT && fol(h) && Q.playing && p->clip < 0 && p->queued != -2)
+        p->queued = -1, p->qoff = 0;                    /* (the sixteenth about to begin says what is heard from it on: arr_now) */
+}
+/* the timeline's next bar (593): its clock and the song's need not share their bars, the playhead having been put anywhere */
+int64_t q_arr_bar(int *at)
+{
+    int64_t tk = g_anext;
+    int p = Q.apos, i;
+    if (p % 16 == 0 && Q.tick <= g_anext - FD_STEP) {   /* on one now */
+        *at = p;
+        return Q.tick;
+    }
+    for (i = 0; i < 17; i++, tk += FD_STEP) {
+        p++;
+        if (P.loop_n && p == (int)(P.loop_a + P.loop_n)) {
+            *at = (int)P.loop_a;
+            return tk;
+        }
+        if (p % 16 == 0)
+            break;
+    }
+    *at = p;
+    return tk;
+}
+int64_t q_arr_wrap(int64_t t1) { return Q.playing && P.loop_n && g_anext < t1 && Q.apos + 1 == (int)(P.loop_a + P.loop_n) ? g_anext : -1; }
 void q_arr_mode(int on)
 {
     int h;
@@ -640,7 +669,7 @@ static void sx_unhold(int s);
 void q_play(int on)
 {
     int t;
-    if (on && Q.rec && g_cin_bars && !g_cin_go && !Q.playing) {     /* counted in first: q_process starts the clock */
+    if (on && (Q.rec || rc_tl_go()) && g_cin_bars && !g_cin_go && !Q.playing) {     /* counted in first: q_process starts the clock */
         if (!g_cin_end)
             g_cin_from = Q.tick, g_cin_end = Q.tick + (int64_t)g_cin_bars * FD_BAR;
         return;
@@ -658,7 +687,7 @@ void q_play(int on)
                                                            those that follow it (517). The others pick up their session's clips */
             const fd_tline *tl = m_tl(&P, t);
             fd_play *p = QP(t);
-            const int i = m_arr_at(tl, Q.apos);
+            const int i = arr_ix(t);
             if (!fol(t))
                 continue;
             p->clip = (int8_t)(i < 0 ? -1 : tl->arr[i].clip), p->queued = -1;

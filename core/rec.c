@@ -58,6 +58,36 @@ int rc_start(int t, int c, int slot, int src, int lat, float *buf, int cap)
     return 1;
 }
 
+/* Onto a track's timeline (docs/M0-AUDIT.md 593). While the clock runs it waits for the timeline's next bar, which need not be the clock's: the playhead
+ * may have been put anywhere; looked for again before each stretch, so a move of the playhead or of the loop meanwhile is followed. While the clock stands it
+ * begins as the clock starts */
+int rc_start_tl(int t, int slot, int src, int lat, float *buf, int cap)
+{
+    if (!rc_start(t, -1, slot, src, lat, buf, cap))
+        return 0;
+    R.quant = 1, R.state = RC_WAIT, R.go = !Q.playing, R.at = Q.apos;
+    if (Q.playing)
+        R.start = q_arr_bar(&R.at);
+    return 1;
+}
+int rc_tl_on(void) { return R.c < 0 && (R.state == RC_ON || R.state == RC_END); }
+int rc_cut(void)
+{
+    if (!rc_tl_on())
+        return 0;
+    R.end = -1;
+    return 1;
+}
+int rc_tl(int t) { return rc_tl_on() && R.t == t; }
+int rc_tl_go(void) { return R.c < 0 && R.state == RC_WAIT && R.go; }
+void rc_tl_began(void)
+{
+    if (!rc_tl_go())
+        return;
+    R.go = 0, R.state = RC_ON, R.start = Q.tick, R.at = Q.apos;
+    q_arr_resync(R.t);                                  /* (its items are silent from here) */
+}
+
 /* A recording into a kit's pad (docs/M0-AUDIT.md 98) keeps no bars: it begins as it is asked for and ends as it is told */
 void rc_free(void)
 {
@@ -75,6 +105,13 @@ int rc_stop(void)
     }
     if (R.state != RC_ON && R.state != RC_END)
         return 0;
+    if (R.c < 0 && Q.playing) {
+        int at;
+        R.end = q_arr_bar(&at), R.state = RC_END;
+        if (R.end <= R.start)                           /* (asked to end on the very bar it began) */
+            R.end = R.start + FD_BAR;
+        return 1;
+    }
     if (R.quant && Q.playing) {
         const int64_t bars = (Q.tick - R.start) / FD_BAR + 1;
         R.end = R.start + bars * FD_BAR, R.state = RC_END;
@@ -125,6 +162,8 @@ static void land(int64_t at)
     g_landing = 0;
     if (R.state == RC_ON || R.state == RC_END)          /* it was refused: nothing is left recording for ever */
         rc_drop();
+    if (R.c < 0 && at >= 0)
+        q_arr_landed(R.t);                              /* (what it made lies behind the playhead) */
 }
 
 /* Before each stretch of frames is made (seq.c): t1 is the tick the stretch ends at, at how far into the block it
@@ -133,6 +172,37 @@ static void land(int64_t at)
 void rc_step(int64_t t1, int at)
 {
     g_cl = g_inl ? g_inl + at : 0, g_cr = g_inr ? g_inr + at : 0;
+    if (R.c < 0 && R.state != RC_IDLE) {                /* onto a timeline (593) */
+        int64_t w;
+        switch (R.state) {
+        case RC_WAIT:
+            if (R.go) {
+                if (Q.playing)
+                    rc_tl_began();
+                else if (!q_counting())                 /* the count-in was called off */
+                    rc_drop();
+            } else if (!Q.playing)
+                rc_drop();
+            else if ((R.start = q_arr_bar(&R.at)) < t1) {
+                R.state = RC_ON;
+                q_arr_resync(R.t);
+            }
+            break;
+        case RC_ON:
+        case RC_END:
+            w = q_arr_wrap(t1);                         /* the loop's end ends it, and it is heard as the loop comes round */
+            if (R.n + 64 > R.cap || !Q.playing)
+                land(-1);
+            else if (w >= 0 && w > R.start && (R.state == RC_ON || w <= R.end))
+                land(w);
+            else if (R.state == RC_END && R.end < t1)
+                land(R.end);
+            break;
+        default:
+            break;
+        }
+        return;
+    }
     switch (R.state) {
     case RC_WAIT:
         if (!Q.playing)

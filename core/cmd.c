@@ -629,12 +629,13 @@ int fd_rec_settle(void)
  * number of steps: ended early, the rest of its last step is silence; ended late, what lies past the last step is
  * still in the sound, past where the clip plays. The clip begins the input's lateness into the sound. Returns its
  * steps, or 0 */
+static int rec_land_tl(void);
 static int rec_land(void)
 {
     const fd_rec *q = rc_get();
     const int t = q->t, c = q->c, lat = q->lat;
     const double spf = FD_SR * 60.0 / ((double)P.bpm * 4.0);
-    fd_clip *cl = &P.t[t].clip[c];
+    fd_clip *cl = &P.t[t].clip[c < 0 ? 0 : c];
     int steps, body, n;
     if (P.t[t].type == TY_KIT && q->n >= 64 && q->slot >= 0 && q->slot < FD_NPAD) {
         /* A kit's pad (docs/M0-AUDIT.md 98): what was recorded is the pad's sound, where it lies, all of it. The pad
@@ -648,6 +649,8 @@ static int rec_land(void)
         rc_landed(q->n);
         return 1;
     }
+    if (c < 0)
+        return rec_land_tl();
     if (P.t[t].type != TY_AUDIO || q->n < 64) {         /* the track is something else by now, or next to nothing was recorded */
         rc_landed(0);
         return 0;
@@ -686,6 +689,67 @@ static int rec_land(void)
         else
             q_launch(t, c, 0);
     }
+    rc_landed(n);
+    return steps;
+}
+
+/* The land onto a timeline (docs/M0-AUDIT.md 593): clips of the timeline's own, sixteen bars at the most in each, laid where it was recorded; what was there gives
+ * way. A recording that ran from bar to bar is exactly its bars; one ended where it was told, the nearest whole number of sixteenths. One step of undo */
+static int rec_land_tl(void)
+{
+    const fd_rec *q = rc_get();
+    const int t = q->t, lat = q->lat;
+    const double spf = FD_SR * 60.0 / ((double)P.bpm * 4.0);
+    fd_tline *const tl = m_tl(&P, t);
+    fd_clip *const cls = P.t[t].clip;
+    int steps, n, from, body;
+    if (P.t[t].type != TY_AUDIO || q->n < 64 || m_own_slot(tl, cls) < 0 || tl->na >= FD_NARR) {
+        rc_landed(0);
+        return 0;
+    }
+    steps = q->end >= 0 ? (int)((q->end - q->start) / FD_STEP) : (int)floor((double)q->n / spf + 0.5);
+    steps = steps < 1 ? 1 : steps;
+    body = q->end >= 0 ? q->n : (int)ceil((double)steps * spf);
+    if (lat + body > q->cap)
+        body = q->cap - lat;
+    n = lat + (body > q->n ? body : q->n);
+    n = n > q->cap ? q->cap : n;
+    u_push_arr("RECORDING", t);
+    {   /* an item it lies within keeps both its sides: what comes after is an item of its own, as a split makes it */
+        const int i = m_arr_at(tl, q->at), end = q->at + steps;
+        if (i >= 0 && (int)tl->arr[i].at < q->at && (int)tl->arr[i].at + tl->arr[i].len > end && tl->na < FD_NARR) {
+            const fd_arr a = tl->arr[i];
+            const int cl = a.clip >= FD_NC ? m_own_copy(tl, cls, a.clip) : a.clip;
+            if (cl >= 0) {
+                tl->arr[i].len = (uint16_t)(q->at - (int)a.at);
+                m_arr_lay(tl, end, (int)a.at + a.len - end, cl, a.off + end - (int)a.at);
+                touch_clip(t, cl);
+            }
+        }
+    }
+    touch_track(t);
+    m_pad_sample(&P.t[t].slot[q->slot]);
+    d_sample_lend(t, q->slot, q->buf, n, q->name);
+    for (from = 0; from < steps; from += FD_NS) {
+        const int cl = m_own_slot(tl, cls), len = steps - from > FD_NS ? FD_NS : steps - from;
+        if (cl < 0 || tl->na >= FD_NARR)
+            break;
+        m_clip_init(&cls[cl]);
+        snprintf(cls[cl].name, sizeof cls[cl].name, "%.11s", q->name);
+        cls[cl].src = 255, cls[cl].used = 1;
+        m_au_fresh(&cls[cl]);
+        cls[cl].au = (uint8_t)(q->slot + 1);
+        cls[cl].as = (float)(((double)lat + from * spf) / n), cls[cl].ae = (float)(((double)lat + (from + len) * spf) / n);
+        if (cls[cl].ae > 1 && cls[cl].ae < 1.0001f)
+            cls[cl].ae = 1;
+        if (!(cls[cl].as < 0.9999f))
+            break;
+        cls[cl].len = (uint16_t)len, cls[cl].speed = 5;
+        m_clip_bound(&cls[cl]);
+        touch_clip(t, cl);
+        m_arr_lay(tl, q->at + from, len, cl, 0);
+    }
+    touch_arr(t);
     rc_landed(n);
     return steps;
 }
@@ -1092,7 +1156,7 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
     } else if (k->op == FC_PAD_SAMPLE) {                /* the sound into memory of its own */
         const int two = k->d == 2, frames = (nblob - 24) / (two ? 8 : 4);
         const int fold = two && k->t >= 0 && k->t < FD_NT && P.t[k->t].type == TY_AUDIO;     /* an audio track's clip plays one channel: two are made one */
-        if (blob && frames >= 2 && frames <= FD_SR * 60 && (p->pcm = malloc(sizeof(float) * (size_t)(frames + 4) * (two ? 2 : 1)))) {
+        if (blob && frames >= 2 && frames <= FD_SR * (k->t >= 0 && k->t < FD_NT && P.t[k->t].type == TY_AUDIO ? FD_SND_SECS_AU : FD_SND_SECS) && (p->pcm = malloc(sizeof(float) * (size_t)(frames + 4) * (two ? 2 : 1)))) {
             memcpy(p->name, blob, 24);
             p->name[23] = 0;
             memcpy(p->pcm, (const char *)blob + 24, sizeof(float) * (size_t)frames);
@@ -1115,8 +1179,10 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
             p->frames = frames;
         }
     } else if (k->op == FC_AUDIO_REC && k->a == 1) {    /* a recording begun: the most it can hold, silent. Where memory is locked (the Move) every page of it is there once it is taken, here, not found missing while it records */
-        const int cap = FD_SR * 60;
-        if ((p->pcm = malloc(sizeof(float) * (size_t)(cap + 4)))) {
+        int cap = FD_SR * (k->c < 0 ? FD_SND_SECS_AU : FD_SND_SECS);      /* (onto a timeline: four minutes, 593; where there is no room for that, what there is) */
+        while (!(p->pcm = malloc(sizeof(float) * (size_t)(cap + 4))) && cap > FD_SR * FD_SND_SECS)
+            cap /= 2;
+        if (p->pcm) {
             memset(p->pcm, 0, sizeof(float) * (size_t)(cap + 4));
             p->frames = cap;
         }
@@ -2200,6 +2266,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 
     /* ---------------------------------------------------------------- what plays */
     case FC_PLAY:                                       /* Play picks up the clips that were playing when it stopped, and no others: a track that was silent stays silent */
+        if (k->a == 2 && rc_cut())
+            rec_land();
         if (k->a == 2)
             q_from_top();
         else
@@ -2398,6 +2466,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         r->result = P.afol;
         break;
     case FC_ARR_SEEK:
+        if (rc_cut())                                   /* the playhead moved: what was recorded up to here is laid where it was (593) */
+            rec_land();
         if (k->d == 1)
             q_arr_seek16(k->a);
         else
@@ -5099,8 +5169,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         const fd_rec *q = rc_get();
         if (k->a == 1) {                                /* begin */
             int used = 0, slot = -1;
-            if (t < 0 || t >= FD_NT || c < 0 || c >= FD_NC)
+            if (t < 0 || t >= FD_NT || c < -1 || c >= FD_NC)
                 return refuse(r, "No such clip");
+            if (c < 0 && P.t[t].type != TY_AUDIO)
+                return refuse(r, "Sound is recorded onto an audio track's timeline");
+            if (c < 0 && Q.arec)
+                return refuse(r, "The session is being written into the arrangement: end that first");
+            if (c < 0 && (m_own_slot(m_tl(&P, t), P.t[t].clip) < 0 || m_tl(&P, t)->na > FD_NARR - 2))
+                return refuse(r, "No room on the timeline: a track has 64 items");
             if (P.t[t].type != TY_AUDIO && P.t[t].type != TY_KIT)
                 return refuse(r, "Sound is recorded into an audio track's clip or a kit's pad");
             if (k->b < 0 || k->b > RS_LAST || (k->b == RS_TRACK && P.t[t].type != TY_AUDIO) || (k->b > RS_TRACK && P.t[k->b - RS_OF(0)].type == TY_EMPTY))
@@ -5128,9 +5204,18 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     slot = i;
             if (slot < 0)
                 return refuse(r, "Every sound of that track is played by a clip: empty one first");
-            if (!g_prep || !g_prep->pcm || !rc_start(t, c, slot, k->b, k->d, g_prep->pcm, g_prep->frames))
+            if (!g_prep || !g_prep->pcm || !(c < 0 ? rc_start_tl(t, slot, k->b, k->d, g_prep->pcm, g_prep->frames) : rc_start(t, c, slot, k->b, k->d, g_prep->pcm, g_prep->frames)))
                 return refuse(r, "There was no memory to record into");
             g_prep->pcm = 0;                            /* the recorder's now */
+            if (c < 0) {
+                if (!(P.afol >> t & 1))
+                    q_arr_follow(t, 1), touch_project();      /* (recorded where it is heard: the track plays its timeline) */
+                if (!Q.playing) {
+                    q_play(1);                          /* counted in first, or at once */
+                    if (Q.playing)
+                        rc_tl_began();
+                }
+            }
             r->result = slot;
         } else if (k->a == 0) {                         /* end */
             const int how = rc_stop();

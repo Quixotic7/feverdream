@@ -4477,6 +4477,8 @@ void ui_words(char *out, int cap)
             snprintf(out, (size_t)cap, "Sampling. Recording %s into pad %d, %s. Press a pad to end it", c_rec_say(q->src), q->slot + 1, c_pad_name(t, q->slot));
         else if (k->type == TY_KIT)
             snprintf(out, (size_t)cap, "Sampling, %s. Track %d, %s, pad %d, %s. Press a pad to record into it", c_rec_say(C.rec_src), t + 1, k->name, (k->pad_sel & (FD_NPAD - 1)) + 1, c_pad_name(t, k->pad_sel & (FD_NPAD - 1)));
+        else if (c_rec_busy() && q->c < 0)
+            snprintf(out, (size_t)cap, "Sampling. Recording %s onto the timeline. Press a pad to end it", c_rec_say(q->src));
         else if (c_rec_busy())
             snprintf(out, (size_t)cap, "Sampling. Recording %s into clip %d. Press a pad to end it", c_rec_say(q->src), q->c + 1);
         else

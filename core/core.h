@@ -1324,7 +1324,9 @@ void rc_feed(const float *l, const float *r);          /* .. handed over by dsp.
                 /* the input, both sides as one; its left; its right; the engine's own mix before the master's level */
 typedef struct {
     volatile int state;
-    int t, c, slot, src, lat, quant, dead;
+    int t, c, slot, src, lat, quant, dead;      /* c -1: onto track t's timeline (593) */
+    int at;                     /* .. from this sixteenth of it; while it waits, the one it is to begin at */
+    int go;                     /* .. and it begins as the clock starts, which was standing */
     int cap, n, sound_n;        /* frames: its memory; written so far; the sound as its clip holds it */
     int64_t start, end;         /* the bars it began and ended on, in ticks; end -1: it ended where it was told */
     float *buf;
@@ -1337,6 +1339,14 @@ const fd_rec *rc_get(void);
 void rc_input(const float *l, const float *r);          /* the host: the input for the block about to be made, as long as the block. Not given: silence */
 float rc_in_peak(void);
 int rc_start(int t, int c, int slot, int src, int lat, float *buf, int cap);
+int rc_start_tl(int t, int slot, int src, int lat, float *buf, int cap);      /* onto the timeline (593) */
+int rc_tl(int t);               /* 1: track t is being recorded onto its timeline now, its items silent */
+int rc_tl_go(void);             /* 1: such a recording waits for the clock to start */
+void rc_tl_began(void);         /* seq.c: the clock has started; it begins where the playhead stands */
+int rc_tl_on(void);             /* 1: one is recording */
+int rc_cut(void);               /* 1: one is recording, and is to be landed now, whatever bar it was to end on: the playhead is about to move */
+#define FD_SND_SECS 60          /* the longest sound a place holds; an audio track's, longer: what is recorded onto a timeline, and a song's own tracks (593) */
+#define FD_SND_SECS_AU 240
 int rc_stop(void);
 void rc_drop(void);
 void rc_landed(int sound_n);
@@ -1530,6 +1540,9 @@ float q_arr_frac(void);
 void q_arr_rec(int on);                                 /* write what the session plays into the arrangement from the bar it is on */                                 /* how far through its bar the arrangement is, 0..1 */
 void q_process(float *l, float *r, int frames);
 int q_step(int t);                                      /* the playhead's step in its clip, or -1 */
+void q_arr_landed(int h);                               /* a recording onto h's timeline has just been laid behind the playhead: nothing of it is started there (593) */
+int64_t q_arr_bar(int *at);                             /* the tick the timeline's next bar begins at, or its loop's first sixteenth if that comes sooner; now, if it is on one. at: its sixteenth */
+int64_t q_arr_wrap(int64_t t1);                         /* the tick before t1 at which the timeline goes back to its loop's start; -1: none */
 int q_arr_pos(float *pos);                              /* the timeline's clock in sixteenths from its start; 0: neither playing nor being written */
 int q_lane_step(int t, int lane);                       /* a lane's own playhead, or the clip's when it has none */
 int q_page(int t);
