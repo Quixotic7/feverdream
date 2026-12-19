@@ -111,6 +111,7 @@ export const CALLS = {
   w_projcol: ["PROJECT_COLOUR", (col) => F(-1, -1, col)],
   w_audiolay: ["AUDIO_LAY", (t, c, at, place) => F(t, c, at, place)],      // the sound in a place into clip c, or (c -1) on the timeline from sixteenth at (565)
   w_audioclip: ["AUDIO_CLIP", (t, c, part, slot, v) => F(t, c, part, slot, 0, v)],
+  w_audiotrim: ["AUDIO_CLIP", (t, c, as, ae, len) => F(t, c, 3, Math.round(ae * 16777216), len, as)],      // the stretch from as to ae of the sound (past 1: silence), len steps long, at once (590)
   // a preset into track t: a synth's makes it the track's instrument; an effect's goes into the effect at place at, or with at -1 is added
   w_presetload: ["PRESET_LOAD", (t, at, text, chain = false, convert = false) => F(t, -1, at, (chain ? 1 : 0) | (convert ? 2 : 0), 0, 0, { blob: new TextEncoder().encode(text) })],      // convert: a rack makes the track a synth track first (7.4)      // chain: a synth's chain, its effects too (docs/M0-AUDIT.md 139)
   // a kit into kit track t: its pads, their routing and its effects
@@ -296,7 +297,7 @@ export function gesture() {
     flags: (name, k) => {
       if (name === "TRACK_COLOUR" || name === "AUDIO_LAY") return 0;      // (each choice a step of undo of its own: 559; each sound let go: 565)
       if (SEDIT(name, k)) { const key2 = "strip:" + k.a; if (seen.has(key2)) return FLAG_CONT; seen.add(key2); return 0; }
-      const clipEdit = (EDITS.has(name) && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));     // (a zone chosen is no edit: it leaves the gesture's step of undo alone)
+      const clipEdit = (EDITS.has(name) && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || ((k.dv === DV_SEQ || k.dv === 2) && k.c >= 0)));      // (dv 2 with a clip: LOOP's value, the audio clip's own, 589)     // (a zone chosen is no edit: it leaves the gesture's step of undo alone)
       if (!clipEdit) return FLAG_CONT;
       const key = k.t + ":" + (name === "ARR_LANE" || name === "ARR_SPAN" ? "timeline" : k.c);      // (a pencil's stroke, the chosen points taken out: one step, 530)
       if (seen.has(key)) return FLAG_CONT;

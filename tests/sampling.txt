@@ -31,7 +31,8 @@ shot 91-clip-no-sound
 tap 3                   # a press: the browser
 expect ov=3
 cc 14 2
-tap 3                   # the third sound there is: into a place no clip plays, and the clip plays it
+tap 3                   # the third sound there is: into a place no clip plays, and the clip plays it once it is read
+wait 300
 said LOADED HAT
 expect au=1
 wait 1300

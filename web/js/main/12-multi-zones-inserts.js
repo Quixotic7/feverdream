@@ -619,7 +619,17 @@ function drawChorus(x, y) {                           // two copies drifting aga
 // ---- an audio track's player, and the picture of a clip's sound that it and the clip editor share
 // The outline of the chosen clip's sound, w dots wide: the stretch that plays is in the track's colour and the rest
 // grey; in SLICE mode a tick stands where each piece begins; a white line runs where LOOP is reading. The left half
-// drags the stretch's start, the right half its end.
+// drags the stretch's start, the right half its end: a trim, as in Live (the owner, 590): the clip gets shorter or longer with it, so its speed and pitch
+// stay. With Cmd, or a second finger held, the clip keeps its length and what is left is stretched to fill it, as it was before. FREE plays at its own
+// speed whatever the stretch, so there only the mark moves
+function trimDrag(k, v, left) {                         // k: the stretch as the drag found it { as, ae, len, u }, u how much of the sound a step plays; v: where the mark would be. Gives [as, ae, len]
+  if (left) {
+    v = Math.max(0, Math.min(0.999, v));
+    if (k.ae >= 0.999) { const n = Math.max(1, Math.min(256, Math.ceil((1 - v) / k.u - 1e-4))); return [v, v + n * k.u, n]; }      // to the sound's very end: the start anywhere, the last step's rest silent
+    const n = Math.max(1, Math.min(256, Math.floor(k.ae / k.u + 1e-4), Math.round((k.ae - v) / k.u))); return [Math.max(0, k.ae - n * k.u), k.ae, n];      // its end is cut already: the start by whole steps, so the end stays where it is
+  }
+  const n = Math.max(1, Math.min(256, v >= 0.995 ? Math.ceil((1 - k.as) / k.u - 1e-4) : Math.round((v - k.as) / k.u))); return [k.as, k.as + n * k.u, n];
+}
 function soundPic(x, y, w, h, tall) {
   const t = sel.t, c = sel.c, q = clipOf(model, t, c), au = q.au, col = tcol(t), wv = S.wave, mode = par.get(0) ? val(par.get(0)) : 0;
   well(x - 1, y - 1, w + 2, h + 2);
@@ -639,8 +649,16 @@ function soundPic(x, y, w, h, tall) {
   rect(x + xe - 1, y, 1, h, INK); rect(x + xe - 4, y + h - 3, 4, 3, INK);
   if (S.live[0] >= 0 && S.live[2] === c && S.state[0] > 0) rect(x + Math.round(S.live[0] * (w - 1)), y, 1, h, "#ffffff");
   const mid = (xs + xe) >> 1, pc = (v) => Math.round(v * 100) + " percent";
-  hit(x, y, mid, h, { tip: "The stretch starts " + pc(as) + " of the way into the sound. Drag across to move where it starts", start: () => as, drag: (d, v0) => send("w_audioclip", t, c, 1, 0, Math.max(0, Math.min(ae - 0.005, v0 + d.dx / w))), menu: () => audioMenu(t, c) });
-  hit(x + mid, y, w - mid, h, { tip: "The stretch ends " + pc(ae) + " of the way into the sound. Drag across to move where it ends", start: () => ae, drag: (d, v0) => send("w_audioclip", t, c, 2, 0, Math.max(as + 0.005, Math.min(1, v0 + d.dx / w))), menu: () => audioMenu(t, c) });
+  const how = mode === 2 ? "" : ". Drag to trim: the clip's length goes with it, its pitch stays. With " + CMDKEY + ", or a second finger, the clip keeps its length and the sound is stretched to fill it";
+  const trim = (left) => ({ start: () => ({ as: au[1], ae: au[2], len: q.len, u: (au[2] - au[1]) / q.len, was: "" }),
+    drag: (d, k) => {
+      const v = (left ? k.as : Math.min(1, k.ae)) + d.dx / w;
+      if (mode === 2 || cmdHeld) { k.was = "s"; return send("w_audioclip", t, c, left ? 1 : 2, 0, left ? Math.max(0, Math.min(Math.min(1, au[2]) - 0.005, v)) : Math.max(au[1] + 0.005, Math.min(1, v))); }
+      const r = trimDrag(k, v, left), key = r.join(); if (key === k.was) return;
+      k.was = key; k.n = r[2]; if (send("w_audiotrim", t, c, r[0], r[1], r[2]) !== false) say((left ? "IT STARTS " + pc(r[0]).toUpperCase() + " IN: " : "IT ENDS " + pc(Math.min(1, r[1])).toUpperCase() + " IN: ") + lenWords(r[2]) + ", AT THE SAME PITCH.");
+    }, menu: () => audioMenu(t, c) });
+  hit(x, y, mid, h, { tip: "The stretch starts " + pc(as) + " of the way into the sound" + (how || ". Drag across to move where it starts"), ...trim(true) });
+  hit(x + mid, y, w - mid, h, { tip: "The stretch ends " + pc(ae) + " of the way into the sound" + (how || ". Drag across to move where it ends"), ...trim(false) });
 }
 // how far from its own speed REPITCH plays the chosen clip's stretch, in semitones; null when that is not known
 function loopShift() {

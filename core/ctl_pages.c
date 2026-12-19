@@ -711,7 +711,7 @@ void ov_press(void)
                                                            goes; then the chosen clip plays it. Undo gives the clip back what it played */
             int used = 0, place = -1, i;
             c_ov_item(C.ov_sel, b, sizeof b);
-            for (i = 0; i < FD_NC; i++)
+            for (i = 0; i < FD_NCA; i++)                /* (the timeline's own clips play them too: 588) */
                 if (t->clip[i].au)
                     used |= 1 << (t->clip[i].au - 1);
             for (i = 0; i < 16 && place < 0; i++)
@@ -727,9 +727,7 @@ void ov_press(void)
                 refused();
                 return;
             }
-            keep("CLIP SOUND");
-            if (clip(FC_AUDIO_CLIP, 0, place, 0, 0))
-                msg("LOADED", b);
+            c_snd_lay(C.trk, T()->clip_sel, place, b);
             return;
         }
         if (C.br.zones && !strncmp(path, "builtin:", 8)) {     /* (a starter sound is in the program, not a file a zone can read) */

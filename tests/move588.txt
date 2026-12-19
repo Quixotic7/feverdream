@@ -1,0 +1,38 @@
+# A sound loaded on the Move into an audio clip keeps its own length and speed (docs/M0-AUDIT.md 588), and a LOOP value turned there is a step of undo
+# of its own: the clip and its sound stay (589).
+speech 1
+tap 42                  # track 2
+cc 49 127               # Shift + Step 4: the track's type, down to AUDIO
+step 4
+cc 49 0
+cc 14 3
+tap 3
+expect type=3
+wait 1300
+tap 3                   # into LOOP, the wheel back, the browser, the third sound
+cc 14 127
+tap 3
+cc 14 2
+tap 3
+wait 300
+said Loaded HAT into clip 1, 1 step
+expect au=1
+expect len=1            # (it was sixteen: a hat stretched over a bar)
+tap 51
+tap 3                   # LOOP again, the wheel on to its values: knob 1, MODE
+cc 14 1
+note 0 127
+cc 71 6
+cc 71 6
+said SLICE
+note 0 0
+wait 400
+expect au=1
+tap 56
+said UNDO LOOP
+expect au=1
+expect len=1
+tap 56
+said UNDO CLIP SOUND
+expect au=0
+expect len=16

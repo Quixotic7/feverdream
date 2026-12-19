@@ -519,51 +519,64 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
   if (showMaster && strip >= 0) return fileOnStrip(file);     // (the picker answering while a return or the master is shown: X3, 352)
   if (model && isZones(sel.t)) return zonesLoadFiles(sel.t, [file]);
   if (isInstrument(file.name)) return say("AN INSTRUMENT NEEDS ITS RECORDINGS TOO. LOAD ITS WHOLE FOLDER: MULTISAMPLE IN THE BROWSER, LOAD A FOLDER.");
-  const T = tr(sel.t);
-  if (T.type === 4) { say((names[sel.t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST."); return; }
-  if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[sel.t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[sel.t] || "") + " IS A SYNTH."); return; }
+  const t = sel.t, T = tr(t);      // (the track as the file was let go: reading it takes a moment, and another may be chosen meanwhile, 591)
+  if (T.type === 4) { say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST."); return; }
+  if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
   try {
-    const buf = await decodeSound(await file.arrayBuffer(), wavesLike(model.tracks[sel.t])), n = buf.n, data = buf.data, ch = buf.ch;
+    const buf = await decodeSound(await file.arrayBuffer(), wavesLike(model.tracks[t])), n = buf.n, data = buf.data, ch = buf.ch;
     if (T.type === 3) {                                // an audio track: into the chosen clip, which is made as long as the sound
-      const t = sel.t, nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
+      const nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
       audioInto(t, spot || ownSpot(t), nm2 + (buf.length > n ? " (ITS FIRST MINUTE)" : ""), (at) => {
         keepFile(t, at, { t, slot: at, name: nm2, data: data.slice(), ch });
         keepSamples(); dirty = true;
         send("w_sample", t, at, data, nm2, ch);
       });
-      say("LOADED " + nm2 + " INTO CLIP " + (c + 1) + ": " + (n / 44100).toFixed(2) + " SECONDS, " + (steps >= 16 ? steps / 16 + (steps === 16 ? " BAR" : " BARS") : steps + " STEPS") + (buf.length > n ? ". ONLY ITS FIRST MINUTE WAS KEPT." : "."));
-      return;
+      return;                                           // (said as it lands: soundLandWatch. The words here named a clip this function no longer knew, and so said the file could not be read: 591)
     }
     const name = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
-    if (wavesLike(model.tracks[sel.t])) {             // WAVES: into one of its sixteen, which the oscillator last touched then reads as its table (docs/DEVICES-PLAN.md 5.3)
-      const o = wvOsc, place = wvPlace(sel.t, o);
-      keepFile(sel.t, place, { t: sel.t, slot: place, name, data: data.slice(), ch, rate: buf.rate || 0 });
+    if (wavesLike(model.tracks[t])) {             // WAVES: into one of its sixteen, which the oscillator last touched then reads as its table (docs/DEVICES-PLAN.md 5.3)
+      const o = wvOsc, place = wvPlace(t, o);
+      keepFile(t, place, { t: t, slot: place, name, data: data.slice(), ch, rate: buf.rate || 0 });
       keepSamples(); dirty = true;
-      send("w_sample", sel.t, place, data, name, ch, buf.rate || 0);
+      send("w_sample", t, place, data, name, ch, buf.rate || 0);
       wvSetTab(o, WVBUILT + place);
       say("LOADED " + name + " INTO SOUND " + (place + 1) + ": OSCILLATOR " + "AB"[o] + "'S TABLE, CUT INTO " + (par.get(64) && val(par.get(64)) ? "64 CYCLES AT ITS PITCH." : "FRAMES OF 2048 SAMPLES."));
       return;
     }
-    const slot = T.type !== 2 ? poolSlot(sel.t) : asNew ? layNew(sel.t, curPad()) : curSlot(sel.t);       // a kit: the chosen pad's chosen layer, or one more layer on that pad
+    const slot = T.type !== 2 ? poolSlot(t) : asNew ? layNew(t, curPad()) : curSlot(t);       // a kit: the chosen pad's chosen layer, or one more layer on that pad
     if (slot < 0) return;
-    keepFile(sel.t, slot, { t: sel.t, slot, name, data: data.slice(), ch });
+    keepFile(t, slot, { t: t, slot, name, data: data.slice(), ch });
     keepSamples(); dirty = true;
-    send("w_sample", sel.t, slot, data, name, ch);
-    say("LOADED " + name + (T.type === 2 ? " INTO " + slotWords(sel.t, slot) : "") + (ch === 2 ? ", IN STEREO" : ""));
+    send("w_sample", t, slot, data, name, ch);
+    say("LOADED " + name + (T.type === 2 ? " INTO " + slotWords(t, slot) : "") + (ch === 2 ? ", IN STEREO" : ""));
   } catch (err) { say("COULD NOT READ " + file.name.toUpperCase().slice(0, 40)); }
 }
 // A sound file let go on the page, or chosen in the picker, while a return or the master is shown: the hidden track is not the one shown,
 // and a return holds no sound: nothing changes, and it is said (BETA-18-REVIEW-4 X3, 352). Your samples (the browser's SAMPLES) and FIZZ's
 // sounds as always
-const fileOnStrip = (file) => say(SNAME[strip] + " HOLDS EFFECTS AND MODULATORS ONLY: " + String(file.name).toUpperCase().slice(0, 40) + " IS NEITHER.");
+const fileOnStrip = (file, s = strip) => say(SNAME[s] + " HOLDS EFFECTS AND MODULATORS ONLY: " + String(file.name).toUpperCase().slice(0, 40) + " IS NEITHER.");
 let pickNew = false;                                    // the picker was opened for one more layer
 picker.addEventListener("change", () => { loadFile(picker.files[0], pickNew); pickNew = false; picker.value = ""; });
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("dragover", (e) => { if (S && view === "main") { const p = at(e); if (p.x !== mouse.x || p.y !== mouse.y) mouse = p; } });      // (so the folder a file is held over shows, as it does for a sound carried from a sampler)
 addEventListener("drop", (e) => {
   e.preventDefault();
-  const files = [...e.dataTransfer.files];
+  const files = [...e.dataTransfer.files], upper = (p) => p.y < TABY && !bigOver();
   if (S && view === "main" && files.length) { mouse = at(e); draw(now); if (!PHONE && ui.bopen && mouse.x < BWID && bcat === "SAMPLES") return filesToLib(files); }
+  // let go over a track's column or row: that track, whichever is chosen (the owner, 591: a file let go on a kit went into the audio clip chosen elsewhere). What cannot
+  // hold it says so, and nothing changes anywhere
+  const over = S && model && view === "main" && files[0] && !/\.(fizzsnd|fizzlib)$/i.test(files[0].name) && upper(mouse) ? dropTrack() : -1;
+  if (over >= 8) return fileOnStrip(files[0], over - 8);
+  if (over >= 0 && (over !== sel.t || showMaster)) {
+    const T = tr(over), nm = trackName(over);
+    if (!isInstrument(files[0].name)) {
+      if (T.type === 4) return say(nm + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
+      if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[over]) && !isZones(over)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
+    }
+    const spot0 = T.type === 3 ? audioSpot(over) : null;
+    select(over, Math.max(0, Math.min(15, T.clip)));
+    if (T.type === 3) return loadFile(files[0], false, spot0);
+  }
   if (S && model && showMaster && strip >= 0 && files[0] && !/\.(fizzsnd|fizzlib)$/i.test(files[0].name)) return fileOnStrip(files[0]);     // (a return or the master shown: X3, 352)
   if (S && model && isZones(sel.t) && !/\.(fizzsnd|fizzlib)$/i.test(files[0] ? files[0].name : "")) return zonesLoadFiles(sel.t, files);
   if (S && model && isWaves(sel.t) && wvDropAt) for (const [dx, dy, dw, dh, o] of wvDropAt) if (mouse.x >= dx && mouse.x < dx + dw && mouse.y >= dy && mouse.y < dy + dh) wvOsc = o;      // let go on an oscillator: its table

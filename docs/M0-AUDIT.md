@@ -18663,4 +18663,32 @@ paste, every value with them. By whole steps a note keeps its nudge. Tests: `cli
 - Any of them dragged moves them all, by the steps' grid and the rows shown; Alt copies. They stop at the clip's ends and the top and bottom row.
 - Cmd+C, Cmd+X, Cmd+V: after themselves, from the next beat, or in another clip at the steps they had. The right-click list, which the grid had not: the same, with PASTE
   HERE and CHOOSE ALL. With several chosen a press on an empty place lets them go and puts no note there.
-Self-test `many586`, by mouse and finger events; `docs/WEB.md`: the ordered run is 80. Not tried: a finger on an iPad itself.
+Self-test `many586`, by mouse and finger events; `docs/WEB.md`: the ordered run was 80 with it. Not tried: a finger on an iPad itself.
+
+## 588. A sound loaded on the Move keeps its own length and speed (the Nettle review's 3; the owner, 19 December: "Start all four")
+
+The Move gave its clip the sound and left the length as it was, so a hat of a tenth of a second filled a bar and a GRAB of four bars played in one. It asks for
+AUDIO_LAY now, as the page does, and asks again until the host has read the file (`c_snd_lay`, `snd_tick`, `core/ctl_sampling.c`); LOADED is said then, with how
+long the clip is. Both looked for a free place among the session's clips alone and could take one a clip of the timeline plays: all are looked at.
+Tests: `tests/move588.txt`, `tests/sampling.txt`.
+
+## 589. A LOOP value is a step of undo (the Nettle review's 1)
+
+LOOP's values are the clip's since 574, but turning one kept no step: undo took back whatever was done before it, the clip with its sound, and the value stayed. A
+turn or a press is one step now, on the page and on the Move (`LOOP`). Tests: `audio-test`, `tests/move588.txt`, self-test `four588`.
+
+## 590. The marks of an audio clip's stretch trim (the Nettle review's 5; the owner)
+
+Dragging a mark left the clip's length, so REPITCH changed the pitch: a quarter off the front was 4.9 semitones down. The length goes with the mark now and the pitch
+stays; with Cmd, or a second finger held, it is as it was. In FREE only the mark moves, as before.
+- Where the stretch reaches the sound's end, its start goes anywhere and the last step's rest is silent; where the end is cut already, the start goes by whole steps.
+  The end goes by whole steps, or to the sound's very end.
+- AUDIO_CLIP 3 sets both marks and the length at once (`audio_trim`). An item of the timeline as long as its own clip stays so, and stops at the next item; one step of undo
+  for both. Tests: `audio-test`; self-test `four588`.
+
+## 591. A sound file let go on a track's column or row goes to that track (the Nettle review's 4)
+
+Only an audio track was looked for under the pointer; a file let go on a kit went into the chosen clip of an audio track elsewhere. The track under the pointer is the one
+now, and is chosen. A synth, an empty track, a return and the master say they cannot hold it, and nothing changes. The file is read for the track it was let go
+on, whichever is chosen by the time it is read. A file let go on an audio track was loaded and then said to be unreadable: the words named things that
+function no longer had. Self-test `four588`; `docs/WEB.md`: the ordered run is 81.

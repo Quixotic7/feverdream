@@ -276,7 +276,7 @@ void grab_go(int place)
         place = 0;
     else if (k->type == TY_AUDIO) {                     /* a place of the track's sixteen that no clip plays, as a recording takes */
         int used = 0, i;
-        for (i = 0; i < FD_NC; i++)
+        for (i = 0; i < FD_NCA; i++)                    /* (the timeline's own clips play them too: 588) */
             if (k->clip[i].au)
                 used |= 1 << (k->clip[i].au - 1);
         for (place = -1, i = 0; i < 16 && place < 0; i++)
@@ -308,6 +308,47 @@ void grab_turn(int d)
     if (was != C.set_grab)
         setup_say(ST_GRAB);
 }
+/* A sound put in a place of an audio track's sixteen, into its clip (docs/M0-AUDIT.md 588): as long as it is itself, at its own speed, as the page gives it (AUDIO_LAY).
+ * The host reads a file after the command that names it, so it is asked again until it has */
+static void snd_try(void)
+{
+    const char *const was = g_keep;
+    int ok;
+    g_keep = C.snd_said ? "GRAB" : "CLIP SOUND";
+    ok = cmdq(FC_AUDIO_LAY, C.snd_t, C.snd_c, -1, 0, C.snd_place, 0, 0, 0, 0);
+    g_keep = was;
+    if (ok && R.result <= 0) {
+        C.snd_next = C.now + 60;
+        if ((int32_t)(C.now - C.snd_until) < 0)
+            return;
+        C.snd_on = 0;
+        toast("NOT DONE", "");
+        say("%s could not be read", C.snd_said ? "That sound" : C.snd_name);
+        return;
+    }
+    C.snd_on = 0;
+    if (!ok) {
+        refused();
+        return;
+    }
+    if (!C.snd_said) {
+        const int n = P.t[C.snd_t].clip[C.snd_c].len;
+        msg("LOADED", C.snd_name);
+        if (n % 16 == 0) say("Loaded %s into clip %d, %d bar%s", C.snd_name, C.snd_c + 1, n / 16, n == 16 ? "" : "s");
+        else say("Loaded %s into clip %d, %d step%s", C.snd_name, C.snd_c + 1, n, n == 1 ? "" : "s");
+    }
+}
+void c_snd_lay(int t, int c, int place, const char *name)
+{
+    C.snd_on = 1, C.snd_t = t, C.snd_c = c, C.snd_place = place, C.snd_said = !name, C.snd_until = C.now + 15000;
+    snprintf(C.snd_name, sizeof C.snd_name, "%s", name ? name : "");
+    snd_try();
+}
+void snd_tick(void)
+{
+    if (C.snd_on && (int32_t)(C.now - C.snd_next) >= 0)
+        snd_try();
+}
 void c_grab_done(int ok, int bars, const char *err)
 {
     const int t = C.grab_t & (FD_NT - 1);
@@ -320,10 +361,8 @@ void c_grab_done(int ok, int bars, const char *err)
     }
     C.grab = 0;
     snprintf(b, sizeof b, "%d BAR%s", bars, bars == 1 ? "" : "S");
-    if (k->type == TY_AUDIO) {
-        keep("GRAB");
-        clipx(FC_AUDIO_CLIP, t, k->clip_sel, 0, C.grab_place, 0, 0);
-    }
+    if (k->type == TY_AUDIO)
+        c_snd_lay(t, k->clip_sel, C.grab_place, 0);
     toast("GRABBED", b);
     if (k->type == TY_KIT) say("The last %d bar%s on pad %d", bars, bars == 1 ? " is" : "s are", C.grab_place + 1);
     else if (k->type == TY_AUDIO) say("The last %d bar%s in clip %d", bars, bars == 1 ? " is" : "s are", k->clip_sel + 1);
@@ -1036,6 +1075,8 @@ static void enc_turned(int i, int d)
         const int sx = DV_RET_BUS(g.dv) >= 0 ? DV_RET_BUS(g.dv) : DV_SFX_S(g.dv) >= 0 ? DV_SFX_S(g.dv) : DV_SMIX_S(g.dv) >= 0 ? DV_SMIX_S(g.dv) : DV_SMOD_S(g.dv);
         if (g.dv == DV_SEQ && g.p->id >= CL_SPEED)
             keep_once("CLIP VALUE");
+        if (g.dv == DV_SOUND && P.t[g.track & (FD_NT - 1)].type == TY_AUDIO)
+            keep_once("LOOP");                          /* (the clip's own value, a step of undo a turn: 589) */
         if (sx >= 0 && DV_SMOD_S(g.dv) < 0 && Q.rec && Q.playing && Q.sx[sx].clip == (int)P.ssel[sx] && Q.sxcur[sx] >= 0) {     /* a strip's value with Record on and its clip playing: a lock on the step that plays, in the strip's clip (34 E) */
             keep_once("LOCK");
             if (!cmdq(FC_SLOCK, -1, -1, g.dv, sx, -1, g.p->id, nv, 0, 0)) {

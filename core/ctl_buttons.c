@@ -823,6 +823,7 @@ void c_tick(uint32_t now)
     fad_tick();
     rec_watch();
     rnew_watch();
+    snd_tick();
     br_tick();
     multi_tick();
     zones_tick();

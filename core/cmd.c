@@ -2035,6 +2035,43 @@ static void au_give(fd_clip *cl, int place, double n16, int from, int len)
     cl->len = (uint16_t)len;
     m_clip_bound(cl);
 }
+/* AUDIO_CLIP 3 (docs/M0-AUDIT.md 590): where the stretch starts, where it ends and how many steps it lasts, at once. An item that was as long as its own clip stays so */
+static int audio_trim(const fd_cmd *k, fd_reply *r)
+{
+    static const float R[FD_NSPEED] = { 16, 8, 4, 2, 4.0f / 3, 1, 2.0f / 3, 0.5f };      /* sixteenths a step, by the clip's speed */
+    const int t = k->t, c = k->c;
+    fd_clip *const cl = &P.t[t].clip[c];
+    fd_tline *const tl = m_tl(&P, t);
+    const float as = k->v, ae = (float)((double)k->b / 16777216.0);
+    const int was16 = (int)lroundf(cl->len * R[cl->speed & 7]);
+    int i, j, now16;
+    if (!cl->au)
+        return refuse(r, "That clip holds no sound");
+    if (!(as >= 0 && as < 1) || !(ae > as + 1e-5f) || ae > FD_AE_MAX || k->d < 1 || k->d > FD_NS)
+        return refuse(r, "No such stretch of the sound");
+    now16 = (int)lroundf(k->d * R[cl->speed & 7]);
+    if (!(k->flags & FD_CF_CONT) && c >= FD_NC) {       /* its items with it, one step of undo for both */
+        u_group_begin(g_name ? g_name : "TRIM");
+        u_push_arr("TRIM", t);
+        u_push("TRIM", t, c);
+        u_group_end();
+        touch_clip(t, c);
+    } else
+        edit(k, t, c);
+    cl->as = as, cl->ae = ae, cl->len = (uint16_t)k->d;
+    m_clip_bound(cl);
+    for (i = 0; i < tl->na && c >= FD_NC && now16 >= 1 && now16 != was16; i++) {
+        int n = now16;
+        if (tl->arr[i].clip != c || tl->arr[i].off || tl->arr[i].len != was16)
+            continue;
+        for (j = 0; j < tl->na; j++)                    /* (never over the next one) */
+            if (tl->arr[j].at > tl->arr[i].at && (int)(tl->arr[j].at - tl->arr[i].at) < n)
+                n = (int)(tl->arr[j].at - tl->arr[i].at);
+        tl->arr[i].len = (uint16_t)n;
+        touch_arr(t);
+    }
+    return 1;
+}
 static int audio_lay(const fd_cmd *k, fd_reply *r)
 {
     const int t = k->t, c = k->c, place = k->b;
@@ -4135,9 +4172,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     dev_set(t, dv, SC_TIME, (float)b[SCB_TIME2] / 30000.0f);
                     b[SCB_TIME2] = (int16_t)(now * 30000.0f + 0.5f);
                 }
+                if (dv == DV_SOUND && tr->type == TY_AUDIO)     /* (the clip's own: 574; and a step of undo, as its notes' are: 589) */
+                    edit(k, t, tr->clip_sel % FD_NCA);
                 dev_set(t, dv, k->a, v);
-                if (dv == DV_SOUND && tr->type == TY_AUDIO)     /* (the clip's own: 574) */
-                    touch_clip(t, tr->clip_sel % FD_NCA);
             }
         }
         tr->pad_sel = pad0, tr->clip_sel = clip0, tr->lay_sel = lay0;
@@ -5035,8 +5072,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         fd_clip *cl = &P.t[t].clip[c];
         if (P.t[t].type != TY_AUDIO)
             return refuse(r, "Only an audio track's clips hold sound");
-        if (k->a < 0 || k->a > 2)
+        if (k->a < 0 || k->a > 3)
             return refuse(r, "No such part of an audio clip");
+        if (k->a == 3)
+            return audio_trim(k, r);
         if (k->a == 0 && k->b >= 16)
             return refuse(r, "An audio track holds sixteen sounds");
         {                                               /* a clip given the sound just put in its place joins that step: one undo gives both back (docs/M0-AUDIT.md 132) */

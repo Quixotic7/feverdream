@@ -3199,6 +3199,40 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.many586Result = out; console.log("SEVERAL AT ONCE page check", JSON.stringify(out));
     return out;
   },
+  // Beta 22's four (docs/M0-AUDIT.md 589 to 591): LOOP's values undone by themselves; a sound file let go on a track's column goes to that track; the stretch's
+  // marks trim, and with Cmd stretch. -> fdSelfTest.four588Result
+  four588: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f) => { for (let i = 0; i < 60 && !f(); i++) await wait(50); await wait(60); frame1(); return !!f(); };
+    const heard = () => (flash && flash.text) || "", t = 6, cl = () => clipOf(model, t, 0), lp = (i) => (cl().lp ? cl().lp[i] : null);
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const pull = async (x0, y0, x1, o = {}) => { ev("pointermove", x0, y0, o); frame1(); ev("pointerdown", x0, y0, o); for (let i = 1; i <= 6; i++) { ev("pointermove", x0 + Math.round((x1 - x0) * i / 6), y0, o); frame1(); await wait(20); } ev("pointerup", x1, y0, o); await wait(250); frame1(); };
+    const file = (name, secs, hz) => new File([wavFloat(Float32Array.from({ length: Math.round(44100 * secs) }, (_, i) => 0.5 * Math.sin(i * hz)), 44100, 1)], name, { type: "audio/wav" });
+    const letGo = async (f, x, y) => { const dt = new DataTransfer(), r = cv.getBoundingClientRect(); dt.items.add(f); window.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, bubbles: true, cancelable: true })); await wait(500); frame1(); };
+    if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    const bop = ui.bopen, tab0 = ui.tab; ui.bopen = false; setArrange(false); send("w_tracktype", t, 3); send("w_arrback"); await wait(500); select(t, 0); frame1(); frame1();
+    // a file onto the audio track's slot: its clip, as long as itself, a bar, and the words say so
+    const X = (q) => TOPX + q * CW + 20, Y = rowY(0) + 3, bpm = S.state[1]; await letGo(file("TWO.WAV", 240 / bpm, 0.05), X(t), Y); out.audio = await till(() => !!cl().au && !layWaits.length); out.len = cl().len === 16; out.words = !/COULD NOT/.test(heard()) && /TWO/.test(heard());
+    const snd = JSON.stringify([cl().au, model.tracks[t].sounds]);
+    // onto a kit's column with the audio clip chosen: the kit's pad, and the audio track as it was
+    const kit = [0, 1, 2, 3, 4, 5].find((q) => tr(q).type === 2), syn = [0, 1, 2, 3, 4, 5].find((q) => tr(q).type === 0 && !smpLike(tr(q)) && !wavesLike(model.tracks[q])); out.have = kit >= 0 && syn >= 0;
+    select(t, 0); frame1(); await letGo(file("HITX.WAV", 0.2, 0.3), X(kit), Y); out.kit = await till(() => [...userSamples.values()].some((q) => q.t === kit && q.name === "HITX")); out.kitShown = sel.t === kit; out.kitLeft = JSON.stringify([cl().au, model.tracks[t].sounds]) === snd;
+    // onto a synth's: refused in words, nothing changed, the track chosen stays
+    select(t, 0); frame1(); await letGo(file("NOPE.WAV", 0.2, 0.3), X(syn), Y); out.synth = / IS A SYNTH\. A SAMPLE GOES ON /.test(heard()) && sel.t === t && JSON.stringify([cl().au, model.tracks[t].sounds]) === snd;
+    // MODE turned, undone: the clip stays
+    gest.begin(); send("w_set", t, 2, 0, 3); await till(() => lp(0) === 3); gest.begin(); send("w_undo", 0); out.undo = await till(() => lp(0) === 0) && !!cl().au && cl().len === 16;
+    // the marks: a quarter off the front, then off the end, at the same pitch; with Cmd the length stays
+    ui.tab = 1; frame1(); frame1(); const pic = (w) => hits.find((h) => new RegExp("^The stretch " + w).test(h.tip || "") && h.drag), unit = () => (cl().au[2] - cl().au[1]) / cl().len, u0 = unit();
+    let a = pic("starts"), b = pic("ends"); out.pic = !!a && !!b; if (out.pic) {
+      const w = a.w + b.w, y = a.y + 12; await pull(a.x + 6, y, a.x + 6 + Math.round(w / 4)); out.start = cl().len === 12 && Math.abs(cl().au[1] - 0.25) < 0.01 && Math.abs(unit() - u0) < 1e-4; out.said = /^IT STARTS 25 PERCENT IN: 12 STEPS, AT THE SAME PITCH\.$/.test(heard());
+      b = pic("ends"); await pull(b.x + b.w - 8, y, b.x + b.w - 8 - Math.round(w / 4)); out.end = cl().len === 8 && Math.abs(cl().au[2] - 0.75) < 0.01 && Math.abs(unit() - u0) < 1e-4;
+      gest.begin(); send("w_undo", 0); out.undoEnd = await till(() => cl().len === 12); send("w_undo", 0); out.undoStart = await till(() => cl().len === 16 && cl().au[1] === 0);
+      const cmd = MAC ? { metaKey: true } : { ctrlKey: true }; frame1(); a = pic("starts"); await pull(a.x + 6, y, a.x + 6 + Math.round(w / 4), cmd); out.stretch = cl().len === 16 && Math.abs(cl().au[1] - 0.25) < 0.01;
+    }
+    ui.tab = tab0; ui.bopen = bop; altHeld = cmdHeld = false; await wait(100);
+    const want = ["audio", "len", "words", "have", "kit", "kitShown", "kitLeft", "synth", "undo", "pic", "start", "said", "end", "undoEnd", "undoStart", "stretch"]; out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join(); out.heard = heard(); out.clip = JSON.stringify([cl().au, cl().len]);
+    window.fdSelfTest.four588Result = out; console.log("BETA 22'S FOUR page check", JSON.stringify(out));
+    return out;
+  },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
   // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
   top567: async () => {
@@ -4717,7 +4751,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

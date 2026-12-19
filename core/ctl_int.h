@@ -295,6 +295,8 @@ void home(void);
 int lo_has(int lo, int c);
 int lo_clip(int lo);
 int lo_plays(int lo, int c);
+void c_snd_lay(int t, int c, int place, const char *name);      /* the sound in a place, into clip c at its own length, once it has been read (588); name 0: said already */
+void snd_tick(void);
 int c_rec_new(void);                            /* REC_CLIP into the chosen track's chosen slot, said and shown (576) */
 int c_rec_takes(int t);
 void arrows(int d);

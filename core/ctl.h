@@ -150,6 +150,9 @@ typedef struct {
     int load_all;                       /* asked of app.c, which may touch files: a track's sounds read again; one more than the track */
     /* keeping (docs/DESIGN.md 6.8, docs/M0-AUDIT.md 44) */
     /* What the Move's controls were missing (docs/M0-AUDIT.md 99) */
+    int snd_on, snd_t, snd_c, snd_place, snd_said;      /* a sound on its way into an audio clip (588): waited for, its track, clip and place; said already (Grab) */
+    uint32_t snd_until, snd_next;
+    char snd_name[24];
     int grab, grab_ask, grab_t, grab_bars, grab_place;  /* Grab is armed; asked of app.c: one more than the place; its track; how many bars */
     int set_grab, set_count, set_clock, set_recq, set_metro;
     int set_wheel;                      /* settings, WHEEL: 0 ONE DEVICE, 1 ALL DEVICES, inside a device's pages the wheel goes on to the next device's (docs/mockups/move-screen 33) */
