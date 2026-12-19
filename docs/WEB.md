@@ -43,9 +43,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 
 `?fresh&vol=0&selftest` gives the page `window.fdSelfTest`: one check a function, each answering an object with `ok`
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
-without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541` and `menu542`, in the order they are
+without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541`, `menu542`, `zoom556`, `pan557`, `colour558`, `colour559`, `tall560` and `sound561`, in the order they are
 written in `web/js/main/09-selftest.js`, then `strips()` (the order of `stKeepNames` there); a change lands when two
-such runs, one after the other on one freshly loaded page, both pass, 68 of 68, every `restored.ok` true.
+such runs, one after the other on one freshly loaded page, both pass, 74 of 74, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -62,10 +62,10 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
    (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 68 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+5. With `Runtime.evaluate`, run the 74 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 68 takes about 7 minutes.
+A run of the 74 takes about 7 minutes.
 
 ## How it is built
 
@@ -141,6 +141,17 @@ as last seen with ` (GONE)`. A lane's right-click has DELETE THE LANE. A lane is
 track list scrolls the arranger's rows up and down when they are taller than the room. Double-clicked, a strip's
 timeline-only item opens its clip in the clip editor, as a strip's session clip opens.
 
+**Taller rows** (beta 20, audits 560 and 561). The lower edge of a row in the track list, a track's, a return's or the master's, is a
+handle: dragged, the row is that tall, up to 432 dots, kept with the project; double-clicked, it is small again. Small is
+the one height the page works out for every row from the room there is (14 to 30 dots); a tall row does not change it. From
+40 dots an item shows its clip under its name: a note clip's notes as small bars, time across and pitch up, the clip's
+loop repeated from the item's offset, its lowest note at the foot and its highest at the top, an octave at least; a kit's,
+a row for each pad that has notes, the lowest pad at the foot. An audio clip's is its sound, as its LOOP plays it: the
+stretch over the clip's length, round after round, backwards with REV, in FREE at its own speed and then nothing. The page
+asks the engine for a clip's 128 peaks when it first draws it so, keeps them, and asks again when the clip's sound or its
+track's sounds change. A clip with nothing to show, and a return's or the master's, has its tint, as every item has under
+40 dots.
+
 **Recording knob moves into the lanes.** Beside KNOB MOVES in the top bar, a switch: knob moves go into the timeline's
 lanes (a lane's line with points) or into the playing clip as locks (a step with a lock's diamond, the start). It is the
 project's, and the Move's knobs follow it. Into the lanes, with Record on: a value of a track that follows its
@@ -162,14 +173,23 @@ only while it is not small (`ARR_VIEW` 3, audit 550).
 **Zoom.** On the arranger's ruler (the bar numbers) and the clip editor's (the step numbers over its notes), a drag
 up with the left or the middle button zooms in and down zooms out; sideways it moves along the time; the time under
 the pointer stays under it. The wheel over a ruler zooms too (sideways, it moves along), and with Cmd (Mac) or Ctrl
-held it zooms anywhere over the arranger's timeline or the clip editor's notes; without, over them, it scrolls. A
+held it zooms anywhere over the arranger's timeline or the clip editor's notes; without, over the notes it scrolls, and
+over the timeline it scrolls the rows up and down, with Shift, or turned sideways, it moves along the time (Live's way,
+557). The middle button dragged over the timeline or the track list, or two fingers there, carry both ways; over the
+ruler the middle button zooms and moves along. Another project opened begins at the top of the rows. A
 click on a ruler does what it did, and the clip editor's loop marks are still dragged where they stand. The arranger:
-a bar any whole number of dots wide from 12 to 96, kept by the page; `-` and `+` go to the next of 12, 24, 48 and 96,
-and the project keeps the nearest of those, from which a project opened or a page loaded starts. The clip editor: a
+a bar any whole number of dots wide from 12 until one bar fills the timeline (never under 96), kept by the page; `-` and
+`+` go to the next of 12, 24, 48 and 96, and past 96 `+` goes to the bar that fills the view; the project keeps the nearest of those, from which a project opened or a page loaded starts. The clip editor: a
 step 2 to 48 dots wide, one width for every clip, kept as the page keeps its layout; it starts as the clip's steps
 fitted into the room (8 to 28 dots), and a double-click on its ruler goes back to that. Only the note editor zooms,
 not a kit's LANES nor an audio clip's. Each zoom says, when it ends, `A BAR IS N DOTS WIDE.` or `A STEP IS N DOTS
 WIDE.` (a wheel's once it has been still 300 ms).
+
+**The arranger's grid lines and its playhead** (beta 20, audit 556). Down the rows, a line every four bars, and from 48
+dots a bar at every bar, from 24 dots a beat at every beat, from 12 dots a sixteenth at every sixteenth, each fainter than the one before; the ruler
+numbers the beats (`5.2`) from 32 dots a beat. While it plays, the playhead leaving the view turns the page: the view
+moves so the playhead is at its left eighth (in its middle while the session is being written there); not while a hand
+drags or two fingers are down.
 
 **The clip's loop by step or by bar** (beta 19, audit 541). The clip editor's two loop marks follow its zoom: with a
 step drawn under 8 dots wide they land on bar lines (a page, 16 steps), at 8 dots or wider on any step; with Shift,
@@ -236,6 +256,13 @@ reads the same file), and exports the song as a WAV.
 the project's folder as a zip with every sound it plays inside, and OPEN takes that zip. A sound the engine cannot
 find is marked on its pad and counted in the status line; FIND MISSING SOUNDS takes sound files and puts each where
 a sound of its name is missing. CLEAN OUT UNUSED SOUNDS lets go of the sounds nothing plays.
+
+**A track's colour** (beta 20, audits 558 and 559). The tracks' colours are the Move's eight: ORANGE, AMBER, YELLOW,
+CHARTREUSE, TURQUOISE, SKY, PERIWINKLE and PURPLE, track n's its nth until it is given another. A right-click on a track's
+name, in the session or in the arranger, has COLOUR: the colours as swatches, four a row, DEFAULT (the track's own) first,
+each named on hover, the one in use marked. The choice is the project's (`col` in the track, there only when it is not its
+default; `TRACK_COLOUR`), a step of undo, and the Move shows it too. Everything on the page in a track's colour asks
+`tcol(t)`.
 
 **Routes.** The ROUTES tab has a row for each track (a right-click on a track's header opens it). Where its sound
 goes: the master or another track. Which other tracks its notes also play. MIDI OUT: its notes sent out as MIDI

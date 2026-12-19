@@ -359,7 +359,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const added = stripPlaces(0).length < 1;
     if (added) { send("w_stripfx", 0, 0, 1); await wait(400); }
     select(1, 0); frame1();
-    const T = hex(PAL[sel.t]), A = hex(SCOL[0]);
+    const T = hex(tcol(sel.t)), A = hex(SCOL[0]);
     out.headPressed = stFxHead(0, 0); frame1();                       // return A's lane shown, its first effect chosen by its title
     carry = { label: "Z4", smove: 0 }; drag = { moved: true, r: {} }; mouse = { x: BWID + 120, y: TABY + 60 }; frame1();
     out.tagA = col(mouse.x + 10, mouse.y + 8) === A;
@@ -2286,21 +2286,21 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const colX = (k) => TOPX + k * CW + (CW >> 1), gy = SY + HEAD + 2 * ROW + 4;
     // 1. the session shown: a row on track 4's column loads on track 4; on return B's column on return B (as before)
     { const n3 = nIns(3), n1 = nIns(1);
-      const f = carryRow("AUDIO FX", "DELAY", colX(3), gy, () => [col(TOPX + 3 * CW, gy), hx(PAL[3])]); await wait(500); frame1();
+      const f = carryRow("AUDIO FX", "DELAY", colX(3), gy, () => [col(TOPX + 3 * CW, gy), hx(tcol(3))]); await wait(500); frame1();
       out.colFrame = !!f && f[0] === f[1]; out.onT4 = nIns(3) === n3 + 1 && nIns(1) === n1; }
     { const nB = nFx(1), n1 = nIns(1);
       carryRow("AUDIO FX", "DELAY", colX(9), gy); await wait(500); frame1();
       out.onRB = nFx(1) === nB + 1 && nIns(1) === n1; out.rbWords = heard(); }
     select(1, 0); frame1();
     // E, the ordinary case: a browser row carried over the chosen track's lane is framed in its colour (let go over the browser: nothing loads)
-    { const a0 = all(); const h = row("AUDIO FX", "DELAY"), f = h ? (() => { ev("pointermove", h.x + 30, h.y + 5); ev("pointerdown", h.x + 30, h.y + 5); ev("pointermove", h.x + 42, h.y + 5); ev("pointermove", BWID + 200, TABY + 40); ev("pointermove", BWID + 201, TABY + 40); const l = [col(BWID, TABY + 30), hx(PAL[1])]; ev("pointermove", 30, SY + 60); ev("pointerup", 30, SY + 60); return l; })() : null; await wait(300); frame1();
+    { const a0 = all(); const h = row("AUDIO FX", "DELAY"), f = h ? (() => { ev("pointermove", h.x + 30, h.y + 5); ev("pointerdown", h.x + 30, h.y + 5); ev("pointermove", h.x + 42, h.y + 5); ev("pointermove", BWID + 200, TABY + 40); ev("pointermove", BWID + 201, TABY + 40); const l = [col(BWID, TABY + 30), hx(tcol(1))]; ev("pointermove", 30, SY + 60); ev("pointerup", 30, SY + 60); return l; })() : null; await wait(300); frame1();
       out.laneFramed = !!f && f[0] === f[1]; out.laneNothing = all() === a0; }
     // 2. a track's large view: a row let go over track 6's column lands on the chosen track (track 2), track 6 untouched; framed round the large view
     { select(1, 0); frame1();
       const b = find(/^Open the large view: every row of the steps/); if (b) mid(b); frame1();
       out.tBig = bigOver() && bigKey === "seq";
       const n1 = nIns(1), n5 = nIns(5);
-      const f = carryRow("AUDIO FX", "DELAY", colX(5), gy, () => [col(W - 1, gy), col(TOPX + 5 * CW, gy), hx(PAL[1]), hx(PAL[5])]); await wait(500); frame1();
+      const f = carryRow("AUDIO FX", "DELAY", colX(5), gy, () => [col(W - 1, gy), col(TOPX + 5 * CW, gy), hx(tcol(1)), hx(tcol(5))]); await wait(500); frame1();
       out.tBigFrame = !!f && f[0] === f[2] && f[1] !== f[3]; out.tFrame = JSON.stringify(f);
       out.tOnOwner = nIns(1) === n1 + 1 && nIns(5) === n5; out.tWords = heard();
       bigKey = ""; frame1(); }
@@ -2325,7 +2325,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const r = devRects.find((d) => d.kind === "mfx" && d.slot === 0);
       let f = null;
       const mx = Math.max(r ? r.x : 0, BWID + 4) + 30;     // (its title where the lane shows it, past the browser)
-      if (r) f = carryFrom(mx, r.y + 3, mx + 40, r.y + 20, () => [col(BWID, TABY + 30), hx(PAL[1]), !!carry && carry.mmove === 0]);
+      if (r) f = carryFrom(mx, r.y + 3, mx + 40, r.y + 20, () => [col(BWID, TABY + 30), hx(tcol(1)), !!carry && carry.mmove === 0]);
       await wait(300); frame1();
       out.mfxCarried = !!f && f[2]; out.mfxNoFrame = !!f && f[0] !== f[1]; out.mfxFrame = JSON.stringify(f); }
     // the page as found: every load undone, the browser, the view
@@ -2343,6 +2343,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   // chosen through the picker's own change. -> fdSelfTest.x3Result
   x3: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
+    const until = async (f, ms = 10000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await wait(50); frame1(); };      // (what it waits for itself, not a fixed time: a busy machine takes longer to read a file, 562)
     const wav = (name) => { const n = 4410, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, s) => [...s].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
       w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
       v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
@@ -2359,18 +2360,18 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       ui.bopen = false; select(st, 0); frame1();                        // (set-ups: the browser folded, the sampler track chosen)
       const mx = TOPX + 3 * CW, my = SY + HEAD + 20;
       // 1. a track shown: the file loads into its sampler, as before
-      dropAt(wav("x3beep.wav"), mx, my); await wait(800); frame1();
+      dropAt(wav("x3beep.wav"), mx, my); await until(() => /^LOADED X3BEEP/.test(heard()) && kept() !== k0 && devs() !== d0);
       out.tWords = heard(); out.tLoaded = /^LOADED X3BEEP/.test(out.tWords) && kept() !== k0;
-      for (let i = 0; i < 3 && devs() !== d0; i++) { send("w_undo", 0); await wait(300); }
+      for (let i = 0; i < 3 && devs() !== d0; i++) { const d = devs(); send("w_undo", 0); await until(() => devs() !== d); }
       for (const k of [...userSamples.keys()]) if (!JSON.parse(k0).includes(k)) userSamples.delete(k);
       keepSamples();
       const k1 = kept(), d1 = devs();
       // 2. return A shown: a file let go on the page changes nothing, and the words are said
       selectStrip(0); frame1();                                         // (set-up: return A shown, the sampler track behind it)
-      dropAt(wav("x3beep.wav"), mx, my); await wait(800); frame1();
+      say(""); dropAt(wav("x3beep.wav"), mx, my); await until(() => heard() !== ""); await wait(800); frame1();      // (then long enough for a load it should not make)
       out.rWords = heard(); out.rRefused = out.rWords === "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: X3BEEP.WAV IS NEITHER." && kept() === k1 && devs() === d1 && sel.t === st && showMaster;
       // 3. the picker answering while return A is shown: the same
-      say(""); pick(wav("x3pick.wav")); await wait(800); frame1();
+      say(""); pick(wav("x3pick.wav")); await until(() => heard() !== ""); await wait(800); frame1();
       out.pWords = heard(); out.pRefused = out.pWords === "RETURN A HOLDS EFFECTS AND MODULATORS ONLY: X3PICK.WAV IS NEITHER." && kept() === k1 && devs() === d1;
       out.clean = kept() === k0 && devs() === d0;
     }
@@ -2831,11 +2832,12 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     await dragBy(px, ry, 0, 300); out.min12 = BWD === 12 && heard() === "A BAR IS 12 DOTS WIDE.";
     await dragBy(px, ry, 0, -10, true); out.middleIn = BWD > 12;
     ui.abwd = 48; frame1(); arrX = 400; frame1(); t0 = atA(px); await dragBy(px, ry, 0, -20, true); out.middleKept = BWD > 48 && Math.abs(atA(px) - t0) < 2 / BWD;      // (where the timeline is wider than the room: at 12 dots a bar all of it shows, and nothing moves along)
-    await dragBy(px, ry, 0, -300, true); out.max96 = BWD === 96 && zoomI() === 3;
+    await dragBy(px, ry, 0, -300, true); out.maxFull = BWD === arrGW && arrGW === ruler.w + 88 && BWD > 96 && zoomI() === 3;      // (in until one bar fills the timeline: 556)
+    ui.abwd = 96; frame1(); arrX = 400; frame1();
     const x0 = Math.round(arrX); t0 = atA(px); await dragBy(px, ry, -60, 0); out.sideways = BWD === 96 && Math.round(arrX) === x0 + 60;
     const h0 = heard(), bw0 = BWD; await dragBy(px, ry, -30, 0); out.sidewaysQuiet = heard() === h0 && BWD === bw0;
     t0 = atA(px); await wheel(px, ry, 100); out.wheelOut = BWD < 96 && Math.abs(atA(px) - t0) < 2 / BWD; await wait(450); out.wheelSaid = heard() === "A BAR IS " + BWD + " DOTS WIDE.";
-    const gy = ARY[0] + 3, bw1 = BWD, ax1 = arrX; await wheel(px, gy, 100); out.gridScrolls = BWD === bw1 && arrX !== ax1;
+    const gy = ARY[0] + 3, bw1 = BWD, ax1 = arrX; await wheel(px, gy, 100); out.gridRows = BWD === bw1 && arrX === ax1; await wheel(px, gy, 100, { shiftKey: true }); out.gridScrolls = BWD === bw1 && arrX === ax1 + 50;      // (the plain wheel scrolls the rows, with Shift time: 557)
     t0 = atA(px); await wheel(px, gy, -100, MAC ? { metaKey: true } : { ctrlKey: true }); out.cmdZoom = BWD > bw1 && Math.abs(atA(px) - t0) < 2 / BWD; await wait(450);
     ui.abwd = 30; frame1(); const zb = (w) => hits.find((q) => (q.tip || "").startsWith(w));
     let b = zb("Zoom in: a bar"); out.plusTip = !!b && b.tip === "Zoom in: a bar 48 dots wide (now 30)"; if (b) await click(b.x + 3, b.y + 3); out.plus = BWD === 48 && zoomI() === 2;
@@ -2861,8 +2863,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       out.marksStay = hits.some((q) => /^The loop's end: step \d+\./.test(q.tip || ""));
     }
     send("w_clipop", t, k, 0); await wait(400);
-    out.ok = out.start24 && out.rulerTip && out.upIn && out.projectStep && out.downOut && out.min12 && out.middleIn && out.middleKept && out.max96 && out.sideways && out.sidewaysQuiet && out.wheelOut && out.wheelSaid
-      && out.gridScrolls && out.cmdZoom && out.plusTip && out.plus && out.minus && out.clickSeeks && out.noteRuler && out.noteIn && out.note48 && out.noteMiddleOut && out.note2 && out.noteWheel
+    out.ok = out.start24 && out.rulerTip && out.upIn && out.projectStep && out.downOut && out.min12 && out.middleIn && out.middleKept && out.maxFull && out.sideways && out.sidewaysQuiet && out.wheelOut && out.wheelSaid
+      && out.gridRows && out.gridScrolls && out.cmdZoom && out.plusTip && out.plus && out.minus && out.clickSeeks && out.noteRuler && out.noteIn && out.note48 && out.noteMiddleOut && out.note2 && out.noteWheel
       && out.noteWheelSaid && out.noteCmd && out.noteScrolls && out.dblFit && out.marksStay;
     window.fdSelfTest.zoom513Result = out; console.log("ZOOM page check", JSON.stringify(out));
     return out;
@@ -3331,6 +3333,232 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.ok = out.made && out.ruler && out.outsideNone && out.title && out.rows && out.tips && out.newClip && out.newChosen && out.newSaid && out.sourceKept
       && out.cropped && out.cropSaid && out.again && out.undo && out.full;
     window.fdSelfTest.menu542Result = out; console.log("THE LOOP'S LIST page check", JSON.stringify(out));
+    return out;
+  },
+  // Zoomed in until one bar fills the timeline (docs/M0-AUDIT.md 556): past 96, + goes there and - back to 96, the project keeping
+  // its step 3; down the rows a line at every 4th bar, from 48 dots a bar at every bar, from 96 at every beat, from 192 at every
+  // sixteenth; from 128 the ruler's beats numbered; and with a bar the width of the view, the playhead out of sight turns the page to
+  // put it at the view's left eighth, the view then still until it leaves again. -> fdSelfTest.zoom556Result
+  zoom556: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const click = async (x, y) => { ev("pointermove", x, y); ev("pointerdown", x, y); ev("pointerup", x, y); await wait(300); frame1(); };
+    const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const arrX0 = arrX;
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 96; setArrange(true); send("w_arrgrid", 0, 3); send("w_arrloop16", 0, 0); await wait(500); arrX = 0; frame1(); frame1();
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, gw = arrGW, zb = (w) => hits.find((q) => (q.tip || "").startsWith(w));
+    // the buttons past 96
+    let b = zb("Zoom in: a bar"); out.plusTip = !!b && b.tip === "Zoom in: a bar " + gw + " dots wide (now 96)"; if (b) await click(b.x + 3, b.y + 3);
+    out.plusFull = gw > 96 && BWD === gw && ui.abwd === gw && zoomI() === 3 && heard() === "A BAR IS " + gw + " DOTS WIDE.";
+    b = zb("Zoom in: a bar"); const h0 = flash; if (b) await click(b.x + 3, b.y + 3); out.plusEnd = BWD === gw && flash === h0;
+    b = zb("Zoom out: a bar"); out.minusTip = !!b && b.tip === "Zoom out: a bar 96 dots wide (now " + gw + ")"; if (b) await click(b.x + 3, b.y + 3); out.minus96 = BWD === 96 && zoomI() === 3;
+    // the lines down the rows, read on a row with nothing on it
+    const row = [...Array(ANR).keys()].find((t) => !arrParse()[t].length && ARY[t] + ARH < TABY), y = ARY[row] + 3;
+    const line = (bw, p, c) => { ui.abwd = bw; arrX = 0; mouse = { x: W + ox0 - 2, y: H - 2 }; frame1(); return is(gx + Math.round(p * bw / 16), y, c); };
+    const B = fade(GREY, 0.5), X = fade(GREY, 0.25);      // (a beat's line, a sixteenth's)
+    out.at47 = line(47, 64, GREY) && line(47, 16, PAPER); out.at48 = line(48, 16, GREY) && line(48, 4, PAPER);
+    out.at95 = line(95, 4, PAPER); out.at96 = line(96, 4, B) && line(96, 16, GREY) && line(96, 1, PAPER);
+    out.at191 = line(191, 1, PAPER) && line(191, 4, B); out.at192 = line(192, 1, X) && line(192, 15, X) && line(192, 4, B) && line(192, 16, GREY);
+    const label = (bw) => { ui.abwd = bw; arrX = 0; frame1(); const x = gx + Math.round(4 * bw / 16) + 3; for (let i = 0; i < 12; i++) for (let j = 2; j < 10; j++) if (is(x + i, SY + LSH + j, DIM)) return true; return false; };
+    out.beatWords = label(128) && !label(127);
+    // the follow: one bar fills the view
+    ui.abwd = gw; arrX = 0; frame1(); send("w_arrseek16", 64); await wait(200); send("w_play", 1); await wait(400); arrX = 0; frame1();
+    const px = () => (S.state[9] + S.state[12]) * BWD - arrX;
+    out.turned = Math.abs(px() - gw / 8) < 2; const x1 = arrX, p1 = px(); await wait(300); frame1();
+    out.still = arrX === x1 && px() > p1 + 8;
+    let turns = 0, last = arrX, seen = true; const t1 = performance.now();
+    while (performance.now() - t1 < 4000) { await wait(40); frame1(); if (arrX !== last) { turns++; last = arrX; } const q = px(); if (q < 0 || q >= gw) seen = false; }
+    out.turns = turns; out.pages = turns >= 1 && turns <= 4 && seen;
+    send("w_play", 0); await wait(300); arrX = arrX0;
+    out.ok = out.plusTip && out.plusFull && out.plusEnd && out.minusTip && out.minus96 && out.at47 && out.at48 && out.at95 && out.at96 && out.at191 && out.at192 && out.beatWords && out.turned && out.still && out.pages;
+    window.fdSelfTest.zoom556Result = out; console.log("A BAR THE WIDTH OF THE VIEW page check", JSON.stringify(out));
+    return out;
+  },
+  // The arranger panned both ways, and its wheel (docs/M0-AUDIT.md 557): the middle button dragged over the timeline and over the
+  // track list, and two fingers over each, move time and the rows together; over the ruler the middle button still zooms; a plain
+  // wheel over the timeline scrolls the rows, by fractions too, with Shift or sideways time, with Cmd or Ctrl it zooms; the
+  // playhead's follow waits while two fingers or the middle button hold the view; another project begins at the top of the rows.
+  // -> fdSelfTest.pan557Result
+  pan557: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const mid = { button: 1, buttons: 4 }, wheel = (x, y, dx, dy, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new WheelEvent("wheel", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, deltaX: dx, deltaY: dy, bubbles: true, cancelable: true, ...o })); frame1(); };
+    const fin = (id, type, x, y) => ev(type, x, y, { pointerId: id, pointerType: "touch", isPrimary: id === 11 });
+    const arrX0 = arrX, arrY0 = arrY, t = 1, from = (x = 300, y = 120) => { arrX = x; arrY = y; frame1(); };
+    const moved = (dx, dy) => Math.round(arrX) === 300 + dx && Math.round(arrY) === 120 + dy;
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 96; setArrange(true); send("w_arrview", t, 0, 0); send("w_arrview", t, 1, 0, 1); await wait(400);
+    send("w_arrview", t, 2, 0, 432, laneOf(t, 0, 0)); await wait(400); frame1(); frame1();
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, X = gx + 200, Y = SY + LSH + HEAD + 100, TX = ox0 + 30, ry = SY + LSH + 5;
+    from(); out.tall = moved(0, 0);
+    // the middle button
+    const drag2 = (x, y, dx, dy) => { ev("pointermove", x, y, mid); ev("pointerdown", x, y, mid); for (let i = 1; i <= 4; i++) { ev("pointermove", x + dx * i / 4, y + dy * i / 4, mid); frame1(); } };
+    const up = (x, y) => { ev("pointerup", x, y, { button: 1, buttons: 0 }); frame1(); };
+    drag2(X, Y, -40, -24); out.midTimeline = moved(40, 24); up(X - 40, Y - 24);
+    from(); drag2(TX, Y, 40, 24); out.midList = moved(-40, -24); up(TX + 40, Y + 24);
+    from(); drag2(X, ry, 0, -20); out.midRuler = BWD > 96 && Math.round(arrY) === 120; up(X, ry - 20); await wait(300); ui.abwd = 96; send("w_arrgrid", -1, 3); await wait(200);
+    // two fingers
+    const two2 = (x, y, dx, dy) => { fin(11, "pointerdown", x - 10, y); fin(12, "pointerdown", x + 10, y); for (let i = 1; i <= 4; i++) { fin(11, "pointermove", x - 10 + dx * i / 4, y + dy * i / 4); fin(12, "pointermove", x + 10 + dx * i / 4, y + dy * i / 4); frame1(); } };
+    const lift = (x, y) => { fin(11, "pointerup", x - 10, y); fin(12, "pointerup", x + 10, y); frame1(); };
+    from(); two2(X, Y, -40, -24); out.twoTimeline = moved(40, 24); lift(X - 40, Y - 24);
+    from(); two2(TX, Y, 40, -24); out.twoList = moved(-40, 24); lift(TX + 40, Y - 24); out.twoDone = two === null && zoom.z === 1;
+    // the wheel
+    from(); wheel(X, Y, 0, 60); out.wheelRows = moved(0, 30);
+    from(); for (let i = 0; i < 8; i++) wheel(X, Y, 0, 1); out.wheelSmall = moved(0, 4);
+    from(); wheel(X, Y, 0, 60, { shiftKey: true }); out.wheelShift = moved(30, 0);
+    from(); wheel(X, Y, 60, 2); out.wheelSide = moved(30, 0);
+    from(); wheel(TX, Y, 0, 60); out.wheelList = moved(0, 30);
+    from(); wheel(X, Y, 0, -60, MAC ? { metaKey: true } : { ctrlKey: true }); out.wheelZoom = BWD > 96 && Math.round(arrY) === 120; await wait(450); ui.abwd = 96;
+    // the follow waits: the playhead out of sight to the left, the view held
+    send("w_arrloop16", 0, 0); send("w_arrseek16", 0); await wait(200); send("w_play", 1); await wait(300);
+    from(600); const px = () => (S.state[9] + S.state[12]) * BWD - arrX; out.follows = px() >= 0;
+    two2(X, Y, -600, 0); await wait(200); frame1(); out.twoHolds = px() < 0; lift(X - 600, Y); frame1(); out.twoBack = px() >= 0;
+    drag2(X, Y, -600, 0); await wait(200); frame1(); out.midHolds = px() < 0; up(X - 600, Y); out.midBack = px() >= 0;
+    send("w_play", 0); await wait(300);
+    from(); projectGone(); out.topAgain = arrY === 0;
+    arrX = arrX0; arrY = arrY0;
+    out.ok = ["tall", "midTimeline", "midList", "midRuler", "twoTimeline", "twoList", "twoDone", "wheelRows", "wheelSmall", "wheelShift", "wheelSide", "wheelList", "wheelZoom", "follows", "twoHolds", "twoBack", "midHolds", "midBack", "topAgain"].every((k) => out[k]);
+    window.fdSelfTest.pan557Result = out; console.log("THE ARRANGER PANNED BOTH WAYS page check", JSON.stringify(out));
+    return out;
+  },
+  // The tracks' colours, the Move's eight (docs/M0-AUDIT.md 558): each track's row in the arranger numbered in its colour, the chosen
+  // one's filled with it; the chosen track's header in the session filled with it. -> fdSelfTest.colour558Result
+  colour558: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), hex = (d) => "#" + d.map((v) => v.toString(16).padStart(2, "0")).join("");
+    const want = ["#ff6e14", "#ffaa00", "#ffe61e", "#96eb28", "#1edcbe", "#3caaff", "#8282ff", "#b45aff"], arrY0 = arrY, dot = (x, y) => hex(window.fdSelfTest.dot(x, y));
+    if (showMaster) { showMaster = false; strip = -1; }
+    ui.bopen = false; setArrange(true); arrY = 0; await wait(300); frame1();
+    const ox = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x;
+    out.rows = []; out.heads = [];
+    for (let t = 0; t < 8; t++) {
+      select((t + 1) % 8, 0); mouse = { x: -1, y: -1 }; frame1(); const a = dot(ox + 3, ARY[t] + ((ARH - 8) >> 1));
+      select(t, 0); frame1(); out.rows.push(a === want[t] && dot(ox + 1, ARY[t] + 1) === want[t]);
+    }
+    setArrange(false); await wait(300);
+    for (let t = 0; t < 8; t++) { select(t, 0); mouse = { x: -1, y: -1 }; frame1(); out.heads.push(dot(ox + t * CW + 8, SY + 2) === want[t]); }
+    arrY = arrY0;
+    out.ok = out.rows.every((v) => v) && out.heads.every((v) => v);
+    window.fdSelfTest.colour558Result = out; console.log("THE TRACKS' COLOURS page check", JSON.stringify(out));
+    return out;
+  },
+  // A track's own colour (docs/M0-AUDIT.md 559): the list on its name, in the session and in the arranger, has COLOUR after RENAME; its
+  // swatches DEFAULT, then the eight, four a row, each named on hover, the one in use marked; one chosen colours the track
+  // everywhere, said, a step of undo each; DEFAULT gives its own back. -> fdSelfTest.colour559Result
+  colour559: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const hex = (d) => "#" + d.map((v) => v.toString(16).padStart(2, "0")).join(""), dot = (x, y) => hex(window.fdSelfTest.dot(x, y)), t = 1, arrY0 = arrY;
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const click = async (x, y) => { ev("pointermove", x, y); ev("pointerdown", x, y); ev("pointerup", x, y); await wait(500); frame1(); };
+    const rclick = (x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new MouseEvent("contextmenu", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 2, bubbles: true, cancelable: true })); frame1(); };
+    const names9 = ["DEFAULT", "ORANGE", "AMBER", "YELLOW", "CHARTREUSE", "TURQUOISE", "SKY", "PERIWINKLE", "PURPLE"], nm = () => trackName(t);
+    const sws = () => hits.filter((q) => names9.includes(q.tip) && q.click);      // (the list is drawn over all: its hits)
+    const open = async (x, y) => { rclick(x, y); const i = menu ? menu.items.findIndex((q) => q.label === "COLOUR") : -1, it = i >= 0 ? menu.items[i] : null; out.row = i === 1 && it.tip === "Give this track another colour"; if (it) { menu = null; it.pick(); await wait(50); frame1(); } return sws(); };
+    const marks = () => menu.items.flatMap((q) => q.sw).filter((q) => q.on).map((q) => q.name).join();
+    if (showMaster) { showMaster = false; strip = -1; }
+    ui.bopen = false; setArrange(false); mixView = false; select(t, 0); await wait(300); frame1();
+    const ox = OX, hx = TOPX + t * CW + 30, hy = SY + 5;
+    let s = await open(hx, hy);
+    out.nine = s.map((q) => q.tip).join() === names9.join(); out.fours = s.length === 9 && new Set(s.map((q) => q.y)).size === 3 && s[0].y === s[3].y && s[4].y === s[7].y;
+    out.shown = s.length === 9 && dot(s[6].x + 3, s[6].y + 3) === PAL[5] && dot(s[0].x + 3, s[0].y + 3) === PAL[t]; out.markDefault = marks() === "DEFAULT";
+    if (s[6]) await click(s[6].x + 6, s[6].y + 6);
+    out.sky = !menu && model.tracks[t].col === 5 && tcol(t) === PAL[5] && heard() === nm() + " IS NOW SKY.";
+    mouse = { x: -1, y: -1 }; frame1(); out.header = dot(TOPX + t * CW + 8, SY + 2) === PAL[5];
+    // the arranger's row: the same list
+    setArrange(true); arrY = 0; await wait(300); frame1(); const ax = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x;
+    mouse = { x: -1, y: -1 }; frame1(); out.arrRow = dot(ax + 1, ARY[t] + 1) === PAL[5];
+    s = await open(ax + 25, ARY[t] + 6); out.markOne = s.length === 9 && marks() === "SKY"; if (s[8]) await click(s[8].x + 6, s[8].y + 6);
+    out.purple = model.tracks[t].col === 7 && heard() === nm() + " IS NOW PURPLE.";
+    const undo = async () => { send("w_undo", 0); await wait(500); frame1(); };
+    await undo(); out.undoOne = model.tracks[t].col === 5; await undo(); out.undoTwo = model.tracks[t].col === undefined && tcol(t) === PAL[t];
+    send("w_trackcol", t, 5); await wait(400); s = await open(ax + 25, ARY[t] + 6); if (s[0]) await click(s[0].x + 6, s[0].y + 6);
+    out.back = model.tracks[t].col === undefined && heard() === nm() + " IS NOW AMBER.";
+    arrY = arrY0;
+    out.ok = ["row", "nine", "fours", "shown", "markDefault", "sky", "header", "arrRow", "markOne", "purple", "undoOne", "undoTwo", "back"].every((k) => out[k]);
+    window.fdSelfTest.colour559Result = out; console.log("A TRACK'S OWN COLOUR page check", JSON.stringify(out));
+    return out;
+  },
+  // Taller rows that show their clips' notes (docs/M0-AUDIT.md 560): a row's lower edge dragged makes it that tall, the others as they
+  // were, kept with the project; a double click makes it small again, said; the same on a return's row. From 40 dots an item has its
+  // notes under its name: the clip's loop repeated from the item's offset, pitch up, its lowest note at the foot and its highest at
+  // the top, an octave at least; a kit's, a row a pad that has notes. Below 40, and for a strip's clip, the tint as before. A handle
+  // scrolled out of the room is not over the ruler. -> fdSelfTest.tall560Result
+  tall560: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const arrX0 = arrX, arrY0 = arrY, t = 1, base = 512, ah = (q) => (rowTl(q) && rowTl(q).ah) | 0;
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 96; setArrange(true); arrY = 0; send("w_arrgrid", 0, 3); await wait(400); frame1(); frame1();
+    const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, small = ARH, off0 = () => { mouse = { x: -1, y: -1 }; frame1(); };
+    const edgeOf = (q) => hits.filter((h) => (h.tip || "").startsWith(rowName(q) + " is ") && h.cursor === "ns-resize").pop();
+    const pull = async (q, to) => { off0(); const h = edgeOf(q), dy = to - arrRowH(q), y = h.y + 1; ev("pointermove", ox0 + 40, y); ev("pointerdown", ox0 + 40, y); for (let i = 1; i <= 4; i++) { ev("pointermove", ox0 + 40, y + Math.round(dy * i / 4)); frame1(); } ev("pointerup", ox0 + 40, y + dy); await wait(400); off0(); };
+    // the handle
+    off0(); const e0 = edgeOf(t); out.tip = !!e0 && e0.tip === rowName(t) + " is " + small + " dots tall. Drag its lower edge for its height, up to 432; double-click for small";
+    const y3 = ARY[3]; await pull(t, 80); out.tall = ah(t) === 80 && arrRowH(t) === 80 && ARH === small && ARY[3] - y3 === 80 - small && arrRowH(2) === small;
+    // a clip of three notes over two bars, laid from its ninth step for three bars
+    const k = [...Array(16).keys()].find((q) => q > 0 && !((tr(t).used | madeOf(t)) >> q & 1));
+    newClip(t, k); await wait(300); send("w_clipspan", t, k, 0, 32, 2); await wait(200);
+    for (const [s, p] of [[0, 48], [4, 60], [16, 72]]) send("w_toggle", t, k, s, p);
+    send("w_arrlay", t, base, 48, k, 8); await wait(500); frame1(); arrX = base * 6 - 60; off0();
+    const X = (p) => gx + Math.round(p * 6) - Math.round(arrX) + 2, Y = (d) => ARY[t] + 13 + d, c = tcol(t), ph = 80 - 17, col = (p) => { const l = []; for (let d = 0; d < ph; d++) if (is(X(p), Y(d), c)) l.push(d); return l.join(); };
+    out.high = col(520) === "0,1" && col(552) === "0,1"; out.low = col(536) === (ph - 2) + "," + (ph - 1); out.mid = col(540) === "30,31"; out.none = col(508) === "" && col(512) === "" && col(528) === "";
+    send("w_cliploop", t, k, 16, 16); await wait(500); off0(); out.loop = col(520) === "30,31,32" && col(536) === col(520) && col(552) === col(520) && col(540) === "";      // (its second bar alone; one pitch: an octave, the note in the middle)
+    send("w_cliploop", t, k, 0, 32); await wait(300);
+    await pull(t, 39); out.under40 = arrRowH(t) === 39 && !is(X(536), Y(39 - 17 - 2), c) && !is(X(536), Y(39 - 17 - 1), c);
+    { off0(); const h = edgeOf(t); for (let i = 0; i < 2; i++) { ev("pointermove", ox0 + 40, h.y + 1); ev("pointerdown", ox0 + 40, h.y + 1); ev("pointerup", ox0 + 40, h.y + 1); } await wait(400); off0(); out.small = ah(t) === 0 && arrRowH(t) === small && heard() === rowName(t).toUpperCase() + " IS SMALL AGAIN."; }
+    // a kit's: a row a pad that has notes
+    const kt = [...Array(8).keys()].find((q) => tr(q).type === 2), kc = kt === undefined ? -1 : [...Array(16).keys()].find((q) => new Set(clipOf(model, kt, q).notes.map((n) => n[2])).size > 1);
+    if (kc >= 0) {
+      send("w_arrlay", kt, base, 16, kc, 0); send("w_arrview", kt, 3, 0, 100); await wait(500); off0();
+      const pads = new Set(clipOf(model, kt, kc).notes.filter((n) => n[0] < 16).map((n) => n[2])).size, kn = new Set(clipOf(model, kt, kc).notes.map((n) => n[2])).size; let runs = 0, was = false;
+      for (let d = 0; d < 83; d++) { let any = false; for (let x = X(base) + 1; x < X(base + 16) - 6; x++) if (is(x, ARY[kt] + 13 + d, tcol(kt))) { any = true; break; } if (any && !was) runs++; was = any; }
+      out.kit = pads === kn ? runs === kn : runs > 0 && runs <= kn; send("w_arrview", kt, 3, 0, 0); await wait(300);
+    }
+    // a return's row: its height, its tint
+    const r0 = ah(8); send("w_arrview", 8, 3, 0, 60); await wait(400); off0(); out.strip = r0 === 0 && arrRowH(8) === 60 && arrMini(8, { clip: 0 }) === false; send("w_arrview", 8, 3, 0, 0); await wait(300);
+    // scrolled away: no handle over the ruler
+    send("w_arrview", 0, 3, 0, 432); await wait(400); arrY = 425; off0(); const top = SY + LSH + HEAD; out.clear = hits.filter((h) => h.cursor === "ns-resize" && h.x < gx && / dots tall\. Drag its lower edge/.test(h.tip || "")).every((h) => h.y >= top && h.y + h.h <= TABY);
+    arrX = arrX0; arrY = arrY0;
+    out.ok = ["tip", "tall", "high", "low", "mid", "none", "loop", "under40", "small", "kit", "strip", "clear"].every((q) => out[q]);
+    window.fdSelfTest.tall560Result = out; console.log("TALL ROWS AND THEIR NOTES page check", JSON.stringify(out));
+    return out;
+  },
+  // An audio clip's sound in a tall row (docs/M0-AUDIT.md 561): its peaks, asked for once and kept; the stretch it plays over the
+  // clip's length, again each round, from the item's offset; a part of the sound alone; backwards with REV; in FREE at its own
+  // speed, then nothing; another sound in its place, asked for again. -> fdSelfTest.sound561Result
+  sound561: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
+    const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const arrX0 = arrX, arrY0 = arrY, t = 7, base = 512, AH = 100, ph = AH - 17;
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 96; setArrange(true); send("w_arrgrid", 0, 3); send("w_tracktype", t, 3, 0); await wait(500);
+    const sound = (lv) => { const d = new Float32Array(44100); for (let i = 0; i < d.length; i++) d[i] = lv[Math.floor(i * 4 / d.length)] * (i % 8 < 4 ? 1 : -1); return d; };      // a second in four steps of loudness
+    send("w_sample", t, 0, sound([0.8, 0.4, 0.2, 0]), "S561A", 1); send("w_audioclip", t, 0, 0, 0, 0); send("w_cliplen", t, 0, 16); await wait(500);
+    send("w_arrlay", t, base, 32, 0, 0); send("w_arrview", t, 3, 0, AH); await wait(500); arrX = base * 6 - 60; arrY = 1e6; mouse = { x: -1, y: -1 };
+    const pm = node.port.postMessage; let asks = 0; node.port.postMessage = function (m, ...a) { if (m && m.peaks) asks++; return pm.call(this, m, ...a); };
+    try {
+      frame1(); await wait(400); frame1(); frame1();
+      const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0;
+      const tall = (p) => { const x = gx + Math.round((base + p) * 6) - Math.round(arrX); let n = 0; for (let d = 0; d < ph; d++) if (is(x, ARY[t] + 13 + d, tcol(t))) n++; return n; };
+      const near = (p, lv) => Math.abs(tall(p) - Math.max(1, lv * ph)) <= 3, all = (l) => l.every(([p, lv]) => (lv === null ? tall(p) === 0 : near(p, lv)));
+      out.seen = [2, 6, 10, 14].map(tall).join(); out.stretched = all([[2, 0.8], [6, 0.4], [10, 0.2], [14, 0], [18, 0.8], [22, 0.4], [30, 0]]);
+      out.once = asks <= 1 && peaksKept.has(t + ":0"); const a0 = asks; for (let i = 0; i < 5; i++) frame1(); await wait(200); out.kept = asks === a0;
+      send("w_audioclip", t, 0, 1, 0, 0.25); send("w_audioclip", t, 0, 2, 0, 0.75); await wait(400); frame1(); out.part = all([[4, 0.4], [12, 0.2], [20, 0.4]]);
+      send("w_audioclip", t, 0, 1, 0, 0); send("w_audioclip", t, 0, 2, 0, 1); send("w_set", t, 2, 4, 1); await wait(400); frame1(); out.rev = all([[2, 0], [6, 0.2], [10, 0.4], [14, 0.8]]);
+      send("w_set", t, 2, 4, 0); send("w_set", t, 2, 0, 2); await wait(400); frame1();
+      const sec = 44100 / 44100 / (15 / S.state[1]); out.free = all([[sec * 0.125, 0.8], [sec * 0.375, 0.4], [sec * 0.625, 0.2], [sec + 1, sec + 1 < 16 ? null : 0.8]]);
+      send("w_set", t, 2, 0, 0); send("w_arredit", t, base, 2, base + 8); await wait(400); frame1(); out.offset = all([[10, 0.2], [14, 0], [18, 0.8]]);      // (its start dragged in: what is heard at every bar stays)
+      const a1 = asks; send("w_sample", t, 0, sound([0.2, 0.2, 0.8, 0.8]), "S561B", 1); await wait(500); frame1(); await wait(400); frame1(); out.again = asks > a1 && all([[18, 0.2], [26, 0.8]]);
+      send("w_arrview", t, 3, 0, 30); await wait(300); frame1(); out.low = arrRowH(t) === Math.max(30, ARH) && tall(18) === 0;
+    } finally { delete node.port.postMessage; }
+    arrX = arrX0; arrY = arrY0;
+    out.ok = ["stretched", "once", "kept", "part", "rev", "free", "offset", "again", "low"].every((q) => out[q]);
+    window.fdSelfTest.sound561Result = out; console.log("THE SOUND IN A TALL ROW page check", JSON.stringify(out));
     return out;
   },
   strips: async () => {
@@ -4234,7 +4462,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

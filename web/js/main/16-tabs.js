@@ -594,7 +594,7 @@ const sxClipNote = (st, s) => (sclipOf(st, sselOf(st)).notes || []).find((n) => 
 // The sixteen steps under the devices: the lane owner's, the chosen track's or a strip's while one is shown, by one code
 // (part 37; 244; one copy since 268: a strip's steps were drawn by a second one)
 function drawStrip() {
-  const isx = showMaster && strip >= 0, G = isx ? seqG() : null, V = isx ? sxView(strip) : S, T = isx ? tr(-1 - strip) : tr(sel.t), c = isx ? SCOL[strip] : PAL[sel.t];
+  const isx = showMaster && strip >= 0, G = isx ? seqG() : null, V = isx ? sxView(strip) : S, T = isx ? tr(-1 - strip) : tr(sel.t), c = isx ? SCOL[strip] : tcol(sel.t);
   const len = isx ? G.len : S.steps[0] | S.steps[1] << 8, play = isx ? G.play : T.clip === sel.c ? T.step : -1, y = STRIPY, x0 = 62, cw = Math.max(24, Math.min(64, Math.floor((W - x0 - 2) / 16)));
   const pads = kitPads, kit = !isx && T.type === 2, row = Math.max(0, Math.min(NPAD - 1, lastPitch - 36)), pg = stepPage(len, play), p0 = pg * 16, pages = Math.ceil(len / 16);
   const lt = loT(), lc = loC(), sxIds = isx ? new Set(sxDevs(strip).map((d) => d.id >>> 0)) : null;
@@ -680,7 +680,7 @@ let padBaking = null;                                   // { t, pad, fx, was, at
 let askBox = null;
 function ask(title, words, yes, go) { askBox = { title, words, yes, no: "CANCEL", go }; say(words + " PRESS " + yes + " OR " + askBox.no + "."); }
 function drawAskBox() {
-  const q = askBox, w = 220, lines = wrapWords(q.words, w - 8), h = 14 + lines.length * 9 + 20, x = (FW - w) >> 1, y = Math.max(SY, (H - STAT - h) >> 1), c = PAL[sel.t];
+  const q = askBox, w = 220, lines = wrapWords(q.words, w - 8), h = 14 + lines.length * 9 + 20, x = (FW - w) >> 1, y = Math.max(SY, (H - STAT - h) >> 1), c = tcol(sel.t);
   const no = () => { askBox = null; say("NOT DONE."); };
   hit(0, 0, FW, H, { tip: "Click away: " + q.no.toLowerCase() + ", nothing changes", click: no });
   panel(x - 2, y - 2, w + 4, h + 4, c); fillr(x, y, w, 11, c); text(x + 4, y + 2, fitw(q.title, w - 8), PAPER);
@@ -818,7 +818,7 @@ function padMenu(pt, t, pad) {
 // The Bake window, over everything, as a list is: what is baked, how hard the pad is struck, one channel or two, the
 // tail; BAKE does it, CANCEL or a click away or Escape shuts it. The tail's row is there only with the effects.
 function drawBakeWin() {
-  const q = bakeWin, o = bakeOpt, c = PAL[sel.t], w = 176, rows = o.fx ? 5 : 4, h = 14 + rows * 14 + 18;
+  const q = bakeWin, o = bakeOpt, c = tcol(sel.t), w = 176, rows = o.fx ? 5 : 4, h = 14 + rows * 14 + 18;
   const x = (FW - w) >> 1, y = Math.max(SY, (H - STAT - (14 + 5 * 14 + 18)) >> 1), n = laysOf(q.t, q.pad).length, name = padLabel(q.pad);      // (its top stays where it is as the tail's row comes and goes)
   const shutIt = () => { bakeWin = null; };
   hit(0, 0, FW, H, { tip: "Click away to shut the Bake window: nothing is baked", click: () => { shutIt(); say("NOT BAKED."); } });
@@ -867,7 +867,7 @@ function padEmpty(t, pad) {                             // Delete, with the rack
   say("PAD " + (pad + 1) + " EMPTIED: " + was + " IS GONE FROM IT. UNDO BRINGS IT BACK.");
 }
 function drawRack(bx, by, t, cur, ox) {
-  const T = tr(t), c = PAL[t], PW = 40, PH = 30, BW = 24, gx = bx + BW, carrying = carry && drag && drag.moved;
+  const T = tr(t), c = tcol(t), PW = 40, PH = 30, BW = 24, gx = bx + BW, carrying = carry && drag && drag.moved;
   const reach = carrying && (carry.pad != null || carry.kind === "drum synth" || carry.kind === "sample");      // something a pad could take is on its way
   if (rackSeen !== t * 64 + cur) { rackSeen = t * 64 + cur; rackBank = cur >> 4; }       // the chosen pad's bank is the one shown, until the other is asked for
   padRects = [];
@@ -954,7 +954,7 @@ function drawBarIn() {
   // Every device is made for one height, DEVH, and keeps it: a taller panel does not stretch them. A panel tall
   // enough for two of them or more wraps: a device that would pass the right edge starts the next row instead
   // (docs/M0-AUDIT.md 83). A panel lower than one device squeezes it, as before.
-  const t = sel.t, T = tr(t), room = STRIPY - BARY - 14, h = Math.min(room, DEVH), rows = Math.max(1, Math.floor((room + 4) / (DEVH + 4))), name = names[t] || "", ox = OX, c = PAL[t];
+  const t = sel.t, T = tr(t), room = STRIPY - BARY - 14, h = Math.min(room, DEVH), rows = Math.max(1, Math.floor((room + 4) / (DEVH + 4))), name = names[t] || "", ox = OX, c = tcol(t);
   let y = BARY + 3, row = 0, widest = 0;
   clip = { x: 0, y: BARY, w: W, h: STRIPY - BARY };
   g.save(); g.beginPath(); g.rect(0, BARY, W, STRIPY - BARY); g.clip();
@@ -1098,7 +1098,7 @@ function drawBarIn() {
         tools: (xr, ty) => {
           const on = !!ui.padHear, ov = hit(xr - 12, ty, 12, 10, { tip: on ? "Pad Preview is on: a pad pressed here is heard as it is chosen. Click to switch it off" : "Pad Preview is off: a pad pressed here is chosen and not heard; its triangle plays it. Click to hear pads as they are pressed",
           click: () => { ui.padHear = !on; keep(); say(on ? "PAD PREVIEW OFF: A PAD PRESSED IS CHOSEN, NOT HEARD." : "PAD PREVIEW ON: A PAD PRESSED IS HEARD."); } });
-          if (on) fillr(xr - 11, ty, 10, 10, PAL[t]); else if (ov) fillr(xr - 11, ty, 10, 10, GREY);
+          if (on) fillr(xr - 11, ty, 10, 10, tcol(t)); else if (ov) fillr(xr - 11, ty, 10, 10, GREY);
           const pc = on ? PAPER : ov ? INK : DIM; rect(xr - 9, ty + 4, 2, 3, pc); rect(xr - 7, ty + 3, 1, 5, pc); rect(xr - 6, ty + 2, 1, 7, pc); rect(xr - 4, ty + 4, 1, 3, pc); if (on) rect(xr - 3, ty + 3, 1, 5, pc); },      // a small loudspeaker
         help: helpText("kit:pads") }) - 5);
       if (isKit && ui.lay && !shut[fkey("rack")]) x += layStrip(x, y, h, 3, t, pad) - 1;     // the chosen pad's layers, between the pads and the chosen layer's device

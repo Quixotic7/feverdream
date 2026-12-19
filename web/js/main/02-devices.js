@@ -749,7 +749,7 @@ function trackOpen(key) {                               // one of the bar's four
 }
 function macBar(x, y, h, glue) {
   const t = sel.t, n = nmacOf(), open = !!ui.mac, live = mapsOf().some((m) => m[2] === ML_MAC && !(m[4] & 1)), isKit = tr(t).type === 2, own = "track";
-  gluedPanel(x, y, SBW, h, seldev === "track" ? PAL[t] : GREY, glue);
+  gluedPanel(x, y, SBW, h, seldev === "track" ? tcol(t) : GREY, glue);
   rackHit(x, y, SBW, h, t);                             // the bar itself: the track as a rack (under its tabs)
   sideTab(x + 2, y + 2, "mac", MACC, open, live, "The track's macros. A macro is one knob that moves any number of knobs of the track, each between a MIN and a MAX of its own: the instrument's" + (isKit ? ", a pad's, its routing's and sends" : "") + ", every effect's, every MIDI effect's, the modulators' and the mix's" + (open ? ". Click to put them away" + (live ? ": they go on working" : "") : live ? ". Put away, and working. Click to open them" : ". Click to open them"), () => {
     trackOpen("mac");

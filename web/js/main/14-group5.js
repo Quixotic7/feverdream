@@ -151,7 +151,7 @@ function drawChoralRoot(x, y, dv, m) {
 function tknobB(slot, i, x, y, label, lo, hi, shown, idle = "", cw = 35) {
   const B = blobOf(slot), v = B(i), over = hit(x, y, cw, 34, { tip: label + " " + shown + (idle ? " (" + idle + ")" : "") + ". Drag up or right for more, down or left for less", start: () => v, drag: (d, v0) => blobSet(slot, i, Math.max(lo, Math.min(hi, v0 + Math.round(upOf(d) / 4)))) });
   text(x + ((cw - tw(label)) >> 1), y, label, idle ? GREY : over ? INK : DIM);
-  knob(x + ((cw - 13) >> 1), y + 10, (v - lo) / Math.max(1, hi - lo), idle ? GREY : over ? PAL[sel.t] : INK, 13);
+  knob(x + ((cw - 13) >> 1), y + 10, (v - lo) / Math.max(1, hi - lo), idle ? GREY : over ? tcol(sel.t) : INK, 13);
   text(x + ((cw - tw(shown)) >> 1), y + 26, shown, idle ? GREY : INK);
 }
 // RAKE (2.7): the ring of the chord's notes, the pick going round; drag round it to spin
@@ -490,13 +490,13 @@ const dropNote = (t, pitch) => send("w_tumble", t, sel.c, 0, pitch, 0);       //
 function tknob(x, y, label, v, shown, set) {            // a knob the page keeps: the tumble sequencer's
   const over = hit(x, y, 38, 34, { tip: label + " " + shown + ". Drag up or right for more, down or left for less", start: () => v, drag: (d, v0) => set(Math.max(0, Math.min(1, v0 + upOf(d) / 110))) });
   text(x + ((38 - tw(label)) >> 1), y, label, over ? INK : DIM);
-  knob(x + 12, y + 10, v, over ? PAL[sel.t] : INK);
+  knob(x + 12, y + 10, v, over ? tcol(sel.t) : INK);
   text(x + ((38 - tw(shown)) >> 1), y + 26, shown);
 }
 // TUMBLE's editor: the polygon, the notes in it, and its shape. The notes are the chosen clip's; while that clip
 // plays they are drawn where the engine has them (S.tum), and at rest where they will be dropped from.
 function drawTumble(x, y) {
-  const c = PAL[sel.t], cx = x + 56, cy = y + 56, r = 54, t = sel.t, T = tr(t), q = clipOf(model, t, sel.c), notes = (q.tum || []).slice(1), seed = (q.tum || [0])[0];
+  const c = tcol(sel.t), cx = x + 56, cy = y + 56, r = 54, t = sel.t, T = tr(t), q = clipOf(model, t, sel.c), notes = (q.tum || []).slice(1), seed = (q.tum || [0])[0];
   const P = (i) => seqPar.get(i), n = P(0) ? Math.round(P(0).min + P(0).v * (P(0).max - P(0).min)) : 5, live = S.state[0] > 0 && T.clip === sel.c && S.tum[1] > 0;
   const a0 = live ? S.tum[0] : 0;
   for (let i = 0; i < n; i++) {
@@ -540,7 +540,7 @@ function stepPage(len, play) {
 const padAt16 = (row, st) => (S.grid && S.grid.length > st * 32 + row ? S.grid[st * 32 + row] : st < 16 ? S.rows[row * 16 + st] : 0);      // a kit pad's note on a step of any bar
 function drawSteps(x, y0, kit) {
   const y = y0;
-  const T = tr(sel.t), c = PAL[sel.t], len = S.steps[0] | S.steps[1] << 8, play = T.clip === sel.c ? T.step : -1, CS = 13, pg = stepPage(len, play), p0 = pg * 16, pages = Math.ceil(len / 16);
+  const T = tr(sel.t), c = tcol(sel.t), len = S.steps[0] | S.steps[1] << 8, play = T.clip === sel.c ? T.step : -1, CS = 13, pg = stepPage(len, play), p0 = pg * 16, pages = Math.ceil(len / 16);
   const pickStep = (s, pitch, add) => {                      // a step chosen for locks: every knob then locks its value on it. The same one again lets go
     const row = pitch >= 0 && lastPitch !== pitch;       // (a kit: another pad's row is another choice, not this one let go)
     if (row) { lastPitch = pitch; send("w_padsel", sel.t, pitch - 36); if (!add) lockNone(); }

@@ -61,7 +61,7 @@ function listCell(dv, p, x, y, w, label, col) {
   if (over) rect(x, y + 17, tw(v), 1, INK);
 }
 function drawTone(x, y) {
-  const P = (i) => par.get(i), c = PAL[sel.t], A = level();
+  const P = (i) => par.get(i), c = tcol(sel.t), A = level();
   if (!P(114)) return;
   const algo = Math.max(1, Math.min(8, val(P(0)))), [mod, fb, ox, oy] = TN_ALGO[algo - 1], opId = [1, 2, 3, 71], opNm = ["C", "A", "B1", "B2"], [lay, rows] = TN_LAY[algo - 1];
   // ---- the algorithm, as the Digitone draws it; under it the algorithm's number, the three ratios, and MIX
@@ -250,7 +250,7 @@ let elTab = 0;
 // ELASTICAT's picture of its sound (docs/M0-AUDIT.md 110, 116): drawn at any size, so the device and the large view
 // (docs/M0-AUDIT.md 118) show and take the same things. Returns how a place in the sound lies in the picture
 function elWave(x, py, W, wh, snd, big) {
-  const P = (i) => par.get(i), c = PAL[sel.t], V = S.eview || new Float32Array(62), slices = val(P(0)) >= 2;
+  const P = (i) => par.get(i), c = tcol(sel.t), V = S.eview || new Float32Array(62), slices = val(P(0)) >= 2;
   // The picture (docs/M0-AUDIT.md 110), as Elasticat's own screen draws it: the stretch's two ends are flags that stay
   // put, and the bright part is what the engine is playing now: the whole stretch, or while a loop key is held the
   // division it holds; a sounding slice is a block of light with the sound cut out of it. Drawn close, as a sampler's is
@@ -348,7 +348,7 @@ const kbBase = () => isElasti(sel.t) ? 36 : 48;         // the computer's keys: 
 function elUnlatch() { for (const [p, t] of elHeld) send("w_pad", t, p, 0); elHeld.clear(); }
 function elClose() { elBig = false; elUnlatch(); bigAsk(0, 0); }
 function drawElastiBig() {
-  const P = (i) => par.get(i), c = PAL[sel.t], top = SY, h = TABY - top, t = sel.t;
+  const P = (i) => par.get(i), c = tcol(sel.t), top = SY, h = TABY - top, t = sel.t;
   rect(0, top, W, h, PAPER);
   hit(0, top, W, h, {});                                // (nothing under it is reached)
   if (!P(114)) return;
@@ -423,7 +423,7 @@ function drawElastiBig() {
   } else { N(13, "DIVISION", 52); N(14, "RETURN", 48); N(11, "STEPS"); }
 }
 function drawElasti(x, y) {
-  const P = (i) => par.get(i), c = PAL[sel.t], A = level(), V = S.eview || new Float32Array(62), wv = S.wave;
+  const P = (i) => par.get(i), c = tcol(sel.t), A = level(), V = S.eview || new Float32Array(62), wv = S.wave;
   if (!P(114)) return;
   const K = (id, kx, ky, l, cw = 38) => knobCell(2, P(id), kx, ky, l || P(id).label, cw), N = (id, nx, ny, w = 44, l) => numCell(2, P(id), nx, ny, w, l || P(id).label, c);
   const mach = val(P(0)), warp = val(P(8)), slices = mach >= 2, W = 228, wh = 44, py = y + 12, sx = x;
@@ -573,7 +573,7 @@ const FXL = (p, l, fw) => ({ t: "l", p, l, fw });       // a list as its word un
 // a key's word: a track's is its number and name (T1 KIT), a return's R1, its own THIS
 const keyWord = (w) => { const m = /^T(\d)$/.exec(w); return m && model && model.tracks[+m[1] - 1] ? w + " " + trackName(+m[1] - 1) : w; };
 const fxPicH = (rows) => rows.length === 2 ? 58 : 92;
-function fxGrid(x, y, dv, pw, rows, col = PAL[sel.t]) {
+function fxGrid(x, y, dv, pw, rows, col = tcol(sel.t)) {
   const A = pw - 6, n = Math.max(...rows.map((r) => r.length)), kys = rows.length === 2 ? [64, 101] : [99];
   rows.forEach((row, r) => {
     let cx = x - 2;
@@ -754,7 +754,7 @@ function nfxRow(x, y, dv, cells, c) {                   // the row: a cell is [k
 }
 // GATE (new-noise-gate.png): the sound's level, bright where it passes; THR the dotted line, dragged; the meter what is held back
 function drawLevelGate(x, y, dv, m) {
-  const P = (i) => m.get(i), c = PAL[sel.t];
+  const P = (i) => m.get(i), c = tcol(sel.t);
   if (!P(3)) return;
   const v = fxWatch(dv, 64), W = 144, H = 92, ix = x + 2, iy = y + 2, iw = W - 4, ih = H - 4, base = iy + ih - 6, span = ih - 10, thr = P(0).v;
   well(x, y, W, H);
@@ -775,7 +775,7 @@ function drawLevelGate(x, y, dv, m) {
 }
 // STUTTER (new-stutter.png): what came in, slice by slice; the slice caught, outlined, and its repeats after it, fading by DECAY
 function drawStutter(x, y, dv, m) {
-  const P = (i) => m.get(i), c = PAL[sel.t];
+  const P = (i) => m.get(i), c = tcol(sel.t);
   if (!P(6)) return;
   const v = fxWatch(dv, 16), W = 250, H = 92, ix = x + 2, iy = y + 2, iw = W - 4, ih = H - 4, sw = iw / 16, base = iy + ih - 5, at = v && v.length >= 18 ? Math.round(v[16]) : -1, dec = P(4).v;
   well(x, y, W, H);
@@ -792,7 +792,7 @@ function drawStutter(x, y, dv, m) {
 // RESONATOR (new-resonator.png): the note it rings at and what rings over it, as peaks across the range; the note's name in the corner
 const RES_CHORD = [[1], [1, 2], [1, 1.5], [1, 1.2599, 1.4983], [1, 1.1892, 1.4983]];
 function drawResonator(x, y, dv, m) {
-  const P = (i) => m.get(i), c = PAL[sel.t];
+  const P = (i) => m.get(i), c = tcol(sel.t);
   if (!P(5)) return;
   const v = fxWatch(dv, 1), W = 217, H = 92, ix = x + 2, iy = y + 2, iw = W - 4, ih = H - 4, base = iy + ih - 2, keys = val(P(0)) > 0;
   const heard = keys && v && v.length && v[0] >= 0 ? v[0] : -1, note = (heard >= 0 ? heard : 48) + (parseFloat(P(2).text) || 0), f0 = 440 * Math.pow(2, (note - 69) / 12);
@@ -806,7 +806,7 @@ function drawResonator(x, y, dv, m) {
 }
 // PITCH (new-pitch.png): the sound, and the sound moved by PITCH and FINE; how far, in the corner
 function drawPitchFx(x, y, dv, m) {
-  const P = (i) => m.get(i), c = PAL[sel.t];
+  const P = (i) => m.get(i), c = tcol(sel.t);
   if (!P(5)) return;
   const W = 257, H = 92, ix = x + 2, iy = y + 2, iw = W - 4, ih = H - 4, st = (parseFloat(P(1).text) || 0) + (parseFloat(P(2).text) || 0) / 100, ratio = Math.pow(2, st / 12), ph = now / 3000;
   well(x, y, W, H);
@@ -839,7 +839,7 @@ function fxSide(sx, y, w, h, dv, items, c) {
   });
 }
 function drawEcf(k, x, y, dv, m) {
-  const P = (i) => m.get(i), c = PAL[sel.t], lab = ECF_LAB[k];
+  const P = (i) => m.get(i), c = tcol(sel.t), lab = ECF_LAB[k];
   if (!P(lab.length - 1)) return;
   const L = ECF_LAY[k], H = L ? fxPicH(L.rows(P)) : 64, W = L ? L.pw - 10 - (L.meter ? 12 : 0) - (L.side ? L.side + 12 : 0) : 150, t = now / 1000, slot = { 4: 0, 5: 1, 10: 2, 11: 3 }[dv], gr = S.insgr && S.insgr[slot] !== undefined ? Math.max(0, Math.min(1, S.insgr[slot])) : 1;
   const ix = x + 2, iy = y + 2, iw = W - 4, ih = H - 4, base = iy + ih, mid = iy + (ih >> 1), bpm = S.state[1] > 20 ? S.state[1] : 120;

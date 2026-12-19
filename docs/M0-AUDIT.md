@@ -18312,3 +18312,130 @@ failing; `make move` builds.
 - clip-fuzz over 5,000 seeds: 0 failing.
 
 Tests: `make check` exit 0; `make golden` as recorded; `make bench`, no new block over 70 %; `make move` builds.
+## 556. The arranger zoomed in until one bar fills it, its grid lines, and the page turned by the playhead (docs/ARRANGER-FEEDBACK-SPEC.md 1)
+
+- `web/js/main/05-session.js`: the largest zoom is one bar as wide as the timeline as last drawn (`arrGW`), never under 96;
+  the smallest stays 12. One clamp, `arrZClamp`, for the ruler's drag, the wheel, Cmd and the wheel, and the frame's own
+  check of `ui.abwd` (a window made narrower shows the bar at its new width). `+` past 96 goes to that zoom and `-` from
+  there to 96. The project is still sent the nearest of its four steps (`arrZStep`).
+- The rows' lines (`drawArrange`): every 4 bars as before; every bar from 48 dots a bar, every beat from 24 dots a beat,
+  every sixteenth from 12 dots a sixteenth: bars `GREY`, beats `GREY` at half strength, sixteenths at a quarter (`fade`;
+  the design session's answer 4). The ruler numbers beats 2 to 4 (`5.2`) from 32
+  dots a beat, and its beat marks stand where the rows' lines do (they were a quarter of the bar's width rounded down).
+- The follow: once the playhead is out of the view, the view moves so it is at the left eighth. Before, a bar's width was
+  kept free at the right, so with a bar as wide as the view it was moved every frame. While the session is written to
+  the timeline the playhead is put in the middle, as before. A drag pauses it, as before.
+- Self-test `zoom556`: the buttons past 96 and their tips, the project's step kept; the lines at 47, 48, 95, 96, 191 and 192
+  dots a bar, read off the picture; the beats' numbers at 127 and 128; playing with a bar the width of the view, the
+  playhead put at the left eighth, the view then still, turned only as the playhead leaves. `zoom513` checks the new
+  largest zoom in place of 96.
+- `docs/WEB.md`: the zoom, the lines, the follow; the ordered run is 69 (`zoom556` after `menu542`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 69 of
+69 and 69 of 69, `restored.ok` true for every test of both.
+
+## 557. The arranger panned both ways, and the wheel Live's way (docs/ARRANGER-FEEDBACK-SPEC.md 3; answer 3)
+
+- `web/js/main/05-session.js` (`drawArrange`): the timeline and the track list share one `pan`, `arrX` and `arrY` together, so the
+  middle button and two fingers carry both ways over either; the ruler keeps its own (zoom and move along).
+- The wheel over the timeline: up and down scrolls the rows; with Shift, or more sideways than up and down, it moves
+  time; with Cmd or Ctrl it zooms, as before. Over the track list and the ruler it does what it did.
+- `arrY` keeps its fraction and is rounded where the rows are placed: cut to a whole dot every frame, a trackpad's
+  turns of under two points never moved the rows.
+- The playhead's follow waits while two fingers are down (`two`), as it does for a drag.
+- `web/js/main/04-library.js` (`projectGone`): `arrY` back to 0 for another project.
+- Self-test `pan557`: each of those, with a lane 432 dots tall so the rows have somewhere to go; the follow held under two
+  fingers and the middle button and back after them. `zoom513` expects the plain wheel over the timeline to leave time
+  where it is and Shift's to move it.
+- `docs/WEB.md`: the wheel, the pan; the ordered run is 70 (`pan557` after `zoom556`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 70 of
+70 and 70 of 70, `restored.ok` true for every test of both.
+
+## 558. The page's track colours are the Move's eight, asked for in one place (docs/ARRANGER-FEEDBACK-SPEC.md 2, the defaults; answers 1 and 2)
+
+- `web/js/main/01-drawing.js`: `PAL` is the eight of `FD_TRACK_RGB` (`core/model.c`): orange `#ff6e14`, amber `#ffaa00`, yellow
+  `#ffe61e`, chartreuse `#96eb28`, turquoise `#1edcbe`, sky `#3caaff`, periwinkle `#8282ff`, purple `#b45aff`. Every place that
+  colours a track asks `tcol(t)`, in all the parts; it answers track t's default, a track's own colour to come with the engine's.
+- Three places used `PAL` for something that is no track: the ZONES panel's groups and its frames keep the eight colours
+  they had (`ZPAL`), and one synth panel's green (`10-quartet-back-waves.js`) is written out, as its neighbours are.
+- The self-tests that read `PAL`: `z4`, and `x2`'s four colour checks of a device carried, ask `tcol`.
+- Self-test `colour558`: each track's row in the arranger and its header in the session, read off the picture.
+- `docs/DESIGN-LOOK.md`: the tracks' colours. `docs/WEB.md`: the ordered run is 71 (`colour558` after `pan557`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 71 of
+71 and 71 of 71, `restored.ok` true for every test of both.
+
+## 559. A track given another colour on the page: COLOUR, its swatches (docs/ARRANGER-FEEDBACK-SPEC.md 2, page part; answer 1)
+
+- `web/js/main/05-session.js` (`trackMenu`): the row COLOUR after RENAME, tip `Give this track another colour`. It opens the list
+  COLOUR (`trackColours`): DEFAULT, drawn in the track's own colour, then the eight in the Move's order, four a row, each
+  named on hover. One is marked: the colour given, or DEFAULT while the track has its default. A choice sends
+  `TRACK_COLOUR` (134, Builder E's 548; -1 for DEFAULT) and says `{TRACK} IS NOW {COLOUR}.`, for DEFAULT the colour it gives.
+- The arranger's row header opens the track's list by a right-click, as the session's column header does; before it had
+  none (a return's and the master's had theirs).
+- `web/js/main/07-device-bar.js` (`drawMenu`): a row of swatches (`sw`), 15 dots tall, 22 in a list opened by a finger.
+- `web/js/main/01-drawing.js`: `tcol(t)` reads the track's `col`, there only when it is not its default; the colours' names
+  (`COLN`). `web/js/cmds.js`: `w_trackcol`, sent with no flag, so each choice is a step of undo of its own.
+- Self-test `colour559`: the list in the session and in the arranger, the nine swatches, four a row, the marks; SKY, then
+  PURPLE, each said and shown in the header and the row, two undos one after the other; DEFAULT back.
+- `docs/WEB.md`: a track's colour; the ordered run is 72 (`colour559` after `colour558`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 72 of
+72 and 71 of 72 (`x3`, whose wait for a file to load was too short: 562), `restored.ok` true for every test of both.
+
+## 560. Taller rows in the arranger, and the notes of their clips (docs/ARRANGER-FEEDBACK-SPEC.md 4, page part; answer 7)
+
+- `web/js/main/05-session.js` (`drawArrange`): each row has its own height, `arrRowH`: small (`ARH`, worked out as before and not
+  from the tall rows, so no other row moves size) or its own `ah` (Builder E's 550), up to 432, never under small. Its
+  lower edge in the track list is a handle, tip `{NAME} is N dots tall. Drag its lower edge for its height, up to 432;
+  double-click for small`: a drag sends `ARR_VIEW` 3 (0 at small or under), a double click says `{NAME} IS SMALL AGAIN.` The
+  name and the buttons stay at the top of a tall row, where a small one has them.
+- `arrMini`: in a row of 40 dots or more, a note clip's notes under its name, over a loop that begins at the item's start less
+  its offset, the steps at the clip's rate, only what is heard in the item; bars whole dots, at least one by one, a dot
+  between two where there is room. Pitch from the clip's lowest note in its loop to its highest, under an octave the octave
+  centred on them; a kit's a row a pad with notes, the lowest at the foot. With no notes to show (TUMBLE, locks only, an
+  empty clip) and for a strip's clip, the tint as before. Under 40 dots an item is drawn as before.
+- A handle (a row's or a lane's) is there only where the rows show (`edge`): a lane's scrolled above the room lay over the
+  ruler, as handles are not cut by the clip rectangle other controls are.
+- `web/js/main/17-routes-lower.js`: a device carried over a tall row frames the whole row.
+- Self-test `tall560`: the handle's tip, a row dragged to 80 dots and the others as they were; three notes over two bars, laid
+  from the ninth step, read off the picture where they are heard, then the loop's second bar alone; at 39 dots none; small
+  again by a double click, said; a kit's rows; a return's height and tint; no handle over the ruler when scrolled.
+- `docs/WEB.md`: the taller rows; the ordered run is 73 (`tall560` after `colour559`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 73 of
+73 and 73 of 73, `restored.ok` true for every test of both.
+
+## 561. An audio clip's sound in a taller row (docs/ARRANGER-FEEDBACK-SPEC.md 4, page part)
+
+- `web/js/main/05-session.js` (`arrSound`, called by `arrMini` for an audio track's row): under the item's name, its clip's peaks in
+  the row's colour, a whole dot a column. The stretch `au[1]` to `au[2]` lies over the clip's length, round and round from
+  the item's offset; backwards with REV; in FREE at the sound's own speed and PITCH, then nothing until the clip comes
+  round. A column that covers more than one peak shows the loudest.
+- The peaks (Builder E's 551) are kept by track and clip (`peaksKept`) under the clip's sound (`au[0]`) and its track's count
+  of changed sounds (`S.state` 178 and 179, six bits a track); asked for when either is another, and again after 3 s with
+  no answer; forgotten with the project (`projectGone`). Until they come, and for a clip with no sound, the tint.
+- `web/js/worklet.js`: `{ peaks: [[t, c], ..] }` answered one clip at each look (32 ms), so several clips never cost one block
+  together. `web/js/remote.js`: message 12 sent, 143 read; nothing is kept to send while the engine is out of reach.
+- In FREE the engine plays a sound at the rate it was kept at, which the page is not told: 44,100 a second is taken, what
+  every sound the page takes in is brought to, so one kept at another rate is drawn a little long or short there.
+- Self-test `sound561`: a sound of four steps of loudness on an audio track: its columns over two rounds, asked for once; its middle
+  half alone; REV; FREE; an item that starts part way in; another sound in its place asked for again; nothing at 30 dots.
+  `web/host-test.mjs`: the page's own client asks a host for two clips' peaks and is given them.
+- `docs/WEB.md`: the audio clips; the ordered run is 74 (`sound561` after `tall560`).
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 74 of
+74 and 74 of 74, `restored.ok` true for every test of both.
+
+## 562. `x3` waits for the sound to load, not for a fixed time (the design session's answer on 559's gates)
+
+- In one ordered run of 559, `x3` failed: the sound file it drops on a track had not loaded 800 ms later, and its `LOADED X3BEEP`
+  came in the test's next step. Nothing in the page was wrong.
+- `web/js/main/09-selftest.js` (`x3`): it waits for the load itself, its words, the page's own copy of the sound and the track's
+  devices in the project, up to 10 s; for each undo, until the project has changed; and for a refusal's words, then 800 ms
+  more, in which a load that should not come would. What it checks is as it was.
+- Seen with a file made to take 2 s to read: the test as it was fails, this one passes.
+
+Tests: `make check` exit 0; `make golden` as recorded. Self-tests, two ordered runs on one freshly loaded page: 74 of
+74 and 74 of 74, `restored.ok` true for every test of both.

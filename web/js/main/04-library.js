@@ -509,7 +509,7 @@ const fakeNo = (m, code, words) => ({ data: { answer: { id: (m && m.id) >>> 0, o
 // (and, as one opened at the Move reaches the page by its epoch: the commands waiting for answers, a kit's take-off and the kit heard,
 // silently, and a drag in progress, dropped with its end not sent; the next edit is a step of undo of its own. Notes held on keys stay)
 function projectGone() {
-  delete ui.abwd;                                       // (another project: the arranger's zoom is its own step again, 513)
+  peaksKept.clear(); delete ui.abwd; arrY = 0;                             // (another project: the arranger's zoom is its own step again, 513, and its rows from the top, 557)
   landWaits = []; recNews = []; pending.clear();
   const b = kitBack; kitBack = null; kitOff = null; kitTry = null;
   if (b && b.next) b.next(false);                       // (its waiter told: not taken off, nothing said)
@@ -1087,7 +1087,7 @@ function viewMenu(x) {
     { label: "THE USUAL SIZES", tip: "Put the browser, the mixer and the lower part back to their usual sizes", pick: () => { ui.mixH = null; ui.botH = 212; ui.bw = 150; keep(); } }]);
 }
 function drawTop() {
-  const s = S.state, playing = s[0] > 0, rec = (s[8] & 2) > 0, c = PAL[sel.t];
+  const s = S.state, playing = s[0] > 0, rec = (s[8] & 2) > 0, c = tcol(sel.t);
   [5, 11, 7, 13, 9].forEach((hh, i) => rect(3 + i * 2, 11 - (hh >> 1), 1, hh, projCol() ? PROJ_RGB[projCol()] : ACC.top));     // the mark: a burst of sound
   text(15, 8, "FEVER"); text(45, 8, "DREAM", ACC.top);
   hit(1, 3, 72, 16, { tip: "Feverdream: about it, and SAVE REPORT", click: () => helpMenu(2) });     // the app's own menu, where Live keeps About Live

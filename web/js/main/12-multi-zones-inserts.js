@@ -132,7 +132,7 @@ function multiRows() {                                  // the browser's MULTISA
 }
 // Its picture: the keys the instrument covers. A key that plays is bright, one that sounds is in the track's colour.
 function drawMulti(x, y) {
-  const P = (i) => par.get(i), c = PAL[sel.t], t = sel.t, V = S.mview || new Float32Array(24), path = multiPath(t), st = engine ? null : muSt[t], W = 368;
+  const P = (i) => par.get(i), c = tcol(sel.t), t = sel.t, V = S.mview || new Float32Array(24), path = multiPath(t), st = engine ? null : muSt[t], W = 368;
   if (!P(7)) return;
   const state = !path ? "none" : st && st.key === path && st.state !== "ready" ? st.state : engine ? ["none", "loading", "ready", "failed"][V[0] | 0] || "none" : V[0] === 2 ? "ready" : "loading";
   const ready = state === "ready", name = instLabel(path), ky = y + 13, kh = 42;
@@ -190,7 +190,7 @@ function zonesOf(t) {
 }
 const zName = (p) => !p ? "NO SOUND" : p.slice(p.lastIndexOf("/") + 1).replace(/^page:/, "").replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
 const zGrp = (Z, g) => Z.groups[g] || [0, 0, 0];
-const zCol = (g) => PAL[(g + 4) & 7];
+const zCol = (g) => ZPAL[(g + 4) & 7];
 function zKeyOfName(name) {                             // a sound's name that ends in a note's name (C3, F#2, Bb1) or a key's number: that key
   const b = name.replace(/\.[^.]+$/, ""), m = /(?:^|[^A-Za-z])([A-Ga-g])([#sb]?)(-?\d)$/.exec(b);
   if (m) { const k = "C D EF G A B".indexOf(m[1].toUpperCase()) + (m[2] === "#" || m[2] === "s" ? 1 : m[2] === "b" ? -1 : 0) + 12 * (+m[3] + 1); if (k >= 0 && k < 128) return k; }
@@ -290,7 +290,7 @@ function zonesFollow() {                                // each ZONES track is h
 // the map: the keys along the bottom, each zone a block as wide as its keys and as tall as its velocity range, in its
 // group's colour; a zone sounding is lit, the chosen one outlined. big: its edges are dragged (the large view)
 function zoneMap(x, y, w, h, t, Z, big, khh = 0) {     // khh: the keys' height under the map (0: as before)
-  const zs = Z.zones, V = S && S.zs, MV = S && S.mview, c = PAL[t], ox0 = OX;
+  const zs = Z.zones, V = S && S.zs, MV = S && S.mview, c = tcol(t), ox0 = OX;
   let lo = 36, hi = 83;
   for (const q of zs) { lo = Math.min(lo, q.z[ZF.LO] | 0); hi = Math.max(hi, q.z[ZF.HI] | 0); }
   lo = Math.max(0, Math.floor(lo / 12) * 12); hi = Math.min(127, Math.ceil((hi + 1) / 12) * 12 - 1);
@@ -406,7 +406,7 @@ function zZoneCells(t, Z, x, y, cols, step, names, col) {      // the chosen zon
   names.forEach((n, k) => { const [l, v, tip, o] = C[n]; zCell(x + (k % cols) * step, y + Math.floor(k / cols) * 22, l, v, col, tip, o); });
 }
 function drawZones(x, y) {
-  const P = (i) => par.get(i), t = sel.t, Z = zonesOf(t), n = Z.zones.length, q = Z.zones[Z.sel], st = zoneState(t), ZC = PAL[4], Y = "#f2d22e", O = "#f07a28";
+  const P = (i) => par.get(i), t = sel.t, Z = zonesOf(t), n = Z.zones.length, q = Z.zones[Z.sel], st = zoneState(t), ZC = ZPAL[4], Y = "#f2d22e", O = "#f07a28";
   if (!P(14)) return;
   const full = !engine && zSt[t] && zSt[t].full || 0;
   section(x, y, 280, "ZONES  " + n + (st === "loading" ? "  LOADING" : st === "failed" ? "  NOT READ" : full ? "  " + full + " SILENT" : ""), ACC.dev, 128);
@@ -438,7 +438,7 @@ function drawZones(x, y) {
 // a zone's number as a number under its name, dragged up and down (the large view's)
 function zNum(x, y, w, label, t, i, f, v, show, lo, hi, per, tip) {
   const over = hit(x, y, w, 18, { tip: label + " " + show + ". " + tip, start: () => v, drag: (d, v0) => { const nv = Math.max(lo, Math.min(hi, v0 + upOf(d) * per)); send("w_zone", t, 0, i, f, nv); } });
-  text(x, y, label, over ? INK : DIM); text(x, y + 9, show, PAL[t]);
+  text(x, y, label, over ? INK : DIM); text(x, y + 9, show, tcol(t));
 }
 // ZONES' large view, as mock-up 17 draws it (docs/DEVICES-PLAN.md 11.5, 11.14, 11.1): the group tabs (only those
 // that exist, "GROUP 3 RELEASE", and "+") and TRIGGER above the map; the map with the zones named, "127" and "1" on
@@ -448,7 +448,7 @@ function zNum(x, y, w, label, t, i, f, v, show, lo, hi, per, tip) {
 const zHead = () => { const Z = zonesOf(sel.t), n = Z.zones.length, gs = new Set(Z.zones.map((q) => q.z[ZF.GRP] | 0)).size, nm = model && model.tracks[sel.t] && model.tracks[sel.t].dname ? model.tracks[sel.t].dname + ", " : "";
   return nm + n + (n === 1 ? " ZONE, " : " ZONES, ") + gs + (gs === 1 ? " GROUP" : " GROUPS"); };      // the large view's head: "GRAND, 10 ZONES, 3 GROUPS"
 function drawZonesBig(x, top, Wd, h) {
-  const t = sel.t, Z = zonesOf(t), P = (i) => par.get(i), c = PAL[t], q = Z.zones[Z.sel], ZC = PAL[4];
+  const t = sel.t, Z = zonesOf(t), P = (i) => par.get(i), c = tcol(t), q = Z.zones[Z.sel], ZC = ZPAL[4];
   if (!P(14)) return;
   FG = ACC.dev;
   const Y0 = top - 16, mw = 600, mh = Math.max(40, h + 16 - 78), g = zCur(Z), G = zGrp(Z, g);
@@ -493,7 +493,7 @@ function drawZonesBig(x, top, Wd, h) {
 }
 // ---- the inserts
 function drawDrive(x, y, dv, m) {                     // what comes out for what goes in; the dot rides it as loud as the track
-  const P = (i) => m.get(i), c = PAL[sel.t];
+  const P = (i) => m.get(i), c = tcol(sel.t);
   if (!P(3)) return;
   const g = 1 + P(0).v * P(0).v * 12, f = (v) => Math.tanh(v * g) / Math.tanh(g), a = Math.sin(now / 70) * level();
   const x0 = x, y0 = y;                                 // (laid out as docs/mockups/fx/drive-after.png: the curve in a well, MIX beside it; the curve's kind, AUTO and 2X in the band under the knobs)
@@ -509,7 +509,7 @@ function drawDrive(x, y, dv, m) {                     // what comes out for what
   if (P(6)) fxSwitch(x0 + 52, y0 + 119, 51, 11, dv, P(6), "2X", ACC.top);
 }
 function drawCrush(x, y, dv, m) {                     // a sine as the effect leaves it: fewer bits, fewer samples
-  const P = (i) => m.get(i), c = PAL[sel.t];
+  const P = (i) => m.get(i), c = tcol(sel.t);
   if (!P(2)) return;
   const q = Math.pow(2, 1 + 6 * (1 - P(0).v)), n = Math.round(6 + 58 * Math.pow(1 - P(1).v, 2)), ph = now / 2400;
   well(x, y, 102, 92);                                  // (laid out as docs/mockups/fx/crush-after.png)
@@ -524,7 +524,7 @@ function drawFilterIns(x, y, dv, m) {
   filterPic(x, y, 114, 60, dv, P(0), P(1), Math.min(2, val(P(2))), -1);
   if (P(3)) {                                           // (filter-after.png: NOTCH among the kinds, the 12 / 24 slope beside them, DRIVE beside RES)
     const W4 = fxWords(P(2)), ws = W4.map((w2) => tw(w2) + 8), x2 = x - 1 + ws.reduce((a, b) => a + b, 0) + 4;
-    segBar(x - 1, y + 67, ws, W4, val(P(2)), W4.map((w2) => "Filter type " + w2 + helpOf(P(2))), (i) => { setInt(dv, P(2), i); say("FILTER " + W4[i] + "."); }, PAL[sel.t]);
+    segBar(x - 1, y + 67, ws, W4, val(P(2)), W4.map((w2) => "Filter type " + w2 + helpOf(P(2))), (i) => { setInt(dv, P(2), i); say("FILTER " + W4[i] + "."); }, tcol(sel.t));
     segBar(x2, y + 67, [16, 16], ["12", "24"], val(P(3)), ["12 dB an octave: gentle", "24 dB an octave: steep"], (i) => { setInt(dv, P(3), i); say(["12", "24"][i] + " DB SLOPE."); }, ACC.top);
     knobCell(dv, P(4), x + 101, y + 86, "DRIVE", 44, "", 19);
   } else choice(x, y + 68, 114, dv, P(2), ["LOW", "BAND", "HIGH"]);
@@ -532,7 +532,7 @@ function drawFilterIns(x, y, dv, m) {
 }
 
 function drawComp(x, y, dv, m) {                      // what comes out for what goes in, bent over at the threshold; the dot is the track now, the meter how much is held back
-  const P = (i) => m.get(i), c = PAL[sel.t];
+  const P = (i) => m.get(i), c = tcol(sel.t);
   if (!P(3)) return;
   const thr = P(0).v * 48 - 48, ratio = Math.max(1, val(P(1))), f = (db) => db < thr ? db : thr + (db - thr) / ratio, slot = dv < 6 ? dv - 4 : dv - 8;
   const gr = S.insgr ? S.insgr[slot] : 1, lv = Math.max(-48, 20 * Math.log10(Math.max(0.004, tr(sel.t).meter)));
@@ -573,7 +573,7 @@ function drawEq(x, y, dv, m) {                        // what the three bands do
 // The delay's picture is the same whether the delay is a return's or sits in a track's chain: it is drawn from whichever
 // device's values it is given (m), and its controls name that device (dv). So with the reverb's below.
 function drawDelay(x, y, dv = 6, m = fx[0], last = "RETURN") {       // the echoes: how far apart, how fast they fade, which side; the one sounding now is lit
-  const P = (i) => m.get(i), c = PAL[sel.t];
+  const P = (i) => m.get(i), c = tcol(sel.t);
   if (!P(4)) return;
   const steps = [0.5, 2 / 3, 1, 4 / 3, 2, 3, 4, 6, 8, 16, 32][val(P(0))], ins = last === "MIX", PW = ins ? 184 : 190, PH = ins ? 88 : 64, x0 = x, y0 = y;
   if (ins) { well(x, y, 188, 92); x += 2; y += 2; }      // (the insert laid out as docs/mockups/fx/delay-after.png)
@@ -590,7 +590,7 @@ function drawDelay(x, y, dv = 6, m = fx[0], last = "RETURN") {       // the echo
   [[0, "TIME"], [1, "FEEDBK"], [2, "TONE"], [3, "WIDTH"], [4, last]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 38, y + 76, l));
 }
 function drawReverb(x, y, dv = 7, m = fx[1], o = 5, last = "RETURN") {      // the room: more dots for a longer tail, wider for a bigger room, thinner at the top when damped
-  const P = (i) => m.get(i - 5 + o), c = PAL[sel.t];
+  const P = (i) => m.get(i - 5 + o), c = tcol(sel.t);
   if (!P(9)) return;
   const ins = last === "MIX", x0 = x, y0 = y, PH = ins ? 54 : 64, sy = PH / 64;      // (the insert laid out as docs/mockups/fx/reverb-after.png: the room in a well over two rows)
   if (ins) { well(x, y, 188, 58); x += 2; y += 2; }
@@ -607,7 +607,7 @@ function drawReverb(x, y, dv = 7, m = fx[1], o = 5, last = "RETURN") {      // t
   [[5, "SIZE"], [6, "DECAY"], [7, "DAMP"], [8, "PREDLY"], [9, last]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 38, y + 76, l));
 }
 function drawChorus(x, y) {                           // two copies drifting against the straight line of the sound
-  const P = (i) => fx[2].get(i), c = PAL[sel.t];
+  const P = (i) => fx[2].get(i), c = tcol(sel.t);
   if (!P(12)) return;
   const hz = 0.05 * Math.pow(120, P(10).v), d = P(11).v, ph = now / 1000 * hz * 2 * Math.PI;
   rect(x, y + 32, 116, 1, GREY);
@@ -621,7 +621,7 @@ function drawChorus(x, y) {                           // two copies drifting aga
 // grey; in SLICE mode a tick stands where each piece begins; a white line runs where LOOP is reading. The left half
 // drags the stretch's start, the right half its end.
 function soundPic(x, y, w, h, tall) {
-  const t = sel.t, c = sel.c, q = clipOf(model, t, c), au = q.au, col = PAL[t], wv = S.wave, mode = par.get(0) ? val(par.get(0)) : 0;
+  const t = sel.t, c = sel.c, q = clipOf(model, t, c), au = q.au, col = tcol(t), wv = S.wave, mode = par.get(0) ? val(par.get(0)) : 0;
   well(x - 1, y - 1, w + 2, h + 2);
   if (!au) {
     const m1 = recHere(t, c) && recOn() ? (recState() === 1 ? "WAITING FOR THE BAR" : "RECORDING") : "NO SOUND IN THIS CLIP", m2 = recHere(t, c) && recOn() ? "PRESS REC AGAIN TO END" : tall ? "PRESS REC, DROP A SOUND FILE ON THE PAGE, OR CLICK HERE TO CHOOSE ONE" : "DROP A FILE OR PRESS LOAD";
@@ -669,7 +669,7 @@ function drawLoop(x, y, dv, m) {
 // The pulse gate: one quarter note of its pulses. A block is as wide as the gate stays open and the gap after it as
 // low as it shuts; soft edges lean. The bar under it is what it lets through now.
 function drawGate(x, y, dv, m) {
-  const P = (i) => m.get(i), c = PAL[sel.t];
+  const P = (i) => m.get(i), c = tcol(sel.t);
   if (!P(3)) return;
   const n = [1, 2, 3, 4, 6, 8][val(P(0))] || 4, depth = P(1).v, width = 0.05 + 0.9 * P(2).v, sm = P(3).v, slot = { 4: 0, 5: 1, 10: 2, 11: 3 }[dv], open = S.insgr ? Math.max(0, Math.min(1, S.insgr[slot])) : 1;
   const w = 150, h = 52, pw = (w - 4) / n, low = Math.round((h - 6) * (1 - depth));      // (laid out as docs/mockups/fx/gate-after.png: the picture over two rows)
@@ -689,7 +689,7 @@ function drawGate(x, y, dv, m) {
 // hole, or a piece played again. The tape is the device's own word (its meter), not a guess at it.
 const lofiTape = new Map();
 function drawLofi(x, y, dv, m) {
-  const P = (i) => m.get(i), c = PAL[sel.t];
+  const P = (i) => m.get(i), c = tcol(sel.t);
   if (!P(7)) return;
   const slot = { 4: 0, 5: 1, 10: 2, 11: 3 }[dv], st = S.insgr && S.insgr[slot] !== undefined ? S.insgr[slot] : 1;
   const bits = 16 - val(P(0)), q = bits >= 16 ? 0 : Math.pow(2, bits - 1), n = Math.round(4 + 92 * Math.pow(1 - P(2).v, 2)), d = P(1).v, gn = 1 + d * d * 40, wet = Math.min(1, d * 8), ph = now / 2400;

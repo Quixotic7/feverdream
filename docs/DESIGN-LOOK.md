@@ -41,7 +41,7 @@ half its real size.
 | DIM | `#9aa1b5` | labels |
 | INK | `#eae6d4` | names, values, now |
 | REC | `#ef4b3f` | record, clip, lost |
-| Tracks 1 to 8 | `#f07a28 #f2d22e #4bd26b #2cc6d2 #4c8df6 #9b7bff #f25fa7 #a8d24b` | orange, yellow, green, cyan, blue, violet, pink, lime |
+| Tracks 1 to 8 | `#ff6e14 #ffaa00 #ffe61e #96eb28 #1edcbe #3caaff #8282ff #b45aff` | orange, amber, yellow, chartreuse, turquoise, sky, periwinkle, purple: the Move's |
 
 ## The shapes (`web/js/main.js`)
 

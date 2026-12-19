@@ -296,7 +296,7 @@ function drawSession() {
   const blink = Math.floor(now / 180) % 2, tall = MIXH >= 80, by = tall ? TABY - 19 : MIXY + 18, ty = (ROW - 8) >> 1;
   const fy = MIXY + 7, fh = by - 8 - fy;              // a tall mixer's meter and fader
   for (let t = 0; t < 8; t++) {
-    const x = t * CW, T = tr(t), c = PAL[t], isSel = t === sel.t, name = names[t] || "";
+    const x = t * CW, T = tr(t), c = tcol(t), isSel = t === sel.t, name = names[t] || "";
     hit(x, SY, CW, HEAD, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it; right-click for more", click: () => select(t, T.clip >= 0 ? T.clip : sel.t === t ? sel.c : 0), dbl: () => rename(t, Math.min(t * CW, W - 88), SY),
       menu: () => trackMenu(t) });
     fillr(x + 1, SY + 1, CW - 3, HEAD - 2, isSel ? c : OFF);      // a track's header: a block of its colour when it is the chosen one, else a dark block with its name in its colour
@@ -439,7 +439,7 @@ function drawSession() {
     }
     const overF = hit(fx0, fy, 20, fh, { tip: "Volume " + vol + ". Drag up or down", start: () => s[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 - d.dy / (fh - 4)))) });
     rect(fx0 + 8, fy, 3, fh, WELL);
-    fillr(fx0 + 3, fy + fh - 5 - Math.round(s[7] * (fh - 5)), 13, 5, overF ? PAL[sel.t] : INK);
+    fillr(fx0 + 3, fy + fh - 5 - Math.round(s[7] * (fh - 5)), 13, 5, overF ? tcol(sel.t) : INK);
     text(fx0 + 22, fy + fh - 7, vol);
   } else {
     const vol = Math.round(S.state[7] * 100) + "", mw = W - x - 6 - 28;      // a short mixer: the output's meter, and its volume as a number
@@ -449,7 +449,7 @@ function drawSession() {
   // the line between the clips and the mixer is a handle (in MIX the mixer has the whole height: no handle)
   if (mixView) return;
   const overM = grip(0, MIXY - 3, W, 7, { tip: "Drag to resize the mixer. Double-click to let it size itself", cursor: "ns-resize", start: () => MIXH, drag: (d, v0) => { ui.mixH = Math.max(44, v0 - d.dy); }, dbl: () => { ui.mixH = null; } });
-  if (overM || (drag && drag.r.cursor === "ns-resize" && drag.p.y < TABY)) rect(0, MIXY, W, 1, PAL[sel.t]);
+  if (overM || (drag && drag.r.cursor === "ns-resize" && drag.p.y < TABY)) rect(0, MIXY, W, 1, tcol(sel.t));
 }
 // What a right-click opens: on a track's header, a scene, a clip. Each begins with its name
 // A return's and the master's column (t below 0) have the track's rows that mean something there (the design session, 276):
@@ -467,11 +467,18 @@ function stripTrackMenu(t) {
     ...(fxCount(t) ? [{ label: "SAVE AS A RACK", tip: name + "'s effects, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master. Its mix is not in it", pick: () => saveFxRackAsk(t) }] : []),
     { label: "LOAD A RACK", tip: "One of your effects racks in place of " + name + "'s effects, macros and modulators. Undo brings back what it had", pick: () => setTimeout(() => rackMenu(t, x - BWID, y), 0) }]);
 }
+// A track's colour (559): the eight as swatches, DEFAULT, its number's own, before them; each a step of undo
+function trackColours(t, x, y) {
+  const own = ownCol(t), name = trackName(t), all = [{ name: "DEFAULT", c: PAL[t], on: own === undefined, a: -1 }, ...PAL.map((c, i) => ({ name: COLN[i], c, on: own === i, a: i }))];
+  const sw = all.map((q) => ({ ...q, pick: () => { send("w_trackcol", t, q.a); say(name + " IS NOW " + COLN[q.a < 0 ? t : q.a] + "."); } }));
+  openMenu(x, y, "COLOUR", [0, 4, 8].map((i) => ({ sw: sw.slice(i, i + 4) })));
+}
 function trackMenu(t) {
   if (t < 0) return stripTrackMenu(t);
   const T = tr(t), name = trackName(t), x = mouse.x, y = mouse.y;
   openMenu(x, y, "TRACK " + (t + 1) + " " + name, [
     { label: "RENAME", tip: "Give " + name + " a name of up to eleven letters", pick: () => { if (arrange) setArrange(false); rename(t, Math.min(t * CW, W - 88), SY); } },
+    { label: "COLOUR", tip: "Give this track another colour", pick: () => setTimeout(() => trackColours(t, x, y), 0) },
     { label: "KIND OF TRACK", tip: name + " is " + KINDS[T.type][1] + ". Make it another kind: a synth, a sampler, a kit or an audio track", pick: () => setTimeout(() => kindMenu(t, x - BWID, y), 0) },
     { label: T.mute ? "UNMUTE" : "MUTE", tip: T.mute ? "Let " + name + " be heard again" : "Silence " + name, pick: () => send("w_mute", t, T.mute ? 0 : 1) },
     { label: T.solo ? "END THE SOLO" : "SOLO", tip: T.solo ? "Let the other tracks back in" : "Hear " + name + " alone", pick: () => send("w_solo", t, T.solo ? 0 : 1) },
@@ -690,7 +697,7 @@ function audioPlace(t, c) {
 let pendingFit = null;                                  // a clip whose length waits to be fitted to its sound, once the engine has said how long that is
 function drawEdit() {                                   // a name being typed: over its track's header, wide enough for all of it
   if (!edit) return;
-  const t = edit.t, c = edit.scene !== undefined ? ACC.top : PAL[t], ex = edit.x, ey = edit.y, v = nameIn.value;
+  const t = edit.t, c = edit.scene !== undefined ? ACC.top : tcol(t), ex = edit.x, ey = edit.y, v = nameIn.value;
   const a = nameIn.selectionStart == null ? v.length : nameIn.selectionStart, b = nameIn.selectionEnd == null ? a : nameIn.selectionEnd;
   const ew = edit.max ? 28 + edit.max * 6 : 87;
   rect(ex, ey, ew, HEAD - 1, PAPER); box(ex, ey, ew, HEAD - 1, c);
@@ -760,11 +767,13 @@ nameIn.addEventListener("blur", () => renameEnd(true));
 // plays is each track's own: its arrangement or its session (527), whatever view is up.
 // The timeline counts in sixteenths, sixteen to a bar (docs/mockups/arranger/NOTES.md 3). GRID: what laying, moving,
 // trimming, splitting, the loop, the playhead's click and a lane's points land on. BWD: a bar's width in dots, any
-// whole number from 12 to 96 (513): the page's own (ui.abwd), the project keeping the nearest of the four steps. The track list is 14 dots wider than it was, for each track's lanes button (5).
+// whole number from 12 to the timeline's whole width, never under 96 (513, 556): the page's own (ui.abwd), the project keeping the nearest of the four steps. The track list is 14 dots wider than it was, for each track's lanes button (5).
 const LSH = 10;                                         // the loop strip's height, over the ruler (512; 10 dots with its handles, 523)
 const TLW = 135, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
 const AGRID = [16, 8, 4, 2, 1], AGRIDW = ["BAR", "HALF BAR", "BEAT", "1/8", "1/16"], AZOOM = [12, 24, 48, 96];
-let BWD = 24;
+let BWD = 24, arrGW = 421;                              // arrGW: the timeline's width in dots, as last drawn (556)
+const arrZMax = () => Math.max(96, arrGW), arrZClamp = (bw) => Math.max(12, Math.min(arrZMax(), bw));      // the zoom's one clamp: out to 12 dots a bar, in until one bar fills the timeline (556)
+const arrZStep = () => AZOOM.reduce((b, z, i) => (Math.abs(z - BWD) < Math.abs(AZOOM[b] - BWD) ? i : b), 0);      // the nearest of the project's four steps
 // GRID and zoom are the project's (the owner, audit 183): the engine keeps them, read here from its state
 const gridI = () => S ? Math.min(4, (S.state[8] >> 15) & 7) : 0, zoomI = () => S ? (S.state[8] >> 18) & 3 : 1;
 const agrid = () => AGRID[gridI()];
@@ -772,20 +781,20 @@ const asnap = (p) => Math.max(0, Math.round(p / agrid()) * agrid());       // th
 const afloor = (p) => Math.max(0, Math.floor(p / agrid()) * agrid());      // the grid line at or before
 // The arranger's zoom (513): dragged up or down on the ruler (left or middle button), the wheel over the ruler, or
 // Cmd or Ctrl with the wheel over the timeline. The time under the pointer stays under it. The width is the page's
-// (ui.abwd), any whole number of dots from 12 to 96; the project keeps the nearest of 12, 24, 48 and 96, sent when a
+// (ui.abwd), any whole number of dots from 12 to the timeline's width (arrZMax); the project keeps the nearest of 12, 24, 48 and 96, sent when a
 // zoom ends (answer 1). A project loaded or a page opened starts from the project's step (projectGone)
 let arrZ0 = null, arrWheel = null;                      // a drag's zoom as it began; a wheel's, until it has been still 300 ms (answer 8)
-function arrZoomAt(bw, at, ax) { const nb = Math.max(12, Math.min(96, Math.round(bw))); ui.abwd = nb; BWD = nb; arrX = Math.max(0, at * nb - ax); }
+function arrZoomAt(bw, at, ax) { const nb = Math.round(arrZClamp(bw)); ui.abwd = nb; BWD = nb; arrX = Math.max(0, at * nb - ax); }
 function arrZoomEnd(bw0) {
   if (BWD === bw0) return;
   keep();
-  const zi = AZOOM.reduce((b, z, i) => (Math.abs(z - BWD) < Math.abs(AZOOM[b] - BWD) ? i : b), 0);
+  const zi = arrZStep();
   if (zi !== zoomI()) send("w_arrgrid", -1, zi);
   say("A BAR IS " + BWD + " DOTS WIDE.");
 }
 function arrWheelZoom(dy, at, ax) {
   if (!arrWheel) arrWheel = { f: BWD, bw0: BWD, t: 0 };
-  arrWheel.f = Math.max(12, Math.min(96, arrWheel.f * Math.exp(-dy * 0.004)));
+  arrWheel.f = arrZClamp(arrWheel.f * Math.exp(-dy * 0.004));
   arrZoomAt(arrWheel.f, at, ax);
   clearTimeout(arrWheel.t); arrWheel.t = setTimeout(() => { const w = arrWheel; arrWheel = null; if (w) arrZoomEnd(w.bw0); }, 300);
 }
@@ -818,7 +827,7 @@ const ALH = 18, ALN = ["LEVEL", "PAN", "SEND A", "SEND B", "MUTE"];
 let ARY = Array.from({ length: 11 }, (_, t) => 34 + t * 20);
 // The arranger's rows (docs/ARRANGER-STRIPS-SPEC.md 3, audit 526): the eight tracks, then RETURN A, RETURN B and MASTER
 // (rows 8, 9, 10: the engine's FD_NT + s). A strip's row is the lane owner -1 - s to the rest of the page
-const ANR = 11, rowPT = (t) => (t < 8 ? t : -1 - (t - 8)), rowCol = (t) => (t < 8 ? PAL[t] : SCOL[t - 8]), rowName = (t) => (t < 8 ? names[t] || "" : SNAME[t - 8]);
+const ANR = 11, rowPT = (t) => (t < 8 ? t : -1 - (t - 8)), rowCol = (t) => (t < 8 ? tcol(t) : SCOL[t - 8]), rowName = (t) => (t < 8 ? names[t] || "" : SNAME[t - 8]);
 const rowClip = (t, c) => clipName(rowPT(t), c), rowAudio = (t) => t < 8 && tr(t).type === 3, rowKind = (t) => (t < 8 ? 0 : 1);
 const rowMix = (t) => (t < 8 ? [0, 1, 2, 3, 4] : t < 10 ? [0, 1, 4] : [0]);      // the mixer's values a row's lanes can be: a return's level, pan and mute; the master's level
 const rowTl = (t) => (!model ? null : t < 8 ? model.tracks[t] : (model.stl && model.stl[t - 8]) || null);      // a row's timeline: a track's (t 0 to 7), a strip's (8 + s)
@@ -849,7 +858,10 @@ const aPoints = (t) => ((rowTl(t) && rowTl(t).apts) || []).length > 0;
 const ALHMAX = 432;                                     // a lane's tallest: six times the 72 it was (528)
 const arrLanes = (t) => (rowFold(t) ? [] : rowLanes(t).filter((l) => l.show).map((l) => ({ ...l, id: l.n, h: Math.max(ALH, Math.min(ALHMAX, l.h)) })));
 const arrLanesH = (t) => arrLanes(t).reduce((n, l) => n + l.h, 0);
-const arrRowAt = (y) => { for (let t = 0; t < ANR; t++) if (y >= ARY[t] && y < ARY[t] + ARH) return t; return -1; };
+// A row's height (docs/ARRANGER-FEEDBACK-SPEC.md 4, audit 560): small, the one computed for them all (ARH), until its lower edge is
+// dragged; then its own ("ah", ARR_VIEW 3), up to 432, and never under small
+const arrRowH = (t) => Math.max(ARH, Math.min(ALHMAX, (rowTl(t) && rowTl(t).ah) | 0)), ARTALL = 40;      // ARTALL: from here a row shows its clips' notes or sound
+const arrRowAt = (y) => { for (let t = 0; t < ANR; t++) if (y >= ARY[t] && y < ARY[t] + arrRowH(t)) return t; return -1; };
 const mixVal = (id, v) => id === 4 ? (v > 0.5 ? "MUTED" : "ON") : id === 1 ? (Math.abs(v - 0.5) < 0.01 ? "CENTRE" : Math.round(Math.abs(v - 0.5) * 200) + (v < 0.5 ? " LEFT" : " RIGHT")) : Math.round(v * 100) + "%";
 const laneVal = (t, n, v) => { const L = alaneAt(t, n); if (L.inst === 0) return mixVal(L.param, v); const D = laneQOf(t, L); return D ? String(laneWords(D.q, v)) : String(v); };
 function lanePts(t, n) { const a = (rowTl(t) && rowTl(t).apts) || [], pts = []; for (let i = 0; i + 2 < a.length; i += 3) if (a[i + 1] === n) pts.push([a[i], a[i + 2]]); return pts.sort((p, q) => p[0] - q[0]); }
@@ -1120,6 +1132,66 @@ function arrDragMove(t0, it, t, at) {
   say(itemWords(t0, it) + " IS MOVED TO " + trackName(rowPT(t)) + ", " + posWords(at).toUpperCase() + ".");
 }
 function chainSign(x, y, c) { box(x, y + 1, 5, 5, c); box(x + 3, y + 1, 5, 5, c); }      // the chain: an item that plays its session clip
+// What a tall row's item shows under its name (560): a note clip's notes as small bars, time across and pitch up, the clip's loop
+// repeated from the item's offset as it is heard; from its lowest note to its highest, an octave at least, or a kit's, a row for
+// each pad that has notes. x, w: the item; y, h: the room under its name; x16: where a sixteenth is drawn; x0 to x1: what shows.
+// Answers whether it drew anything: what has nothing to show keeps its tint
+function arrMini(t, it, x, w, y, h, x16, x0, x1, c) {
+  if (t >= 8 || !model) return false;
+  if (rowAudio(t)) return arrSound(t, it, x, w, y, h, x0, x1, c);
+  const q = clipOf(model, t, it.clip), A = (q.la | 0) * 16 + (q.lo | 0), L = Math.max(1, q.len | 0), sl = stepLen16(q.speed & 7), round = L * sl;
+  const notes = (q.notes || []).filter((n) => n[0] >= A && n[0] < A + L);      // (what the loop plays)
+  if (!notes.length) return false;
+  const ps = [...new Set(notes.map((n) => n[2]))].sort((a, b) => a - b), kit = tr(t).type === 2;
+  let lo = ps[0], hi = ps[ps.length - 1];
+  if (hi - lo < 12) { lo -= (12 - (hi - lo)) >> 1; hi = lo + 12; }      // (an octave at least, its notes in the middle)
+  const n = kit ? ps.length : hi - lo + 1, rowOf = (p) => (kit ? ps.indexOf(p) : p - lo), each = h / n, bh = Math.max(1, Math.floor(each) - (each >= 3 ? 1 : 0)), yOf = (p) => (n > 1 ? y + h - bh - Math.round(rowOf(p) * (h - bh) / (n - 1)) : y + ((h - bh) >> 1));
+  const a = Math.max(x + 1, x0), b = Math.min(x + w - 1, x1), end = it.at + it.len, off = it.off | 0;
+  for (let k = Math.floor(off / round); ; k++) {
+    const from = it.at - off + k * round;                 // where this round of the loop begins, in sixteenths
+    if (from >= end || x16(from) >= b) break;
+    if (x16(from + round) < a) continue;
+    for (const nt of notes) {
+      const s = from + (nt[0] - A + nt[1] / 24) * sl;
+      if (s < it.at - 1e-6 || s >= end) continue;         // (not heard: before the item, or after it)
+      const xa = Math.max(a, x16(s)), xe = x16(Math.min(end, s + nt[4] / 24 * sl)), xb = Math.min(b, Math.max(x16(s) + 1, xe - (xe - x16(s) >= 3 ? 1 : 0)));
+      rect(xa, yOf(nt[2]), xb - xa, bh, c);
+    }
+  }
+  return true;
+}
+// An audio clip's sound in a tall row (561): its 128 peaks, kept by track and clip with what they were asked for, the clip's sound
+// (au[0]) and how often its track's sounds have changed (S.state 178 and 179, six bits a track); asked for again when either is
+// another, and after 3 s with no answer
+const peaksKept = new Map();
+const peaksKey = (t, au) => au[0] + ":" + ((S.state[178 + (t >> 2)] | 0) >> (t % 4 * 6) & 63);
+function peaksOf(t, c, au) {
+  const id = t + ":" + c, key = peaksKey(t, au), ms = performance.now();
+  let p = peaksKept.get(id);
+  if (!p) peaksKept.set(id, p = { w: null, n: 0, key: "", ask: "", at: 0 });
+  if (p.key !== key && (p.ask !== key || ms - p.at > 3000)) { p.ask = key; p.at = ms; if (node) node.port.postMessage({ peaks: [[t, c]] }); }
+  return p;
+}
+function peaksGot(m) { const p = peaksKept.get(m.t + ":" + m.c); if (p) { p.key = p.ask; p.n = m.n; p.w = m.w; } }
+// The clip plays au[1] to au[2] of its sound over its length, round and round from the item's offset, backwards with REV; in FREE at the
+// sound's own speed and its PITCH, then nothing until it comes round
+function arrSound(t, it, x, w, y, h, x0, x1, c) {
+  const q = clipOf(model, t, it.clip), au = q.au;
+  if (!au) return false;
+  const pk = peaksOf(t, it.clip, au);
+  if (!pk.w || !pk.n) return false;
+  const d = find(model.tracks[t].devices, "src"), P = (i) => (d && d.p && d.p[i]) || 0, as = Math.max(0, au[1]), ae = au[2] > as ? Math.min(1, au[2]) : 1, pw = BWD / 16, L = Math.max(1, q.len | 0) * stepLen16(q.speed & 7), free = Math.round(P(0)) === 2, rev = P(4) > 0.5;
+  const each = free ? 15 / S.state[1] * 44100 * Math.pow(2, Math.round(P(2)) / 12) / pk.n : (ae - as) / L;      // how much of the sound a sixteenth plays
+  for (let px = Math.max(x + 1, x0); px < Math.min(x + w - 1, x1); px++) {
+    const u = ((px - x) / pw + (it.off | 0)) % L, a = u * each, b = Math.min(ae - as, a + each / pw);
+    if (a >= ae - as) continue;                         // (FREE: the stretch has ended)
+    let i0 = Math.floor((rev ? ae - b : as + a) * 128), i1 = Math.ceil((rev ? ae - a : as + b) * 128), m = 0;
+    i0 = Math.max(0, Math.min(127, i0)); i1 = Math.max(i0 + 1, Math.min(128, i1));
+    for (let i = i0; i < i1; i++) m = Math.max(m, pk.w[i]);
+    const bh = Math.max(1, Math.round(m / 255 * h)); rect(px, y + ((h - bh) >> 1), 1, bh, c);
+  }
+  return true;
+}
 function laneSign(x, y, c, open) { for (let i = 0; i < 3; i++) { if (open) rect(x + 1 + i, y + 2 + i, 6 - 2 * i, 1, c); else rect(x + 3 + i, y + i, 1, 7 - 2 * i, c); } }
 // The loop turned on or off (512), by its switch or a click on it: off, it keeps its place in lastLoop, as before
 // (a loop's end: its last sixteenth as posWords writes it, but a bar's sixteenth 16 is the bar alone, as a bar's first is; answer 9)
@@ -1133,14 +1205,15 @@ function loopTurn(la, ln) {
 function loopSaid() { if (loopNow[3]) { loopNow[3] = 0; say(arrLoopWords(loopNow[0], loopNow[1])); } }
 function drawArrange() {
   const s = S.state, RY = SY + LSH, items = arrParse(), top = RY + HEAD, ox = OX, gx = TLW, gw = W - gx, playing = s[0] > 0, abar = s[9], frac = s[12], la = s[10], ln = s[11], writing = arrWriting();
-  BWD = ui.abwd >= 12 && ui.abwd <= 96 ? ui.abwd | 0 : AZOOM[zoomI()];
+  arrGW = gw;
+  BWD = ui.abwd >= 12 ? arrZClamp(ui.abwd | 0) : AZOOM[zoomI()];
   const pw = BWD / 16, lanes = [...Array(ANR).keys()].map(arrLanes), lh = lanes.map((l) => l.reduce((n, q) => n + q.h, 0)), LR = ANR - 1;
   ARH = Math.max(14, Math.min(30, Math.floor((TABY - top - lh.reduce((a, b) => a + b, 0)) / ANR)));
-  const allH = ARH * ANR + lh.reduce((a, b) => a + b, 0), room = TABY - top;      // rows taller than the room: scrolled up and down by the wheel over the track list (528, answer 16)
-  arrY = Math.max(0, Math.min(Math.max(0, allH - room), arrY | 0));
-  { let y = top - arrY; ARY = lanes.map((l, t) => { const at = y; y += ARH + lh[t]; return at; }); }
-  const AR = ARH, gridH = Math.min(room, ARY[LR] + AR + lh[LR] - top), last16 = Math.max(256, ...items.flat().map((i) => i.at + i.len), ...[...Array(ANR).keys()].map((t) => { const a = (rowTl(t) && rowTl(t).apts) || []; let m = 0; for (let i = 0; i < a.length; i += 3) m = Math.max(m, a[i]); return m; })) + 256;
-  if (playing && !drag) { const px = (abar + frac) * BWD - arrX; if (px < 0 || px > gw - BWD) arrX = (abar + frac) * BWD - (writing ? gw / 2 : 0); }      // keep the playhead in sight (while written, the timeline follows it)
+  const rh = lanes.map((_, t) => arrRowH(t)), allH = rh.reduce((a, b) => a + b, 0) + lh.reduce((a, b) => a + b, 0), room = TABY - top;      // rows taller than the room: scrolled up and down by the wheel (528, answer 16; 557)
+  arrY = Math.max(0, Math.min(Math.max(0, allH - room), arrY));      // (a fraction kept: a trackpad's small turns add up, 557)
+  { let y = top - Math.round(arrY); ARY = lanes.map((l, t) => { const at = y; y += rh[t] + lh[t]; return at; }); }
+  const gridH = Math.min(room, ARY[LR] + rh[LR] + lh[LR] - top), last16 = Math.max(256, ...items.flat().map((i) => i.at + i.len), ...[...Array(ANR).keys()].map((t) => { const a = (rowTl(t) && rowTl(t).apts) || []; let m = 0; for (let i = 0; i < a.length; i += 3) m = Math.max(m, a[i]); return m; })) + 256;
+  if (playing && !drag && !two) { const at = (abar + frac) * BWD, px = at - arrX; if (px < 0 || px >= gw) arrX = at - (writing ? gw / 2 : gw / 8); }      // keep the playhead in sight: once it leaves the view, the view turns so it is at its left eighth, as Live turns the page (556; while written, in its middle); not while a hand drags, or two fingers are down (557)
   arrX = Math.max(0, Math.min(Math.max(0, last16 * pw - gw), arrX));
   const sx = Math.round(arrX), x16 = (p) => gx + Math.round(p * pw) - sx, bx = (b) => x16(b * 16), posAt = (p) => Math.max(0, Math.floor((p.x - ox - gx + sx) / pw));
   const mp = mouse.x - ox >= gx ? posAt(mouse) : -1;
@@ -1164,9 +1237,10 @@ function drawArrange() {
   // the tracks, down the left; then the returns and the master (526); clipped to the rows' room, which scrolls (528)
   clip = { x: 0, y: top, w: W, h: room };
   g.save(); g.beginPath(); g.rect(0, top, W, room); g.clip();
+  const edge = (y, w, h, o) => (y + h > top && y < TABY ? grip(0, Math.max(top, y), w, Math.min(TABY, y + h) - Math.max(top, y), o) : false);      // a handle, only where the rows show (560: one scrolled out of the room lay over the ruler)
   for (let t = 0; t < ANR; t++) {
-    const sx3 = t - 8, isStrip = t >= 8, T = isStrip ? null : tr(t), st3 = isStrip ? stripSt(sx3) : null;
-    const y = ARY[t], c = rowCol(t), isSel = isStrip ? showMaster && strip === sx3 : t === sel.t && !showMaster, name = rowName(t), ty = (AR - 8) >> 1, bc = brush(t), anyShown = rowLanes(t).some((l) => l.show), shown = lanes[t].length > 0, pts = aPoints(t);
+    const sx3 = t - 8, AR = rh[t], isStrip = t >= 8, T = isStrip ? null : tr(t), st3 = isStrip ? stripSt(sx3) : null;
+    const y = ARY[t], c = rowCol(t), isSel = isStrip ? showMaster && strip === sx3 : t === sel.t && !showMaster, name = rowName(t), ty = (ARH - 8) >> 1, bc = brush(t), anyShown = rowLanes(t).some((l) => l.show), shown = lanes[t].length > 0, pts = aPoints(t);
     let ly = y + AR;
     lanes[t].forEach(({ id, h, param }, li) => {        // its lanes' names, under it; a lane's lower edge is its height's handle
       const nm = laneName(t, id), gone = laneGone(t, id);
@@ -1176,7 +1250,7 @@ function drawArrange() {
         const py = ly + Math.max(0, Math.min(3, (h - 13) >> 1));
         button(TLW - 15, py, 12, 11, "+", false, { tip: "Add an automation lane to " + name, click: () => arrAddMenu(t, ox + TLW - 15, py + 12) }, c);
       }
-      const hy = ly + h - 1, hov = grip(0, hy - 2, W, 4, { tip: nm + " of " + name + " is " + h + " dots tall. Drag its lower edge for its height, 18 to 432; double-click for 18", cursor: "ns-resize",
+      const hy = ly + h - 1, hov = edge(hy - 2, W, 4, { tip: nm + " of " + name + " is " + h + " dots tall. Drag its lower edge for its height, 18 to 432; double-click for 18", cursor: "ns-resize",
         start: () => h, drag: (d, h0) => { const nh = Math.max(18, Math.min(ALHMAX, Math.round(h0 + d.dy))); if (nh !== alaneAt(t, id).h) send("w_arrview", t, 2, param, nh, id); }, dbl: () => { send("w_arrview", t, 2, param, 18, id); say(nm + " OF " + name.toUpperCase() + " IS 18 DOTS TALL AGAIN."); } });
       rect(0, hy, W, 1, hov || (drag && drag.r.cursor === "ns-resize" && Math.abs(drag.p.y - hy) < 3) ? INK : t === LR && id === lanes[t][lanes[t].length - 1].id ? INK : GREY);
       ly += h;
@@ -1187,13 +1261,13 @@ function drawArrange() {
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
       ntext(16, y + ty, stripName(sx3), !follows(t) ? DIM : isSel ? PAPER : c, 36);      // (DIM: it plays its session, 527)
     } else {
-      hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it", click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc); }, dbl: () => rename(t, 0, y + ((AR - HEAD) >> 1)) });
+      hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it; right-click for more", click: () => { selArr = null; select(t, t === sel.t ? sel.c : bc); }, dbl: () => rename(t, 0, y + ((ARH - HEAD) >> 1)), menu: () => trackMenu(t) });
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
       rect(2, y + ty - 1, 11, 9, isSel ? PAPER : c);
       text(5, y + ty, t + 1, isSel ? c : PAPER);
       ntext(16, y + ty, name, !follows(t) ? DIM : isSel ? PAPER : INK, 36);      // (DIM: it plays its session, 527)
     }
-    const by = y + ((AR - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); }, used3 = isStrip ? st3.used : T.used;
+    const by = y + ((ARH - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); }, used3 = isStrip ? st3.used : T.used;
     put(56, 22, "C" + (bc + 1), false, { tip: name + " lays down clip " + (bc + 1) + " when you drag along its row. Click to choose another",
       click: () => openMenu(ox + 56, by + 12, "LAY DOWN", Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (used3 >> k & 1 ? "" : "  EMPTY"), on: k === bc, pick: () => { arrClip[t] = k; } }))) });
     if (isStrip) {                                      // a strip has no solo and no arm; a return has its mute, the master none (526)
@@ -1214,20 +1288,26 @@ function drawArrange() {
       const bg = pts ? (isSel ? PAPER : c) : OFF, fg = pts ? (isSel ? c : PAPER) : c;
       rect(119, by, 12, 11, PAPER); fillr(119, by, 12, 11, bg); if (lo) box(119, by, 12, 11, INK); laneSign(121, by + 2, fg, shown);
     }
-    rect(0, y + AR - 1, W, 1, t === LR && !shown ? INK : GREY);
+    const he = edge(y + AR - 2, TLW - 1, 3, { tip: name + " is " + AR + " dots tall. Drag its lower edge for its height, up to 432; double-click for small", cursor: "ns-resize",
+      start: () => AR, drag: (d, h0) => { const nh = Math.min(ALHMAX, Math.round(h0 + d.dy)), v = nh <= ARH ? 0 : nh; if (v !== ((rowTl(t) && rowTl(t).ah) | 0)) send("w_arrview", t, 3, 0, v); }, dbl: () => { send("w_arrview", t, 3, 0, 0); say(name.toUpperCase() + " IS SMALL AGAIN."); } });
+    rect(0, y + AR - 1, W, 1, t === LR && !shown ? INK : GREY); if (he) rect(0, y + AR - 1, TLW - 1, 1, INK);
   }
   g.restore(); clip = null;
   // the timeline: clipped to its own part of the screen
   clip = { x: gx, y: SY, w: gw, h: TABY - SY };
   g.save(); g.beginPath(); g.rect(gx, SY, gw, TABY - SY); g.clip();
-  { // the ruler: a number on every bar it has room for; from 48 dots a bar, its beats marked
+  { // the ruler: a number on every bar it has room for; from 48 dots a bar, its beats marked, and from 32 dots a beat numbered (5.2).
+    // Down the rows (556): a line every 4 bars; at every bar from 48 dots a bar, every beat from 24 dots a beat, every sixteenth from 12 dots a sixteenth;
+    // a beat's line half as strong as a bar's, a sixteenth's a quarter
     const every = BWD >= 24 ? 1 : 2;
     for (let b = Math.floor(sx / BWD); bx(b) < W; b++) {
       const x = bx(b);
       rect(x, RY + (b % 4 ? 8 : 0), 1, b % 4 ? HEAD - 9 : HEAD - 1, b % 4 ? GREY : INK);
       if (b % every === 0 && (BWD >= 12 + 4 * String(b + 1).length || b % 4 === 0)) text(x + 3, RY + 3, b + 1, b % 4 ? DIM : INK);
-      if (BWD >= 48) for (let q = 1; q < 4; q++) rect(x + q * (BWD >> 2), RY + HEAD - 4, 1, 3, GREY);
-      if (b % 4 === 0) rect(x, top, 1, gridH, GREY);
+      if (BWD >= 48) for (let q = 1; q < 4; q++) { const qx = x16(b * 16 + q * 4); rect(qx, RY + HEAD - 4, 1, 3, GREY); if (BWD >= 128) text(qx + 3, RY + 3, (b + 1) + "." + (q + 1), DIM); }
+      const every16 = BWD >= 192 ? 1 : BWD >= 96 ? 4 : 16;
+      for (let q = every16; q < 16; q += every16) rect(x16(b * 16 + q), top, 1, gridH, fade(GREY, q % 4 ? 0.25 : 0.5));
+      if (b % 4 === 0 || BWD >= 48) rect(x, top, 1, gridH, GREY);
     }
   }
   { // the loop strip (512): the loop as a block from its first to its last sixteenth, the loop's colour while it is on and
@@ -1262,7 +1342,7 @@ function drawArrange() {
   const clip0 = clip; clip = { x: gx, y: top, w: gw, h: room };      // the rows: clipped to their room, which scrolls (528)
   g.save(); g.beginPath(); g.rect(gx, top, gw, room); g.clip();
   for (let t = 0; t < ANR; t++) {                      // the rows of items (the strips' too: 526)
-    const y = ARY[t], c = rowCol(t), name = rowName(t), bc = brush(t), two = AR >= 22;
+    const y = ARY[t], c = rowCol(t), name = rowName(t), bc = brush(t), AR = rh[t], two = AR >= 22;
     { let ly = y + AR; lanes[t].forEach(({ id, h }) => { arrLane(t, id, ly, h, gx, gw, x16(0), pw, 0, 1e9, writing ? WRITING_WHY : null); ly += h; }); }
     const paint = (p0) => { const e = afloor(posAt(mouse)), a = Math.min(p0, e), b = Math.max(p0, e) + agrid(); ghost = { t, at: a, len: b - a, clip: bc, off: 0 }; };
     hit(gx, y, gw, AR - 1, { tip: writing ? WRITING_WHY : mp >= 0 ? name + ", " + posWords(afloor(mp)) + ", empty. Drag along to lay clip " + (bc + 1) + " here; double-click for four bars of it" + (arrCopy ? "; right-click to paste the copied item" : "") : "",
@@ -1305,7 +1385,7 @@ function drawArrange() {
       const ink = here ? PAPER : INK, lx = x + 3, lyy = y + (two ? 3 : (AR - 8) >> 1);
       if (linked && w > 24) { chainSign(lx, lyy, here ? PAPER : c); if (w > 34) ntext(lx + 10, lyy, label, ink, w - 14); }
       else if (w > 14) ntext(lx, lyy, label, ink, w - 4);
-      if (two) { rect(x + 1, y + 11, w - 2, 1, over || me ? c : fade(c, 0.6)); dith(x + 2, y + 13, w - 4, AR - 17, APAT[t % 8], c); }
+      if (two) { rect(x + 1, y + 11, w - 2, 1, over || me ? c : fade(c, 0.6)); if (AR < ARTALL || !arrMini(t, it, x, w, y + 13, AR - 17, x16, gx, W, c)) dith(x + 2, y + 13, w - 4, AR - 17, APAT[t % 8], c); }
       else if (w - lw > 6) dith(x + lw + 2, y + 3, w - lw - 4, AR - 7, APAT[t % 8], c);
     }
     if (ghost && ghost.t === t) {                       // where a dragged or new item would lie
@@ -1326,14 +1406,15 @@ function drawArrange() {
       click: () => openMenu(ox + x, RY + 13, "GRID", AGRIDW.map((w, i) => ({ label: w, on: i === gi, pick: () => { send("w_arrgrid", i, -1); say("THE TIMELINE'S GRID: " + w + "."); } }))) });
     fillr(x, RY + 1, 58, 11, OFF); if (go) box(x, RY + 1, 58, 11, INK);
     text(x + 4, RY + 3, "GRID", DIM); text(x + 30, RY + 3, fitw(AGRIDW[gi], 27), INK);
-    const zOut = [...AZOOM].reverse().find((z) => z < BWD) || BWD, zIn = AZOOM.find((z) => z > BWD) || BWD;      // (the next of the four steps either way: 513)
-    const zoom = (z) => { if (z === BWD) return; const mid = (arrX + gw / 2) / BWD; ui.abwd = z; keep(); if (AZOOM.indexOf(z) !== zi) send("w_arrgrid", -1, AZOOM.indexOf(z)); BWD = z; arrX = Math.max(0, mid * z - gw / 2); say("A BAR IS " + z + " DOTS WIDE."); };
+    const zOut = [...AZOOM].reverse().find((z) => z < BWD) || BWD, zIn = AZOOM.find((z) => z > BWD) || arrZMax();      // (the next of the four steps either way: 513; past 96, one bar the timeline's width: 556)
+    const zoom = (z) => { if (z === BWD) return; const mid = (arrX + gw / 2) / BWD; ui.abwd = z; keep(); BWD = z; if (arrZStep() !== zi) send("w_arrgrid", -1, arrZStep()); arrX = Math.max(0, mid * z - gw / 2); say("A BAR IS " + z + " DOTS WIDE."); };
     button(x + 60, RY + 1, 12, 11, "-", false, { tip: "Zoom out: a bar " + zOut + " dots wide (now " + BWD + ")", click: () => zoom(zOut) });
     button(x + 73, RY + 1, 12, 11, "+", false, { tip: "Zoom in: a bar " + zIn + " dots wide (now " + BWD + ")", click: () => zoom(zIn) });
   }
-  hits.push({ x: ox, y: top, w: gx, h: room, wheel: (dx, dy) => { arrY += dy; } });      // the track list: the wheel scrolls the rows up and down (answer 16)
+  const pan = { start: () => [arrX, arrY], drag: (d, v0) => { arrX = v0[0] - d.dx; arrY = v0[1] - d.dy; } };      // the middle button, or two fingers: both ways (557)
+  hits.push({ x: ox, y: top, w: gx, h: room, wheel: (dx, dy) => { arrY += dy; }, pan });      // the track list: the wheel scrolls the rows up and down (answer 16)
   const atX = () => (mouse.x - ox - gx + arrX) / BWD;     // (the time under the pointer, in bars)
-  hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); arrX += Math.abs(dx) > Math.abs(dy) ? dx : dy; }, pan: { start: () => arrX, drag: (d, v0) => { arrX = v0 - d.dx; } } });
+  hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else if (e && e.shiftKey) arrX += dy; else arrY += dy; }, pan });      // the timeline, Live's way: the wheel scrolls the rows; with Shift, or sideways, it moves time (557)
   hits.push({ x: ox + gx, y: RY, w: gw - 88, h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
     pan: { cursor: "move", start: () => zStart(mouse), drag: zDrag, end: zEnd } });
 }

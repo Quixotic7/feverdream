@@ -14,7 +14,7 @@ function phoneNotes() {                                 // the notes a synth's t
   return out;
 }
 function drawPhone() {
-  const s = S.state, playing = s[0] > 0, rec = (s[8] & 2) > 0, metro = (s[8] & 4) > 0, t = sel.t, T = tr(t), c = PAL[t], cw = Math.floor((W - 34) / 8), ptab = ui.ptab | 0, top = ptab === 0 ? 40 : 58, tabsY = H - STAT - 22, blink = Math.floor(now / 180) % 2;
+  const s = S.state, playing = s[0] > 0, rec = (s[8] & 2) > 0, metro = (s[8] & 4) > 0, t = sel.t, T = tr(t), c = tcol(t), cw = Math.floor((W - 34) / 8), ptab = ui.ptab | 0, top = ptab === 0 ? 40 : 58, tabsY = H - STAT - 22, blink = Math.floor(now / 180) % 2;
   // the transport
   button(2, 2, 24, 16, (cc) => tri(12, 8, playing ? cc : ACC.top), playing, { tip: playing ? "Playing. Tap to stop" : "Play", click: () => send("w_play", playing ? 0 : 1) });
   button(28, 2, 24, 16, (cc) => rect(38, 8, 5, 5, cc), false, { tip: arrange && !playing ? "Back to bar 1" : "Stop", click: () => { if (arrange && !playing) send("w_arrseek", 0); else send("w_play", 0); } });
@@ -42,7 +42,7 @@ function drawPhone() {
   for (let k = 0; k < 8 && !bank; k++) {                // the tracks
     const x = k * cw, K = tr(k), me = k === t && !showMaster, name = names[k] || "";
     hit(x, 20, cw, 18, { tip: "Track " + (k + 1) + " " + name, click: () => select(k, K.clip >= 0 ? K.clip : k === t ? sel.c : 0), dbl: () => rename(k, Math.min(x, W - 88), 21), menu: () => trackMenu(k) });
-    fillr(x + 1, 21, cw - 2, 16, me ? PAL[k] : fade(PAL[k], 0.45));
+    fillr(x + 1, 21, cw - 2, 16, me ? tcol(k) : fade(tcol(k), 0.45));
     if (me) box(x, 20, cw, 18, INK);
     ntext(x + 3, 26, (k + 1) + name, PAPER, cw - 4);
   }
@@ -76,7 +76,7 @@ function phoneClips(y0, y1) {                           // every track's clips i
   const cw = Math.floor((W - 34) / 8), rh = 20, blink = Math.floor(now / 180) % 2, my = y0 + 8 * rh + 6, mh = y1 - my - 20, bank = showMaster && strip >= 0;
   for (let col = 0; col < 8; col++) {
     if (bank) { if (col < 3) phoneStripCol(col, col * cw, cw, y0, rh, my, mh, y1, blink); continue; }      // (the returns and the master in the first three columns, the rest empty: 279)
-    const t = col, T = tr(t), c = PAL[t], x = t * cw;
+    const t = col, T = tr(t), c = tcol(t), x = t * cw;
     for (let k = 0; k < 8; k++) {
       const y = y0 + k * rh, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = sel.t === t && sel.c === k, lit = on || (cue && blink);
       hit(x, y, cw, rh, { tip: (used ? clipName(t, k) + " of " + (names[t] || "") : "Empty slot") + (me && used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ". Tap to choose it"),
@@ -122,7 +122,7 @@ function phoneStripCol(s, x, cw, y0, rh, my, mh, y1, blink) {     // a return's 
 }
 function phoneSteps(y) {                                // the chosen clip's first sixteen steps, in two rows of eight (a return's or the master's too: 279)
   const isx = showMaster && strip >= 0, G = isx ? seqG() : null, V = isx ? sxView(strip) : S, lt = isx ? sxT(strip) : sel.t, lc = isx ? sselOf(strip) : sel.c;
-  const T = tr(lt), c = isx ? SCOL[strip] : PAL[sel.t], len = isx ? G.len : S.steps[0] | S.steps[1] << 8, play = isx ? G.play : T.clip === sel.c ? T.step : -1, cw = Math.floor(W / 8), isKit = !isx && T.type === 2, row = Math.max(0, Math.min(NPAD - 1, lastPitch - 36));
+  const T = tr(lt), c = isx ? SCOL[strip] : tcol(sel.t), len = isx ? G.len : S.steps[0] | S.steps[1] << 8, play = isx ? G.play : T.clip === sel.c ? T.step : -1, cw = Math.floor(W / 8), isKit = !isx && T.type === 2, row = Math.max(0, Math.min(NPAD - 1, lastPitch - 36));
   if (!isx && S.seq[sel.t] === 2) { text(4, y + 14, "TUMBLE PLAYS THIS CLIP'S POLYGON. ITS STEPS REST.", DIM); return; }
   for (let st = 0; st < 16; st++) {
     const x = (st % 8) * cw, yy = y + (st >> 3) * 20, o = 4 + st * 4, dead = st >= len, on = !dead && (isKit ? S.rows[row * 16 + st] : V.steps[o]);
@@ -133,7 +133,7 @@ function phoneSteps(y) {                                // the chosen clip's fir
   }
 }
 function phoneKeys(y, h) {                              // something to play the chosen track with: a kit's pads, or the notes of the key
-  const t = sel.t, T = tr(t), c = PAL[t], isKit = T.type === 2, cols = isKit ? 4 : 8, rows = isKit ? 4 : Math.max(1, Math.min(3, Math.floor(h / 26))), cw = Math.floor(W / cols), ch = Math.min(48, Math.floor(h / rows));
+  const t = sel.t, T = tr(t), c = tcol(t), isKit = T.type === 2, cols = isKit ? 4 : 8, rows = isKit ? 4 : Math.max(1, Math.min(3, Math.floor(h / 26))), cw = Math.floor(W / cols), ch = Math.min(48, Math.floor(h / rows));
   if (h < 26) return;
   const notes = isKit ? null : phoneNotes(), y0 = y + h - rows * ch;
   for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {

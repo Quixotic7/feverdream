@@ -65,6 +65,7 @@ export class RemotePort {
     else if (m.projList) this.raw(new Uint8Array([9]));      // the projects kept on the host, please
     else if (m.projDo) this.raw(join([10, m.projDo.what & 255], ascii(String(m.projDo.name || "").slice(0, 60))));     // do this to one (core/ctl.h PROJ_OPEN .. PROJ_RENAME)
     else if (m.want === "snapshot") this.raw(new Uint8Array([3]));
+    else if (m.peaks) { if (this.ws.readyState === 1 && this.ops && !this.old) this.ws.send(new Uint8Array([12, ...m.peaks.flat()])); }      // audio clips' peaks, a track and a clip each (serve.c, 12); not kept while out of reach: the page asks again
     else if (m.save) this.raw(join([4], ascii(String(m.save))));
     else if (m.fm1) { if (this.ws.readyState === 1 && this.ops && !this.old) this.ws.send(join([11], m.fm1)); }      // the FM-1 on this computer (js/fm1relay.js): not kept while the engine is out of reach
     else if (m.leave) this.raw(new Uint8Array([7]));     // leave: Feverdream closes on the Move, and Move comes back
@@ -106,6 +107,7 @@ export class RemotePort {
       case 139: try { this.give({ projects: JSON.parse(str(body)) }); } catch {} break;      // the projects kept on the host (serve.c 9, 10)
       case 134: { const n = body[0]; this.give({ project: body.slice(1 + n), why: str(body.subarray(1, 1 + n)) }); break; }
       case 135: { const wn = body[1], nn = body[2 + wn]; this.give({ loaded: body[0] >= 1, notes: body[0], why: str(body.subarray(2, 2 + wn)), name: str(body.subarray(3 + wn, 3 + wn + nn)) }); break; }
+      case 143: { const v = new DataView(b.buffer, b.byteOffset, b.byteLength); this.give({ peaks: { t: b[1], c: b[2], n: v.getUint32(5, true), w: b.slice(9, 137) } }); break; }      // one clip's peaks
       case 136: this.give({ catalog: str(body) }); break;
       case 140: this.give({ fm1: body.slice() }); break;       // bytes for the FM-1 on this computer (js/fm1relay.js)
       case 138: this.give({ midiPage: body.slice() }); break;   // a track's notes for a device of this computer (MIDI To): its track, then three bytes, each       // every kind of device there is: once, after hello

@@ -543,7 +543,7 @@ function drawEq8(x, y, dv, m) {
   e8Row(x, y + 88, slot, P, c);
 }
 function drawChorusFx(x, y, dv, m) {                  // the chorus on a track: the same picture, its own three values
-  const P = (i) => m.get(i), c = PAL[sel.t];
+  const P = (i) => m.get(i), c = tcol(sel.t);
   if (!P(2)) return;
   const hz = 0.05 * Math.pow(120, P(0).v), d = P(1).v, ph = now / 1000 * hz * 2 * Math.PI, amt = 0.2 + P(2).v * 0.6;
   if (P(6)) {                                           // (chorus-after.png) the voices drifting against the sound, over two rows of controls
@@ -564,7 +564,7 @@ function drawChorusFx(x, y, dv, m) {                  // the chorus on a track: 
   [[0, "RATE"], [1, "DEPTH"], [2, "DRY/WET"]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 38 - (i === 2 ? 4 : 0), y + 76, l, i === 2 ? 46 : 38));     // (DRY/WET whole: review 5)
 }
 function drawMaster(x, y) {                           // what leaves: the signal, the line glue holds it to, and how hard it is holding
-  const P = (i) => fx[3].get(i), c = PAL[sel.t];
+  const P = (i) => fx[3].get(i), c = tcol(sel.t);
   if (!P(14)) return;
   const thr = 1 - 0.8 * P(14).v, gr = 1 - Math.max(0, Math.min(1, S.live[5])), out = Math.min(1, S.state[5]);
   scope(x, y, 150, 64, S.mscope, FG, 0.9);
@@ -855,7 +855,7 @@ function chanceTab(x, y, h, t, d, dv, p, name) {
   const over = turn(dv, p, sx + 6, y + 14, w - 12, 94, "", "");
   well(sx + 8, y + 16, w - 16, 90, ACC.warn);
   const fh = Math.round(86 * p.v);
-  rect(sx + 10, y + 18 + 86 - fh, w - 20, fh, ACC.warn); rect(sx + 9, y + 18 + 86 - fh, w - 18, 2, over ? PAL[sel.t] : INK);
+  rect(sx + 10, y + 18 + 86 - fh, w - 20, fh, ACC.warn); rect(sx + 9, y + 18 + 86 - fh, w - 18, 2, over ? tcol(sel.t) : INK);
   const v = fitw(p.text, w - 4); text(sx + ((w - tw(v)) >> 1), y + 111, v, INK);
   const dx = sx + (w >> 1) - 10, dy = y + 124;      // the last roll: a die, lit on a hit; dark, and MISS, on a miss
   fillr(dx, dy, 20, 20, res === 1 ? ACC.warn : OFF);
@@ -1098,7 +1098,7 @@ function drawHarmonoscope(x, y, dv, m) {
   text(x + 244 - tw("IN " + kn), y + 24, "IN " + kn, DIM);
   hit(x, y, 250, 34, { tip: ch ? hsInfo(ch, kn) : "HARMONOSCOPE names the chord its notes make, in " + kn + ". Play a chord, or put it after a CHORD or an ARP" });
   well(x, y + 38, 250, 52, GREY);
-  hsKeys(x + 9, y + 42, 36, 71, 11, 24, sh, PAL[sel.t], true);
+  hsKeys(x + 9, y + 42, 36, 71, 11, 24, sh, tcol(sel.t), true);
   segBar(x, y + 94, [50, 50, 50, 50, 50], HS_FMT, f, HS_FMTW.map((w) => "Show " + w), (i) => { setInt(dv, P(0), i); say("HARMONOSCOPE SHOWS " + HS_FMT[i] + "."); });
   text(x, y + 110, "HISTORY", DIM);
   if (f === 4) {                                       // DO, only with SOLFEGE
@@ -1133,7 +1133,7 @@ function drawHarmonoscopeBig(x, top, Wd, h, d) {
   text(x + 322 - tw("IN " + kn), top + 6, "IN " + kn, DIM);
   hit(x, top, 330, 60, { tip: ch ? hsInfo(ch, kn) : "Play a chord" });
   well(x, top + 64, 330, 82, GREY);
-  hsKeys(x + 6, top + 68, 36, 71, 15, 52, sh, PAL[sel.t], true);
+  hsKeys(x + 6, top + 68, 36, 71, 15, 52, sh, tcol(sel.t), true);
   well(x + 336, top, Math.max(180, Wd - 342), 146, GREY);
   text(x + 342, top + 4, "THE LADDER", DIM);
   if (ch) {
