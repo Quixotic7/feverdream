@@ -215,10 +215,12 @@ int clip_copy(const fd_cmd *k, fd_reply *r)            /* (from and to a track o
 /* ------------------------------------------------------------------ CLIP_HOLD, CLIP_PUT: the keys' copy, cut and paste */
 
 static fd_clip g_held;                                  /* CLIP_HOLD's clip, outside the project and its undo (docs/PAGE-CLIPS-SPEC.md 2, 366) */
+static int g_held_c = -1;                               /* .. the slot it was held from */
 static int g_held_t = -1;                               /* .. and the track or strip it was held from; -1 none */
 static fd_lkind g_held_kl[FD_NL], g_held_km[FD_NLM];    /* .. and its locks' and lane modes' devices as they were then (Q11 a, docs/M0-AUDIT.md 389) */
 static int g_held_au;                                   /* .. and it was an audio track's clip when held (397) */
 void clip_held_forget(void) { g_held_t = -1; }
+int clip_held_from(int t, int c) { return g_held_t == t && g_held_c == c; }      /* (the Move's mark on a copied clip: is it still what a paste gives? 599) */
 int clip_held_plays(int t, int place) { return g_held_t == t && g_held_au && g_held.au == place + 1; }
 int clip_held_au(int t) { return g_held_t == t ? g_held.au : 0; }
 
@@ -230,7 +232,7 @@ int clip_hold(const fd_cmd *k, fd_reply *r)            /* (docs/PAGE-CLIPS-SPEC.
         return cx_refuse(r, "No such clip");
     if (!cx_clip(t, c)->used)
         return cx_refuse(r, "That slot holds no clip to copy");
-    g_held = *cx_clip(t, c), g_held_t = t, g_held_au = !SXT(t) && P.t[t].type == TY_AUDIO;
+    g_held = *cx_clip(t, c), g_held_t = t, g_held_c = c, g_held_au = !SXT(t) && P.t[t].type == TY_AUDIO;
     for (i = 0; i < g_held.nl && i < FD_NL; i++)
         r_lock_kind(&P, t, g_held.l[i].inst, g_held.l[i].param, &g_held_kl[i]);
     for (i = 0; i < g_held.nlm && i < FD_NLM; i++)

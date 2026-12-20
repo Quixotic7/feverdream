@@ -35,7 +35,7 @@ enum { RT = 40, RT_OUT = RT, RT_NOTES, RT_MOUT, RT_MIN, RT_IN, RT_FROM, RT_MON, 
 enum { BR_BACK, BR_DIR, BR_SOUND };                     /* a row of the sound browser (below) */
 
 /* ctl_steps.c */
-enum { RM_KNOBS, RM_QUANT, RM_COUNT, RM_N };       /* RECORD, Shift + Record (docs/BETA19-SPEC.md 6): where knob moves go, and two of the settings' own rows */
+enum { RM_KNOBS, RM_QUANT, RM_COUNT, RM_TRACKS, RM_N };      /* (TRACKS: who plays the arrangement, and all of them back to it: 599) */       /* RECORD, Shift + Record (docs/BETA19-SPEC.md 6): where knob moves go, and two of the settings' own rows */
 int recm_row(int row);                                  /* .. a row's place among the settings' rows, -1 KNOBS INTO */
 int recm_get(int row);
 int recm_n(int row);
@@ -297,6 +297,9 @@ int lo_clip(int lo);
 int lo_plays(int lo, int c);
 void c_snd_lay(int t, int c, int place, const char *name);      /* the sound in a place, into clip c at its own length, once it has been read (588); name 0: said already */
 void snd_tick(void);
+void rec_hand_off(int knob);
+int c_fad_any(void);
+int c_on_session(void);                         /* how many tracks, returns and the master play their session, not the arrangement (599) */
 int c_rec_new(void);                            /* REC_CLIP into the chosen track's chosen slot, said and shown (576) */
 int c_rec_takes(int t);
 void arrows(int d);

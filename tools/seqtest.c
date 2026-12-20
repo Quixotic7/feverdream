@@ -2689,9 +2689,9 @@ static void test_move_more(void)
     for (i = 0; i < 3; i++)
         C(FC_NOTE_TOGGLE, 1, 0, i * 4, 60 + i, 0, 0);
     C(FC_CLIP_MOVE, 1, 0, 1, 5, 0, 0);                  /* two steps, joined */
-    for (i = 0; i < 11; i++)
-        C(FC_NOTE_TOGGLE, 3, i, 0, 70, 0, 0);           /* eleven more: the history (12) overflows by one */
-    for (i = 0; i < 14; i++)
+    for (i = 0; i < FD_NUNDO - 1; i++)
+        C(FC_NOTE_TOGGLE, 3, i % 16, i / 16, 70, 0, 0);      /* one less than it holds: the history overflows by one */
+    for (i = 0; i < FD_NUNDO + 2; i++)
         C(FC_UNDO, -1, -1, 0, 0, 0, 0);
     at0 = P.t[1].clip[0].nn, at5 = P.t[1].clip[5].nn;
     both = at0 && at5;

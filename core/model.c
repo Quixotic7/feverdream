@@ -2480,7 +2480,7 @@ void m_clip_crop(const fd_track *k, const fd_clip *s, fd_clip *d)
 }
 
 /* ------------------------------------------------------------------ undo */
-#define NUNDO 12
+#define NUNDO FD_NUNDO                /* (twelve until a move of clips over every row, eleven steps joined, could leave one other: 599) */
 /* a track's chain of devices: which they are, their values, their ids. A kit's pads are not in it. */
 typedef struct { uint8_t engine, preset, off, seq, ins[FD_NINS]; float insp[FD_NINS][FD_INSP], synth[FD_NSYNV], seqp[TB_NP]; uint32_t id_seq, id_src, id_ins[FD_NINS]; char path[160], dname[12];
                  uint8_t mfx[FD_NMFX], moff; float mfxp[FD_NMFX][FD_INSP]; uint32_t id_mfx[FD_NMFX]; int16_t mblob[FD_NMFX][FD_MBLOB], sblob[FD_MBLOB], iblob[FD_NINS][FD_MBLOB];
@@ -2606,7 +2606,7 @@ static void chain_put(fd_track *k, const fd_chain *o)
     }
 }
 /* an undo group (docs/REFACTOR-SPEC.md 2.2, docs/M0-AUDIT.md 498): every step pushed between u_group_begin and u_group_end is one, under the group's
- * name: the first unjoined, the rest joined to it, so undo, redo and the journal's limit take it whole. At most U_GROUP_MAX steps; the command that
+ * name: the first unjoined, the rest joined to it, so undo, redo and the journal's limit take it whole. At most eleven steps, a row each (ARR_GROUP); the command that
  * opens one knows its count before it writes */
 static const char *u_gname;
 static int u_gn;

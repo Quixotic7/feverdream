@@ -852,7 +852,7 @@ static void test_words(void)
     ok("Q7: the move's words arrive whole", !strcmp(R.err, SHORT[1]), why);
 }
 
-/* ------------------------------------------------------------------ the journal's limit: 12 steps, a joined move at its edge */
+/* ------------------------------------------------------------------ the journal's limit: FD_NUNDO steps, a joined move at its edge */
 static void test_limit(void)
 {
     char why[400];
@@ -862,7 +862,7 @@ static void test_limit(void)
     fresh();
     notes(1, 0, 1);
     start = text();
-    for (i = 0; i < 11; i++)
+    for (i = 0; i < FD_NUNDO - 1; i++)
         C(FC_NOTE_TOGGLE, 2, 0, i, 60, 0, 0);
     C(FC_CLIP_MOVE, 1, 0, 1, 5, 0, 0);
     end = text();
@@ -876,44 +876,44 @@ static void test_limit(void)
     again = text();
     snprintf(why, sizeof why, "depth %d; %d undos to the end; then clip 1 used %d, clip 6 used %d, track 3 %d notes; redone all: %s", d, undos, at0, at5, n2,
              same(again, end) ? "exact" : "DIFFERS");
-    ok("twelve steps and a move (two joined): twelve kept, the two oldest steps gone; the move undone whole", d == 12 && undos == 11 && at0 && !at5 && n2 == 1
+    ok("as many steps as the journal holds and a move (two joined): as many kept, the two oldest steps gone; the move undone whole", d == FD_NUNDO && undos == FD_NUNDO - 1 && at0 && !at5 && n2 == 1
        && same(again, end) && !same(back, start), why);
     free(start), free(end), free(back), free(again);
     /* a move first, then eleven steps: the move is the oldest and leaves whole, both its steps */
     fresh();
     notes(1, 0, 1);
     C(FC_CLIP_MOVE, 1, 0, 1, 5, 0, 0);
-    for (i = 0; i < 11; i++)
+    for (i = 0; i < FD_NUNDO - 1; i++)
         C(FC_NOTE_TOGGLE, 2, 0, i, 60, 0, 0);
     d = u_depth();
     for (undos = 0; UNDO() == 1; undos++)
         ;
     snprintf(why, sizeof why, "depth %d; %d undos; then clip 1 used %d, clip 6 used %d, track 3 %d notes", d, undos, used(1, 0), used(1, 5), nn(2, 0));
-    ok("a move and then eleven steps: the move leaves the journal whole, never half of it", d == 11 && undos == 11 && !used(1, 0) && used(1, 5) && nn(2, 0) == 0, why);
+    ok("a move and then one step less than the journal holds: the move leaves the journal whole, never half of it", d == FD_NUNDO - 1 && undos == FD_NUNDO - 1 && !used(1, 0) && used(1, 5) && nn(2, 0) == 0, why);
     /* one step, a move, then ten: the twelfth push takes the first step; the next takes the move whole */
     fresh();
     notes(1, 0, 1);
     C(FC_NOTE_TOGGLE, 3, 0, 0, 60, 0, 0);
     C(FC_CLIP_MOVE, 1, 0, 1, 5, 0, 0);
-    for (i = 0; i < 10; i++)
+    for (i = 0; i < FD_NUNDO - 2; i++)
         C(FC_NOTE_TOGGLE, 2, 0, i, 60, 0, 0);
     d = u_depth();
-    C(FC_NOTE_TOGGLE, 2, 0, 10, 60, 0, 0);
+    C(FC_NOTE_TOGGLE, 2, 0, FD_NUNDO - 2, 60, 0, 0);
     snprintf(why, sizeof why, "depth after ten more %d; after one more %d", d, u_depth());
-    ok("at the edge a move's two steps leave together: depth 12, then 11", d == 12 && u_depth() == 11, why);
+    ok("at the edge a move's two steps leave together: full, then one less", d == FD_NUNDO && u_depth() == FD_NUNDO - 1, why);
     /* a move within a track that carries a timeline item: three joined steps, at the edge */
     fresh();
     notes(1, 0, 1);
     C(FC_ARR_PUT, 1, -1, 0, 1, 0, 0);
     C(FC_CLIP_MOVE, 1, 0, 1, 5, 0, 0);
     d = u_depth();
-    for (i = 0; i < 9; i++)
+    for (i = 0; i < FD_NUNDO - 3; i++)
         C(FC_NOTE_TOGGLE, 2, 0, i, 60, 0, 0);
     {
         const int d9 = u_depth();
-        C(FC_NOTE_TOGGLE, 2, 0, 9, 60, 0, 0);
+        C(FC_NOTE_TOGGLE, 2, 0, FD_NUNDO - 3, 60, 0, 0);
         snprintf(why, sizeof why, "the move with its item %d steps (after the item's own); after nine more %d; after one more %d", d, d9, u_depth());
-        ok("a move with a timeline item is three joined steps, and they leave together", d9 == 12 && u_depth() == 10, why);
+        ok("a move with a timeline item is three joined steps, and they leave together", d9 == FD_NUNDO && u_depth() == FD_NUNDO - 2, why);
     }
 }
 

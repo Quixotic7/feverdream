@@ -342,6 +342,7 @@ static uint32_t g_fad_n, g_fad_show[FD_NT];             /* presses so far, so th
 
 /* the page the pad faders are for: TRACK's is the value its last touched knob turns (the owner, docs/M0-AUDIT.md 223) */
 int c_fad_pg(void) { return C.spg == SP_TRACK ? SP_LEVEL + (C.tpar & 3) : C.spg; }
+int c_fad_any(void) { int i, any = 0; for (i = 0; i < FD_NT; i++) any |= g_fad[i].down != 0; return any; }      /* a column's fader is held (599) */
 int c_fad_level(int t) { return c_fad_pg() == SP_LEVEL && (g_fad[t].down || (C.spg == SP_LEVEL && C.touch[t]) || C.now < g_fad_show[t]); }
 
 static void fad_end(int t, int words)                   /* a column let go */
@@ -357,7 +358,7 @@ static void fad_end(int t, int words)                   /* a column let go */
     }
     f->down = 0;
     if (Q.rec)                                          /* as a knob let go: the value stands where it stood */
-        cmdq(FC_LOCK_REC_END, -1, -1, -1, 0, 0, 0, 0, 0, 0);
+        rec_hand_off(-1);
 }
 void fad_down(int pad)
 {
@@ -643,20 +644,26 @@ void session_pad(int pad, int vel)
                 C.ccb_has = 1, C.ccb_t = t, C.ccb_c = sc, C.ccb_hold = 1, C.ccb_wait = 0, cb_unarm();
                 clip_said(sc, "COPIED", "copied");
             }
-        } else
-            clip_paste(t, sc);
+        } else if (clip_paste(t, sc))
+            C.ccb_hold = 0;                             /* (pasted in this hold: nothing is left to wait for once Copy is let go, 599) */
         return;
     }
     if (C.del.down) {                                   /* Delete held: a clip cut, one step of undo; after a cut in this hold, an empty slot pastes it */
         if (lo_has(t, sc)) {
+            const int played = pl->clip == sc;
+            if (t < FD_NT && q_rec_clip(t) == sc) {     /* (being recorded into: the engine says so, and what was copied before stays copied, the track playing on: 599) */
+                clipx(FC_CLIP_OP, t, sc, 0, 0, 0, 0);
+                return;
+            }
             if (!cmd(FC_CLIP_HOLD, t, sc, 0, 0, 0, 0))
                 return;
             C.ccb_has = 1, C.ccb_t = t, C.ccb_c = sc, C.ccb_wait = 0, C.ccb_cut = 1;
-            if (pl->clip == sc)
-                cmd(FC_LAUNCH, t, -1, 3, 0, 0, 0);
             keep("CUT CLIP");
-            if (clipx(FC_CLIP_OP, t, sc, 0, 0, 0, 0))
+            if (clipx(FC_CLIP_OP, t, sc, 0, 0, 0, 0)) {
+                if (played)
+                    cmd(FC_LAUNCH, t, -1, 7, 0, 0, 0);  /* (stopped at once) */
                 clip_said(sc, "CUT", "cut");
+            }
         } else if (C.ccb_cut)
             clip_paste(t, sc);
         return;

@@ -578,6 +578,7 @@ static void halt(void)
     for (t = 0; t < FD_NT; t++)
         d_all_off(t);
     Q.apos = 0, Q.rec = 0, Q.arec = 0;
+    q_touch_end(), memset(g_sxr, 0, sizeof g_sxr);      /* (nor what the hand held for that one's lanes: 599) */
     memset(g_rl, 0, sizeof g_rl);                       /* (values held for a knob being recorded were the other project's) */
     rc_drop();                                          /* a recording under way is not this project's any more */
     clip_held_forget(), g_ahold.n = g_ahold.nc = 0;                                 /* (a clip held is the other project's: forgotten, docs/M0-AUDIT.md 366) */
@@ -5551,9 +5552,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             fd_inst in;
             if (!r_find(&P, h < FD_NT ? h : -1, li, &in))
                 break;
+            if (!in.ty || !in.ty->dev || !dev_param(in.ty->dev, param))
+                return refuse(r, "No such value on that device");
             dv = r_dv(&in);
             v = dev_get(h < FD_NT ? h : 0, dv, param);
-        } else
+        } else if (param < 0 || param > MX_LMUTE)
+            return refuse(r, "No such value on that device");
+        else
             v = h < FD_NT ? dev_get(h, DV_MIX, param) : param == MX_LMUTE ? (float)(P.rmute >> (h - FD_NT) & 1) : dev_get(0, DV_SMIX0 + h - FD_NT, param == MX_PAN ? 1 : 0);
         r->result = lane_take(h, li, param, v, h < FD_NT ? dv : DV_SMIX_S(k->dv) >= 0 ? k->dv : dv, h < FD_NT || DV_SMIX_S(k->dv) < 0 ? param : k->b, v);
         break;

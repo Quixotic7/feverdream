@@ -197,6 +197,10 @@ void c_ov_item(int i, char *out, int cap)
     case OV_RECM:
         if (i == RM_KNOBS) snprintf(out, (size_t)cap, "KNOBS %s", P.rlanes ? "LANES" : "CLIPS");
         else if (i == RM_QUANT) snprintf(out, (size_t)cap, "REC QUANT %s", C.set_recq ? "ON" : "OFF");
+        else if (i == RM_TRACKS) {
+            if (c_on_session()) snprintf(out, (size_t)cap, "TRACKS %d SESSION", c_on_session());
+            else snprintf(out, (size_t)cap, "TRACKS ARRANGE");
+        }
         else snprintf(out, (size_t)cap, "COUNT IN %s", COUNT_NAME[C.set_count % 3]);
         break;
     case OV_MACRO:
@@ -303,7 +307,10 @@ void trow_colour_turn(int n, int wrap)
 {
     const int t = C.trk, was = m_track_colour(t), to = wrap ? (was + n + FD_NTCOL) % FD_NTCOL : clampi(was + n, 0, FD_NTCOL - 1);
     char cn[16];
-    if (to != was && cmd(FC_TRACK_COLOUR, t, -1, to, 0, 0, 0))
+    if (to == was)
+        return;
+    keep_once("COLOUR");                                /* (a turn of the knob one step of undo, the next another: 599) */
+    if (clipx(FC_TRACK_COLOUR, t, -1, to, 0, 0, 0))
         say("Track %d is now %s", t + 1, c_track_colour_said(t, cn, sizeof cn));
 }
 int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
@@ -318,9 +325,12 @@ int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
         return 1;
     }
     if (C.ov == OV_RECM) {                              /* as the settings' rows: the name small, the value large (docs/BETA19-SPEC.md 6) */
-        static const char *const L[RM_N] = { "KNOBS", "REC QUANT", "COUNT IN" };     /* (KNOBS, so its value is large: answer 13) */
+        static const char *const L[RM_N] = { "KNOBS", "REC QUANT", "COUNT IN", "TRACKS" };     /* (KNOBS, so its value is large: answer 13) */
         snprintf(lab, (size_t)lcap, "%s", L[i >= 0 && i < RM_N ? i : 0]);
-        snprintf(val, (size_t)vcap, "%s", i == RM_KNOBS ? (P.rlanes ? "LANES" : "CLIPS") : i == RM_QUANT ? (C.set_recq ? "ON" : "OFF") : COUNT_NAME[C.set_count % 3]);
+        if (i == RM_TRACKS && c_on_session())
+            snprintf(val, (size_t)vcap, "%d SESSION", c_on_session());
+        else
+            snprintf(val, (size_t)vcap, "%s", i == RM_TRACKS ? "ARRANGE" : i == RM_KNOBS ? (P.rlanes ? "LANES" : "CLIPS") : i == RM_QUANT ? (C.set_recq ? "ON" : "OFF") : COUNT_NAME[C.set_count % 3]);
         return 1;
     }
     if (C.ov == OV_SETUP && !setup_do(i)) {

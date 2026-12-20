@@ -189,6 +189,50 @@ static void rnew_watch(void)
     toast(a, b);
     say("Clip %d recorded, %d bar%s.", c + 1, bars, bars == 1 ? "" : "s");
 }
+/* A track that has something on the timeline taken off it, by a clip launched or recorded: said, with the way back, and shown the first time, when every one had followed it (599) */
+static void afol_watch(void)
+{
+    const uint16_t was = C.afol_was, gone = (uint16_t)(was & ~P.afol);
+    int h, first = -1, n = 0;
+    C.afol_was = P.afol;
+    if (!C.afol_seen) {
+        C.afol_seen = 1;
+        return;
+    }
+    for (h = 0; h < FD_NT + 3; h++)
+        if (gone >> h & 1 && m_tl(&P, h)->na) {
+            n++;
+            if (first < 0)
+                first = h;
+        }
+    if (!n)
+        return;
+    if (was == FD_AFOL_ALL) {
+        char a[16];
+        if (n > 1) snprintf(a, sizeof a, "%d TRACKS", n);
+        else if (first < FD_NT) snprintf(a, sizeof a, "TRACK %d", first + 1);
+        else snprintf(a, sizeof a, "%s", first == FD_NT + 2 ? "MASTER" : first == FD_NT ? "RETURN A" : "RETURN B");
+        toast(a, "ON SESSION");
+    }
+    if (n > 1) say("%d tracks play their session now, not the arrangement. Shift and Record, TRACKS, takes them back", n);
+    else if (first < FD_NT) say("Track %d plays its session now, not the arrangement. Shift and Record, TRACKS, takes it back", first + 1);
+    else say("%s plays its session now, not the arrangement. Shift and Record, TRACKS, takes it back", sx_name(first - FD_NT));
+}
+/* A knob or a fader let go while Record is on (599): its own value alone, while another is still held; the last one let go ends them all, the locks' too */
+void rec_hand_off(int knob)
+{
+    int i, any = 0;
+    for (i = 0; i < 8; i++)
+        any |= C.touch[i] != 0;
+    any |= c_fad_any();
+    if (any && P.rlanes) {
+        if (knob >= 0 && knob < 8 && C.held[knob].on)
+            cmdq(FC_LANE_TOUCH, C.held[knob].t, -1, C.held[knob].dv, 0, C.held[knob].id, 0, 0, 0, 0);
+    } else
+        cmdq(FC_LOCK_REC_END, -1, -1, -1, 0, 0, 0, 0, 0, 0);
+    if (knob >= 0 && knob < 8)
+        C.held[knob].on = 0;
+}
 static void on_cc(int cc, int v)
 {
     const int down = v > 0;
@@ -592,11 +636,13 @@ static void on_note(int n, int vel)
         if (n == N_JOG_TOUCH && vel)                    /* the wheel touched inside SCOPE: its header, for a moment */
             C.schead_until = C.now + 1500u;
         if (n < 8 && !vel && Q.rec)                     /* a knob let go while Record is on: what it was turning stands where it stood (docs/M0-AUDIT.md 110) */
-            cmdq(FC_LOCK_REC_END, -1, -1, -1, 0, 0, 0, 0, 0, 0);
+            rec_hand_off(n);
         if (n < 8 && vel && Q.rec && P.rlanes) {        /* a knob touched while knob moves go into the lanes: its value held, Touch (518); let go, LOCK_REC_END */
             fd_target g;
-            if (c_target(n, &g) && g.p)
+            if (c_target(n, &g) && g.p) {
                 cmdq(FC_LANE_TOUCH, g.track, -1, g.dv, 1, g.p->id, 0, 0, 0, 0);
+                C.held[n].on = 1, C.held[n].t = (int16_t)g.track, C.held[n].dv = (uint8_t)g.dv, C.held[n].id = (int16_t)g.p->id;
+            }
         }
         if (C.ov == OV_NAME && n == 0 && !C.nm_edit)    /* knob 1 touched: its letters under the name; let go, they go */
             C.nm_strip = vel > 0 && !C.nm_ok;
@@ -823,6 +869,14 @@ void c_tick(uint32_t now)
     fad_tick();
     rec_watch();
     rnew_watch();
+    afol_watch();
+    if (q_touch_full()) {
+        toast("LANES FULL", "NOT RECORDED");
+        say("This row's lanes hold all the points they can: the knob's moves are not recorded");
+    }
+    if (C.ccb_has && !clip_held_from(C.ccb_t, C.ccb_c)) {       /* another clip copied since, on a page: this one is not what a paste would give (599) */
+        C.ccb_has = 0, C.ccb_wait = 0, C.ccb_cut = 0, C.ccb_hold = 0;
+    }
     snd_tick();
     br_tick();
     multi_tick();

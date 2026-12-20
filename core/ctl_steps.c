@@ -899,17 +899,34 @@ void setup_put(int row, int v)
 /* RECORD (Shift + Record, docs/BETA19-SPEC.md 6): built as the settings list is. KNOBS INTO is the project's REC_LANES; REC QUANT and COUNT IN are
  * the settings' own rows, the same values, not copies */
 int recm_row(int row) { return row == RM_QUANT ? ST_RECQ : row == RM_COUNT ? ST_COUNT : -1; }
-int recm_get(int row) { return recm_row(row) >= 0 ? setup_get(recm_row(row)) : P.rlanes != 0; }
+int c_on_session(void)
+{
+    int h, n = 0;
+    for (h = 0; h < FD_NT + 3; h++)
+        n += !(P.afol >> h & 1);
+    return n;
+}
+int recm_get(int row) { return row == RM_TRACKS ? !c_on_session() : recm_row(row) >= 0 ? setup_get(recm_row(row)) : P.rlanes != 0; }
 int recm_n(int row) { return recm_row(row) >= 0 ? setup_n(recm_row(row)) : 2; }
 void recm_say(int row)
 {
-    if (recm_row(row) >= 0)
+    if (row == RM_TRACKS) {
+        const int n = c_on_session();
+        if (!n) say("Every track plays the arrangement");
+        else say("%d track%s %s session. Press to take %s back to the arrangement", n, n == 1 ? "" : "s", n == 1 ? "plays its" : "play their", n == 1 ? "it" : "them");
+    } else if (recm_row(row) >= 0)
         setup_say(recm_row(row));
     else
         say(P.rlanes ? "Knob moves recorded into the arrangement's lanes" : "Knob moves recorded into the clips");
 }
 void recm_put(int row, int v)
 {
+    if (row == RM_TRACKS) {                             /* back to the arrangement, all of them, as the page's button (599); there is no other way to turn it: a clip launched takes its track off */
+        if (c_on_session() && cmd(FC_ARR_BACK, -1, -1, 0, 0, 0, 0))
+            toast("TRACKS", "ARRANGE");
+        recm_say(row);
+        return;
+    }
     if (v == recm_get(row))
         return;
     if (recm_row(row) >= 0) {

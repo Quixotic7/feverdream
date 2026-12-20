@@ -854,10 +854,13 @@ extern int u_sc_sel[FD_NT], u_sc_sela[FD_NT];
 int u_sel_before(int redo, int t);                      /* track t's chosen clip before the group the last undo took, or as the undo found the group the last redo took (501) */
 void u_sel_redo(int t, int sel, int sela);              /* the group just undone: its redo gives track t's chosen clip sela again, where it is still sel (501) */
 /* (u_sc_sel[t] -1: the last undo or redo said nothing of track t's chosen clip) */                 /* .. said by the last undo or redo, u_sc_t -1 when none */
-#define U_GROUP_MAX 4                                   /* .. of at most this many steps */
+#define U_GROUP_MAX (FD_NT + 3)                         /* .. of at most this many steps: a row each (ARR_GROUP) */
+#define FD_NUNDO 32                                     /* the journal's steps */
 void u_mark_move(int t, int from, int to, int sel, int sela);       /* the newest step (and those joined to it): clip from of track or strip t moved to slot to (380); sel, sela the chosen clip before the move and as it left it (454) */
 extern int u_mv_sel, u_mv_sela;
 void u_mark_rec(int sel0);                              /* the newest step is REC_CLIP's own; sel0 the chosen clip before it (395) */
+int clip_held_from(int t, int c);                       /* the clip held by CLIP_HOLD is that one (599) */
+int q_touch_full(void);                                 /* 1, once: a value held for the lanes was not written: the row's points are all used (599) */
 void u_own_keep(int t, int c);                          /* before a clip is put in slot c (FD_NC on) of t's timeline's own: what it held goes with the step (595) */
 int u_newest_clip(int t, int c);
 void u_own_seal(int done);                              /* after each command */

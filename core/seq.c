@@ -439,13 +439,25 @@ static void silence(void)
 #define NTOUCH 16
 static struct { int8_t on, h; uint8_t param; uint32_t inst; float v; int last; } TCH[NTOUCH];
 static int fol(int h);
+static volatile int g_tfull;
+int q_touch_full(void) { const int v = g_tfull; g_tfull = 0; return v; }
 static void touch_write(int i)                         /* its lane at the playhead: the points since the last it wrote taken out, one put there */
 {
     fd_tline *tl = m_tl(&P, TCH[i].h);
     const int lane = m_al_find(tl, TCH[i].inst, TCH[i].param), pos = Q.apos;
     if (lane < 0 || !Q.playing || !fol(TCH[i].h))
         return;
-    m_apt_clear(tl, lane, TCH[i].last >= 0 && TCH[i].last < pos ? TCH[i].last + 1 : pos, pos + 1);
+    const int from = TCH[i].last >= 0 && TCH[i].last < pos ? TCH[i].last + 1 : pos;
+    if (tl->napt >= FD_NAPT) {                          /* the row holds all the points it can: nothing is taken out that nothing can be put in for (599) */
+        int k, some = 0;
+        for (k = 0; k < tl->napt && !some; k++)
+            some = tl->apt[k].lane == lane && tl->apt[k].pos >= from && tl->apt[k].pos <= pos;
+        if (!some) {
+            g_tfull = 1;
+            return;
+        }
+    }
+    m_apt_clear(tl, lane, from, pos + 1);
     m_apt_set(tl, pos, lane, TCH[i].v);
     TCH[i].last = pos;
     Q.touched_arr |= (uint16_t)(1u << TCH[i].h);
