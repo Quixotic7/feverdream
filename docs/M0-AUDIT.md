@@ -19036,6 +19036,21 @@ two own clips), `cmdtest`'s session, `clip-fuzz`'s draws `ARR_BARS` and `ARR_LOO
 Found: with these draws `clip-fuzz`'s 200 seeds reach a fault that `engine-rework` has too (its own 3,000-seed run: seed 2529). An audio clip moved to another audio track (604), its row
 remembered (`SCENE_OP` 0), the move undone, the row pasted (`SCENE_OP` 1): the pasted clip names a sound place the undo emptied, and plays nothing (seed 166 here). Not fixed in this entry.
 
+## 615. Notes recorded into a linked item make it its own first (the arranger on the Move, engine work 2)
+
+Notes recorded while an item of the timeline played a session clip went into that session clip, so every other item linked to it, and the session, changed too. The design says the item becomes its
+own first, as an edit from the page makes it, and it is how Live treats a clip of the arrangement. The design session's answer: for the whole engine, the page's Record included.
+- The first note a Record pass writes into an item that plays a session clip, on a track that follows its arrangement, makes that item its own (`rec_own`, `core/seq.c`), as `ARR_EDIT` 6 makes it: a
+  copy of its clip, its alone, that keeps the name it had and can be linked again. Its player goes on in the copy from where it is, with no restart, and the note goes into the copy. Later notes of the
+  pass go on in the same copy. The session clip and the other items linked to it stay as they were.
+- One step of undo with the pass's notes (`u_push_arr_rec`: the timeline before it, joined to the pass's steps as the clips' are, the copy's slot kept with it as 595 keeps one): one undo gives back
+  the linked item and the session clip as they were, one redo the item of its own with its notes.
+- A track playing its session, a clip being recorded by `REC_CLIP`, and an item that has a clip of its own already, are as before.
+- With all 64 own clips of the track in use the item cannot become its own, and the note is not written: writing it would change the other items.
+- The page says nothing when an item becomes its own this way; its corner mark shows it (the design session's answer).
+Tests: `seqtest recown` (two items of one clip; two notes recorded into the first: it plays a clip of its own with both, the session clip and the second item untouched; one undo and one redo exact;
+linked again after). `cliptest`, `rectest`, `cmdtest` as before. `clip-fuzz` as in 614.
+
 ## 620. The arranger on the Move, stage 1: getting there and seeing it (beta 25)
 
 The design the owner approved on 20 December 2026 (`docs/mockups/arranger-move/NOTES.md`, the artboard beside it), design A, the map: a pad row is a row of the timeline, time runs left to right, a pad is two

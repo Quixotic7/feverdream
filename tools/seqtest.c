@@ -1628,6 +1628,48 @@ static void arm_run(void)
     C(FC_RECORD, -1, -1, 0, 0, 0, 0);
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
 }
+/* notes recorded into an item linked to a session clip: the item becomes its own first (the arranger on the Move, engine work 2: 615) */
+static void test_rec_own(void)
+{
+    char why[600];
+    static fd_tline tl0, tl1;
+    static fd_clip s0, o1;
+    int i0, i1, own, nn0, nno, u0, undone, redone, back;
+    fresh();
+    C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0);
+    C(FC_ARR_LAY, 1, -1, 0, 16, 0, 0);                  /* two items of clip 1, at bar 1 and bar 3 */
+    C(FC_ARR_LAY, 1, -1, 32, 16, 0, 0);
+    C(FC_ARR_SEEK, -1, -1, 0, 0, 1, 0);
+    settle();
+    tl0 = P.t[1].tl, s0 = P.t[1].clip[0];
+    nn0 = P.t[1].clip[0].nn;
+    u0 = u_depth();
+    C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.6, 0);                                       /* into the first item */
+    C(FC_PAD, 1, -1, 60, 100, 0, 0);
+    play(0.2, 0);
+    C(FC_PAD, 1, -1, 60, 0, 0, 0);
+    play(0.1, 0);
+    C(FC_PAD, 1, -1, 64, 100, 0, 0);                    /* a second note in the same item: the same clip of its own */
+    play(0.1, 0);
+    C(FC_PAD, 1, -1, 64, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    i0 = m_arr_at(&P.t[1].tl, 0), i1 = m_arr_at(&P.t[1].tl, 32);
+    own = P.t[1].tl.arr[i0].clip;
+    nno = own >= FD_NC ? P.t[1].clip[own].nn : -1;
+    tl1 = P.t[1].tl, o1 = own >= FD_NC ? P.t[1].clip[own] : s0;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    undone = !memcmp(&P.t[1].tl, &tl0, sizeof tl0) && !memcmp(&P.t[1].clip[0], &s0, sizeof s0) && (own < FD_NC || !P.t[1].clip[own].used);
+    C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    redone = !memcmp(&P.t[1].tl, &tl1, sizeof tl1) && own >= FD_NC && !memcmp(&P.t[1].clip[own], &o1, sizeof o1);
+    back = C(FC_ARR_EDIT, 1, -1, 0, 7, 0, 0);           /* linked again: its session clip is still there */
+    snprintf(why, sizeof why, "the first item plays %d with %d notes; the session clip %d notes (was %d); the item at bar 3 plays %d; steps %d; undone exactly %d, redone exactly %d; LINK again %d",
+             own, nno, P.t[1].clip[0].nn, nn0, P.t[1].tl.arr[i1].clip, u_depth() - u0, undone, redone, back);
+    ok("notes recorded into a linked item: the item becomes its own first, the notes in its own clip, the session clip and the other item untouched; one step of undo, exact both ways",
+       own >= FD_NC && nno == nn0 + 2 && P.t[1].clip[0].nn == nn0 && i1 >= 0 && P.t[1].tl.arr[i1].clip == 0 && undone && redone && back >= 0, why);
+}
 static void test_arm(void)
 {
     char why[600];
@@ -3660,6 +3702,7 @@ static const struct { const char *name; void (*fn)(void); } TESTS[] = {
     { "session", test_session },
     { "arranger", test_arranger },
     { "jump", test_jump },
+    { "recown", test_rec_own },
     { "own", test_own },
     { "lanes_own", test_lanes_own },
     { "bake_fx", test_bake_fx },

@@ -874,6 +874,7 @@ int u_redo_depth(void);                                 /* the steps that can be
 int u_depth(void);                                      /* the steps that can be undone now */
 int u_reaches(int redo, int t, int c);                  /* would the next undo (redo 1: redo) change clip c of track t, or the whole track? (BETA-18-REVIEW-6 Q6, 385) */
 extern int u_mv_t, u_mv_from, u_mv_to;                  /* the last undo or redo was of such a move: its track or strip, -1 none (380) */                                 /* the newest step joined to the one before it: one step for undo and redo */
+void u_push_arr_rec(int t, int pass);                   /* track t's timeline before a Record pass made an item its own: a step of the pass (615) */
 void u_push_arr(const char *what, int t);               /* track t's timeline, its items and its lanes' points, as one step of undo */
 /* .. and of a kit's pad as it was (docs/M0-AUDIT.md 85): what it held is kept by cmd.c under a number, ps, and the
  * journal asks cmd.c to put it back (u_pad_swap) or to let it go when the step is given up (u_pad_drop) */

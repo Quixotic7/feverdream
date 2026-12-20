@@ -2214,10 +2214,36 @@ static int rec_ok(int t)
     const fd_play *p = &Q.tr[t];
     return Q.rec && Q.playing && p->clip >= 0 && p->started && P.t[t].seq != SQ_TUMBLE && P.t[t].type != TY_AUDIO && q_armed(t);
 }
+/* A note recorded into an item of the timeline that plays a session clip (the arranger on the Move, engine work 2: 615): the item is made its own
+ * first, as ARR_EDIT 6 makes it, and its player goes on in the copy from where it is, so the session clip and the other items linked to it stay as they
+ * were. One step of undo with the pass's notes. With all 64 own clips in use it cannot be: 0, and the note is not written */
+static int rec_own(int t)
+{
+    fd_play *p = &Q.tr[t];
+    fd_tline *tl = &P.t[t].tl;
+    const int i = m_arr_at(tl, Q.apos);
+    int own;
+    if (!fol(t) || p->clip < 0 || p->clip >= FD_NC || i < 0 || tl->arr[i].clip != p->clip)
+        return 1;
+    if (m_own_slot(tl, P.t[t].clip) < 0)
+        return 0;
+    u_push_arr_rec(t, g_rpass);
+    own = m_own_copy(tl, P.t[t].clip, p->clip);
+    u_push_rec(t, own, g_rpass);                        /* (the copy as made, before the note: the slot's own step, joined) */
+    u_own_seal(1);                                      /* (what the slot held before goes with the pass's step: 595) */
+    g_rkept[t][own >> 6] |= 1ull << (own & 63);
+    tl->arr[i].clip = (uint8_t)own;
+    p->clip = (int8_t)own;
+    fd_touch_clip(t, own);
+    Q.touched_arr |= (uint16_t)(1u << t);
+    return 1;
+}
 static void rec_take(int t, int pitch, int vel)
 {
     fd_play *p = &Q.tr[t];
     int k;
+    if (!rec_own(t))
+        return;
     if (p->clip >= 0 && p->clip < FD_NCA && !(g_rkept[t][p->clip >> 6] >> (p->clip & 63) & 1)) {
         g_rkept[t][p->clip >> 6] |= 1ull << (p->clip & 63);
         u_push_rec(t, p->clip, g_rpass);                /* (a new clip being recorded: the step's shape is the recording's when undone, 453) */
