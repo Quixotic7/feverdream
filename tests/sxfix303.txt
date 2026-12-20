@@ -3,6 +3,7 @@
 speech 1
 cc 49 127               # C5: return A's modulator added, its pages entered, undone: the wheel goes on
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 cc 14 1
 cc 14 1
@@ -42,6 +43,7 @@ said MODULATOR
 tap 51
 cc 49 127               # C13 c: Session Mode, the mixer's RETURN A page: a step copied, Copy let go: the next step pastes once
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 50
 cc 14 6

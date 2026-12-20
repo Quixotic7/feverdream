@@ -1,0 +1,215 @@
+# The arranger on the Move, stage 1: getting there and seeing it (docs/mockups/arranger-move, M0-AUDIT 620). The example song of the
+# mockup (render/draw.py SONG), its loop on bars 5 to 12; every screen drawn is compared with the mockup's in docs/mockups/arranger-move/built
+speech 1
+include tests/arrsong.inc
+page loop 5 8
+page seek 64            # bar 5
+tap 50                  # Session Mode
+said Session, scenes 1 to 4, SESSION, track
+cc 14 127               # the wheel one click left: ARRANGE, before SESSION; it waits for a press
+wait 50
+said Arrange. Press to open
+drewbig ARRANGE
+wait 300
+shot arr-belt
+led note 92 3           # the pads are still the clips
+cc 3 127                # a press: in
+cc 3 0
+wait 20
+said Arranger, tracks 1 to 4, bars 1 to 16
+cc 42 127               # track 2's button: its row chosen
+cc 42 0
+wait 20
+said Track 2
+led cc 42 120           # the chosen row's button white
+led note 16 119         # the ruler: every fourth step grey,
+led note 17 124         # .. the others dark grey,
+led note 20 126         # .. the playhead green (bar 5, the loop's first),
+led note 21 118         # .. the loop light grey,
+led note 27 120         # .. its last step white
+led note 28 119
+led note 84 0           # the bass's row: nothing in bars 1 to 4,
+rgb note 86 FFAA00      # .. SUB 1 begins in bar 5: its colour,
+rgb note 87 563900      # .. and goes on, a third of it
+led cc 71 0             # knobs 1 to 4 dark: nothing chosen
+shot arr-rest
+note 9 127              # the wheel touched: where the pads are
+wait 20
+note 9 0
+said Arranger, tracks 1 to 4, bars 1 to 16
+page seek 88            # bar 6, beat 3
+tap 85                  # Play: the arrangement, said with where
+said Playing, bar 6
+shot arr-play
+led note 70 85          # the lead has nothing under the playhead: dark green
+seen note 86 125        # the bass's pad under the playhead: blue, and its colour in turn
+tap 85
+said Stopped
+page seek 84            # bar 6, beat 2
+cc 49 127               # Shift + the wheel: zoom, the screenful that holds the playhead
+cc 14 1
+said A step is half a bar. Bars 1 to 8
+cc 14 1
+said A step is a beat. Bars 5 to 8
+cc 49 0
+tap 85
+shot arr-zoom
+tap 85
+cc 49 127               # back out, two clicks
+cc 14 127
+cc 14 127
+cc 49 0
+said A step is a bar. Bars 1 to 16
+note 7 127              # knob 8 touched: ZOOM, what a pad is
+wait 20
+said Zoom, a pad is 2 bars
+shot arr-card-zoom
+led cc 78 119
+cc 78 48                # turned all the way: a pad is 1/32, which lands on the sixteenth
+wait 20
+said places land on the sixteenth
+shot arr-card-zoom32
+cc 78 92                # back: six clicks a level, six levels
+wait 20
+note 7 0
+said A step is a bar
+note 6 127              # knob 7: TEMPO
+wait 20
+said Tempo, 120 beats a minute
+shot arr-card-tempo
+note 6 0
+wait 1100
+page seek 64            # bar 5
+tap 54                  # Minus: tracks 5 to 8
+said Tracks 5 to 8
+cc 42 127               # track 6's row chosen
+cc 42 0
+wait 20
+said Track 6
+shot arr-low
+tap 54                  # Minus again: the returns and the master
+said Return A, return B, master
+led cc 54 0             # no further bank
+led cc 55 16
+led cc 40 0             # the fourth button dark
+cc 43 127
+cc 43 0
+wait 20
+said Return A
+cc 14 4                 # the wheel: four pads on
+said Bars 9 to 24
+page seek 192           # bar 13
+shot arr-strips
+tap 55                  # Plus, Plus: tracks 1 to 4
+tap 55
+said Tracks 1 to 4
+cc 42 127
+cc 42 0
+wait 20
+page seek 80            # bar 6
+cc 58 127               # Loop held: the steps are the whole song, nothing before the hold window
+wait 100
+nosaid Song
+wait 250
+said Song, page 1, bars 9 to 24
+note 17 100             # step 2: that screenful
+wait 20
+note 17 0
+said Song, page 2, bars 17 to 32
+shot arr-pages
+led note 16 126         # the playhead's page green,
+led note 17 120         # .. the one shown white,
+led note 18 119         # .. the song grey,
+led note 19 124         # .. one past it dim,
+led note 20 0           # .. then nothing
+cc 58 0
+wait 20
+led note 16 119         # the ruler again
+tap 63                  # Right: a screenful on
+said Bars 33 to 48
+cc 49 127               # Shift + Left: the song's start
+tap 62
+cc 49 0
+said Bars 1 to 16
+led cc 62 0             # nothing further back
+cc 41 127               # track 3's button held: its name, then the wheel its pan
+wait 350
+said Track 3
+cc 14 2
+said Track 3 Pan
+cc 41 0
+cc 88 127               # Mute + track 4's button: muted, the row dithered
+cc 40 127
+cc 40 0
+cc 88 0
+wait 20
+said TRACK 4 MUTED
+cc 88 127
+cc 40 127
+cc 40 0
+cc 88 0
+wait 1100
+tap 51                  # Back: out to SESSION, the clips
+said Session, scenes 1 to 4, SESSION
+led note 92 3           # the clips again, and Session Mode as before: a pad launches its clip,
+pad 26 100
+pad 26 0
+wait 20
+said Clip 1
+tap 85
+wait 100
+seen note 93 120
+tap 85
+cc 43 127               # .. a track button launches its scene,
+cc 43 0
+wait 20
+said Scene 1 queued
+page back
+cc 14 2                 # .. the wheel walks SESSION, TRACK, LEVEL,
+said LEVEL
+cc 49 127               # .. where Shift + a click flips the mixer's columns once the double-click window has passed
+tap 50
+cc 49 0
+nosaid Returns and master
+wait 350
+said Returns and master
+cc 49 127
+tap 50
+cc 49 0
+wait 350
+said Tracks
+cc 14 126               # .. and back to SESSION
+said SESSION
+cc 14 127               # ARRANGE, in again
+cc 3 127
+cc 3 0
+wait 20
+said Arranger
+tap 50                  # the Session button: the chosen track's pads ...
+said Track 2, BASS, SYNTH
+expect mode=note
+tap 50                  # .. and the arranger again
+said Arranger, tracks 1 to 4, bars 1 to 16
+tap 50
+expect mode=note
+cc 49 127               # Shift + a double click of Session, from Note Mode: the arranger
+tap 50
+tap 50
+cc 49 0
+said Arranger, bar 6
+expect mode=session
+cc 49 127               # .. again: back where it was
+tap 50
+tap 50
+cc 49 0
+expect mode=note
+cc 49 127               # Shift + a single click: the returns and the master, once the window has passed
+tap 50
+cc 49 0
+nosaid Return
+wait 350
+said Return A
+cc 49 127
+tap 50
+cc 49 0
+wait 350

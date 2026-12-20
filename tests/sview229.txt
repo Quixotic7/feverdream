@@ -2,6 +2,7 @@
 speech 1
 cc 49 127               # Shift + Note/Session: the returns and the master
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 expect mode=note
 said Return A. Delay, Mix
@@ -62,6 +63,7 @@ cc 52 0
 said Nothing to capture here
 cc 49 127               # Shift + Note/Session again: the track that was chosen
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Track 1
 tap 50                  # (Note/Session alone is the mode's, as before)

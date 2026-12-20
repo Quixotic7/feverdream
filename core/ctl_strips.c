@@ -314,6 +314,10 @@ void wheel_turn(int d)
         }
         return;
     }
+    if (c_arr() && held_track() < 0 && held_sx() < 0) {     /* the arranger: along the song, Shift the zoom (M0-AUDIT 620); a row's button held, its pan below */
+        arr_wheel(d);
+        return;
+    }
     nh = c_held_steps(hs);
     if (nh) {                                           /* a step held: always its notes' length (7.2) */
         use_held();
@@ -356,7 +360,7 @@ void wheel_turn(int d)
         slice_line(slice_held(), d);
         return;
     }
-    if (held_sx() >= 0) {                               /* a strip's button held: a return's pan, as a track's (263); the master has none */
+    if (held_sx() >= 0) {                               /* a strip's button held: a return's pan, as a track's (263); the master has none (the arranger's third bank too: 620) */
         const int s2 = held_sx();
         C.trkb[s2].used = C.trkb[s2].held = 1;
         if (s2 == 2) {
@@ -375,7 +379,7 @@ void wheel_turn(int d)
         return;
     }
     ht = held_track();
-    if (ht >= 0 && C.mode == MODE_NOTE) {               /* a track button held: its pan */
+    if (ht >= 0 && (C.mode == MODE_NOTE || c_arr())) {  /* a track button held: its pan (a row's in the arranger: 620) */
         const fd_param *p = &dev_of(ht, DV_MIX)->par[MX_PAN];
         char num[16], unit[8], sp[64], lab[16];
         C.trkb[ht % 4].used = C.trkb[ht % 4].held = 1;
@@ -400,6 +404,18 @@ void wheel_turn(int d)
             say("Return %c, %s, %s, page %d of %d", 'A' + bus, rd->say, rd->page[C.rpg[bus]].name, C.rpg[bus] + 1, rd->npage);
         } else
             say("Return %c, %s has one page", 'A' + bus, rd->say);
+        return;
+    }
+    if (C.mode == MODE_SESSION && !C.mixer) {           /* Session Mode's belt: ARRANGE, then SESSION and the mixer's pages (M0-AUDIT 620): ARRANGE waits for a press */
+        const int was = C.sarr ? 0 : C.spg + 1, to = clampi(was + d, 0, SP_N);
+        C.sbelt_until = C.now + 1100u;
+        if (to != was) {
+            C.sarr = to == 0, C.spg = to ? to - 1 : SP_CLIP;
+            C.sbelt_off = (float)(22 * (to - was));
+            if (C.sarr) say("Arrange. Press to open");
+            else if (C.spg >= SP_RA) C.sxin[C.spg - SP_RA] = 0, sx_page_say(C.spg - SP_RA);
+            else say("%s", SP_NAME[C.spg]);
+        }
         return;
     }
     if (C.mode == MODE_SESSION || C.mixer) {            /* the mixer's pages: live as they reach the middle */
@@ -552,6 +568,12 @@ void wheel_press(void)
         sampling_hear();
         return;
     }
+    if (C.mode == MODE_SESSION && !C.mixer && C.sarr && !c_arr()) {     /* ARRANGE on Session Mode's belt: in (M0-AUDIT 620, decided 2) */
+        arr_enter();
+        return;
+    }
+    if (c_arr())                                        /* the arranger: its own press (items' notes, the row's lanes) comes with its stages */
+        return;
     if (c_mfx_front(t, MZ_RAKE)) {                      /* RAKE: stopped dead */
         rake_stop();
         return;
@@ -790,6 +812,7 @@ void back_click(void)
 {
     const int t = C.trk;
     if (C.ov == OV_BROWSE) { br_back(); return; }
+    if (!C.ov && arr_back()) return;                    /* the arranger: one thing at a time, then out to SESSION (M0-AUDIT 620) */
     if (C.mapv && !C.ov && c_sx_strip() >= 0) {        /* a strip's mapping: Back ends it first, as a track's (248) */
         C.mapv = 0;
         say_view();
@@ -900,6 +923,10 @@ void arrows(int d)
     int hs[16], nh = c_held_steps(hs), hp = held_page(), i;
     if (C.ov)
         return;
+    if (c_arr()) {                                      /* the arranger: a screenful back or on; Shift, the song's start or end (M0-AUDIT 620) */
+        arr_arrows(d);
+        return;
+    }
     if (nh) {                                           /* a step held: nudged (a strip's too, 256) */
         use_held();
         edit_steps(hs, nh, 3, d * (c_shift() ? 6 : 1));
@@ -943,6 +970,10 @@ void plus_minus(int d)
     char num[16];
     if (C.ov && C.ov != OV_LAYOUT)                      /* (the pads are played while their layout is chosen: so are these) */
         return;
+    if (c_arr() && !C.ov) {                             /* the arranger: the rows' three banks (M0-AUDIT 620) */
+        arr_plus_minus(d);
+        return;
+    }
     if (nh) {
         use_held();
         edit_steps(hs, nh, 2, d * (c_shift() ? 12 : 1));

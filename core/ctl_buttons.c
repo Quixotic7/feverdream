@@ -49,6 +49,10 @@ static void track_btn(int row, int down)
             b->down = b->held = b->used = 0;
         return;
     }
+    if (c_arr()) {                                      /* the arranger: the rows' names, as in Note Mode (M0-AUDIT 620, clash 7) */
+        arr_track_btn(row, down);
+        return;
+    }
     if (C.mode == MODE_SESSION) {
         if (down)
             session_track_btn(row);
@@ -269,10 +273,27 @@ static void on_cc(int cc, int v)
         }
         break;
     case CC_MODE:
-        if (down)
+        if (down) {
+            if ((C.shift.down || C.shift_latch) && C.sm_wait && C.now - C.sm_up <= FD_DOUBLE_MS) {
+                /* Shift + a double click of Session, at its second press: the arranger from anywhere, and again back (M0-AUDIT 620, decided 2, 7) */
+                C.sm_wait = 0;
+                press(&C.toggle);
+                C.toggle.used = 1, C.sm_eat = 1;        /* (its release does nothing) */
+                if (C.shift.down) C.shift.used = 1;
+                arr_shortcut();
+                break;
+            }
             press(&C.toggle);
-        else {
-            if (C.toggle.down && !C.toggle.used && !C.toggle.held && !C.sampling && !C.ov
+        } else {
+            if (C.sm_eat) {                             /* the double click's second release */
+                C.sm_eat = 0, C.toggle.down = 0;
+                break;
+            }
+            if (C.toggle.down && !C.toggle.used && !C.toggle.held && (C.shift.down || C.shift_latch) && !C.sampling && !C.ov
+                && (((C.mode == MODE_NOTE && C.mixer) || C.mode == MODE_SESSION) && C.spg >= SP_TRACK && C.spg <= SP_SB ? 1 : !(C.mode == MODE_NOTE && C.mixer))) {
+                /* Shift + a single click waits out the double-click window, since a double click is the arranger's (clash 6): then what it did before */
+                C.sm_wait = 1, C.sm_up = C.now;
+            } else if (C.toggle.down && !C.toggle.used && !C.toggle.held && !C.sampling && !C.ov
                 && ((C.mode == MODE_NOTE && C.mixer) || C.mode == MODE_SESSION) && C.spg >= SP_TRACK && C.spg <= SP_SB) {
                 /* a mixer up: the tracks, or the returns and the master (the owner, docs/mockups/move-screen 34 C) */
                 C.mixbank = !C.mixbank;
@@ -288,6 +309,9 @@ static void on_cc(int cc, int v)
                     sx_page_say(C.strk);
                 } else
                     say_view();
+            } else if (C.toggle.down && !C.toggle.used && !C.toggle.held && c_arr()) {     /* the arranger: the chosen track's pads (clash 3) */
+                C.mixbank = 0;
+                arr_to_note();
             } else if (C.toggle.down && !C.toggle.used && !C.toggle.held) {    /* a quick click: the mode, at its release */
                 C.mixbank = 0;
                 view_reset();
@@ -357,6 +381,7 @@ static void on_cc(int cc, int v)
                 move_launch_empty(2);
             cmd(FC_PLAY, -1, -1, !Q.playing, 0, 0, 0);
             if (q_counting()) say("Count in, %d bar%s", C.set_count, C.set_count == 1 ? "" : "s");
+            else if (c_arr() && Q.playing) say("Playing, bar %d", Q.apos / 16 + 1);     /* the arranger: where (M0-AUDIT 620) */
             else say(Q.playing ? "Playing" : "Stopped");
         }
         break;
@@ -416,6 +441,10 @@ static void on_cc(int cc, int v)
         }
         break;
     case CC_LOOP:
+        if (c_arr() && !C.ov) {                         /* the arranger: the song's loop; held, the steps are the whole song (clash 4) */
+            arr_loop(down);
+            break;
+        }
         if (C.mode == MODE_SESSION && !C.ov) {          /* a quick click: the stop mode, on until the next or until Session Mode is left (docs/mockups/move-screen 20) */
             if (down) {
                 if (!c_shift())
@@ -550,6 +579,11 @@ static void on_note(int n, int vel)
     if (C.shift.down)
         C.shift.used = 1;
     if (n >= N_PAD0 && n < N_PAD0 + 32) {
+        if (c_arr() && !C.ov) {                         /* the arranger: the map (M0-AUDIT 620) */
+            if (vel) arr_pad(n - N_PAD0, vel);
+            else arr_pad_up(n - N_PAD0);
+            return;
+        }
         if (C.sampling && !C.ov) {
             if (vel) sampling_pad(n - N_PAD0);
             else sampling_pad_up(n - N_PAD0), pad_up(n - N_PAD0);   /* (and a pad that was held as Sampling came on is let go as any pad is: its note ends) */
@@ -576,6 +610,11 @@ static void on_note(int n, int vel)
             return;
         }
         if (vel && c_shift()) { shift_step(i); return; }
+        if (c_arr() && !C.ov) {                         /* the arranger: the steps are the ruler (clash 1) */
+            if (vel) arr_step(i);
+            else arr_step_up(i);
+            return;
+        }
         if (c_qt_rec(C.trk)) {                          /* QUARTET recording: steps 14 to 16 REST, TIE, RATCHET; the others do nothing */
             if (vel && i >= 13)
                 C.arp_down |= (uint16_t)(1u << i), C.arp_began = 0, qt_rec_key(C.trk, i - 12);
@@ -647,7 +686,9 @@ static void on_note(int n, int vel)
         }
         if (C.ov == OV_NAME && n == 0 && !C.nm_edit)    /* knob 1 touched: its letters under the name; let go, they go */
             C.nm_strip = vel > 0 && !C.nm_ok;
-        if (n < 8 && vel && (C.mode == MODE_SESSION || C.mixer) && C.spg == SP_CLIP) {
+        if (n < 8 && c_arr() && !C.ov)                  /* the arranger's knobs: its cards (M0-AUDIT 620) */
+            arr_knob_touch(n, vel);
+        else if (n < 8 && vel && (C.mode == MODE_SESSION || C.mixer) && C.spg == SP_CLIP) {
             if (c_ssview()) {                           /* among the returns: knobs 1 to 3 choose return A, B, the master, as their buttons do; the rest nothing (289) */
                 if (n < 3 && n != C.strk) {
                     C.strk = n; if (!C.sxin[n]) C.sxin[n] = 1, C.sxsel[n] = (uint8_t)c_sx_box_at(n, c_sx_first(n));
@@ -871,6 +912,24 @@ void c_tick(uint32_t now)
     rec_watch();
     rnew_watch();
     afol_watch();
+    arr_tick();
+    if (C.sm_wait && now - C.sm_up > FD_DOUBLE_MS) {    /* Shift + a single click of Session, the window passed with no second press: what it did before (clash 6) */
+        C.sm_wait = 0;
+        if (((C.mode == MODE_NOTE && C.mixer) || C.mode == MODE_SESSION) && C.spg >= SP_TRACK && C.spg <= SP_SB && !C.ov && !C.sampling) {
+            C.mixbank = !C.mixbank;                     /* (the mixer's columns, as a click there flips them) */
+            say(C.mixbank ? "Returns and master" : "Tracks");
+        } else if (!(C.mode == MODE_NOTE && C.mixer)) {
+            view_reset();
+            C.sview = !C.sview;
+            if (C.mode == MODE_SESSION)
+                C.spg = SP_CLIP, C.arr = 0, C.sarr = 0;     /* (from the arranger: the returns' clips, as today in Session Mode) */
+            if (C.sview) {
+                if (!C.sxin[C.strk]) C.sxin[C.strk] = 1, C.sxsel[C.strk] = (uint8_t)c_sx_box_at(C.strk, c_sx_first(C.strk));
+                sx_page_say(C.strk);
+            } else
+                say_view();
+        }
+    }
     if (q_touch_full()) {
         toast("LANES FULL", "NOT RECORDED");
         say("This row's lanes hold all the points they can: the knob's moves are not recorded");
@@ -999,6 +1058,7 @@ void c_init(void)
     C.load_all = -1;
     C.rec_pad = -1;
     C.ov_step = -1;
+    C.arr_zoom = AZ_2, C.arr_fol = 1;                   /* the arranger: 2 bars a pad, a bar a step, following the playhead (620) */
     c_padfn_set(100 << 1 | 1 << 8 | 1 << 10);           /* played, 100 when fixed, linear, medium: until the settings file says otherwise */
 }
 

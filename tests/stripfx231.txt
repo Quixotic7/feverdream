@@ -2,6 +2,7 @@
 speech 1
 cc 49 127               # among the returns: return A, its chain
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A. Delay, Mix
 cc 14 1                 # the +: COMP added
@@ -27,6 +28,7 @@ wait 1300
 drew RETURN A
 cc 49 127               # back to the tracks
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 50                  # Session Mode, the mixer's page 6: return A, into its chain and COMP's pages
 cc 14 6

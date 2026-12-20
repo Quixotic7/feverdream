@@ -18999,3 +18999,59 @@ between points, so a bent ramp is written as points.
 - The page does not send it; `web/js/cmds.js` is unchanged. `clip-fuzz` draws no lane edits, so it has no draw for this.
 Tests: `cliptest` (straight from what the lane held, the point between replaced; +100 and -100 at a quarter and a half; one step, undone and redone exactly; falling; the mute's lane; five refusals
 with nothing changed; return A's lane), `cmdtest`'s session.
+
+## 620. The arranger on the Move, stage 1: getting there and seeing it (beta 25)
+
+The design the owner approved on 20 December 2026 (`docs/mockups/arranger-move/NOTES.md`, the artboard beside it), design A, the map: a pad row is a row of the timeline, time runs left to right, a pad is two
+steps of time and the steps are the ruler. Built in `core/ctl_arr.c`, drawn in `core/ui.c` (`draw_arr`), lit in `core/leds.c` (`arr_*_led`). Stage 1 of five.
+
+- **The way in.** Session Mode's belt has ARRANGE before SESSION, today's CLIP box renamed on the screen and in the words (`SP_NAME`). The wheel on ARRANGE says `Arrange. Press to open` and the pads stay the clips
+  until a press (`C.sarr`). Inside, the Session button's click is the chosen track's pads (the track popup, `Track 2, BASS, SYNTH`), and its next click the arranger again: Session Mode remembers its page (`C.arr`,
+  clash 3). Back goes out to SESSION, the clips.
+- **Shift + a double click of Session**, from anywhere: the arranger, said `Arranger, bar 6`; again, back where it was (its mode, Session Mode's page, the returns, a mixer). It acts at the second press. Shift + a
+  single click does what it did (the returns and the master; on a mixer's TRACK to SEND B boxes their columns) once the double-click window has passed with no second press (`C.sm_wait`, clash 6). The 35 scripts
+  and the 62 places in `tools/fm1test.c` that open the returns that way wait the window out (`wait 320`, `step(320)`).
+- **The map**, as `render/draw.py` lights it: where an item starts its row's colour, where it goes on a third of it, a muted row a fifth, an item with a clip of its own halfway to white (decided 10), a row that
+  plays its session light grey. The pad under the playhead comes and goes blue while its row follows the arrangement, dark green over nothing. The steps: every fourth grey, the loop light grey with its ends white,
+  the playhead green. A pad pressed is white.
+- **The screen at rest**: the header of the device pages (the playhead's place `6.3` in the small face; the chosen row's clips over the whole song, the bars on the pads framed, the playhead marked), the loop on its
+  dotted rule, the four rows twelve dots high with each item a box and its clip's name cut to fit, a tab for its track's kind, a round right side, a folded corner on an own clip, dots for a row that plays its session,
+  a muted row dithered; the playhead a solid line in front (decided 9). The song's length for the overviews is its last item's or the loop's end in whole screens of sixteen bars, as the mockup's 48 bars.
+- **Moving around.** The wheel: a pad a click; Shift + the wheel, or knob 8 (six clicks a level), the zoom, 8 bars a pad to 1/32, to the screenful that holds the playhead (`A step is a beat. Bars 5 to 8`); the two
+  finest land on the sixteenth and say so. Left / Right a screenful, with Shift the song's start or end. The view follows the playhead a screen at a time until scrolled away, and again once back over it. Plus / Minus:
+  tracks 1 to 4, 5 to 8, then return A, return B and the master, the fourth button dark. Loop held (after the hold window): the steps are the whole song, a screenful each, the screen the song's eleven rows with the
+  part on the pads framed (`Song, page 2, bars 17 to 32`).
+- **The track buttons** are the rows' names as in Note Mode: a click chooses the row (a track's chooses the track); held, its name, Volume its level and the wheel its pan; Shift + one the same row in the other bank of
+  tracks; Mute + one mutes it, with Shift solos (clash 7). A soloed track's button stays blue.
+- **Knobs.** 7 TEMPO and 8 ZOOM with their cards (name, picture, value, as drawn); 5 and 6 lit by the loop; 1 to 4 dark with nothing chosen.
+- **Words**: the wheel touched says `Arranger, tracks 1 to 4, bars 1 to 16`, and how many play their session; Play says `Playing, bar 6`.
+
+The test harness: `fd-sim` scripts can `include` a file and lay the timeline as a page would (`page type`, `page arr T C BAR BARS NAME`, `page own`, `page seek`; `fd_test_cmd2` in `core/app.c`). `tests/arrsong.inc` is
+the mockup's example song. `docs/mockups/arranger-move/render/built.py` puts the built screens beside the mockup's in `built/`: nine of ten match dot for dot; the belt differs only in its neighbours, today's SESSION
+and TRACK boxes, which the mockup drew as stand-ins, and the house belt's dashes.
+
+Tests: `tests/arr620.txt` (the way in and out, the shortcut both ways and Shift + a single click after the window, the pictures, the lights of the map, the ruler, the buttons and the knobs, zoom, banks, pages,
+the words; and Session Mode as before: a pad launches its clip, a track button its scene, the belt, Shift + a click on LEVEL flips the columns after the window).
+
+Waits on the engine (`claude/b25-arr-engine`): a second click of a chosen row's button bringing that row back (decided 13: one track back); until then it says whether the row plays its session.
+
+## 621. The arranger on the Move, stage 2: playing and the loop (beta 25)
+
+The second stage of 620 (`docs/mockups/arranger-move`, "Play from here, and the loop"). All in `core/ctl_arr.c`.
+
+- **A step's click**, at its release: the playhead there, playing or stopped, said `Bar 9` (off the bar line `Bar 9, beat 3`, at the finest `.., sixteenth 2`). Its **double click** starts with the same and plays:
+  `Playing, bar 9`. The view follows the playhead again.
+- **A step held and another pressed** (the second within the window counts at once): the loop over both and all between, on (`ARR_LOOP` in sixteenths), `Loop, bars 9 to 12`. Neither let go is a click.
+- **Loop's click**, at its release (Loop held is the song's pages, 620): the loop off, and on again with the same bars. The Move keeps the last loop's bars as the page does, wherever they were set, and forgets them
+  with the project. With none yet: `No loop yet. Hold a step and press a later one`, and nothing changes. The screen's rule shows the kept bars as dashes while off, as drawn.
+- **Knob 5 LOOP FROM, knob 6 LOOP LEN**: a step a click on the zoom's grid, their cards as drawn (`BAR 5`, `8 BARS`; all the way down `OFF`, the picture in dashes). LOOP FROM moves the loop and keeps its length;
+  with the loop off it moves the kept bars. LOOP LEN turned up from OFF puts the loop on again from where it was. Lengths off the bar read `6 BEATS` or `3/16`. Said on touch (`Loop from, bar 5`,
+  `Loop length, 8 bars`) and as they turn.
+- Shift + Play from the top, Play, as today.
+
+Built screens beside the mockup's (`built/`): play from here, the loop set, the loop off, the three cards; each matches dot for dot.
+
+Tests: `tests/arr621.txt` (a click and its double click, the loop by two steps and its lights, Loop's click both ways, the cards and their turns, a step clicked while playing, Shift + Play).
+
+Waits on the engine (`claude/b25-arr-engine`, ARR_SEEK b 1, its audit 611): a step clicked while playing lands on the project's launch quantize, the step blinking until then (decided 12). Until it is merged the
+jump is at once.

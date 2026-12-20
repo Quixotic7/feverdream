@@ -274,6 +274,8 @@ btn g_ms[16];                                    /* the steps as S1 and S2 (mix_
 int held_sx(void)                                /* among the returns, a strip's button held: the strip, else -1 (263) */
 {
     int i;
+    if (c_arr())                                        /* the arranger's third bank: the returns' and the master's rows (620) */
+        return (i = arr_held_row()) >= FD_NT ? i - FD_NT : -1;
     for (i = 0; c_sview() && C.mode == MODE_NOTE && i < 3; i++)
         if (C.trkb[i].down)
             return i;
@@ -284,6 +286,8 @@ int held_track(void)                             /* a track button held in Note 
     int i;
     if (c_sview() && C.mode == MODE_NOTE)               /* (the buttons are the returns' there: held_sx) */
         return -1;
+    if (c_arr())                                        /* the arranger: a track's row (620) */
+        return (i = arr_held_row()) < FD_NT ? i : -1;
     if (C.mode == MODE_NOTE) {
         for (i = 0; i < 4; i++)
             if (C.trkb[i].down)

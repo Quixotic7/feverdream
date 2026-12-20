@@ -2,6 +2,7 @@
 speech 1
 cc 49 127               # among the returns: return A, on its first effect
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A. Delay, Mix
 cc 14 127               # a turn left: its SEQ, first in the chain

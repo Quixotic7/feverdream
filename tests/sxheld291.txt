@@ -6,6 +6,7 @@ said Step 2:
 note 17 0
 cc 49 127               # among the returns: return A's step 3 on, then held: said, as a track's
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 step 3
 said Step 3 on

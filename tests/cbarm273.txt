@@ -5,6 +5,7 @@
 speech 1
 cc 49 127               # among the returns: return A, its step 2 on, copied; Copy let go
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A
 step 2
@@ -24,6 +25,7 @@ cc 60 0
 said copied
 cc 49 127               # back to the tracks: track 1, a kit, along its chain to its MIX
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 43
 cc 14 1

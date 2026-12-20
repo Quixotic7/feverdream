@@ -5,6 +5,7 @@
 speech 1
 cc 49 127               # among the returns: return A
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A
 expect trk=1
@@ -59,6 +60,7 @@ said Loop: 6 STEPS      # (page 1, as long as the loop's last page was: a track'
 expect len=6
 cc 49 127               # back to the tracks: track 1's clip as it was, the strip's not its
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 expect len=16
 expect speed=5
