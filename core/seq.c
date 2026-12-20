@@ -582,8 +582,29 @@ void q_arr_rec(int on)
 {
     Q.arec = on != 0;                                   /* (the clock runs on as it was: written from the sixteenth it comes to next, 517) */
 }
+/* A jump that waits (ARR_SEEK b 1; the arranger on the Move, decided 12: 611): while playing, the playhead goes to its place on the launch quantize's
+ * next line, as a clip launch begins there; at once with the clock stopped or LAUNCH AT at once. A plain seek, or another jump, takes its place; a stop
+ * lands it */
+static int64_t g_jat = -1;
+static int g_jpos;
+void q_arr_jump(int pos)
+{
+    pos = pos < 0 ? 0 : pos > FD_ARR_END ? FD_ARR_END : pos;
+    if (!Q.playing || P.launch % LAT_N == LAT_ONCE) {
+        q_arr_seek16(pos);
+        return;
+    }
+    g_jat = P.launch % LAT_N == LAT_BEAT ? quant_beat() : q_quant(), g_jpos = pos;
+}
+int q_arr_jump_wait(int *pos)
+{
+    if (pos)
+        *pos = g_jat >= 0 ? g_jpos : -1;
+    return g_jat >= 0;
+}
 void q_arr_seek16(int pos)
 {
+    g_jat = -1;
     Q.apos = pos < 0 ? 0 : pos > FD_ARR_END ? FD_ARR_END : pos;
     if (Q.playing)
         arr_now(Q.tick, 1), g_anext = Q.tick + FD_STEP;
@@ -725,6 +746,8 @@ void q_play(int on)
             arr_rec(Q.tick);
         Q.playing = 1;
     } else {
+        if (g_jat >= 0)                                 /* a jump that waited lands now (611) */
+            Q.apos = g_jpos, g_jat = -1;
         rn_stopped();                                   /* a new clip being recorded ends where it got to, and Record with it (365) */
         Q.playing = 0;
         silence();
@@ -772,6 +795,7 @@ void q_from_top(void)
         q_retrigger();
         return;
     }
+    g_jat = -1;                                         /* (a jump that waited gives way: 611) */
     if (!Q.playing) {
         Q.apos = P.loop_n ? (int)P.loop_a : 0;
         q_play(1);
@@ -1504,6 +1528,13 @@ void q_process(float *l, float *r, int frames)
                 const int64_t b0 = (Q.tick - g_origin + FD_STEP * 4 - 1) / (FD_STEP * 4);
                 if (g_origin + b0 * FD_STEP * 4 < t1)
                     d_click(b0 % 4 == 0);
+            }
+            if (g_jat >= 0 && g_jat < t1) {             /* a jump that waited lands on its line (611) */
+                const int64_t at = g_jat;
+                Q.apos = g_jpos, g_jat = -1;
+                arr_now(at, 1);
+                g_anext = at + FD_STEP;
+                touch_all();
             }
             const int recbar = Q.arec && g_anext < t1;
             if (g_anext < t1 && !recbar) {              /* the arrangement's next sixteenth, or back to the loop's first (while it is written, after the launches: below) */

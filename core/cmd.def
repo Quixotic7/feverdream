@@ -31,7 +31,7 @@ FD_CMD(FILL,         11, N0,  RC_NONE,  "a: 1 while it is on, the steps whose co
 FD_CMD(AUDITION,     12, NTC, RC_NONE,  "step a of the clip sounds once, as it would when played. b: on a kit, that note of the step alone (0: all of them). Nothing is changed")
 FD_CMD(RECORD,       6,  N0,  RC_NONE,  "a: 1 notes played are written into the playing clips; 0 not; 2 Record ends at the coming bar line (with the clock stopped at once, a count-in called off), a clip REC_CLIP made cut on its own coming bar line to the whole bars recorded, playing on; Record goes off on the last such line")
 FD_CMD(ARR_MODE,     7,  N0,  RC_NONE,  "a: 1 every track and strip follows its arrangement (as ARR_BACK), 0 every one plays its session, playing on what it has until a launch (the returns and the master with them: 515; kept for old pages and tests, 517)")
-FD_CMD(ARR_SEEK,     8,  N0,  RC_NONE,  "a: the arrangement's playhead to that bar (d 1: to that sixteenth)")
+FD_CMD(ARR_SEEK,     8,  N0,  RC_NONE,  "a: the arrangement's playhead to that bar (d 1: to that sixteenth). b 1: while playing, on the next line of the project's LAUNCH AT, as a clip launch begins there (at once with the clock stopped); a seek after it takes its place, a stop lands it (611)")
 FD_CMD(ARR_REC,      9,  N0,  RC_NONE,  "a: 1 what the session plays is written into the arrangement, bar by bar (the returns' and the master's too, and their mixers' moves as lane points: 515)")
 
 /* ---- the project */

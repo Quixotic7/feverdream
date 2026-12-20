@@ -1532,6 +1532,8 @@ void q_sx_home(void);
 const fd_param *m_sx_param(const fd_project *p, int s, uint32_t inst, int param);     /* the value a lock on a strip names, or 0 (review 11) */
 float m_lock_clamp(const fd_param *pr, float v);                                  /* a project opened or made: each strip plays its chosen clip from its start (review 7) */
 void q_launch(int t, int c, int now);                   /* c -1: stop the track */
+void q_arr_jump(int pos);                               /* the playhead to sixteenth pos on the launch quantize's next line while playing, else at once (ARR_SEEK b 1, 611) */
+int q_arr_jump_wait(int *pos);                          /* 1: such a jump waits; pos its place (or -1), for the Move's blinking step */
 void q_launch_at(int t, int c, int when);               /* .. at LAT_ONCE, LAT_BEAT or LAT_BAR */
 int q_when(int t, int c);                               /* when a launch of clip c of track t alone takes effect (c -1: a stop): LAT_* */
 int64_t q_loop_ticks(const fd_clip *c);                 /* how long the clip takes to go round once */

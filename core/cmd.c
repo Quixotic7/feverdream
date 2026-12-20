@@ -2740,7 +2740,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_ARR_SEEK:
         if (rc_cut())                                   /* the playhead moved: what was recorded up to here is laid where it was (593) */
             rec_land();
-        if (k->d == 1)
+        if (k->b == 1)                                  /* waits for the launch quantize while playing (611) */
+            q_arr_jump(k->d == 1 ? k->a : k->a * 16);
+        else if (k->d == 1)
             q_arr_seek16(k->a);
         else
             q_arr_seek(k->a);

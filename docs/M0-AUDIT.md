@@ -18943,3 +18943,14 @@ a sixteenth into time.
 - Read by the Move alone (`P.tsec`). The page keeps it with the project and does not read it; its own switch needs a design of its own (NOTES.md). `web/js/cmds.js` is unchanged.
 - The project's format stays 6: nothing an older build reads changes meaning.
 Tests: `cliptest` (new 0; set; asked; 2 refused; saved and read back; a file without it reads 0; no step of undo), `cmdtest`'s session.
+
+## 611. A jump that waits for the launch quantize (the arranger on the Move, decided 12)
+
+The owner decided that a step clicked in the Move's arranger while playing moves the playhead on the project's launch quantize, the step blinking until then. A seek went at once.
+- `ARR_SEEK` with b 1 (`q_arr_jump`, `core/seq.c`): while the clock runs the playhead goes to its place on the next line of the project's LAUNCH AT, the same line a clip launched then would begin on (`q_quant`,
+  the beat's, or at once). From that tick the arrangement plays from there, each item part way in as a seek gives it. With the clock stopped, or LAUNCH AT at once, it goes at once. d 1 a sixteenth, else a bar, as before.
+- One waits at a time: another jump takes its place; a plain seek, and PLAY from the top, put it away; a stop lands it where it was going.
+- `q_arr_jump_wait` says whether one waits and where, for the Move's blinking step. It is the engine's running state: nothing of it is saved, and it is no step of undo.
+- As with a plain seek, sound being recorded onto a timeline (593) ends when the jump is asked, not when it lands.
+- Every sender sent b 0; nothing sent today changes. The page does not send b 1.
+Tests: `seqtest jump` (by the bar, waiting until past the line and landing within a sixteenth of it; by the beat; at once; a plain seek over a wait; landed by a stop; at once while stopped).
