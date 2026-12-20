@@ -19034,7 +19034,8 @@ item joined up, an own item cut, return A's item inside gone, the lane the same 
 two own clips), `cmdtest`'s session, `clip-fuzz`'s draws `ARR_BARS` and `ARR_LOOP`.
 
 Found: with these draws `clip-fuzz`'s 200 seeds reach a fault that `engine-rework` has too (its own 3,000-seed run: seed 2529). An audio clip moved to another audio track (604), its row
-remembered (`SCENE_OP` 0), the move undone, the row pasted (`SCENE_OP` 1): the pasted clip names a sound place the undo emptied, and plays nothing (seed 166 here). Not fixed in this entry.
+remembered (`SCENE_OP` 0), the move undone, the row pasted (`SCENE_OP` 1): the pasted clip names a sound place the undo emptied, and plays nothing (seed 166 with this entry's draws; with 616's
+the 200 seeds no longer reach it, longer runs do). Not fixed in this entry.
 
 ## 615. Notes recorded into a linked item make it its own first (the arranger on the Move, engine work 2)
 
