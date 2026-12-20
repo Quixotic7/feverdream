@@ -427,16 +427,15 @@ function sendBack(f, ...a) {
   pending.set(id, { name: m.name, k: m.k, f });
   node.port.postMessage({ id, name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: FLAG_CONT | FLAG_BACK }, m.blob ? [m.blob.buffer] : []);
 }
-let ownTo = null;                                       // an item just made its own: the edits still aimed at its session clip go to its own (until the page's copy shows it)
 // `ownTo` kept true to the project at every change of the page's copy (docs/M0-AUDIT.md 367): let go when its item is gone, plays another
 // clip, or was seen as its own and is linked again (an undo took the making away); so an item laid again at the same bar is made its own afresh
 function ownFollow() {
-  if (!ownTo || !model || !model.tracks[ownTo.t]) return;
-  const its = model.tracks[ownTo.t].items || [];
+  if (!proj.ownTo || !model || !model.tracks[proj.ownTo.t]) return;
+  const its = model.tracks[proj.ownTo.t].items || [];
   let clip = -1;
-  for (let i = 0; i < its.length; i += 4) if (its[i] === ownTo.at) { clip = its[i + 2]; break; }
-  if (clip === ownTo.to) ownTo.seen = true;
-  else if (clip < 0 || ownTo.seen || clip !== ownTo.from) ownTo = null;
+  for (let i = 0; i < its.length; i += 4) if (its[i] === proj.ownTo.at) { clip = its[i + 2]; break; }
+  if (clip === proj.ownTo.to) proj.ownTo.seen = true;
+  else if (clip < 0 || proj.ownTo.seen || clip !== proj.ownTo.from) proj.ownTo = null;
 }
 const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_cliploop", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_clipmove", "w_cliphold", "w_clipput", "w_trackcopy", "w_tool", "w_fn", "w_kitload"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
 const send1 = (f, ...a) => {
@@ -461,18 +460,18 @@ const send1 = (f, ...a) => {
   const auEdit = m.k.t >= 0 && m.k.t < 8 && tr(m.k.t).type === 3 && (m.name === "AUDIO_CLIP" || (m.name === "PARAM_SET" && m.k.dv === 2));      // an audio clip's stretch or its LOOP, from the device as from the clip's editor (574)
   if (arrange && (auEdit || (ui.tab === 1 && isClipEdit(m.name, m.k))) && m.k.c >= 0 && m.k.c < 16) {      // the first change to a linked item's notes, opened from the timeline: it becomes its own (the arranger's notes 1), one step of undo with the change
     const it = arrChosen();
-    if (ownTo && (!it || it.t !== ownTo.t || it.at !== ownTo.at)) ownTo = null;
-    if (ownTo && ownTo.t === m.k.t && ownTo.from === m.k.c) m.k.c = ownTo.to, flags = FLAG_CONT;
+    if (proj.ownTo && (!it || it.t !== proj.ownTo.t || it.at !== proj.ownTo.at)) proj.ownTo = null;
+    if (proj.ownTo && proj.ownTo.t === m.k.t && proj.ownTo.from === m.k.c) m.k.c = proj.ownTo.to, flags = FLAG_CONT;
     else if (it && !it.own && it.t === m.k.t && it.clip === m.k.c) {
       const k = arrMakeOwn(it.t, it, true);
-      if (k >= 0) { ownTo = { t: it.t, at: it.at, from: it.clip, to: k }; m.k.c = k; flags = FLAG_CONT; gest.see(it.t, k); if (loopDrag && loopDrag.t === it.t && loopDrag.c === it.clip) loopDrag.c = k; /* (a loop mark held: its drag and its edge hold follow the item to its own clip, BETA-18-REVIEW-6 S12) */ say(clipName(it.t, it.clip) + " ON THE TIMELINE IS NOW ITS OWN CLIP."); }
+      if (k >= 0) { proj.ownTo = { t: it.t, at: it.at, from: it.clip, to: k }; m.k.c = k; flags = FLAG_CONT; gest.see(it.t, k); if (loopDrag && loopDrag.t === it.t && loopDrag.c === it.clip) loopDrag.c = k; /* (a loop mark held: its drag and its edge hold follow the item to its own clip, BETA-18-REVIEW-6 S12) */ say(clipName(it.t, it.clip) + " ON THE TIMELINE IS NOW ITS OWN CLIP."); }
     }
   }
   const { t, c, dv, pad, a: ka, b, d, v } = m.k, id = sentId = nextId();
   pending.set(id, { name: m.name, k: m.k, f });
   node.port.postMessage({ id, name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: flags ?? gest.flags(m.name, m.k) }, m.blob ? [m.blob.buffer] : []);
   if (QUIET.has(f)) return;
-  if (kitTry && t === kitTry.t && !(KIT_HEAR_OK.has(f) && !(f === "w_kitload" && a[4])) && !(m.name === "PARAM_SET" && [0, 1, 2].some((q) => sxDv(q, dv)))) { const k = kitTry; kitTryEnd(true); say("KIT " + k.name + " KEPT ON " + trackName(t) + ": IT WAS CHANGED. UNDO BRINGS BACK THE PADS IT HAD."); }      // a kit being heard, changed: it is kept (docs/M0-AUDIT.md 134); a return's or the master's value, sent on the chosen track's address, is not the kit track's (305)
+  if (proj.kitTry && t === proj.kitTry.t && !(KIT_HEAR_OK.has(f) && !(f === "w_kitload" && a[4])) && !(m.name === "PARAM_SET" && [0, 1, 2].some((q) => sxDv(q, dv)))) { const k = proj.kitTry; kitTryEnd(true); say("KIT " + k.name + " KEPT ON " + trackName(t) + ": IT WAS CHANGED. UNDO BRINGS BACK THE PADS IT HAD."); }      // a kit being heard, changed: it is kept (docs/M0-AUDIT.md 134); a return's or the master's value, sent on the chosen track's address, is not the kit track's (305)
   dirty = true;                                         // kept in this browser a moment later
   if (f === "w_builtin" || f === "w_padsrc" || f === "w_padclear" || f === "w_padfile") dropSample(a[0], a[1]);     // the pad holds something else now: its sound file is let go
   if (f === "w_padswap" || f === "w_padcopy") {         // a pad moved or copied: the sound file this page keeps for it goes too
@@ -549,7 +548,7 @@ let selArrClip = -1;                                    // the clip the chosen t
 function itemClipNow(t, at) { const its = (model && model.tracks[t] && model.tracks[t].items) || []; for (let i = 0; i < its.length; i += 4) if (its[i] === at) return its[i + 2]; return -1; }
 function keepChoice(t, mc) {
   if (sel.t !== t) return mc;
-  const sa = typeof selArr === "undefined" ? null : selArr;      // (web/test.mjs runs selSync alone, without the timeline)
+  const sa = typeof proj === "undefined" ? null : proj.selArr;      // (web/test.mjs runs selSync alone, without the timeline)
   if (sa && sa.t === t && sel.c === selArrClip) { const c2 = itemClipNow(t, sa.at); if (c2 >= 0) return c2; }
   if (sel.c >= 16 && (model.tracks[t].clips || []).some((q) => q.i === sel.c)) return sel.c;
   return mc;
@@ -572,7 +571,7 @@ function selSync() {
       syn.c[t] = sel.c; syn.cw[t] = at + 1500; }
     else if (mc === syn.c[t]) syn.cw[t] = 0;
     else if (!mine(syn.cw[t] || 0)) { syn.c[t] = mc; if (showMaster && strip >= 0) selHidden(t, mc); else select(t, mc); }      // (a return shown: the hidden track's choice taken up out of sight, BETA-18-REVIEW-6 S5)
-    selArrClip = typeof selArr !== "undefined" && selArr && selArr.t === t ? itemClipNow(t, selArr.at) : -1; }
+    selArrClip = typeof proj !== "undefined" && proj.selArr && proj.selArr.t === t ? itemClipNow(t, proj.selArr.at) : -1; }
   if (!showMaster) {
     const md = T.dev === undefined ? 1 : T.dev | 0, code = devCode(seldev);
     // (the Move on a box this page has none of, its MACROS or a modulator: this page stays where it is, and what it has chosen

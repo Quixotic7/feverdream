@@ -970,10 +970,10 @@ function layStrip(x, y, h, glue, t, pad) {              // returns its width
       { label: mute ? "LET IT SOUND" : "MUTE", pick: () => { laySet(t, pad, i, d, 4, mute ? 0 : 1); say(nm + (mute ? " SOUNDS AGAIN." : " MUTED.")); } },
       { label: n > 1 ? "TAKE THE LAYER AWAY" : "EMPTY THE PAD", tip: n > 1 ? "Layer " + (i + 1) + " goes, and those after it move up. This cannot be undone" : "The pad's only layer: the pad is emptied, and keeps its routing. This cannot be undone", pick: () => layRemove(t, pad, i) }]);
     hit(x0 - 2, ry - 2, 176, rp, { tip: what + (full ? ", a drum " + (d.type === 22 ? "synth" : "sampler") : ": it holds nothing; drop a sound on it") + (on ? ". Its device is the one shown" : ". Click to show its device") + ". Right-click to hear it alone, mute it or take it away",
-      start: () => { layChoose(t, pad, i); seldev = "sound"; selArr = null; say("LAYER " + (i + 1) + ", " + nm + "."); return 0; }, menu });
+      start: () => { layChoose(t, pad, i); seldev = "sound"; itemLetGo(); say("LAYER " + (i + 1) + ", " + nm + "."); return 0; }, menu });
     layRects.push({ pad, i, x: OX + x0 - 2, y: ry - 2, w: 176, h: rp });
     const o0 = hit(x0, ry - 1, 10, 9, { tip: what + ". Press to hear it alone, whatever the mode, and show its device",
-      start: () => { layChoose(t, pad, i); seldev = "sound"; selArr = null; hear(); say(full ? nm + ", ALONE." : "LAYER " + (i + 1) + ": EMPTY."); return 0; }, end: quiet, menu });
+      start: () => { layChoose(t, pad, i); seldev = "sound"; itemLetGo(); hear(); say(full ? nm + ", ALONE." : "LAYER " + (i + 1) + ": EMPTY."); return 0; }, end: quiet, menu });
     fillr(x0, ry - 1, 10, 9, lit ? INK : on ? c : OFF); mid(x0, 10, ry, i + 1, lit || on ? PAPER : o0 ? INK : DIM);
     text(x0 + 13, ry, fitw(nm, 58), mute || !full ? GREY : on ? INK : DIM);
     if (d && d.type === 22) { rect(x0 + 74, ry + 1, 5, 1, DIM); rect(x0 + 74, ry + 5, 5, 1, DIM); rect(x0 + 73, ry + 2, 1, 3, DIM); rect(x0 + 79, ry + 2, 1, 3, DIM); }     // a drum synth, not a sample: a small ring

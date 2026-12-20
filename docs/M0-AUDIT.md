@@ -18827,3 +18827,16 @@ Test: `web/partcheck-test.mjs`, three small parts, right and then wrong in each 
 Each was declared in one part, never changed there, and changed by one other part alone: its declaration stands now at the head of that part (`W`, `H`, `hits`, `mouse` in `18`; `model`, `S`, `node`, `link` in `03`; the catalog's lists
 in `02`), its comment with it. The spec counted 75 on beta 23; step 0 made `doneWaits` one more. All could go: none is used by a part that runs before its new place. The baseline is 81 variables and 337 places.
 Nothing else moved. A script took every top-level `let` out of the parts before and after: what is left is the same, byte for byte, in all 18 parts, and the 355 variables are the same, with the same first values.
+
+## 603. What the page keeps of the open project is one object, made anew with every project (refactor phase 3b, step 3, its first group)
+
+`proj`, made by `freshProj()` in `04-library.js`, holds the thirty things the page keeps of the open project beside the project itself: what is chosen on the timeline and in the clip, what waits, what is copied of
+it, the kit being heard. Another project is `proj = freshProj()`, in `projectGone()`: there is no list of them to add to, and none to forget one in.
+
+- Work that waits keeps `proj` as it began (`forProj`) and asks whether it is still the one; `projNo` (600) is gone.
+- Each field has a home, named over it in `freshProj` and in `PROJ` in `web/partcheck.mjs`, and only its home changes it. `part-check` holds the fields as it holds variables, finds one that `freshProj` does not make (a
+  misspelt one), and one that is nobody's.
+- What other parts changed, they ask for now: `itemLetGo`, `itemsLetGo`, `pointLetGo` (05), `noteLetGo`, `notesLetGo` (17), `fitWhenKnown` (03), `padRecTake` (16), `kitSoundsDue` (04, which was in the page's reading of the engine's state).
+- 762 uses renamed by the parser's positions, not by hand; three functions' own `proj` (a project being exported) is `song`.
+The baseline is 59 variables and 299 places, from 157 and 460. Groups 2 to 5 of the step wait for the owner's word.
+Tests: `partcheck-test` has the fields; self-test `other600` passes without `projNo`; nothing else of the self-tests changed but the thirty names.

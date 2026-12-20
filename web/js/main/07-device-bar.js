@@ -113,7 +113,7 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   const barTip = (o.preview ? o.preview + ". " : "") + name + (on ? "" : ", switched off") + "\n" + dhelp + "# THE TITLE BAR\n- Click to choose" + (saves ? "; right-click: menu" : "")
     + (o.slot != null || o.mslot != null ? "\n- Drag to move it or save it" : savePlace !== null ? "\n- Drag to the browser to save it" : "");
   hit(x + 14, y, w - 14, DH, { tip: barTip,
-    click: () => { seldev = key; selArr = null; stepsHeld = false; }, ...(saves ? { menu: () => deviceMenu(key, title) } : {}), ...grab });
+    click: () => { seldev = key; itemLetGo(); stepsHeld = false; }, ...(saves ? { menu: () => deviceMenu(key, title) } : {}), ...grab });
   const of = hit(x + 2, y + 1, 11, 10, { tip: "Fold " + title + " away", click: () => { shut[fkey(key)] = true; } });
   fillr(x + 3, y + 2, 10, 9, of ? GREY : OFF); rect(x + 5, y + 6, 6, 1, INK);
   icon(x + 17, y + 3, o.mslot != null ? "note" : key === "seq" ? "steps" : key === "rack" ? "grid" : key === "mix" ? "bars" : key === "sound" ? (title.startsWith("PAD") || title.startsWith("LAYER") ? "drum" : title.startsWith("SAMPLER") ? "bars" : title.startsWith("FM") ? "keys" : "wave") : "fx", on ? acc : GREY);
@@ -142,7 +142,7 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   // changed by the pointer crossing it on the way from one control to the next)
   FG = DACC = acc;                                      // its picture is drawn in its own colour
   paintBox = { l: 1e9, r: -1e9, t: 1e9, b: -1e9 };
-  hit(x + 1, y + DH, w - 2, h - DH - 1, { click: () => { if (seldev !== key) { seldev = key; selArr = null; stepsHeld = false; } } });      // a click on its body chooses it, as in Live (so Delete takes it out); its controls, drawn over, keep their own
+  hit(x + 1, y + DH, w - 2, h - DH - 1, { click: () => { if (seldev !== key) { seldev = key; itemLetGo(); stepsHeld = false; } } });      // a click on its body chooses it, as in Live (so Delete takes it out); its controls, drawn over, keep their own
   helpDev = title.split("  ")[0].replace(/\s+\d+$/, ""); body(x + 4, y + DH + 4); helpDev = "";      // (helpDev: whose controls these are, for their words in web/js/help.js)
   { // what it painted reaches past its frame (a picture, a row of buttons): it is made that much wider from the next frame on
     const b = paintBox; paintBox = null;
@@ -858,12 +858,12 @@ async function soundDrop(q, t) {
   const spot = audioSpot(t);                             // (a slot, an item, a place on the timeline: 565)
   if (!spot) return say(arrange ? WRITING_WHY.toUpperCase() + "." : "THAT SLOT OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PUT IN IT.");
   if (engine && !/^(page|proj|builtin):/.test(q.path)) return void audioInto(t, spot, q.name, (at) => send("w_padfile", t, at, q.path), q.path);      // a file on the engine's own computer: the clip points at it where it is
-  const no = projNo, wav = await soundWav(q);
-  if (no !== projNo) return otherSaid();
+  const forProj = proj, wav = await soundWav(q);
+  if (forProj !== proj) return otherSaid();
   if (!wav) return say("COULD NOT GET " + q.name + " OUT OF ITS SAMPLER.");
   try {
     const buf = await decodeSound(wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength));
-    if (no !== projNo) return otherSaid();
+    if (forProj !== proj) return otherSaid();
     audioInto(t, spot, q.name, (at) => {
       keepFile(t, at, { t, slot: at, name: q.name, data: buf.data.slice(), ch: buf.ch });
       keepSamples(); dirty = true;
@@ -881,8 +881,8 @@ const libWhy = (st) => (st === 409 ? "THERE IS ONE OF THAT NAME ALREADY." : st =
 const fileName = (s) => String(s).replace(/[\/\\:*?"<>|]/g, " ").replace(/[^ -~]/g, "").replace(/\s+/g, " ").trim().replace(/^\.+|\.+$/g, "").slice(0, 60);
 async function libSave(q, folder) {
   say("KEEPING " + q.name + " IN MY SAMPLES...");
-  const no = projNo, wav = await soundWav(q), base = fileName(q.name) || "SOUND";
-  if (no !== projNo) return otherSaid("NOTHING WAS KEPT");
+  const forProj = proj, wav = await soundWav(q), base = fileName(q.name) || "SOUND";
+  if (forProj !== proj) return otherSaid("NOTHING WAS KEPT");
   if (!wav) return say("COULD NOT GET " + q.name + " OUT OF ITS SAMPLER" + (engine ? ": ONLY A WAV FILE CAN BE COPIED FROM THERE." : "."));
   for (let n = 1; n <= 20; n++) {
     const file = base + (n > 1 ? " " + n : "") + ".wav", st = await libPost("put", (folder ? folder + "/" : "") + file, wav);

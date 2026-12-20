@@ -268,13 +268,13 @@ async function loadFar(t, url, file, label) {           // a file of the Move's,
   if (tr(t).type === 4) return say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
   if (tr(t).type === 0 && !smpLike(tr(t)) && !isZones(t)) return say((names[t] || "") + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
   const spot = tr(t).type === 3 ? takeSpot(t) : null;     // (where it was let go, before the wait: 565)
-  const no = projNo;
+  const forProj = proj;
   say("FETCHING " + label + (libFar ? " FROM THE MOVE..." : "..."));
   try {
     const r = await fetch(url, { cache: "no-store" });
     if (!r.ok) throw new Error("not there");
     const ab = await r.arrayBuffer();
-    if (no !== projNo) return otherSaid();
+    if (forProj !== proj) return otherSaid();
     if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0);
     await loadFile({ name: file, arrayBuffer: async () => ab }, false, spot);
   } catch { say("COULD NOT FETCH " + label + " FROM THE MOVE."); }
@@ -402,7 +402,7 @@ function browserItems(cat) {
       const own = ownSounds();
       own.forEach((r) => { const label = soundName(CAT, r.ref), q = { t: r.t, slot: r.slot, path: r.ref, name: label, zone: r.zone };
         list.push({ label, kind: "sample", tag: "", hear: { wav: () => soundWav(q) }, tip: "Kept with this project, and played by " + trackName(r.t),
-          load: async (t) => { const no = projNo, spot = tr(t).type === 3 ? takeSpot(t) : null, w = await soundWav(q); if (no !== projNo) return otherSaid(); if (!w) return say("COULD NOT GET " + label + " FROM WHERE IT IS KEPT."); if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); await loadFile({ name: label + ".wav", arrayBuffer: async () => w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength) }, false, spot); } }); });
+          load: async (t) => { const forProj = proj, spot = tr(t).type === 3 ? takeSpot(t) : null, w = await soundWav(q); if (forProj !== proj) return otherSaid(); if (!w) return say("COULD NOT GET " + label + " FROM WHERE IT IS KEPT."); if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); await loadFile({ name: label + ".wav", arrayBuffer: async () => w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength) }, false, spot); } }); });
       if (!own.length) list.push({ head: "THIS PROJECT KEEPS NO SOUNDS OF ITS OWN YET." });
     }
   } else if (cat === "SAMPLES" && bplace > 0 && LIBS[bplace].has) {      // a folder of one of the host's libraries

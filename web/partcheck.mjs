@@ -6,6 +6,8 @@
 //   1. a part changes a variable of another part in more places than web/partcheck-baseline.json allows. Ask its home to: a function there, named for what is asked;
 //   2. a name is used that nothing declares and the browser does not give (GIVEN, below);
 //   3. while the page loads, outside any function, a part uses a const, a let or a class of a later part, which is not there yet.
+//   4. a field is used of `proj`, what the page keeps of the open project (docs/M0-AUDIT.md 603), that freshProj does not make. Its fields are variables to rule 1, each with the home
+//      PROJ names below: a new one is put into both.
 // The self-tests' part may change anything: it sets the page up on purpose. Its changes are counted, not held.
 // Run: node web/partcheck.mjs; --map: every shared variable, its home, who changes it and who reads it; --write: the baseline anew, which only goes
 // down; a variable that must go up is named, --write --allow NAME, with the design session's yes.
@@ -21,6 +23,10 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url)), dir = process.env.PARTS || join(here, "js/main"), basePath = process.env.PARTBASE || join(here, "partcheck-baseline.json");
 const arg = (k) => process.argv.includes(k), allow = process.argv.filter((a, i) => process.argv[i - 1] === "--allow");
 const SELFTEST = /selftest/;
+// whose each field of proj is, by the part's number
+const PROJ = process.env.PARTPROJ ? JSON.parse(process.env.PARTPROJ) : {
+  "01": "ownTo", "03": "recSeen recNews recLand pendingFit missTold", "04": "layWaits doneWaits landWaits pendingKit kitTry kitBack kitOff",
+  "05": "selArr arrMany selPt selPts itemBox manyGhost arrWait arrCopy arrY arrClip auLast", "16": "padRecAsk", "17": "selNote noteMany noteBox noteCopy rollKey" };
 // what the browser gives, as far as the page uses it
 const GIVEN = new Set(`undefined NaN Infinity globalThis window document location navigator localStorage performance console crypto
   Object Array String Number Boolean Symbol Math JSON Date RegExp Map Set WeakMap WeakSet Promise Error TypeError Proxy Reflect Intl BigInt parseInt parseFloat isNaN isFinite
@@ -66,6 +72,13 @@ trees.forEach((a, part) => { for (const n of a.body) {
   else if (n.type === "ImportDeclaration") for (const s of n.specifiers) add(s.local.name, "import");
 } });
 
+// the fields of proj, as freshProj makes them: variables of the parts PROJ names
+const maker = trees.flatMap((a) => a.body).flatMap((n) => (n.type === "VariableDeclaration" ? n.declarations : [])).find((q) => q.id.name === "freshProj");
+if (maker) {
+  const made = maker.init.body.properties.map((q) => q.key.name), homes = new Map(Object.entries(PROJ).flatMap(([p, l]) => l.split(" ").map((f) => [f, files.findIndex((x) => x.startsWith(p))])));
+  for (const f of made) { if (!homes.has(f)) fails.push("proj." + f + " is made by freshProj, and PROJ in web/partcheck.mjs does not say whose it is"); else top.set("proj." + f, { name: "proj." + f, part: homes.get(f), kind: "field", line: maker.loc.start.line, w: new Map(), r: new Map() }); }
+  for (const f of homes.keys()) if (!made.includes(f)) fails.push("PROJ in web/partcheck.mjs names " + f + ", and freshProj does not make it");
+}
 // ---- every use of them, followed through the scopes
 let part = 0, depth = 0;                                // depth: inside how many functions
 const unknown = new Map();
@@ -76,6 +89,15 @@ function use(node, write, sc) {
   if (!t) { if (!GIVEN.has(name) && !unknown.has(name)) { unknown.set(name, 1); fails.push(files[part] + ":" + node.loc.start.line + " " + name + " is " + (write ? "changed" : "used") + ", and nothing declares it"); } return; }
   if (write) (t.w.get(part) || t.w.set(part, []).get(part)).push(node.loc.start.line); else t.r.set(part, (t.r.get(part) || 0) + 1);
   if (!depth && t.part > part && t.kind !== "function") fails.push(files[part] + ":" + node.loc.start.line + " uses " + name + " while the page loads, and " + files[t.part] + ", which declares it, has not run yet");
+}
+function field(n, write, sc) {                           // proj.x: true if it was that
+  if (!maker || n.computed || n.object.type !== "Identifier" || n.object.name !== "proj") return false;
+  for (let s = sc; s; s = s.up) if (s.set.has("proj")) return false;
+  const t = top.get("proj." + n.property.name), line = n.loc.start.line;
+  if (!t) fails.push(files[part] + ":" + line + " proj." + n.property.name + " is " + (write ? "changed" : "used") + ", and freshProj does not make it");
+  else if (write) (t.w.get(part) || t.w.set(part, []).get(part)).push(line);
+  else t.r.set(part, (t.r.get(part) || 0) + 1);
+  return true;
 }
 const block = (body, set) => { for (const n of body) { if (n.type === "VariableDeclaration" && n.kind !== "var") n.declarations.forEach((d) => bound(d.id).forEach((x) => set.add(x))); else if ((n.type === "FunctionDeclaration" || n.type === "ClassDeclaration") && n.id) set.add(n.id.name); } };
 const vars = (n, set) => {                              // var, wherever in the function it stands
@@ -89,7 +111,7 @@ function target(p, sc) {                                // what an assignment ch
   if (!p) return;
   switch (p.type) {
     case "Identifier": use(p, true, sc); break;
-    case "MemberExpression": walk(p, sc); break;
+    case "MemberExpression": if (!field(p, true, sc)) walk(p, sc); break;
     case "ObjectPattern": for (const q of p.properties) { if (q.type === "RestElement") target(q.argument, sc); else { if (q.computed) walk(q.key, sc); target(q.value, sc); } } break;
     case "ArrayPattern": p.elements.forEach((q) => target(q, sc)); break;
     case "RestElement": target(p.argument, sc); break;
@@ -134,7 +156,7 @@ function walk(n, sc) {
     case "AssignmentExpression": target(n.left, sc); if (n.operator !== "=" && n.left.type === "Identifier") use(n.left, false, sc); return walk(n.right, sc);
     case "UpdateExpression": return target(n.argument, sc);
     case "UnaryExpression": if (n.operator === "typeof" && n.argument.type === "Identifier" && !top.has(n.argument.name)) return; return walk(n.argument, sc);      // (typeof asks whether there is one)
-    case "MemberExpression": walk(n.object, sc); if (n.computed) walk(n.property, sc); return;
+    case "MemberExpression": if (!field(n, false, sc)) walk(n.object, sc); if (n.computed) walk(n.property, sc); return;
     case "Property": if (n.computed) walk(n.key, sc); return walk(n.value, sc);
   }
   for (const k in n) if (k !== "loc" && k !== "type" && n[k] && typeof n[k] === "object") walk(n[k], sc);
@@ -160,11 +182,11 @@ if (arg("--write")) {
 }
 
 if (arg("--map")) {
-  const lets = [...top.values()].filter((t) => t.kind === "let" || t.kind === "var"), out = (t, m) => [...m.keys()].filter((p) => p !== t.part && !isTest[p]), shared = lets.filter((t) => out(t, t.w).length || out(t, t.r).length);
+  const lets = [...top.values()].filter((t) => t.kind === "let" || t.kind === "var" || t.kind === "field"), out = (t, m) => [...m.keys()].filter((p) => p !== t.part && !isTest[p]), shared = lets.filter((t) => out(t, t.w).length || out(t, t.r).length);
   const tests = lets.filter((t) => !isTest[t.part] && [...t.w.keys()].some((p) => isTest[p]));
   console.log(top.size + " names, " + lets.length + " variables; " + shared.length + " used by another part, " + nVars + " changed by another part, in " + nPlaces + " places; the self-tests change " + tests.length + ", in " + tests.reduce((a, t) => a + [...t.w].reduce((q, [p, l]) => q + (isTest[p] ? l.length : 0), 0), 0) + " places");
   for (const t of shared.sort((a, b) => sum(count[b.name] || {}) - sum(count[a.name] || {}) || (a.name < b.name ? -1 : 1)))
-    console.log("  " + t.name.padEnd(14) + " " + files[t.part] + ":" + t.line + "  at home " + (t.w.get(t.part) || []).length + "  changed by " + (out(t, t.w).map((p) => no(p) + ":" + t.w.get(p).length).join(" ") || "nobody else") + "  read by " + out(t, t.r).map(no).join(" "));
+    console.log("  " + t.name.padEnd(16) + " " + files[t.part] + ":" + t.line + "  at home " + (t.w.get(t.part) || []).length + "  changed by " + (out(t, t.w).map((p) => no(p) + ":" + t.w.get(p).length).join(" ") || "nobody else") + "  read by " + out(t, t.r).map(no).join(" "));
 }
 if (!base && !arg("--write")) fails.push("web/partcheck-baseline.json is not there: --write makes it");
 for (const f of fails) console.error("FAIL partcheck: " + f);

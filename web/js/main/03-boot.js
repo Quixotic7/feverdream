@@ -263,7 +263,7 @@ async function run() {
       }
       if (now > 3000 && !drag) {                        // sounds the engine could not find: said once each time their number changes
         const ms = missingList(), n = ms.length;
-        if (n !== missTold && !pendingKit && !kitBusy) { if (n && (missTold < 0 || n > missTold)) say(n + (n === 1 ? " SOUND IS MISSING: " : " SOUNDS ARE MISSING: ") + [...new Set(ms.map((r) => nameOf(r.ref)))].join(", ").slice(0, 60) + ". FILE > FIND MISSING SOUNDS."); missTold = n; }
+        if (n !== proj.missTold && !proj.pendingKit && !kitBusy) { if (n && (proj.missTold < 0 || n > proj.missTold)) say(n + (n === 1 ? " SOUND IS MISSING: " : " SOUNDS ARE MISSING: ") + [...new Set(ms.map((r) => nameOf(r.ref)))].join(", ").slice(0, 60) + ". FILE > FIND MISSING SOUNDS."); proj.missTold = n; }
       }
       inputWatch();                                     // the input is let go once no track hears it
       padWatch();                                       // a kit's pads struck since the last look, whatever struck them
@@ -274,15 +274,11 @@ async function run() {
       soundLandWatch();                                 // a sound let go on an audio track: its clip made, or asked for again (565)
       bakeWatch(); padBakeWatch(); grabWatch(); kitTryWatch();
       recWatch();                                       // a recording that began or ended since the last look
-      if (pendingKit) {                                 // a kit just loaded: once the engine has said which of its sounds it could not find, the kit's own copies go in
-        const k = pendingKit;
-        if (now > k.until) pendingKit = null;
-        else if (model.rev !== k.rev && ++k.seen >= 2) { pendingKit = null; feedSounds(k); }
-      }
-      if (pendingFit) {                                 // a built-in sound just put in an audio clip: now that its length is known, the clip is made to fit it
-        const f = pendingFit;
-        if (now > f.until) pendingFit = null;
-        else if (sel.t === f.t && sel.c === f.c && S.live[1] > 0 && clipOf(model, f.t, f.c).au) { pendingFit = null; send("w_cliplen", f.t, f.c, fitSteps(S.live[1])); }
+      kitSoundsDue();
+      if (proj.pendingFit) {                                 // a built-in sound just put in an audio clip: now that its length is known, the clip is made to fit it
+        const f = proj.pendingFit;
+        if (now > f.until) proj.pendingFit = null;
+        else if (sel.t === f.t && sel.c === f.c && S.live[1] > 0 && clipOf(model, f.t, f.c).au) { proj.pendingFit = null; send("w_cliplen", f.t, f.c, fitSteps(S.live[1])); }
       }
       const T0 = tr(sel.t);                             // a step of the chosen clip that sounds: the pictures' playheads start
       if (T0.clip === sel.c && T0.step !== lastStep) {
@@ -330,7 +326,6 @@ const tr = (t) => { if (t < 0) { const q = stripSt(-1 - t); return { type: 0, cl
 // there meanwhile, and the project goes on naming the one that is missing, so it can be found again.
 const missing = (t, slot) => { const pad = slot < NPAD ? slot : slotPad(t, slot); return pad >= 0 && (tr(t).miss >>> pad & 1) === 1; };      // (a further layer's missing sound is told by its pad's bit)
 function missingList() { return model ? refsOf(model).filter((r) => missing(r.t, r.slot)) : []; }
-let missTold = -1;
 // ---------------------------------------------------------------- what this browser keeps, and what it hands out
 // The project is kept here a moment after every change, with the sound files loaded into it, so a reload carries on
 // where it was. ?fresh in the address starts from the demo and keeps nothing.
@@ -434,8 +429,8 @@ function gotProject(bytes, why) {
 async function exportBundle(bytes) {
   try {
     say("GATHERING THE PROJECT'S SOUNDS...");
-    const proj = fromSnapshot(utf8.decode(bytes)), got = new Map(), no = projNo;
-    for (const r of refsOf(proj)) {
+    const song = fromSnapshot(utf8.decode(bytes)), got = new Map(), forProj = proj;
+    for (const r of refsOf(song)) {
       const key = r.t + ":" + r.slot, mine = r.zone ? null : userSamples.get(key);
       if (r.zone && !engine) {                         // a ZONES' sound kept in this browser, under the name its zone gives it
         const z = await zoneData(r.ref);
@@ -447,8 +442,8 @@ async function exportBundle(bytes) {
       const res = await fetch("./sound/" + r.t + "/" + r.slot, { cache: "no-store" });
       if (res.ok) got.set(key, { file: r.ref.startsWith("proj:") ? r.ref.slice(5) : r.ref.replace(/^.*[\/\\]/, ""), bytes: new Uint8Array(await res.arrayBuffer()) });
     }
-    if (no !== projNo) return otherSaid("NOTHING WAS EXPORTED");      // (the sounds gathered last could be the other's)
-    const name = (proj.name || "feverdream-project").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "feverdream-project", b = bundle(bytes, got, name);
+    if (forProj !== proj) return otherSaid("NOTHING WAS EXPORTED");      // (the sounds gathered last could be the other's)
+    const name = (song.name || "feverdream-project").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "feverdream-project", b = bundle(bytes, got, name);
     hand(new Blob([b.zip], { type: "application/zip" }), name + ".zip");
     say("EXPORTED " + name.toUpperCase() + ".ZIP WITH " + b.kept + (b.kept === 1 ? " SOUND" : " SOUNDS") + " INSIDE, " + Math.round(b.zip.length / 1024) + " KB."
       + (b.lost.length ? " " + b.lost.length + " COULD NOT BE HAD AND " + (b.lost.length === 1 ? "IS" : "ARE") + " STILL ONLY POINTED AT: " + b.lost.map((r) => nameOf(r.ref)).join(", ").slice(0, 60) + "." : ""));
@@ -457,14 +452,14 @@ async function exportBundle(bytes) {
 // the sounds of a bundle just opened, each into the places the project names it at
 let bundleIn = null;
 async function feedBundle(b) {
-  const no = projNo;
+  const forProj = proj;
   let n = 0, bad = 0;
   for (const r of refsOf(b.model)) {
     const bytes = r.ref.startsWith("proj:") ? b.sounds.get(r.ref.slice(5)) : null;
     if (!bytes) continue;
     try {
       const s = await decodeSound(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), false, sndSecs(b.model.tracks[r.t]));
-      if (no !== projNo) return;                        // (another project was opened before its sounds were in)
+      if (forProj !== proj) return;                        // (another project was opened before its sounds were in)
       if (r.zone) { const q = { data: s.data, n: s.n, ch: s.ch }; zoneSnd.set(r.ref, q); if (KEEP) kvPut("zsnd:" + r.ref, q); }       // a ZONES' sound: kept by its name, as a zone's own is
       else putSound(r.t, r.slot, s.data, nameOf(r.ref), s.ch, true);
       n++;
@@ -486,13 +481,13 @@ function cleanSounds() {
 }
 // Missing sounds, found again: sound files are chosen, and each goes into every place that misses a sound of its name.
 async function findSounds(files) {
-  const want = missingList(), no = projNo;
+  const want = missingList(), forProj = proj;
   let n = 0;
   const left = new Set(want.map((r) => nameOf(r.ref)));
   for (const f of files) {
     const key = nameOf(f.name), places = want.filter((r) => nameOf(r.ref) === key);
     if (!places.length) continue;
-    try { const s = await decodeSound(await f.arrayBuffer(), false, Math.max(...places.map((r) => sndSecs(model.tracks[r.t])))); if (no !== projNo) return otherSaid(); for (const r of places) { putSound(r.t, r.slot, s.data, key, s.ch, true); n++; } left.delete(key); } catch {}
+    try { const s = await decodeSound(await f.arrayBuffer(), false, Math.max(...places.map((r) => sndSecs(model.tracks[r.t])))); if (forProj !== proj) return otherSaid(); for (const r of places) { putSound(r.t, r.slot, s.data, key, s.ch, true); n++; } left.delete(key); } catch {}
   }
   say(n ? "FOUND " + n + (n === 1 ? " SOUND." : " SOUNDS.") + (left.size ? " STILL MISSING: " + [...left].join(", ").slice(0, 70) + "." : " NOTHING IS MISSING NOW.")
     : want.length ? "NONE OF THOSE FILES HAS THE NAME OF A MISSING SOUND. MISSING: " + [...left].join(", ").slice(0, 70) + "." : "NOTHING IS MISSING.");
@@ -501,7 +496,7 @@ async function findSounds(files) {
 // Into the chosen clip of an audio track: the input, or what Feverdream itself plays. The engine does the recording
 // (core/rec.c) and says how it stands thirty times a second (S.live[6..11]); this page asks it to begin and end,
 // opens this computer's input when that is what is recorded, and keeps its own copy of the result.
-let mic = null, recSeen = null;
+let mic = null;
 const recState = () => (S && S.live && S.live.length > 6 ? S.live[6] | 0 : 0);      // 0 nothing, 1 waiting for its bar, 2 recording, 3 ending at the bar, 4 and 5 being put away
 const recOn = () => recState() >= 1 && recState() <= 3;
 const recHere = (t, c) => recState() > 0 && (S.live[7] | 0) === t && (S.live[8] | 0) === c;
@@ -584,15 +579,15 @@ async function audioRec() {
     const on = recTl();
     send("w_audiorec", S.live[7] | 0, on ? -1 : S.live[8] | 0, 0);
     if (on && st !== 1) return say(st === 3 ? "THE RECORDING ENDS AT THE COMING BAR." : playing ? "THE RECORDING ENDS AT THE COMING BAR. STOP ENDS IT AT ONCE." : "THE RECORDING HAS ENDED.");
-    return say(st === 1 ? "NOT RECORDING AFTER ALL." : recSeen && recSeen.pad >= 0 ? "THE RECORDING HAS ENDED." : playing ? "THE RECORDING ENDS AT THE COMING BAR, AND ITS CLIP PLAYS ON." : "THE RECORDING HAS ENDED.");
+    return say(st === 1 ? "NOT RECORDING AFTER ALL." : proj.recSeen && proj.recSeen.pad >= 0 ? "THE RECORDING HAS ENDED." : playing ? "THE RECORDING ENDS AT THE COMING BAR, AND ITS CLIP PLAYS ON." : "THE RECORDING HAS ENDED.");
   }
   if (st >= 4) return say("THE LAST RECORDING IS STILL BEING PUT AWAY. TRY AGAIN IN A MOMENT.");
   if (tr(t).type !== 3) return say(trackName(t) + " IS NOT AN AUDIO TRACK. SOUND IS RECORDED INTO AN AUDIO TRACK'S CLIP.");
-  const no = projNo, from = 4, needs = recNeedsMic(t);            // what comes into the track: its Audio From, and what is sent to it
+  const forProj = proj, from = 4, needs = recNeedsMic(t);            // what comes into the track: its Audio From, and what is sent to it
   let late = 0;
   if (needs && !engine) {                            // the input is this computer's
     if (!(await micOpen())) return;
-    if (no !== projNo) return otherSaid("NOTHING IS BEING RECORDED");
+    if (forProj !== proj) return otherSaid("NOTHING IS BEING RECORDED");
     late = mic.late;
   }
   send("w_audiorec", t, c, 1, from, late);
@@ -608,7 +603,6 @@ async function audioRec() {
 // whole bars recorded, playing on. Whether a slot is being recorded into is the engine's (recSlot), whoever began it: the transport's Record,
 // the Move's, a page loaded again. recNews is only this page's memory of the ones it began, for its words at the end of each: each end is said
 // when the engine shows it, by what the engine shows of that slot, never by the page's own guess (BETA-18-REVIEW-6 S6)
-let recNews = [];                                       // [{ t, c, seen, step, at, live }]: the clips of notes this page began recording; live: the engine has shown it recording
 const recBits = (t) => (t >= 0 && S && S.state ? S.state[16 + t * 20 + 6] | 0 : 0);
 const recSlot = (t, k) => { const b = recBits(t); return (b >> 2 & 1 && (b >> 4) - 1 === k) || (t >= 0 && tr(t).type === 3 && recHere(t, k) && recOn()); };
 // An edit of a clip being recorded into (REC_CLIP's, or an audio track's sound: recSlot) is not sent: the engine would refuse it (docs/M0-AUDIT.md 461).
@@ -631,7 +625,7 @@ function recordClip(t, k) {
   select(t, k);
   if (T.type === 3) return audioRec();
   if (S.seq[t] === 2) return say(trackName(t) + " IS PLAYED BY TUMBLE, WHICH HAS NO STEPS TO RECORD INTO. SWAP ITS SEQUENCER FOR STEP" + (T.type === 2 ? " OR LANES" : "") + " FIRST.");
-  recNews = recNews.filter((q) => q.t !== t || q.c !== k).concat([{ t, c: k, seen: false, step: -1, at: performance.now(), live: false }]);     // (one already recording, on this track or another, ends when the engine ends it, and is said then)
+  proj.recNews = proj.recNews.filter((q) => q.t !== t || q.c !== k).concat([{ t, c: k, seen: false, step: -1, at: performance.now(), live: false }]);     // (one already recording, on this track or another, ends when the engine ends it, and is said then)
   send("w_recclip", t, k);
   say("RECORDING A NEW CLIP IN SLOT " + (k + 1) + " OF " + trackName(t) + (S.state[0] > 0 ? ", FROM THE NEXT BAR" : "") + ". PLAY: IT GROWS A BAR AT A TIME. CLICK ITS BUTTON, OR RECORD, TO END.");
 }
@@ -648,9 +642,9 @@ function recordEnd(q, why) {                            // one this page began h
     : "NOTHING WAS PLAYED: CLIP " + (q.c + 1) + " OF " + trackName(q.t) + " IS KEPT, " + bars + (bars === 1 ? " BAR" : " BARS") + " OF SILENCE" + (why ? ". " + why : ". IT PLAYS ON. DELETE IT IF IT IS NOT WANTED."));
 }
 function newWatch() {                                   // each look at what the engine is doing: the bars reached, and the end of each this page began
-  if (!recNews.length || !model) return;
+  if (!proj.recNews.length || !model) return;
   const playing = S.state[0] > 0, ended = [];
-  recNews = recNews.filter((q) => {
+  proj.recNews = proj.recNews.filter((q) => {
     const T = tr(q.t), on = T.clip === q.c;
     if (on && playing && T.step >= 0) { q.seen = true; q.step = Math.max(q.step, T.step); }
     if (recSlot(q.t, q.c)) { q.live = true; return true; }
@@ -663,12 +657,11 @@ function newWatch() {                                   // each look at what the
 // What the engine says of its recorder, looked at each time it says it: a recording that has ended is told, the input
 // let go, and with the engine in this page its sound fetched, since nothing else holds it
 // one onto the timeline has ended: its clips are looked for where it began, as soon as this page's copy has them
-let recLand = null;                                     // { t, at, until }
 function recLanded() {
-  const q = recLand; if (!q) return;
+  const q = proj.recLand; if (!q) return;
   const its = arrParse()[q.t].filter((i) => i.own && i.at >= q.at).sort((a, b) => a.at - b.at), it = its[0], au = it && it.at === q.at ? clipOf(model, q.t, it.clip).au : null;
-  if (!au || q.had.has(it.clip + ":" + au[0])) { if (performance.now() > q.until) { recLand = null; say("NOTHING WAS RECORDED."); } return; }
-  recLand = null;
+  if (!au || q.had.has(it.clip + ":" + au[0])) { if (performance.now() > q.until) { proj.recLand = null; say("NOTHING WAS RECORDED."); } return; }
+  proj.recLand = null;
   let end = it.at; for (const i of its) { const a = clipOf(model, q.t, i.clip).au; if (i.at === end && a && a[0] === au[0]) end += i.len; }      // (a long one is several clips, one after another)
   if (arrange && sel.t === q.t) arrShow(q.t, it);
   auUsed(q.t, it.clip);
@@ -677,17 +670,18 @@ function recLanded() {
   dirty = true;
   if (!engine) node.port.postMessage({ sound: { t: q.t, slot: au[0] - 1 } });
 }
+const fitWhenKnown = (t, c) => { proj.pendingFit = { t, c, until: now + 2000 }; };      // the clip made as long as its sound, once the engine has said how long that is
 function recWatch() {
   const st = recState(), tl = recTl();
-  if (tl && st <= 3) recSeen = { tl: true, t: tl.t, at: tl.at, had: recSeen && recSeen.tl ? recSeen.had : new Set((arrParse()[tl.t] || []).filter((i) => i.own).map((i) => i.clip + ":" + ((clipOf(model, tl.t, i.clip).au || [0])[0]))) };
-  if (st === 0 && recSeen && recSeen.tl) { recLand = { t: recSeen.t, at: recSeen.at, had: recSeen.had, until: performance.now() + 2500 }; recSeen = null; if (mic && !(model && model.tracks.some((k) => k.ain))) micClose(); }
-  if (recLand) recLanded();
-  if (tl || (recSeen && recSeen.tl)) return;
-  if (st >= 1 && st <= 3 && !recSeen) { const t = S.live[7] | 0, c = S.live[8] | 0; recSeen = { t, c, was: JSON.stringify(clipOf(model, t, c).au || null), pad: padRecAsk && padRecAsk.t === t ? padRecAsk.pad : -1 }; padRecAsk = null; }
+  if (tl && st <= 3) proj.recSeen = { tl: true, t: tl.t, at: tl.at, had: proj.recSeen && proj.recSeen.tl ? proj.recSeen.had : new Set((arrParse()[tl.t] || []).filter((i) => i.own).map((i) => i.clip + ":" + ((clipOf(model, tl.t, i.clip).au || [0])[0]))) };
+  if (st === 0 && proj.recSeen && proj.recSeen.tl) { proj.recLand = { t: proj.recSeen.t, at: proj.recSeen.at, had: proj.recSeen.had, until: performance.now() + 2500 }; proj.recSeen = null; if (mic && !(model && model.tracks.some((k) => k.ain))) micClose(); }
+  if (proj.recLand) recLanded();
+  if (tl || (proj.recSeen && proj.recSeen.tl)) return;
+  if (st >= 1 && st <= 3 && !proj.recSeen) { const t = S.live[7] | 0, c = S.live[8] | 0; proj.recSeen = { t, c, was: JSON.stringify(clipOf(model, t, c).au || null), pad: padRecTake(t) }; }
   if (st === 0 && mic && !(model && model.tracks.some((k) => k.ain))) micClose();     // unless a track is hearing it
-  if (st !== 0 || !recSeen) return;
-  const { t, c, was } = recSeen, q = clipOf(model, t, c), au = q.au, rpad = recSeen.pad;
-  recSeen = null;
+  if (st !== 0 || !proj.recSeen) return;
+  const { t, c, was } = proj.recSeen, q = clipOf(model, t, c), au = q.au, rpad = proj.recSeen.pad;
+  proj.recSeen = null;
   if (rpad >= 0) {                                      // into a kit's pad: the pad holds it now, and with the engine in this page its sound is fetched
     say("RECORDED INTO PAD " + (rpad + 1) + " OF " + trackName(t) + (engine ? ". IT IS STORED IN THE PROJECT'S FOLDER ON " + engineName() + "." : ". EDIT > UNDO BRINGS BACK WHAT THE PAD HELD."));
     dirty = true; resyncAt = performance.now() + 300;

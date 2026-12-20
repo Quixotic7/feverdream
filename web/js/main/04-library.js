@@ -2,13 +2,11 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
 // distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
-let layWaits = [];      // [{ id, t, spot, place, name, until, again, ans }]
-let doneWaits = [];      // what follows a command done
 // ---------------------------------------------------------------- your presets and kits (js/library.js, docs/M0-AUDIT.md 28)
 // A preset is one synth's or one effect's settings under a name; a kit is a Drum Rack whole. They are a person's own,
 // not a project's: this browser keeps them whichever project is open and wherever the engine runs, and they go into
 // a project by a command. EDIT saves one, the browser lists them, FILE hands the whole library out as one file.
-let pendingKit = null, kitBusy = false;
+let kitBusy = false;
 const keepLibrary = () => { if (!FRESH) kvPut("library", library); };
 const trackName = (t) => (t < 0 ? SNAME[-1 - t] : names[t] || "TRACK " + (t + 1));      // (a return's or the master's, the lane owner below 0: 274)
 const chosenEffect = () => seldev.startsWith("ins") && !showMaster ? +seldev.slice(3) : -1;
@@ -67,12 +65,12 @@ function saveChainAsk(t) {
   rename(t, ...devNameAt(), { save: "synthchain", def: freeName(devName(t) || trackName(t), library.presets.filter((q) => isChain(q) && q.device === p.device).map((q) => q.name)), what: p.device + " RACK" });
 }
 async function saveChain(t, name) {
-  const p = model && chainOf(model, t, CAT, name), no = projNo;
+  const p = model && chainOf(model, t, CAT, name), forProj = proj;
   if (!p) return say(trackName(t) + " IS NOT A SYNTH TRACK NOW.");
   const entry = { name: p.name, kind: "chain", device: p.device, text: p.text }, got = p.ref ? await gatherSound(t, p.slot, p.ref) : "points";
   if (got && got.wav) entry.sound = got;
   for (const r of p.refs || []) { const g2 = await gatherSound(t, r.slot, r.ref); if (g2 && g2.wav) (entry.sounds = entry.sounds || []).push({ slot: r.slot, ...g2 }); }      // an ELASTICAT's other sounds
-  if (no !== projNo) return otherSaid(entry.name + " WAS NOT SAVED");
+  if (forProj !== proj) return otherSaid(entry.name + " WAS NOT SAVED");
   const had = library.presets.some((q) => sameName(q.name, entry.name) && q.device === entry.device && isChain(q)), n = tr(t).ins.filter((q) => q).length;
   merge(library, { presets: [entry], kits: [] }); keepLibrary();
   send("w_devname", t, entry.name);                     // the instrument is called what it was saved as
@@ -80,12 +78,12 @@ async function saveChain(t, name) {
   say((had ? "REPLACED YOUR RACK " : "SAVED YOUR RACK ") + entry.name + ": " + entry.device + " WITH " + (n || "NO") + (n === 1 ? " EFFECT" : " EFFECTS") + (got === null ? ". ITS SOUND IS MISSING AND IS NOT IN IT." : ". IT IS IN THE BROWSER, UNDER YOUR RACKS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
 }
 async function savePreset(t, place, name, pad = 0) {
-  const p = presetOf(model, t, place, CAT, name, pad), no = projNo;
+  const p = presetOf(model, t, place, CAT, name, pad), forProj = proj;
   if (!p) return say("THERE IS NOTHING THERE TO SAVE NOW.");
   const entry = { name: p.name, kind: p.kind, device: p.device, text: p.text }, got = p.ref ? await gatherSound(t, p.slot, p.ref) : "points";
   if (got && got.wav) entry.sound = got;
   for (const r of p.refs || []) { const g2 = await gatherSound(t, r.slot, r.ref); if (g2 && g2.wav) (entry.sounds = entry.sounds || []).push({ slot: r.slot, ...g2 }); }      // an ELASTICAT's other sounds
-  if (no !== projNo) return otherSaid(entry.name + " WAS NOT SAVED");
+  if (forProj !== proj) return otherSaid(entry.name + " WAS NOT SAVED");
   const had = library.presets.some((q) => sameName(q.name, entry.name) && q.device === entry.device);
   merge(library, { presets: [entry], kits: [] }); keepLibrary();
   if (p.kind === "instrument" || p.kind === "sampler") send("w_devname", t, entry.name);      // the instrument is called what it was saved as
@@ -96,9 +94,9 @@ async function saveKit(t, name, chain = false) {
   const k = kitOf(model, t, name, chain), sounds = [], what = chain ? "RACK" : "KIT";
   if (!k) return say(trackName(t) + " IS NOT A KIT.");
   let lost = 0;
-  const no = projNo;
+  const forProj = proj;
   for (const r of k.refs) { const got = await gatherSound(t, r.slot, r.ref); if (got && got.wav) sounds.push({ slot: r.slot, ...got }); else if (got === null) lost++; }
-  if (no !== projNo) return otherSaid(k.name + " WAS NOT SAVED");
+  if (forProj !== proj) return otherSaid(k.name + " WAS NOT SAVED");
   const one = { name: k.name, text: k.text, sounds }, had = library.kits.some((q) => sameName(q.name, one.name) && kitKind(q.text).chain === chain);
   merge(library, { presets: [], kits: [one] }); keepLibrary();
   send("w_devname", t, one.name);                       // the rack is called what it was saved as
@@ -175,7 +173,7 @@ function loadPreset(p, t) {
     else if (T.type !== (isPad ? 2 : 1)) return say(trackName(t) + (isPad ? " IS NOT A KIT. A PAD'S PRESET GOES ON A KIT'S PAD." : " IS NOT A SAMPLER TRACK. A SAMPLER'S PRESET GOES ON ONE."));
     userSamples.delete(t + ":" + slot); keepSamples();  // the sound that place had is not this preset's
     send("w_presetload", t, isPad ? slot : -1, p.text);
-    pendingKit = { t, name: p.name, what: "PRESET", wants: carried(p, f, slot), rev: model.rev, seen: 0, until: now + 4000 };
+    proj.pendingKit = { t, name: p.name, what: "PRESET", wants: carried(p, f, slot), rev: model.rev, seen: 0, until: now + 4000 };
     return say("LOADED YOUR PRESET " + p.name + (isPad ? " ON " + slotWords(t, slot) + " OF " : " ON ") + trackName(t) + ".");
   }
   if (f.kind === "instrument") {
@@ -188,7 +186,7 @@ function loadPreset(p, t) {
     const pool = f.device === "ELASTICAT" ? presetPool(p) : null;
     if (f.device === "ELASTICAT" && (f.path || pool)) { for (let k = pool ? 15 : 0; k >= 0; k--) userSamples.delete(t + ":" + k); keepSamples(); }      // it names the sounds it reads: the ones those places had are not this preset's
     send("w_presetload", t, -1, p.text);
-    if (f.device === "ELASTICAT" && (f.path || pool)) pendingKit = { t, name: p.name, what: "PRESET", wants: [...carried(p, f, 0), ...(pool ? (p.sounds || []).map((q) => ({ slot: q.slot, path: pool[q.slot], name: q.name, wav: q.wav })).filter((q) => q.path) : [])], rev: model.rev, seen: 0, until: now + 4000 };
+    if (f.device === "ELASTICAT" && (f.path || pool)) proj.pendingKit = { t, name: p.name, what: "PRESET", wants: [...carried(p, f, 0), ...(pool ? (p.sounds || []).map((q) => ({ slot: q.slot, path: pool[q.slot], name: q.name, wav: q.wav })).filter((q) => q.path) : [])], rev: model.rev, seen: 0, until: now + 4000 };
     return say("LOADED YOUR PRESET " + p.name + " ON " + trackName(t) + ": " + f.device + ".");
   }
   let at = -1;                                          // into the chosen effect if it is that kind of effect; else one more at the end of the chain
@@ -208,7 +206,7 @@ function loadChain(p, t, f = presetFor(p)) {
   const pool = f.device === "ELASTICAT" ? presetPool(p) : null;
   if (f.device === "ELASTICAT" && (f.path || pool)) { for (let k = pool ? 15 : 0; k >= 0; k--) userSamples.delete(t + ":" + k); keepSamples(); }
   send("w_presetload", t, -1, p.text, true, T.type !== 0);
-  if (f.device === "ELASTICAT" && (f.path || pool)) pendingKit = { t, name: p.name, what: "RACK", wants: [...carried(p, f, 0), ...(pool ? (p.sounds || []).map((q) => ({ slot: q.slot, path: pool[q.slot], name: q.name, wav: q.wav })).filter((q) => q.path) : [])], rev: model.rev, seen: 0, until: now + 4000 };
+  if (f.device === "ELASTICAT" && (f.path || pool)) proj.pendingKit = { t, name: p.name, what: "RACK", wants: [...carried(p, f, 0), ...(pool ? (p.sounds || []).map((q) => ({ slot: q.slot, path: pool[q.slot], name: q.name, wav: q.wav })).filter((q) => q.path) : [])], rev: model.rev, seen: 0, until: now + 4000 };
   say("LOADED YOUR RACK " + p.name + " ON " + trackName(t) + ": " + f.device + ", WITH ITS DEVICES AND MACROS. UNDO BRINGS BACK WHAT IT HAD.");
 }
 // A kit onto a kit track: its pads and effects in place of the track's, its clips, sequencer and mix kept. The engine
@@ -224,7 +222,7 @@ function kitPut(k, t, chain = false) {                  // chain: with its effec
   for (let s = 0; s < NSLOT; s++) userSamples.delete(t + ":" + s);     // the sounds loaded into the pads it had are not this kit's
   keepSamples();
   send("w_kitload", t, k.text, chain, tr(t).type !== 2);
-  pendingKit = { t, name: k.name, what: "KIT", whose: k.move ? "THE MOVE'S" : "YOUR", wants: (k.sounds || []).map((q) => ({ slot: q.slot, path: (pads.find((d) => d.at === q.slot) || {}).path, name: q.name, wav: q.wav })).filter((q) => q.path),
+  proj.pendingKit = { t, name: k.name, what: "KIT", whose: k.move ? "THE MOVE'S" : "YOUR", wants: (k.sounds || []).map((q) => ({ slot: q.slot, path: (pads.find((d) => d.at === q.slot) || {}).path, name: q.name, wav: q.wav })).filter((q) => q.path),
     rev: model.rev, seen: 0, until: now + 4000 };
 }
 function loadKit(k, t, chain = false, convert = false) {
@@ -236,7 +234,7 @@ function loadKit(k, t, chain = false, convert = false) {
   }
   kitSeq++;
   const words = "LOADED " + (k.move ? "THE MOVE'S" : "YOUR") + (chain ? " RACK " : " KIT ") + k.name + " ON " + trackName(t) + (chain ? ", WITH ITS DEVICES AND MACROS. UNDO BRINGS BACK THE PADS AND DEVICES IT HAD." : ": ITS EFFECTS STAYED. UNDO BRINGS BACK THE PADS IT HAD.");
-  if (kitTry && kitTry.t === t && kitTry.name === k.name && kitTry.chain === chain) { kitTryEnd(true); return say(words); }      // the one being heard: kept as it is
+  if (proj.kitTry && proj.kitTry.t === t && proj.kitTry.name === k.name && proj.kitTry.chain === chain) { kitTryEnd(true); return say(words); }      // the one being heard: kept as it is
   kitTryEnd(true, true);                                // another being heard: taken off, and what plays goes on playing
   kitPut(k, t, chain);
   say(words);
@@ -249,19 +247,19 @@ function loadKit(k, t, chain = false, convert = false) {
 // clicked again, Escape, anything else chosen in the browser, the browser shut or another track chosen; then the clock
 // stops again if it was started for it. Taking a kit off is an undo the engine does only while it is still its newest
 // step (UNDO, b 1), so an edit made meanwhile keeps it on. The rack says PREVIEW while one is heard
-let kitTry = null, kitHear = null, kitSeq = 0;         // kitTry: { key, t, name }, the kit on the track now; kitHear: { t, key, started, launched, go }, kits being heard
-const kitHearing = (t) => !!kitTry && kitTry.t === t;
+let kitHear = null, kitSeq = 0;      // kitHear: { t, key, started, launched, go }, kits being heard
+const kitHearing = (t) => !!proj.kitTry && proj.kitTry.t === t;
 function kitTryUndo(words = false) {                     // the kit on the track taken off, if it is still the newest step; its answer waited for (kitOff: Z2, 349)
-  const k = kitTry;
-  kitTry = null;
+  const k = proj.kitTry;
+  proj.kitTry = null;
   if (!k) return;
-  const off = kitOff = new Promise((res) => { kitBack = { t: k.t, next: res, words, rev: model ? model.rev : -1, at: performance.now(), own: kitHear && kitHear.t === k.t ? kitHear.own : null }; });     // (marked before it is sent: Z3, 344)
-  const kb = kitBack; send("w_kittryback", k.t); if (kitBack === kb && kb) kb.id = sentId; resyncAt = performance.now() + 300;      // (its id: only its own answer is the take-off's; one given inside send is known by its command)
+  const off = proj.kitOff = new Promise((res) => { proj.kitBack = { t: k.t, next: res, words, rev: model ? model.rev : -1, at: performance.now(), own: kitHear && kitHear.t === k.t ? kitHear.own : null }; });     // (marked before it is sent: Z3, 344)
+  const kb = proj.kitBack; send("w_kittryback", k.t); if (proj.kitBack === kb && kb) kb.id = sentId; resyncAt = performance.now() + 300;      // (its id: only its own answer is the take-off's; one given inside send is known by its command)
   return off;                                           // (the wait itself, answered at once or later: an answer given inside send has already cleared kitOff, P4)
 }
 function kitTryEnd(keep, playOn = false) {               // kits are no longer being heard: kept, or the track put back as it was
   const h = kitHear;
-  if (keep) kitTry = null; else kitTryUndo();
+  if (keep) proj.kitTry = null; else kitTryUndo();
   kitHear = null;
   if (!h || keep || playOn || !h.go) return;
   if (h.started) send("w_play", 0); else if (h.launched) send("w_launch", h.t, -1);
@@ -279,7 +277,7 @@ async function kitTryOn(it) {
   if (k && fxRack(k)) { kitTryEnd(false); return fxRackNotHeard(k.name); }      // an effects rack is never put on the pads to be heard (286)
   if (!k || seq !== kitSeq || !kitHear || bsel !== key || shownT() !== t || tr(t).type !== 2) return;     // something else chosen meanwhile
   kitPut(k, t, !!it.chain);
-  kitTry = { key, t, name: k.name, chain: !!it.chain };
+  proj.kitTry = { key, t, name: k.name, chain: !!it.chain };
   if (!kitHear.go) {                                    // the first heard: the clip, and the clock if it was stopped
     kitHear.go = true;
     if (kitHear.launched) send("w_launch", t, sel.c); else if (kitHear.started) send("w_play", 1);
@@ -292,7 +290,6 @@ async function kitTryOn(it) {
 // take-off's own answer ends it: its refusal ("The kit stays on"), or the page's own when nothing could be sent (BETA-18-REVIEW-4 Z3, 344)
 // Another kit clicked while one is heard waits for that answer too (kitOff, true when taken off): refused, the second is not put on over the
 // one the engine kept (BETA-18-REVIEW-4 Z2, 349)
-let kitBack = null, kitOff = null;                     // kitBack: { t, next, words }: next ends kitOff's wait; words, "HAS ITS OWN PADS AGAIN" owed when it is taken off
 // The track's pads and their sounds as the project has them, ids left out (a kit put on again gives its pads new ids): what tells the track's own
 // pads from a kit on them (the design session's P3, P5: docs/M0-AUDIT.md 359)
 const kitSig = (t) => (model && model.tracks[t] ? JSON.stringify([model.tracks[t].type, (model.tracks[t].devices || []).filter((d) => d.role === "pad" || d.role === "layer").map(({ id, ...d }) => d), model.tracks[t].sounds || []]) : "");
@@ -303,30 +300,30 @@ const kitGone = (b) => b.own != null && kitSig(b.t) === b.own;      // the heard
 // that the project showed on the track and now shows off (an undo took it off) ends the hearing: the clock and the clip as they were (P3)
 function kitWatch() {
   if (!model) return;
-  const b = kitBack;
+  const b = proj.kitBack;
   if (b) {
     if (b.ans && revAt(b.ans.rev)) kitBackEnd(kitGone(b));
     return;
   }
-  const k = kitTry, h = kitHear;
+  const k = proj.kitTry, h = kitHear;
   if (!k || !h || h.own == null || h.t !== k.t) return;
   if (kitSig(k.t) !== h.own) k.seen = true;
-  else if (k.seen) { kitTry = null; kitTryEnd(false); say(trackName(k.t) + " HAS ITS OWN PADS AGAIN: THE KIT HEARD WAS TAKEN OFF."); }      // (every end of a hearing has words: S13)
+  else if (k.seen) { proj.kitTry = null; kitTryEnd(false); say(trackName(k.t) + " HAS ITS OWN PADS AGAIN: THE KIT HEARD WAS TAKEN OFF."); }      // (every end of a hearing has words: S13)
 }
 function kitBackEnd(off) {                               // the take-off's own answer: taken off (a snapshot) or refused
-  const b = kitBack;
-  kitBack = null; kitOff = null;
+  const b = proj.kitBack;
+  proj.kitBack = null; proj.kitOff = null;
   if (b && b.next) b.next(off);
   if (off && b && b.words) say(trackName(b.t) + " HAS ITS OWN PADS AGAIN.");
 }
 function kitTryCancel(unchoose = true) {                 // the same kit clicked again, or Escape: the track as it was
-  const h = kitHear, on = !!kitTry;
+  const h = kitHear, on = !!proj.kitTry;
   if (!h) return false;
   if (unchoose) bsel = "";
   if (on) kitTryUndo(true);                             // (its answer said: taken off, or the engine's refusal)
-  else if (kitBack) kitBack.words = true;               // (a take-off already on its way, for a second kit: its answer is said)
+  else if (proj.kitBack) proj.kitBack.words = true;               // (a take-off already on its way, for a second kit: its answer is said)
   kitTryEnd(false);
-  if (!on && !kitBack) say(trackName(h.t) + " HAS ITS OWN PADS AGAIN.");     // (none put on yet: nothing to take off)
+  if (!on && !proj.kitBack) say(trackName(h.t) + " HAS ITS OWN PADS AGAIN.");     // (none put on yet: nothing to take off)
   return true;
 }
 // The arrow keys in the browser's list (docs/M0-AUDIT.md 134), as in Live's: up and down choose the row before and
@@ -348,7 +345,7 @@ function kitTryWatch() {                                 // anything else chosen
 }
 // A kit's or a preset's own sounds, each into the place that names it and that the engine could not find a sound for
 async function feedSounds(f) {
-  const no = projNo, t = f.t, L = model.tracks[t].devices, at = (slot) => model.tracks[t].type === 0 ? { path: poolOf(model.tracks[t])[slot] } : smpLike(model.tracks[t]) ? find(L, "src") : slotDev(t, slot);      // (an ELASTICAT: the place of its sixteen)
+  const forProj = proj, t = f.t, L = model.tracks[t].devices, at = (slot) => model.tracks[t].type === 0 ? { path: poolOf(model.tracks[t])[slot] } : smpLike(model.tracks[t]) ? find(L, "src") : slotDev(t, slot);      // (an ELASTICAT: the place of its sixteen)
   let n = 0, bad = 0;
   kitBusy = true;
   try {
@@ -357,7 +354,7 @@ async function feedSounds(f) {
       if (!have || have.path !== s.path || !missing(t, s.slot)) continue;
       try {
         const raw = wavRead(s.wav), w = raw && raw.rate === 44100 ? raw : ac ? await decodeSound(s.wav.buffer.slice(s.wav.byteOffset, s.wav.byteOffset + s.wav.byteLength)) : raw;
-        if (no !== projNo) return;                      // (the kit was the project before's)
+        if (forProj !== proj) return;                      // (the kit was the project before's)
         if (w) { putSound(t, s.slot, w.data, s.name, w.ch, true); n++; } else bad++;
       } catch { bad++; }
     }
@@ -473,18 +470,17 @@ function cutClip(t, c) {                                // held, then the slot e
 // the order sent, one on its own track too (said at once, with nothing later: `quiet`). An entry is said when its answer has come, done, and the
 // page's copy has reached the answer's revision: with its count from the slot as it is then. A refused answer takes away its own entry, and nothing
 // more is said for it; a project opened, made new or replaced forgets them all (projectGone). No clock decides (docs/REFACTOR-SPEC.md, phase 1)
-let landWaits = [];                                     // [{ id, t, k, nl, words, quiet, ans, said }]
 const revAt = (rev) => !!model && model.rev != null && ((model.rev >>> 0) - (rev >>> 0) | 0) >= 0;     // the page's copy has reached this revision
-function landSay(id, t, k, nl, words, quiet = false, then = null) { if (id) landWaits.push({ id, t, k, nl, words, quiet, then, ans: null, said: null }); }      // (id 0: nothing was sent; then: what follows it done, 542)
+function landSay(id, t, k, nl, words, quiet = false, then = null) { if (id) proj.landWaits.push({ id, t, k, nl, words, quiet, then, ans: null, said: null }); }      // (id 0: nothing was sent; then: what follows it done, 542)
 function landWatch() {
-  if (!landWaits.length || !model) return;
+  if (!proj.landWaits.length || !model) return;
   const out = [];
-  for (const q of landWaits) if (q.said == null && q.ans && revAt(q.ans.rev)) {
+  for (const q of proj.landWaits) if (q.said == null && q.ans && revAt(q.ans.rev)) {
     const lost = Math.max(0, q.nl - (clipOf(model, q.t, q.k).locks || []).length);
     q.said = q.quiet ? "" : q.words + (lost ? ", " + lost + (lost > 1 ? " LOCKS DID NOT FIT" : " LOCK DID NOT FIT") : "") + ".";
     if (q.then) q.then();
   }
-  while (landWaits.length && landWaits[0].said != null) { const w = landWaits.shift().said; if (w) out.push(w); }
+  while (proj.landWaits.length && proj.landWaits[0].said != null) { const w = proj.landWaits.shift().said; if (w) out.push(w); }
   if (out.length) say(out.join(" "));
 }
 // A command's answer (js/worklet.js, js/remote.js): done, a paste's or a move's entry has it; refused, its words are said (upper case, a full
@@ -496,16 +492,16 @@ function landWatch() {
 function answered(a) {
   const p = a.id ? pending.get(a.id) : undefined;
   if (!p) { if (!a.ok && a.words) say(String(a.words).toUpperCase() + "."); return; }
-  const i = landWaits.findIndex((q) => q.id === a.id);
+  const i = proj.landWaits.findIndex((q) => q.id === a.id);
   if (p.f === "w_audiolay") layAnswer(a);
   if (p.f === "w_arrlay" || p.f === "w_arredit") arrPickAnswer(a);
   doneAnswer(a);
   pending.delete(a.id);
   const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
   if (bk) { if (a.ok) bk.ans = a; else baked = null; }
-  if (a.ok) { if (i >= 0) landWaits[i].ans = a; if (bk) bakeWatch(); if (kitBack && p.f === "w_kittryback" && (kitBack.id == null || kitBack.id === a.id)) { kitBack.ans = a; kitWatch(); } landWatch(); return; }
-  if (i >= 0) landWaits.splice(i, 1);
-  const b = kitBack && a.code !== FD_E_REC_BUSY && p && p.f === "w_kittryback" && (kitBack.id == null || kitBack.id === a.id) ? kitBack : null;
+  if (a.ok) { if (i >= 0) proj.landWaits[i].ans = a; if (bk) bakeWatch(); if (proj.kitBack && p.f === "w_kittryback" && (proj.kitBack.id == null || proj.kitBack.id === a.id)) { proj.kitBack.ans = a; kitWatch(); } landWatch(); return; }
+  if (i >= 0) proj.landWaits.splice(i, 1);
+  const b = proj.kitBack && a.code !== FD_E_REC_BUSY && p && p.f === "w_kittryback" && (proj.kitBack.id == null || proj.kitBack.id === a.id) ? proj.kitBack : null;
   const gone = !!b && kitGone(b) && a.code === FD_E_KIT_STAYS;
   if (b) kitBackEnd(gone);
   if (!gone && a.words && !(link === "old" && a.code === FD_E_NO_ENGINE)) say(String(a.words).toUpperCase() + ".");      // (a host of another protocol: its words were said once, with the link)
@@ -518,23 +514,63 @@ function projectReplaced(cmd, words) { send(cmd); node.port.postMessage({ fresh:
 const fakeNo = (m, code, words) => ({ data: { answer: { id: (m && m.id) >>> 0, ok: false, code, result: -1, rev: 0, words } } });
 // (and, as one opened at the Move reaches the page by its epoch: the commands waiting for answers, a kit's take-off and the kit heard,
 // silently, and a drag in progress, dropped with its end not sent; the next edit is a step of undo of its own. Notes held on keys stay)
-// Work that waits (a file read, a sound fetched, the browser asked for the microphone) keeps projNo as it began, and asks when it goes on:
-// another number is another project, and nothing of the one before is put into it (docs/M0-AUDIT.md 600). epochOwn: until when the next new
+// What this page keeps of the open project, beside the project itself: what is chosen in it, what waits for it, what is copied of it. Another project gets
+// a fresh one, whole, so nothing of the one before can be left in it: a thing of this kind is a field here, never a variable (docs/M0-AUDIT.md 603). Each
+// is changed by its own part alone, named over it here and in web/partcheck.mjs, which holds the parts to it
+const freshProj = () => ({
+  // 01: the edits
+  ownTo: null,                                          // an item just made its own: the edits still aimed at its session clip go to its own (until the page's copy shows it)
+  // 03: recording, and what the engine is waited for
+  recSeen: null, recNews: [],                           // the recording under way; [{ t, c, seen, step, at, live }]: the clips of notes this page began recording; live: the engine has shown it recording
+  recLand: null,                                        // { t, at, until }: a recording on its way onto the timeline
+  pendingFit: null,                                     // { t, c, until }: a clip whose length waits to be fitted to its sound, once the engine has said how long that is
+  missTold: -1,                                         // how many missing sounds have been told of
+  // 04: sounds and pastes on their way, and the kit being heard
+  layWaits: [],                                         // [{ id, t, spot, place, name, until, again, ans }]: sounds being laid in audio clips
+  doneWaits: [],                                        // what follows a command done
+  landWaits: [],                                        // [{ id, t, k, nl, words, quiet, ans, said }]: pastes
+  pendingKit: null,                                     // { t, name, what, whose, wants, rev, seen, until }: a kit or a preset just loaded, its own sounds still to go in
+  kitTry: null,                                         // { key, t, name }: the kit on the track now, to be heard
+  kitBack: null, kitOff: null,                          // kitBack: { t, next, words }: next ends kitOff's wait; words, "HAS ITS OWN PADS AGAIN" owed when it is taken off
+  // 05: the timeline
+  selArr: null, arrMany: [],                            // the chosen item { t, at }; several of them
+  selPt: null, selPts: null,                            // the chosen point of a lane { t, id, pos }; several { t, id, pos: Set }
+  itemBox: null, manyGhost: null,                       // the box being drawn { p0, p1, y0, y1, base }, in sixteenths and dots down the rows; where several would land { dt, dr, copy }
+  arrWait: null,                                        // { id, t, at, ans }: an item on its way
+  arrCopy: null,                                        // what is copied of the timeline
+  arrY: 0,                                              // how far the arranger's rows are scrolled down, in dots (528)
+  arrClip: new Array(11).fill(-1),                      // each row's clip chosen for laying down
+  auLast: {},                                           // an audio track's last clip that held a sound { clip, place }
+  // 16: a kit's pad
+  padRecAsk: null,                                      // { t, pad, at }: the recording asked for, until the engine says it has begun
+  // 17: the clip view
+  selNote: null, noteMany: null,                        // the chosen note { t, c, s, p }; several { t, c, set }
+  noteBox: null, noteCopy: null,                        // the box being drawn { u0, u1, r0, r1, base }, in parts of a step and rows; { notes, t, c, next, cb, ac }
+  rollKey: -1,                                          // the key pressed on the piano roll
+});
+let proj = freshProj();
+// Work that waits (a file read, a sound fetched, the browser asked for the microphone) keeps proj as it began, and asks when it goes on whether it is
+// still the one: if not, nothing is put into the project that is open now (600). epochOwn: until when the next new
 // epoch is of a project this page opened or made itself, which projectGone was called for already: what was begun for it since is kept. One opened here
 // is always followed by its epoch, however slow the way; one asked to be made may never be, so it is waited for a second at the most
-let projNo = 0, epochOwn = 0;
+let epochOwn = 0;
 const otherSaid = (words = "NOTHING WAS CHANGED IN IT") => say("ANOTHER PROJECT WAS OPENED MEANWHILE. " + words + ".");
 function projectGone() {
-  projNo++; kitSeq++;                                   // (kitSeq: a kit being fetched to be heard or loaded is neither)
-  pendingKit = null; pendingFit = null; padRecAsk = null; selPt = null; selPts = null; rollKey = -1; arrClip.fill(-1); missTold = -1;
-  peaksKept.clear(); delete ui.abwd; arrY = 0;                             // (another project: the arranger's zoom is its own step again, 513, and its rows from the top, 557)
-  landWaits = []; recNews = []; pending.clear();
-  layWaits = []; doneWaits = []; arrWait = null; recLand = null; recSeen = null; ownTo = null;      // (.. and a sound on its way into a clip, what follows a command, what is chosen and what is copied: of the project before, 599)
-  arrMany = []; selArr = null; itemBox = null; manyGhost = null; noteMany = null; noteBox = null; selNote = null; arrCopy = null; noteCopy = null; for (const k of Object.keys(auLast)) delete auLast[k];
-  const b = kitBack; kitBack = null; kitOff = null; kitTry = null;
-  if (b && b.next) b.next(false);                       // (its waiter told: not taken off, nothing said)
+  const back = proj.kitBack;
+  proj = freshProj();
+  kitSeq++;                                             // (a kit being fetched to be heard or loaded is neither)
+  peaksKept.clear(); delete ui.abwd;                    // (the arranger's zoom is its own step again, 513)
+  pending.clear();
+  if (back && back.next) back.next(false);              // (its waiter told: not taken off, nothing said)
   drag = null; loopDrag = null;
   gest.begin();
+}
+// A kit just loaded: once the engine has said which of its sounds it could not find, the kit's own copies go in
+function kitSoundsDue() {
+  const k = proj.pendingKit;
+  if (!k) return;
+  if (now > k.until) proj.pendingKit = null;
+  else if (model.rev !== k.rev && ++k.seen >= 2) { proj.pendingKit = null; feedSounds(k); }
 }
 function copyTrack(t) {
   if (t === -3) return say("THE MASTER IS NOT COPIED WHOLE. COPY ITS CLIP FROM ITS SLOT, OR ONE OF ITS EFFECTS.");     // (287's words, from every row that copies a track: 304)
@@ -552,7 +588,7 @@ function pasteTrack(to) {
   say(was + " IS NOW A COPY OF " + nm + (to < 0 ? ": ITS EFFECTS, MIX, MACROS, MODULATORS AND CLIPS." : ": ITS INSTRUMENT, SOUNDS, EFFECTS, MIX AND CLIPS.") + " UNDO BRINGS BACK WHAT IT WAS.");
 }
 async function copyDevice(place = seldev === "rack" ? "kit" : chosenMfx() >= 0 ? 64 + chosenMfx() : chosenEffect()) {
-  const t = sel.t, T = tr(t), no = projNo;
+  const t = sel.t, T = tr(t), forProj = proj;
   if (!model) return;
   if (showMaster && strip >= 0) {                       // a return's or the master's chosen effect: copied as a track's effect is (264, 266)
     const P0 = shownFx() >= 0 ? stripPlaces(strip)[shownFx()] : null, p = P0 && presetOfFx(P0.dev, CAT, "");
@@ -564,7 +600,7 @@ async function copyDevice(place = seldev === "rack" ? "kit" : chosenMfx() >= 0 ?
     const k = kitOf(model, t, devName(t) || trackName(t)), sounds = [];
     if (!k) return say(trackName(t) + " IS NOT A KIT.");
     for (const r of k.refs) { const got = await gatherSound(t, r.slot, r.ref); if (got && got.wav) sounds.push({ slot: r.slot, ...got }); }
-    if (no !== projNo) return otherSaid("NOTHING WAS COPIED");
+    if (forProj !== proj) return otherSaid("NOTHING WAS COPIED");
     clipboard = { kind: "kit", kit: { name: k.name, text: k.text, sounds } };
     return say("COPIED THE KIT " + k.name + ". CHOOSE A KIT TRACK, THEN PASTE.");
   }
@@ -574,7 +610,7 @@ async function copyDevice(place = seldev === "rack" ? "kit" : chosenMfx() >= 0 ?
   const entry = { name: (place < 0 && devName(t)) || p.name, kind: p.kind, device: p.device, text: p.text }, got = p.ref ? await gatherSound(t, p.slot, p.ref) : "points";
   if (got && got.wav) entry.sound = got;
   for (const r of p.refs || []) { const g2 = await gatherSound(t, r.slot, r.ref); if (g2 && g2.wav) (entry.sounds = entry.sounds || []).push({ slot: r.slot, ...g2 }); }      // an ELASTICAT's other sounds
-  if (no !== projNo) return otherSaid("NOTHING WAS COPIED");
+  if (forProj !== proj) return otherSaid("NOTHING WAS COPIED");
   clipboard = { kind: "device", entry };
   say("COPIED " + p.device + (p.kind === "pad" ? " OF " + slotWords(t, pad) : "") + (entry.sound ? " WITH ITS SOUND" : "") + ". CHOOSE A TRACK" + (p.kind === "pad" ? " AND A PAD" : "") + ", THEN PASTE.");
 }
@@ -633,10 +669,10 @@ function copyChosen() {
 }
 function pasteChosen() {
   if (!S || !model) return;
-  if (noteCopy && noteCopy.cb === clipboard && noteCopy.ac === arrCopy && ui.tab === 1 && !(showMaster && strip >= 0) && (lastPick === "notes" || focusKind === "clip")) return notesPaste();      // notes, copied last (587)
-  const itemLast = !!arrCopy && (!clipboard || arrCopy.cb === clipboard);      // (an item copied after anything else: Cmd+V pastes what was copied last, 435)
+  if (proj.noteCopy && proj.noteCopy.cb === clipboard && proj.noteCopy.ac === proj.arrCopy && ui.tab === 1 && !(showMaster && strip >= 0) && (lastPick === "notes" || focusKind === "clip")) return notesPaste();      // notes, copied last (587)
+  const itemLast = !!proj.arrCopy && (!clipboard || proj.arrCopy.cb === clipboard);      // (an item copied after anything else: Cmd+V pastes what was copied last, 435)
   if (arrange && (lastPick === "item" || focusKind === "track") && itemLast && showMaster && strip >= 0) return say(SNAME[strip] + " HAS NO ITEMS ON THE TIMELINE: CHOOSE A TRACK, THEN PASTE THE ITEM.");      // (never onto the hidden track: BETA-18-REVIEW-6 S11)
-  if (arrange && (lastPick === "item" || focusKind === "track") && itemLast && arrCopy.many) { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); return manyPaste(asnap(Math.round((S.state[9] + S.state[12]) * 16)), 0); }      // several: on the rows they came from
+  if (arrange && (lastPick === "item" || focusKind === "track") && itemLast && proj.arrCopy.many) { if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); return manyPaste(asnap(Math.round((S.state[9] + S.state[12]) * 16)), 0); }      // several: on the rows they came from
   if (arrange && (lastPick === "item" || focusKind === "track") && itemLast) return arrPaste(sel.t, asnap(Math.round((S.state[9] + S.state[12]) * 16)));      // an item: at the playhead, on the chosen track
   const cb = clipboard;
   if (!cb) return say("NOTHING IS COPIED YET. " + CMDKEY.toUpperCase() + "+C COPIES THE CHOSEN CLIP, TRACK OR DEVICE.");
@@ -712,13 +748,13 @@ async function exportWav(bytes, stems = false) {
     const x = startEngine(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), extDevices).x;      // with the same devices from outside as the engine that plays
     const tx = sender(x), run = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob); };       // a second engine, given the same commands
     if (!run("w_load", bytes).ok) throw new Error("THE PROJECT WOULD NOT LOAD");
-    const no = projNo, proj = fromSnapshot(utf8.decode(bytes)), lost = await renderSounds(x, run, proj);
-    if (no !== projNo) return otherSaid("NOTHING WAS EXPORTED");       // (its sounds are asked of the engine, which holds another's by now)
+    const forProj = proj, song = fromSnapshot(utf8.decode(bytes)), lost = await renderSounds(x, run, song);
+    if (forProj !== proj) return otherSaid("NOTHING WAS EXPORTED");       // (its sounds are asked of the engine, which holds another's by now)
     let end = 0;
-    for (const k of proj.tracks) { const it = k.items || [], ar = k.arr || []; for (let i = 0; i + 3 < it.length; i += 4) end = Math.max(end, Math.ceil((it[i] + it[i + 1]) / 16)); for (let i = 0; i + 2 < ar.length; i += 3) end = Math.max(end, ar[i] + ar[i + 1]); }
-    const bpm = proj.bpm || 120, bars = end || 8, solo = proj.tracks.some((k) => k.solo);
+    for (const k of song.tracks) { const it = k.items || [], ar = k.arr || []; for (let i = 0; i + 3 < it.length; i += 4) end = Math.max(end, Math.ceil((it[i] + it[i + 1]) / 16)); for (let i = 0; i + 2 < ar.length; i += 3) end = Math.max(end, ar[i] + ar[i + 1]); }
+    const bpm = song.bpm || 120, bars = end || 8, solo = song.tracks.some((k) => k.solo);
     run("w_metro", 0);                                    // (the metronome is for playing along, not for the file)
-    if (stems) for (let t = 0; t < 8; t++) if (proj.tracks[t].solo) run("w_solo", t, 0);
+    if (stems) for (let t = 0; t < 8; t++) if (song.tracks[t].solo) run("w_solo", t, 0);
     run("w_master", 0.8);                                  // at full level, 0 dB, always: the master's level is the volume one listens at, and is not the file's (the owner, 581)
     if (end) { run("w_arrloop", 0, 0); run("w_arrseek", 0); run("w_arrmode", 1); run("w_play", 1); }
     else { let any = false; for (let t = 0; t < 8; t++) { const c = tr(t).clip; if (c >= 0) { run("w_launch", t, c); any = true; } } if (!any) run("w_play", 1); }
@@ -748,7 +784,7 @@ async function exportWav(bytes, stems = false) {
     const n = Math.max(main, last) * 128, secs = (n / 44100).toFixed(1), what = end ? end + (end === 1 ? " BAR" : " BARS") + " OF THE ARRANGEMENT" : "8 BARS OF THE SESSION";       // no need to keep the silence after the tail
     const lack = lost.length ? " " + lost.length + (lost.length === 1 ? " SOUND" : " SOUNDS") + " COULD NOT BE HAD AND " + (lost.length === 1 ? "IS" : "ARE") + " NOT IN IT: " + lost.join(", ").slice(0, 60) + "." : "";
     if (stems) {
-      const name = (proj.name || "feverdream").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "feverdream", files = [];
+      const name = (song.name || "feverdream").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "feverdream", files = [];
       for (let k = 0; k < NS; k++) {
         if (!files10[k] || top[k] < 1e-4) continue;
         const label = k < 8 ? (k + 1) + " " + trackName(k) : trackName(7 - k), q = files10[k].end();
@@ -774,7 +810,7 @@ async function exportWav(bytes, stems = false) {
 }
 // Every sound a project plays, into a second engine that has none of them: what this page holds, and where the engine is
 // the Move's, the files there, asked of it as the zip export asks. Gives the names of those that could not be had
-async function renderSounds(x, run, proj) {
+async function renderSounds(x, run, song) {
   const lost = [], zones = new Map(), was = new Map();
   const far = async (t, slot) => { try { const r = await fetch("./sound/" + t + "/" + slot, { cache: "no-store" }); return r.ok ? await r.arrayBuffer() : null; } catch { return null; } };
   const blob = (b) => { const u = new Uint8Array(b.buffer, b.byteOffset, b.byteLength), p = x.w_blob(u.length); if (p) new Uint8Array(x.memory.buffer, p, u.length).set(u); return p; };
@@ -786,14 +822,14 @@ async function renderSounds(x, run, proj) {
     if (k >= 0) x.w_multi_commit(t);
     return k >= 0;
   };
-  for (const r of refsOf(proj)) {
+  for (const r of refsOf(song)) {
     if (r.zone) { if (!zones.has(r.t)) zones.set(r.t, []); zones.get(r.t).push(r); continue; }
-    const src = proj.tracks[r.t].devices.find((d) => d.role === "src"), mine = userSamples.get(r.t + ":" + r.slot), key = r.t + ":" + r.slot;
-    if (proj.tracks[r.t].type === 0 && isInstrument(r.ref)) continue;
+    const src = song.tracks[r.t].devices.find((d) => d.role === "src"), mine = userSamples.get(r.t + ":" + r.slot), key = r.t + ":" + r.slot;
+    if (song.tracks[r.t].type === 0 && isInstrument(r.ref)) continue;
     let q = null;
     if (engine) {
-      const again = proj.tracks[r.t].type + " " + r.ref;  // (a file played at several places is fetched once)
-      if (!was.has(again)) { const ab = await far(r.t, r.slot); let d = null; try { d = ab && await decodeSound(ab, !!src && src.type === 31, sndSecs(proj.tracks[r.t])); } catch {} was.set(again, d && { data: d.data, name: nameOf(r.ref), ch: d.ch, rate: d.rate || 0 }); }
+      const again = song.tracks[r.t].type + " " + r.ref;  // (a file played at several places is fetched once)
+      if (!was.has(again)) { const ab = await far(r.t, r.slot); let d = null; try { d = ab && await decodeSound(ab, !!src && src.type === 31, sndSecs(song.tracks[r.t])); } catch {} was.set(again, d && { data: d.data, name: nameOf(r.ref), ch: d.ch, rate: d.rate || 0 }); }
       q = was.get(again);
     }
     if (!q && mine) q = { data: new Float32Array(mine.data), name: mine.name, ch: mine.ch, rate: mine.rate || 0 };
@@ -807,7 +843,7 @@ async function renderSounds(x, run, proj) {
     });
   }
   for (let t = 0; t < 8; t++) {                           // MULTI: its instrument's file and the recordings that names
-    const d = proj.tracks[t].type === 0 && proj.tracks[t].devices.find((q) => q.role === "src"), y = d && CAT.byType.get(d.type), path = d && d.path;
+    const d = song.tracks[t].type === 0 && song.tracks[t].devices.find((q) => q.role === "src"), y = d && CAT.byType.get(d.type), path = d && d.path;
     if (!y || y.panel !== "multi" || !path || !isInstrument(path)) continue;
     let src = muSrc.get(path) || keptSrc(path);
     if (!src && engine) for (const p of [0, 3]) { const root = (libCache.get("i" + p + ":") || {}).dir; if (root && path.startsWith(root + "/")) src = farSrc(p, path.slice(root.length + 1)); }

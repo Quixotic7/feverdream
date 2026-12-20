@@ -84,15 +84,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const was = devs();
     selectStrip(0); await wait(200);
     await kitTryOn(it); await wait(500);
-    out.noTrialOnReturn = !kitTry && !kitHear; out.returnWords = heard(); out.saidNotKit = /CHOOSE A KIT TRACK/.test(out.returnWords); out.trackSame = devs() === was;
+    out.noTrialOnReturn = !proj.kitTry && !kitHear; out.returnWords = heard(); out.saidNotKit = /CHOOSE A KIT TRACK/.test(out.returnWords); out.trackSame = devs() === was;
     kitTryEnd(false); await wait(400);
     select(kt, 0); bsel = key; await wait(200);
     await kitTryOn(it); await wait(500);
-    out.trialOnTrack = !!kitTry && kitTry.t === kt;
+    out.trialOnTrack = !!proj.kitTry && proj.kitTry.t === kt;
     send("w_set", sel.t, 52, 0, 0.5); await wait(300);     // return A's fader, as its column's drag sends it
-    out.faderNotKept = !!kitTry && kitTry.t === kt;
+    out.faderNotKept = !!proj.kitTry && proj.kitTry.t === kt;
     selectStrip(0); frame1(); await wait(500);
-    out.endedOnReturn = !kitTry && !kitHear; out.endWords = heard();
+    out.endedOnReturn = !proj.kitTry && !kitHear; out.endWords = heard();
     out.trackBack = devs() === was;
     select(kt, 0); kitTryEnd(false); bsel = ""; send("w_play", 0); send("w_set", kt, 52, 0, lvA); ui.bopen = bWas.bopen; ui.bcat = bWas.bcat; await wait(300);
     out.ok = out.noTrialOnReturn && out.saidNotKit && out.trackSame && out.trialOnTrack && out.faderNotKept && out.endedOnReturn && out.trackBack;
@@ -138,12 +138,12 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       if (what === "lane" && bigKey !== "seq") { bigToggle("seq"); await wait(200); frame1(); }     // (the steps' large view, where the lanes are: opened as its EXPAND does)
       const shut = () => { if (bigKey === "seq") bigToggle("seq"); frame1(); };
       const path = how(); if (!path) { if (what === "lane") shut(); return { what, found: false }; }
-      const b0 = body(), l0 = JSON.stringify([...laneAdd]), n0 = PAGE_LOG.length, s0 = sent.length, sn0 = JSON.stringify(selNote);
+      const b0 = body(), l0 = JSON.stringify([...laneAdd]), n0 = PAGE_LOG.length, s0 = sent.length, sn0 = JSON.stringify(proj.selNote);
       ev("pointermove", ...path[0]); ev("pointerdown", ...path[0]);
       for (const p of path.slice(1)) { ev("pointermove", ...p); frame1(); await wait(60); }
       const last = path[path.length - 1]; ev("pointerup", ...last); await wait(450); frame1();
       const said = PAGE_LOG.slice(n0).map((l) => l.slice(20)), edits = sent.slice(s0).filter((m) => m.k.t === t && m.k.c === k && (busyClip(m.name, m.k) === k || (m.name === "PARAM_SET" && m.k.b >= 0))).length;     // (a lock as posted: its step in b)
-      const selOk = JSON.stringify(selNote) === sn0 || (!!selNote && (clipOf(model, t, k).notes || []).some((n) => n[0] === selNote.s && n[2] === selNote.p));     // (a note pressed is chosen: still the one that is there)
+      const selOk = JSON.stringify(proj.selNote) === sn0 || (!!proj.selNote && (clipOf(model, t, k).notes || []).some((n) => n[0] === proj.selNote.s && n[2] === proj.selNote.p));     // (a note pressed is chosen: still the one that is there)
       if (what === "lane") { shut(); await wait(150); }
       return { what, found: true, edits, said, same: body() === b0 && JSON.stringify([...laneAdd]) === l0 && selOk && !seqLive };
     };
@@ -298,10 +298,10 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       if (kt !== undefined) {
         const base = kitOf(model, kt, "T6KIT"), it = { kind: "kit", label: "T6KIT", kit: async () => ({ name: "T6KIT", text: base.text, sounds: [] }) };
         ui.bopen = true; ui.bcat = "KITS"; bsel = it.kind + it.label; select(kt, 0); frame1(); await kitTryOn(it); await wait(500);
-        out.t6Trial = !!kitTry;
+        out.t6Trial = !!proj.kitTry;
         const c = fxChainOf(sxT(0)), r = fxRackText("T6FX", c.fx, [], {});
         loadFxRack({ name: "T6FX", text: r.text }, kt); await wait(500);
-        out.t6Kept = !kitTry && !kitHear; out.t6Words = heard();
+        out.t6Kept = !proj.kitTry && !kitHear; out.t6Words = heard();
         kitTryEnd(false); bsel = ""; send("w_play", 0); send("w_undo", 0); await wait(300); send("w_undo", 0); await wait(300);
       }
     }
@@ -392,20 +392,20 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const ptHit = () => hits.find((q) => q.start && /Drag to move it; double-click or Delete to take it out/.test(q.tip || ""));
     let h = ptHit();
     out.pointShown = !!h;
-    if (h) stPress(h.x + 4, h.y + 4); else { (lastPick = "point", selPt = { t, id: ln(), pos: at }); focusKind = "track"; }     // the point chosen (by a press on it where it is drawn)
-    out.pointChosen = !!selPt;
+    if (h) stPress(h.x + 4, h.y + 4); else { (lastPick = "point", proj.selPt = { t, id: ln(), pos: at }); focusKind = "track"; }     // the point chosen (by a press on it where it is drawn)
+    out.pointChosen = !!proj.selPt;
     const n0 = stripPlaces(0).length;
     out.headPressed = stFxHead(0, 0); frame1();       // then return A's effect chosen by its title
     key("Delete"); await wait(500); frame1();
     out.words = heard(); out.effectGone = stripPlaces(0).length === n0 - 1; out.pointKept = pts() === p0;
     if (out.effectGone) { send("w_undo", 0); await wait(400); }
     select(t, 0); frame1(); h = ptHit();
-    if (h) stPress(h.x + 4, h.y + 4); else { (lastPick = "point", selPt = { t, id: ln(), pos: at }); focusKind = "track"; }
+    if (h) stPress(h.x + 4, h.y + 4); else { (lastPick = "point", proj.selPt = { t, id: ln(), pos: at }); focusKind = "track"; }
     key("Delete"); await wait(400); frame1();
     out.pointWords = heard(); out.pointGone = pts() === p0 - 1;
     if (!out.pointGone) { send("w_arrlane", t, 1, id, at); await wait(300); }
     if (!lane0) { send("w_arrview", t, 1, id, 0); if (fold0) send("w_arrview", t, 0, 1); }
-    selPt = null; setArrange(was.arr); await wait(200);
+    proj.selPt = null; setArrange(was.arr); await wait(200);
     if (added) { send("w_undo", 0); await wait(300); }
     select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.ok = out.pointShown && out.pointChosen && out.headPressed && out.effectGone && out.pointKept && out.pointGone;
@@ -473,7 +473,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.p2ItemGone = items() === ib + 1; out.p2DeviceKept = JSON.stringify((model.tracks[t].devices || []).map((d) => d.id)) === devs && tr(t).type === 0; out.p2Words = heard().slice(0, 60);
     // put back by undo, step by step, until the track's timeline, lane, own clips and clip 0 are as they were
     for (let k = 0; k < 16 && (items() !== ib || pts() !== pb || owns() !== ob || tr(t).type !== 0); k++) { send("w_undo", 0); await wait(300); }
-    ownTo = null;      // (the item made its own is undone: its redirect is the page's own memory, let go as the test found it)
+    proj.ownTo = null;      // (the item made its own is undone: its redirect is the page's own memory, let go as the test found it)
     ui.lanes = was.lanes; ui.tab = was.tab; seldev = was.dev; scrollX = was.sx; setArrange(was.arr); await wait(200);
     select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.leftAsFound = items() === ib && pts() === pb && owns() === ob && clipOf(model, t, 0).notes.length === cn0 && tr(t).type === 0;
@@ -524,19 +524,19 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const base = kitOf(model, kt, "Z3KIT"), it = { kind: "kit", label: "Z3KIT", kit: async () => ({ name: "Z3KIT", text: base.text.replace(/"name":"[^"]*"/, '"name":"Z3KIT"'), sounds: [] }) };
       ui.bopen = true; ui.bcat = "KITS"; select(kt, 0); bsel = it.kind + it.label; frame1();
       await kitTryOn(it); await wait(500);
-      out.trial1 = !!kitTry;
+      out.trial1 = !!proj.kitTry;
       const h = node.port.onmessage;                    // the engine out of reach: every command answered at once, as remote.js does
       node.port.postMessage = (m) => { if (m && m.k) h(fakeNo(m, FD_E_NO_ENGINE, "The engine is not connected. Nothing was changed")); };
       kitTryCancel();
       delete node.port.postMessage;
-      out.outWords = heard(); out.outCleared = kitBack === null;
+      out.outWords = heard(); out.outCleared = proj.kitBack === null;
       out.outSaid = /NOT CONNECTED/.test(out.outWords) && !/HAS ITS OWN PADS AGAIN/.test(out.outWords);
-      kitBack = null; send("w_play", 0); await wait(200);
+      proj.kitBack = null; send("w_play", 0); await wait(200);
       for (let i = 0; i < 3 && pads() !== own; i++) { send("w_undo", 0); await wait(300); }      // (the kit the engine kept, undone)
       out.back1 = pads() === own;
       select(kt, 0); bsel = it.kind + it.label; frame1();
       await kitTryOn(it); await wait(500);
-      out.trial2 = !!kitTry;
+      out.trial2 = !!proj.kitTry;
       send("w_stripfx", 5, 0, 1);                       // another command, refused ("No such strip"), its answer on the way as the take-off is sent
       kitTryCancel(); await wait(900); frame1();
       out.otherWords = heard(); out.otherSaid = /HAS ITS OWN PADS AGAIN/.test(out.otherWords); out.back2 = pads() === own;
@@ -556,7 +556,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const key = (k, o = {}) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })), cmdK = (k) => key(k, { metaKey: true }), mid = (h) => stPress(h.x + (h.w >> 1), h.y + (h.h >> 1));
     const rclick = (h) => { const r = cv.getBoundingClientRect(), x = h.x + (h.w >> 1), y = h.y + (h.h >> 1); cv.dispatchEvent(new MouseEvent("contextmenu", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 2, bubbles: true })); frame1(); };
     const row = (label) => { frame1(); const it = menu && menu.items.find((i) => i.label === label); return it ? hits.filter((q) => q.click && q.tip === (it.tip || it.label)).pop() : null; };
-    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, dev: seldev, sx: scrollX, cb: clipboard, ac: arrCopy };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, dev: seldev, sx: scrollX, cb: clipboard, ac: proj.arrCopy };
     if (showMaster) { showMaster = false; strip = -1; }
     const t = 1, used = () => tr(t).used | madeOf(t), devs = () => JSON.stringify((model.tracks[t].devices || []).map(({ id, ...d }) => d)), clip0 = () => JSON.stringify(clipOf(model, t, 0));
     const items = () => arrParse()[t].length, empty = [...Array(8).keys()].find((k) => k > 0 && !(used() >> k & 1));
@@ -587,28 +587,28 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_arrlay", t, 96, 16, 0, 0); await wait(400);
     const itemHit = () => { frame1(); return hits.filter((q) => q.menu && q.y < TABY && /Delete takes it out/.test(q.tip || "") && (q.tip || "").includes(" of " + names[t] + ",") && (q.tip || "").includes(", " + posWords(96) + " for ")).pop(); };
     let it = itemHit(); if (it) mid(it);
-    cmdK("c"); out.itemCopied = !!arrCopy && /IS COPIED/.test(heard());
+    cmdK("c"); out.itemCopied = !!proj.arrCopy && /IS COPIED/.test(heard());
     cmdK("v"); await wait(500);
     out.itemPasted = items() === ib + 2;
     for (let i = 0; i < 3 && items() > ib + 1; i++) { send("w_undo", 0); await wait(300); }
     // 5. the instrument's title, then the item chosen from its list: the keys take the item
-    ui.tab = 0; arrCopy = null; frame1();
+    ui.tab = 0; proj.arrCopy = null; frame1();
     out.devChosen2 = title(); clipboard = devCb;
     it = itemHit(); if (it) { rclick(it); const r = row("DUPLICATE"); out.dupRow = !!r; if (r) mid(r); }
     await wait(400); const ia = items();
     cmdK("c"); await wait(200); out.newWordsC = heard().slice(0, 50);
-    out.newCopied = !!arrCopy && /IS COPIED/.test(out.newWordsC) && clipboard === devCb;
+    out.newCopied = !!proj.arrCopy && /IS COPIED/.test(out.newWordsC) && clipboard === devCb;
     cmdK("v"); await wait(500); frame1(); out.newWordsV = heard().slice(0, 50);
     out.newPasted = items() === ia + 1 && devs() === d0;
     // .. and COPY from the item's list, then Cmd+V
-    arrCopy = null; out.devChosen3 = title();
+    proj.arrCopy = null; out.devChosen3 = title();
     it = itemHit(); if (it) { rclick(it); const r = row("COPY"); if (r) mid(r); }
     const ib2 = items();
     cmdK("v"); await wait(500); frame1();
     out.copyWordsV = heard().slice(0, 50); out.copyRowPasted = /IS PASTED AT/.test(out.copyWordsV) && devs() === d0 && items() >= ib2;     // (at the playhead, over what the last paste laid there)
     // put back
     for (let i = 0; i < 8 && (items() !== ib || devs() !== d0); i++) { send("w_undo", 0); await wait(300); }
-    clipboard = was.cb; arrCopy = was.ac; ui.tab = was.tab; seldev = was.dev; scrollX = was.sx; setArrange(was.arr); await wait(200);
+    clipboard = was.cb; proj.arrCopy = was.ac; ui.tab = was.tab; seldev = was.dev; scrollX = was.sx; setArrange(was.arr); await wait(200);
     select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.leftAsFound = items() === ib && devs() === d0 && used() === u0 && clip0() === c0;
     out.ok = out.slotCopied && out.slotPasted && out.stepCopied && out.stepPasted && out.devChosen && out.devCopied && out.devPasted && out.itemCopied && out.itemPasted
@@ -643,11 +643,11 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     n0 = shownN(); grid = gridOf();
     if (grid) stPress(grid.x + 35, grid.y + 5);
     await wait(500); frame1();
-    out.ownMade = owns() === ob + 1; out.putI = shownN() === n0 + 1; out.chosenI = !!selNote && selNote.t === t && selNote.c === sel.c;
+    out.ownMade = owns() === ob + 1; out.putI = shownN() === n0 + 1; out.chosenI = !!proj.selNote && proj.selNote.t === t && proj.selNote.c === sel.c;
     key("Delete"); await wait(400); frame1();
     out.goneI = shownN() === n0;
     for (let k = 0; k < 8 && (items() !== ib || owns() !== ob); k++) { send("w_undo", 0); await wait(300); }
-    ownTo = null;      // (as p12)
+    proj.ownTo = null;      // (as p12)
     ui.tab = was.tab; setArrange(was.arr); await wait(200); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.leftAsFound = items() === ib && owns() === ob && JSON.stringify(clipOf(model, t, 0)) === c0;
     out.ok = out.putS && out.goneS && out.itemChosen && out.ownMade && out.putI && out.chosenI && out.goneI && out.leftAsFound;
@@ -1317,13 +1317,13 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     press(kt, kb); cmdK("v"); await wait(1300);
     out.refusedThenSaid = said(l0).length === 1;
     // (c) the project gone: nothing said of what waited
-    const l1 = PAGE_LOG.length, realWaits = landWaits, realRecs = recNews;      // (the real ones put back after: 451)
-    landWaits = []; recNews = [];
-    landSay(nextId(), kt, kb, 3, "LAND431 SHOULD NOT BE SAID"); recNews.push({ t: 2, c: 7, seen: true, step: 4, at: performance.now() - 5000, live: true });
+    const l1 = PAGE_LOG.length, realWaits = proj.landWaits, realRecs = proj.recNews;      // (the real ones put back after: 451)
+    proj.landWaits = []; proj.recNews = [];
+    landSay(nextId(), kt, kb, 3, "LAND431 SHOULD NOT BE SAID"); proj.recNews.push({ t: 2, c: 7, seen: true, step: 4, at: performance.now() - 5000, live: true });
     if (typeof projectGone === "function") projectGone();
     await wait(1500); frame1();
-    out.goneQuiet = !PAGE_LOG.slice(l1).some((l) => /LAND431|CLIP 8 OF/.test(l)) && !landWaits.length && !recNews.length;
-    landWaits = realWaits; recNews = realRecs;
+    out.goneQuiet = !PAGE_LOG.slice(l1).some((l) => /LAND431|CLIP 8 OF/.test(l)) && !proj.landWaits.length && !proj.recNews.length;
+    proj.landWaits = realWaits; proj.recNews = realRecs;
     for (const k of [ka, kb]) if (U(kt) >> k & 1 && !(k0 >> k & 1)) { send("w_clipop", kt, k, 0); await wait(200); }
     clipboard = was.cb && was.cb.kind === "clip" ? null : was.cb; out.leaves = "the engine's held clip is the test's own (CLIP_HOLD keeps one, outside the undo); a clip copied before the test is copied again to paste it";
     ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
@@ -1340,7 +1340,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   keys435: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
     const cmdK = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: true, bubbles: true }));
-    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, cb: clipboard, ac: arrCopy, s0: sselOf(0), s1: sselOf(1), lp: lastPick, fk: focusKind, bar: S.state[9] | 0, play: S.state[0] > 0 };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, tab: ui.tab, cb: clipboard, ac: proj.arrCopy, s0: sselOf(0), s1: sselOf(1), lp: lastPick, fk: focusKind, bar: S.state[9] | 0, play: S.state[0] > 0 };
     if (showMaster) { showMaster = false; strip = -1; }
     const t = 1, base = 1024, items = () => arrParse()[t], press = (q, k) => { frame1(); stPress(q * CW + TOPX + (CW >> 1) + 6, rowY(k) + (ROW >> 1)); };
     // the ordinary case and 435
@@ -1382,7 +1382,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       press(t, e2); cmdK("x"); await wait(400); frame1();
       out.cutWords = heard(); out.cutRefused = recSlot(t, e2) && /IS BEING RECORDED INTO/.test(out.cutWords);
       send("w_rec", 0); send("w_play", 0); await wait(400); if (U2() >> e2 & 1) { send("w_clipop", t, e2, 0); await wait(300); } }
-    send("w_arrseek", was.bar); lastPick = was.lp; focusKind = was.fk; arrCopy = was.ac;
+    send("w_arrseek", was.bar); lastPick = was.lp; focusKind = was.fk; proj.arrCopy = was.ac;
     clipboard = was.cb && was.cb.kind === "clip" ? null : was.cb; out.leaves = "the engine's held clip is the test's own (CLIP_HOLD keeps one, outside the undo); a clip copied before the test is copied again to paste it";
     ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); if (was.play) send("w_play", 1); frame1();
     out.leftAsFound = items().length === n0;
@@ -1417,12 +1417,12 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.returnStays = showMaster && strip === 0; out.hiddenKept = sel.t === t;
     select(t, 0); send("w_arredit", t, base, 5, 0); await settle(4);
     // 437: a mark made before the engine has laid its item
-    lastPick = "item"; selArr = { t, at: base + 64 }; focusKind = "track";
+    lastPick = "item"; proj.selArr = { t, at: base + 64 }; focusKind = "track";
     await settle(8);      // (800 ms: the project's states come, unchanged)
-    out.stillChosen = !!selArr;
+    out.stillChosen = !!proj.selArr;
     send("w_arrlay", t, base + 64, 16, 0, 0); await settle(6);
-    out.chosenLanded = !!selArr && !!arrChosen();
-    send("w_arredit", t, base + 64, 5, 0); await settle(4); selArr = null; setArrange(false); await settle(2);
+    out.chosenLanded = !!proj.selArr && !!arrChosen();
+    send("w_arredit", t, base + 64, 5, 0); await settle(4); proj.selArr = null; setArrange(false); await settle(2);
     // 459: an item's own clip chosen, its notes open; by the real Cmd+Z. A note drawn; an unrelated edit on KEYS undone: the choice, the
     // editor and the next note stay on the own clip. Cmd+Z back past the step that made it its own: the choice is the linked clip, the mark
     // on the item; Cmd+Shift+Z: the own clip again (the mirror); undone again, a note makes the item its own anew (send1). Then the same
@@ -1433,7 +1433,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       select(t, 0); setArrange(true); await settle(3);
       const nS = () => clipOf(model, t, 0).notes.length, n0 = nS();
       send("w_arrlay", t, base + 128, 16, 0, 0); await settle(4);
-      const it = items().find((i) => i.at === base + 128); lastPick = "item"; selArr = { t, at: base + 128 }; focusKind = "track"; select(t, 0);
+      const it = items().find((i) => i.at === base + 128); lastPick = "item"; proj.selArr = { t, at: base + 128 }; focusKind = "track"; select(t, 0);
       const k = it ? arrMakeOwn(t, it, true) : -1; await settle(5); ui.tab = 1; frame1();
       const nK = () => clipOf(model, t, k).notes.length;
       await draw1(2); const nk1 = nK();
@@ -1444,14 +1444,14 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       await draw1(5); r.noteOwn = nK() === nk1 + 1 && nS() === n0;
       for (let i = 0; i < 3; i++) { key2(); await settle(6); }      // (the second note, the first, the making its own)
       const back = arrChosen();
-      r.linked = sel.c === 0 && !!selArr && !!back && !back.own;
+      r.linked = sel.c === 0 && !!proj.selArr && !!back && !back.own;
       key2({ shiftKey: true }); await settle(8);
       const fwd = arrChosen(); r.mirror = !!fwd && fwd.own && sel.c === fwd.clip;
       key2(); await settle(8);
       await draw1(7); const it2 = arrChosen(); r.madeAgain = !!it2 && it2.own && nS() === n0;
       for (let i = 0; i < 6 && items().some((q) => q.at === base + 128); i++) { key2(); await settle(5); }      // (the note, its making, the lay)
       if (items().some((q) => q.at === base + 128)) { send("w_arredit", t, base + 128, 5, 0); await settle(4); }
-      selArr = null; ownTo = null; ui.tab = 0;
+      proj.selArr = null; proj.ownTo = null; ui.tab = 0;
       return r;
     };
     const a459 = await own459(false), b459 = await own459(true);
@@ -1567,31 +1567,31 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // (c) a paste across tracks, then a paste on its own track refused, in the order the engine answers them (the first landed before the
     // refusal comes): the first said with its count; the second has an entry of its own, which the refusal takes, nothing said for it
     l0 = PAGE_LOG.length; let n = 0, yEntry = false;
-    try { node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT" && ++n === 2) { setTimeout(() => { yEntry = landWaits.some((q) => q.quiet && q.said == null); }, 0); setTimeout(() => h(fakeNo(m, FD_E_REFUSED, "Nothing is pasted there")), 30); return; } return pm.call(this, m, x); };
+    try { node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT" && ++n === 2) { setTimeout(() => { yEntry = proj.landWaits.some((q) => q.quiet && q.said == null); }, 0); setTimeout(() => h(fakeNo(m, FD_E_REFUSED, "Nothing is pasted there")), 30); return; } return pm.call(this, m, x); };
       press(kt, kc); cmdK("v"); await wait(400); press(t, e2); cmdK("v"); await wait(1500); } finally { node.port.postMessage = pm; }
     out.wFirst = said(l0).join(" | "); out.firstKept = said(l0).some((w) => /OF KIT, 1 LOCK DID NOT FIT/.test(w));
-    out.ownEntry = yEntry; out.noneLeft = !landWaits.some((q) => q.said == null);
+    out.ownEntry = yEntry; out.noneLeft = !proj.landWaits.some((q) => q.said == null);
     // 449: a project made new or the demo
-    const realWaits = landWaits, realRecs = recNews, wasU = new Map(userSamples), wasA = new Map(samplesAside), l1 = PAGE_LOG.length;
-    landWaits = []; recNews = [];
-    landSay(nextId(), kt, kd, 3, "LAND449 SHOULD NOT BE SAID"); recNews.push({ t: 2, c: 7, seen: true, step: 4, at: performance.now() - 5000, live: true });
+    const realWaits = proj.landWaits, realRecs = proj.recNews, wasU = new Map(userSamples), wasA = new Map(samplesAside), l1 = PAGE_LOG.length;
+    proj.landWaits = []; proj.recNews = [];
+    landSay(nextId(), kt, kd, 3, "LAND449 SHOULD NOT BE SAID"); proj.recNews.push({ t: 2, c: 7, seen: true, step: 4, at: performance.now() - 5000, live: true });
     keepHeld = true;
     try { node.port.postMessage = function (m, x) { if (m && (m.fresh || m.name === "PROJECT_NEW" || m.name === "PROJECT_DEMO")) return; return pm.call(this, m, x); };
       if (typeof projectReplaced === "function") projectReplaced("w_newempty", "A NEW PROJECT"); }
     finally { node.port.postMessage = pm; userSamples.clear(); for (const [k, q] of wasU) userSamples.set(k, q); samplesAside.clear(); for (const [k, q] of wasA) samplesAside.set(k, q); keepHeld = false; keepSamples(); }
     await wait(1500);
-    out.newQuiet = typeof projectReplaced === "function" && !PAGE_LOG.slice(l1).some((l) => /LAND449|CLIP 8 OF/.test(l)) && !landWaits.length && !recNews.length;
+    out.newQuiet = typeof projectReplaced === "function" && !PAGE_LOG.slice(l1).some((l) => /LAND449|CLIP 8 OF/.test(l)) && !proj.landWaits.length && !proj.recNews.length;
     // 449 at the Move: a snapshot of another epoch, as the host sends when a project is opened or made new there; then one of the same epoch
     const l2 = PAGE_LOG.length, ep0 = epochSeen;
-    landSay(nextId(), kt, kd, 3, "LAND449M SHOULD NOT BE SAID"); recNews.push({ t: 2, c: 7, seen: true, step: 4, at: performance.now() - 5000, live: true });
+    landSay(nextId(), kt, kd, 3, "LAND449M SHOULD NOT BE SAID"); proj.recNews.push({ t: 2, c: 7, seen: true, step: 4, at: performance.now() - 5000, live: true });
     const text = new TextEncoder().encode(JSON.stringify(model)), rv = model.rev;
     h({ data: { snapshot: text.slice(), epoch: (ep0 + 1) >>> 0, rev: rv } });
-    out.moveGone = !landWaits.length && !recNews.length;
+    out.moveGone = !proj.landWaits.length && !proj.recNews.length;
     landSay(nextId(), kt, kd, 3, "LAND449S"); h({ data: { snapshot: text.slice(), epoch: (ep0 + 1) >>> 0, rev: rv } });
-    out.sameKept = landWaits.length === 1; landWaits = [];
+    out.sameKept = proj.landWaits.length === 1; proj.landWaits = [];
     epochSeen = ep0; node.port.postMessage({ want: "snapshot" }); await wait(1300);      // (the page's own copy again, of the engine's epoch)
     out.moveQuiet = !PAGE_LOG.slice(l2).some((l) => /LAND449|CLIP 8 OF/.test(l)) && epochSeen === ep0;
-    landWaits = realWaits; recNews = realRecs;
+    proj.landWaits = realWaits; proj.recNews = realRecs;
     for (const k of [ka, kb, kc, kd]) if (U(kt) >> k & 1 && !(k0 >> k & 1)) { send("w_clipop", kt, k, 0); await wait(200); }
     for (const k of [e1, e2]) if (U(t) >> k & 1 && !(u0 >> k & 1)) { send("w_clipop", t, k, 0); await wait(200); }
     clipboard = was.cb && was.cb.kind === "clip" ? null : was.cb; out.leaves = "the engine's held clip is the test's own (CLIP_HOLD keeps one, outside the undo)";
@@ -1627,14 +1627,14 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     try {
       node.port.postMessage = function (m, x) { if (m && m.name === "CLIP_PUT") { ids.push(m.id); if (!first) { first = m; setTimeout(() => h(fakeNo(m, FD_E_REFUSED, "Nothing is pasted there")), 60); return; } } return pm.call(this, m, x); };
       press(kt, kb); cmdK("v"); press(kt, kc); cmdK("v"); await wait(30);
-      out.bothWait = landWaits.filter((q) => ids.includes(q.id)).length === 2;
+      out.bothWait = proj.landWaits.filter((q) => ids.includes(q.id)).length === 2;
       await wait(600);
     } finally { node.port.postMessage = pm; }
     const w = said(l0);
     out.wTwo = w.join(" | "); out.secondSaid = w.length === 1 && w[0].startsWith("PASTED INTO CLIP " + (kc + 1) + " OF") && /, 1 LOCK DID NOT FIT\./.test(w[0]);
     out.refusalSaid = PAGE_LOG.slice(l0).some((l) => /NOTHING IS PASTED THERE\./.test(l));
     out.idsDiffer = ids.length === 2 && ids[0] !== ids[1] && ids.every((i) => i > 0);
-    out.noneLeft = !ids.some((i) => pending.has(i)) && !landWaits.some((q) => ids.includes(q.id));
+    out.noneLeft = !ids.some((i) => pending.has(i)) && !proj.landWaits.some((q) => ids.includes(q.id));
     for (const k of [ka, kb, kc]) if (U(kt) >> k & 1 && !(k0 >> k & 1)) { send("w_clipop", kt, k, 0); await wait(200); }
     send("w_clipop", t, e1, 0); await wait(400);
     clipboard = was.cb && was.cb.kind === "clip" ? null : was.cb; out.leaves = "the engine's held clip is the test's own (CLIP_HOLD keeps one, outside the undo)";
@@ -1795,7 +1795,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     if (showMaster) { showMaster = false; strip = -1; }
     select(1, 0); setArrange(true); await wait(300); frame1();
     const t = 1, items = () => arrParse()[t], n0 = items().length, base = 1024;      // (far along the timeline: clear of the demo's items)
-    const choose = (at) => { lastPick = "item"; selArr = { t, at }; focusKind = "track"; }, nd0 = model.tracks[t].devices.length;
+    const choose = (at) => { lastPick = "item"; proj.selArr = { t, at }; focusKind = "track"; }, nd0 = model.tracks[t].devices.length;
     // the ordinary case
     send("w_arrlay", t, base, 32, 0, 0); await wait(400); frame1(); choose(base);
     key("Delete"); await wait(400); frame1(); out.ordinary = items().length === n0;
@@ -1805,7 +1805,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.movedChosen = !!arrChosen();
     key("z", { metaKey: true }); for (let i = 0; i < 6; i++) { await wait(100); frame1(); }
     out.backAt = items().some((i) => i.at === base);
-    out.itemMarkDropped = !selArr;
+    out.itemMarkDropped = !proj.selArr;
     key("Delete"); await wait(400); frame1();
     out.itemKept = items().some((i) => i.at === base); out.devsKept = model.tracks[t].devices.length === nd0;
     send("w_arredit", t, base, 5, 0); await wait(400);
@@ -1814,14 +1814,14 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const p0 = pts();
     send("w_arrlane", t, 0, id, base + 8, 0.5); await wait(400); gest.begin();
     send("w_arrlane", t, 1, id, base + 8); send("w_arrlane", t, 0, id, base + 12, 0.5); await wait(400);      // (moved: as a point's drag sends it, one gesture)
-    lastPick = "point"; selPt = { t, id: ln(), pos: base + 12 }; frame1();
+    lastPick = "point"; proj.selPt = { t, id: ln(), pos: base + 12 }; frame1();
     key("z", { metaKey: true }); for (let i = 0; i < 6; i++) { await wait(100); frame1(); }
     out.ptBack = lanePts(t, ln()).some((q) => q[0] === base + 8);
-    out.ptMarkDropped = !selPt;
+    out.ptMarkDropped = !proj.selPt;
     flash = { text: "", until: 0 }; key("Delete"); await wait(400); frame1();
     out.ptWords = heard(); out.ptNoFalseWords = !/POINT AT .* IS/.test(out.ptWords) && model.tracks[t].devices.length === nd0;
     send("w_arrlane", t, 1, id, base + 8); await wait(300);
-    selArr = null; selPt = null; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st);
+    proj.selArr = null; proj.selPt = null; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st);
     focusKind = was.fk; lastPick = was.lp; stepsHeld = was.sh; seldev = was.sd; gridFocus = was.gf; frame1();
     out.leftAsFound = items().length === n0 && pts() === p0;
     out.ok = out.ordinary && out.movedChosen && out.backAt && out.itemMarkDropped && out.itemKept && out.devsKept && out.ptBack && out.ptMarkDropped && out.ptNoFalseWords && out.leftAsFound;
@@ -1834,13 +1834,13 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   paste420: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
     const cmdK = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: true, bubbles: true }));
-    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, ac: arrCopy, bar: S.state[9] | 0, lp: lastPick, fk: focusKind };
+    const was = { t: sel.t, c: sel.c, sm: showMaster, st: strip, arr: arrange, ac: proj.arrCopy, bar: S.state[9] | 0, lp: lastPick, fk: focusKind };
     if (showMaster) { showMaster = false; strip = -1; }
     select(1, 0); setArrange(true); await wait(300); frame1();
     const t = 1, items = () => arrParse()[t], n0 = items().length, base = 1024;
     send("w_arrlay", t, base, 16, 0, 0); await wait(400); frame1();
     const it = items().find((i) => i.at === base);
-    arrCopyItem(t, it); lastPick = "item"; selArr = { t, at: base };      // (the item list's COPY row)
+    arrCopyItem(t, it); lastPick = "item"; proj.selArr = { t, at: base };      // (the item list's COPY row)
     send("w_arrseek", 128); await wait(300); frame1();
     cmdK("v"); await wait(500); frame1();
     out.ordinary = items().length === n0 + 2;
@@ -1852,7 +1852,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     if (!out.hiddenUnchanged) { cmdK("z"); await wait(500); }
     send("w_arredit", t, base, 5, 0); await wait(400);
     send("w_arrseek", was.bar); lastPick = was.lp; focusKind = was.fk;      // (the playhead and what was last pressed, as found: 438)
-    arrCopy = was.ac; selArr = null; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    proj.arrCopy = was.ac; proj.selArr = null; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.leftAsFound = items().length === n0;
     out.ok = out.ordinary && out.hiddenUnchanged && out.refused && out.leftAsFound;
     window.fdSelfTest.paste420Result = out; console.log("AN ITEM PASTED WITH A RETURN SHOWN page check", JSON.stringify(out));
@@ -1872,7 +1872,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const ib = items().length, ob = owns(), n0 = clipOf(model, t, 0).notes.length;
     send("w_arrlay", t, base, 16, 0, 0); await wait(400); frame1();
     const it = items().find((i) => i.at === base);
-    lastPick = "item"; selArr = { t, at: base }; select(t, 0);
+    lastPick = "item"; proj.selArr = { t, at: base }; select(t, 0);
     const k = it ? arrMakeOwn(t, it, true) : -1; await wait(500); frame1();
     out.ownChosen = k >= 16 && sel.c === k && owns() === ob + 1;
     const nOwn = () => clipOf(model, t, k).notes.length, nk0 = nOwn();
@@ -1880,7 +1880,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     if (out.ownRow) { pick("CUT THE CLIP"); await wait(500); frame1(); out.ownEmptied = nOwn() !== nk0; out.sessionKept = clipOf(model, t, 0).notes.length === n0; } else menu = null;
     send("w_arredit", t, base, 5, 0); await wait(400);
     clipboard = was.cb && was.cb.kind === "clip" ? null : was.cb; out.leaves = "the engine's held clip is the test's own (CLIP_HOLD keeps one, outside the undo); a clip copied before the test is copied again to paste it";      // (438)
-    selArr = null; ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    proj.selArr = null; ui.tab = was.tab; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.leftAsFound = items().length === ib && owns() === ob && clipOf(model, t, 0).notes.length === n0 && ui.tab === was.tab && arrange === was.arr && sel.t === was.t && sel.c === was.c && showMaster === was.sm && (!was.sm || strip === was.st);
     out.ok = out.sessionRow && out.ownChosen && !out.ownRow && out.leftAsFound;
     window.fdSelfTest.cut422Result = out; console.log("EDIT'S CUT WITH AN OWN CLIP CHOSEN page check", JSON.stringify(out));
@@ -1961,16 +1961,16 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     setArrange(true); await wait(300);
     const ib = items().length, ob = owns();
     send("w_arrlay", t, base, 16, k, 0); await wait(400);
-    lastPick = "item"; selArr = { t, at: base }; select(t, k); ui.tab = 1; await wait(500); frame1();
+    lastPick = "item"; proj.selArr = { t, at: base }; select(t, k); ui.tab = 1; await wait(500); frame1();
     out.linked = !!arrChosen() && !arrChosen().own;
     out.heldItem = await hold(1700); await wait(300); frame1();
     const it = arrChosen() || items().find((i) => i.at === base);
     out.madeOwn = !!it && !!it.own && owns() === ob + 1;
     out.ownPages = it ? clipOf(model, t, it.clip).pages | 0 : 0; out.followed = out.ownPages >= 3;
     out.sessionUntouched = (clipOf(model, t, k).pages | 0) === 1;
-    send("w_arredit", t, base, 5, 0); await wait(400); ownTo = null;
+    send("w_arredit", t, base, 5, 0); await wait(400); proj.ownTo = null;
     send("w_clipop", t, k, 0); await wait(400);
-    selArr = null; ui.tab = was.tab; ui.bopen = was.bopen; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
+    proj.selArr = null; ui.tab = was.tab; ui.bopen = was.bopen; setArrange(was.arr); select(was.t, was.c); if (was.sm && was.st >= 0) selectStrip(was.st); frame1();
     out.leftAsFound = used() === u0 && items().length === ib && owns() === ob;
     out.ok = out.held && out.ordinary && out.linked && out.heldItem && out.madeOwn && out.followed && out.sessionUntouched && out.leftAsFound;
     window.fdSelfTest.loop424Result = out; console.log("A LOOP MARK HELD ON A LINKED ITEM page check", JSON.stringify(out));
@@ -1993,22 +1993,22 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_undo", 0); await wait(300);
     library.kits.push(A); ui.bopen = true; browseTo("KITS"); kplace = 0; bsel = ""; bscroll = 0; frame1(); frame1();
     const hearIt = async () => { frame1(); const h = hits.find((q) => (q.tip || "").startsWith("S13KITA, ")); if (h) stPress(h.x + (h.w >> 1), h.y + (h.h >> 1)); out.rowFound = !!h; };
-    const offAll = async () => { if (kitTry || kitHear) { key("Escape"); await wait(900); } for (let i = 0; i < 4 && pads() !== own; i++) { send("w_undo", 0); await wait(300); } };
+    const offAll = async () => { if (proj.kitTry || kitHear) { key("Escape"); await wait(900); } for (let i = 0; i < 4 && pads() !== own; i++) { send("w_undo", 0); await wait(300); } };
     // the ordinary case
-    await hearIt(); await wait(700); out.heard = !!kitTry && pads() !== own;
+    await hearIt(); await wait(700); out.heard = !!proj.kitTry && pads() !== own;
     key("Escape"); await wait(800); frame1(); out.escWords = /HAS ITS OWN PADS AGAIN/.test(heard()) && pads() === own;
     // (a) Cmd+Z takes it off
     await hearIt(); await wait(600);
     key("z", { metaKey: true }); await wait(900); frame1();
-    out.undoWords = heard(); out.undoSaid = !kitTry && !kitHear && /HAS ITS OWN PADS AGAIN/.test(out.undoWords);
+    out.undoWords = heard(); out.undoSaid = !proj.kitTry && !kitHear && /HAS ITS OWN PADS AGAIN/.test(out.undoWords);
     await offAll();
     // (b) the engine silent: no clock ends the wait; its answer does (the host's "not answering", code 5, stood in for)
     await hearIt(); await wait(600);
     const h = node.port.onmessage; let held = null; node.port.onmessage = () => {}; node.port.postMessage = (m) => { if (m && m.k && !held) held = m; };
     try { key("Escape"); await wait(3500);
-      out.silentWaits = kitBack !== null;
+      out.silentWaits = proj.kitBack !== null;
       h(fakeNo(held, FD_E_NOT_ANSWERING, "The engine is not answering. Nothing was changed"));
-      out.silentEnded = kitBack === null; out.silentWords = heard(); out.silentSaid = /NOT ANSWERING/.test(out.silentWords);
+      out.silentEnded = proj.kitBack === null; out.silentWords = heard(); out.silentSaid = /NOT ANSWERING/.test(out.silentWords);
     } finally { delete node.port.postMessage; node.port.onmessage = h; }      // (451)
     await wait(600);
     await offAll();
@@ -2043,51 +2043,51 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       library.kits.push(A, B);
       ui.bopen = true; browseTo("KITS"); kplace = 0; bsel = ""; bscroll = 0; frame1(); frame1();
       const row = (name) => { frame1(); const h = hits.find((q) => (q.tip || "").startsWith(name + ", ")); if (h) stPress(h.x + (h.w >> 1), h.y + (h.h >> 1)); return !!h; };
-      const offAll = async () => { if (kitTry || kitHear) { key("Escape"); await wait(900); } for (let i = 0; i < 4 && pads() !== own; i++) { send("w_undo", 0); await wait(300); } };     // (a kit the engine kept, undone)
+      const offAll = async () => { if (proj.kitTry || kitHear) { key("Escape"); await wait(900); } for (let i = 0; i < 4 && pads() !== own; i++) { send("w_undo", 0); await wait(300); } };     // (a kit the engine kept, undone)
       // the ordinary case
       row("P3KITA"); await wait(700); const pa = pads();
-      out.aHeard = !!kitTry && kitTry.name === "P3KITA" && pa !== own;
+      out.aHeard = !!proj.kitTry && proj.kitTry.name === "P3KITA" && pa !== own;
       row("P3KITB"); await wait(900);
-      out.bHeard = !!kitTry && kitTry.name === "P3KITB" && pads() !== own && pads() !== pa;
+      out.bHeard = !!proj.kitTry && proj.kitTry.name === "P3KITB" && pads() !== own && pads() !== pa;
       key("Escape"); await wait(800); frame1();
       out.escBack = pads() === own && /HAS ITS OWN PADS AGAIN/.test(heard());
       // P3: A heard, Cmd+Z, B clicked
       row("P3KITA"); await wait(700);
-      out.a3Heard = !!kitTry && kitTry.name === "P3KITA";
+      out.a3Heard = !!proj.kitTry && proj.kitTry.name === "P3KITA";
       key("z", { metaKey: true }); await wait(700); frame1();
-      out.undoOff = pads() === own; out.undoEnded = !kitTry && !kitHear;
+      out.undoOff = pads() === own; out.undoEnded = !proj.kitTry && !kitHear;
       row("P3KITB"); await wait(900); frame1();
       out.b3Words = heard();
-      out.b3Heard = !!kitTry && kitTry.name === "P3KITB" && pads() !== own && /HEARING/.test(out.b3Words) && !/STAYS ON/.test(out.b3Words);
+      out.b3Heard = !!proj.kitTry && proj.kitTry.name === "P3KITB" && pads() !== own && /HEARING/.test(out.b3Words) && !/STAYS ON/.test(out.b3Words);
       await offAll(); out.back3 = pads() === own;
       // P4: A heard, the engine out of reach, B clicked
       row("P3KITA"); await wait(700);
-      out.a4Heard = !!kitTry && kitTry.name === "P3KITA";
+      out.a4Heard = !!proj.kitTry && proj.kitTry.name === "P3KITA";
       const h = node.port.onmessage;
       node.port.postMessage = (m) => { if (m && m.k) h(fakeNo(m, FD_E_NO_ENGINE, "The engine is not connected. Nothing was changed")); };
       row("P3KITB"); await wait(300);
       delete node.port.postMessage;
-      out.b4Words = heard(); out.b4NotHearing = !/HEARING/.test(out.b4Words) && /NOT CONNECTED/.test(out.b4Words) && !(kitTry && kitTry.name === "P3KITB") && pads() !== own;
+      out.b4Words = heard(); out.b4NotHearing = !/HEARING/.test(out.b4Words) && /NOT CONNECTED/.test(out.b4Words) && !(proj.kitTry && proj.kitTry.name === "P3KITB") && pads() !== own;
       await offAll(); out.back4 = pads() === own;
       // P5 a: a refusal the page did not know, from the Move's host
       row("P3KITA"); await wait(700);
-      out.a5Heard = !!kitTry && kitTry.name === "P3KITA";
+      out.a5Heard = !!proj.kitTry && proj.kitTry.name === "P3KITA";
       node.port.postMessage = (m) => { if (m && m.k) setTimeout(() => h(fakeNo(m, FD_E_NOT_ANSWERING, "The engine is not answering. Nothing was changed")), 50); };
       row("P3KITB"); await wait(400);
       delete node.port.postMessage;
-      out.b5Words = heard(); out.b5Ended = kitBack === null && !/HEARING/.test(out.b5Words) && /NOT ANSWERING/.test(out.b5Words) && pads() !== own;
+      out.b5Words = heard(); out.b5Ended = proj.kitBack === null && !/HEARING/.test(out.b5Words) && /NOT ANSWERING/.test(out.b5Words) && pads() !== own;
       await offAll(); out.back5 = pads() === own;
       // P5 b: no answer at all, and a snapshot of another cause meanwhile
       row("P3KITA"); await wait(700);
-      out.a6Heard = !!kitTry && kitTry.name === "P3KITA";
+      out.a6Heard = !!proj.kitTry && proj.kitTry.name === "P3KITA";
       let held6 = null; node.port.postMessage = (m) => { if (m && m.k && !held6) held6 = m; };
       row("P3KITB"); await wait(200);
       delete node.port.postMessage;
       node.port.postMessage({ want: "snapshot" }); await wait(600);
-      out.snapNoAnswer = kitBack !== null && !(kitTry && kitTry.name === "P3KITB");
-      await wait(3000); frame1(); out.noClock = kitBack !== null;      // (no clock ends it: its answer does, the host's "not answering" stood in for)
+      out.snapNoAnswer = proj.kitBack !== null && !(proj.kitTry && proj.kitTry.name === "P3KITB");
+      await wait(3000); frame1(); out.noClock = proj.kitBack !== null;      // (no clock ends it: its answer does, the host's "not answering" stood in for)
       h(fakeNo(held6, FD_E_NOT_ANSWERING, "The engine is not answering. Nothing was changed")); await wait(100); frame1();
-      out.b6Words = heard(); out.b6Ended = out.noClock && kitBack === null && /THE ENGINE IS NOT ANSWERING\. NOTHING WAS CHANGED/.test(out.b6Words) && !(kitTry && kitTry.name === "P3KITB") && pads() !== own;
+      out.b6Words = heard(); out.b6Ended = out.noClock && proj.kitBack === null && /THE ENGINE IS NOT ANSWERING\. NOTHING WAS CHANGED/.test(out.b6Words) && !(proj.kitTry && proj.kitTry.name === "P3KITB") && pads() !== own;
       await offAll(); out.back6 = pads() === own;
       // the page as found
       kitTryEnd(true); send("w_play", was.play ? 1 : 0); if (clipWas < 0) send("w_launch", kt, -1); await wait(200);
@@ -2228,14 +2228,14 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const row = (name) => { frame1(); const h = hits.find((q) => (q.tip || "").startsWith(name + ", ")); if (h) stPress(h.x + (h.w >> 1), h.y + (h.h >> 1)); return !!h; };
       // 1. nothing between: A off, B heard, Escape the own pads
       out.a1 = row("Z2KITA"); await wait(700); const pa = pads();
-      out.aHeard = !!kitTry && kitTry.name === "Z2KITA" && pa !== own;
+      out.aHeard = !!proj.kitTry && proj.kitTry.name === "Z2KITA" && pa !== own;
       out.b1 = row("Z2KITB"); await wait(900); const pb = pads();
-      out.bHeard = !!kitTry && kitTry.name === "Z2KITB" && pb !== own && pb !== pa;
+      out.bHeard = !!proj.kitTry && proj.kitTry.name === "Z2KITB" && pb !== own && pb !== pa;
       key("Escape"); await wait(800); frame1();
       out.esc1Words = heard(); out.esc1Back = pads() === own && /HAS ITS OWN PADS AGAIN/.test(out.esc1Words);
       // 2. A heard, a pad changed from the Move, B clicked: A kept, the engine's words, B not on, Escape changes nothing
       out.a2 = row("Z2KITA"); await wait(700);
-      out.a2Heard = !!kitTry && kitTry.name === "Z2KITA" && pads() === pa;
+      out.a2Heard = !!proj.kitTry && proj.kitTry.name === "Z2KITA" && pads() === pa;
       const m = command("w_padsrc", [kt, 2, 1, 5], { lock: { t: loT(), c: loC(), step: -1 }, sel, inst: instOf, arm: false });
       node.port.postMessage({ name: m.name, k: m.k, flags: gest.flags(m.name, m.k) }); await wait(400);     // (the engine's own change, as the Move's controls make it: the page sends nothing)
       const pm = pads();
@@ -2243,13 +2243,13 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       out.b2 = row("Z2KITB"); await wait(900); frame1();
       out.b2Words = heard();
       out.b2Refused = /THE KIT STAYS ON/.test(out.b2Words) && !/HEARING/.test(out.b2Words);
-      out.b2NotOn = pads() === pm && !kitTry && !kitHear;
+      out.b2NotOn = pads() === pm && !proj.kitTry && !kitHear;
       out.b2Chosen = bsel === "kit" + "Z2KITB" || /Z2KITB$/.test(bsel);
       key("Escape"); await wait(700); frame1();
       out.esc2Same = pads() === pm && !/HAS ITS OWN PADS AGAIN/.test(heard());
       // 3. B clicked again: a new hearing over A, which Escape gives back
       out.b3 = row("Z2KITB"); await wait(900);      // (a click that starts a hearing opens no name: 355)
-      out.b3Heard = !!kitTry && kitTry.name === "Z2KITB" && pads() !== pm;
+      out.b3Heard = !!proj.kitTry && proj.kitTry.name === "Z2KITB" && pads() !== pm;
       key("Escape"); await wait(800); frame1();
       out.esc3Words = heard(); out.esc3Back = pads() === pm && /HAS ITS OWN PADS AGAIN/.test(out.esc3Words);
       // the page as found: the kit kept and the Move's change undone, the kits taken out of the list, the clock and the clip as they were
@@ -2407,12 +2407,12 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       // 1. PREVIEW off: the chosen row clicked again opens its name, as before
       ui.hear = false; frame1();
       row("KNKITA"); await wait(800); row("KNKITA"); await wait(600); frame1();      // (apart: not a double-click, which loads it)
-      out.offNamed = named() && !kitTry; if (edit) renameEnd(false); await wait(100);
+      out.offNamed = named() && !proj.kitTry; if (edit) renameEnd(false); await wait(100);
       ui.hear = true; bsel = ""; frame1();
       // 2. PREVIEW on: the kit being heard clicked again: taken off, no name
-      row("KNKITA"); await wait(700); const heardA = !!kitTry && kitTry.name === "KNKITA";
+      row("KNKITA"); await wait(700); const heardA = !!proj.kitTry && proj.kitTry.name === "KNKITA";
       row("KNKITA"); await wait(900); frame1();
-      out.offTaken = heardA && !kitTry && pads() === own && !named();
+      out.offTaken = heardA && !proj.kitTry && pads() === own && !named();
       if (edit) renameEnd(false);
       // 3. A kept by a refused take-off: B clicked again is heard, no name
       row("KNKITA"); await wait(700);
@@ -2421,15 +2421,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       row("KNKITB"); await wait(900); frame1();
       out.refused = /THE KIT STAYS ON/.test(heard()) && !kitHear;
       row("KNKITB"); await wait(900); frame1();
-      out.bHeardNoName = !!kitTry && kitTry.name === "KNKITB" && !named();
+      out.bHeardNoName = !!proj.kitTry && proj.kitTry.name === "KNKITB" && !named();
       if (edit) renameEnd(false);
       key("Escape"); await wait(800); frame1();
       // 4. a kit kept by a change: its row clicked again is heard, no name
       row("KNKITA"); await wait(700);
       send("w_padsrc", kt, 3, 1, 6); await wait(400); frame1();     // (a change on the kit track: A kept)
-      out.keptByChange = !kitTry && /KEPT ON/.test(heard());
+      out.keptByChange = !proj.kitTry && /KEPT ON/.test(heard());
       row("KNKITA"); await wait(900); frame1();
-      out.keptHeardNoName = !!kitTry && kitTry.name === "KNKITA" && !named();
+      out.keptHeardNoName = !!proj.kitTry && proj.kitTry.name === "KNKITA" && !named();
       if (edit) renameEnd(false);
       key("Escape"); await wait(800);
       kitTryEnd(true); send("w_play", was.play ? 1 : 0); if (clipWas < 0) send("w_launch", kt, -1); await wait(200);
@@ -2503,7 +2503,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         send("w_padsrc", kt, 0, 1, 3); await wait(300);                 // (the kit track's pads made unlike the kit tried)
         const own = pads();
         await kitTryOn(it); await wait(500);
-        out.v4Trial = !!kitTry && pads() !== own;
+        out.v4Trial = !!proj.kitTry && pads() !== own;
         const c = fxChainOf(sxT(0)), r = fxRackText("V4FX", c.fx, [], {});
         loadFxRack({ name: "V4FX", text: r.text }, sxT(0)); await wait(500);     // on return A's column, the trial running
         out.v4StillHeard = !!kitHear;
@@ -3029,7 +3029,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.noMuteM = !rowHits(M).some((q) => /Click to (un)?mute/.test(q.tip || ""));
     out.noSoloArm = ![A, B, M].some((r) => rowHits(r).some((q) => /hear it alone|let the others back in|[Aa]rm/.test(q.tip || "")));
     // laid by a drag along its row
-    arrClip[A] = 0; frame1();
+    proj.arrClip[A] = 0; frame1();
     await dragTo(bx(base) + 2, ry(A), bx(base + 24) + 2, ry(A));
     const it = at(A, base);
     out.laid = !!it && it.clip === 0 && !it.own;
@@ -3037,7 +3037,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.itemTip = !!ih;
     if (ih) { ev("pointermove", ih.x + 8, ih.y + 4); ev("pointerdown", ih.x + 8, ih.y + 4); ev("pointerup", ih.x + 8, ih.y + 4); await wait(500); frame1(); }
     out.colour = !!ih && (() => { const d = window.fdSelfTest.dot(ih.x, ih.y + 4), e = [1, 3, 5].map((i) => parseInt(SCOL[0].slice(i, i + 2), 16)); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; })();      // (chosen: its frame in return A's colour)
-    out.chosen = showMaster && strip === 0 && sselOf(0) === 0 && !!selArr && selArr.t === A;
+    out.chosen = showMaster && strip === 0 && sselOf(0) === 0 && !!proj.selArr && proj.selArr.t === A;
     itemMenu(A, at(A, base), base); const r1 = menu && menu.items[0]; menu = null;
     out.rename = !!r1 && r1.label === "RENAME" && r1.tip === "Give " + sclipName(0, 0) + " a name of up to eleven letters. It is the session's clip: its slot takes the name too";
     // Alt and a drag onto return B's row: a copy of its own there
@@ -3083,21 +3083,21 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const t = 6, cl = (c) => clipOf(model, t, c), it = () => arrParse()[t], at = (p) => it().find((q) => q.at === p), heard = () => (flash && flash.text) || "", lp = (c, i) => (cl(c).lp ? cl(c).lp[i] : null);
     if (showMaster) { showMaster = false; strip = -1; }
     if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
-    const arrX0 = arrX, arrY0 = arrY, bop = ui.bopen; ui.bopen = false;
+    const arrX0 = arrX, arrY0 = proj.arrY, bop = ui.bopen; ui.bopen = false;
     setArrange(true); send("w_tracktype", t, 3); send("w_arrback"); await wait(500); select(t, 0);
-    audioInto(t, { c: 0, why: "slot", fresh: true }, "KICK", (p) => send("w_builtin", t, p, 0), "builtin:0"); await till(() => cl(0).au && !layWaits.length);
-    audioInto(t, { c: -1, why: "line", at: 64 }, "SNARE", (p) => send("w_builtin", t, p, 1), "builtin:1"); await till(() => at(64) && !layWaits.length);
-    arrX = 0; arrY = 0; ui.abwd = 24; send("w_arrgrid", 0, 1); await wait(400); frame1(); frame1();
+    audioInto(t, { c: 0, why: "slot", fresh: true }, "KICK", (p) => send("w_builtin", t, p, 0), "builtin:0"); await till(() => cl(0).au && !proj.layWaits.length);
+    audioInto(t, { c: -1, why: "line", at: 64 }, "SNARE", (p) => send("w_builtin", t, p, 1), "builtin:1"); await till(() => at(64) && !proj.layWaits.length);
+    arrX = 0; proj.arrY = 0; ui.abwd = 24; send("w_arrgrid", 0, 1); await wait(400); frame1(); frame1();
     // a linked item, duplicated; the second's PITCH turned in the device, the DEVICES tab shown: it alone changes, and is its own
     send("w_arrlay", t, 0, 16, 0); await till(() => at(0)); send("w_arredit", t, 0, 4, 0); await till(() => at(16)); out.linked = !at(0).own && !at(16).own;
-    ui.tab = 0; select(t, 0); lastPick = "item"; selArr = { t, at: 16 }; frame1(); send("w_set", t, 2, 2, 7); await till(() => at(16).own && lp(at(16).clip, 2) === 7);
+    ui.tab = 0; select(t, 0); lastPick = "item"; proj.selArr = { t, at: 16 }; frame1(); send("w_set", t, 2, 2, 7); await till(() => at(16).own && lp(at(16).clip, 2) === 7);
     out.alone = at(16).own && !at(0).own && lp(at(16).clip, 2) === 7 && lp(0, 2) !== 7;
     select(t, at(16).clip); await wait(100); frame1(); out.shown = val(par.get(2)) === 7; select(t, 0); await wait(100); frame1(); out.shownOther = val(par.get(2)) !== 7;
     // the sound last used: the snare, chosen on the timeline, is what a drag along the row lays; then the kick, its clip chosen
     const ox = TOPX, gx = ox + TLW, X = (p) => gx + Math.round(p * BWD / 16) - Math.round(arrX), ev = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
     const pull = async (a, b) => { const y = ARY[t] + 5; ev("pointermove", X(a) + 2, y); frame1(); ev("pointerdown", X(a) + 2, y); for (let i = 1; i <= 4; i++) { ev("pointermove", X(a) + 2 + (X(b) - X(a) - 4) * i / 4, y); frame1(); } ev("pointerup", X(b) - 2, y); await till(() => at(a)); };
     const place = (q) => cl(q.clip).au[0]; select(t, at(64).clip); await wait(100); frame1(); await pull(128, 160); out.snare = !!at(128) && place(at(128)) === place(at(64)) && at(128).len === 32 && at(128).clip !== at(64).clip;
-    selArr = null; select(t, 0); await wait(100); frame1(); await pull(192, 224); out.kick = !!at(192) && place(at(192)) === cl(0).au[0];
+    proj.selArr = null; select(t, 0); await wait(100); frame1(); await pull(192, 224); out.kick = !!at(192) && place(at(192)) === cl(0).au[0];
     // the picture's list: the sound in the browser
     select(t, 0); frame1(); menu = null; audioMenu(t, 0); out.find = !!menu && menu.items[0].label === "FIND IN BROWSER"; if (out.find) { const g0 = menu.items[0]; menu = null; g0.pick(); frame1(); out.found = ui.bopen && bcat === "SAMPLES" && bsel === "sampleKICK"; } ui.bopen = false;
     // the loop from the playhead, by the ruler's list
@@ -3110,10 +3110,10 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     { const y = ARY[t] + 5, a = 128, b = 256, alt = { altKey: true }, ev2 = (type, x) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...alt })); };
       arrX = 0; await wait(100); frame1(); select(t, 0); await wait(100); frame1(); const src = at(a).clip, p0 = lp(src, 2);
       ev2("pointermove", X(a) + 12); frame1(); ev2("pointerdown", X(a) + 12); for (let i = 1; i <= 6; i++) { ev2("pointermove", X(a) + 12 + (X(b) - X(a)) * i / 6); frame1(); } ev2("pointerup", X(b) + 12); await till(() => at(b)); await wait(200); frame1();
-      const now2 = at(b); out.copyShown = !!now2 && now2.clip !== src && sel.t === t && sel.c === now2.clip && !!selArr && selArr.at === b;
+      const now2 = at(b); out.copyShown = !!now2 && now2.clip !== src && sel.t === t && sel.c === now2.clip && !!proj.selArr && proj.selArr.at === b;
       send("w_set", t, 2, 2, -3); await till(() => now2 && lp(now2.clip, 2) === -3); out.copyEdited = !!now2 && lp(now2.clip, 2) === -3 && lp(src, 2) === p0;
       itemMenu(t, at(b), b); const dup = menu && menu.items.find((q) => q.label === "DUPLICATE"), e = now2 ? b + now2.len : b; menu = null; if (dup) dup.pick(); await till(() => at(e)); await wait(200); frame1(); out.dupShown = !!at(e) && sel.c === at(e).clip && sel.c !== now2.clip; }
-    send("w_arrloop", 0, 0); send("w_arrseek", 0); arrX = arrX0; arrY = arrY0; ui.bopen = bop; delete auLast[t]; await wait(200);
+    send("w_arrloop", 0, 0); send("w_arrseek", 0); arrX = arrX0; proj.arrY = arrY0; ui.bopen = bop; delete proj.auLast[t]; await wait(200);
     out.ok = ["linked", "alone", "shown", "shownOther", "snare", "kick", "find", "found", "start", "end", "endBefore", "strip", "moved", "copyShown", "copyEdited", "dupShown"].every((q) => out[q]);
     window.fdSelfTest.audio574Result = out; console.log("AUDIO TRACKS, THE OWNER'S LIST page check", JSON.stringify(out));
     return out;
@@ -3128,7 +3128,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     for (let q = 0; q < 8; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0);      // (the timelines emptied)
     await till(() => arrParse().every((q) => !q.length));
     const root = engine ? (libCache.get("1:") || {}).dir : "", tone = Float32Array.from({ length: 22050 }, (_, i) => 0.5 * Math.sin(i * 0.05));
-    const put = async (p, rel) => { if (engine) audioInto(t, { c: -1, why: "line", at: p }, "S", (pl) => send("w_padfile", t, pl, root + "/" + rel), root + "/" + rel); else audioInto(t, { c: -1, why: "line", at: p }, "S" + p, (pl) => putSound(t, pl, tone, "S" + p), "page:S" + p); return till(() => at(p) && !layWaits.length); };
+    const put = async (p, rel) => { if (engine) audioInto(t, { c: -1, why: "line", at: p }, "S", (pl) => send("w_padfile", t, pl, root + "/" + rel), root + "/" + rel); else audioInto(t, { c: -1, why: "line", at: p }, "S" + p, (pl) => putSound(t, pl, tone, "S" + p), "page:S" + p); return till(() => at(p) && !proj.layWaits.length); };
     out.laid = await put(16, "Drums/Kick/Kick Round.wav") && await put(64, "Drums/Snare/Snare Tight.aif");
     send("w_arrlay", 0, 32, 16, 0); send("w_solo", t, 1); await wait(500);
     URL.createObjectURL = (b) => { got = b; return "blob:caught"; }; HTMLAnchorElement.prototype.click = function () { if (!/^blob:caught/.test(this.href)) ck.call(this); };
@@ -3145,7 +3145,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       // called off part way: nothing saved, and the next one is made as ever (599)
       got = null; node.port.postMessage({ save: "stems" }); await till(() => rendering && /^RENDERING THE SONG\.\.\. \d+ PERCENT$/.test(heard()), 200); renderStop = true; await till(() => !rendering, 100); await wait(150); out.off = !got && heard() === "THE EXPORT IS CALLED OFF. NOTHING WAS SAVED."; out.again = !!(await render("stems"));
       // another project: nothing chosen, copied or waiting is of the one before
-      layWaits = [{}]; doneWaits = [{}]; arrMany = [{ t: 0, at: 0 }, { t: 1, at: 0 }]; arrCopy = { many: 2 }; noteCopy = {}; noteMany = { t: 0, c: 0, set: new Set(["0:1", "0:2"]) }; recLand = {}; projectGone(); out.gone = !layWaits.length && !doneWaits.length && !arrMany.length && !arrCopy && !noteCopy && !noteMany && !recLand;
+      proj.layWaits = [{}]; proj.doneWaits = [{}]; proj.arrMany = [{ t: 0, at: 0 }, { t: 1, at: 0 }]; proj.arrCopy = { many: 2 }; proj.noteCopy = {}; proj.noteMany = { t: 0, c: 0, set: new Set(["0:1", "0:2"]) }; proj.recLand = {}; projectGone(); out.gone = !proj.layWaits.length && !proj.doneWaits.length && !proj.arrMany.length && !proj.arrCopy && !proj.noteCopy && !proj.noteMany && !proj.recLand;
     } finally { URL.createObjectURL = mk; HTMLAnchorElement.prototype.click = ck; }
     send("w_solo", t, 0); send("w_metro", metro); send("w_master", vol); await wait(200);
     out.ok = ["off", "again", "gone", "laid", "song", "level", "where", "words", "stems", "apart", "stemWords"].every((q) => out[q]);
@@ -3162,38 +3162,38 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const press = async (x, y, o = {}) => { ev("pointermove", x, y, o); frame1(); ev("pointerdown", x, y, o); ev("pointerup", x, y, o); await wait(60); frame1(); };
     const key = (k, cmd) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: !!cmd && MAC, ctrlKey: !!cmd && !MAC, bubbles: true })), finger = { pointerType: "touch" }, shift = { shiftKey: true };
     if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
-    const bop = ui.bopen, arrX0 = arrX, arrY0 = arrY; ui.bopen = false; setArrange(true); send("w_arrback"); send("w_arrgrid", 0, -1); ui.abwd = 24; selMode = false; arrMany = []; selArr = null; await wait(300);
+    const bop = ui.bopen, arrX0 = arrX, arrY0 = proj.arrY; ui.bopen = false; setArrange(true); send("w_arrback"); send("w_arrgrid", 0, -1); ui.abwd = 24; selMode = false; proj.arrMany = []; proj.selArr = null; await wait(300);
     for (let q = 0; q < 11; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0); await till(() => arrParse().every((q) => !q.length)); for (let q = 1; q < 4; q++) if (tr(q).type !== 0) { send("w_tracktype", q, 0); await wait(200); }
-    for (const [t, at] of [[1, 16], [1, 48], [2, 32]]) send("w_arrlay", t, at, 16, 0, 0); await till(() => arrParse()[1].length === 2 && arrParse()[2].length === 1); arrX = 0; arrY = 0; frame1(); frame1();
+    for (const [t, at] of [[1, 16], [1, 48], [2, 32]]) send("w_arrlay", t, at, 16, 0, 0); await till(() => arrParse()[1].length === 2 && arrParse()[2].length === 1); arrX = 0; proj.arrY = 0; frame1(); frame1();
     const gx = TOPX + TLW, X = (p) => gx + Math.round(p * BWD / 16) - Math.round(arrX), Y = (t) => ARY[t] + 6, where = () => [1, 2, 3].map((t) => arrParse()[t].map((i) => i.at).sort((a, b) => a - b).join("/")).join(" ");
     // the mouse: Shift and a drag over the three; one dragged moves them all, one undo puts them back
-    await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, shift); out.box = arrMany.length === 3 && heard() === "3 CLIPS ARE CHOSEN. DRAG ONE: THEY ALL MOVE." && sel.t === 1;
-    await pull(X(52), Y(1), X(52 + 32), Y(1)); out.moved = await till(() => where() === "48/80 64 "); out.follow = arrMany.length === 3 && manyAt(1, 48) && manyAt(2, 64);
+    await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, shift); out.box = proj.arrMany.length === 3 && heard() === "3 CLIPS ARE CHOSEN. DRAG ONE: THEY ALL MOVE." && sel.t === 1;
+    await pull(X(52), Y(1), X(52 + 32), Y(1)); out.moved = await till(() => where() === "48/80 64 "); out.follow = proj.arrMany.length === 3 && manyAt(1, 48) && manyAt(2, 64);
     await pull(X(52), Y(1), X(52), Y(2)); out.down = await till(() => where() === " 48/80 64"); send("w_undo", 0); out.undo = await till(() => where() === "48/80 64 "); send("w_undo", 0); await till(() => where() === "16/48 32 ");
     // never before bar 1: held at the first of them
     await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, shift); await pull(X(52), Y(1), X(52) - 200, Y(1)); out.edge = await till(() => where() === "0/32 16 "); send("w_undo", 0); await till(() => where() === "16/48 32 ");
     // Shift and a click: one less, one more; Alt and a drag: copies
-    arrMany = []; selArr = null; await press(X(52), Y(1), shift); await press(X(36), Y(2), shift); out.clicks = arrMany.length === 2; await press(X(36), Y(2), shift); out.less = !arrMany.length && !!selArr && selArr.at === 48; await press(X(36), Y(2), shift);
-    await pull(X(52), Y(1), X(52 + 64), Y(1), { altKey: true }); out.alt = await till(() => where() === "16/48/112 32/96 "); out.altChosen = arrMany.length === 2 && manyAt(1, 112);
+    proj.arrMany = []; proj.selArr = null; await press(X(52), Y(1), shift); await press(X(36), Y(2), shift); out.clicks = proj.arrMany.length === 2; await press(X(36), Y(2), shift); out.less = !proj.arrMany.length && !!proj.selArr && proj.selArr.at === 48; await press(X(36), Y(2), shift);
+    await pull(X(52), Y(1), X(52 + 64), Y(1), { altKey: true }); out.alt = await till(() => where() === "16/48/112 32/96 "); out.altChosen = proj.arrMany.length === 2 && manyAt(1, 112);
     // keys: cut, then pasted at the playhead though they are gone; Delete
-    lastPick = "item"; key("x", 1); out.cut = await till(() => where() === "16/48 32 "); send("w_arrseek16", 160); await wait(250); focusKind = "track"; key("v", 1); out.paste = await till(() => where() === "16/48/176 32/160 "); out.pasted = arrMany.length === 2 && manyAt(2, 160);
+    lastPick = "item"; key("x", 1); out.cut = await till(() => where() === "16/48 32 "); send("w_arrseek16", 160); await wait(250); focusKind = "track"; key("v", 1); out.paste = await till(() => where() === "16/48/176 32/160 "); out.pasted = proj.arrMany.length === 2 && manyAt(2, 160);
     lastPick = "item"; key("Delete"); out.del = await till(() => where() === "16/48 32 ");
     // a Shift press, then at once a plain one: the plain one is plain (598): the clip pressed is chosen alone, and a drag from an empty place lays a clip
-    arrMany = []; selArr = null; frame1(); await press(X(52), Y(1), shift); ev("pointerdown", X(36), Y(2)); ev("pointerup", X(36), Y(2)); await wait(80); frame1(); out.plain = !arrMany.length && !!selArr && selArr.t === 2 && selArr.at === 32;
+    proj.arrMany = []; proj.selArr = null; frame1(); await press(X(52), Y(1), shift); ev("pointerdown", X(36), Y(2)); ev("pointerup", X(36), Y(2)); await wait(80); frame1(); out.plain = !proj.arrMany.length && !!proj.selArr && proj.selArr.t === 2 && proj.selArr.at === 32;
     // ninety of them cannot be held: a cut takes nothing away, and says so in the engine's words
     { for (let q = 4; q < 7; q++) for (let i = 0; i < 30; i++) { send("w_arrlay", q, 320 + i * 4, 4, 0, 0); send("w_arredit", q, 320 + i * 4, 6, 0); } const big = () => [4, 5, 6].reduce((n, q) => n + arrParse()[q].filter((i) => i.at >= 320 && i.own).length, 0); await till(() => big() === 90);
       out.ninety = big() === 90; manySet([4, 5, 6].flatMap((q) => arrParse()[q].filter((i) => i.at >= 320).map((i) => ({ t: q, at: i.at })))); lastPick = "item"; key("x", 1); await till(() => /64 DIFFERENT CLIPS/.test(heard())); await wait(300); out.cutRefused = big() === 90 && /64 DIFFERENT CLIPS/.test(heard());
-      send("w_arrgroup", 2, 0, 0, [4, 5, 6].flatMap((q) => arrParse()[q].filter((i) => i.at >= 320).map((i) => [q, i.at]))); arrMany = []; selArr = null; await till(() => !big()); }
+      send("w_arrgroup", 2, 0, 0, [4, 5, 6].flatMap((q) => arrParse()[q].filter((i) => i.at >= 320).map((i) => [q, i.at]))); proj.arrMany = []; proj.selArr = null; await till(() => !big()); }
     // an empty place pressed: none chosen; a plain drag there lays a clip as ever
-    await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, shift); await press(X(130), Y(3)); out.letGo = !arrMany.length; await pull(X(96) + 2, Y(3), X(112) - 2, Y(3)); out.lays = await till(() => where() === "16/48 32 96"); send("w_arredit", 3, 96, 5, 0); await till(() => where() === "16/48 32 ");
+    await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, shift); await press(X(130), Y(3)); out.letGo = !proj.arrMany.length; await pull(X(96) + 2, Y(3), X(112) - 2, Y(3)); out.lays = await till(() => where() === "16/48 32 96"); send("w_arredit", 3, 96, 5, 0); await till(() => where() === "16/48 32 ");
     // a finger: SELECT, the box, then the drag; a tap takes one; a hold opens their list
     frame1(); const sb = hits.find((h) => /^Select: off/.test(h.tip || "")); out.button = !!sb; if (sb) await press(sb.x + 8, sb.y + 4, finger); out.on = selMode; frame1();
-    await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, finger); out.fbox = arrMany.length === 3; await pull(X(52), Y(1), X(52 + 16), Y(1), finger); out.fmove = await till(() => where() === "32/64 48 ");
-    await press(X(52), Y(2), finger); out.ftap = arrMany.length === 2 && !manyAt(2, 48); ev("pointermove", X(36), Y(1), finger); frame1(); ev("pointerdown", X(36), Y(1), finger); await wait(700); out.fhold = !!menu && menu.items.map((q) => q.label).join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE"; ev("pointerup", X(36), Y(1), finger); menu = null; frame1();
-    await pull(X(36), Y(1), X(100), Y(1), finger); out.group2 = await till(() => where() === "96/128 48 "); selMode = false; arrMany = []; selArr = null;
+    await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, finger); out.fbox = proj.arrMany.length === 3; await pull(X(52), Y(1), X(52 + 16), Y(1), finger); out.fmove = await till(() => where() === "32/64 48 ");
+    await press(X(52), Y(2), finger); out.ftap = proj.arrMany.length === 2 && !manyAt(2, 48); ev("pointermove", X(36), Y(1), finger); frame1(); ev("pointerdown", X(36), Y(1), finger); await wait(700); out.fhold = !!menu && menu.items.map((q) => q.label).join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE"; ev("pointerup", X(36), Y(1), finger); menu = null; frame1();
+    await pull(X(36), Y(1), X(100), Y(1), finger); out.group2 = await till(() => where() === "96/128 48 "); selMode = false; proj.arrMany = []; proj.selArr = null;
     // the notes of a clip: four notes, a box from an empty place, dragged a step later and two rows up; undone; copied, cut, pasted
     setArrange(false); ui.tab = 1; const t = 1, c = 7, N = () => clipOf(model, t, c).notes.map((q) => q[0] + ":" + q[2]).sort().join(" "); select(t, c); ui.grid = 0; send("w_set", t, 0, 4, 1); await wait(200); ui.scRows = ui.scRows || []; ui.scRows[t] = 0;
-    for (const [s, p] of [[2, 60], [3, 62], [4, 64], [12, 60]]) send("w_noteput", t, c, s, p, 90, 24); await till(() => clipOf(model, t, c).notes.length === 4); rollKey = -1; frame1(); frame1();
+    for (const [s, p] of [[2, 60], [3, 62], [4, 64], [12, 60]]) send("w_noteput", t, c, s, p, 90, 24); await till(() => clipOf(model, t, c).notes.length === 4); proj.rollKey = -1; frame1(); frame1();
     const grid = () => hits.find((h) => /Click to put a note here|a note .* long, velocity|^$/.test(h.tip || "") && h.dbl && h.menu && h.y > TABY && h.w > 200); out.grid = !!grid();
     const spot = (s, p) => { const G = grid(); for (let y = G.y + 2; y < G.y + G.h; y += 2) for (let x = G.x + 2; x < G.x + G.w; x += 3) { mouse = { x, y }; frame1(); const h = grid(), m = /^(\S+), step (\d+)/.exec((h && h.tip) || ""); if (m && +m[2] === s + 1 && m[1] === noteName(p)) return { x: x + 3, y: y + 1 }; } return null; };
     const a = spot(2, 60), b = spot(4, 64), far = spot(7, 60); out.spots = !!a && !!b && !!far;
@@ -3201,7 +3201,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const cw = (far.x - a.x) / 5, rh = (a.y - b.y) / 4, o = { x: Math.round(a.x - cw), y: Math.round(a.y + rh) }, e = { x: Math.round(b.x + cw), y: Math.round(b.y - rh) };
       await pull(o.x, o.y, e.x, e.y); out.nbox = manyNotes().length === 3 && N() === "12:60 2:60 3:62 4:64";
       await pull(a.x, a.y, Math.round(a.x + cw), Math.round(a.y - 2 * rh)); out.nmove = await till(() => N() === "12:60 3:62 4:64 5:66"); out.nfollow = manyNotes().length === 3; send("w_undo", 0); out.nundo = await till(() => N() === "12:60 2:60 3:62 4:64");
-      noteMany = null; await pull(o.x, o.y, e.x, e.y, finger); out.nfinger = manyNotes().length === 3; await pull(a.x, a.y, Math.round(a.x + cw * 4), a.y, { ...finger }); out.nfmove = await till(() => N() === "12:60 6:60 7:62 8:64"); send("w_undo", 0); await till(() => N() === "12:60 2:60 3:62 4:64");
+      proj.noteMany = null; await pull(o.x, o.y, e.x, e.y, finger); out.nfinger = manyNotes().length === 3; await pull(a.x, a.y, Math.round(a.x + cw * 4), a.y, { ...finger }); out.nfmove = await till(() => N() === "12:60 6:60 7:62 8:64"); send("w_undo", 0); await till(() => N() === "12:60 2:60 3:62 4:64");
       await pull(o.x, o.y, e.x, e.y); await press(far.x, far.y); out.nlet = !manyNotes().length && N() === "12:60 2:60 3:62 4:64";      // (let go, and no note put there)
       await pull(o.x, o.y, e.x, e.y); key("c", 1); key("v", 1); out.npaste = await till(() => N() === "12:60 2:60 3:62 4:64 6:60 7:62 8:64"); key("Delete"); out.ndel = await till(() => N() === "12:60 2:60 3:62 4:64");
       await pull(o.x, o.y, e.x, e.y); key("x", 1); out.ncut = await till(() => N() === "12:60"); key("v", 1); out.ncutPaste = await till(() => N() === "12:60 2:60 3:62 4:64");
@@ -3210,12 +3210,12 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     }
     // notes past the clip's end are not chosen by CHOOSE ALL; with a return shown nothing is pasted into the track behind it; a clip pressed on the timeline is what Delete takes, not notes chosen before
     if (out.spots) {
-      noteMany = null; selNote = null; send("w_noteput", t, c, 40, 60, 90, 24); await till(() => / 40:60|^40:60/.test(N())); mouse = { x: far.x, y: far.y }; menu = null; openListAt(mouse); const all = menu && menu.items.find((q) => q.label === "CHOOSE ALL"); menu = null; if (all) all.pick(); out.all = !!all && manyNotes().length === 4; send("w_toggle", t, c, 40, 60); await till(() => !/40:60/.test(N()));
+      proj.noteMany = null; proj.selNote = null; send("w_noteput", t, c, 40, 60, 90, 24); await till(() => / 40:60|^40:60/.test(N())); mouse = { x: far.x, y: far.y }; menu = null; openListAt(mouse); const all = menu && menu.items.find((q) => q.label === "CHOOSE ALL"); menu = null; if (all) all.pick(); out.all = !!all && manyNotes().length === 4; send("w_toggle", t, c, 40, 60); await till(() => !/40:60/.test(N()));
       notesCopy(false); const n0 = N(); selectStrip(0); notesPaste(8); await wait(250); out.strip = / HOLD LOCKS, NOT NOTES/.test(heard()) && N() === n0; showMaster = false; strip = -1; select(t, c); await wait(60);
       setArrange(true); send("w_arrlay", t, 400, 16, c, 0); await till(() => arrParse()[t].some((i) => i.at === 400)); ui.tab = 1; select(t, c); const ks = clipOf(model, t, c).notes.map((q) => nKey(q[0], q[2])); notesSet(t, c, ks); arrShow(t, arrParse()[t].find((i) => i.at === 400)); lastPick = "item"; key("Delete");
       out.itemFirst = await till(() => !arrParse()[t].some((i) => i.at === 400)) && N() === n0; setArrange(false);
     }
-    noteMany = null; selNote = null; noteCopy = null; arrCopy = null; ui.bopen = bop; arrX = arrX0; arrY = arrY0; lastPtr = touch0; fingers.clear(); two = null; send("w_arrseek", 0); await wait(200);
+    proj.noteMany = null; proj.selNote = null; proj.noteCopy = null; proj.arrCopy = null; ui.bopen = bop; arrX = arrX0; proj.arrY = arrY0; lastPtr = touch0; fingers.clear(); two = null; send("w_arrseek", 0); await wait(200);
     out.at = where(); const want = ["box", "moved", "follow", "down", "undo", "edge", "clicks", "less", "alt", "altChosen", "cut", "paste", "pasted", "del", "plain", "ninety", "cutRefused", "all", "strip", "itemFirst", "letGo", "lays", "button", "on", "fbox", "fmove", "ftap", "fhold", "group2", "grid", "spots", "nbox", "nmove", "nfollow", "nundo", "nfinger", "nfmove", "nlet", "npaste", "ndel", "ncut", "ncutPaste", "nmore", "nmenu"];
     out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join();
     window.fdSelfTest.many586Result = out; console.log("SEVERAL AT ONCE page check", JSON.stringify(out));
@@ -3233,7 +3233,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
     const bop = ui.bopen, tab0 = ui.tab; ui.bopen = false; setArrange(false); send("w_tracktype", t, 3); send("w_arrback"); await wait(500); select(t, 0); frame1(); frame1();
     // a file onto the audio track's slot: its clip, as long as itself, a bar, and the words say so
-    const X = (q) => TOPX + q * CW + 20, Y = rowY(0) + 3, bpm = S.state[1]; await letGo(file("TWO.WAV", 240 / bpm, 0.05), X(t), Y); out.audio = await till(() => !!cl().au && !layWaits.length); out.len = cl().len === 16; out.words = !/COULD NOT/.test(heard()) && /TWO/.test(heard());
+    const X = (q) => TOPX + q * CW + 20, Y = rowY(0) + 3, bpm = S.state[1]; await letGo(file("TWO.WAV", 240 / bpm, 0.05), X(t), Y); out.audio = await till(() => !!cl().au && !proj.layWaits.length); out.len = cl().len === 16; out.words = !/COULD NOT/.test(heard()) && /TWO/.test(heard());
     const snd = JSON.stringify([cl().au, model.tracks[t].sounds]);
     // onto a kit's column with the audio clip chosen: the kit's pad, and the audio track as it was
     const kit = [0, 1, 2, 3, 4, 5].find((q) => tr(q).type === 2), syn = [0, 1, 2, 3, 4, 5].find((q) => tr(q).type === 0 && !smpLike(tr(q)) && !wavesLike(model.tracks[q])); out.have = kit >= 0 && syn >= 0;
@@ -3263,15 +3263,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const press = async (x, y, o = {}) => { ev("pointermove", x, y, o); frame1(); ev("pointerdown", x, y, o); ev("pointerup", x, y, o); await wait(60); frame1(); };
     const pull = async (x, y0, y1, o = {}) => { ev("pointermove", x, y0, o); frame1(); ev("pointerdown", x, y0, o); for (let i = 1; i <= 8; i++) { ev("pointermove", x, y0 + Math.round((y1 - y0) * i / 8), o); frame1(); await wait(15); } ev("pointerup", x, y1, o); await wait(200); frame1(); };
     if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
-    const was = [...Array(ANR).keys()].map(ah), y0 = arrY; setArrange(true); for (let t = 0; t < ANR; t++) if (ah(t)) send("w_arrview", t, 3, 0, 0); await till(() => [...Array(ANR).keys()].every((t) => !ah(t))); arrY = 0; lastPtr = "mouse"; select(5, 0); frame1(); frame1();
+    const was = [...Array(ANR).keys()].map(ah), y0 = proj.arrY; setArrange(true); for (let t = 0; t < ANR; t++) if (ah(t)) send("w_arrview", t, 3, 0, 0); await till(() => [...Array(ANR).keys()].every((t) => !ah(t))); proj.arrY = 0; lastPtr = "mouse"; select(5, 0); frame1(); frame1();
     const btn = (w) => hits.find((h) => new RegExp(w).test(h.tip || "") && h.h === 11), top = SY + LSH + HEAD, b = btn("^Make every track tall enough"); out.button = !!b;
     const at5 = ARY[5] - top; if (b) await press(b.x + 8, b.y + 5); out.tall = await till(() => [0, 1, 2, 3, 4, 5, 6, 7].every((t) => ah(t) === ARSHOW)); out.strips = !ah(8) && !ah(10); frame1(); frame1(); out.stays = Math.abs(ARY[5] - top - at5) <= 1; out.shows = arrRowH(0) >= ARTALL;
-    const b2 = btn("^Every track is tall\\. Click"); out.lit = !!b2; if (b2) await press(b2.x + 8, b2.y + 5, finger); out.small = await till(() => [...Array(ANR).keys()].every((t) => !ah(t))); arrY = 0; frame1(); frame1();
+    const b2 = btn("^Every track is tall\\. Click"); out.lit = !!b2; if (b2) await press(b2.x + 8, b2.y + 5, finger); out.small = await till(() => [...Array(ANR).keys()].every((t) => !ah(t))); proj.arrY = 0; frame1(); frame1();
     // a finger on a track's name, drawn down and up; a tap there chooses it still; a mouse on the name does not change its height
     const x = OX + 20, hd = (t) => { const h = hits.find((q) => new RegExp("^Track " + (t + 1) + " ").test(q.tip || "") && q.click); return h ? { x: h.x + 20, y: h.y + (ARH >> 1) } : null; };
     lastPtr = "touch"; frame1(); let p = hd(1); out.head = !!p && !!x; if (p) { await pull(p.x, p.y, p.y + 60, finger); out.down = ah(1) === ARH + 60; p = hd(1); await pull(p.x, p.y + 30, p.y + 10, finger); out.up = ah(1) === ARH + 40; await press(p.x, p.y, finger); out.tap = sel.t === 1 && ah(1) === ARH + 40; await pull(p.x, p.y + 30, p.y - 200, finger); out.least = ah(1) === 0; }
     lastPtr = "mouse"; frame1(); p = hd(2); if (p) { await pull(p.x, p.y, p.y + 50); out.mouse = ah(2) === 0; }
-    for (let t = 0; t < ANR; t++) if (ah(t) !== was[t]) send("w_arrview", t, 3, 0, was[t]); arrY = y0; lastPtr = ptr0; fingers.clear(); two = null; await wait(200);
+    for (let t = 0; t < ANR; t++) if (ah(t) !== was[t]) send("w_arrview", t, 3, 0, was[t]); proj.arrY = y0; lastPtr = ptr0; fingers.clear(); two = null; await wait(200);
     const want = ["button", "tall", "strips", "stays", "shows", "lit", "small", "head", "down", "up", "tap", "least", "mouse"]; out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join(); out.heard = heard();
     window.fdSelfTest.rows592Result = out; console.log("ROWS' HEIGHTS page check", JSON.stringify(out));
     return out;
@@ -3283,7 +3283,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 6000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await wait(30); await wait(40); frame1(); return !!f(); };
     const heard = () => (flash && flash.text) || "", t = 6, items = () => arrParse()[t].slice().sort((a, b) => a.at - b.at), shape = () => items().map((i) => i.at + "+" + i.len).join(" "), au = (i) => clipOf(model, t, i.clip).au;
     if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
-    const bop = ui.bopen, tab0 = ui.tab, bpm0 = S.state[1], arrX0 = arrX, arrY0 = arrY; ui.bopen = false; arrX = 0; arrY = 0; ui.abwd = 24; setArrange(true); send("w_arrback"); send("w_bpm", 240); send("w_arrloop", 0, 0); send("w_arrgrid", 0, -1); send("w_tracktype", t, 3); await wait(500);
+    const bop = ui.bopen, tab0 = ui.tab, bpm0 = S.state[1], arrX0 = arrX, arrY0 = proj.arrY; ui.bopen = false; arrX = 0; proj.arrY = 0; ui.abwd = 24; setArrange(true); send("w_arrback"); send("w_bpm", 240); send("w_arrloop", 0, 0); send("w_arrgrid", 0, -1); send("w_tracktype", t, 3); await wait(500);
     for (let q = 0; q < 8; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0);
     send("w_arrlay", 0, 0, 256, 0, 0); send("w_audiofrom", t, 3, 0); await till(() => !items().length && (model.tracks[t].afrom | 0) === 3); select(t, 0); frame1(); frame1();
     const rec = () => { frame1(); const h = hits.find((q) => q.y === 5 && q.x < 400 && q.click && (q.tip === recTip() || /^Record .* onto the timeline of /.test(q.tip || ""))); if (h) h.click(); return !!h; };
@@ -3303,7 +3303,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_play", 0); send("w_arrloop", 0, 0); await wait(200);
     // the session shown: into the slot
     setArrange(false); select(t, 3); frame1(); const n0 = items().length; await audioRec(); await till(() => recState() === 2); out.session = !recTl() && (S.live[8] | 0) === 3; await wait(400); await audioRec(); await till(() => recState() === 0); out.slot = await till(() => !!clipOf(model, t, 3).au) && items().length === n0;
-    send("w_play", 0); send("w_bpm", bpm0); ui.bopen = bop; ui.tab = tab0; arrX = arrX0; arrY = arrY0; await wait(200);
+    send("w_play", 0); send("w_bpm", bpm0); ui.bopen = bop; ui.tab = tab0; arrX = arrX0; proj.arrY = arrY0; await wait(200);
     const want = ["tip", "button", "says", "on", "red", "grows", "ends", "landed", "shape", "said", "shown", "sound", "undo", "waits", "stop", "over", "loopSays", "loop", "hears", "session", "slot"]; out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join(); out.items = shape(); out.heard = heard();
     window.fdSelfTest.record593Result = out; console.log("RECORDING ONTO THE TIMELINE page check", JSON.stringify(out));
     return out;
@@ -3333,8 +3333,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       send("w_tracktype", 6, 3); await till(() => tr(6).type === 3); select(6, 0); await wait(100);
       micOpen = async () => { await wait(500); mic = { late: 0, stream: null, src: null }; return true; }; const p3 = audioRec(); await wait(60); await elsewhere(); await p3; mic = null; await wait(200); out.mic = /NOTHING IS BEING RECORDED\.$/.test(heard()) && recState() === 0; micOpen = mic0;
       // what was chosen and what waited
-      pendingKit = { t, until: now + 4000, rev: -1, seen: 0, wants: [] }; pendingFit = { t, c: 0, until: now + 2000 }; padRecAsk = { t, pad: 0, at: performance.now() }; selPt = { t, id: 0, pos: 0 }; selPts = { t, id: 0, pos: new Set([0]) }; rollKey = 40; arrClip[2] = 5;
-      await elsewhere(); out.letGo = !pendingKit && !pendingFit && !padRecAsk && !selPt && !selPts && rollKey < 0 && arrClip[2] < 0;
+      proj.pendingKit = { t, until: now + 4000, rev: -1, seen: 0, wants: [] }; proj.pendingFit = { t, c: 0, until: now + 2000 }; proj.padRecAsk = { t, pad: 0, at: performance.now() }; proj.selPt = { t, id: 0, pos: 0 }; proj.selPts = { t, id: 0, pos: new Set([0]) }; proj.rollKey = 40; proj.arrClip[2] = 5;
+      await elsewhere(); out.letGo = !proj.pendingKit && !proj.pendingFit && !proj.padRecAsk && !proj.selPt && !proj.selPts && proj.rollKey < 0 && proj.arrClip[2] < 0;
       // a project opened here with its own sounds, read slower than its epoch comes
       select(t, 0); slow(60); await loadFile(file("STAYS600.wav")); await till(() => holds("STAYS600")); await wait(200);
       const text = new TextDecoder().decode(await stProject()), ref = /"((?:page|proj)[^"]*STAYS600[^"]*)"/.exec(text), next = text.split(ref ? ref[1] : "?").join("proj:OWN600.wav"), data = new TextEncoder().encode(next);
@@ -3377,10 +3377,10 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   drop565: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", frame1 = () => draw(performance.now());
     const ev = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
-    const t = 6, cl = (c) => clipOf(model, t, c), it = () => arrParse()[t], snd = () => model.tracks[t].sounds || [], landed = async () => { for (let i = 0; i < 60 && layWaits.length; i++) await wait(100); await wait(150); frame1(); };
+    const t = 6, cl = (c) => clipOf(model, t, c), it = () => arrParse()[t], snd = () => model.tracks[t].sounds || [], landed = async () => { for (let i = 0; i < 60 && proj.layWaits.length; i++) await wait(100); await wait(150); frame1(); };
     if (showMaster) { showMaster = false; strip = -1; }
     if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
-    const arrX0 = arrX, arrY0 = arrY, hear0 = ui.hear; ui.hear = false;
+    const arrX0 = arrX, arrY0 = proj.arrY, hear0 = ui.hear; ui.hear = false;
     setArrange(false); mixView = false; rowTop = 0; ui.bopen = true; bcat = "SAMPLES"; bplace = 0; bscroll = 0; send("w_tracktype", t, 3); send("w_arrback"); await wait(500); select(t, 0); await wait(200); frame1();
     const row = (n) => hits.filter((h) => h.drag && h.x < BWID && /, sample[,. ]/.test(h.tip || ""))[n];      // (the starter sounds' rows)
     const pull = async (n, x, y, look) => { mouse = { x: -1, y: -1 }; frame1(); const r = row(n); if (!r) return ""; const rx = r.x + 30, ry = r.y + 4; ev("pointermove", rx, ry); ev("pointerdown", rx, ry); for (let i = 1; i <= 4; i++) { ev("pointermove", rx + (x - rx) * i / 4, ry + (y - ry) * i / 4); frame1(); } const nm = (carry && carry.label) || ""; if (look) look(); ev("pointerup", x, y); await landed(); return nm; };
@@ -3393,12 +3393,12 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.changed = !!b && b !== a && !!cl(2).au && !cl(5).au && sel.c === 2 && heard().startsWith("LOADED " + b + " INTO CLIP 3 OF "); out.ownLength = cl(2).au[2] >= 1 && cl(2).au[2] * (cl(2).len - 1) < cl(2).len * 1.02;      // (the sound's own length, not fitted to bars: 571)
     const au2 = cl(2).au && cl(2).au[0]; send("w_undo", 0); await till(() => cl(2).au && snd()[cl(2).au[0] - 1] === "builtin:0"); out.undoSlot = !!au2 && !!cl(2).au && cl(2).len === len2;
     // the timeline: from the grid's line, as long as the sound, its speed its own; one undo
-    setArrange(true); arrX = 0; arrY = 0; send("w_arrgrid", 0, 2); await wait(400); frame1(); frame1();
+    setArrange(true); arrX = 0; proj.arrY = 0; send("w_arrgrid", 0, 2); await wait(400); frame1(); frame1();
     const n0 = snd().filter(Boolean).length, gx = TOPX + TLW, ax = (p) => gx + Math.round(p * BWD / 16), ay = () => ARY[t] + 6, grid = agrid();
     let mark = false; const c1 = await pull(0, ax(grid * 2) + 3, ay(), () => { const d = window.fdSelfTest.dot(ax(grid * 2), ARY[t] + 4); mark = d[0] > 200 && d[1] > 200; });
     const i1 = it().find((q) => q.at === grid * 2), secs = i1 && i1.len * 15 / S.state[1];
     out.mark = mark; out.laid = c1 === a && it().length === 1 && !!i1 && i1.own && cl(i1.clip).au && cl(i1.clip).len === i1.len && cl(i1.clip).au[2] >= 1 && cl(i1.clip).au[2] * (i1.len - 1) < i1.len + 0.02 * i1.len; out.saidLine = heard().startsWith(a + " IS ON THE TIMELINE OF ") && heard().includes(" AT BAR ");
-    out.itemChosen = !!selArr && selArr.t === t && selArr.at === grid * 2 && secs > 0;
+    out.itemChosen = !!proj.selArr && proj.selArr.t === t && proj.selArr.at === grid * 2 && secs > 0;
     send("w_undo", 0); out.undoLine = await till(() => it().length === 0); send("w_undo", 1); out.redoLine = await till(() => it().length === 1);
     const c2 = await pull(0, ax(grid * 6) + 3, ay()); out.samePlace = c2 === a && it().length === 2 && snd().filter(Boolean).length === n0;
     // on an item: the sound its clip plays changes, the item stays
@@ -3412,9 +3412,9 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     { const r = cv.getBoundingClientRect(), x = ax(grid * 9) + 3, y = ay(), de = new DragEvent("drop", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, bubbles: true, cancelable: true, dataTransfer: dt }); cv.dispatchEvent(de); }
     await till(() => it().some((q) => q.at === grid * 9)); await landed(); const i3 = it().find((q) => q.at === grid * 9), n16 = 1.1 * S.state[1] / 15;
     out.file = !!i3 && i3.len === Math.ceil(n16 - 0.02) && Math.abs(cl(i3.clip).au[2] - i3.len / n16) < 0.01 && cl(i3.clip).name === "DROP565";
-    arrX = arrX0; arrY = arrY0; ui.hear = hear0;
+    arrX = arrX0; proj.arrY = arrY0; ui.hear = hear0;
     out.ok = ["newClip", "changed", "ownLength", "undoSlot", "mark", "laid", "saidLine", "itemChosen", "undoLine", "redoLine", "samePlace", "onItem", "file"].every((k) => out[k]);
-    if (!out.ok) out.seen = { a, b, c1, c2, c3, len2, items: it(), sounds: snd().filter(Boolean).length, said: heard(), waits: layWaits.length };
+    if (!out.ok) out.seen = { a, b, c1, c2, c3, len2, items: it(), sounds: snd().filter(Boolean).length, said: heard(), waits: proj.layWaits.length };
     window.fdSelfTest.drop565Result = out; console.log("A SOUND LET GO ON AN AUDIO TRACK page check", JSON.stringify(out));
     return out;
   },
@@ -3500,7 +3500,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const cmdK = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: MAC, ctrlKey: !MAC, bubbles: true }));
     const nextMenu = async () => { await wait(20); frame1(); return menu; };
     if (showMaster) { showMaster = false; strip = -1; }
-    const t = 1, arrX0 = arrX, arrY0 = arrY; select(t, 0); ui.bopen = false; ui.abwd = 24; setArrange(true); send("w_arrgrid", 4, -1); await wait(400); arrX = 0; arrY = 0; frame1();
+    const t = 1, arrX0 = arrX, arrY0 = proj.arrY; select(t, 0); ui.bopen = false; ui.abwd = 24; setArrange(true); send("w_arrgrid", 4, -1); await wait(400); arrX = 0; proj.arrY = 0; frame1();
     for (const L of rowLanes(t)) if (L.show) send("w_arrview", t, 1, L.param, 0, L.n);
     await wait(400); frame1();
     arrLanesList(t, 200, 200); const first = menu && menu.items[0]; out.addFirst = !!first && first.label === "ADD A LANE" && first.tip === "Add an automation lane to " + names[t];
@@ -3525,8 +3525,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.tall = alaneAt(t, n0).h === 300 && arrLanes(t).some((l) => l.id === n0 && l.h === 300);
     const top = SY + LSH + HEAD, r0 = ARY[0], wr = cv.getBoundingClientRect();
     ev("pointermove", ox0 + 40, top + 30); cv.dispatchEvent(new WheelEvent("wheel", { clientX: wr.left + (ox0 + 40.5) * wr.width / FW, clientY: wr.top + (top + 30.5) * wr.height / H, deltaY: 120, bubbles: true, cancelable: true })); frame1();
-    out.scrolled = arrY > 0 && ARY[0] < r0;
-    arrY = 0; frame1();
+    out.scrolled = proj.arrY > 0 && ARY[0] < r0;
+    proj.arrY = 0; frame1();
     // DELETE THE LANE, and undo
     const del = arrLaneRows(t, n0).find((r) => r.label === "DELETE THE LANE");
     out.delTip = !!del && del.tip === "Take out this lane and every point in it";
@@ -3543,7 +3543,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.rightShown = !!kp && arrange && laneOf(t, kd.id >>> 0, kp.id) >= 0;
     if (kp) { setArrange(false); await wait(200); modWithMenu(2, kp, { x: 300, y: 300 }); }
     out.rightShow = !!menu && menu.items[0].label === "SHOW ITS AUTOMATION LANE"; menu = null;
-    arrX = arrX0; arrY = arrY0;
+    arrX = arrX0; proj.arrY = arrY0;
     out.ok = out.addFirst && out.list && out.added && out.plus && out.plusOpens && out.point && out.tall && out.scrolled && out.delTip && out.deleted && out.undone && out.rightAdd && out.rightShown && out.rightShow;
     window.fdSelfTest.lanes528Result = out; console.log("LANES OF ANY VALUE page check", JSON.stringify(out));
     return out;
@@ -3603,12 +3603,12 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     for (const p of [40, 44, 48]) send("w_arrlane", t, 0, 0, p, 0.5, n); await wait(500); frame1();
     const y0 = lh().y + 1, y1 = lh().y + lh().h - 2;
     await drag(bx(38), y0, bx(46), y1);
-    out.box = !!selPts && selPts.pos.size === 2 && selPts.pos.has(40) && selPts.pos.has(44) && lastPick === "points";
+    out.box = !!proj.selPts && proj.selPts.pos.size === 2 && proj.selPts.pos.has(40) && proj.selPts.pos.has(44) && lastPick === "points";
     await drag(bx(46), y0, bx(50), y1, { shiftKey: true });
-    out.shiftAdds = !!selPts && selPts.pos.size === 3 && selPts.pos.has(48);
+    out.shiftAdds = !!proj.selPts && proj.selPts.pos.size === 3 && proj.selPts.pos.has(48);
     arrPointMenu(t, n, 44); out.menuRow = !!menu && menu.items[0].label === "DELETE THE POINTS"; menu = null;
     key("Delete"); await wait(500); frame1();
-    out.deleted = pos() === "17,18" && heard() === "3 POINTS OF LEVEL ARE TAKEN OUT." && !selPts;
+    out.deleted = pos() === "17,18" && heard() === "3 POINTS OF LEVEL ARE TAKEN OUT." && !proj.selPts;
     cmdK("z"); await wait(700); frame1();
     out.deleteUndo = pos() === "17,18,40,44,48";
     arrX = arrX0;
@@ -3778,8 +3778,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
     const mid = { button: 1, buttons: 4 }, wheel = (x, y, dx, dy, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new WheelEvent("wheel", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, deltaX: dx, deltaY: dy, bubbles: true, cancelable: true, ...o })); frame1(); };
     const fin = (id, type, x, y) => ev(type, x, y, { pointerId: id, pointerType: "touch", isPrimary: id === 11 });
-    const arrX0 = arrX, arrY0 = arrY, t = 1, from = (x = 300, y = 120) => { arrX = x; arrY = y; frame1(); };
-    const moved = (dx, dy) => Math.round(arrX) === 300 + dx && Math.round(arrY) === 120 + dy;
+    const arrX0 = arrX, arrY0 = proj.arrY, t = 1, from = (x = 300, y = 120) => { arrX = x; proj.arrY = y; frame1(); };
+    const moved = (dx, dy) => Math.round(arrX) === 300 + dx && Math.round(proj.arrY) === 120 + dy;
     if (showMaster) { showMaster = false; strip = -1; }
     if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
     ui.bopen = false; ui.abwd = 96; setArrange(true); send("w_arrview", t, 0, 0); send("w_arrview", t, 1, 0, 1); await wait(400);
@@ -3791,7 +3791,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const up = (x, y) => { ev("pointerup", x, y, { button: 1, buttons: 0 }); frame1(); };
     drag2(X, Y, -40, -24); out.midTimeline = moved(40, 24); up(X - 40, Y - 24);
     from(); drag2(TX, Y, 40, 24); out.midList = moved(-40, -24); up(TX + 40, Y + 24);
-    from(); drag2(X, ry, 0, -20); out.midRuler = BWD > 96 && Math.round(arrY) === 120; up(X, ry - 20); await wait(300); ui.abwd = 96; send("w_arrgrid", -1, 3); await wait(200);
+    from(); drag2(X, ry, 0, -20); out.midRuler = BWD > 96 && Math.round(proj.arrY) === 120; up(X, ry - 20); await wait(300); ui.abwd = 96; send("w_arrgrid", -1, 3); await wait(200);
     // two fingers
     const two2 = (x, y, dx, dy) => { fin(11, "pointerdown", x - 10, y); fin(12, "pointerdown", x + 10, y); for (let i = 1; i <= 4; i++) { fin(11, "pointermove", x - 10 + dx * i / 4, y + dy * i / 4); fin(12, "pointermove", x + 10 + dx * i / 4, y + dy * i / 4); frame1(); } };
     const lift = (x, y) => { fin(11, "pointerup", x - 10, y); fin(12, "pointerup", x + 10, y); frame1(); };
@@ -3803,15 +3803,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     from(); wheel(X, Y, 0, 60, { shiftKey: true }); out.wheelShift = moved(30, 0);
     from(); wheel(X, Y, 60, 2); out.wheelSide = moved(30, 0);
     from(); wheel(TX, Y, 0, 60); out.wheelList = moved(0, 30);
-    from(); wheel(X, Y, 0, -60, MAC ? { metaKey: true } : { ctrlKey: true }); out.wheelZoom = BWD > 96 && Math.round(arrY) === 120; await wait(450); ui.abwd = 96;
+    from(); wheel(X, Y, 0, -60, MAC ? { metaKey: true } : { ctrlKey: true }); out.wheelZoom = BWD > 96 && Math.round(proj.arrY) === 120; await wait(450); ui.abwd = 96;
     // the follow waits: the playhead out of sight to the left, the view held
     send("w_arrloop16", 0, 0); send("w_arrseek16", 0); await wait(200); send("w_play", 1); await wait(300);
     from(600); const px = () => (S.state[9] + S.state[12]) * BWD - arrX; out.follows = px() >= 0;
     two2(X, Y, -600, 0); await wait(200); frame1(); out.twoHolds = px() < 0; lift(X - 600, Y); frame1(); out.twoBack = px() >= 0;
     drag2(X, Y, -600, 0); await wait(200); frame1(); out.midHolds = px() < 0; up(X - 600, Y); out.midBack = px() >= 0;
     send("w_play", 0); await wait(300);
-    from(); projectGone(); out.topAgain = arrY === 0;
-    arrX = arrX0; arrY = arrY0;
+    from(); projectGone(); out.topAgain = proj.arrY === 0;
+    arrX = arrX0; proj.arrY = arrY0;
     out.ok = ["tall", "midTimeline", "midList", "midRuler", "twoTimeline", "twoList", "twoDone", "wheelRows", "wheelSmall", "wheelShift", "wheelSide", "wheelList", "wheelZoom", "follows", "twoHolds", "twoBack", "midHolds", "midBack", "topAgain"].every((k) => out[k]);
     window.fdSelfTest.pan557Result = out; console.log("THE ARRANGER PANNED BOTH WAYS page check", JSON.stringify(out));
     return out;
@@ -3820,9 +3820,9 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   // one's filled with it; the chosen track's header in the session filled with it. -> fdSelfTest.colour558Result
   colour558: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), hex = (d) => "#" + d.map((v) => v.toString(16).padStart(2, "0")).join("");
-    const want = ["#ff6e14", "#ffaa00", "#ffe61e", "#96eb28", "#1edcbe", "#3caaff", "#8282ff", "#b45aff"], arrY0 = arrY, dot = (x, y) => hex(window.fdSelfTest.dot(x, y));
+    const want = ["#ff6e14", "#ffaa00", "#ffe61e", "#96eb28", "#1edcbe", "#3caaff", "#8282ff", "#b45aff"], arrY0 = proj.arrY, dot = (x, y) => hex(window.fdSelfTest.dot(x, y));
     if (showMaster) { showMaster = false; strip = -1; }
-    ui.bopen = false; setArrange(true); arrY = 0; await wait(300); frame1();
+    ui.bopen = false; setArrange(true); proj.arrY = 0; await wait(300); frame1();
     const ox = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x;
     out.rows = []; out.heads = [];
     for (let t = 0; t < 8; t++) {
@@ -3832,7 +3832,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     setArrange(false); for (let t = 0; t < 8; t++) send("w_launch", t, -1); await wait(500);      // (on their sessions: grey while they follow the arrangement, 564)
     for (let t = 0; t < 8; t++) { select(t, 0); mouse = { x: -1, y: -1 }; frame1(); out.heads.push(dot(ox + t * CW + 8, SY + 2) === want[t]); }
     send("w_arrback"); await wait(300);
-    arrY = arrY0;
+    proj.arrY = arrY0;
     out.ok = out.rows.every((v) => v) && out.heads.every((v) => v);
     window.fdSelfTest.colour558Result = out; console.log("THE TRACKS' COLOURS page check", JSON.stringify(out));
     return out;
@@ -3842,7 +3842,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   // everywhere, said, a step of undo each; DEFAULT gives its own back. -> fdSelfTest.colour559Result
   colour559: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
-    const hex = (d) => "#" + d.map((v) => v.toString(16).padStart(2, "0")).join(""), dot = (x, y) => hex(window.fdSelfTest.dot(x, y)), t = 1, arrY0 = arrY;
+    const hex = (d) => "#" + d.map((v) => v.toString(16).padStart(2, "0")).join(""), dot = (x, y) => hex(window.fdSelfTest.dot(x, y)), t = 1, arrY0 = proj.arrY;
     const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
     const click = async (x, y) => { ev("pointermove", x, y); ev("pointerdown", x, y); ev("pointerup", x, y); await wait(500); frame1(); };
     const rclick = (x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new MouseEvent("contextmenu", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 2, bubbles: true, cancelable: true })); frame1(); };
@@ -3860,7 +3860,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.sky = !menu && model.tracks[t].col === 5 && tcol(t) === PAL[5] && heard() === nm() + " IS NOW SKY.";
     send("w_launch", t, -1); await wait(400); mouse = { x: -1, y: -1 }; frame1(); out.header = dot(TOPX + t * CW + 8, SY + 2) === PAL[5]; send("w_arrback"); await wait(400);      // (on its session: grey while it follows its arrangement, 564)
     // the arranger's row: the same list
-    setArrange(true); arrY = 0; await wait(300); frame1(); const ax = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x;
+    setArrange(true); proj.arrY = 0; await wait(300); frame1(); const ax = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x;
     mouse = { x: -1, y: -1 }; frame1(); out.arrRow = dot(ax + 1, ARY[t] + 1) === PAL[5];
     s = await open(ax + 25, ARY[t] + 6); out.markOne = s.length === 9 && marks() === "SKY"; if (s[8]) await click(s[8].x + 6, s[8].y + 6);
     out.purple = model.tracks[t].col === 7 && heard() === nm() + " IS NOW PURPLE.";
@@ -3868,7 +3868,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     await undo(); out.undoOne = model.tracks[t].col === 5; await undo(); out.undoTwo = model.tracks[t].col === undefined && tcol(t) === PAL[t];
     send("w_trackcol", t, 5); await wait(400); s = await open(ax + 25, ARY[t] + 6); if (s[0]) await click(s[0].x + 6, s[0].y + 6);
     out.back = model.tracks[t].col === undefined && heard() === nm() + " IS NOW AMBER.";
-    arrY = arrY0;
+    proj.arrY = arrY0;
     out.ok = ["row", "nine", "fours", "shown", "markDefault", "sky", "header", "arrRow", "markOne", "purple", "undoOne", "undoTwo", "back"].every((k) => out[k]);
     window.fdSelfTest.colour559Result = out; console.log("A TRACK'S OWN COLOUR page check", JSON.stringify(out));
     return out;
@@ -3882,10 +3882,10 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "";
     const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
     const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
-    const arrX0 = arrX, arrY0 = arrY, t = 1, base = 512, ah = (q) => (rowTl(q) && rowTl(q).ah) | 0;
+    const arrX0 = arrX, arrY0 = proj.arrY, t = 1, base = 512, ah = (q) => (rowTl(q) && rowTl(q).ah) | 0;
     if (showMaster) { showMaster = false; strip = -1; }
     if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
-    ui.bopen = false; ui.abwd = 96; setArrange(true); arrY = 0; send("w_arrgrid", 0, 3); await wait(400); frame1(); frame1();
+    ui.bopen = false; ui.abwd = 96; setArrange(true); proj.arrY = 0; send("w_arrgrid", 0, 3); await wait(400); frame1(); frame1();
     const ox0 = (hits.find((q) => /^The loop is (on|off)\./.test(q.tip || "")) || { x: OX }).x, gx = TLW + ox0, small = ARH, off0 = () => { mouse = { x: -1, y: -1 }; frame1(); };
     const edgeOf = (q) => hits.filter((h) => (h.tip || "").startsWith(rowName(q) + " is ") && h.cursor === "ns-resize").pop();
     const pull = async (q, to) => { off0(); const h = edgeOf(q), dy = to - arrRowH(q), y = h.y + 1; ev("pointermove", ox0 + 40, y); ev("pointerdown", ox0 + 40, y); for (let i = 1; i <= 4; i++) { ev("pointermove", ox0 + 40, y + Math.round(dy * i / 4)); frame1(); } ev("pointerup", ox0 + 40, y + dy); await wait(400); off0(); };
@@ -3914,8 +3914,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // a return's row: its height, its tint
     const r0 = ah(8); send("w_arrview", 8, 3, 0, 60); await wait(400); off0(); out.strip = r0 === 0 && arrRowH(8) === 60 && arrMini(8, { clip: 0 }) === false; send("w_arrview", 8, 3, 0, 0); await wait(300);
     // scrolled away: no handle over the ruler
-    send("w_arrview", 0, 3, 0, 432); await wait(400); arrY = 425; off0(); const top = SY + LSH + HEAD; out.clear = hits.filter((h) => h.cursor === "ns-resize" && h.x < gx && / dots tall\. Drag its lower edge/.test(h.tip || "")).every((h) => h.y >= top && h.y + h.h <= TABY);
-    arrX = arrX0; arrY = arrY0;
+    send("w_arrview", 0, 3, 0, 432); await wait(400); proj.arrY = 425; off0(); const top = SY + LSH + HEAD; out.clear = hits.filter((h) => h.cursor === "ns-resize" && h.x < gx && / dots tall\. Drag its lower edge/.test(h.tip || "")).every((h) => h.y >= top && h.y + h.h <= TABY);
+    arrX = arrX0; proj.arrY = arrY0;
     out.ok = ["tip", "tall", "high", "low", "mid", "none", "loop", "under40", "small", "kit", "strip", "clear"].every((q) => out[q]);
     window.fdSelfTest.tall560Result = out; console.log("TALL ROWS AND THEIR NOTES page check", JSON.stringify(out));
     return out;
@@ -3926,13 +3926,13 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   sound561: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now());
     const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
-    const arrX0 = arrX, arrY0 = arrY, t = 7, base = 512, AH = 100, ph = AH - 17;
+    const arrX0 = arrX, arrY0 = proj.arrY, t = 7, base = 512, AH = 100, ph = AH - 17;
     if (showMaster) { showMaster = false; strip = -1; }
     if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
     ui.bopen = false; ui.abwd = 96; setArrange(true); send("w_arrgrid", 0, 3); send("w_tracktype", t, 3, 0); await wait(500);
     const sound = (lv) => { const d = new Float32Array(44100); for (let i = 0; i < d.length; i++) d[i] = lv[Math.floor(i * 4 / d.length)] * (i % 8 < 4 ? 1 : -1); return d; };      // a second in four steps of loudness
     send("w_sample", t, 0, sound([0.8, 0.4, 0.2, 0]), "S561A", 1); send("w_audioclip", t, 0, 0, 0, 0); send("w_cliplen", t, 0, 16); await wait(500);
-    send("w_arrlay", t, base, 32, 0, 0); send("w_arrview", t, 3, 0, AH); await wait(500); arrX = base * 6 - 60; arrY = 1e6; mouse = { x: -1, y: -1 };
+    send("w_arrlay", t, base, 32, 0, 0); send("w_arrview", t, 3, 0, AH); await wait(500); arrX = base * 6 - 60; proj.arrY = 1e6; mouse = { x: -1, y: -1 };
     const pm = node.port.postMessage; let asks = 0; node.port.postMessage = function (m, ...a) { if (m && m.peaks) asks++; return pm.call(this, m, ...a); };
     try {
       frame1(); await wait(400); frame1(); frame1();
@@ -3949,7 +3949,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const a1 = asks; send("w_sample", t, 0, sound([0.2, 0.2, 0.8, 0.8]), "S561B", 1); await wait(500); frame1(); await wait(400); frame1(); out.again = asks > a1 && all([[18, 0.2], [26, 0.8]]);
       send("w_arrview", t, 3, 0, 30); await wait(300); frame1(); out.low = arrRowH(t) === Math.max(30, ARH) && tall(18) === 0;
     } finally { delete node.port.postMessage; }
-    arrX = arrX0; arrY = arrY0;
+    arrX = arrX0; proj.arrY = arrY0;
     out.ok = ["stretched", "once", "kept", "part", "rev", "free", "offset", "again", "low"].every((q) => out[q]);
     window.fdSelfTest.sound561Result = out; console.log("THE SOUND IN A TALL ROW page check", JSON.stringify(out));
     return out;
@@ -4031,7 +4031,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
           select(kt, sel.c); const row = browserItems("RACKS").find((r) => r.fxr === k); out.fxrRowNoKit = !!row && !row.kit;
           keptMenu("kit", k); out.fxrMenuTitle = menu ? menu.title : ""; menu = null;
           ui.hear = true; if (row) { bsel = row.kind + row.label; await hearChoose(row, true); await wait(600); }
-          out.fxrClick = !!row && !kitTry && !kitHear && tK(kt) === ktWas && kept() && /DOUBLE-CLICK OR DRAG TO LOAD IT/.test(heard()); out.fxrClickSaid = heard().slice(0, 90);
+          out.fxrClick = !!row && !proj.kitTry && !kitHear && tK(kt) === ktWas && kept() && /DOUBLE-CLICK OR DRAG TO LOAD IT/.test(heard()); out.fxrClickSaid = heard().slice(0, 90);
           kitTryEnd(false);
           const loadOnRow = async () => { keptMenu("kit", k); const lo = menu && menu.items.find((r) => /^LOAD ON/.test(r.label)), l = lo ? lo.label : ""; menu = null; askBox = null; if (lo) { lo.pick(); await wait(700); } return l; };
           const bWas2 = sxKinds(1); selectStrip(1);
@@ -4875,15 +4875,15 @@ const stProject = () => KEEP ? Promise.resolve(undefined) : stPort({ save: "auto
 const stSame = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
 function stLook() {                                     // what the page has chosen, shows, holds and keeps, outside the project
   return { t: sel.t, c: sel.c, seldev, showMaster, strip, arrange, mixView, lastHalf, lastFlat, bigKey, focusKind, lastPick, ui: JSON.parse(JSON.stringify(ui)),
-    bc: bcat, bsel, bscroll, kplace, scrollX, clipboard, arrClip: arrClip.slice(), presets: library.presets.slice(), kits: library.kits.slice(),
+    bc: bcat, bsel, bscroll, kplace, scrollX, clipboard, arrClip: proj.arrClip.slice(), presets: library.presets.slice(), kits: library.kits.slice(),
     samples: new Map(userSamples), play: !!S && S.state[0] > 0, rec: !!S && (S.state[8] & 2) > 0 };
 }
 function stLookBack(w) {                                // menus shut, keys and gestures let go, kits no longer heard; then all of w set back
-  menu = null; askBox = null; bakeWin = null; nameSpot = null; arrY = 0; if (edit) renameEnd(false);
-  carry = null; drag = null; loopDrag = null; selArr = null; selPt = null; selPts = null; arrBox = null; arrPen = null; ownTo = null; stepsHeld = false; lockStep = -1; lockSet.clear();
+  menu = null; askBox = null; bakeWin = null; nameSpot = null; proj.arrY = 0; if (edit) renameEnd(false);
+  carry = null; drag = null; loopDrag = null; proj.selArr = null; proj.selPt = null; proj.selPts = null; arrBox = null; arrPen = null; proj.ownTo = null; stepsHeld = false; lockStep = -1; lockSet.clear();
   for (const [k, h] of held) { held.delete(k); send("w_pad", h[0], h[1], 0); }
   altHeld = cmdHeld = shiftHeld = false; mods = { shift: false, cmd: false }; gest.begin();
-  if (kitHear || kitTry) kitTryEnd(true);
+  if (kitHear || proj.kitTry) kitTryEnd(true);
   library.presets = w.presets.slice(); library.kits = w.kits.slice();
   for (const k of [...userSamples.keys()]) if (!w.samples.has(k)) userSamples.delete(k);
   for (const [k, v] of w.samples) userSamples.set(k, v);
@@ -4893,7 +4893,7 @@ function stLookBack(w) {                                // menus shut, keys and 
   for (const k of Object.keys(ui)) if (!(k in w.ui)) delete ui[k];
   Object.assign(ui, JSON.parse(JSON.stringify(w.ui)));
   mixView = w.mixView; lastHalf = w.lastHalf; lastFlat = w.lastFlat; bigKey = w.bigKey; bcat = w.bc; bsel = w.bsel; bscroll = w.bscroll;
-  kplace = w.kplace; scrollX = w.scrollX; clipboard = w.clipboard; arrClip.splice(0, arrClip.length, ...w.arrClip);
+  kplace = w.kplace; scrollX = w.scrollX; clipboard = w.clipboard; proj.arrClip.splice(0, proj.arrClip.length, ...w.arrClip);
   select(w.t, w.c); showMaster = false; strip = -1; if (w.showMaster && w.strip >= 0) selectStrip(w.strip);
   seldev = w.seldev; focusKind = w.focusKind; lastPick = w.lastPick;
   draw(performance.now());
@@ -4916,7 +4916,7 @@ if (window.fdSelfTest)
             flash = fl;                                 // (the restore's own words are not the test's)
             await new Promise((z) => setTimeout(z, 300));
           }
-          stLookBack(look); selMode = false; arrMany = []; itemBox = null; manyGhost = null; noteMany = null; noteBox = null; noteCopy = null; arrCopy = null;
+          stLookBack(look); selMode = false; proj.arrMany = []; proj.itemBox = null; proj.manyGhost = null; proj.noteMany = null; proj.noteBox = null; proj.noteCopy = null; proj.arrCopy = null;
           for (let i = 0; i < 20 && S && (S.state[0] > 0 !== look.play || (S.state[8] & 2) > 0 !== look.rec); i++) await new Promise((z) => setTimeout(z, 100));
           restored.project = stSame(await stProject(), text);
           restored.look = stLookDiff(look, stLook());

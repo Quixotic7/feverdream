@@ -16,9 +16,9 @@ const notesFrom = (t) => (model ? model.tracks.map((k, i) => (i !== t && (evsOf(
 function audioFromMenu(t, x, y) {
   const name = trackName(t), a = afOf(t);
   const pick = (v, words) => async () => {
-    const no = projNo;
+    const forProj = proj;
     if (v <= 2 && !engine && monOf(t) === 1 && !(await micOpen())) return;
-    if (no !== projNo) return otherSaid();
+    if (forProj !== proj) return otherSaid();
     send("w_audiofrom", t, v, -1);
     say(name + (tr(t).type === 3 ? " NOW RECORDS " : " NOW TAKES IN ") + words + (monOf(t) === 0 && v !== 3 ? ". IT IS NOT HEARD THROUGH " + name + ": MONITOR IS OFF." : "."));
   };
@@ -34,9 +34,9 @@ function audioFromMenu(t, x, y) {
 function monitorSet(t, m) {
   const name = trackName(t), audio = tr(t).type === 3, ext = afOf(t) <= 2 && (audio ? m > 0 : m === 1);     // (on a track with notes, only IN lets its audio input in)
   const go = async () => {
-    const no = projNo;
+    const forProj = proj;
     if (ext && !engine && !(await micOpen())) return;
-    if (no !== projNo) return otherSaid();
+    if (forProj !== proj) return otherSaid();
     send("w_audiofrom", t, -1, m);
     const j = S.state[8] | 0, howl = ext && engine && (j & 32) > 0 && ((j & 128) > 0 || !(j & 64));
     say(name + ": MONITOR " + MON_WORD[m] + (!audio ? (m === 0 ? ". IT HEARS NO MIDI FROM; THE CONTROL CHANNEL STILL PLAYS IT WHILE IT IS CHOSEN." : m === 1 ? ". IT ALWAYS HEARS ITS MIDI FROM" + (afOf(t) !== AF_NONE ? ", AND ITS AUDIO INPUT." : ".") : ". IT HEARS ITS MIDI FROM WHILE IT IS THE CHOSEN TRACK.")
@@ -227,7 +227,7 @@ function drawFns(t, c, y, bottom, col, ox) {
 // The clip editor. Notes sit on steps: across is the clip's steps, up and down is pitch (a kit: its pads). Click an
 // empty place for a note and a note to take it out; drag a note sideways for its length. The lane underneath is each
 // step's velocity. The wheel or the middle button moves the view.
-let rollTop = 0, rollX = 0, rollKey = -1;
+let rollTop = 0, rollX = 0;
 const ORDW = ["root", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th"];
 // An audio track's clip: its sound large, the stretch of it that plays, and how long that stretch lasts.
 // What can be done to an audio clip's sound (docs/M0-AUDIT.md 121): the list a right-click on its picture opens, and SOUND at the left
@@ -321,19 +321,18 @@ function drawAudioClip() {
 const SPEEDS = ["1/16X", "1/8X", "1/4X", "1/2X", "3/4X", "1X", "3/2X", "2X"], STEPLEN = ["a whole note", "a half note", "a quarter note", "an eighth note", "an eighth-note triplet", "a sixteenth note", "a sixteenth-note triplet", "a thirty-second note"];
 // ---- several notes chosen at once (the owner, 19 December; 587): a box drawn from an empty place of the note grid, by the mouse or a finger; Shift and a click
 // one more or one less. noteMany: { t, c, set } of "step:pitch"; null: none, or one, which is selNote
-let noteMany = null, noteBox = null, noteCopy = null;      // noteBox: { u0, u1, r0, r1, base }, in parts of a step and rows; noteCopy: { notes, t, c, next, cb, ac }
 const nKey = (s, p) => s + ":" + p;
 function manyNotes(t = sel.t, c = sel.c) {              // the chosen notes of the clip shown, as the project has them now; none unless there are two
-  if (!noteMany || noteMany.t !== t || noteMany.c !== c || noteMany.set.size < 2 || !model) return [];
-  return clipOf(model, t, c).notes.filter((n) => noteMany.set.has(nKey(n[0], n[2])));
+  if (!proj.noteMany || proj.noteMany.t !== t || proj.noteMany.c !== c || proj.noteMany.set.size < 2 || !model) return [];
+  return clipOf(model, t, c).notes.filter((n) => proj.noteMany.set.has(nKey(n[0], n[2])));
 }
 function notesSet(t, c, keys) {
-  noteMany = keys.length > 1 ? { t, c, set: new Set(keys) } : null;
-  if (keys.length) { const [s, p] = keys[0].split(":").map(Number); selNote = { t, c, s, p }; } else selNote = null;
+  proj.noteMany = keys.length > 1 ? { t, c, set: new Set(keys) } : null;
+  if (keys.length) { const [s, p] = keys[0].split(":").map(Number); proj.selNote = { t, c, s, p }; } else proj.selNote = null;
   lastPick = "notes";
 }
-const notesSay = () => say(noteMany ? noteMany.set.size + " NOTES ARE CHOSEN. DRAG ONE: THEY ALL MOVE." : selNote ? "ONE NOTE IS CHOSEN." : "NO NOTE IS CHOSEN.");
-const noteClipNo = (t, c) => (ownTo && ownTo.t === t && ownTo.from === c ? ownTo.to : c);      // (the first change under a linked item makes the item's clip its own, 362)
+const notesSay = () => say(proj.noteMany ? proj.noteMany.set.size + " NOTES ARE CHOSEN. DRAG ONE: THEY ALL MOVE." : proj.selNote ? "ONE NOTE IS CHOSEN." : "NO NOTE IS CHOSEN.");
+const noteClipNo = (t, c) => (proj.ownTo && proj.ownTo.t === t && proj.ownTo.from === c ? proj.ownTo.to : c);      // (the first change under a linked item makes the item's clip its own, 362)
 function notesMove(t, c, du, to, copy) {                // to: the pitch each goes to, by its pitch
   const ns = manyNotes(t, c); if (!ns.length) return;
   if (send("w_notegroup", t, c, copy ? 1 : 0, du, ns.map((n) => [n[0], n[2], to(n[2])])) === false) return;
@@ -344,17 +343,17 @@ function notesMove(t, c, du, to, copy) {                // to: the pitch each go
 function notesDel() {
   const ns = manyNotes(); if (!ns.length) return false;
   if (send("w_notegroup", sel.t, sel.c, 2, 0, ns.map((n) => [n[0], n[2], n[2]])) === false) return true;
-  noteMany = null; selNote = null; say(ns.length + " NOTES ARE DELETED. UNDO BRINGS THEM BACK."); return true;
+  proj.noteMany = null; proj.selNote = null; say(ns.length + " NOTES ARE DELETED. UNDO BRINGS THEM BACK."); return true;
 }
 function notesCopy(cut) {                               // true: there were several to copy
   const ns = manyNotes(); if (!ns.length) return false;
   const a = Math.min(...ns.map((n) => n[0])), b = Math.max(...ns.map((n) => n[0] + Math.max(1, Math.ceil((n[1] + n[4]) / 24))));
-  noteCopy = { notes: ns.map((n) => [...n]), t: sel.t, c: sel.c, at: a, span: Math.ceil((b - a) / 4) * 4, next: a + (cut ? 0 : Math.ceil((b - a) / 4) * 4), cb: clipboard, ac: arrCopy };
+  proj.noteCopy = { notes: ns.map((n) => [...n]), t: sel.t, c: sel.c, at: a, span: Math.ceil((b - a) / 4) * 4, next: a + (cut ? 0 : Math.ceil((b - a) / 4) * 4), cb: clipboard, ac: proj.arrCopy };
   if (cut) notesDel();
   say(ns.length + " NOTES ARE " + (cut ? "CUT. " : "COPIED. ") + CMDKEY.toUpperCase() + "+V PASTES THEM" + (cut ? "." : " AFTER THEMSELVES, OR AT THE SAME STEPS OF ANOTHER CLIP.")); return true;
 }
 function notesPaste(at = -1) {                          // at: the step the first goes to; else after themselves, or in another clip at the steps they had
-  const q = noteCopy, t = sel.t, c = sel.c; if (!q) return say("NO NOTES ARE COPIED YET.");
+  const q = proj.noteCopy, t = sel.t, c = sel.c; if (!q) return say("NO NOTES ARE COPIED YET.");
   if (showMaster && strip >= 0) return say(SNAME[strip] + "'S CLIPS HOLD LOCKS, NOT NOTES: NOTHING IS PASTED THERE.");      // (never into the track hidden behind it, 598)
   if (tr(t).type === 3 || !clipOf(model, t, c)) return say("NOTES ARE PASTED INTO A CLIP OF NOTES.");
   if ((tr(t).type === 2) !== (tr(q.t).type === 2)) return say("A KIT'S NOTES ARE ITS PADS: THEY PASTE INTO A KIT'S CLIP, AND OTHER NOTES INTO OTHERS.");
@@ -366,7 +365,8 @@ function notesPaste(at = -1) {                          // at: the step the firs
   whenDone(() => { if (sel.t === t && sel.c === c2) notesSet(t, c2, keys); });
   say(q.notes.length + " NOTES ARE PASTED AT STEP " + (s0 + 1) + ".");
 }
-let selNote = null, noteHand = null;                    // the chosen note { t, c, s, p }; a note being moved or stretched, drawn where it would land
+const noteLetGo = () => { proj.selNote = null; }, notesLetGo = () => { proj.noteMany = null; };      // none chosen in the clip: the note, several
+let noteHand = null;      // a note being moved or stretched, drawn where it would land
 // A list's button, as the lanes' VELOCITY: its value and a caret; a click opens its list
 function dropBtn(x, y, w, label, col, o) {
   const over = hit(x, y, w, 13, o), ink = over ? col : INK;
@@ -530,9 +530,9 @@ function drawClip() {
   const rows = isKit ? NPAD : rowList ? rowList.length : 128, pitchOf = (r) => isKit ? 36 + r : rowList ? rowList[r] : 127 - r;
   const rowOf = (p) => { if (isKit) return p - 36; if (!rowList) return 127 - p; let i = 0; while (i < rowList.length - 1 && rowList[i] > p) i++; return i; };
   const vis = Math.max(1, Math.min(rows, Math.floor((vy - gy - 1) / RH))), cwFit = Math.max(8, Math.min(28, Math.floor((W - gx - 8) / vlen))), cw = ui.cw >= 2 && ui.cw <= 48 ? ui.cw | 0 : cwFit, cols = Math.max(1, Math.min(vlen, Math.floor((W - gx - 8) / cw)));
-  if (rollKey !== S.at + only * 4096) {                 // a clip just chosen, or its rows: its notes in the middle
-    if ((rollKey & 4095) !== S.at) rollX = 0;
-    rollKey = S.at + only * 4096;
+  if (proj.rollKey !== S.at + only * 4096) {                 // a clip just chosen, or its rows: its notes in the middle
+    if ((proj.rollKey & 4095) !== S.at) rollX = 0;
+    proj.rollKey = S.at + only * 4096;
     const ps = notes.map((n) => n.p), mid = ps.length ? (Math.min(...ps) + Math.max(...ps)) / 2 : 60;
     rollTop = isKit ? 0 : rowOf(Math.round(mid)) - vis / 2;
   }
@@ -637,7 +637,7 @@ function drawClip() {
     let bx = IW + 3;
     text(bx, by + 2, "SCALE"); bx += tw("SCALE") + 5;
     segBar(bx, by, sw, sl, cur, ["Global: this track follows the project's scale, " + pj + ", set at the top of the page", "Track: this track has a scale of its own, over the project's. It begins as the project's", "Off: this track has no scale. Every row is a lane, and its pads on the Move play every semitone"],
-      (i) => { if (i === cur) return; send("w_set", t, 0, 4, SRC[i]); rollKey = -1; say(i === 0 ? name + " FOLLOWS THE PROJECT'S SCALE: " + pj + "." : i === 1 ? name + " HAS A SCALE OF ITS OWN: " + (ssrc === 2 ? scName : pj) + "." : name + " HAS NO SCALE: EVERY ROW IS A LANE."); }, col);
+      (i) => { if (i === cur) return; send("w_set", t, 0, 4, SRC[i]); proj.rollKey = -1; say(i === 0 ? name + " FOLLOWS THE PROJECT'S SCALE: " + pj + "." : i === 1 ? name + " HAS A SCALE OF ITS OWN: " + (ssrc === 2 ? scName : pj) + "." : name + " HAS NO SCALE: EVERY ROW IS A LANE."); }, col);
     corners(bx, sw[0] + sw[1] + sw[2]); bx += sw[0] + sw[1] + sw[2] + 4;
     if (ssrc === 2) {                                   // its own: the root and the scale are buttons, with the lists the top of the page has
       const rn = NOTEN[sroot], sn = SCALEN[ssc] || "", rw = tw(rn) + 9, snw = tw(sn) + 9, rx0 = bx, sx0 = bx + rw + 1;
@@ -661,9 +661,9 @@ function drawClip() {
   // longer or shorter. It is drawn where it would land, and lands when it is let go. A press and release chooses it;
   // a double-click or Delete takes it out. A click on nothing puts a note there.
   const SNAP = [24, 12, 1][Math.max(0, Math.min(2, ui.grid | 0))], posOf = (n) => n.s * 24 + n.m, xOf = (u) => gx + (u / 24 - sx) * cw;
-  const hand = noteHand && noteHand.t === t && noteHand.c === c ? noteHand : null, chosen = selNote && selNote.t === t && selNote.c === c ? selNote : null;
+  const hand = noteHand && noteHand.t === t && noteHand.c === c ? noteHand : null, chosen = proj.selNote && proj.selNote.t === t && proj.selNote.c === c ? proj.selNote : null;
   g.save(); g.beginPath(); g.rect(gx, gy - 1, gwid + 1, ghei + 2); g.clip();
-  const many = noteMany && noteMany.t === t && noteMany.c === c && noteMany.set.size > 1 ? noteMany.set : null, isMany = (n) => !!many && many.has(nKey(n.s, n.p)), handAll = hand && hand.many ? hand : null;
+  const many = proj.noteMany && proj.noteMany.t === t && proj.noteMany.c === c && proj.noteMany.set.size > 1 ? proj.noteMany.set : null, isMany = (n) => !!many && many.has(nKey(n.s, n.p)), handAll = hand && hand.many ? hand : null;
   if (handAll && handAll.copy) for (const n of notes) if (isMany(n)) {      // (several being copied: they stay, dimmer, and their copies are drawn where they would land)
     const r = rowOf(n.p) - top, xa = Math.round(xOf(posOf(n))), xb = Math.max(xa + 3, Math.round(xOf(posOf(n) + n.lu))); if (r >= 0 && r < vis) rect(xa + 1, gy + r * RH, xb - xa - 1, RH - 1, fade(col, 0.5));
   }
@@ -702,17 +702,17 @@ function drawClip() {
   const putAt = (p) => {                                // a note where there is none
     const u = Math.floor(unitAt(p.x) / SNAP) * SNAP, st = Math.floor(u / 24), m = u - st * 24, pitch = pitchAt(p.y), there = notes.find((n) => n.s === st && n.p === pitch);
     if (st >= len) return;
-    noteMany = null;
+    proj.noteMany = null;
     lastPitch = pitch; if (isKit) send("w_padsel", t, pitch - 36);
-    if (there) { selNote = { t, c, s: st, p: pitch }; return say("THAT STEP HAS A NOTE OF THAT PITCH ALREADY: IT IS CHOSEN."); }
+    if (there) { proj.selNote = { t, c, s: st, p: pitch }; return say("THAT STEP HAS A NOTE OF THAT PITCH ALREADY: IT IS CHOSEN."); }
     if (SNAP === 24) send("w_toggle", t, c, st, pitch);
     else { send("w_noteput", t, c, st, pitch, 100, SNAP === 12 ? 12 : 0); if (m) send("w_noteedit", t, c, st, pitch, 3, m); }
-    selNote = { t, c: ownTo && ownTo.t === t && ownTo.from === c ? ownTo.to : c, s: st, p: pitch };      // (chosen where it landed: the first note under a linked item made the item's clip its own, the design session's (b), docs/M0-AUDIT.md 362)
+    proj.selNote = { t, c: proj.ownTo && proj.ownTo.t === t && proj.ownTo.from === c ? proj.ownTo.to : c, s: st, p: pitch };      // (chosen where it landed: the first note under a linked item made the item's clip its own, the design session's (b), docs/M0-AUDIT.md 362)
   };
   const noteU = (px) => Math.max(0, ((Math.max(gx, Math.min(gx + gwid, px - ox)) - gx) / cw + sx) * 24), noteR = (py) => top + (Math.max(gy, Math.min(gy + ghei, py)) - gy) / RH;      // a place in the grid, off its lines
   const noteBoxTake = (b) => {
-    noteBox = { u0: b.u0, r0: b.r0, u1: noteU(mouse.x), r1: noteR(mouse.y) };
-    const a = Math.min(noteBox.u0, noteBox.u1), z = Math.max(noteBox.u0, noteBox.u1), ra = Math.floor(Math.min(noteBox.r0, noteBox.r1)), rz = Math.ceil(Math.max(noteBox.r0, noteBox.r1)), got = new Set(b.base);
+    proj.noteBox = { u0: b.u0, r0: b.r0, u1: noteU(mouse.x), r1: noteR(mouse.y) };
+    const a = Math.min(proj.noteBox.u0, proj.noteBox.u1), z = Math.max(proj.noteBox.u0, proj.noteBox.u1), ra = Math.floor(Math.min(proj.noteBox.r0, proj.noteBox.r1)), rz = Math.ceil(Math.max(proj.noteBox.r0, proj.noteBox.r1)), got = new Set(b.base);
     for (const n of notes) { const r = rowOf(n.p), u = posOf(n); if (n.s < len && r >= ra && r < rz && u < z && u + Math.max(1, n.lu) > a) got.add(nKey(n.s, n.p)); }
     notesSet(t, c, [...got]);
   };
@@ -720,12 +720,12 @@ function drawClip() {
     if (isx) return;                                    // (a return's or the master's clip holds no notes)
     const here = notes.filter((q) => q.s < len);        // (what lies past the clip's end is not seen, and is not chosen: 598)
     const h = noteAt(p.x, p.y), st = Math.floor(unitAt(p.x) / 24), n = many ? many.size : 0;
-    if (h && !isMany(h.n)) { noteMany = null; selNote = { t, c, s: h.n.s, p: h.n.p }; return openMenu(mouse.x, mouse.y, (isKit ? padLabel(h.n.p - 36) : noteName(h.n.p)) + ", STEP " + (h.n.s + 1), [{ label: "DELETE", tip: "Take this note out", pick: () => { send("w_toggle", t, c, h.n.s, h.n.p); selNote = null; } }]); }
+    if (h && !isMany(h.n)) { proj.noteMany = null; proj.selNote = { t, c, s: h.n.s, p: h.n.p }; return openMenu(mouse.x, mouse.y, (isKit ? padLabel(h.n.p - 36) : noteName(h.n.p)) + ", STEP " + (h.n.s + 1), [{ label: "DELETE", tip: "Take this note out", pick: () => { send("w_toggle", t, c, h.n.s, h.n.p); proj.selNote = null; } }]); }
     openMenu(mouse.x, mouse.y, n ? n + " NOTES" : "STEP " + (st + 1), [
       ...(n ? [{ label: "COPY", tip: "Remember them all, to paste with PASTE HERE or " + CMDKEY + "+V", pick: () => notesCopy(false) }, { label: "CUT", tip: "Remember them all and take them out", pick: () => notesCopy(true) },
         { label: "DUPLICATE", tip: "Put a copy of them all straight after them, from the next beat on", pick: () => { if (notesCopy(false)) notesPaste(); } }, { label: "DELETE", tip: "Take them all out. Undo brings them back", pick: () => notesDel() },
-        { label: "CHOOSE NONE", tip: "Let them go", pick: () => { noteMany = null; selNote = null; } }] : []),
-      ...(h || isx ? [] : [{ label: "PASTE HERE", tip: noteCopy ? "Put the copied notes in, the first at step " + (st + 1) : "No notes are copied yet", pick: () => notesPaste(st) }]),
+        { label: "CHOOSE NONE", tip: "Let them go", pick: () => { proj.noteMany = null; proj.selNote = null; } }] : []),
+      ...(h || isx ? [] : [{ label: "PASTE HERE", tip: proj.noteCopy ? "Put the copied notes in, the first at step " + (st + 1) : "No notes are copied yet", pick: () => notesPaste(st) }]),
       ...(here.length > 1 && !n && !isx ? [{ label: "CHOOSE ALL", tip: "Every note of the clip", pick: () => { notesSet(t, c, here.map((q) => nKey(q.s, q.p))); notesSay(); } }] : [])]);
   };
   const mx = mouse.x - ox, inG = mx >= gx && mx < gx + gwid && mouse.y >= gy && mouse.y < gy + ghei, hov = inG && !drag ? noteAt(mouse.x, mouse.y) : null, hz = hov ? zoneOf(hov, mx) : 0;
@@ -740,8 +740,8 @@ function drawClip() {
       lastPick = "notes";
       if (!h || more) return { box: { u0: noteU(p.x), r0: noteR(p.y), base: more ? (many ? [...many] : chosen ? [nKey(chosen.s, chosen.p)] : []) : [] } };      // an empty place, or Shift: a box if it is dragged (587)
       if (isMany(h.n) && !zoneOf(h, p.x - ox)) return { many: manyNotes(t, c), n: h.n, alt: altHeld };
-      noteMany = null;
-      selNote = { t, c, s: h.n.s, p: h.n.p }; lastPitch = h.n.p; if (isKit) send("w_padsel", t, h.n.p - 36);
+      proj.noteMany = null;
+      proj.selNote = { t, c, s: h.n.s, p: h.n.p }; lastPitch = h.n.p; if (isKit) send("w_padsel", t, h.n.p - 36);
       return { n: h.n, zone: zoneOf(h, p.x - ox), u0: posOf(h.n), row0: rowOf(h.n.p) };
     },
     drag: (d, k) => {
@@ -761,24 +761,24 @@ function drawClip() {
     },
     drop: () => {                                       // let go: it lands
       const h = noteHand;
-      if (noteBox) { noteBox = null; return notesSay(); }
+      if (proj.noteBox) { proj.noteBox = null; return notesSay(); }
       if (h && h.many) { if (h.du || h.dr) notesMove(t, c, h.du, (p) => pitchOf(rowOf(p) + h.dr), h.copy); return; }
       if (!h || h.t !== t || h.c !== c) return;
       if (h.zone === 2) { if (h.lu !== h.lu0) send("w_noteedit", t, c, h.s, h.p, 1, h.lu); }
-      else if (h.zone === 1) { if (h.u !== h.u0 && send("w_noteedit", t, c, h.s, h.p, 4, h.u) !== false) selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.p }; }      // (not sent: the note chosen stays the one there, 474)
-      else if ((h.u !== h.u0 || h.pitch !== h.p) && send("w_notemove", t, c, h.s, h.p, h.u, h.pitch) !== false) { selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.pitch }; lastPitch = h.pitch; if (isKit) send("w_padsel", t, h.pitch - 36); }
+      else if (h.zone === 1) { if (h.u !== h.u0 && send("w_noteedit", t, c, h.s, h.p, 4, h.u) !== false) proj.selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.p }; }      // (not sent: the note chosen stays the one there, 474)
+      else if ((h.u !== h.u0 || h.pitch !== h.p) && send("w_notemove", t, c, h.s, h.p, h.u, h.pitch) !== false) { proj.selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.pitch }; lastPitch = h.pitch; if (isKit) send("w_padsel", t, h.pitch - 36); }
     },
-    end: () => { noteHand = null; noteBox = null; },
+    end: () => { noteHand = null; proj.noteBox = null; },
     menu: () => notesMenu(mouse),
     click: (p) => {
       const h = noteAt(p.x, p.y), more = mods.shift || shiftHeld;
       if (more) { if (!h) return; const key = nKey(h.n.s, h.n.p), had = many ? [...many] : chosen ? [nKey(chosen.s, chosen.p)] : []; notesSet(t, c, had.includes(key) ? had.filter((q) => q !== key) : [...had, key]); return notesSay(); }
-      if (h) { noteMany = null; selNote = { t, c, s: h.n.s, p: h.n.p }; return; }
-      if (many) { noteMany = null; selNote = null; return say("NO NOTE IS CHOSEN."); }      // (an empty place with several chosen: they are let go, and nothing is put there)
+      if (h) { proj.noteMany = null; proj.selNote = { t, c, s: h.n.s, p: h.n.p }; return; }
+      if (many) { proj.noteMany = null; proj.selNote = null; return say("NO NOTE IS CHOSEN."); }      // (an empty place with several chosen: they are let go, and nothing is put there)
       putAt(p); },  // a note pressed and let go is chosen, not taken out
-    dbl: (p) => { const h = noteAt(p.x, p.y); if (h) { send("w_toggle", t, c, h.n.s, h.n.p); selNote = null; } else putAt(p); } });
-  if (noteBox) {
-    const xa = Math.round(xOf(Math.min(noteBox.u0, noteBox.u1))), xb = Math.round(xOf(Math.max(noteBox.u0, noteBox.u1))), ya = gy + Math.round((Math.min(noteBox.r0, noteBox.r1) - top) * RH), yb = gy + Math.round((Math.max(noteBox.r0, noteBox.r1) - top) * RH);
+    dbl: (p) => { const h = noteAt(p.x, p.y); if (h) { send("w_toggle", t, c, h.n.s, h.n.p); proj.selNote = null; } else putAt(p); } });
+  if (proj.noteBox) {
+    const xa = Math.round(xOf(Math.min(proj.noteBox.u0, proj.noteBox.u1))), xb = Math.round(xOf(Math.max(proj.noteBox.u0, proj.noteBox.u1))), ya = gy + Math.round((Math.min(proj.noteBox.r0, proj.noteBox.r1) - top) * RH), yb = gy + Math.round((Math.max(proj.noteBox.r0, proj.noteBox.r1) - top) * RH);
     const x0 = Math.max(gx, xa), x1 = Math.min(gx + gwid, xb), y1 = Math.max(gy, ya), y2 = Math.min(gy + ghei, yb); if (x1 > x0 && y2 > y1) { dith(x0, y1, x1 - x0, y2 - y1, "d12", INK); box(x0, y1, x1 - x0, y2 - y1, INK); }
   }
   if (inG && !hov && !drag && !many && !(mods.shift || shiftHeld)) { const u = Math.floor(unitAt(mouse.x) / SNAP) * SNAP; box(Math.round(xOf(u)), gy + (rowOf(qp) - top) * RH - 1, Math.max(4, Math.round(cw * (SNAP === 1 ? 24 : SNAP) / 24)) + 1, RH + 1, col); }
@@ -898,7 +898,7 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
   const vis = Math.max(1, Math.min(16, Math.floor((vy - gy - 1) / RH))), W16 = Math.max(6, Math.min(14, Math.floor(gw / 32))), cur = Math.max(0, Math.min(NPAD - 1, lastPitch - 36));
   const lane = (l) => ({ len: Math.max(1, L[l * 8]), sp: L[l * 8 + 1] & 7, dir: L[l * 8 + 2] & 3, own: L[l * 8 + 3], pos: L[l * 8 + 4] - 1, src: L[l * 8 + 5], plays: L[l * 8 + 6] });
   const cwOf = (q) => Math.max(2, Math.round(W16 * RT16[q.sp])), has = (l, st) => notes.find((n) => n.p === 36 + l && n.s === st);
-  if ((rollKey & 4095) !== S.at) { rollKey = S.at; rollTop = 0; laneX = 0; }
+  if ((proj.rollKey & 4095) !== S.at) { proj.rollKey = S.at; rollTop = 0; laneX = 0; }
   let maxT = 16;
   for (let l = 0; l < NPAD; l++) { const q = lane(l); maxT = Math.max(maxT, q.len * RT16[q.sp] * 2); }
   rollTop = Math.max(0, Math.min(NPAD - vis, rollTop)); laneX = Math.max(0, Math.min(Math.max(0, maxT - gw / W16), laneX));

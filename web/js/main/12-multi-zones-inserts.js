@@ -219,7 +219,7 @@ function zonesAdd(t, items, at = -1) {
 }
 async function zonesLoadFiles(t, files) {                // sound files of this computer, as zones: kept in this browser, where the engine is here
   if (engine) return say("A FILE OF THIS COMPUTER GOES ONTO THE MOVE FIRST: DROP IT ON MY SAMPLES IN THE BROWSER, THEN CLICK IT THERE.");
-  const items = [], at = zDropKey(), no = projNo;
+  const items = [], at = zDropKey(), forProj = proj;
   for (const f of files) {
     if (!/\.(wav|aif|aiff|aifc|mp3|m4a|flac|ogg)$/i.test(f.name)) continue;
     try {
@@ -229,7 +229,7 @@ async function zonesLoadFiles(t, files) {                // sound files of this 
       items.push({ path, name: f.name });
     } catch { say("COULD NOT READ " + f.name.toUpperCase().slice(0, 40)); }
   }
-  if (no !== projNo) return otherSaid();
+  if (forProj !== proj) return otherSaid();
   if (items.length) zonesAdd(t, items, at);
 }
 async function zoneData(path) {

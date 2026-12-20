@@ -782,23 +782,23 @@ function grabWatch() {                                  // the grabbed sound has
   if (!engine) node.port.postMessage({ sound: { t: q.t, slot: q.place } });       // with the engine in this page nothing else holds it
   const bars = q.bars === 1 ? "THE LAST BAR" : "THE LAST " + q.bars + " BARS", kept = engine ? " IT IS STORED IN THE PROJECT'S FOLDER ON " + engineName() + "." : "";
   if (q.c >= 0) {
-    send("w_audioclip", q.t, q.c, 0, q.place, 0); select(q.t, q.c); pendingFit = { t: q.t, c: q.c, until: now + 2000 };
+    send("w_audioclip", q.t, q.c, 0, q.place, 0); select(q.t, q.c); fitWhenKnown(q.t, q.c);
     return say(bars + (q.bars === 1 ? " IS" : " ARE") + " IN CLIP " + (q.c + 1) + " OF " + trackName(q.t) + "." + kept + " ONE UNDO GIVES THE CLIP BACK WHAT IT PLAYED AND THE PLACE WHAT IT HELD.");
   }
   say("GRABBED " + bars + " ONTO " + (tr(q.t).type === 2 ? "PAD " + (q.place + 1) : "THE SAMPLER") + " OF " + trackName(q.t) + "." + kept + (tr(q.t).type === 2 ? " UNDO BRINGS BACK WHAT THE PAD HELD." : " UNDO BRINGS BACK THE SOUND IT HAD."));
 }
 // Sampling into a kit's pad (docs/M0-AUDIT.md 128), as the Move's Sampling Mode does: the input, one side of it, the
 // mix, or one track as it leaves its fader. It begins at once and the record button ends it; the pad then holds it
-let padRecAsk = null;                                   // { t, pad, at }: the recording asked for, until the engine says it has begun
 // the pad being recorded into, or asked to be a moment ago: it is drawn red and pulsing, as a clip being recorded into is (docs/M0-AUDIT.md 129)
-const padRecording = (t, pad) => (recOn() && recSeen && recSeen.t === t && recSeen.pad === pad) || (!!padRecAsk && padRecAsk.t === t && padRecAsk.pad === pad && performance.now() - padRecAsk.at < 1500);
+const padRecording = (t, pad) => (recOn() && proj.recSeen && proj.recSeen.t === t && proj.recSeen.pad === pad) || (!!proj.padRecAsk && proj.padRecAsk.t === t && proj.padRecAsk.pad === pad && performance.now() - proj.padRecAsk.at < 1500);
+const padRecTake = (t) => { const q = proj.padRecAsk; proj.padRecAsk = null; return q && q.t === t ? q.pad : -1; };      // a recording has begun on track t: the pad it was asked for, once; -1 none
 function padRecMenu(pt, t, pad) {
   const go = (src, words) => async () => {
     let late = 0;
     if (recState() > 0) return say(recOn() ? "A RECORDING IS UNDER WAY ALREADY. PRESS RECORD TO END IT FIRST." : "THE LAST RECORDING IS STILL BEING PUT AWAY. TRY AGAIN IN A MOMENT.");
-    const no = projNo;
-    if (src <= 2 && !engine) { if (!(await micOpen())) return; if (no !== projNo) return otherSaid("NOTHING IS BEING RECORDED"); late = mic.late; }
-    padRecAsk = { t, pad, at: performance.now() };
+    const forProj = proj;
+    if (src <= 2 && !engine) { if (!(await micOpen())) return; if (forProj !== proj) return otherSaid("NOTHING IS BEING RECORDED"); late = mic.late; }
+    proj.padRecAsk = { t, pad, at: performance.now() };
     send("w_padrec", t, pad, src, late);
     say("RECORDING " + words + " INTO PAD " + (pad + 1) + " OF " + trackName(t) + ". PRESS RECORD, OR R, TO END.");
   };
@@ -812,8 +812,8 @@ function padRecMenu(pt, t, pad) {
 function padMenu(pt, t, pad) {
   const name = padLabel(pad), empty = !kit[pad] || kit[pad].empty;
   openMenu(pt.x, pt.y, "PAD " + (pad + 1) + (empty ? ", EMPTY" : " " + name), [
-    recOn() && (S.live[7] | 0) === t && recSeen && recSeen.pad >= 0
-      ? { label: "END THE RECORDING", tip: "The recording into pad " + (recSeen.pad + 1) + " ends, and the pad holds it", pick: () => audioRec() }
+    recOn() && (S.live[7] | 0) === t && proj.recSeen && proj.recSeen.pad >= 0
+      ? { label: "END THE RECORDING", tip: "The recording into pad " + (proj.recSeen.pad + 1) + " ends, and the pad holds it", pick: () => audioRec() }
       : { label: "RECORD INTO...", tip: "Sample into this pad: the sound from outside, the mix, or one track. A list asks which. It begins at once; the record button ends it. Undo brings back what the pad held", pick: () => setTimeout(() => padRecMenu(pt, t, pad), 0) },
     { label: "GRAB...", tip: "The last bars of what was just heard become this pad's sound: resampling after the fact. A list asks how many bars. Undo brings back what the pad held", pick: () => setTimeout(() => grabMenu(pt, t, pad), 0) },
     !empty && { label: "BAKE...", tip: "The pad is played once and what sounds is written down; the pad then holds that one sound in a sampler, in place of its layers. A window asks how: by itself or through every effect, onto this pad or a new one, how hard it is struck, mono or stereo, and how long a tail. Undo brings back what the pad held",
@@ -898,7 +898,7 @@ function drawRack(bx, by, t, cur, ox) {
     const over = hit(x, y, PW - 1, PH - 1, { tip: "Pad " + (l + 1) + ", " + noteName(36 + l) + ": " + (recing ? "RECORDING INTO IT. Press record, or R, to end it; the pad then holds what was recorded. " : "") + (k.needs ? k.needs + ": a device this project names that is not loaded here. It is kept in the project as it was and plays nothing. " : "") + (k.empty ? "empty. Drop a sound on it from the browser, or carry another pad here. Press to choose it. Right-click to record into it"
         : name + (k.lays > 1 ? ", " + k.lays + " layers in " + PMODE[k.mode].toLowerCase() + " mode" : (k.src === 2 ? ", an instrument from outside" : ", a drum " + (k.src ? "synth" : "sampler"))) + (!k.src && missing(t, l) ? ". ITS SOUND IS MISSING, and a starter sound plays instead: load it again, or File > Find missing sounds" : "") + routed + ". Press to choose it" + (ui.padHear ? ", and hear it: Pad Preview is on" : "; its triangle plays it") + ". Drag it onto another pad to move it, with Alt held to copy it, or with " + CMDKEY + " held to add it to that pad as more layers. Right-click to bake it into one sound. Delete empties it"),
       menu: (pt) => padMenu(pt, t, l),
-      start: () => { seldev = "rack"; selArr = null; if (l !== cur && ui.lay) say(layWords(t, l)); lastPitch = 36 + l; send("w_padsel", t, l); if (!k.empty && ui.padHear) { trig = now; send("w_pad", t, 36 + l, 100); } return 0; },
+      start: () => { seldev = "rack"; itemLetGo(); if (l !== cur && ui.lay) say(layWords(t, l)); lastPitch = 36 + l; send("w_padsel", t, l); if (!k.empty && ui.padHear) { trig = now; send("w_pad", t, 36 + l, 100); } return 0; },
       drag: () => { if (!k.empty) carry = { label: name, pad: l }; }, drop: () => { if (carry && carry.pad === l) padDrop(t, l); },
       end: () => { carry = null; if (!k.empty && ui.padHear) send("w_pad", t, 36 + l, 0); } });
     padRects.push({ l, x: ox + x, y, w: PW - 1, h: PH - 1 });
@@ -1098,7 +1098,7 @@ function drawBarIn() {
         x += SBW - 1;
       }
       if (isKit) add("sound", 0, device(x, y, 194, h, "rack", (kitHearing(t) ? "PREVIEW" : "DRUM RACK") + (devName(t) ? "  " + devName(t) : ""), (bx, by) => drawRack(bx, by, t, pad, ox), { power: power(1, 2), glue: shut[fkey("rack")] ? 2 : 3,
-        preview: kitHearing(t) ? "Kit " + kitTry.name + " is only being heard. A double-click on it in the browser, Enter, a drag or a value changed here keeps it; Escape, or a click on it again, gives back the pads the track had" : "",
+        preview: kitHearing(t) ? "Kit " + proj.kitTry.name + " is only being heard. A double-click on it in the browser, Enter, a drag or a value changed here keeps it; Escape, or a click on it again, gives back the pads the track had" : "",
         tools: (xr, ty) => {
           const on = !!ui.padHear, ov = hit(xr - 12, ty, 12, 10, { tip: on ? "Pad Preview is on: a pad pressed here is heard as it is chosen. Click to switch it off" : "Pad Preview is off: a pad pressed here is chosen and not heard; its triangle plays it. Click to hear pads as they are pressed",
           click: () => { ui.padHear = !on; keep(); say(on ? "PAD PREVIEW OFF: A PAD PRESSED IS CHOSEN, NOT HEARD." : "PAD PREVIEW ON: A PAD PRESSED IS HEARD."); } });
