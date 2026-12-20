@@ -21,7 +21,10 @@ void cx_touch_track(int t);
 void cx_touch_arr(int t);
 void cx_touch_project(void);
 int cx_clip_into(const fd_clip *src, int from, int t, int c, const fd_lkind *kl, const fd_lkind *km);
-int cx_audio_cross(int from, int to);
+extern const char *const FD_AU_KIND, *const FD_AU_FROM;  /* the refusals of a clip that would cross between sound and notes (604) */
+int cx_au_kind(int from, int to);                       /* 1: one of the two tracks is an audio track and the other is not */
+int cx_au_ready(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);      /* the sounds of the clips this command takes to another audio track: each has a place there (0: refused) */
+void cx_au_bring(void);                                 /* .. and is put in it; within the command's undo group, before its clips */
 void cx_launch_at(int t, int c, int when);
 void cx_rec_end_on(const fd_cmd *k);
 int cx_clip_blank(const fd_clip *cl);                   /* a slot holding nothing a person made, its used mark aside (532, answer 12) */
@@ -35,7 +38,7 @@ void clip_player_leave(int t, int c);                    /* clip c is gone from 
 int clip_chosen_after(int t, int c);                     /* the nearest clip above slot c, else below, else c (the owner's answer 3) */
 void clip_chosen_set(int t, int c, int sel);             /* .. chosen; c itself kept a clip (used 1) */
 void clip_held_forget(void);                            /* a new or opened project: no clip held */
-int clip_held_plays(int t, int place);                  /* the clip held is an audio track t's, and plays its sound place `place` (397) */
+int clip_held_t(void);                                  /* the track (or strip) the held clip was held from, -1 none */
 int clip_held_au(int t);                                /* the sound place (one more) the clip held from track t plays, 0 none (390) */
 
 #endif

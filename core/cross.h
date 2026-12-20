@@ -36,6 +36,8 @@ typedef struct fd_job {
     volatile int done;          /* set by the audio thread when the job is finished: until then the job is its */
     /* XJ_CMD */
     fd_cmd cmd;
+    int from;                   /* the page it is from, one more than its number; 0: none, and it is done whatever project is open */
+    uint32_t seen;              /* .. and the epoch of the project that page had been sent when it sent this; 0: it has not said */
     const void *blob;           /* must stay where it is until done */
     int nblob, ok;
     fd_prep prep;
@@ -62,6 +64,7 @@ typedef struct fd_job {
 int fd_post(fd_job *j);                 /* hand a job over. 0: too many are waiting already, and this one was not taken */
 int fd_wait(const fd_job *j, int ms);   /* wait for it. 0: the audio thread did not come to it in that time */
 void fd_cross_run(void);                /* the audio thread, before each block */
+void fd_cross_page_new(int from);       /* the asker: another page has that number now (fd_job.from) */
 void fd_cross_hold(int by);             /* under the lock fd_cross_run is called under, +1 then -1: while held, it applies no command (they wait their turn) and
                                            hands no pictures over, so the project stands still for one who reads it outside that lock */
 /* The effects' pictures (SPECTRUM's transform, EQ 8's, SCOPE's kinds) are never worked out by the audio thread

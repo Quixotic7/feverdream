@@ -452,7 +452,7 @@ let focusKind = "clip";
 function copyClip(t, c) {
   if (!((tr(t).used | (t >= 0 ? madeOf(t) : 0)) >> c & 1)) return say("SLOT " + (c + 1) + " OF " + trackName(t) + " HOLDS NO CLIP TO COPY.");
   send("w_cliphold", t, c);
-  clipboard = { kind: "clip", t, c, nl: (clipOf(model, t, c).locks || []).length, au: t >= 0 && tr(t).type === 3 };
+  clipboard = { kind: "clip", t, c, nl: (clipOf(model, t, c).locks || []).length, au: t >= 0 && tr(t).type === 3, snd: t >= 0 ? sndOf(t, c) : 0 };
   say("COPIED " + clipName(t, c) + " OF " + trackName(t) + ". CHOOSE A SLOT, THEN PASTE.");
 }
 function cutClip(t, c) {                                // held, then the slot emptied: one step of undo, as DELETE's
@@ -460,7 +460,7 @@ function cutClip(t, c) {                                // held, then the slot e
   if (t >= 0 && recSlot(t, c)) return say("SLOT " + (c + 1) + " OF " + trackName(t) + " IS BEING RECORDED INTO: IT IS NOT CUT.");      // (as it is not carried by a drag: 436)
   const nm = clipName(t, c);
   send("w_cliphold", t, c);
-  clipboard = { kind: "clip", t, c, nl: (clipOf(model, t, c).locks || []).length, au: t >= 0 && tr(t).type === 3 };
+  clipboard = { kind: "clip", t, c, nl: (clipOf(model, t, c).locks || []).length, au: t >= 0 && tr(t).type === 3, snd: t >= 0 ? sndOf(t, c) : 0 };
   if (tr(t).clip === c) send("w_launch", t, -1);
   send("w_clipop", t, c, 0);
   say(nm + " OF " + trackName(t) + " CUT. CHOOSE A SLOT, THEN PASTE. UNDO PUTS IT BACK.");
@@ -509,14 +509,12 @@ function answered(a) {
 }
 // FILE > NEW PROJECT and THE DEMO: the project replaced, and everything this page kept of the one before forgotten (449)
 function projectReplaced(cmd, words) { send(cmd); node.port.postMessage({ fresh: true }); projectGone(); epochOwn = performance.now() + 1000; dropSamples(); select(0, 0); fixPitch = true; say(words); }
-// a project opened, made new or replaced: what waited on the one before is forgotten, nothing said of it (431, 432)
 // a refusal as an engine answers it, for the self-tests that stand in for one: the command posted, its code, its words
 const fakeNo = (m, code, words) => ({ data: { answer: { id: (m && m.id) >>> 0, ok: false, code, result: -1, rev: 0, words } } });
-// (and, as one opened at the Move reaches the page by its epoch: the commands waiting for answers, a kit's take-off and the kit heard,
-// silently, and a drag in progress, dropped with its end not sent; the next edit is a step of undo of its own. Notes held on keys stay)
 // What this page keeps of the open project, beside the project itself: what is chosen in it, what waits for it, what is copied of it. Another project gets
 // a fresh one, whole, so nothing of the one before can be left in it: a thing of this kind is a field here, never a variable (docs/M0-AUDIT.md 603). Each
 // is changed by its own part alone, named over it here and in web/partcheck.mjs, which holds the parts to it
+const ANR = 11;                                         // the timeline's rows: eight tracks, two returns and the master
 const freshProj = () => ({
   // 01: the edits
   ownTo: null,                                          // an item just made its own: the edits still aimed at its session clip go to its own (until the page's copy shows it)
@@ -525,21 +523,21 @@ const freshProj = () => ({
   recLand: null,                                        // { t, at, until }: a recording on its way onto the timeline
   pendingFit: null,                                     // { t, c, until }: a clip whose length waits to be fitted to its sound, once the engine has said how long that is
   missTold: -1,                                         // how many missing sounds have been told of
-  // 04: sounds and pastes on their way, and the kit being heard
-  layWaits: [],                                         // [{ id, t, spot, place, name, until, again, ans }]: sounds being laid in audio clips
-  doneWaits: [],                                        // what follows a command done
+  // 04: pastes on their way, and the kit being heard
   landWaits: [],                                        // [{ id, t, k, nl, words, quiet, ans, said }]: pastes
   pendingKit: null,                                     // { t, name, what, whose, wants, rev, seen, until }: a kit or a preset just loaded, its own sounds still to go in
   kitTry: null,                                         // { key, t, name }: the kit on the track now, to be heard
   kitBack: null, kitOff: null,                          // kitBack: { t, next, words }: next ends kitOff's wait; words, "HAS ITS OWN PADS AGAIN" owed when it is taken off
-  // 05: the timeline
+  // 05: sounds on their way, and the timeline
+  layWaits: [],                                         // [{ id, t, spot, place, name, until, again, ans }]: sounds being laid in audio clips
+  doneWaits: [],                                        // what follows a command done
   selArr: null, arrMany: [],                            // the chosen item { t, at }; several of them
   selPt: null, selPts: null,                            // the chosen point of a lane { t, id, pos }; several { t, id, pos: Set }
   itemBox: null, manyGhost: null,                       // the box being drawn { p0, p1, y0, y1, base }, in sixteenths and dots down the rows; where several would land { dt, dr, copy }
   arrWait: null,                                        // { id, t, at, ans }: an item on its way
   arrCopy: null,                                        // what is copied of the timeline
   arrY: 0,                                              // how far the arranger's rows are scrolled down, in dots (528)
-  arrClip: new Array(11).fill(-1),                      // each row's clip chosen for laying down
+  arrClip: new Array(ANR).fill(-1),                     // each row's clip chosen for laying down
   auLast: {},                                           // an audio track's last clip that held a sound { clip, place }
   // 16: a kit's pad
   padRecAsk: null,                                      // { t, pad, at }: the recording asked for, until the engine says it has begun
@@ -555,8 +553,12 @@ let proj = freshProj();
 // is always followed by its epoch, however slow the way; one asked to be made may never be, so it is waited for a second at the most
 let epochOwn = 0;
 const otherSaid = (words = "NOTHING WAS CHANGED IN IT") => say("ANOTHER PROJECT WAS OPENED MEANWHILE. " + words + ".");
+// a project opened, made new or replaced: what waited on the one before is forgotten, nothing said of it (431, 432)
+// (and, as one opened at the Move reaches the page by its epoch: the commands waiting for answers, a kit's take-off and the kit heard,
+// silently, and a drag in progress, dropped with its end not sent; the next edit is a step of undo of its own. Notes held on keys stay)
+// A list or a name box left open was of the project before: it is shut, so a row picked or a name typed cannot act on this one (605). Answers whether one was
 function projectGone() {
-  const back = proj.kitBack;
+  const back = proj.kitBack, named = nameLetGo(), listed = listLetGo();
   proj = freshProj();
   kitSeq++;                                             // (a kit being fetched to be heard or loaded is neither)
   peaksKept.clear(); delete ui.abwd;                    // (the arranger's zoom is its own step again, 513)
@@ -564,6 +566,7 @@ function projectGone() {
   if (back && back.next) back.next(false);              // (its waiter told: not taken off, nothing said)
   drag = null; loopDrag = null;
   gest.begin();
+  return named || listed;
 }
 // A kit just loaded: once the engine has said which of its sounds it could not find, the kit's own copies go in
 function kitSoundsDue() {

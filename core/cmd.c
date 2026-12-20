@@ -408,7 +408,10 @@ static int refuse_code(fd_reply *r, int code, const char *why)     /* a refusal 
 static int refuse(fd_reply *r, const char *why) { return refuse_code(r, FD_E_REFUSED, why); }
 static void launch_at(int t, int c, int when);
 static int clip_into(const fd_clip *src, int from, int t, int c, const fd_lkind *kl, const fd_lkind *km);
-static int audio_cross(int from, int to);
+static int au_kind(int from, int to);
+static int au_ready(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);
+static void au_bring(void);
+static void au_land(fd_clip *cl, int from, int to);
 static void rec_end_on(const fd_cmd *k);
 /* the helpers above, for the command layer's other files (cmd_int.h: cmd_clip.c) */
 fd_clip *cx_clip(int t, int c) { return SXCL(t, c); }
@@ -423,7 +426,9 @@ void cx_touch_track(int t) { touch_track(t); }
 void cx_touch_arr(int t) { touch_arr(t); }
 void cx_touch_project(void) { touch_project(); }
 int cx_clip_into(const fd_clip *src, int from, int t, int c, const fd_lkind *kl, const fd_lkind *km) { return clip_into(src, from, t, c, kl, km); }
-int cx_audio_cross(int from, int to) { return audio_cross(from, to); }
+int cx_au_kind(int from, int to) { return au_kind(from, to); }
+int cx_au_ready(const fd_cmd *k, const void *blob, int nblob, fd_reply *r) { return au_ready(k, blob, nblob, r); }
+void cx_au_bring(void) { au_bring(); }
 void cx_launch_at(int t, int c, int when) { launch_at(t, c, when); }
 void cx_rec_end_on(const fd_cmd *k) { rec_end_on(k); }
 static int clip_blank(const fd_clip *cl);
@@ -451,6 +456,7 @@ static int clip_into(const fd_clip *src, int from, int t, int c, const fd_lkind 
     cl->used = 1;
     if (from == t && !kl)
         return 0;
+    au_land(cl, from, t);
     for (i = 0; i < cl->nl; i++) {
         uint32_t in;
         int pa;
@@ -486,11 +492,13 @@ static int clip_into(const fd_clip *src, int from, int t, int c, const fd_lkind 
     cl->nlm = (uint8_t)n2;
     return dropped;
 }
-/* a clip from track or strip `from` onto `to` crosses an audio track's edge: an audio track's clips play its own sound places, so they stay on their
- * own track, and no other track's clip goes onto one (S10's third part, J, docs/M0-AUDIT.md 393). Its words (AUDIO_STAYS) are cmd_clip.c's */
-static int audio_cross(int from, int to)
+/* a clip from track `from` onto `to` would cross between sound and notes: an audio track's clips are sound, the others' notes (393). From one audio track
+ * to another it goes, its sound with it (au_ready, below: 604). The words have no colon: the Move speaks them */
+const char *const FD_AU_KIND = "Audio clips go on audio tracks, note clips on the others";
+const char *const FD_AU_FROM = "The track that sound was on is no longer an audio track";
+static int au_kind(int from, int to)
 {
-    return from != to && ((from >= 0 && from < FD_NT && P.t[from].type == TY_AUDIO) || (to >= 0 && to < FD_NT && P.t[to].type == TY_AUDIO));
+    return from != to && from >= 0 && from < FD_NT && to >= 0 && to < FD_NT && (P.t[from].type == TY_AUDIO) != (P.t[to].type == TY_AUDIO);
 }
 /* While a clip is being recorded into by REC_CLIP (waiting to begin, or begun) it changes only by what the recording writes: the notes played and the
  * knobs turned recorded as locks. Every other command addressed to that clip that would change its content or its shape is refused before anything
@@ -776,8 +784,30 @@ static void launch_at(int t, int c, int when)
  * routing, and the sounds themselves, taken out of the sampler and held here rather than let go. Undo puts them back
  * and keeps what the pad held instead, for redo. A few are kept at once; one more than that lets the oldest go. */
 typedef struct { uint8_t used, t, pad, n, mute, solo; fd_slot slot[FD_NLAY]; fd_samp smp[FD_NLAY]; } padsnap;
-#define NPSN 4
+#define NPSN 20
+#define NPSS 4                                          /* .. and of those that hold sounds of their own, which are large (a place that held none costs nothing to keep: 604) */
 static padsnap PSN[NPSN];
+/* a place for one more, the oldest let go until there is one; sound: it will hold a sound of its own. -1: none (never, while the journal and this agree) */
+static int psn_free(int sound)
+{
+    for (;;) {
+        int i, j, at = -1, held = 0;
+        for (i = 0; i < NPSN; i++) {
+            int own = 0;
+            if (!PSN[i].used) {
+                at = at < 0 ? i : at;
+                continue;
+            }
+            for (j = 0; j < PSN[i].n && j < FD_NLAY; j++)
+                own |= PSN[i].smp[j].own && PSN[i].smp[j].d;
+            held += own;
+        }
+        if (at >= 0 && (!sound || held < NPSS))
+            return at;
+        if (u_pad_oldest() < 0)
+            return -1;
+    }
+}
 /* the pad's all, out of the project: it is left holding nothing, with no further layers */
 static void pad_take(int t, int pad, padsnap *o)
 {
@@ -1034,12 +1064,11 @@ static int track_keep(const fd_cmd *k, int t, uint64_t mask)
 /* the pad as it is becomes a step of undo, and is left holding nothing */
 static void pad_keep(const char *what, int t, int pad)
 {
-    int ps;
-    for (ps = 0; ps < NPSN && PSN[ps].used; ps++)
-        ;
-    if (ps == NPSN)
-        ps = u_pad_oldest();                            /* the oldest such step is given up: its place is free now */
-    if (ps < 0 || ps >= NPSN) {                         /* (never, while the journal and this agree) */
+    int ps, own = 0, l;
+    for (l = 0; l < m_lay_n(&P.t[t], pad); l++)
+        own |= d_sample_own(t, m_lay_slot(&P.t[t], pad, l));
+    ps = psn_free(own);                                 /* (the oldest such step is given up where there is no room) */
+    if (ps < 0) {                                       /* (never, while the journal and this agree) */
         padsnap gone;
         int i;
         pad_take(t, pad, &gone);
@@ -1053,12 +1082,8 @@ static void pad_keep(const char *what, int t, int pad)
 /* one place's sound and values become a step of undo; the place keeps its values and is left without its sound */
 static void slot_keep(const char *what, int t, int slot)
 {
-    int ps;
-    for (ps = 0; ps < NPSN && PSN[ps].used; ps++)
-        ;
-    if (ps == NPSN)
-        ps = u_pad_oldest();
-    if (ps < 0 || ps >= NPSN) {
+    const int ps = psn_free(d_sample_own(t, slot));
+    if (ps < 0) {
         fd_samp gone;
         d_sample_out(t, slot, &gone), d_samp_free(&gone);
         return;
@@ -1096,27 +1121,197 @@ static int edit_place(const fd_cmd *k)
     return P.t[k->t].type == TY_SAMPLER ? 0 : P.t[k->t].type == TY_KIT ? kit_place(k->t, k->a, &why) : SOUNDS(k->t) ? k->a & 15 : -1;
 }
 
+/* the sound places of audio track t that are in use, a bit each: what a clip of it plays, what a clip held by a copy plays (390, 397) or a
+ * copied scene's does (clip-fuzz's seed 1262, 604), and the place being recorded into */
+static unsigned row_au(int t);
+static unsigned au_used(int t)
+{
+    const fd_rec *const q = rc_get();
+    unsigned used = (unsigned)ahold_au(t) | row_au(t);
+    int c;
+    for (c = 0; c < FD_NCA; c++)
+        if (P.t[t].clip[c].au)
+            used |= 1u << ((P.t[t].clip[c].au - 1) & 15);
+    if (clip_held_au(t))
+        used |= 1u << ((clip_held_au(t) - 1) & 15);
+    if (q->state != RC_IDLE && q->t == t)
+        used |= 1u << (q->slot & 15);
+    return used;
+}
 /* An audio clip's sound made anew (docs/M0-AUDIT.md 121). The place the clip reads, or -1; to: the place the new
  * sound goes, one no clip names, or -1 where every place is in use. The old sound is never touched, so other clips
  * that play it are left as they were and undo has only the clip to put back */
 static int audio_edit(const fd_cmd *k, int *to)
 {
     const fd_track *tr;
-    int i, c;
-    unsigned used = 0;
+    int i;
+    unsigned used;
     *to = -1;
     if (k->t < 0 || k->t >= FD_NT || k->c < 0 || k->c >= FD_NCA)
         return -1;
     tr = &P.t[k->t];
     if (tr->type != TY_AUDIO || !tr->clip[k->c].au)
         return -1;
-    for (c = 0; c < FD_NCA; c++)
-        if (tr->clip[c].au)
-            used |= 1u << (tr->clip[c].au - 1);
+    used = au_used(k->t);
     for (i = 0; i < 16 && (used >> i & 1); i++)
         ;
     *to = i < 16 ? i : -1;
     return tr->clip[k->c].au - 1;
+}
+
+/* ------------------------------------------------------------------ audio clips that go to another audio track (docs/M0-AUDIT.md 604)
+ * A clip names one of its own track's sixteen sounds, so the sound goes with it: into a place of the other track that holds the very same sound already,
+ * else one that holds nothing, else one no clip there plays. Which sounds a command needs is worked out from the command alone (au_needs), twice: by the
+ * asker, who makes the copies (fd_cmd_prepare), and by the change itself, which finds their places before it writes anything (au_ready), then puts them
+ * there (au_bring), each place's step of undo in the command's own group */
+typedef struct { int8_t t, place, to; } au_need;
+#define NBR 16
+static int au_add(au_need *o, int n, int t, int au, int to)
+{
+    int i;
+    if (n < 0 || !au || t == to || t < 0 || t >= FD_NT || to < 0 || to >= FD_NT || P.t[t].type != TY_AUDIO || P.t[to].type != TY_AUDIO)
+        return n;
+    for (i = 0; i < n; i++)
+        if (o[i].t == t && o[i].place == au - 1 && o[i].to == to)
+            return n;
+    if (n == NBR)
+        return -1;
+    o[n].t = (int8_t)t, o[n].place = (int8_t)((au - 1) & 15), o[n].to = (int8_t)to;
+    return n + 1;
+}
+/* how many, -1: more than sixteen */
+static int au_needs(const fd_cmd *k, const uint8_t *b, int nb, au_need *o)
+{
+    const int t = k->t, trk = t >= 0 && t < FD_NT;
+    int i, n = 0;
+    switch (k->op) {
+    case FC_CLIP_MOVE: case FC_CLIP_COPY:
+        return trk && k->c >= 0 && k->c < FD_NCA ? au_add(o, 0, t, P.t[t].clip[k->c].au, k->a) : 0;
+    case FC_CLIP_PUT:
+        return trk && clip_held_t() >= 0 && clip_held_t() < FD_NT ? au_add(o, 0, clip_held_t(), clip_held_au(clip_held_t()), t) : 0;
+    case FC_ARR_LAY:
+        return trk && k->pad >= 0 && k->pad < FD_NT && k->d >= 0 && k->d < FD_NCA ? au_add(o, 0, k->pad, P.t[k->pad].clip[k->d].au, t) : 0;
+    case FC_ARR_EDIT:
+        i = trk && k->b == 8 ? m_arr_at(m_tl(&P, t), k->a) : -1;
+        return i >= 0 ? au_add(o, 0, t, P.t[t].clip[m_tl(&P, t)->arr[i].clip % FD_NCA].au, k->pad) : 0;
+    case FC_ARR_GROUP:
+        if (k->a == 4)
+            for (i = 0; i < g_ahold.n; i++)
+                n = au_add(o, n, g_ahold.g[i].t, g_ahold.g[i].h >= 0 ? g_aholdc[g_ahold.g[i].h].au : 0, g_ahold.g[i].t + k->d);
+        for (i = 0; i < nb / 5 && b && (k->a == 0 || k->a == 1) && k->d; i++, b += 5) {
+            const int at = b[0] < FD_NT ? m_arr_at(m_tl(&P, b[0]), (int)((uint32_t)b[1] | (uint32_t)b[2] << 8 | (uint32_t)b[3] << 16 | (uint32_t)b[4] << 24)) : -1;
+            if (at >= 0)
+                n = au_add(o, n, b[0], P.t[b[0]].clip[m_tl(&P, b[0])->arr[at].clip % FD_NCA].au, b[0] + k->d);
+        }
+        return n;
+    default:
+        return 0;
+    }
+}
+/* track `to`'s place that holds the very same sound as place of track t, or -1 */
+static int au_same(int t, int place, int to)
+{
+    const fd_slot *const a = &P.t[t].slot[place];
+    const int n = d_sample_frames(t, place);
+    const float *const x = d_sample_data(t, place);
+    int i;
+    for (i = 0; i < 16 && x && n > 0 && a->path[0]; i++) {
+        const fd_slot *const b = &P.t[to].slot[i];
+        const float *const y = d_sample_data(to, i);
+        if (a->src == SRC_SAMPLE && b->src == SRC_SAMPLE && !strcmp(a->path, b->path) && y && d_sample_frames(to, i) == n && d_sample_rate(t, place) == d_sample_rate(to, i)
+            && d_slot_missing(t, place) == d_slot_missing(to, i) && !fd_host_slot_waiting(to, i) && !fd_host_slot_waiting(t, place)
+            && (x == y || !memcmp(x, y, sizeof(float) * (size_t)n)))
+            return i;
+    }
+    return -1;
+}
+static void au_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
+{
+    au_need q[NBR];
+    int i;
+    const int n = au_needs(k, blob, nblob, q);
+    for (i = 0; i < n; i++) {
+        p->br[i].t = q[i].t, p->br[i].place = q[i].place, p->br[i].to = q[i].to;
+        p->br[i].same = (int8_t)au_same(q[i].t, q[i].place, q[i].to);
+        if (p->br[i].same < 0)
+            p->br[i].pcm = d_sample_dup(q[i].t, q[i].place, &p->br[i].frames);
+    }
+    p->nbr = n > 0 ? n : 0;
+}
+static struct { au_need q; int8_t dest, put, from; } g_br[NBR];      /* the command's own: where each sound is, or goes; put: it is still to be put there; from: its copy in g_prep */
+static int g_nbr;
+static int au_ready(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
+{
+    au_need q[NBR];
+    unsigned taken[FD_NT] = { 0 };
+    const int n = au_needs(k, blob, nblob, q);
+    int i, j, m, pass;
+    g_nbr = 0;
+    if (n < 0)
+        return refuse(r, "That is more than sixteen sounds at once. Move fewer clips");
+    for (i = 0; i < n; i++) {
+        const int t = q[i].t, place = q[i].place, to = q[i].to;
+        unsigned used;
+        g_br[i].q = q[i], g_br[i].dest = -1, g_br[i].put = 1, g_br[i].from = -1;
+        for (m = 0; g_prep && m < g_prep->nbr; m++)
+            if (g_prep->br[m].t == t && g_prep->br[m].place == place && g_prep->br[m].to == to)
+                g_br[i].from = (int8_t)m;
+        m = g_br[i].from;
+        if (m >= 0 && (j = g_prep->br[m].same) >= 0 && d_sample_frames(to, j) == d_sample_frames(t, place) && !strcmp(P.t[t].slot[place].path, P.t[to].slot[j].path)) {
+            g_br[i].dest = (int8_t)j, g_br[i].put = 0, taken[to] |= 1u << j;
+            continue;
+        }
+        if (fd_rec_waiting() && d_sample_data(t, place) && d_sample_data(t, place) == rc_get()->buf)
+            return refuse(r, "That recording is still being put away. Try again in a moment");
+        if (d_sample_own(t, place) && (m < 0 || !g_prep->br[m].pcm || g_prep->br[m].frames != d_sample_frames(t, place)))
+            return refuse(r, "There was no memory to copy that sound");
+        used = au_used(to);
+        for (pass = 0; pass < 2 && g_br[i].dest < 0; pass++)     /* one that holds nothing, then one that holds a sound no clip plays */
+            for (j = 0; j < 16; j++) {
+                const char *const path = P.t[to].slot[j].path;
+                const int empty = (!path[0] || !strcmp(path, "builtin:16")) && !d_sample_own(to, j) && !fd_host_slot_waiting(to, j);
+                if (!((used | taken[to]) >> j & 1) && (pass || empty)) {
+                    g_br[i].dest = (int8_t)j, taken[to] |= 1u << j;
+                    break;
+                }
+            }
+        if (g_br[i].dest < 0)
+            return refuse(r, "That track's sixteen sounds are all in use. Empty a clip there");
+    }
+    g_nbr = n < 0 ? 0 : n;
+    return 1;
+}
+static void au_bring(void)
+{
+    int i;
+    for (i = 0; i < g_nbr; i++) {
+        const int t = g_br[i].q.t, place = g_br[i].q.place, to = g_br[i].q.to, j = g_br[i].dest, m = g_br[i].from;
+        if (!g_br[i].put)
+            continue;
+        g_br[i].put = 0;
+        slot_keep("MOVE CLIP", to, j);
+        P.t[to].slot[j] = P.t[t].slot[place], P.t[to].slot[j].id = P.t[to].slot[j].sid = 0;
+        d_sample_copy2(t, place, to, j, m >= 0 ? g_prep->br[m].pcm : 0, m >= 0 ? g_prep->br[m].frames : 0);
+        if (m >= 0)
+            g_prep->br[m].pcm = 0;                      /* (the sampler's now, or let go there) */
+        if (fd_host_slot_waiting(t, place))
+            fd_host_slot_sound(to, j);                  /* (not read yet: read for this place too) */
+        touch_track(to);
+    }
+}
+/* clip cl, come from track `from`, is on track `to`: it plays its sound where that is now, and by the LOOP values it was played by */
+static void au_land(fd_clip *cl, int from, int to)
+{
+    int i;
+    if (from == to || from < 0 || from >= FD_NT || to < 0 || to >= FD_NT || P.t[from].type != TY_AUDIO || P.t[to].type != TY_AUDIO)
+        return;
+    if (!cl->lpon)
+        memcpy(cl->lp, P.t[from].synth, sizeof cl->lp), cl->lpon = 1;
+    for (i = 0; i < g_nbr && cl->au; i++)
+        if (g_br[i].q.t == from && g_br[i].q.to == to && g_br[i].q.place == cl->au - 1) {
+            cl->au = (uint8_t)(g_br[i].dest + 1);
+            return;
+        }
 }
 
 /* The commands fd_cmd_prepare does anything for: a sound copied, made anew or stored in a file, memory taken, a text
@@ -1129,6 +1324,12 @@ int fd_cmd_heavy(const fd_cmd *k)
     case FC_PAD_BAKE: case FC_PAD_COPY: case FC_PAD_STACK: case FC_TRACK_COPY: case FC_GRAB: case FC_SOUNDS_CLEAN:
     case FC_PRESET_LOAD: case FC_KIT_LOAD:
         return 1;
+    case FC_CLIP_MOVE: case FC_CLIP_COPY: case FC_CLIP_PUT: case FC_ARR_LAY: case FC_ARR_EDIT: {      /* (an audio clip's to another track: its sound is copied, 604) */
+        au_need q[NBR];
+        return au_needs(k, 0, 0, q) != 0;
+    }
+    case FC_ARR_GROUP:
+        return (k->a < 2 && k->d) || k->a == 4;
     default:
         return 0;
     }
@@ -1151,6 +1352,7 @@ int fd_cmd_plays(const fd_cmd *k)
 void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
 {
     memset(p, 0, sizeof *p);
+    au_prepare(k, blob, nblob, p);
     if (k->op == FC_PROJECT_LOAD) {                     /* the text into a project of its own: a megabyte, and the parsing */
         p->proj = malloc(sizeof(fd_project));
         p->proj_ok = p->proj && blob && nblob >= 2 && st_from_text(p->proj, blob, (size_t)nblob);
@@ -1345,6 +1547,9 @@ void fd_cmd_finish(fd_prep *p)
             free(p->lpcm[i]), p->lpcm[i] = 0;
         for (i = 0; i < 48; i++)
             free(p->tpcm[i]), p->tpcm[i] = 0;
+        for (i = 0; i < NBR; i++)
+            free(p->br[i].pcm), p->br[i].pcm = 0;
+        p->nbr = 0;
         p->nlp = 0;
     }
     d_trash_empty();                                    /* and the sounds it replaced */
@@ -1418,7 +1623,7 @@ int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, f
         return refuse(r, "No such clip");
     g_touched = 0;
     g_busy = 1;                                         /* until the change is marked for saving too: st_mark asks whether a command made it */
-    g_prep = prep, g_name = what;
+    g_prep = prep, g_name = what, g_nbr = 0;
     i = apply(k, blob, nblob, r);
     u_own_seal(i);
     {   /* another clip lies there now: its first edit is a step of undo, even where its notes are those last marked in that slot (595) */
@@ -1494,6 +1699,7 @@ typedef struct { int used, op, k; fd_clip clip[FD_NT], sclip[3]; char name[12]; 
 static rowsnap RSN[NRSN];
 static struct { int has; fd_clip clip[FD_NT], sclip[3]; char name[12]; } g_rowcb;
 void rows_forget(void) { g_rowcb.has = 0; }             /* a copied scene is forgotten with its project, as a held clip is (the owner's answer 8, 500) */
+static unsigned row_au(int t) { return g_rowcb.has && g_rowcb.clip[t].au ? 1u << ((g_rowcb.clip[t].au - 1) & 15) : 0; }      /* the sound place of track t the copied scene plays, its bit */
 /* every own clip's session clip (src), every track's: kept before and after a row put in or taken out, which an undo and a redo give back (500) */
 static void row_src_take(uint8_t (*o)[FD_NCO])
 {
@@ -1871,7 +2077,7 @@ static int clip_own(const fd_clip *of, int from, int t, int c)
         return -1;
     src = *of;
     u_own_keep(t, cl);
-    if (SXT(t))                                         /* (a strip's: its locks carried onto the same kind of device, as CLIP_PUT's) */
+    if (SXT(t) || P.t[t].type == TY_AUDIO)              /* (a strip's: its locks carried onto the same kind of device, as CLIP_PUT's; an audio clip's, its sound with it: 604) */
         clip_into(&src, from, t, cl, 0, 0);
     else
         cls[cl] = src;
@@ -1904,13 +2110,23 @@ static int arr_lay(const fd_cmd *k, fd_reply *r)
         return refuse(r, "Clips paste between tracks, or between returns and master");
     if (k->d < 0 || k->d >= FD_NCA || k->b < 1 || k->a < 0 || !m_tclips(&P, from)[k->d].used)     /* (an empty session slot too: the design session's answer 5, 515) */
         return refuse(r, "No such clip, or no length");
-    if (from != t && !sx && (P.t[from].type == TY_AUDIO || P.t[t].type == TY_AUDIO))
-        return refuse(r, "An audio track's item is pasted on its own track");
+    if (au_kind(from, t))
+        return refuse(r, FD_AU_KIND);
     if (from != t && m_own_slot(tl, cls) < 0)
         return refuse(r, "No room for another clip of its own: a track has 64");
     if (from == t && cl >= FD_NC && m_own_slot(tl, cls) < 0)
         return refuse(r, "No room for another clip of its own: a track has 64");
-    u_push_arr("LAY ITEM", t);
+    if (!au_ready(k, 0, 0, r))
+        return 0;
+    {
+        const int one = g_nbr && !u_group_on();         /* (its sound's place and the timeline, one step; within ARR_EDIT's 8 that group is open already) */
+        if (one)
+            u_group_begin(g_name ? g_name : "LAY ITEM");
+        au_bring();
+        u_push_arr("LAY ITEM", t);
+        if (one)
+            u_group_end();
+    }
     cl = item_clip(from, t, cl);
     r->result = m_arr_lay(tl, k->a, k->b, cl, (int)k->v);
     touch_arr(t);
@@ -1920,6 +2136,7 @@ static int arr_lay(const fd_cmd *k, fd_reply *r)
  * for every track it touches */
 static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
 {
+    const uint8_t *const names = b;
     static arr_one g[AG_ROWS * FD_NARR];
     static fd_tline sim;
     static const char *const WHAT[5] = { "MOVE CLIPS", "COPY CLIPS", "DELETE CLIPS", "", "PASTE CLIPS" };
@@ -1953,10 +2170,10 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
         t = g[i].t, t2 = t + dr;
         if (t2 < 0 || t2 >= AG_ROWS || SXT(t2) != SXT(t))
             return refuse(r, "Clips move between tracks, or between returns and master");
-        if (t2 != t && !SXT(t) && (P.t[t].type == TY_AUDIO || P.t[t2].type == TY_AUDIO))
-            return refuse(r, "An audio track's item stays on its own track");
-        if (put && !SXT(t) && (P.t[t2].type == TY_AUDIO) != (g_aholdc[g[i].h].au != 0))
-            return refuse(r, "An audio track's item stays on its own track");
+        if (put ? !SXT(t) && (P.t[t2].type == TY_AUDIO) != (g_aholdc[g[i].h].au != 0) : au_kind(t, t2))
+            return refuse(r, FD_AU_KIND);
+        if (put && t2 != t && !SXT(t) && g_aholdc[g[i].h].au && P.t[t].type != TY_AUDIO)
+            return refuse(r, FD_AU_FROM);
         if (g[i].a.at + by < 0 || g[i].a.at + by > FD_ARR_END)
             return refuse(r, "An item cannot start before bar 1, or past the timeline's end");
         to |= 1u << t2;
@@ -2007,7 +2224,10 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
         if (need > have)
             return refuse(r, "No room for more clips of their own: a track has 64");
     }
+    if (lay && !au_ready(k, names, nb, r))
+        return 0;
     u_group_begin(g_name ? g_name : WHAT[k->a]);
+    au_bring();
     for (t = 0; t < AG_ROWS; t++)
         if ((rows | to) >> t & 1)
             u_push_arr(WHAT[k->a], t);
@@ -3156,15 +3376,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_SOUNDS_CLEAN: {
-        int n = 0, t2, s, c2;
+        int n = 0, t2, s;
         for (t2 = 0; t2 < FD_NT; t2++) {
             fd_track *tr = &P.t[t2];
             for (s = 0; s < 16; s++) {
                 int used = tr->type == TY_KIT || (tr->type == TY_SAMPLER && s == 0) || SOUNDS(t2) || (ZONES_T(t2) && s < tr->nzone);  /* (an ELASTICAT's or a WAVES' sixteen are its own to keep; a ZONES' zones name theirs) */
-                for (c2 = 0; c2 < FD_NCA && tr->type == TY_AUDIO && !used; c2++)
-                    used = tr->clip[c2].au == s + 1;
-                if (!used && tr->type == TY_AUDIO && (clip_held_plays(t2, s) || (ahold_au(t2) >> s & 1)))
-                    used = 1;                           /* (what the clip held by the keys plays is in use too: 397) */
+                if (!used && tr->type == TY_AUDIO)
+                    used = au_used(t2) >> s & 1;        /* (what a copied clip or scene plays is in use too: 397, 604) */
                 if (!used && strncmp(tr->slot[s].path, "builtin:", 8)) {
                     d_sample_builtin(t2, s, 16);
                     tr->slot[s].src = SRC_SAMPLE;
@@ -5236,12 +5454,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 r->result = k->pad;
                 break;
             }
-            for (i = 0; i < FD_NCA; i++)                /* a place no clip plays: what a clip plays is never recorded over, so undo has something to go back to */
-                if (P.t[t].clip[i].au)
-                    used |= 1 << (P.t[t].clip[i].au - 1);
-            used |= ahold_au(t);
-            if (clip_held_au(t))                        /* .. nor what the clip held by the keys plays: it is in use (Q11 b, docs/M0-AUDIT.md 390) */
-                used |= 1 << (clip_held_au(t) - 1);
+            used = (int)au_used(t);                     /* a place no clip plays, nor a copied one (390): what is played is never recorded over, so undo has something to go back to */
             for (i = 0; i < 16 && slot < 0; i++)
                 if (!(used >> i & 1))
                     slot = i;

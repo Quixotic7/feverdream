@@ -876,6 +876,7 @@ void u_push_arr(const char *what, int t);               /* track t's timeline, i
 /* .. and of a kit's pad as it was (docs/M0-AUDIT.md 85): what it held is kept by cmd.c under a number, ps, and the
  * journal asks cmd.c to put it back (u_pad_swap) or to let it go when the step is given up (u_pad_drop) */
 void u_push_pad(const char *what, int t, int ps);
+int u_group_on(void);                                  /* a group of steps is open */
 int u_pad_oldest(void);                                 /* the oldest step that is a pad is given up: its number, or -1 */
 int u_newest_is(const char *what, int t);                /* 1: the newest step of undo is of track t and named what, with nothing to redo (docs/M0-AUDIT.md 133) */
 int u_last_place(int t);                                /* the newest step, when it is a place's sound of track t: its number, else -1 */
@@ -1287,6 +1288,7 @@ void d_sample_copy(int t, int a, int b, float *dup, int frames);        /* place
 int d_sample_rate(int t, int slot);
 const char *d_sample_name(int t, int slot);
 int d_sample_frames(int t, int slot);
+int d_sample_own(int t, int slot);                     /* 1: that place's sound is its own memory (not a built-in one, nor the recorder's) */
 const float *d_sample_data(int t, int slot);            /* its frames, one channel: for a page that keeps a copy of what was recorded */
 double d_sample_secs(int t, int slot);                 /* how long it lasts at its own speed */
 float d_smp_pos(int t, int slot);                       /* where a sampler's newest note is reading its sound, 0..1; -1: none sounds */

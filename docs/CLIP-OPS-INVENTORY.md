@@ -42,7 +42,7 @@ timeline). A clip is an `fd_clip` (`core/core.h:323`).
 | No such place to move to | `a` outside `0..FD_NT+2`, `b` outside `0..15`, or `c` outside `0..15` (an own clip is never moved) |
 | Clips move between tracks, or between returns and master | one of `t`, `a` is a strip and the other a track. Words of the owner's since audit 490 (Q7): whole |
 | That slot holds no clip to move | the clip's `used` is 0 |
-| An audio track's clips are sound, and stay on their own track | `t` differs from `a` and either is an audio track |
+| Audio clips go on audio tracks, note clips on the others | one of the two tracks is an audio track and the other is not (since audit 604; until then, either). Between two audio tracks the clip's sound goes with it, and these are refused too: `That track's sixteen sounds are all in use. Empty a clip there`; `That recording is still being put away. Try again in a moment`; `There was no memory to copy that sound`; a paste of a clip held from a track that is no audio track now: `The track that sound was on is no longer an audio track` |
 | That slot is being recorded into. Nothing moves to or from it | `q_rec_slot(t) == c` or `q_rec_slot(a) == b`: a `REC_CLIP` recording's slot, **or the playing clip the transport's Record writes into** (Q1). Words of the owner's since audit 490 (Q7): whole |
 
 `a == t && b == c`: taken, nothing done, no step.
@@ -92,7 +92,7 @@ source, `:6055`).
 |---|---|
 | No such place to copy to | `a` outside `0..FD_NT+2`, `b` outside `0..15`, or `t` a strip and `c` outside `0..15` |
 | Clips paste between tracks, or between returns and master | one a strip, the other a track. Words of the owner's since audit 490 (Q7): whole |
-| An audio track's clips are sound, and stay on their own track | `t != a` and either is an audio track |
+| Audio clips go on audio tracks, note clips on the others | one of the two tracks is an audio track and the other is not (since audit 604; until then, either). Between two audio tracks the clip's sound goes with it, and these are refused too: `That track's sixteen sounds are all in use. Empty a clip there`; `That recording is still being put away. Try again in a moment`; `There was no memory to copy that sound`; a paste of a clip held from a track that is no audio track now: `The track that sound was on is no longer an audio track` |
 | Nothing is copied from or onto a slot being recorded into | `q_rec_clip(t) == c` or `q_rec_clip(a) == b`: a `REC_CLIP` recording only; the transport's Record's clip is copied (Q1) |
 
 `a == t && b == c`: taken, nothing done. A track's own clip (16 and up) may be the source. An empty source is copied:
@@ -119,7 +119,7 @@ clip to copy" (`used` 0). It writes nothing of the project: no step, no dirty ma
 | No clip is copied: copy or cut one first | nothing held (`g_held_t < 0`) |
 | No such place to paste to | `c` outside `0..15` |
 | Clips paste between tracks, or between returns and master | the held clip's track and `t`: one a strip, the other a track. Words of the owner's since audit 490 (Q7): whole |
-| An audio track's clips are sound, and stay on their own track | held from an audio track: `t` is not that track, or it is no longer an audio track; held from another: `t` is an audio track |
+| Audio clips go on audio tracks, note clips on the others | one of the two tracks is an audio track and the other is not (since audit 604; until then, either). Between two audio tracks the clip's sound goes with it, and these are refused too: `That track's sixteen sounds are all in use. Empty a clip there`; `That recording is still being put away. Try again in a moment`; `There was no memory to copy that sound`; a paste of a clip held from a track that is no audio track now: `The track that sound was on is no longer an audio track` |
 | Nothing is pasted onto a slot being recorded into | `q_rec_clip(t) == c` (a `REC_CLIP` recording only, Q1) |
 
 **What it writes:** `mark(t, c)`, then `clip_into(&g_held, g_held_t, t, c, g_held_kl, g_held_km)`: the locks placed by

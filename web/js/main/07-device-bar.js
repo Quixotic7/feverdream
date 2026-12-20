@@ -23,6 +23,7 @@ function swapIcon(x, y, c) { rect(x, y + 1, 7, 1, c); rect(x + 5, y, 1, 3, c); r
 const byName = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });      // devices and effects are listed by name (the owner's)
 const byLabel = (a, b) => byName(a.label, b.label);
 const effectKinds = () => INSERTS.map((nm, k) => [nm, k]).filter(([nm, k]) => k && nm).sort((a, b) => byName(a[0], b[0]));
+function listLetGo() { const had = !!menu; menu = null; return had; }      // the open list shut, nothing picked
 function openMenu(x, y, title, items) { menu = { x, y, title, items, finger: lastPtr !== "mouse" }; }     // (opened by a finger: its rows are spaced for one)
 function drawMenu(again) {                              // a list to choose from, over everything; a click elsewhere shuts it. again: painted once more, over the Info box, which is drawn after it
   if (again && !menu) return;

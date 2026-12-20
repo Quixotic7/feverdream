@@ -18843,3 +18843,36 @@ Tests: `partcheck-test` has the fields; self-test `other600` passes without `pro
 Twelve pictures of the page, beta 23's and this one's, drawn twice each at one fixed time (the session, the arranger, the clip with notes and with sound, the browser, a kit, a synth, a return, the master, QUARTET's large
 view, a phone's width, an iPad's): eleven are the same to the dot. The large view is not the same in two runs of beta 23 either, and one run of each are the same. With touch events at an iPad's size, a clip dragged and a box
 over three rows end as they do on beta 23. A pinch made so zooms on neither page: not checked, and for a hand.
+
+## 604. An audio clip goes to another audio track, its sound with it (beta 24)
+
+The owner's testers asked to drag audio clips between tracks. Until now a clip of an audio track was refused anywhere else (393), as it names one of its own track's sixteen sounds. Now `CLIP_MOVE`, `CLIP_COPY`,
+`CLIP_PUT`, `ARR_LAY` with another track's clip, `ARR_EDIT` 8 and `ARR_GROUP` 0, 1 and 4 take it to another audio track, and the sound goes too. Between an audio track and one of notes it is refused in one sentence, `Audio
+clips go on audio tracks, note clips on the others`.
+
+- Where the sound goes: a place there that holds the very same sound (name, length and every frame), else an empty place, else one that nothing plays. The last is kept for undo with what it held. With none, refused before
+  anything changes.
+- The copy is made by the asker (`fd_cmd_prepare`), never by the thread that makes the sound. At most sixteen sounds a command.
+- The clip keeps its stretch, and the LOOP values it was played by: a clip that played by its track's has them as its own from then on. Its locks are carried to the same kind of device, as a note clip's are.
+- One step of undo, the sound's place with it. A place's step of undo that holds no sound costs nothing to keep, so twenty are kept, and four that hold one, as before.
+- In use (`au_used`, now the one rule for recording, trimming, cleaning and this): what a clip plays, what a copied clip or copied clips play, what a COPIED SCENE plays, and the place being recorded into. The copied scene was
+  found by `clip-fuzz` (seed 1262): its pasted clip played another sound. Cleaning unused sounds had the same gap since 397.
+- The page keeps the sound's file for the place it went to (`soundsGo`), and a file set aside from a place whose sound is still kept elsewhere is given back to that place (it was forgotten: a clip cut, pasted on another
+  track and pasted back had no file after).
+Not changed: an audio clip does not make an empty track an audio track; recording a sound under way stays on its own track until it is put away.
+In a browser with no Move, the copy is made where the sound is made: a clip of a recording some minutes long may click once as it lands.
+Tests: `cliptest` (moved, copied, held: heard the same to the fourth decimal; undo and redo exact, sounds and all; a full track; a cut clip with the unused sounds cleaned between; the timeline), `clip-fuzz`'s second half of seeds on
+three audio tracks with the rule "a clip plays the sound it is called by" (4,000 seeds; with the place's undo broken by hand, it fails), self-test `audio604`.
+
+## 605. What was meant for the project before does not reach the next (beta 24)
+
+The two faults 600 found and left.
+
+- A list or a name box open when another project came in stayed open and acted on the new one. `projectGone()` shuts both (`listLetGo`, `nameLetGo`); one that came from the Move or another page is said.
+- A command sent between the Move's opening of another project and the page's hearing of it changed the new project, an UNDO or a NEW PROJECT among them. A page says which project it has been sent (message 13, the epoch), each
+  command goes across with it, and the audio thread refuses one whose project is not open any more (`core/cross.c`, code 9, `Another project was opened. Nothing was changed in it`). Notes, the clock, FILL, the metronome and
+  a preview are done whatever is open. The page that opened or made the project itself goes on in it at once, before it has been sent it. An older page says nothing and is served as before; an older Move reads past it.
+Tests: `host-test` (an edit, a NEW over it, a note's end, the maker's next command, the other's once it has been sent the project), self-test `shut605`.
+
+Also, from a review of 600 to 603: `layWaits` and `doneWaits` are changed by `05-session.js` alone, so that is their home now (603 said `04`: the check does not see a change inside a list); the timeline's eleven rows are one
+number, `ANR`, in `04-library.js`.

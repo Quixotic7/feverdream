@@ -1372,7 +1372,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       press(at, 1); cmdK("c"); await wait(200);      // (an audio clip)
       for (let i = 0; i < 8 && tr(at).type !== tt0; i++) { send("w_undo", 0); await wait(300); }
       frame1(); press(to, te); cmdK("v"); await wait(600); frame1();
-      out.audioWords = heard(); out.audioRefused = /CLIPS ARE SOUND/.test(out.audioWords) && toU() === u6;
+      out.audioWords = heard(); out.audioRefused = out.audioWords === AU_KIND && toU() === u6;
       if (toU() !== u6) { send("w_clipop", to, te, 0); await wait(300); }
       if (!had) { send("w_toggle", at, 0, 0, 60); await wait(300); }
       out.bellBack = tr(at).type === tt0; }
@@ -1923,7 +1923,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       out.audioMade = tr(at).type === 3 && !!((tr(at).used | madeOf(at)) & 1);
       let p = sl(at, 0); stPress(p.x, p.y); cmdK("c"); await wait(200);
       p = sl(to, te); stPress(p.x, p.y); cmdK("v"); await wait(600); frame1();
-      out.auPasteWords = heard(); out.auPasteRefused = /'S CLIPS ARE SOUND: THEY ARE MOVED AND PASTED WITHIN .* ONLY\./.test(out.auPasteWords) && toU() === tu0;
+      out.auPasteWords = heard(); out.auPasteRefused = out.auPasteWords === AU_KIND && toU() === tu0;
       if (toU() !== tu0) { send("w_clipop", to, te, 0); await wait(300); }
       flash = { text: "", until: 0 };      // (a drag that never began is not taken for the paste's words: 438)
       const a = sl(at, 0), b = sl(to, te); ev("pointermove", a.x, a.y); ev("pointerdown", a.x, a.y); ev("pointermove", a.x + 4, a.y + 1); ev("pointermove", b.x, b.y); frame1(); ev("pointerup", b.x, b.y); await wait(600); frame1();
@@ -2951,7 +2951,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     else {
       const a0 = items(au).length, n2 = items(t).length;
       await dragTo(bx(base + 64) + 8, ry(t), bx(base + 256) + 8, ry(au), { altKey: true });
-      out.audioRefused = items(au).length === a0 && items(t).length === n2 && heard() === "AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + (names[t] || "TRACK " + (t + 1)) + ".";
+      out.audioRefused = items(au).length === a0 && items(t).length === n2 && heard() === AU_KIND;
     }
     out.ok = out.renameFirst && out.tipLinked && out.boxOpen && out.linkedNamed && out.tipOwn && out.ownNamed && out.ghostCopy && out.altCopy && out.altShown && out.ghostOnRow && out.altOther
       && out.copyUndo && out.audioRefused === true;
@@ -2986,7 +2986,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     if (au === undefined) { au = 7; send("w_tracktype", au, 3, 0); await wait(600); frame1(); }
     const a0 = items(au).length, n1 = items(t).length;
     await dragTo(bx(base) + 8, ry(t), bx(base + 128) + 8, ry(au));
-    out.audioRefused = tr(au).type === 3 && items(au).length === a0 && items(t).length === n1 && !!at(t, base) && heard() === "AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + (names[t] || "TRACK " + (t + 1)) + ".";
+    out.audioRefused = tr(au).type === 3 && items(au).length === a0 && items(t).length === n1 && !!at(t, base) && heard() === AU_KIND;
     // the lanes by number
     send("w_arrview", t, 1, 1, 1); await wait(400); frame1();      // PAN shown: its lane made
     const pn = laneOf(t, 0, 1); out.panLane = pn >= 0 && alaneAt(t, pn).show && arrLanes(t).some((l) => l.id === pn);
@@ -3343,6 +3343,62 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     } finally { if (own) Object.defineProperty(ac, "decodeAudioData", own); else delete ac.decodeAudioData; micOpen = mic0; putSound = put0; mic = null; }
     out.ok = ["lands", "came", "file", "fileSaid", "kit", "mic", "letGo", "ownSounds"].every((k) => out[k] === true);
     window.fdSelfTest.other600Result = out; console.log("ANOTHER PROJECT MEANWHILE page check", JSON.stringify(out));
+    return out;
+  },
+  // A list or a name box open when another project is opened (docs/M0-AUDIT.md 605): shut, nothing picked and nothing named, and said; with neither open, nothing is
+  // said; one opened by this page shuts them too. -> fdSelfTest.shut605Result
+  shut605: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, till = async (f, ms = 6000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await wait(30); return !!f(); }, heard = () => (flash && flash.text) || "";
+    const elsewhere = async () => { const e = epochSeen; send("w_demo"); await till(() => epochSeen !== e); await wait(60); }, words = "ANOTHER PROJECT WAS OPENED: WHAT WAS OPEN HERE WAS OF THE ONE BEFORE, AND IS SHUT.";
+    if (showMaster) { showMaster = false; strip = -1; }
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200); setArrange(false); select(0, 0); draw(performance.now());
+    const name0 = model.tracks[0].name;
+    clipMenu(0, 0); out.listOpen = !!menu; await elsewhere(); out.list = !menu && heard() === words;
+    say("QUIET605."); rename(0, 0, SY, {}); nameIn.value = "WRONG605"; out.boxOpen = !!edit; await elsewhere(); await wait(300); out.box = !edit && heard() === words && model.tracks[0].name === name0 && names[0] !== "WRONG605";
+    say("QUIET605."); await elsewhere(); out.quiet = heard() === "QUIET605.";
+    clipMenu(0, 0); projectReplaced("w_demo", "THE DEMO PROJECT"); out.mine = !menu && heard() === "THE DEMO PROJECT"; await wait(1200);
+    out.ok = ["listOpen", "list", "boxOpen", "box", "quiet", "mine"].every((k) => out[k] === true);
+    window.fdSelfTest.shut605Result = out; console.log("WHAT WAS OPEN IS SHUT page check", JSON.stringify(out));
+    return out;
+  },
+  // An audio clip between audio tracks (docs/M0-AUDIT.md 604): dragged, dragged with Alt, cut and pasted in the session; dragged, copied and pasted, and two at once
+  // on the timeline: its sound goes with it, and so does the file this page keeps for it; one undo; onto a track of notes refused. -> fdSelfTest.audio604Result
+  audio604: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 6000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(40); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const drag = async (a, b, o = {}) => { ev("pointermove", a.x, a.y, o); frame1(); ev("pointerdown", a.x, a.y, o); ev("pointermove", a.x + 5, a.y + 1, o); frame1(); ev("pointermove", b.x, b.y, o); frame1(); frame1(); ev("pointerup", b.x, b.y, o); await wait(80); };
+    const cmdK = (key) => dispatchEvent(new KeyboardEvent("keydown", { key, metaKey: MAC, ctrlKey: !MAC, bubbles: true }));
+    const snd = (n) => new Float32Array(22050).map((_, i) => Math.sin(i / n) * 0.4), file = (name, n) => { const w = wavFloat(snd(n)); return { name, arrayBuffer: async () => w.buffer.slice(0) }; };
+    // the clip plays the sound of that name there, and this page keeps that sound's file for that place
+    const plays = (t, c, n) => { const k = sndOf(t, c), q = k ? userSamples.get(t + ":" + (k - 1)) : null; return k > 0 && ((model.tracks[t].sounds || [])[k - 1] || "").includes(n) && !!q && nameOf(q.name) === n && q.t === t && q.slot === k - 1; };
+    const A = 5, B = 6, sl = (t, k) => { frame1(); return { x: t * CW + TOPX + (CW >> 1) + 6, y: rowY(k) + (ROW >> 1) }; }, used = (t, k) => slotUsed(t, k);
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const bop = ui.bopen, arrX0 = arrX, top0 = rowTop, bwd0 = ui.abwd; ui.bopen = false; setArrange(false); rowTop = 0;
+    for (const q of [A, B]) { send("w_tracktype", q, 4); send("w_tracktype", q, 3); for (let c = 0; c < 8; c++) send("w_clipop", q, c, 0); } for (let q = 0; q < 8; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0);
+    await till(() => tr(A).type === 3 && tr(B).type === 3 && arrParse().every((q) => !q.length)); await wait(300);
+    select(A, 0); await wait(150); await loadFile(file("ONE604.wav", 9)); out.loaded = await till(() => plays(A, 0, "ONE604"));
+    select(A, 1); await wait(150); await loadFile(file("TWO604.wav", 14)); out.loaded2 = await till(() => plays(A, 1, "TWO604")); await wait(200);
+    await drag(sl(A, 1), sl(B, 2)); out.moved = await till(() => plays(B, 2, "TWO604")) && !sndOf(A, 1) && / MOVED TO SLOT 3 OF /.test(heard());
+    cmdK("z"); out.undone = await till(() => plays(A, 1, "TWO604") && !sndOf(B, 2)); await wait(200);
+    await drag(sl(A, 1), sl(B, 3), { altKey: true }); out.copied = await till(() => plays(B, 3, "TWO604")) && plays(A, 1, "TWO604");
+    { const a = sl(A, 0), b = sl(B, 4); stPress(a.x, a.y); cmdK("x"); await till(() => !sndOf(A, 0)); stPress(b.x, b.y); cmdK("v"); out.cutPaste = await till(() => plays(B, 4, "ONE604")); await wait(500); const a2 = sl(A, 0); stPress(a2.x, a2.y); cmdK("v"); out.pasteBack = await till(() => plays(A, 0, "ONE604")); }
+    const N = model.tracks.findIndex((q, i) => q.type === 0 && i < 5), u0 = used(N, 7); await drag(sl(A, 1), sl(N, 7)); await wait(300); frame1(); out.notes = heard() === AU_KIND && used(N, 7) === u0 && plays(A, 1, "TWO604");
+    // the timeline
+    setArrange(true); arrX = 0; proj.arrY = 0; ui.abwd = 48; send("w_arrgrid", 0, 2); await wait(400); frame1(); frame1();
+    const at = (t, p) => arrParse()[t].find((i) => i.at === p), X = (p) => TOPX + TLW + Math.round(p * BWD / 16) - Math.round(arrX) + 12, Y = (t) => ARY[t] + 6, pt = (t, p) => ({ x: X(p), y: Y(t) });
+    send("w_arrlay", A, 0, 16, 0, 0); send("w_arrlay", A, 32, 16, 1, 0); await till(() => at(A, 0) && at(A, 32));
+    await drag(pt(A, 0), pt(B, 64)); out.itemMoved = await till(() => at(B, 64) && plays(B, at(B, 64).clip, "ONE604")) && !at(A, 0);
+    cmdK("z"); out.itemUndone = await till(() => at(A, 0) && !at(B, 64)); await wait(200);
+    proj.selArr = { t: A, at: 32 }; lastPick = "item"; arrCopyItem(A, at(A, 32)); arrPaste(B, 96); out.itemPasted = await till(() => at(B, 96) && plays(B, at(B, 96).clip, "TWO604"));
+    manySet([{ t: A, at: 0 }, { t: A, at: 32 }]); await wait(60); manyMove(128, 1, false); out.many = await till(() => at(B, 128) && at(B, 160) && plays(B, at(B, 128).clip, "ONE604") && plays(B, at(B, 160).clip, "TWO604")) && !arrParse()[A].length;
+    manySet([{ t: B, at: 128 }, { t: B, at: 160 }]); await wait(60); manyCopy(false); await till(() => proj.arrCopy && proj.arrCopy.many === 2); manyPaste(256, -1); out.manyPaste = await till(() => at(A, 256) && at(A, 288) && plays(A, at(A, 256).clip, "ONE604") && plays(A, at(A, 288).clip, "TWO604"));
+    { proj.arrMany = []; proj.selArr = null; arrX = 256 * BWD / 16 - 60; frame1(); frame1(); const n = arrParse()[N].length; await drag(pt(A, 256), pt(N, 272)); await wait(300); frame1(); out.itemNotes = heard() === AU_KIND && arrParse()[N].length === n && !!at(A, 256); }
+    setArrange(false); proj.arrMany = []; proj.selArr = null; ui.bopen = bop; arrX = arrX0; rowTop = top0; proj.arrY = 0; if (bwd0 === undefined) delete ui.abwd; else ui.abwd = bwd0;
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    out.ok = ["loaded", "loaded2", "moved", "undone", "copied", "cutPaste", "pasteBack", "notes", "itemMoved", "itemUndone", "itemPasted", "many", "manyPaste", "itemNotes"].every((k) => out[k] === true);
+    window.fdSelfTest.audio604Result = out; console.log("AN AUDIO CLIP BETWEEN AUDIO TRACKS page check", JSON.stringify(out));
     return out;
   },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
@@ -4863,7 +4919,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

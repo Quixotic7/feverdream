@@ -64,8 +64,8 @@ static const char *const S_NAME[S_N] = { "REC_CLIP", "RECORD 2 (end at the bar)"
     "TRACK_COLOUR", "ARR_VIEW 3 (the row's height)" };
 typedef struct { uint8_t kind; int8_t t, c, a, b; int16_t n; } step;
 
-enum { R_PLAYER, R_CHOSEN, R_ITEM, R_SRC, R_RECSLOT, R_REFUSAL, R_UNDO, R_SPLAYER, R_LOOP, R_N };
-static const char *const R_NAME[R_N] = { "player", "chosen", "item", "src", "recslot", "refusal", "undo", "splayer", "loop" };
+enum { R_PLAYER, R_CHOSEN, R_ITEM, R_SRC, R_RECSLOT, R_REFUSAL, R_UNDO, R_SPLAYER, R_LOOP, R_SOUND, R_N };
+static const char *const R_NAME[R_N] = { "player", "chosen", "item", "src", "recslot", "refusal", "undo", "splayer", "loop", "sound" };
 
 /* ------------------------------------------------------------------ the engine */
 static fd_reply R;
@@ -92,6 +92,25 @@ static void slock(int s, int c, int step, float v)      /* a lock on strip s's M
     fd_cmd_apply(&k, 0, 0, &R);
 }
 
+/* The seeds' second half (604): three audio tracks, so clips go between them by every way there is. Each sounding clip is called what its sound is called, so
+ * the rule "sound" can tell, after any edits, undos and redos, that a clip plays the sound it had. Track 5 holds sixteen sounds and plays all but one: what comes
+ * to it takes the place of one whose clip has gone, which undo gives back, or is refused */
+static int g_au;
+static void snd(int t, int place, int no)
+{
+    static struct { char name[24]; float f[600]; } b;
+    const fd_cmd k = { FC_PAD_SAMPLE, 0, 0, (int16_t)t, -1, -1, -1, place, 0, 0, 0 };
+    int i;
+    memset(&b, 0, sizeof b), snprintf(b.name, sizeof b.name, "S%d", no);
+    for (i = 0; i < 500 + no; i++)
+        b.f[i] = 0.2f * (float)((i * (7 + no)) % 97) / 97.0f;
+    fd_cmd_apply(&k, &b, 24 + 4 * (500 + no), &R);
+}
+static void au_clip(int t, int c, int place)
+{
+    C(FC_AUDIO_CLIP, t, c, 0, place, 0, 0);
+    snprintf(P.t[t].clip[c].name, sizeof P.t[t].clip[c].name, "%s", d_sample_name(t, place));
+}
 static void setup(void)
 {
     int i;
@@ -115,6 +134,20 @@ static void setup(void)
     C(FC_ARR_PUT, FD_NT + 2, -1, 1, 2, 2, 0);
     C(FC_ARR_EDIT, FD_NT, -1, 32, 6, 0, 0);
     C(FC_ARR_EDIT, FD_NT + 2, -1, 16, 6, 0, 0);
+    if (g_au) {
+        for (i = 2; i < 5; i++)
+            C(FC_TRACK_TYPE, i, -1, 4, 0, 0, 0), C(FC_TRACK_TYPE, i, -1, TY_AUDIO, 0, 0, 0);
+        for (i = 0; i < 6; i++)
+            snd(2, i, i), snd(3, i, 10 + i);
+        for (i = 0; i < 16; i++)
+            snd(4, i, 20 + i);
+        for (i = 0; i < 4; i++)
+            au_clip(2, i, i), au_clip(3, i, i);
+        for (i = 0; i < 15; i++)
+            au_clip(4, i, i);
+        C(FC_ARR_PUT, 2, -1, 0, 1, 0, 0), C(FC_ARR_PUT, 3, -1, 1, 2, 1, 0), C(FC_ARR_PUT, 4, -1, 0, 1, 2, 0);
+        C(FC_ARR_EDIT, 3, -1, 16, 6, 0, 0);
+    }
     /* today a copied scene outlives the project (Q8): every run copies the same row first, so each is the same */
     C(FC_SCENE_OP, -1, -1, FD_NC - 1, 0, 0, 0);
     C(FC_PLAY, -1, -1, 1, 0, 0, 0);
@@ -149,7 +182,7 @@ static int apply(const step *s)
     case S_STOP: return C(FC_LAUNCH, s->t, -1, s->a, 0, 0, 0);
     case S_STOP_ALL: return C(FC_STOP_ALL, -1, -1, 0, 0, 0, 0);
     case S_MOVE: return C(FC_CLIP_MOVE, s->t, s->c, s->a, s->b, 0, 0);
-    case S_COPY: return C(FC_CLIP_COPY, s->t, s->c, s->a, s->b, 0, 0);
+    case S_COPY: return C(FC_CLIP_COPY, s->t, s->c, g_au && s->c >= FD_NC && !used(s->t, s->c) ? -1 : s->a, s->b, 0, 0);     /* (604: an own clip's slot let go holds what it held, which no one can copy: refused here) */
     case S_HOLD: return C(FC_CLIP_HOLD, s->t, s->c, 0, 0, 0, 0);
     case S_PUT: return C(FC_CLIP_PUT, s->t, s->c, 0, 0, 0, 0);
     case S_DELETE: return C(FC_CLIP_OP, s->t, s->c, 0, 0, 0, 0);
@@ -197,6 +230,12 @@ static void broken(unsigned out[R_N])
         if ((rc != -1 && (rc < 0 || rc >= FD_NC)) || (rs != -1 && (rs < 0 || rs >= FD_NC)))
             NOTE(R_RECSLOT, 1u << t, "track %d records into clip %d (slot %d)", t + 1, rc, rs);
     }
+    for (t = 2; t < 5 && g_au; t++)                     /* a clip that has a sound plays the one it is called by (604) */
+        for (i = 0; i < FD_NCA; i++) {
+            const fd_clip *q = &P.t[t].clip[i];
+            if (q->used && q->au && (d_sample_frames(t, q->au - 1) < 500 || strcmp(d_sample_name(t, q->au - 1), q->name)))
+                NOTE(R_SOUND, 1u << t, "track %d's clip %d is called %s and plays %s", t + 1, i, q->name, d_sample_name(t, q->au - 1)), SLOT(R_SOUND, i);
+        }
     for (t = 0; t < FD_NT + 3; t++)                     /* every clip's loop (531): its step on its page 0..15, within step 256, within its pages; an audio clip's on pages */
         for (i = 0; i < FD_NCA; i++) {
             const fd_clip *q = &m_tclips(&P, t)[i];
@@ -532,7 +571,14 @@ int main(int argc, char **argv)
     for (seed = first; seed < first + nseed; seed++) {
         int rule, k, n, i;
         char why[600];
+        g_au = seed >= first + nseed / 2;               /* (604) */
         make(seed, seq, NSTEP);
+        if (g_au) {                                     /* (the audio tracks more often than the others) */
+            for (i = 0; i < NSTEP; i++) {
+                if (seq[i].t < FD_NT && pick(3)) seq[i].t = (int8_t)(2 + pick(3));
+                if ((seq[i].kind == S_MOVE || seq[i].kind == S_COPY || seq[i].kind == S_LAY || seq[i].kind == S_EDIT) && seq[i].t < FD_NT && pick(3)) seq[i].a = (int8_t)(2 + pick(3));
+            }
+        }
         k = run(seq, NSTEP, &rule, why, sizeof why);
         if (k < 0)
             continue;
@@ -540,7 +586,7 @@ int main(int argc, char **argv)
         printf("FAIL seed %d: rule %s after step %d (%s)\n", seed, R_NAME[rule], k + 1, why);
         n = shrink(seq, k + 1, rule);
         k = run(seq, n, &rule, why, sizeof why);
-        printf("  shortest sequence (%d steps), on the demo project with the test's items, Play on:\n", n);
+        printf("  shortest sequence (%d steps), on the demo project with the test's items%s, Play on:\n", n, g_au ? " and its audio tracks" : "");
         for (i = 0; i < n; i++)
             printf("   %2d. ", i + 1), show(&seq[i]), printf("\n");
         printf("  fails after step %d: rule %s: %s\n", k + 1, R_NAME[rule], why);

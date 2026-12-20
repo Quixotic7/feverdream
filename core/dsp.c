@@ -3219,6 +3219,7 @@ int d_sample_settle(int t, int slot, const float *lent, float *copy)
 
 const char *d_sample_name(int t, int slot) { return SAM[t][slot].d ? SAM[t][slot].name : "EMPTY"; }
 int d_sample_frames(int t, int slot) { return SAM[t][slot].n; }
+int d_sample_own(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)].own != 0; }
 long d_sample_bytes(void)
 {
     long n = 0;

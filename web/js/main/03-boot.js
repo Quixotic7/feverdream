@@ -194,7 +194,7 @@ async function run() {
         }
         // the project: whole, as its file's text, then the pieces that change. The page changes it only by sending commands
         if (e.data.snapshot) {                          // the project whole; another epoch is another project (opened, made new, the demo, a file loaded, wherever): what waited on the one before is forgotten (449)
-          if (e.data.epoch !== undefined) { if (e.data.epoch !== epochSeen) { if (epochSeen != null && performance.now() >= epochOwn) projectGone(); epochOwn = 0; } epochSeen = e.data.epoch; }      // (one this page opened or made: forgotten as it did, 600)
+          if (e.data.epoch !== undefined) { if (e.data.epoch !== epochSeen) { if (epochSeen != null && performance.now() >= epochOwn && projectGone()) say("ANOTHER PROJECT WAS OPENED: WHAT WAS OPEN HERE WAS OF THE ONE BEFORE, AND IS SHUT."); epochOwn = 0; } epochSeen = e.data.epoch; }      // (one this page opened or made: forgotten as it did, 600)
           model = fromSnapshot(utf8.decode(e.data.snapshot));
           if (e.data.rev !== undefined) model.rev = e.data.rev;     // (the revision it stands at: a command's answer is shown once the copy reaches its own)
         }
@@ -385,13 +385,16 @@ function samplesFollow() {
   const markable = (k, q) => { const T = model.tracks[+k.split(":")[0]]; return !(q.ch === 2 && T && T.type === 3); };
   const named = (k, q) => want.has(k) && nameOf(want.get(k)) === nameOf(q.name) && (!markOf(want.get(k)) || !markable(k, q) || sampMark(q) === markOf(want.get(k)));
   for (const key of [...sampTold]) { const [t0, s0, ...nm] = key.split(":"), k0 = t0 + ":" + s0; if (userSamples.has(k0) || !want.has(k0) || nameOf(want.get(k0)) !== nm.join(":")) sampTold.delete(key); }      // (a place given its file, or named otherwise: a new case is said again, 434)
+  // (a sound set aside from a place and still kept under another that names it, as an audio clip's is once the clip has gone to another track and back, is free for
+  // the place it was set aside from, and for no other: 604)
+  const keptBy = new Set([...userSamples].filter(([k, u]) => zones.has(k) || named(k, u)).map(([, u]) => asideKey(u))), elsewhere = new Set([...samplesAside].filter(([k]) => keptBy.has(k)).map(([, q]) => q));
   const free = [...samplesAside.values()];
   for (const [k, u] of userSamples) if (!zones.has(k) && !named(k, u)) free.push(u);
   let changed = false;
   for (const [k, ref] of want) {
     const u = userSamples.get(k), n = nameOf(ref);
     if (u && named(k, u)) continue;                     // its own file
-    const mk = markOf(ref), hits = free.filter((q) => nameOf(q.name) === n && (!mk || !markable(k, q) || sampMark(q) === mk));
+    const mk = markOf(ref), hits = free.filter((q) => (!elsewhere.has(q) || q.t + ":" + q.slot === k) && nameOf(q.name) === n && (!mk || !markable(k, q) || sampMark(q) === mk));
     if (!hits.length) continue;
     const sounds = new Set(hits.map((q) => sampMark(q) || q));
     const [t, slot] = k.split(":").map(Number);
@@ -411,8 +414,7 @@ function samplesFollow() {
     userSamples.set(k, { ...hits[0], t, slot }); changed = true;
   }
   for (const [k, u] of [...userSamples]) if (!zones.has(k) && !named(k, u)) { asideSet(u); userSamples.delete(k); changed = true; }     // (named nowhere here: aside)
-  const keptKeys = new Set([...userSamples.values()].map(asideKey));
-  for (const k of [...samplesAside.keys()]) if (keptKeys.has(k)) samplesAside.delete(k);      // (kept again under a place: no longer aside)
+  for (const [k, q] of [...samplesAside]) { const u = userSamples.get(q.t + ":" + q.slot); if (u && asideKey(u) === k) samplesAside.delete(k); }      // (kept again under its place: no longer aside)
   if (changed) keepSamples();
 }
 setInterval(() => { if (KEEP && dirty && node && S && !drag) { dirty = false; node.port.postMessage({ save: "auto" }); } }, 2500);

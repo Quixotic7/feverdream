@@ -11,9 +11,6 @@
 
 #include "cmd_int.h"
 
-/* an audio track's clips stay on it (393): its words have no colon, the Move speaks them */
-static const char *const AUDIO_STAYS = "An audio track's clips are sound, and stay on their own track";
-
 /* ------------------------------------------------------------------ the chosen clip (the owner's answer 3) */
 
 /* the track's chosen clip after slot c of track t is emptied: the nearest clip above it, else the nearest below; with none, c itself, which stays
@@ -113,8 +110,8 @@ int clip_move(const fd_cmd *k, fd_reply *r)            /* a clip dragged to anot
         return cx_refuse(r, "Clips move between tracks, or between returns and master");
     if (!cx_clip(t, c)->used)
         return cx_refuse(r, "That slot holds no clip to move");
-    if (cx_audio_cross(t, a))
-        return cx_refuse(r, AUDIO_STAYS);
+    if (cx_au_kind(t, a))
+        return cx_refuse(r, FD_AU_KIND);
     if (rec_rule(k) == RR_REFUSE)                       /* from or onto a slot being recorded into, either kind (497) */
         return cx_refuse_code(r, FD_E_REC_BUSY, "That slot is being recorded into. Nothing moves to or from it");
     if (a == t && b == c)
@@ -123,15 +120,18 @@ int clip_move(const fd_cmd *k, fd_reply *r)            /* a clip dragged to anot
         h = tl_hold_of(t, c);
         if (h.items && h.own < 0)
             return cx_refuse(r, NO_OWN_ROOM);
+        if (!cx_au_ready(k, 0, 0, r))                   /* an audio clip to another audio track: its sound has a place there (604) */
+            return 0;
     }
     /* ---- what it will write */
     p = sx ? &Q.sx[t - FD_NT] : &Q.tr[t];
     sel_before = sx ? P.ssel[t - FD_NT] : P.t[t].clip_sel;
     if (a == t)                                         /* within its track the items and own clips follow it (a strip's too: 515) */
         h = tl_hold_of(t, c), h.own = -1;
-    /* ---- the steps of undo, one group: the slot it goes to, the slot it leaves, the timeline, the own clip (at most 4) */
+    /* ---- the steps of undo, one group: its sound's place there, the slot it goes to, the slot it leaves, the timeline, the own clip (at most 5) */
     src = *cx_clip(t, c);
     u_group_begin(nm);
+    cx_au_bring();
     if (sx) {
         cx_sx_keep(nm, a - FD_NT, b), cx_sx_keep(nm, t - FD_NT, c);
         if (h.items || h.owns)
@@ -198,14 +198,17 @@ int clip_copy(const fd_cmd *k, fd_reply *r)            /* (from and to a track o
         return cx_refuse(r, "No such place to copy to");
     if (!SXT(t) != !SXT(k->a))                          /* (a return's clip holds locks only: between the returns and the master, a track's between tracks) */
         return cx_refuse(r, "Clips paste between tracks, or between returns and master");
-    if (cx_audio_cross(t, k->a))
-        return cx_refuse(r, AUDIO_STAYS);
+    if (cx_au_kind(t, k->a))
+        return cx_refuse(r, FD_AU_KIND);
     if (rec_rule(k) == RR_REFUSE)                       /* onto a slot being recorded into, either kind; from one, taken: the clip as it is now (the owner's answer 1, 497) */
         return cx_refuse_code(r, FD_E_REC_BUSY, "Nothing is copied onto a slot being recorded into");
     if (k->a == t && k->b == c)
         return 1;
+    if (!cx_au_ready(k, 0, 0, r))
+        return 0;
     src = *cx_clip(t, c);
     u_group_begin(cx_name() ? cx_name() : "EDIT");      /* (one step, if the slot changed since it was last kept) */
+    cx_au_bring();
     cx_mark(k->a, k->b);
     u_group_end();
     r->result = cx_clip_into(&src, t, k->a, k->b, 0, 0);
@@ -221,7 +224,7 @@ static fd_lkind g_held_kl[FD_NL], g_held_km[FD_NLM];    /* .. and its locks' and
 static int g_held_au;                                   /* .. and it was an audio track's clip when held (397) */
 void clip_held_forget(void) { g_held_t = -1; }
 int clip_held_from(int t, int c) { return g_held_t == t && g_held_c == c; }      /* (the Move's mark on a copied clip: is it still what a paste gives? 599) */
-int clip_held_plays(int t, int place) { return g_held_t == t && g_held_au && g_held.au == place + 1; }
+int clip_held_t(void) { return g_held_t; }
 int clip_held_au(int t) { return g_held_t == t ? g_held.au : 0; }
 
 int clip_hold(const fd_cmd *k, fd_reply *r)            /* (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366) */
@@ -248,12 +251,16 @@ int clip_put(const fd_cmd *k, fd_reply *r)
         return cx_refuse(r, "No such place to paste to");
     if (!SXT(g_held_t) != !SXT(t))
         return cx_refuse(r, "Clips paste between tracks, or between returns and master");
-    if (g_held_au ? t != g_held_t || P.t[t].type != TY_AUDIO : !SXT(t) && P.t[t].type == TY_AUDIO)
-        return cx_refuse(r, AUDIO_STAYS);     /* (by the clip as it was held: an audio clip onto its own track
-                                                           while that is still an audio track; a note clip never onto an audio track. CLIP_HOLD takes either: 393, 397) */
+    if (g_held_au != (!SXT(t) && P.t[t].type == TY_AUDIO))
+        return cx_refuse(r, FD_AU_KIND);                /* (by the clip as it was held, 397) */
+    if (g_held_au && P.t[g_held_t].type != TY_AUDIO)    /* (its sound was one of that track's) */
+        return cx_refuse(r, FD_AU_FROM);
     if (rec_rule(k) == RR_REFUSE)                       /* onto a slot being recorded into, either kind, as a move (the owner's answer 1, 497) */
         return cx_refuse_code(r, FD_E_REC_BUSY, "Nothing is pasted onto a slot being recorded into");
+    if (!cx_au_ready(k, 0, 0, r))
+        return 0;
     u_group_begin(cx_name() ? cx_name() : "EDIT");
+    cx_au_bring();
     cx_mark(t, c);
     u_group_end();
     r->result = cx_clip_into(&g_held, g_held_t, t, c, g_held_kl, g_held_km);

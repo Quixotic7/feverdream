@@ -52,7 +52,7 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
 without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541`, `menu542`, `zoom556`, `pan557`, `colour558`, `colour559`, `tall560`, `sound561`, `sess564`, `drop565`, `top567`, `audio574`, `render579`, `many586`, `four588`, `rows592` and `record593`, in the order they are
 written in `web/js/main/09-selftest.js`, then `strips()` (the order of `stKeepNames` there); a change lands when two
-such runs, one after the other on one freshly loaded page, both pass, 84 of 84, every `restored.ok` true.
+such runs, one after the other on one freshly loaded page, both pass, 86 of 86, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -69,10 +69,10 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
    (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 84 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+5. With `Runtime.evaluate`, run the 86 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 84 takes about 7 minutes.
+A run of the 86 takes about 7 minutes.
 
 ## How it is built
 
@@ -125,9 +125,21 @@ session's box of eleven letters. A linked item's clip is the session's, so its s
 clip is named alone. With Alt (Option on a Mac) held as a drag of an item begins, the item stays and a copy is laid
 where it is let go, as COPY and PASTE HERE would lay it (a timeline-only clip's copy a new clip of its own, the same
 notes); the ghost shows `+ CLIP N` and follows the pointer from row to row, and onto another track's row the copy is a
-clip of that track's own, notes and all. One step of undo; PASTE HERE's refusals (an audio track's items stay on its
-own track). Without Alt, a drag onto another track's row moves the item there, as PASTE HERE lays it, and takes it off
+clip of that track's own, notes and all. One step of undo; PASTE HERE's refusals (an audio clip goes on an
+audio track, a note clip on any other). Without Alt, a drag onto another track's row moves the item there, as PASTE HERE lays it, and takes it off
 its own row, one step of undo (`ARR_EDIT` 8); its ghost is drawn on the row it would land on.
+
+**An audio clip on another audio track.** Dragged, dragged with Alt, cut, copied and pasted, in the session and on the
+timeline, alone or several at once, an audio clip goes to another audio track as a note clip goes to another track, and
+its sound goes with it: into a place of that track's sixteen that holds the same sound already, else an empty place,
+else one nothing there plays. The clip keeps its stretch and its LOOP values, so it is heard as it was (through the
+other track's effects and mix). One step of undo. With all sixteen in use it is refused: `That track's sixteen sounds
+are all in use. Empty a clip there`. Between an audio track and a track of notes: `Audio clips go on audio tracks, note
+clips on the others` (docs/M0-AUDIT.md 604).
+
+**Another project opened meanwhile.** When a project is opened on the Move or by another page, an open list or name box
+here is shut, and says so. An edit sent in the moment before this page has heard of it is refused by the Move: `Another
+project was opened. Nothing was changed in it` (docs/M0-AUDIT.md 605).
 
 **The returns and the master on the arranger.** Under the eight tracks, three rows: RETURN A, RETURN B and MASTER, each
 with its items and, unfolded, its lanes, in the strip's own colour. A strip's row is headed as the session's column is:

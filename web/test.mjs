@@ -1745,11 +1745,14 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_padbake(0, 3, 1, 100, 1); settle(1500);
   const len1 = x.w_soundlen(0, 3);
   ok("BAKE + FX keeps as long a tail after the pad's own sound as is asked", /BK$/.test(p0) && /BK$/.test(padDev(3).path) && len0 > 1000 && Math.abs(len1 - len0 - 44100) < 4000, "with no tail " + len0 + " frames, with a second " + len1);
-  // more bakes than are kept for undo: the oldest is given up, and taking the rest back leaves it baked
-  const firsts = [4, 5, 6, 7, 11].map((pad) => { x.w_padbake(0, pad, 0); settle(700); return /BK$/.test(padDev(pad).path); });
-  for (let i = 0; i < 5; i++) x.w_undo(0);
-  const after = [4, 5, 6, 7, 11].map((pad) => /BK$/.test(padDev(pad).path)), q = x.play(60);
-  ok("of more bakes than undo keeps, the oldest stays baked and the rest are taken back", firsts.every(Boolean) && after[0] && !after.slice(1).some(Boolean) && !q.nan, JSON.stringify(after));
+  // five pads baked and taken back: pads of built-in sounds and synths, whose steps of undo hold no sound of the project's own, all come back (604); of pads that
+  // held sounds of their own, which are large, the last four do, and the oldest is given up and stays baked
+  const five = [4, 5, 6, 7, 11], bakeAll = () => five.map((pad) => { x.w_padbake(0, pad, 0); settle(700); return /BK$/.test(padDev(pad).path); }), backAll = () => { for (let i = 0; i < 5; i++) x.w_undo(0); return five.map((pad) => /BK$/.test(padDev(pad).path)); };
+  const first0 = bakeAll(), after0 = backAll();
+  ok("five bakes of pads that held no sound of their own are all taken back", first0.every(Boolean) && !after0.some(Boolean), JSON.stringify(after0));
+  const tone5 = new Float32Array(6000).map((_, i) => Math.sin(i / 8) * 0.5 * (1 - i / 6000)); five.forEach((pad) => x.w_sample(0, pad, tone5, "OWN" + pad));
+  const firsts = bakeAll(), after = backAll(), q = x.play(60);
+  ok("of more bakes of pads' own sounds than undo keeps, the oldest stays baked and the rest are taken back", firsts.every(Boolean) && after[0] && !after.slice(1).some(Boolean) && !q.nan, JSON.stringify(after));
 }
 { // (docs/M0-AUDIT.md 87) a pad moved, swapped, copied or emptied is a step of undo
   const x = engine(); x.w_new(); x.w_play(0); x.play(40);

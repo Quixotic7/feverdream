@@ -2608,7 +2608,7 @@ static void chain_put(fd_track *k, const fd_chain *o)
     }
 }
 /* an undo group (docs/REFACTOR-SPEC.md 2.2, docs/M0-AUDIT.md 498): every step pushed between u_group_begin and u_group_end is one, under the group's
- * name: the first unjoined, the rest joined to it, so undo, redo and the journal's limit take it whole. At most eleven steps, a row each (ARR_GROUP); the command that
+ * name: the first unjoined, the rest joined to it, so undo, redo and the journal's limit take it whole. At most twenty-seven steps, a row each and sixteen sounds (ARR_GROUP, 604); the command that
  * opens one knows its count before it writes */
 static const char *u_gname;
 static int u_gn;
@@ -2688,6 +2688,7 @@ static void ownk_swap(uint32_t id)
 }
 void u_group_begin(const char *name) { u_gname = name ? name : "EDIT", u_gn = 0; }
 void u_group_end(void) { u_gname = 0, u_gn = 0; }
+int u_group_on(void) { return u_gname != 0; }
 static int u_room(const char *what, int t, int c)
 {
     int i;

@@ -4,6 +4,7 @@
 /* The crossing: see cross.h. */
 #include <pthread.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
@@ -129,6 +130,39 @@ void fd_cross_pics_done(fd_job *j)
         __atomic_store_n(&g_pics, 0, __ATOMIC_RELEASE);
 }
 
+/* A page's command is for the project that page was looking at. Between another project's opening (on the Move, or by another page) and that page's hearing
+ * of it there is a moment: what it sends then would change the project that is open now. So it is refused, by the epoch, where the two meet: here (605). A
+ * page that opened or made the project itself goes on in it at once. What has the same meaning in any project is done whatever is open: notes and the clock */
+#define XPAGES 16
+static uint32_t g_own[XPAGES + 1];                      /* the epoch each page made last */
+static int other_project(const fd_job *j)
+{
+    const uint32_t now = fd_epoch();
+    if (!j->seen || j->seen == now || g_own[j->from] == now)
+        return 0;
+    switch (j->cmd.op) {
+    case FC_NOP: case FC_PLAY: case FC_STOP_ALL: case FC_MIDI_IN: case FC_PAD: case FC_FILL: case FC_METRONOME: case FC_PREVIEW:
+        return 0;
+    default:
+        return 1;
+    }
+}
+static void command(fd_job *j)
+{
+    const uint32_t was = fd_epoch();
+    const int page = j->from >= 1 && j->from <= XPAGES;
+    if (page && other_project(j)) {
+        memset(&j->reply, 0, sizeof j->reply);
+        j->ok = 0, j->reply.seq = j->cmd.seq, j->reply.rev = fd_rev(), j->reply.result = -1, j->reply.code = FD_E_OTHER_PROJECT;
+        snprintf(j->reply.err, sizeof j->reply.err, "Another project was opened. Nothing was changed in it");
+        return;
+    }
+    j->ok = fd_cmd_apply2(&j->cmd, j->blob, j->nblob, &j->prep, &j->reply);
+    if (page && fd_epoch() != was)
+        g_own[j->from] = fd_epoch();
+}
+void fd_cross_page_new(int from) { if (from >= 1 && from <= XPAGES) __atomic_store_n(&g_own[from], 0, __ATOMIC_RELEASE); }
+
 void fd_cross_run(void)
 {
     uint32_t left = XB_BYTES;
@@ -149,7 +183,7 @@ void fd_cross_run(void)
         if (j->kind == XJ_CMD) {
             if (g_hold || fd_cross_pics() || cmds++ >= XB_CMDS)     /* (held: the Move's controls are preparing a command of their own, core/app.c fd_ctl_cmd; or a page's pictures are being worked out) */
                 break;
-            j->ok = fd_cmd_apply2(&j->cmd, j->blob, j->nblob, &j->prep, &j->reply);
+            command(j);
         } else if (j->kind == XJ_TELE) {
             if (tele++ >= XB_TELE)
                 break;

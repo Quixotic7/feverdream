@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { command } from "./js/cmds.js";
+import { command, opsFrom } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 import { RemotePort, findEngine } from "./js/remote.js";
 import { catalogFrom, find, params } from "./js/devices.js";
@@ -353,6 +353,24 @@ try {
     ok("a project made new by one page reaches another whole, with a higher epoch; the page that asked is answered by its seq",
       up && PB.hello.proto === 4 && e0 >= 1 && PB.snaps[0].epoch === e0 && came && s.text.startsWith("{") && a.seq === 4242 && a.code === 0 && a.words === "" && !PB.answers.length,
       "proto " + (PB.hello && PB.hello.proto) + "; epoch " + e0 + " then " + s.epoch + "; the answer: seq " + a.seq + ", code " + a.code + ", rev " + a.rev + "; the other page's answers " + PB.answers.length);
+    { // ---- a command meant for the project before (605): a page that said (13) which project it was sent, and has not been sent the new one yet. (These pages
+      // are read off the wire: each says 13 when the check does, so the moment between lasts as long as it is wanted)
+      const cmdTo = (p, op, seq, f = {}) => { const b = new Uint8Array(33), v = new DataView(b.buffer); b[0] = 1; v.setUint16(1, op, true); v.setUint16(3, 1, true); v.setUint32(5, seq, true);
+        ["t", "c", "dv", "pad"].forEach((q, i) => v.setInt16(9 + i * 2, f[q] ?? -1, true)); v.setInt32(17, f.a || 0, true); v.setInt32(21, f.b || 0, true); v.setInt32(25, f.d || 0, true); v.setFloat32(29, f.v || 0, true); p.ws.send(b); };
+      const say = (p, e) => { const b = new Uint8Array(5); b[0] = 13; new DataView(b.buffer).setUint32(1, e, true); p.ws.send(b); }, ans = (p, seq) => p.answers.find((q) => q.seq === seq);
+      const ops = opsFrom(PB.hello.cmds), NEW = ops.PROJECT_NEW, MUTE = ops.TRACK_MUTE, e1 = PB.snaps[PB.snaps.length - 1].epoch;
+      say(PA, e1); say(PB, e1); cmdTo(PB, MUTE, 1, { t: 2, a: 1 }); await until(() => ans(PB, 1));
+      cmdTo(PA, NEW, 2); cmdTo(PA, MUTE, 3, { t: 1, a: 1 });      // (the page that made it goes on in it at once)
+      await until(() => ans(PA, 3));
+      cmdTo(PB, MUTE, 4, { t: 2, a: 1 }); cmdTo(PB, NEW, 5); cmdTo(PB, ops.PAD, 6, { t: 0, a: 60, b: 0 });      // (an edit, a project made new, a note's end)
+      await until(() => ans(PB, 6));
+      const snapE = PB.snaps[PB.snaps.length - 1].epoch; say(PB, e1 + 1); cmdTo(PB, MUTE, 7, { t: 3, a: 1 }); await until(() => ans(PB, 7));
+      const C3 = client(); await until(() => C3.model); const m = C3.model.tracks.map((t) => t.mute | 0).join(""); C3.close();
+      const no = (q) => !!q && q.code === 9 && /^Another project was opened/.test(q.words);
+      ok("an edit meant for the project before is refused once another is open, and so is a project made new over it; a note's end is not; the page that opened it goes on at once, and the other from when it was sent it",
+        ans(PB, 1).code === 0 && ans(PA, 2).code === 0 && ans(PA, 3).code === 0 && no(ans(PB, 4)) && no(ans(PB, 5)) && ans(PB, 6).code === 0 && ans(PB, 7).code === 0 && m === "01010000",
+        "codes " + [1, 4, 5, 6, 7].map((q) => (ans(PB, q) || {}).code).join(" ") + "; the maker's " + [2, 3].map((q) => (ans(PA, q) || {}).code).join(" ") + "; muted " + m + "; epochs " + e1 + " then " + snapE + "; \"" + (ans(PB, 4) || {}).words + "\"");
+    }
     // ---- any audio clip's peaks (docs/M0-AUDIT.md 551): asked for by 12, two bytes a clip, each answered once by 143, to the page that asked
     PA.ws.send(new Uint8Array([12, 3, 0, 3, 1, 0, 0, 9, 0, 3, 200]));      // (the project just made new: no audio track. Track 10 and clip 201 are none: passed over)
     const none = await until(() => PA.peaks.length >= 3, 4000);

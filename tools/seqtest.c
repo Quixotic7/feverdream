@@ -3005,7 +3005,7 @@ static void test_rec_reader(void)
     }
 }
 
-/* ------------------------------------------------------------------ an audio track's clips across tracks (S10's third part, J, docs/M0-AUDIT.md 393) */
+/* ------------------------------------------------------------------ an audio track's clips across tracks (S10's third part, J, docs/M0-AUDIT.md 393; between audio tracks since 604: cliptest.c) */
 static void test_audio_across(void)
 {
     char why[900], *t1;
@@ -3035,13 +3035,13 @@ static void test_audio_across(void)
     aa = C(FC_CLIP_COPY, 3, 0, 5, 2, 0, 0);
     C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
     sp = C(FC_CLIP_PUT, 3, 6, 0, 0, 0, 0), sm = C(FC_CLIP_MOVE, 1, 0, 3, 7, 0, 0);
-    left = left && !P.t[5].clip[2].used && !P.t[3].clip[6].used && !P.t[3].clip[7].used && P.t[1].clip[0].nn == 1;
+    left = left && P.t[5].clip[2].used && P.t[5].clip[2].au && !P.t[3].clip[6].used && !P.t[3].clip[7].used && P.t[1].clip[0].nn == 1;
     snprintf(why, sizeof why, "audio onto the synth: copy %d (its clip 8 names place %d), paste %d (clip 9 place %d), move %d (the audio track keeps its clip %d); the synth's clip onto the audio track: %d"
              " (clip 6 place %d, notes %d); within the audio track: %d (place %d). The synth's copy played: %d notes heard; saved with its place: %d",
              cp, P.t[1].clip[7].au, pt, P.t[1].clip[8].au, mv, src_kept, onto, P.t[3].clip[5].au, P.t[3].clip[5].nn, within, wi_au, heard, saved);
     snprintf(why + strlen(why), sizeof why - strlen(why), "; onto another audio track %d; the synth's pasted onto audio %d, moved onto audio %d", aa, sp, sm);
-    ok("an audio track's clip is copied, pasted and moved within its own track only; no other track's clip goes onto an audio track",
-       cp == -1000 && pt == -1000 && mv == -1000 && onto == -1000 && aa == -1000 && sp == -1000 && sm == -1000 && src_kept && within == 0 && wi_au == 1 && left
+    ok("an audio track's clip is copied, pasted and moved within its own track or to another audio track (604), never onto a track of notes; no track's notes go onto an audio track",
+       cp == -1000 && pt == -1000 && mv == -1000 && onto == -1000 && aa == 0 && sp == -1000 && sm == -1000 && src_kept && within == 0 && wi_au == 1 && left
        && heard == 0 && !saved, why);
 }
 
@@ -3454,7 +3454,7 @@ static void test_rec_reader2(void)
     {
         static const char *const W[6] = { "That clip is being recorded. Edit it when the recording ends", "A new clip is recorded into a slot of the session",
                                           "A recording is ending at the bar", "Nothing is copied onto a slot being recorded into",
-                                          "Nothing is pasted onto a slot being recorded into", "An audio track's clips are sound, and stay on their own track" };
+                                          "Nothing is pasted onto a slot being recorded into", "Audio clips go on audio tracks, note clips on the others" };
         char got[6][80];
         int whole = 0;
         fd_reply rr;

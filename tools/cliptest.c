@@ -240,10 +240,10 @@ static void test_move(void)
     C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);
     C(FC_CLIP_NAME, 3, 0, 0, 0, 0, 0);
     ok("move of an audio clip to another track is refused, nothing changed",
-       refused(FC_CLIP_MOVE, 3, 0, 2, 5, "An audio track's clips are sound, and stay on their own track", why, sizeof why), why);
+       refused(FC_CLIP_MOVE, 3, 0, 2, 5, "Audio clips go on audio tracks, note clips on the others", why, sizeof why), why);
     notes(1, 0, 2);
     ok("move of a note clip onto an audio track is refused, nothing changed",
-       refused(FC_CLIP_MOVE, 1, 0, 3, 5, "An audio track's clips are sound, and stay on their own track", why, sizeof why), why);
+       refused(FC_CLIP_MOVE, 1, 0, 3, 5, "Audio clips go on audio tracks, note clips on the others", why, sizeof why), why);
     o = round_trip(FC_CLIP_MOVE, 3, 0, 3, 5);
     snprintf(why, sizeof why, "result %d; undo %s; redo %s", o.res, o.undo_ok ? "exact" : "DIFFERS", o.redo_ok ? "exact" : "DIFFERS");
     ok("move of an audio clip within its own track is taken; undo and redo exact", o.res == 0 && o.undo_ok && o.redo_ok, why);
@@ -327,9 +327,9 @@ static void test_copy(void)
     fresh();
     C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);
     C(FC_CLIP_NAME, 3, 0, 0, 0, 0, 0);
-    ok("copy of an audio clip to another track is refused", refused(FC_CLIP_COPY, 3, 0, 2, 5, "An audio track's clips are sound, and stay on their own track", why, sizeof why), why);
+    ok("copy of an audio clip to another track is refused", refused(FC_CLIP_COPY, 3, 0, 2, 5, "Audio clips go on audio tracks, note clips on the others", why, sizeof why), why);
     notes(1, 0, 2);
-    ok("copy of a note clip onto an audio track is refused", refused(FC_CLIP_COPY, 1, 0, 3, 5, "An audio track's clips are sound, and stay on their own track", why, sizeof why), why);
+    ok("copy of a note clip onto an audio track is refused", refused(FC_CLIP_COPY, 1, 0, 3, 5, "Audio clips go on audio tracks, note clips on the others", why, sizeof why), why);
     /* locks */
     fresh();
     notes(1, 0, 2);
@@ -408,10 +408,10 @@ static void test_paste(void)
     C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0);
     C(FC_CLIP_NAME, 3, 0, 0, 0, 0, 0);
     C(FC_CLIP_HOLD, 3, 0, 0, 0, 0, 0);
-    ok("paste of an audio clip onto another track is refused", refused(FC_CLIP_PUT, 2, 5, 0, 0, "An audio track's clips are sound, and stay on their own track", why, sizeof why), why);
+    ok("paste of an audio clip onto another track is refused", refused(FC_CLIP_PUT, 2, 5, 0, 0, "Audio clips go on audio tracks, note clips on the others", why, sizeof why), why);
     notes(1, 0, 2);
     C(FC_CLIP_HOLD, 1, 0, 0, 0, 0, 0);
-    ok("paste of a note clip onto an audio track is refused", refused(FC_CLIP_PUT, 3, 5, 0, 0, "An audio track's clips are sound, and stay on their own track", why, sizeof why), why);
+    ok("paste of a note clip onto an audio track is refused", refused(FC_CLIP_PUT, 3, 5, 0, 0, "Audio clips go on audio tracks, note clips on the others", why, sizeof why), why);
     /* locks */
     fresh();
     notes(1, 0, 2);
@@ -2614,9 +2614,190 @@ static void test_pins546(void)
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
 }
 
+/* ------------------------------------------------------------------ audio clips across audio tracks (604) */
+static void snd(int t, int place, const char *name, int frames, int seed)      /* a sound of the project's own into a place, as a page gives it */
+{
+    static struct { char name[24]; float f[FD_SR]; } b;
+    const fd_cmd k = { FC_PAD_SAMPLE, 0, 0, (int16_t)t, -1, -1, -1, place, 0, 0, 0 };
+    int i;
+    memset(&b, 0, sizeof b), snprintf(b.name, sizeof b.name, "%s", name);
+    for (i = 0; i < frames; i++)
+        b.f[i] = 0.5f * (float)sin((double)i * (0.02 + 0.003 * seed)) * (1.0f - (float)i / (float)frames);
+    fd_cmd_apply(&k, &b, 24 + 4 * frames, &R);
+}
+static void snds(char *out, size_t cap)                 /* every audio track's sounds, as they are: name, length and what they hold */
+{
+    int t, s, i;
+    size_t n = 0;
+    out[0] = 0;
+    for (t = 0; t < FD_NT; t++)
+        for (s = 0; s < 16 && P.t[t].type == TY_AUDIO; s++) {
+            const float *d = d_sample_data(t, s);
+            uint32_t h = 2166136261u;
+            for (i = 0; d && i < d_sample_frames(t, s); i++) {
+                uint32_t w;
+                memcpy(&w, &d[i], 4), h = (h ^ w) * 16777619u;
+            }
+            n += (size_t)snprintf(out + n, n < cap ? cap - n : 0, "%d:%d %s %d %08x;", t, s, d ? d_sample_name(t, s) : "-", d_sample_frames(t, s), h);
+        }
+}
+static void au_setup(void)                              /* tracks 4, 5 audio; 4's clip 1 plays half of its second sound, at its own LOOP values */
+{
+    fresh();
+    C(FC_TRACK_TYPE, 3, -1, 3, 0, 0, 0), C(FC_TRACK_TYPE, 4, -1, 3, 0, 0, 0);
+    snd(3, 0, "ONE", 20000, 1), snd(3, 1, "TWO", 30000, 2);
+    C(FC_AUDIO_CLIP, 3, 0, 0, 1, 0, 0), C(FC_AUDIO_CLIP, 3, 0, 2, 0, 0, 0.5f);
+    C(FC_CLIP_NAME, 3, 0, 0, 0, 0, 0);
+}
+static int plays(int t, int c, const char *name)        /* clip c of track t plays the sound of that name */
+{
+    const fd_clip *q = &P.t[t].clip[c];
+    return q->used && q->au && d_sample_frames(t, q->au - 1) > 0 && !d_slot_missing(t, q->au - 1) && !strcmp(d_sample_name(t, q->au - 1), name);
+}
+static double au_rms(int t, int c)                      /* two seconds of that clip, alone */
+{
+    double s = 0;
+    long i;
+    int j;
+    C(FC_STOP_ALL, -1, -1, 1, 0, 0, 0), C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    play(1.0);
+    C(FC_LAUNCH, t, c, 1, 0, 0, 0), C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    for (i = 0; i < 2 * FD_SR / 128; i++) {
+        const float *o = w_render(128);
+        for (j = 0; j < 256; j++)
+            s += (double)o[j] * o[j];
+    }
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    return sqrt(s / (2.0 * FD_SR * 2));
+}
+static void test_audio_across(void)
+{
+    static char s0[8000], s1[8000], s2[8000], s3[8000];
+    static const struct { const char *name; int op, hold, a, b; } W[3] = { { "moved", FC_CLIP_MOVE, 0, 4, 5 }, { "copied", FC_CLIP_COPY, 0, 4, 5 }, { "held and pasted", FC_CLIP_PUT, 1, 0, 0 } };
+    char why[900];
+    int i, w;
+    turn o;
+    for (w = 0; w < 3; w++) {
+        double a, b;
+        int was;
+        au_setup();
+        a = au_rms(3, 0);
+        if (W[w].hold)
+            C(FC_CLIP_HOLD, 3, 0, 0, 0, 0, 0);
+        snds(s0, sizeof s0), was = P.t[4].clip[5].used;
+        o.before = text(), o.d0 = u_depth();
+        o.res = W[w].hold ? C(FC_CLIP_PUT, 4, 5, 0, 0, 0, 0) : C(W[w].op, 3, 0, 4, 5, 0, 0);
+        o.after = text();
+        snds(s1, sizeof s1);
+        UNDO();
+        {
+            char *u = text(), *rd;
+            snds(s2, sizeof s2);
+            REDO();
+            rd = text(), snds(s3, sizeof s3);
+            o.undo_ok = same(u, o.before) && same(s0, s2), o.redo_ok = same(rd, o.after) && same(s1, s3);
+            free(u), free(rd);
+        }
+        b = au_rms(4, 5);
+        snprintf(why, sizeof why, "result %d; slot used before %d; plays place %d (%s), %g to %g; heard %.4f there, %.4f before; undo %s, redo %s", o.res, was, P.t[4].clip[5].au,
+                 P.t[4].clip[5].au ? d_sample_name(4, P.t[4].clip[5].au - 1) : "", (double)P.t[4].clip[5].as, (double)P.t[4].clip[5].ae, b, a, o.undo_ok ? "exact" : "DIFFERS", o.redo_ok ? "exact" : "DIFFERS");
+        {
+            char nm[160];
+            snprintf(nm, sizeof nm, "604: an audio clip %s to another audio track takes its sound with it and is heard the same; undo and redo are exact, sounds and all", W[w].name);
+            ok(nm, o.res == 0 && plays(4, 5, "TWO") && a > 0.001 && fabs(a - b) < a * 0.002 && o.undo_ok && o.redo_ok && (P.t[3].clip[0].au != 0) == (w != 0), why);
+        }
+        done(&o);
+    }
+    /* the same sound a second time takes no second place */
+    au_setup();
+    C(FC_CLIP_COPY, 3, 0, 4, 5, 0, 0), C(FC_CLIP_COPY, 3, 0, 4, 6, 0, 0);
+    i = P.t[4].clip[5].au == P.t[4].clip[6].au;
+    snprintf(why, sizeof why, "places %d and %d", P.t[4].clip[5].au, P.t[4].clip[6].au);
+    ok("604: a second copy of the clip plays the place that holds its sound already", i && plays(4, 6, "TWO"), why);
+    /* the track's own LOOP values go with a clip that played by them */
+    au_setup();
+    P.t[3].clip[0].lpon = 0, P.t[3].synth[LP_PITCH] = -7, P.t[3].synth[LP_LEVEL] = 0.5f;
+    C(FC_CLIP_COPY, 3, 0, 4, 5, 0, 0);
+    snprintf(why, sizeof why, "own values %d, pitch %g, level %g", P.t[4].clip[5].lpon, (double)P.t[4].clip[5].lp[LP_PITCH], (double)P.t[4].clip[5].lp[LP_LEVEL]);
+    ok("604: a clip that played by its track's LOOP values keeps them on the other track", P.t[4].clip[5].lpon && P.t[4].clip[5].lp[LP_PITCH] == -7 && P.t[4].clip[5].lp[LP_LEVEL] == 0.5f, why);
+    /* sixteen sounds there, none played but two: one no clip plays gives way, and undo gives it back; all played: refused, nothing changed */
+    au_setup();
+    for (i = 0; i < 16; i++) {
+        char nm[24];
+        snprintf(nm, sizeof nm, "S%d", i);
+        snd(4, i, nm, 4000 + i, 3 + i);
+        if (i != 9)
+            C(FC_AUDIO_CLIP, 4, i, 0, i, 0, 0);
+    }
+    snds(s0, sizeof s0);
+    o = round_trip(FC_CLIP_COPY, 3, 0, 4, 9);
+    i = plays(4, 9, "TWO") && P.t[4].clip[9].au == 10;
+    UNDO();
+    snds(s1, sizeof s1);
+    snprintf(why, sizeof why, "result %d, plays place %d; undo %s; the sound it replaced %s", o.res, i, o.undo_ok ? "exact" : "DIFFERS", same(s0, s1) ? "back" : "LOST");
+    ok("604: with every place full, the sound no clip plays gives way, and undo gives it back", o.res == 0 && i && o.undo_ok && o.redo_ok && same(s0, s1), why);
+    done(&o);
+    C(FC_AUDIO_CLIP, 4, 9, 0, 9, 0, 0);
+    ok("604: with sixteen sounds all played, the clip is refused and nothing changes",
+       refused(FC_CLIP_COPY, 3, 0, 4, 2, "That track's sixteen sounds are all in use. Empty a clip there", why, sizeof why), why);
+    /* a cut clip pasted on another track: its sound is kept while it is held */
+    au_setup();
+    C(FC_CLIP_HOLD, 3, 0, 0, 0, 0, 0), C(FC_CLIP_OP, 3, 0, 0, 0, 0, 0), C(FC_SOUNDS_CLEAN, -1, -1, 0, 0, 0, 0);
+    C(FC_CLIP_PUT, 4, 3, 0, 0, 0, 0);
+    ok("604: a clip cut from its track and pasted on another plays its sound, unused sounds cleaned between", plays(4, 3, "TWO"), d_sample_name(4, 0));
+    C(FC_CLIP_HOLD, 4, 3, 0, 0, 0, 0), C(FC_TRACK_TYPE, 4, -1, 0, 0, 0, 0);
+    ok("604: held from a track that is no audio track any more: refused", refused(FC_CLIP_PUT, 3, 8, 0, 0, "The track that sound was on is no longer an audio track", why, sizeof why), why);
+    /* the timeline: an item laid, moved, and several at once, and what is held pasted a row down */
+    {
+        int r1, r2, r3, r4, r5, c1, c2, n3, n4;
+        uint8_t nm[10] = { 3, 0, 0, 0, 0, 3, 32, 0, 0, 0 };
+        au_setup();
+        C(FC_AUDIO_CLIP, 3, 1, 0, 0, 0, 0);
+        C(FC_ARR_PUT, 3, -1, 0, 1, 0, 0), C(FC_ARR_PUT, 3, -1, 2, 1, 1, 0);
+        {
+            const fd_cmd k = { FC_ARR_LAY, 0, 0, 4, -1, -1, 3, 64, 16, 0, 0 };
+            r1 = fd_cmd_apply(&k, 0, 0, &R);
+        }
+        c1 = P.t[4].na == 1 ? P.t[4].arr[0].clip : 0, r1 = r1 && c1 >= FD_NC && plays(4, c1, "TWO");
+        snds(s0, sizeof s0), o.before = text();
+        {
+            const fd_cmd k = { FC_ARR_EDIT, 0, 0, 3, -1, -1, 4, 32, 8, 96, 0 };
+            r2 = fd_cmd_apply(&k, 0, 0, &R);
+        }
+        c2 = P.t[4].na == 2 ? P.t[4].arr[1].clip : 0, r2 = r2 && plays(4, c2, "ONE") && P.t[3].na == 1;
+        UNDO();
+        o.after = text(), snds(s1, sizeof s1);
+        r3 = same(o.before, o.after) && same(s0, s1);
+        done(&o);
+        au_setup();
+        C(FC_AUDIO_CLIP, 3, 1, 0, 0, 0, 0);
+        C(FC_ARR_PUT, 3, -1, 0, 1, 0, 0), C(FC_ARR_PUT, 3, -1, 2, 1, 1, 0);
+        snds(s0, sizeof s0), o.before = text();
+        {
+            const fd_cmd k = { FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 0, 16, 1, 0 };
+            r4 = fd_cmd_apply(&k, nm, 10, &R);
+        }
+        n3 = P.t[3].na, n4 = P.t[4].na;
+        r4 = r4 && n3 == 0 && n4 == 2 && plays(4, P.t[4].arr[0].clip, "TWO") && plays(4, P.t[4].arr[1].clip, "ONE");
+        UNDO();
+        o.after = text(), snds(s1, sizeof s1);
+        r4 = r4 && same(o.before, o.after) && same(s0, s1);
+        {
+            const fd_cmd h = { FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 3, 0, 0, 0 }, k = { FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 4, 160, 1, 0 };
+            fd_cmd_apply(&h, nm, 10, &R);
+            r5 = fd_cmd_apply(&k, 0, 0, &R) && P.t[4].na == 2 && plays(4, P.t[4].arr[0].clip, "TWO") && plays(4, P.t[4].arr[1].clip, "ONE") && P.t[3].na == 2;
+        }
+        done(&o);
+        snprintf(why, sizeof why, "laid %d, moved %d, the move undone exactly %d, two moved at once and undone %d (rows then %d, %d), two held and pasted %d; \"%s\"", r1, r2, r3, r4, n3, n4, r5, R.err);
+        ok("604: on the timeline an audio track's items are laid, moved, moved together and pasted on another audio track's row, their sounds with them, each one step of undo",
+           r1 && r2 && r3 && r4 && r5, why);
+    }
+}
+
 int main(void)
 {
     test_within();
+    test_audio_across();
     test_move();
     test_copy();
     test_paste();

@@ -28,6 +28,9 @@
  *     7  leave: Feverdream closes and Move comes back, as Setup's EXIT does (the page's FILE > EXIT TO MOVE). Only
  *        where the host gives serve_host.leave (the Move); a desk host does nothing with it
  *
+ *    13  I have been sent the project of this epoch (four bytes), and what I send from here on is meant for it: where another is open by then, a command
+ *        is refused (code 9), but for notes and the clock. Until a page has said so its commands are done whatever is open. What a page opens or makes itself
+ *        (5, or a command) needs no saying (605)
  *    12  these audio clips' sounds as peaks: two bytes a clip, its track and its number (0 to 79, the timeline's own from 16). Each is
  *        answered once with 143, in no promised order; one named again before its answer is answered once for both
  *
@@ -88,7 +91,7 @@ void d_trash_release(void);
 #define TICK_MS 33
 #define SLOW (512 * 1024)       /* a client this far behind is sent no telemetry until it catches up */
 
-typedef struct { int on, fresh; int16_t t, c, wa, wb; int listen, spk; long heard; uint32_t lseq; int nfx, fxs[FD_TELE_FX], fxn[FD_TELE_FX], fxt; } client;     /* fxt: a strip the page has chosen, FD_PT_STRIP, or -1 (240) */     /* nfx..: the effects' pictures on its screen (8) */     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
+typedef struct { int on, fresh; uint32_t seen; int16_t t, c, wa, wb; int listen, spk; long heard; uint32_t lseq; int nfx, fxs[FD_TELE_FX], fxn[FD_TELE_FX], fxt; } client;     /* fxt: a strip the page has chosen, FD_PT_STRIP, or -1 (240) */     /* nfx..: the effects' pictures on its screen (8) */     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
 static client K[MAXC];
 static struct { char name[64]; long until; } FORGET[MAXC];     /* a project a page asked to forget, and how long it may confirm it (message 10, 569) */
 static long now_ms(void);
@@ -267,7 +270,7 @@ static void send_cmd(int cl, const fd_cmd *k, const uint8_t *blob, int nblob)
         return;
     }
     memset(&q->j, 0, sizeof q->j);
-    q->j.kind = XJ_CMD, q->j.cmd = *k, q->cl = cl;
+    q->j.kind = XJ_CMD, q->j.cmd = *k, q->cl = cl, q->j.from = cl + 1, q->j.seen = K[cl].seen;
     fd_cmd_prepare(k, blob, nblob, &q->j.prep);         /* a sound or a project is taken out of the message now: the message does not last */
     if (nblob > 0 && nblob <= (int)sizeof q->small) {   /* a name: kept beside the job until the job is done */
         memcpy(q->small, blob, (size_t)nblob);
@@ -334,6 +337,7 @@ static void on_open(int cl)
     FORGET[cl].name[0] = 0;
     peaks_forget(cl);
     K[cl].on = 1, K[cl].fresh = 1;
+    fd_cross_page_new(cl + 1);
     g_nclients++;
 }
 /* who listens, told to the tap: any listener, and whether any of them wants the host itself quiet */
@@ -418,6 +422,10 @@ static void on_message(int cl, const uint8_t *d, int n)
         break;
     case 3:
         whole(cl);
+        break;
+    case 13:
+        if (n >= 5)
+            memcpy(&K[cl].seen, d + 1, 4);
         break;
     case 9:
     case 10: {
@@ -513,7 +521,7 @@ static void on_message(int cl, const uint8_t *d, int n)
             break;
         reap(100);
         memset(&lj, 0, sizeof lj);
-        lj.kind = XJ_CMD, lj.cmd = k;
+        lj.kind = XJ_CMD, lj.cmd = k, lj.from = cl + 1;
         fd_cmd_prepare(&k, d + at, n - at, &lj.prep);   /* the text is parsed here, into a project of its own */
         ok = fd_post(&lj) && fd_wait(&lj, 3000) && lj.ok;
         if (lj.done || !ok)

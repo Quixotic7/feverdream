@@ -19,6 +19,7 @@ export class RemotePort {
   constructor(url) {
     this.url = url; this.onmessage = null; this.ops = null;
     this.sent = new Set();                              // the ids of commands sent and not yet answered
+    this.seen = 0; this.run = 0;                        // the epoch of the project this page has been given (said to the host, serve.c 13), and which launch of the host it was of
     this.old = false; this.epoch = 0;                   // the host speaks another protocol: nothing is sent to it; the project's epoch, from the hello and each snapshot
     this.focus = { t: 0, c: 0 };
     this.waiting = [];                                  // what was asked before the engine said hello
@@ -40,6 +41,7 @@ export class RemotePort {
     ws.onerror = () => {};
   }
   raw(bytes) { if (this.old) return; if (this.ws.readyState === 1 && this.ops) this.ws.send(bytes); else this.waiting.push(bytes); }
+  sayEpoch(e) { const b = new Uint8Array(5); b[0] = 13; new DataView(b.buffer).setUint32(1, e >>> 0, true); this.raw(b); }      // what is sent from here on is for that project
   no(id, code, words) { this.sent.delete(id); this.give({ answer: { id, ok: false, code, result: -1, rev: 0, words } }); }      // an answer made here
   // which track and clip this page looks at, and the stretch of the chosen sample's outline it wants (each end 0..32767; none: the whole)
   sendFocus() { const b = new Uint8Array(9), v = new DataView(b.buffer), f = this.focus; b[0] = 2; v.setInt16(1, f.t, true); v.setInt16(3, f.c | ((f.wp | 0) << 8), true);
@@ -91,10 +93,12 @@ export class RemotePort {
         this.ops = opsFrom(j.cmds); this.up = true; this.epoch = j.epoch >>> 0;
         this.give({ link: "up", host: j.host, run: j.run, epoch: this.epoch, hostProjects: !!j.projects, trignames: j.trignames, fninfo: j.fninfo, keynames: j.keynames });
         this.sendFocus(); this.sendFx();
+        if (this.seen) this.sayEpoch(this.run === j.run ? this.seen : 0xffffffff);      // (found again: this page still shows the project it had; of another launch, none of this one's)
+        this.run = j.run;
         for (const w of this.waiting.splice(0)) this.ws.send(typeof w === "function" ? w() : w);
         break;
       }
-      case 130: { const v = new DataView(body.buffer, body.byteOffset, body.byteLength); this.epoch = v.getUint32(4, true); this.give({ snapshot: body.slice(8), epoch: this.epoch, rev: v.getUint32(0, true) }); break; }     // the revision, the epoch, then the project's text
+      case 130: { const v = new DataView(body.buffer, body.byteOffset, body.byteLength); this.epoch = v.getUint32(4, true); this.seen = this.epoch; this.sayEpoch(this.epoch); this.give({ snapshot: body.slice(8), epoch: this.epoch, rev: v.getUint32(0, true) }); break; }     // the revision, the epoch, then the project's text
       case 141: this.give({ listenEnd: true }); break;       // the Move took its sound back: this page stops listening
       case 131: this.give({ delta: body.slice() }); break;
       case 132: this.give(this.tele(b)); break;

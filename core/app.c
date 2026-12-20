@@ -275,7 +275,7 @@ int fd_ctl_cmd(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     } else
         fd_cmd_prepare(k, blob, nblob, &p);
     ok = fd_cmd_apply2(k, blob, nblob, &p, r);
-    if (p.names || p.proj || p.pcm || p.nlp) {
+    if (p.names || p.proj || p.pcm || p.nlp || p.nbr) {
         if (g_ndone < NDONE)
             g_done[g_ndone++] = p;
         else

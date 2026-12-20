@@ -531,13 +531,26 @@ function deleteClip(t, k) {                             // the slot empty again;
   send("w_clipop", t, k, 0);
   say(nm + " OF " + trackName(t) + " DELETED. UNDO BRINGS IT BACK.");
 }
-// An audio track's clips are sound, played from its own places: one goes from it, or onto it, only within that track (BETA-18-REVIEW-6 S10). The
-// words of the refusal, the same for a drop and a paste; "" when it may go
+// An audio track's clips are sound and the others' notes, so a clip goes between tracks of one kind (BETA-18-REVIEW-6 S10); from one audio track to another its
+// sound goes with it (604). The words of the refusal, the same for a drop and a paste; "" when it may go
+const AU_KIND = "AUDIO CLIPS GO ON AUDIO TRACKS, NOTE CLIPS ON THE OTHERS.";
 // fromAu: the clip is sound, as it was when copied (a paste) or as it is (a drag): the reader's 436
 // on its own track, the kind as copied against the track's kind now (450)
 const auWhy = (from, to, fromAu = from >= 0 && tr(from).type === 3) => from < 0 || to < 0 ? ""
   : from === to ? (fromAu === (tr(to).type === 3) ? "" : fromAu ? "THE CLIP COPIED IS SOUND, AND " + trackName(to) + " NOW HOLDS NOTES: IT IS NOT PASTED." : "THE CLIP COPIED HOLDS NOTES, AND " + trackName(to) + " IS NOW AN AUDIO TRACK: IT IS NOT PASTED.")
-  : !fromAu && tr(to).type !== 3 ? "" : trackName(fromAu ? from : to) + "'S CLIPS ARE SOUND: THEY ARE MOVED AND PASTED WITHIN " + trackName(fromAu ? from : to) + " ONLY.";
+  : fromAu === (tr(to).type === 3) ? "" : AU_KIND;
+// The sound file this page keeps for a place goes with a clip to another audio track (604): the engine gives it a place there, and once this page's copy of the
+// project shows the clip landed, the file is kept under that place too. its: [{ t, snd, to, at }]: the sound (one more than its place) of track t that a clip
+// plays, the track it went to, and which clip that is there, asked when it has landed. After the command just sent
+const sndOf = (t, c) => { const a = clipOf(model, t, c).au; return a ? a[0] : 0; };
+const itemAt = (t, at) => { const it = arrParse()[t].find((i) => i.at === at); return it ? it.clip : -1; };
+function soundsGo(its) {
+  const go = its.filter((i) => i.t !== i.to && i.snd && i.t >= 0 && i.t < 8 && i.to >= 0 && i.to < 8).map((i) => ({ ...i, file: userSamples.get(i.t + ":" + (i.snd - 1)) })).filter((i) => i.file);
+  if (go.length) whenDone(() => {
+    for (const i of go) { const n = sndOf(i.to, i.at()); if (n) keepFile(i.to, n - 1, { ...i.file, t: i.to, slot: n - 1 }); }
+    keepSamples();
+  });
+}
 // The copied clip into slot k of t (a track, or a return or the master below 0): the slot menu's PASTE HERE and Cmd+V, one
 // code with one set of refusals (274; 287)
 function pasteClip(t, k) {
@@ -547,6 +560,7 @@ function pasteClip(t, k) {
   if (t >= 0 && recSlot(t, k)) return say("SLOT " + (k + 1) + " OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PASTED ONTO IT.");      // (as a drop onto it is refused: BETA-18-REVIEW-6 S10)
   { const why = auWhy(clipboard.t, t, !!clipboard.au); if (why) return say(why); }      // (the clip as it was copied: 436)
   const s0 = sentId; send("w_clipput", t, k);
+  if (sentId !== s0) soundsGo([{ t: clipboard.t, snd: clipboard.snd, to: t, at: () => k }]);
   const id = sentId !== s0 ? sentId : 0, words = "PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t);
   if (clipboard.t !== t) landSay(id, t, k, clipboard.nl | 0, words); else { landSay(id, t, k, 0, words, true); say(words + "."); }
 }
@@ -570,7 +584,8 @@ function clipDrop() {
   if (auWhy(q.t, to.t)) return say(auWhy(q.t, to.t));      // (S10)
   const copy = altHeld, nm = carry.label, nl = (clipOf(model, q.t, q.k).locks || []).length;
   const chosen = q.t < 0 ? showMaster && strip === -1 - q.t && sselOf(-1 - q.t) === q.k : !showMaster && sel.t === q.t && sel.c === q.k;
-  const s0 = sentId; send(copy ? "w_clipcopy" : "w_clipmove", q.t, q.k, to.t, to.k);
+  const s0 = sentId, snd = q.t >= 0 ? sndOf(q.t, q.k) : 0; send(copy ? "w_clipcopy" : "w_clipmove", q.t, q.k, to.t, to.k);
+  if (sentId !== s0) soundsGo([{ t: q.t, snd, to: to.t, at: () => to.k }]);
   const id = sentId !== s0 ? sentId : 0;
   if (!copy && chosen) { if (to.t < 0) selectStrip(-1 - to.t, to.k); else select(to.t, to.k); }
   const words = nm + " OF " + trackName(q.t) + (copy ? " COPIED TO SLOT " : " MOVED TO SLOT ") + (to.k + 1) + (to.t !== q.t ? " OF " + trackName(to.t) : "");
@@ -700,6 +715,7 @@ function fitSteps(secs) {
 // the place among an audio track's sixteen sounds that a new sound for clip c goes into: the clip's own if no other clip plays it, else a free one
 function audioPlace(t, c) {
   const L = model.tracks[t].clips, mine = clipOf(model, t, c).au, used = new Set(L.filter((q) => q.au && q.i !== c).map((q) => q.au[0] - 1));
+  if (clipboard && clipboard.kind === "clip" && clipboard.t === t && clipboard.snd) used.add(clipboard.snd - 1);      // (what a clip copied or cut plays is in use too: 604)
   if (mine && !used.has(mine[0] - 1)) return mine[0] - 1;
   for (let i = 0; i < 16; i++) if (!used.has(i)) return i;
   return -1;
@@ -780,20 +796,22 @@ function manyToggle(t, at) {
 }
 const manySay = () => say(proj.arrMany.length ? proj.arrMany.length + " CLIPS ARE CHOSEN. DRAG ONE: THEY ALL MOVE." : proj.selArr ? "ONE CLIP IS CHOSEN." : "NO CLIP IS CHOSEN.");
 function whenDone(fn) { proj.doneWaits.push({ id: sentId, fn, ans: null }); }      // after the command just sent: when it is done and this page's copy shows it. Refused: nothing, its words are said
-function doneAnswer(a) { const i = proj.doneWaits.findIndex((q) => q.id === a.id); if (i >= 0) { if (a.ok) proj.doneWaits[i].ans = a; else proj.doneWaits.splice(i, 1); } }
+function doneAnswer(a) { for (const q of proj.doneWaits.filter((w) => w.id === a.id)) if (a.ok) q.ans = a; else proj.doneWaits.splice(proj.doneWaits.indexOf(q), 1); }      // (a command may have more than one thing follow it)
 function doneWatch() { for (const q of [...proj.doneWaits]) if (q.ans && revAt(q.ans.rev)) { proj.doneWaits.splice(proj.doneWaits.indexOf(q), 1); q.fn(q.ans); } }
 // where the chosen items would go: by dt sixteenths and dr rows, held so none is before bar 1 and none leaves its kind of row (tracks, or returns and master;
-// an audio track's stay on their track)
+// an audio clip on an audio track's row, a note clip on another's)
 function manyFit(its, dt, dr) {
   dt = Math.max(dt, -Math.min(...its.map((i) => i.at)));
-  const ok = (d) => its.every((i) => { const b = i.t + d; return b >= 0 && b < ANR && (b >= 8) === (i.t >= 8) && (!d || !(rowAudio(i.t) || rowAudio(b))); });
+  const ok = (d) => its.every((i) => { const b = i.t + d; return b >= 0 && b < ANR && (b >= 8) === (i.t >= 8) && rowAudio(i.t) === rowAudio(b); });
   while (dr && !ok(dr)) dr -= Math.sign(dr);
   return { dt, dr };
 }
 function manyMove(dt, dr, copy) {
   if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
   const its = manyItems(); if (!its.length || (!dt && !dr)) return;
+  const snds = dr ? its.map((i) => ({ t: i.t, snd: i.t < 8 ? sndOf(i.t, i.clip) : 0, to: i.t + dr, at: () => itemAt(i.t + dr, i.at + dt) })) : [];
   send("w_arrgroup", copy ? 1 : 0, dt, dr, its.map((i) => [i.t, i.at]));
+  soundsGo(snds);
   whenDone(() => manySet(its.map((i) => ({ t: i.t + dr, at: i.at + dt }))));
   say(its.length + " CLIPS ARE " + (copy ? "COPIED." : "MOVED."));
 }
@@ -805,15 +823,17 @@ function manyDel() {
 function manyCopy(cut) {                                // held by the engine, their clips with them, so they paste when they are gone too
   if (cut && arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
   const its = manyItems(); if (!its.length) return;
+  const shape = its.map((i) => ({ t: i.t, at: i.at, snd: i.t < 8 ? sndOf(i.t, i.clip) : 0 }));
   send("w_arrgroup", 3, 0, 0, its.map((i) => [i.t, i.at]));
   whenDone(() => {                                      // (said, and for a cut taken off, only once the engine holds them: one refused, as more than it can hold, leaves them where they are, and what was copied before: 598)
-    proj.arrCopy = { many: its.length, t: Math.min(...its.map((i) => i.t)), shape: its.map((i) => ({ t: i.t, at: i.at })), base: Math.min(...its.map((i) => i.at)), cb: clipboard };
+    proj.arrCopy = { many: its.length, t: Math.min(...its.map((i) => i.t)), shape, base: Math.min(...its.map((i) => i.at)), cb: clipboard };
     if (cut) { gest.begin(); send("w_arrgroup", 2, 0, 0, its.map((i) => [i.t, i.at])); proj.arrMany = []; proj.selArr = null; }
     say(its.length + " CLIPS ARE " + (cut ? "CUT." : "COPIED."));
   });
 }
 function manyPaste(at, dr) {                            // the first at sixteenth at, dr rows from where they were
   const q = proj.arrCopy; send("w_arrgroup", 4, at, dr);
+  soundsGo(q.shape.map((i) => ({ t: i.t, snd: i.snd, to: i.t + dr, at: () => itemAt(i.t + dr, i.at - q.base + at) })));
   whenDone(() => manySet(q.shape.map((i) => ({ t: i.t + dr, at: i.at - q.base + at }))));
   say(q.many + " CLIPS ARE PASTED AT " + posWords(at).toUpperCase() + ".");
 }
@@ -929,6 +949,7 @@ function nameClip(t = shownT(), c = shownC()) {
   if (t < 0) return rename(0, ...(!arrange && rowShown(c) ? [Math.min((8 - 1 - t) * CW, W - 88), rowY(c) + ((ROW - HEAD) >> 1)] : spotAt()), { save: "sclip", def: sclipOf(-1 - t, c).name, ask: (n2) => send("w_clipname", t, c, n2) });
   if (!arrange && rowShown(c)) rename(t, Math.min(t * CW, W - 88), rowY(c) + ((ROW - HEAD) >> 1), { clip: c }); else rename(t, ...spotAt(), { clip: c });
 }
+function nameLetGo() { const had = !!edit; renameEnd(false); return had; }      // the box shut, its name not given
 nameIn.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") renameEnd(true); else if (e.key === "Escape") renameEnd(false); });
 nameIn.addEventListener("keyup", (e) => e.stopPropagation());
 nameIn.addEventListener("blur", () => renameEnd(true));
@@ -1001,7 +1022,7 @@ const ALH = 18, ALN = ["LEVEL", "PAN", "SEND A", "SEND B", "MUTE"];
 let ARY = Array.from({ length: 11 }, (_, t) => 34 + t * 20);
 // The arranger's rows (docs/ARRANGER-STRIPS-SPEC.md 3, audit 526): the eight tracks, then RETURN A, RETURN B and MASTER
 // (rows 8, 9, 10: the engine's FD_NT + s). A strip's row is the lane owner -1 - s to the rest of the page
-const ANR = 11, rowPT = (t) => (t < 8 ? t : -1 - (t - 8)), rowCol = (t) => (t < 8 ? tcol(t) : SCOL[t - 8]), rowName = (t) => (t < 8 ? names[t] || "" : SNAME[t - 8]);
+const rowPT = (t) => (t < 8 ? t : -1 - (t - 8)), rowCol = (t) => (t < 8 ? tcol(t) : SCOL[t - 8]), rowName = (t) => (t < 8 ? names[t] || "" : SNAME[t - 8]);
 const rowClip = (t, c) => clipName(rowPT(t), c), rowAudio = (t) => t < 8 && tr(t).type === 3, rowKind = (t) => (t < 8 ? 0 : 1);
 const rowMix = (t) => (t < 8 ? [0, 1, 2, 3, 4] : t < 10 ? [0, 1, 4] : [0]);      // the mixer's values a row's lanes can be: a return's level, pan and mute; the master's level
 const rowTl = (t) => (!model ? null : t < 8 ? model.tracks[t] : (model.stl && model.stl[t - 8]) || null);      // a row's timeline: a track's (t 0 to 7), a strip's (8 + s)
@@ -1299,10 +1320,11 @@ function arrPaste(t, at) {                              // the copied item laid 
   if (proj.arrCopy.many) return manyPaste(at, t - proj.arrCopy.t);      // (several: the topmost on this row, 586)
   if (rowKind(proj.arrCopy.t) !== rowKind(t)) return say("CLIPS PASTE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.");      // (never between a track and a strip: the engine's words, 526)
   if (proj.arrCopy.t !== t) {                                // another track's (the owner, audit 183): an own copy of its clip, notes and all
-    const au = rowAudio, from = trackName(rowPT(proj.arrCopy.t));
-    if (au(t) || au(proj.arrCopy.t)) return say("AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + from + ".");
+    const from = trackName(rowPT(proj.arrCopy.t));
+    if (rowAudio(t) !== rowAudio(proj.arrCopy.t)) return say(AU_KIND);
     if (ownSlot(t) < 0) return say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64.");
-    send("w_arrlay", t, at, proj.arrCopy.len, proj.arrCopy.clip, proj.arrCopy.off, proj.arrCopy.t); arrPick(t, at);
+    const snd = { t: proj.arrCopy.t, snd: t < 8 ? sndOf(proj.arrCopy.t, proj.arrCopy.clip) : 0, to: t, at: () => itemAt(t, at) };
+    send("w_arrlay", t, at, proj.arrCopy.len, proj.arrCopy.clip, proj.arrCopy.off, proj.arrCopy.t); arrPick(t, at); soundsGo([snd]);
     return say(rowClip(proj.arrCopy.t, proj.arrCopy.clip) + " OF " + from + " IS PASTED AT " + posWords(at).toUpperCase() + ", ITS OWN COPY ON " + trackName(rowPT(t)) + ".");
   }
   send("w_arrlay", t, at, proj.arrCopy.len, proj.arrCopy.clip, proj.arrCopy.off); arrPick(t, at); say(rowClip(t, proj.arrCopy.clip) + " IS PASTED AT " + posWords(at).toUpperCase() + ".");
@@ -1312,11 +1334,11 @@ function arrPaste(t, at) {                              // the copied item laid 
 function arrDragCopy(t0, it, t, at) {
   if (arrWriting()) { say(WRITING_WHY.toUpperCase() + "."); return false; }
   if (rowKind(t) !== rowKind(t0)) { say("CLIPS PASTE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER."); return false; }      // (the engine's words: 526)
-  const au = rowAudio;
-  if (t !== t0 && (au(t) || au(t0))) { say("AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + trackName(t0) + "."); return false; }
+  if (rowAudio(t) !== rowAudio(t0)) { say(AU_KIND); return false; }
+  const snd = { t: t0, snd: t < 8 ? sndOf(t0, it.clip) : 0, to: t, at: () => itemAt(t, at) };
   if ((t !== t0 || it.own) && ownSlot(t) < 0) { say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64."); return false; }
   if (t !== t0) send("w_arrlay", t, at, it.len, it.clip, it.off, t0); else send("w_arrlay", t, at, it.len, it.clip, it.off);
-  arrPick(t, at);
+  arrPick(t, at); soundsGo([snd]);
   say(itemWords(t0, it) + " IS COPIED TO " + (t !== t0 ? trackName(rowPT(t)) + ", " : "") + posWords(at).toUpperCase() + ".");
   return true;
 }
@@ -1325,11 +1347,11 @@ function arrDragCopy(t0, it, t, at) {
 function arrDragMove(t0, it, t, at) {
   if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
   if (rowKind(t) !== rowKind(t0)) return say("CLIPS MOVE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.");      // (as a clip dragged between them is refused today: 526)
-  const au = rowAudio;
-  if (au(t) || au(t0)) return say("AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + trackName(t0) + ".");
+  if (rowAudio(t) !== rowAudio(t0)) return say(AU_KIND);
+  const snd = { t: t0, snd: t < 8 ? sndOf(t0, it.clip) : 0, to: t, at: () => itemAt(t, at) };
   if (ownSlot(t) < 0) return say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64.");
   send("w_arredit", t0, it.at, 8, at, t);
-  arrPick(t, at);
+  arrPick(t, at); soundsGo([snd]);
   say(itemWords(t0, it) + " IS MOVED TO " + trackName(rowPT(t)) + ", " + posWords(at).toUpperCase() + ".");
 }
 function chainSign(x, y, c) { box(x, y + 1, 5, 5, c); box(x + 3, y + 1, 5, 5, c); }      // the chain: an item that plays its session clip

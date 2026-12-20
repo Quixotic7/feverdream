@@ -45,7 +45,8 @@ enum {
     FD_E_NOT_ANSWERING = 5,     /* the server could not queue it (plat/net/serve.c) */
     FD_E_HELD_BY_MACRO = 6,     /* "A macro holds that value: turn the macro" */
     FD_E_NO_ROOM = 7,           /* "More than the Move can play at once: take a device out first" (core/cmd.c NO_ROOM) */
-    FD_E_NOTHING_CAPTURED = 8   /* "Nothing was played to capture" (CAPTURE) */
+    FD_E_NOTHING_CAPTURED = 8,  /* "Nothing was played to capture" (CAPTURE) */
+    FD_E_OTHER_PROJECT = 9      /* another project is open than the page that sent it had last seen (core/cross.c, 605) */
 };
 
 typedef struct {               /* 88 bytes, little-endian: seq +0, rev +4, result +8, code +12, err +16 (plat/web/web.c w_reply) */
@@ -83,6 +84,9 @@ typedef struct {
     int ch;                     /* PAD_SAMPLE, PAD_BAKE: 2 when pcm is of two channels, the right's frames after the left's and four more */
     float *lpcm[7]; int lframes[7], nlp;    /* PAD_COPY: the same for each of the pad's further layers that has a sound of its own (docs/M0-AUDIT.md 82); nlp: how many were asked for */
     float *tpcm[48]; int tframes[48];   /* TRACK_COPY: the same for every place of the track copied that has a sound of its own */
+    struct { int8_t t, place, to, same; float *pcm; int frames; } br[16];    /* clips that go to another audio track (604): each sound they play (track t's place), the track it goes to,
+                                                            that track's place holding the very same sound already (-1 none), else the copy */
+    int nbr;
     int bars;                   /* GRAB: how many bars pcm holds */
     char ref[96];               /* a sound the host stored with the project: what the project is to call it */
     char (*names)[64];          /* SOUNDS_CLEAN: room for the stored sounds the project still names, filled by the change itself */
