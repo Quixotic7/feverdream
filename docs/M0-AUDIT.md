@@ -18925,3 +18925,11 @@ Tests: `app-test` (a song opened and changed, its copy as it was after two saves
 SAFETY COPY gives `default_SAFE` with its sound, the emptied one left as it was; save incremental `_1`, `_2`, each before keeping its file; a forty-letter name numbered to 36 and `_1`, and its safety copy opened twice, to 35 and `_SAFE`, then 31 and `_SAFE_1`; a spoiled file not kept; forgotten
 with its copy; at the next start the open project's file kept as it was then). With beta 24's `core/`, seven of them fail. `libtest` (the store alone: none with no file, untouched by two saves, the names, gone when
 forgotten). Self-test `safe607` (the rows, where they are and are not, their tips, what each asks and says). `locktest` 483 reads the list's answer with `"safe"` after it.
+
+## 609. One track back to its arrangement (the arranger on the Move, engine work 3)
+
+On the Move a second click of a chosen track button brings that track back to its arrangement (`docs/mockups/arranger-move/NOTES.md`, decided 13). `ARR_BACK` brought back every one.
+- `ARR_BACK` with t a track, or `FD_NT` + s a strip, brings back that one alone, from the playhead's place, as `q_arr_follow` does; the others stay on their session. t -1 brings back all, as before:
+  every sender sent -1, so nothing that is sent today changes. A t past the strips is refused, `No such track`. Kept with the project as before (`afol`), no step of undo. Result: the bits of those that follow.
+- The page does not send it with a track yet; `web/js/cmds.js` is unchanged.
+Tests: `cliptest` (after a scene, track 3 back alone, then return B; past the strips refused; none given, all of them).

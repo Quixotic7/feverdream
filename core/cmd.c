@@ -2715,10 +2715,19 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             q_touch_end();
         r->result = P.rlanes;
         break;
-    case FC_ARR_BACK:                                   /* BACK TO ARRANGEMENT: every track and strip follows its arrangement again, from the playhead's place (517) */
-        if (P.afol != FD_AFOL_ALL)
-            touch_project();
-        q_arr_mode(1);
+    case FC_ARR_BACK:                                   /* BACK TO ARRANGEMENT: every track and strip follows its arrangement again, from the playhead's place (517);
+                                                           t given, that one alone (the arranger on the Move, engine work 3: 609) */
+        if (t >= FD_NT + 3)
+            return refuse(r, "No such track");
+        if (t >= 0) {
+            if (!(P.afol >> t & 1))
+                touch_project();
+            q_arr_follow(t, 1);
+        } else {
+            if (P.afol != FD_AFOL_ALL)
+                touch_project();
+            q_arr_mode(1);
+        }
         r->result = P.afol;
         break;
     case FC_ARR_SEEK:

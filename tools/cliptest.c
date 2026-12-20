@@ -1809,6 +1809,15 @@ static void test_follow(void)
     d = P.afol;
     snprintf(why, sizeof why, "after a scene %x, STOP_ALL %x, the master's SCLIP %x, return B's LAUNCH %x", a, b, c, d);
     ok("a scene and STOP_ALL take every track and strip to its session; a strip's launch takes it alone", !a && !b && c == (FD_AFOL_ALL & ~(1u << (FD_NT + 2))) && d == (FD_AFOL_ALL & ~(1u << (FD_NT + 1))), why);
+    /* ARR_BACK with a track or a strip given (the arranger on the Move, engine work 3): only that one comes back; the others stay on their session */
+    C(FC_SCENE, -1, -1, 0, 0, 0, 0);
+    a = C(FC_ARR_BACK, 2, -1, 0, 0, 0, 0);
+    b = C(FC_ARR_BACK, FD_NT + 1, -1, 0, 0, 0, 0);
+    c = C(FC_ARR_BACK, FD_NT + 3, -1, 0, 0, 0, 0);
+    d = P.afol;
+    C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "after a scene: track 3 back %x, return B back %x, past the strips %d (afol %x); none given %x", a, b, c, d, P.afol);
+    ok("ARR_BACK with a track brings back that one alone, a strip by FD_NT + s; none given brings back all", a == 1u << 2 && b == (1u << 2 | 1u << (FD_NT + 1)) && d == b && c == -1000 && P.afol == FD_AFOL_ALL, why);
     /* ARR_MODE, kept for old pages: 0 every one to its session, 1 back */
     C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
     a = P.afol;
