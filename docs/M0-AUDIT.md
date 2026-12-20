@@ -18925,3 +18925,38 @@ Tests: `app-test` (a song opened and changed, its copy as it was after two saves
 SAFETY COPY gives `default_SAFE` with its sound, the emptied one left as it was; save incremental `_1`, `_2`, each before keeping its file; a forty-letter name numbered to 36 and `_1`, and its safety copy opened twice, to 35 and `_SAFE`, then 31 and `_SAFE_1`; a spoiled file not kept; forgotten
 with its copy; at the next start the open project's file kept as it was then). With beta 24's `core/`, seven of them fail. `libtest` (the store alone: none with no file, untouched by two saves, the names, gone when
 forgotten). Self-test `safe607` (the rows, where they are and are not, their tips, what each asks and says). `locktest` 483 reads the list's answer with `"safe"` after it.
+
+## 620. The arranger on the Move, stage 1: getting there and seeing it (beta 25)
+
+The design the owner approved on 20 December 2026 (`docs/mockups/arranger-move/NOTES.md`, the artboard beside it), design A, the map: a pad row is a row of the timeline, time runs left to right, a pad is two
+steps of time and the steps are the ruler. Built in `core/ctl_arr.c`, drawn in `core/ui.c` (`draw_arr`), lit in `core/leds.c` (`arr_*_led`). Stage 1 of five.
+
+- **The way in.** Session Mode's belt has ARRANGE before SESSION, today's CLIP box renamed on the screen and in the words (`SP_NAME`). The wheel on ARRANGE says `Arrange. Press to open` and the pads stay the clips
+  until a press (`C.sarr`). Inside, the Session button's click is the chosen track's pads (the track popup, `Track 2, BASS, SYNTH`), and its next click the arranger again: Session Mode remembers its page (`C.arr`,
+  clash 3). Back goes out to SESSION, the clips.
+- **Shift + a double click of Session**, from anywhere: the arranger, said `Arranger, bar 6`; again, back where it was (its mode, Session Mode's page, the returns, a mixer). It acts at the second press. Shift + a
+  single click does what it did (the returns and the master; on a mixer's TRACK to SEND B boxes their columns) once the double-click window has passed with no second press (`C.sm_wait`, clash 6). The 35 scripts
+  and the 62 places in `tools/fm1test.c` that open the returns that way wait the window out (`wait 320`, `step(320)`).
+- **The map**, as `render/draw.py` lights it: where an item starts its row's colour, where it goes on a third of it, a muted row a fifth, an item with a clip of its own halfway to white (decided 10), a row that
+  plays its session light grey. The pad under the playhead comes and goes blue while its row follows the arrangement, dark green over nothing. The steps: every fourth grey, the loop light grey with its ends white,
+  the playhead green. A pad pressed is white.
+- **The screen at rest**: the header of the device pages (the playhead's place `6.3` in the small face; the chosen row's clips over the whole song, the bars on the pads framed, the playhead marked), the loop on its
+  dotted rule, the four rows twelve dots high with each item a box and its clip's name cut to fit, a tab for its track's kind, a round right side, a folded corner on an own clip, dots for a row that plays its session,
+  a muted row dithered; the playhead a solid line in front (decided 9). The song's length for the overviews is its last item's or the loop's end in whole screens of sixteen bars, as the mockup's 48 bars.
+- **Moving around.** The wheel: a pad a click; Shift + the wheel, or knob 8 (six clicks a level), the zoom, 8 bars a pad to 1/32, to the screenful that holds the playhead (`A step is a beat. Bars 5 to 8`); the two
+  finest land on the sixteenth and say so. Left / Right a screenful, with Shift the song's start or end. The view follows the playhead a screen at a time until scrolled away, and again once back over it. Plus / Minus:
+  tracks 1 to 4, 5 to 8, then return A, return B and the master, the fourth button dark. Loop held (after the hold window): the steps are the whole song, a screenful each, the screen the song's eleven rows with the
+  part on the pads framed (`Song, page 2, bars 17 to 32`).
+- **The track buttons** are the rows' names as in Note Mode: a click chooses the row (a track's chooses the track); held, its name, Volume its level and the wheel its pan; Shift + one the same row in the other bank of
+  tracks; Mute + one mutes it, with Shift solos (clash 7). A soloed track's button stays blue.
+- **Knobs.** 7 TEMPO and 8 ZOOM with their cards (name, picture, value, as drawn); 5 and 6 lit by the loop; 1 to 4 dark with nothing chosen.
+- **Words**: the wheel touched says `Arranger, tracks 1 to 4, bars 1 to 16`, and how many play their session; Play says `Playing, bar 6`.
+
+The test harness: `fd-sim` scripts can `include` a file and lay the timeline as a page would (`page type`, `page arr T C BAR BARS NAME`, `page own`, `page seek`; `fd_test_cmd2` in `core/app.c`). `tests/arrsong.inc` is
+the mockup's example song. `docs/mockups/arranger-move/render/built.py` puts the built screens beside the mockup's in `built/`: nine of ten match dot for dot; the belt differs only in its neighbours, today's SESSION
+and TRACK boxes, which the mockup drew as stand-ins, and the house belt's dashes.
+
+Tests: `tests/arr620.txt` (the way in and out, the shortcut both ways and Shift + a single click after the window, the pictures, the lights of the map, the ruler, the buttons and the knobs, zoom, banks, pages,
+the words; and Session Mode as before: a pad launches its clip, a track button its scene, the belt, Shift + a click on LEVEL flips the columns after the window).
+
+Waits on the engine (`claude/b25-arr-engine`): a second click of a chosen row's button bringing that row back (decided 13: one track back); until then it says whether the row plays its session.

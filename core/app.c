@@ -1485,6 +1485,19 @@ int fd_test_cmd(int op, int t, int c, int a, int b)
     return ok;
 }
 
+/* .. with every field, and a blob of text (the arranger's tests lay a named clip: M0-AUDIT 620) */
+int fd_test_cmd2(int op, int t, int c, int a, int b, int d, float v, const char *blob)
+{
+    fd_cmd k;
+    fd_reply r;
+    int ok;
+    memset(&k, 0, sizeof k);
+    k.op = (uint16_t)op, k.t = (int16_t)t, k.c = (int16_t)c, k.dv = -1, k.pad = -1, k.a = a, k.b = b, k.d = d, k.v = v;
+    cmd_lock();
+    ok = fd_cmd_apply(&k, blob, blob ? (int)strlen(blob) : 0, &r);
+    app_unlock();
+    return ok;
+}
 int fd_test_sound(int t, int place, const char *path, int at)      /* path: a place given a file, as PAD_FILE; else that place laid on the timeline (AUDIO_LAY, 565): its result */
 {
     fd_cmd k;

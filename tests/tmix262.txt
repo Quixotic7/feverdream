@@ -85,6 +85,7 @@ cc 60 0
 said Step 1 copied
 cc 49 127
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A
 step 3
@@ -93,6 +94,7 @@ expect nn=0
 expect nl=1
 cc 49 127               # track 2: as it was
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 expect nn=0
 expect nl=1

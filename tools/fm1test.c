@@ -134,7 +134,7 @@ static void sm_home(void)                       /* Note Mode on the tracks, no m
     for (int i = 0; i < 3 && C.mixer; i++)
         sm_mix();
     if (C.sview)
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);
     if (C.mode != MODE_NOTE) {
         sm_page(SP_CLIP);                       /* (on a mixer page a quick click flips the bank) */
         mv(50, 127), step(30), mv(50, 0), step(30);
@@ -154,7 +154,7 @@ static int glo_is_shift(int w, int sc, int latch)       /* latch 1: the Move's S
         if (sc == 1)
             sm_mix(), sm_page(SP_LEVEL);
         else if (sc == 4)                       /* (4: Note Mode among the returns, return A shown) */
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);
         else if (sc >= 2) {
             mv(50, 127), step(30), mv(50, 0), step(30);
             sm_page(sc == 2 ? SP_CLIP : SP_LEVEL);
@@ -641,12 +641,12 @@ int main(void)
         int b, kind0;
         if (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
         ok("A1: among the returns", c_sview());
         mv(49, 127), mv(3, 127), step(30), mv(3, 0), step(30), mv(49, 0), step(30);       /* Shift + a press: its options list */
         ok("A1: return A's options list", C.ov == OV_FXOPT && C.fx_sx);
         mv(51, 127), step(30), mv(51, 0), step(30);                                        /* Back */
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the tracks */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the tracks */
         ok("A1: the tracks again, no list", !c_sview() && !C.ov && C.trk == t && fm1_view() == FM1_V_TRACK);
         for (b = 0; b < 10; b++) {                                                          /* the track's effect, by its key on the FM-1 */
             ev(FM1_EV_KEY, BLACK[b], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[b], 0, 0), step(20);
@@ -660,13 +660,13 @@ int main(void)
         ok("A1: the FM-1's ALGORITHM on the track's effect replaces the track's", P.t[t].ins[DV_INS_SLOT(C.dev[t])] != kind0);
         ok("A1: .. and return A's effect is as it was", P.ret_ins[0] == r0);
         c_fm1_cmd(FC_MOD, t, -1, 1, -1, 1, 0), step(20);                                    /* a modulator on the track */
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the returns: the modulators' + */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the returns: the modulators' + */
         for (int i = 0; i < 12 && C.sxsel[C.strk] != SXB_MODADD; i++)
             mv(14, 1), step(30);
         mv(3, 127), step(30), mv(3, 0), step(30);
         ok("A1: return A's modulators' list", C.ov == OV_MOD && C.mod_sx);
         mv(51, 127), step(30), mv(51, 0), step(30);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
         for (b = 0; b < 10; b++) {
             ev(FM1_EV_KEY, BLACK[b], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[b], 0, 0), step(20);
             if (DV_MOD_SLOT(C.dev[t]) >= 0)
@@ -693,7 +693,7 @@ int main(void)
         fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 3, 0);
         c_fm1_cmd(FC_NOTE_PUT, t, P.t[t].clip_sel, ts + 5, tp, 100, 0), step(20);       /* the track: a step 6, no step 4 */
         tw = *c_trk_clip();
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
         ok("U5: among the returns, return A's steps", c_lo() == FD_NT);
         const int k0 = c_lo_sel(FD_NT), b0 = C.spage[FD_NT] * 16;
         fd_clip *rc = &P.sclip[0][k0];
@@ -739,7 +739,7 @@ int main(void)
         ev(FM1_EV_KEY, WHITE[3], 0, 0), step(400);
         ok("U5: .. and the track's clip as it was", !memcmp(&tw, c_trk_clip(), sizeof tw));
         shot("23-steps-return-dark");                                                       /* its name, the meter, VEL dark */
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks again */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks again */
         step(20);
         ok("U5: a track shown: its own steps again, 6 lit and 4 not", c_lo() == t && led[FM1_NB + WHITE[5]] >= FM1_LED_MID && led[FM1_NB + WHITE[3]] < FM1_LED_DIM);
         fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 3, 0), fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 5, 0), step(20);
@@ -785,7 +785,7 @@ int main(void)
         static fd_clip tw;
         int idx[FD_CHORD];
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* (the tracks) */
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* (the tracks) */
         while (fm1_view() != FM1_V_STEPS)
             button(FM1_B_SEQ);
         fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 2, 0), step(20);
@@ -858,7 +858,7 @@ int main(void)
             ok("keys (a): .. with the Move's step held: it sounds, and writes into no clip (as before: the FM-1's keys play, as the Move's pads with no step held)", on > 0.01f && off < 0.001f && !wrote);
             fd_test_cmd(FC_STEP_CLEAR, st, P.t[st].clip_sel, ts + 2, 0), step(20);
             /* (b) among the returns, return A's step held */
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
             ok("keys (b): among the returns, the synth behind", c_lo() == FD_NT && C.trk == st && C.mode == MODE_NOTE);
             const int k0 = c_lo_sel(FD_NT), b0 = C.spage[FD_NT] * 16;
             fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 2, 0), step(20);
@@ -890,7 +890,7 @@ int main(void)
 #undef K_SAME
 #undef K_PLAY
             fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 2, 0), step(20);
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
             while (fm1_view() != FM1_V_STEPS)
                 button(FM1_B_SEQ);
             c_fm1_cmd(FC_TRACK_CHOOSE, -1, -1, was, 0, 0, 0), step(20);
@@ -909,7 +909,7 @@ int main(void)
         const uint8_t step12[4] = {0x09, 0x90, N_STEP0 + 11, 100}, step12u[4] = {0x09, 0x80, N_STEP0 + 11, 0};
         int i, pg, bank;
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* (the tracks) */
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* (the tracks) */
         while (fm1_view() != FM1_V_STEPS)
             button(FM1_B_SEQ);
         if (C.mode != MODE_NOTE)
@@ -956,7 +956,7 @@ int main(void)
         mv(50, 127), step(30), mv(50, 0), step(30);                                         /* Session Mode on CLIP .. */
         for (i = 0; i < 12 && C.spg != SP_CLIP; i++)
             mv(14, C.spg < SP_CLIP ? 1 : 127), step(30);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* .. among the returns (C.sview) .. */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* .. among the returns (C.sview) .. */
         for (i = 0; i < 12 && C.spg != SP_LEVEL; i++)
             mv(14, C.spg < SP_LEVEL ? 1 : 127), step(30);                                   /* .. on the tracks' LEVEL */
         ok("Y6: set-up: Session Mode, the returns' view kept (C.sview), on LEVEL: the view the track's", C.mode == MODE_SESSION && C.sview && C.spg == SP_LEVEL && c_lo() == t);
@@ -1004,7 +1004,7 @@ int main(void)
         shot("26-steps-track-vel");
         static uint16_t track_pic[FM1_W * FM1_H];
         memcpy(track_pic, scr, sizeof track_pic);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
         const int k0 = c_lo_sel(FD_NT), b0 = C.spage[FD_NT] * 16;
         fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 3, 0), fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 5, 0), step(20);
         key_tap(WHITE[3]);                                                                  /* return A's step 4 on, 6 off */
@@ -1015,7 +1015,7 @@ int main(void)
            c_step_on(FD_NT, &P.sclip[0][k0], b0 + 3) && at(4 + 3 * 7 + 2, 70) == RGB(0x4bd26b) && at(4 + 5 * 7 + 2, 70) == RGB(0x3a4256));
         shot("27-steps-return-length");
         fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 3, 0), step(20);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
         step(20);
         Y6_LAB(lab_back);
         ok("Y6: back on the track: VEL again, the page dot for dot as before", c_lo() == t && lab_back == lab_vel && !memcmp(track_pic, scr, sizeof track_pic));
@@ -1039,7 +1039,7 @@ int main(void)
             c_fm1_cmd(FC_TRACK_CHOOSE, -1, -1, t, 0, 0, 0), step(20);
 #define WELL_BITS(b) do { for (int y_ = 0; y_ < 28; y_++) for (int x_ = 0; x_ < 110; x_++) b[y_ * 110 + x_] = at(5 + x_, 26 + y_) != RGB(0x0b0d13); } while (0)
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* (the tracks) */
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* (the tracks) */
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);
         while (fm1_view() != FM1_V_TRACK)
@@ -1069,7 +1069,7 @@ int main(void)
                     fd_audio(au, 512);
             }
             const int pe = m_sx_n(&P, 0) - 1;
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
             ev(FM1_EV_KEY, BLACK[pe], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[pe], 0, 0), step(40);     /* its black key: EQ 8 chosen */
             step(1600);
             ok("Y7: among the returns, return A's EQ 8 chosen", m_sx_n(&P, 0) == ne0 + 1 && m_sx_kind(&P, 0, pe) == IN_EQ8 && c_lo() == FD_NT && C.sxsel[0] == pe + 1);
@@ -1092,7 +1092,7 @@ int main(void)
             shot("30-track-return-eq8-gain");
             ok("Y7: .. a band's gain turned: the curve moves", memcmp(rw, rw2, sizeof rw) != 0);
             c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 1, pe, 0), step(20);                          /* (taken out again) */
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
         }
         if (added)
             fd_test_cmd(FC_INSERT_SET, t, -1, slot, 0), step(20);
@@ -1115,14 +1115,14 @@ int main(void)
             while (fm1_view() != FM1_V_STEPS)
                 button(FM1_B_SEQ);
             const int ps = P.t[kt].pad_sel, w = (ps & 15) == 5 ? 6 : 5;
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
             ok("Y3: among the returns, the kit behind", c_lo() == FD_NT && C.trk == kt);
             said("");
             ev(FM1_EV_KEY, BLACK[10], 1, 100), step(20);                                    /* B11 held */
             key_tap(WHITE[w]);
             ev(FM1_EV_KEY, BLACK[10], 0, 0), step(40);
             ok("Y3: B11 + a white key among the returns: refused, NO PADS; the kit's pad as it was", P.t[kt].pad_sel == ps && said("NO PADS"));
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
             ev(FM1_EV_KEY, BLACK[10], 1, 100), step(20);
             key_tap(WHITE[w]);
             ev(FM1_EV_KEY, BLACK[10], 0, 0), step(40);
@@ -1153,14 +1153,14 @@ int main(void)
                     fd_audio(au, 512);
                 const float on = d_meter(st);
                 if (side == 0)
-                    mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the returns, the key still held */
+                    mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the returns, the key still held */
                 const int there = c_lo();
                 ev(FM1_EV_KEY, BLACK[0], 0, 0), step(40);
                 for (int i = 0; i < 600; i++)
                     fd_audio(au, 512);
                 if (side == 0) {
                     ok("Y4: held across the switch to the returns: it sounded, and let go there it ends", on > 0.01f && there == FD_NT && d_meter(st) < 0.001f);
-                    mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+                    mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
                 } else
                     ok("Y4: the track shown throughout: let go, it ends, as before", on > 0.01f && there == st && d_meter(st) < 0.001f);
             }
@@ -1179,7 +1179,7 @@ int main(void)
         c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_LOFI, 0), c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_DRIVE, 0), step(20);     /* two effects on return A */
         const int ne = m_sx_n(&P, 0), pa = ne - 2, pb = ne - 1;
         ok("Y2: return A holds the two effects put on it", ne == ne0 + 2 && m_sx_kind(&P, 0, pa) == IN_LOFI && m_sx_kind(&P, 0, pb) == IN_DRIVE);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
         ok("Y2: among the returns, TRACK is return A's", c_lo() == FD_NT && fm1_view() == FM1_V_TRACK);
         said("");
         ev(FM1_EV_KEY, BLACK[pb], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[pb], 0, 0), step(40);
@@ -1208,7 +1208,7 @@ int main(void)
         ev(FM1_EV_KEY, BLACK[ne - 2], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[ne - 2], 0, 0), step(20);
         ev(FM1_EV_BUTTON, FM1_B_OCTDN, 0, 0), step(40);
         ok("Y2: F1 + a key: return A's DRIVE copied", said("copied") && C.dcb && C.dcb_what == IN_DRIVE);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
         said("");
         ev(FM1_EV_KEY, BLACK[0], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[0], 0, 0), step(40);
         step(20);
@@ -1241,7 +1241,7 @@ int main(void)
         ev(FM1_EV_KEY, WHITE[3], 0, 0), step(400);
         step(20);
         ok("Y5: a track: its step 4's VEL bar drawn, as before", at(4 + 3 * 7 + 2, 60) != RGB(0x0b0d13));
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
         const int k0 = c_lo_sel(FD_NT), b0 = C.spage[FD_NT] * 16;
         fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 3, 0), step(20);
         key_tap(WHITE[3]);                                                                  /* return A's step 4 */
@@ -1279,7 +1279,7 @@ int main(void)
         button(FM1_B_ARP);
         step(20);
         ok("Y5: TRANSPORT among the returns: return A's chip", fm1_view() == FM1_V_TRANSPORT && at(2, 5) == RGB(0x7aa5d8));
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
         step(20);
         ok("Y5: TRANSPORT with a track shown: the track's chip, as before", c_lo() == t && at(2, 5) != RGB(0x7aa5d8));
         fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 3, 0), fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 3, 0), step(20);
@@ -1298,7 +1298,7 @@ int main(void)
         int i, bank;
         fd_target g;
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* (the tracks) */
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* (the tracks) */
         while (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
         if (C.mode != MODE_NOTE)
@@ -1422,14 +1422,14 @@ int main(void)
         ok("F2: a track's effect moved by its key + SELECT, the key let go: K4 leaves its power alone", dvm != dva && c_dev_off(t, dvm) == offm);
         c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_LOFI, 0), c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_DRIVE, 0), step(20);
         const int ne = m_sx_n(&P, 0), pa = ne - 2, pb = ne - 1;
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
         ev(FM1_EV_KEY, BLACK[pa], 1, 100), step(20);
         turn(FM1_E_SELECT, 1), step(20);                                                    /* LOFI moved after DRIVE while its key is held */
         const int moved = m_sx_kind(&P, 0, pb) == IN_LOFI, off0 = m_sx_off(&P, 0, pb);
         ev(FM1_EV_KEY, BLACK[pa], 0, 0), step(40);
         turn(FM1_E_K4, 1), step(20);
         ok("F2: among the returns, LOFI moved by its key + SELECT, the key let go: K4 leaves its power alone", c_lo() == FD_NT && moved && m_sx_off(&P, 0, pb) == off0);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
         while (m_sx_n(&P, 0) > ne0)
             c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 1, m_sx_n(&P, 0) - 1, 0), step(10);
         said("");
@@ -1487,7 +1487,7 @@ int main(void)
             button(FM1_B_HOME);
         c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_LOFI, 0), c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_DRIVE, 0), step(20);
         const int ne = m_sx_n(&P, 0), pa = ne - 2, pb = ne - 1;
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
         const int other = C.sxsel[0] == pb + 1 ? pa : pb;
         ev(FM1_EV_KEY, BLACK[other], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[other], 0, 0), step(40);
         ok("F4: a return's effect key, the effect not chosen: inside its pages (C.sxin 2)", C.sxsel[0] == other + 1 && C.sxin[0] == 2);
@@ -1507,7 +1507,7 @@ int main(void)
                 bad++, printf("     F4: %s: box %d marked %d; after its key box %d in %d, page %d (had %d)\n", v ? "marked by ALGORITHM" : "moved by its key + SELECT", box, marked, C.sxsel[0], C.sxin[0], marked ? C.sxpg[0][box - 1] : -1, pg0);
         }
         ok("F4: the effect marked by its key + SELECT, and by ALGORITHM: its key goes inside at the page it had, said by its name", !bad);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
         while (m_sx_n(&P, 0) > ne0)
             c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 1, m_sx_n(&P, 0) - 1, 0), step(10);
         said("");
@@ -1526,7 +1526,7 @@ int main(void)
         ok("F5: a track shown: ENV its macros, LFO its first modulator or their +", macs && (DV_MOD_SLOT(C.dev[t]) >= 0 || C.dev[t] == DV_MODADD));
         ev(FM1_EV_KEY, BLACK[0], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[0], 0, 0), step(40);     /* (the track's first device chosen again) */
         const int d0 = C.dev[t];
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
         said("");
         button(FM1_B_ENV);
         const int envok = c_lo() == FD_NT && C.sxsel[0] == SXB_MACS && C.sxin[0] == 2 && C.dev[t] == d0;
@@ -1535,7 +1535,7 @@ int main(void)
         const int lfook = c_lo() == FD_NT && C.sxsel[0] == (nm ? SXB_MOD0 : SXB_MODADD) && C.dev[t] == d0;
         ok("F5: among the returns ENV shows return A's macros (inside their page), the hidden track's device untouched", envok);
         ok("F5: .. LFO return A's first modulator or their +, the hidden track's device untouched", lfook);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
         said("");
     }
 
@@ -1547,7 +1547,7 @@ int main(void)
         while (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);
         const int spg0 = C.spg;
@@ -1558,7 +1558,7 @@ int main(void)
         mv(50, 127), step(30), mv(50, 0), step(30);                                         /* Session Mode .. */
         for (i = 0; i < 12 && C.spg != SP_CLIP; i++)
             mv(14, C.spg < SP_CLIP ? 1 : 127), step(30);                                    /* .. on CLIP .. */
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* .. among the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* .. among the returns */
         const int setup = C.mode == MODE_SESSION && C.sview && C.spg == SP_CLIP && c_lo() >= FD_NT, lo0 = c_lo();
         button(FM1_B_FX);
         button(FM1_B_HOME);
@@ -1577,7 +1577,7 @@ int main(void)
         ok("F6: .. FX, then ARP (TRANSPORT): the mode and page as they were, Session Mode on CLIP, no mixer, the same return",
            setup2 && C.mode == MODE_SESSION && C.spg == SP_CLIP && !C.mixer && C.sview && c_lo() == lo1);
         button(FM1_B_HOME);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);
         said("");
@@ -1592,7 +1592,7 @@ int main(void)
         while (fm1_view() != FM1_V_STEPS)
             button(FM1_B_SEQ);
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);
         const int ts = C.spage[t] * 16;
@@ -1624,7 +1624,7 @@ int main(void)
         while (fm1_view() != FM1_V_STEPS)
             button(FM1_B_SEQ);
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);
         const int ts = C.spage[t] * 16;
@@ -1656,7 +1656,7 @@ int main(void)
         c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_LOFI, 0), step(20);
         const int pa = m_sx_n(&P, 0) - 1;
         F8_CLIP();
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Session Mode among the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Session Mode among the returns */
         const int sx = C.mode == MODE_SESSION && C.sview;
         ev(FM1_EV_BUTTON, FM1_B_GLO, 1, 0), step(20);
         ev(FM1_EV_KEY, BLACK[pa], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[pa], 0, 0), step(40);
@@ -1664,7 +1664,7 @@ int main(void)
         ok("F8: Session Mode among the returns, GLO held, return A's effect key: Note Mode, still among the returns, that effect chosen",
            sx && C.mode == MODE_NOTE && C.sview && c_lo() == FD_NT && C.sxsel[0] == pa + 1);
         F8_BACK();
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
         while (m_sx_n(&P, 0) > ne0)
             c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 1, m_sx_n(&P, 0) - 1, 0), step(10);
 #undef F8_CLIP
@@ -1691,7 +1691,7 @@ int main(void)
         FX_OK();
         NINS(n1);
         ok("BROWSE's FX tab, a track shown: OK puts one more effect on the track", n1 == n0 + 1 && m_sx_n(&P, 0) == ne0);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
         FX_OK();
         NINS(n2);
         ok("BROWSE's FX tab among the returns: OK puts one more effect on return A, the hidden track's chain as it was",
@@ -1732,7 +1732,7 @@ int main(void)
             ok("BROWSE among the returns: after OK or a refusal on every tab, the hidden track as it was (its instrument, kit, MIDI effects, effects, preset)",
                !memcmp(&tk0, &P.t[t], sizeof tk0));
         }
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
         while (m_sx_n(&P, 0) > ne0)
             c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 1, m_sx_n(&P, 0) - 1, 0), step(10);
         while (P.t[t].ins[0])
@@ -1753,7 +1753,7 @@ int main(void)
         turn(FM1_E_PRESETS, t0 < FD_NT - 1 ? 1 : -1), step(20);
         const int t1 = C.trk;
         ok("PRESETS, a track shown: the next track, said", t1 != t0 && said("Track"));
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
         if (c_lo() != FD_NT)
             mv(43, 127), step(20), mv(43, 0), step(20);                                    /* (return A's button) */
         const int setup = c_lo() == FD_NT;
@@ -1767,7 +1767,7 @@ int main(void)
         turn(FM1_E_PRESETS, -1), step(20), turn(FM1_E_PRESETS, -1), step(20);
         ok("PRESETS among the returns: return B, the master, nothing past it, return A again, each said; the hidden track's choice kept",
            setup && b && m && end && c_lo() == FD_NT && C.trk == t1);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
         turn(FM1_E_PRESETS, t0 < t1 ? -1 : 1), step(20);                                    /* (the track as it was) */
         said("");
     }
@@ -1856,7 +1856,7 @@ int main(void)
         while (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);
         ev(FM1_EV_KEY, BLACK[0], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[0], 0, 0), step(40);
@@ -1880,7 +1880,7 @@ int main(void)
         while (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
         sm_home();                                                                          /* (its own set-up, whatever the cases before left: 414) */
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
         if (c_lo() != FD_NT)
             mv(43, 127), step(20), mv(43, 0), step(20);                                    /* (return A's button) */
         button(FM1_B_ENV);                                                                  /* (return A's macros chosen: LFO must move it, 414) */
@@ -1897,7 +1897,7 @@ int main(void)
         printf("     R1: among the returns: set up %d, LFO %d, ENV %d\n", setup, lfo, env);
         ok("R1: among the returns (return A's macros chosen), FX on the master's bus, LFO: return A's modulator; FX, ENV: return A's macros; the hidden track's device untouched",
            setup && lfo && env);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
         said("");
     }
 
@@ -1909,7 +1909,7 @@ int main(void)
         while (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);
         button(FM1_B_SAVE);
         said("");
         for (i = 0; i < 6 && !hit; i++)
@@ -1918,7 +1918,7 @@ int main(void)
         if (C.ov)
             mv(51, 127), step(20), mv(51, 0), step(20);
         button(FM1_B_HOME);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
         if (c_lo() != FD_NT)
             mv(43, 127), step(20), mv(43, 0), step(20);
         button(FM1_B_SAVE);
@@ -1940,7 +1940,7 @@ int main(void)
         printf("     R2: BROWSE entered on SYNTHS among the returns, the voice keeps \"%s\"\n", kept);
         ok("R2: among the returns, BROWSE entered on SYNTHS: the voice keeps the refusal", strstr(kept, "A SYNTH IS NEITHER") != 0);
         button(FM1_B_HOME);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks */
         said("");
     }
 
@@ -1953,7 +1953,7 @@ int main(void)
         while (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);
         const int t0 = C.trk, dir = t0 < FD_NT - 1 ? 1 : -1;
@@ -1964,9 +1964,9 @@ int main(void)
            C.trk == t0 + dir && said("Track") && fm1_view() == FM1_V_FX && spg0 >= SP_RA && C.spg == spg0 && C.mixer);
         turn(FM1_E_PRESETS, -dir);
         button(FM1_B_HOME);
-#define R3_RET() do { mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30); \
+#define R3_RET() do { mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320); \
                       if (c_lo() != FD_NT) mv(43, 127), step(20), mv(43, 0), step(20); } while (0)
-#define R3_TRK() (mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30))
+#define R3_TRK() (mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320))
         R3_RET();
         const int setup = c_lo() == FD_NT && C.trk == t0;
         button(FM1_B_FX), said("");
@@ -2056,7 +2056,7 @@ int main(void)
         while (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);
         const int spg0 = C.spg;
@@ -2065,7 +2065,7 @@ int main(void)
         mv(50, 127), step(30), mv(50, 0), step(30);                                         /* Session Mode .. */
         for (i = 0; i < 12 && C.spg != SP_CLIP; i++)
             mv(14, C.spg < SP_CLIP ? 1 : 127), step(30);                                    /* .. on CLIP .. */
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* .. among the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* .. among the returns */
         const int setup = C.mode == MODE_SESSION && C.sview && C.spg == SP_CLIP, lo0 = c_lo();
         button(FM1_B_FX);
         const int infx = fm1_view() == FM1_V_FX && C.mixer;
@@ -2074,7 +2074,7 @@ int main(void)
         printf("     R4: after the drop in FX: mode %d, returns' view %d, page %d, mixer %d\n", C.mode, C.sview, C.spg, C.mixer);
         ok("R4: Session Mode among the returns on CLIP, FX, the link dropped: the Move as it was when FX was entered, the FM-1 on TRACK",
            setup && infx && back && fm1_view() == FM1_V_TRACK);
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks .. */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* the tracks .. */
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);                                     /* .. in Note Mode */
         const int spg1 = C.spg;
@@ -2100,7 +2100,7 @@ int main(void)
         while (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);
         C.indev[t] = 1;
@@ -2148,7 +2148,7 @@ int main(void)
         while (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);
         const int ts = C.spage[t] * 16;
@@ -2194,7 +2194,7 @@ int main(void)
         while (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);
         if (C.mode != MODE_NOTE)
             mv(50, 127), step(30), mv(50, 0), step(30);
         int dk = 1;                                                                         /* (an effect's key: it has a power to toggle) */
@@ -2287,7 +2287,7 @@ int main(void)
         while (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
         if (C.sview)
-            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);
         if (C.mode != MODE_SESSION)
             mv(50, 127), step(30), mv(50, 0), step(30);
         for (i = 0; i < 12 && C.spg != SP_CLIP; i++)
@@ -2655,7 +2655,7 @@ int main(void)
         ok("414+: loop mode, a page held, Shift + step 2's list, the page let go while it is open, the list shut, Loop still held: not held, the page shown as it was",
            loop && dn && open && inloop && !held && C.spage[t] == pg0);
         C.step[2].down = C.step[2].held = C.step[2].used = 0;                               /* (the test's own: nothing left held for the blocks after a FAIL) */
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
         if (c_lo() != FD_NT)
             mv(43, 127), step(20), mv(43, 0), step(20);
         const fd_clip *sc = &P.sclip[0][P.ssel[0] & (FD_NC - 1)];
@@ -2827,7 +2827,7 @@ int main(void)
         while (fm1_view() != FM1_V_TRACK)
             button(FM1_B_HOME);
         sm_home();
-        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(320);     /* Shift + Note: the returns */
         if (c_lo() != FD_NT)
             mv(43, 127), step(20), mv(43, 0), step(20);
         const fd_clip *sc = &P.sclip[0][P.ssel[0] & (FD_NC - 1)];

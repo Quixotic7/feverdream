@@ -44,6 +44,7 @@ said TONE SWEEP
 wait 1300
 cc 49 127               # among the returns: return A's step 3 on and held, a knob: a lock (B6)
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A
 step 3

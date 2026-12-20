@@ -4,6 +4,7 @@
 speech 1
 cc 49 127               # among the returns: return A
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A
 rgb note 16 0C1015      # an empty step in the loop: A's colour, dim
@@ -32,6 +33,7 @@ expect oct=1            # track 1's octave: as it was
 expect bh=0/0/16/1/0
 cc 49 127               # on track 1: its clip as it was
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 expect nn=0
 expect oct=1

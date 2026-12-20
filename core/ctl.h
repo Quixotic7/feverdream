@@ -38,7 +38,7 @@ enum { LN_LEN = SQ_NP, LN_SPEED, LN_DIR, LN_NP };
 #define DV_MACS (DV_MODADD + 1)         /* the track's macros, the first box of the belt (docs/mockups/move-screen 15) */
 #define DV_NBELT (DV_MACS + 1)        /* past every number a box of the belt has */
 #define NCHAIN (FD_NINS + FD_NMFX + FD_NMOD + 7)  /* the most boxes a track's belt has: its macros, SEQ, its MIDI effects, their +, the sound, its effects, the +, MIX, its modulators, their + */
-enum { POP_NONE, POP_ENC, POP_TEXT, POP_LOOP, POP_LAYER, POP_CLIP };    /* POP_CLIP: the track's clips, for a moment after one is chosen in Note Mode (docs/M0-AUDIT.md 98) */
+enum { POP_NONE, POP_ENC, POP_TEXT, POP_LOOP, POP_LAYER, POP_CLIP, POP_ARR };    /* POP_ARR: an arranger's card (docs/mockups/arranger-move): name, picture, value */    /* POP_CLIP: the track's clips, for a moment after one is chosen in Note Mode (docs/M0-AUDIT.md 98) */
     /* POP_LAYER: the chosen pad's layers, for a moment after a press among them (docs/M0-AUDIT.md 82) */
 /* Session Mode's belt, and the mixer's: the clips, the chosen track's strip, a value of every track (its level, its pan,
  * what it sends to return A and to return B), then the two returns' effects and the master, which are the project's */
@@ -214,6 +214,21 @@ typedef struct {
     struct { int place, t, slot, changed, loaded, dir, multi, zones, had; char rel[400], was[160]; uint8_t kind[NBROWSE]; int8_t root[3];       /* (multi: it lists instruments for MULTI, and loads one only at a press) */
              uint32_t land, strike, off, moved; int note_t, note_p, struck; } br;
     uint32_t tap[4];
+    /* The arranger on the Move (docs/mockups/arranger-move/NOTES.md, M0-AUDIT 620). sarr: Session Mode's wheel stands on ARRANGE, the box
+     * before SESSION, which waits for a press; arr: Session Mode's page is the arranger (the Session button comes back to it); at: the
+     * first place on the pads, in 64ths of a bar's sixteenth (a quarter of a sixteenth); zoom: what a pad is, AZ_*; row: the first row
+     * on the pads (0, 4, 8: tracks 1 to 4, 5 to 8, the returns and the master); ch: the chosen row (0..7 a track, 8..10 a strip); fol:
+     * the view follows the playhead a screen at a time */
+    int sarr, arr, arr_row, arr_ch, arr_fol;
+    int32_t arr_at;
+    int arr_lpa, arr_lpn;              /* the song's last loop, kept while it is off (sixteenths): Loop brings it back */
+    int arr_zoom;
+    /* Shift + a double click of Session (docs/mockups/arranger-move, decided 2 and 7): the first click's release, waiting for the window;
+     * and where the shortcut came from, to go back to: its mode, whether Session Mode showed the arranger, the returns, a mixer, the belt */
+    uint32_t sm_up;
+    int sm_wait, sm_eat, sm_from, sm_mode, sm_arr, sm_sview, sm_mixer, sm_spg;
+    uint32_t arr_pdown;                 /* the arranger's pads down, a bit a pad: white while pressed */
+    char arr_card[3][16];               /* POP_ARR: the card's name, its value, and its picture (AC_*) in [2][0] */
     int ntap;
 } fd_ctl;
 
@@ -335,6 +350,18 @@ const char *c_par_label(const fd_target *g);                    /* a value's lab
 int c_ev_range(const fd_target *g, float v, char *num16, char *spoken64);    /* EVIL GENIUS: a chord on a pitch, its DEPTH as RANGE */
 int c_route_text(const fd_target *g, char *num16, char *spoken64);     /* a route to several places: all of them, M+2+3 (docs/M0-AUDIT.md 137) */
 int c_scene_playing(int scene);
+enum { AZ_8, AZ_4, AZ_2, AZ_1, AZ_H, AZ_Q, AZ_E, AZ_S, AZ_T, AZ_N };     /* the arranger's zoom: what a pad is, 8 bars to 1/32; AZ_2 the start */
+enum { AC_NONE, AC_TEMPO, AC_ZOOM, AC_LOOP, AC_LOOPOFF, AC_START, AC_LEN, AC_LEFT, AC_CLIP, AC_MOVE, AC_LANE, AC_BEND };      /* an arranger card's picture (ui.c) */
+extern const char *const AZ_NAME[AZ_N];
+int c_arr(void);                                /* 1: the arranger has the surface (Session Mode's page, nothing over it) */
+int c_arr_pages(void);                          /* 1: Loop held in the arranger: the steps are the whole song, a screenful each */
+void c_arr_words(char *out, int cap);           /* the arranger at rest, in words */
+int c_arr_step(void);                           /* what a step button is in the arranger, in 64ths (a quarter of a sixteenth) */
+int c_arr_songlen(void);                        /* the song's length for the screen's overviews, in sixteenths: whole screens of sixteen bars */
+const char *c_arr_name(int row, int idx, char *out, int cap);  /* an item's clip, by name ("OWN CLIP", "CLIP 3" for one with none) */
+fd_tline *c_arr_tl(int row);                    /* a row's timeline: 0..7 a track's, 8..10 a strip's */
+int c_arr_away(int row);                        /* 1: that row plays its session, not the arrangement */
+int c_arr_muted(int row);
 int c_arr_plays(int lo, int c);                         /* the arranger, not its session, plays clip c of lane owner lo now (566) */
 int c_scene_has(int scene);                     /* the row holds a clip: a track's, a return's or the master's (331) */
 void c_ov_item(int i, char *out, int cap);

@@ -4,6 +4,7 @@
 speech 1
 cc 49 127               # among the returns: return A on its DELAY; Shift and a press: its options list; Back
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A. Delay
 expect ret=25/26
@@ -16,6 +17,7 @@ said DELAY
 tap 51
 cc 49 127               # Shift + Note: the tracks
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 42                  # track 2, a synth, given a CRUSH
 cc 14 1
@@ -49,6 +51,7 @@ expect fx=1
 wait 1300
 cc 49 127               # the returns again: return A's options list > REPLACE > the kinds: return A's DELAY replaced
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A
 cc 49 127
@@ -98,6 +101,7 @@ expect bh=0/0/16/1/0
 wait 1300
 cc 49 127               # the tracks: track 2's COMP, options > SAVE AS, then options > LOAD > the library: the track's
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 42
 cc 49 127
@@ -129,18 +133,21 @@ expect ret=26/26
 expect fx=1
 cc 49 127               # the returns again
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A
 step 5                  # return A's step 5 on; the tracks, track 2's step 5 on and held, Shift + Note while it is held: among
 expect nl=0             # the returns the knob turns return A's value and writes no lock on return A's step 5 (C8)
 cc 49 127
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 42
 step 5
 hold 5 600
 cc 49 127
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A
 cc 71 5

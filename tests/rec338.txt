@@ -17,11 +17,13 @@ tap 85
 tap 50                  # Note Mode
 cc 49 127               # among the returns: return A, a step on its clip 1
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 43
 step 1
 cc 49 127               # the tracks again
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 86                  # Record and Play: track 1 records into its empty clip 1, return A plays its clip 1
 tap 85

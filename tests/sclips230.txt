@@ -2,6 +2,7 @@
 speech 1
 cc 49 127               # among the returns: return A, on MIX
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A. Delay, Mix
 cc 14 2                 # (along its chain to MIX, the last box: 241)
@@ -78,6 +79,7 @@ said Return A stops
 led note 92 118         # (clip 1 no longer playing)
 cc 49 127               # Shift + Note/Session there: back to the tracks, still in Session Mode
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 pad 1 100               # the same press on a track: it stops
 pad 1 0

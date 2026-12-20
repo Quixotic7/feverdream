@@ -494,6 +494,116 @@ static uint8_t step_led(int i, int blink, int fast, int shift)
     }
 }
 
+
+/* ------------------------------------------------------------------ the arranger on the Move (docs/mockups/arranger-move, M0-AUDIT 620):
+ * as render/draw.py lights it. A pad: where an item starts, its row's colour (an item with a clip of its own, halfway to white: decided 10);
+ * where it goes on, a third of it; a muted row a fifth; a row that plays its session light grey; chosen white. The pad under the playhead
+ * comes and goes blue while its row follows the arrangement, dark green where nothing is. Blue is only ever the arrangement */
+static const uint8_t SX_FULL[3][3] = { { 122, 165, 216 }, { 178, 156, 245 }, { 234, 230, 212 } };     /* the returns and the master at full */
+static const uint8_t *arr_rgb(int row) { return row < FD_NT ? m_track_rgb(row) : SX_FULL[(row - FD_NT) % 3]; }
+static void arr_pad_led(int i, int blink)
+{
+    const int r = 3 - i / 8, col = i % 8, row = C.arr_row + r, st = c_arr_step();
+    const int a = C.arr_at + col * 2 * st, b = a + 2 * st, ph = Q.apos * 4;
+    const fd_tline *tl;
+    const uint8_t *c;
+    int k, hit = -1, head = 0, away;
+    if (C.arr_pdown >> i & 1) {                         /* a press shows as a press */
+        led_send(0, N_PAD0 + i, C_WHITE);
+        return;
+    }
+    if (row > FD_NT + 2) {
+        led_send(0, N_PAD0 + i, C_OFF);
+        return;
+    }
+    tl = c_arr_tl(row), c = arr_rgb(row), away = c_arr_away(row);
+    for (k = 0; k < tl->na; k++) {
+        const int i0 = (int)tl->arr[k].at * 4, i1 = (int)(tl->arr[k].at + tl->arr[k].len) * 4;
+        if (a <= i0 && i0 < b) {
+            hit = k, head = 1;
+            break;
+        }
+        if (i0 < a && a < i1)
+            hit = k;
+    }
+    if (Q.playing && a <= ph && ph < b) {               /* the playhead's pad */
+        if (hit < 0) { led_send(0, N_PAD0 + i, C_DGREEN); return; }
+        if (!away) {
+            if (blink) led_send(0, N_PAD0 + i, C_BLUE);
+            else led_rgb(0, N_PAD0 + i, c[0], c[1], c[2]);
+            return;
+        }
+    }
+    if (hit < 0) {
+        led_send(0, N_PAD0 + i, C_OFF);
+        return;
+    }
+    if (away) {                                         /* it plays its session: grey, no blue */
+        led_send(0, N_PAD0 + i, head && !c_arr_muted(row) ? C_LGREY : C_DGREY);
+        return;
+    }
+    if (c_arr_muted(row))
+        led_rgb(0, N_PAD0 + i, c[0] / 5, c[1] / 5, c[2] / 5);
+    else if (!head)
+        led_rgb(0, N_PAD0 + i, c[0] * 34 / 100, c[1] * 34 / 100, c[2] * 34 / 100);
+    else if (tl->arr[hit].clip >= FD_NC)                /* its own clip: its colour halfway to white, never as white as chosen */
+        led_rgb(0, N_PAD0 + i, c[0] * 55 / 100 + 115, c[1] * 55 / 100 + 115, c[2] * 55 / 100 + 115);
+    else
+        led_rgb(0, N_PAD0 + i, c[0], c[1], c[2]);
+}
+/* a step: the ruler. Every fourth grey to count by, the loop light grey with its ends white, the playhead green. Loop held: a step a
+ * screenful of the song, the one shown white, the playhead's green, the song's grey, one past it dim */
+static void arr_step_led(int i)
+{
+    const int st = c_arr_step(), sp = 16 * st, ph = Q.apos * 4;
+    int v;
+    if (C.step[i].down)
+        v = C_WHITE;
+    else if (c_arr_pages()) {
+        const int a = i * sp, end = c_arr_songlen() * 4;
+        v = a <= ph && ph < a + sp ? C_GREEN : a == C.arr_at / sp * sp ? C_WHITE : a < end ? C_GREY : a < end + sp ? C_DGREY : C_OFF;
+    } else {
+        const int a = C.arr_at + i * st, l0 = (int)P.loop_a * 4, l1 = (int)(P.loop_a + P.loop_n) * 4;
+        v = i % 4 == 0 ? C_GREY : C_DGREY;
+        if (P.loop_n && l0 <= a && a < l1)
+            v = a == l0 || a + st >= l1 ? C_WHITE : C_LGREY;
+        if (a <= ph && ph < a + st)
+            v = C_GREEN;
+    }
+    led_send(0, N_STEP0 + i, v);
+}
+static void arr_track_led(int i, int blink)             /* a track button: its row's name, as in Note Mode */
+{
+    const int row = C.arr_row + i;
+    const uint8_t *c;
+    if (row > FD_NT + 2) { led_send(1, CC_TRACK1 - i, C_OFF); return; }
+    c = arr_rgb(row);
+    if (C.trkb[i].down) { led_send(1, CC_TRACK1 - i, C_WHITE); return; }
+    if (row < FD_NT && P.t[row].solo) { led_send(1, CC_TRACK1 - i, C_BLUE); return; }      /* (a soloed track's stays blue: rule 3) */
+    if (c_arr_away(row)) {                              /* it plays its session: comes and goes */
+        if (row == C.arr_ch) led_send(1, CC_TRACK1 - i, blink ? C_WHITE : C_GREY);
+        else if (blink) led_send(1, CC_TRACK1 - i, C_GREY);
+        else led_rgb(1, CC_TRACK1 - i, c[0], c[1], c[2]);
+        return;
+    }
+    if (row == C.arr_ch) led_send(1, CC_TRACK1 - i, C_WHITE);
+    else if (c_arr_muted(row)) led_rgb(1, CC_TRACK1 - i, c[0] * 3 / 10, c[1] * 3 / 10, c[2] * 3 / 10);
+    else led_rgb(1, CC_TRACK1 - i, c[0], c[1], c[2]);
+}
+static void arr_knob_led(int i)                         /* knobs 5 to 8 always lit, as bright as their values; 1 to 4 the chosen item's */
+{
+    static const uint8_t LV[4] = { C_DGREY, C_GREY, C_LGREY, C_WHITE };
+    const float sl = (float)c_arr_songlen();
+    float v = -1;
+    int k;
+    if (i == 4) v = P.loop_n ? (float)P.loop_a / sl : 0;
+    else if (i == 5) v = P.loop_n ? (float)P.loop_n / sl : 0;
+    else if (i == 6) v = (P.bpm - 40) / 200;
+    else if (i == 7) v = (float)C.arr_zoom / (AZ_N - 1);
+    if (v < 0) { led_send(1, CC_KNOB1 + i, C_OFF); return; }
+    k = (int)(v * 4);
+    led_send(1, CC_KNOB1 + i, LV[k < 0 ? 0 : k > 3 ? 3 : k]);
+}
 void leds_update(uint32_t now)
 {
     const int blink = (int)((now / 250u) & 1u), fast = (int)((now / 90u) & 1u), t = C.trk;
@@ -520,6 +630,10 @@ void leds_update(uint32_t now)
         }
         if (C.ov == OV_PAGES) {
             pages_led(i);
+            continue;
+        }
+        if (c_arr() && !C.ov) {                         /* the arranger: the map (620) */
+            arr_pad_led(i, blink);
             continue;
         }
         if (c_sview() && !C.ov) {                       /* the returns and the master: the pads dark; in loop mode, the track's Loop pads on the strip's clip (255) */
@@ -553,7 +667,8 @@ void leds_update(uint32_t now)
         else lo_send(N_PAD0 + i, pad_led(i, blink));
     }
     for (i = 0; i < 16; i++) {
-        if (c_mix_steps() && !shift && !C.ov && !C.sampling) mix_led(i, now);     /* (a strip's steps: the track's step_led on the lane owner, 260) */
+        if (c_arr() && !shift && !C.ov) arr_step_led(i);     /* the arranger: the ruler (620) */
+        else if (c_mix_steps() && !shift && !C.ov && !C.sampling) mix_led(i, now);     /* (a strip's steps: the track's step_led on the lane owner, 260) */
         else lo_send(N_STEP0 + i, step_led(i, blink, fast, shift));
         /* the icon under a step: lit when the step is a function (R6) */
         led_send(1, CC_STEP_ICON0 + i, (uint8_t)((shift && c_shift_live(i)) || c_shift_open(i) ? 124 : 0));       /* .. and while what it opened is open */
@@ -574,6 +689,10 @@ void leds_update(uint32_t now)
                 led_rgb(1, CC_KNOB1 + i, k / 6, k / 2, k);
             } else
                 led_send(1, CC_KNOB1 + i, C_OFF);
+            continue;
+        }
+        if (c_arr()) {                                  /* the arranger's knobs (620) */
+            arr_knob_led(i);
             continue;
         }
         if (!c_target(i, &g)) {
@@ -607,6 +726,10 @@ void leds_update(uint32_t now)
     }
     for (i = 0; i < 4; i++) {
         uint8_t v;
+        if (c_arr()) {                                  /* the arranger: the rows (620) */
+            arr_track_led(i, blink);
+            continue;
+        }
         if (c_sview()) {                                /* the returns and the master on the first three, the fourth dark (34 D) */
             v = i == 3 ? C_OFF : i == C.strk ? C_WHITE : C_GREY;
         } else if (C.mode == MODE_SESSION) {
@@ -624,7 +747,7 @@ void leds_update(uint32_t now)
     }
     led_send(1, CC_SHIFT, white(C.shift.down || C.shift_latch));
     led_send(1, CC_MODE, (uint8_t)(c_mixbank() ? C_WHITE : c_sview() ? white((now / 600u) & 1u) : white(C.mode == MODE_SESSION || C.toggle.down)));     /* bright in a mixer's second bank; blinking slowly among the returns (34 C, D) */     /* bright in a mixer's second bank (34 C) */
-    led_send(1, CC_BACK, (uint8_t)(C.ov || C.grab || C.mapv || C.mixer || C.trig_view || C.pads_view || C.tset || C.loop_latch || (C.mode == MODE_NOTE && C.indev[t]) ? 64 : 6));
+    led_send(1, CC_BACK, (uint8_t)(C.ov || c_arr() || C.grab || C.mapv || C.mixer || C.trig_view || C.pads_view || C.tset || C.loop_latch || (C.mode == MODE_NOTE && C.indev[t]) ? 64 : 6));
     /* Capture and Sample are never dark where they do something (the owner, docs/M0-AUDIT.md 219): dim at rest. Capture does
      * nothing while another list is open; Sample, Sampling Mode, only on an audio track or a kit, and with Shift, Grab, on a sampler too */
     led_send(1, CC_CAPTURE, (uint8_t)(C.ov == OV_NAME || C.ov == OV_PAGES || (!C.ov && q_capture_n(t)) ? C_WHITE : !C.ov ? C_DGREY : 0));     /* .. and while it holds notes played and not recorded (docs/M0-AUDIT.md 99) */
@@ -635,15 +758,22 @@ void leds_update(uint32_t now)
     led_send(1, CC_COPY, white(C.copy.down || (C.cb_armed && blink)));
     led_send(1, CC_DELETE, white(C.del.down || C.ov == OV_NAME));
     led_send(1, CC_UNDO, 16);
-    led_send(1, CC_LOOP, (uint8_t)(C.mode != MODE_NOTE ? white(C.stopm) : Q.fill ? (fast ? 124 : 16) : C.loop_latch ? 124 : C.loop.down ? 64 : 16));
+    led_send(1, CC_LOOP, (uint8_t)(c_arr() ? white(P.loop_n != 0) : C.mode != MODE_NOTE ? white(C.stopm) : Q.fill ? (fast ? 124 : 16) : C.loop_latch ? 124 : C.loop.down ? 64 : 16));
     {
         const int kit = P.t[t].type == TY_KIT && C.mode == MODE_NOTE && !c_held_steps(0), b2 = (P.t[t].pad_sel & 16) != 0;
         const int banks = kit && !c_loop_mode() && !C.sampling && !C.ov;       /* a kit's two banks: lit toward the one there is to go to */
-        led_send(1, CC_PLUS, (uint8_t)(kit ? (banks && !b2 ? 16 : 0) : 16));
-        led_send(1, CC_MINUS, (uint8_t)(kit ? (banks && b2 ? 16 : 0) : 16));
+        led_send(1, CC_PLUS, (uint8_t)(c_arr() ? (C.arr_row > 0 ? 16 : 0) : kit ? (banks && !b2 ? 16 : 0) : 16));     /* (the arranger: toward the bank there is: 620) */
+        led_send(1, CC_MINUS, (uint8_t)(c_arr() ? (C.arr_row < FD_NT ? 16 : 0) : kit ? (banks && b2 ? 16 : 0) : 16));
     }
     if (C.ov == OV_NAME) {
         led_send(1, CC_LEFT, (uint8_t)(C.nm_ok ? 16 : 0)), led_send(1, CC_RIGHT, (uint8_t)(C.nm_ok ? 0 : 16));
+        led_send(1, CC_PLAY, (uint8_t)(Q.playing ? C_GREEN : C_GREY));
+        led_send(1, CC_REC, (uint8_t)(Q.rec ? C_RED : C_DRED));
+        return;
+    }
+    if (c_arr()) {                                      /* the arranger: back toward the song's start, on always (620) */
+        led_send(1, CC_LEFT, (uint8_t)(C.arr_at > 0 ? 16 : 0));
+        led_send(1, CC_RIGHT, 16);
         led_send(1, CC_PLAY, (uint8_t)(Q.playing ? C_GREEN : C_GREY));
         led_send(1, CC_REC, (uint8_t)(Q.rec ? C_RED : C_DRED));
         return;

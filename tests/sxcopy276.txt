@@ -3,6 +3,7 @@
 speech 1
 cc 49 127               # among the returns: return A holds DELAY, return B REVERB
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A. Delay
 step 1                  # return A's clip holds step 1
@@ -33,12 +34,14 @@ expect toast=NOT DONE/-
 expect bh=0/0/16/1/0    # the track behind untouched
 cc 49 127               # to the tracks: track 1 copied, then a return's button among the returns: refused
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 cc 60 127
 tap 43
 said Track 1 copied
 cc 49 127
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 42
 cc 60 0

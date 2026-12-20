@@ -4,6 +4,7 @@
 speech 1
 cc 49 127               # among the returns
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A
 cc 88 127               # Mute + return A's button: muted
@@ -34,6 +35,7 @@ said Master level
 cc 41 0
 cc 49 127               # track 1: its own pan, level and mute as they were
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 cc 43 127
 wait 400

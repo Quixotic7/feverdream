@@ -314,4 +314,25 @@ void pad_up(int pad);
 /* ctl_buttons.c */
 void press(btn *b);
 
+/* ctl_arr.c: the arranger on the Move (M0-AUDIT 620) */
+
+void arr_tick(void);
+void arr_enter(void);
+void arr_out(void);
+void arr_shortcut(void);
+void arr_to_note(void);
+int arr_back(void);
+void arr_wheel(int d);
+void arr_arrows(int d);
+void arr_plus_minus(int d);
+void arr_track_btn(int i, int down);
+int arr_held_row(void);
+int arr_knob_touch(int i, int on);
+int arr_knob(int i, int d);
+void arr_loop(int down);
+void arr_pad(int pad, int vel);
+void arr_pad_up(int pad);
+void arr_step(int i);
+void arr_step_up(int i);
+
 #endif

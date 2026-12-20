@@ -23,6 +23,7 @@ note 4 0
 said Delay Dry Wet
 cc 49 127               # among the returns: return A's DELAY, fully wet
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 3
 wait 1300

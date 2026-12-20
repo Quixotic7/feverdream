@@ -11,6 +11,7 @@ expect fx=1
 wait 1300
 cc 49 127               # among the returns: return A's DELAY replaced by the next kind (its options list, REPLACE)
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 cc 49 127
 wait 50

@@ -6,6 +6,7 @@ speech 1
 expect bh=0/0/16/1/0
 cc 49 127               # among the returns: return A
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A
 step 3                  # a click: on
@@ -50,6 +51,7 @@ expect nn=4
 expect bh=0/0/16/1/0   # the track behind: untouched
 cc 49 127               # back to the tracks: track 1's clip as it was
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 expect nn=0
 expect bh=0/0/16/1/0

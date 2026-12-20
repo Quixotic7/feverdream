@@ -5,6 +5,7 @@ step 1                  # track 1's clip gets step 1; among the returns (Note Mo
 expect bh=1/0/16/1/0
 cc 49 127
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 step 3
 expect nn=1
@@ -68,6 +69,7 @@ nosaid Track 2
 tap 50                  # Note Mode; the tracks again; the mixer, its second bank: Mute held + S1 under return A mutes return A
 cc 49 127
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 cc 49 127
 step 12

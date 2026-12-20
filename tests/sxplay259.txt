@@ -19,6 +19,7 @@ expect pclip=0
 expect nn=2
 cc 49 127               # among the returns: the master; its clip stopped from Session Mode
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 41
 tap 50
@@ -45,6 +46,7 @@ pad 27 100
 pad 27 0
 cc 49 127
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 pad 25 100
 pad 25 0
@@ -53,6 +55,7 @@ tap 58
 expect bh=2/0/16/1/-1
 cc 49 127
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 50                  # Note Mode, among the returns, on the master
 said Master
@@ -77,6 +80,7 @@ cc 51 0
 said Page 1
 cc 49 127               # back to track 1: its clip as it was
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 expect nn=2
 expect bh=2/0/16/1/-1

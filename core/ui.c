@@ -4236,6 +4236,232 @@ static void page_strip_now(gfx *s)
     if (C.indev[t] && C.now < (sc ? C.schead_until : C.pstrip_until))
         page_strip(s, c_dev(t)->npage, C.page[t][C.dev[t]]);
 }
+/* ------------------------------------------------------------------ the arranger on the Move (docs/mockups/arranger-move, M0-AUDIT 620)
+ * Drawn as render/draw.py draws it: a header eight dots high in the small face (the playhead's place; the chosen row's clips over the
+ * whole song, the bars on the pads framed), the loop on its dotted rule, then the pads' four rows, 12 dots high, each item a box with
+ * its clip's name: a square left side with a tab four dots wide for the track's kind, a round right side */
+#define ARR_TABW 4
+static void arr_tab(gfx *s, int x, int y, int h, int kind, int v)    /* kind: TY_* (a strip's clips are sound) */
+{
+    int i, j;
+    for (j = 0; j < h; j++)
+        for (i = 0; i < ARR_TABW; i++) {
+            int on;
+            if (kind == TY_KIT) on = (j % 3 != 2 && 0 < j && j < h - 1) || i == 0;
+            else if (kind == TY_SAMPLER) on = (i + j) % 2 == 0 || i == 0;
+            else if (kind == TY_AUDIO) on = i == 0 || i == 1 + (int)"\0\1\2\1"[j % 4];
+            else on = 1;                                /* a synth: solid */
+            if (on)
+                g_set(s, x + i, y + j, v);
+        }
+}
+static int arr_kind(int row) { return row >= FD_NT ? TY_AUDIO : P.t[row].type; }
+static double arr_x(int t16) { return (double)(t16 * 4 - C.arr_at) * 8.0 / (double)c_arr_step(); }
+static int arr_round(double v) { return (int)lround(v); }
+static void arr_fit(char *t, int w)                     /* a name cut to the letters that fit in w dots */
+{
+    int n = (int)strlen(t);
+    while (n && g_textw(t, 1) > w) {
+        t[--n] = 0;
+        while (n && t[n - 1] == ' ')
+            t[--n] = 0;
+    }
+}
+static void arr_grid(gfx *s)
+{
+    const int y0 = 11, rh = 12, pitch = 13;
+    int r, i, j;
+    for (r = 0; r < 4; r++) {
+        const int row = C.arr_row + r, y = y0 + r * pitch;
+        const fd_tline *tl;
+        if (row > FD_NT + 2)
+            continue;
+        tl = c_arr_tl(row);
+        if (row == C.arr_ch) g_hl(s, 0, y + rh / 2, 128, 1);       /* the chosen row: a whole line; the others dots */
+        else g_dots(s, 0, y + rh / 2, 128, 8);
+        for (i = 0; i < tl->na; i++) {
+            const fd_arr *it = &tl->arr[i];
+            const double a = arr_x((int)it->at), b = arr_x((int)(it->at + it->len));
+            const int xa = arr_round(a > -3 ? a : -3), xb = arr_round(b < 131 ? b : 131), away = c_arr_away(row), own = it->clip >= FD_NC;
+            const int full = 0;
+            int w, tx, k;
+            char nm[16];
+            if (xb <= 0 || xa >= 128)
+                continue;
+            w = xb - xa - 1;
+            g_fill(s, xa, y, w + 1, rh, 0);
+            if (full)
+                g_fill(s, xa, y, w, rh, 1);
+            else if (away) {                            /* it plays its session: the box in dots */
+                g_dots(s, xa, y, w, 2), g_dots(s, xa, y + rh - 1, w, 2);
+                for (k = 0; k < rh; k += 2)
+                    g_set(s, xa, y + k, 1), g_set(s, xa + w - 1, y + k, 1);
+            } else
+                g_rect(s, xa, y, w, rh, 1);
+            g_set(s, xa + w - 1, y, 0), g_set(s, xa + w - 1, y + rh - 1, 0);     /* the right side round, the left square */
+            if (own && xa + w <= 128) {                 /* a clip of its own: the top right corner folded (decided 10) */
+                const int ex = xa + w - 1;
+                for (k = 0; k < 5; k++) {
+                    g_hl(s, ex - 4 + k, y + k, 5 - k, 0);
+                    g_hl(s, ex - 4, y + k, k + 1, !full);
+                }
+            }
+            if (!away && xa >= 0)
+                arr_tab(s, xa, y, rh, arr_kind(row), !full);
+            tx = (xa > 0 ? xa : 0) + (xa >= 0 ? ARR_TABW + 2 : 3);
+            c_arr_name(row, i, nm, sizeof nm);
+            arr_fit(nm, (xa + w < 128 ? xa + w : 128) - tx - (own ? 7 : 2));
+            if (nm[0])
+                g_text(s, tx, y + (rh - 7) / 2, nm, !full, 1);
+            if (c_arr_muted(row))                       /* a muted row: dithered */
+                for (j = 0; j < rh; j++)
+                    for (k = 0; k < w; k++)
+                        if ((k + j) % 2)
+                            g_set(s, xa + k, y + j, 0);
+        }
+    }
+}
+static void arr_header(gfx *s)
+{
+    const int x0 = 77, sl = c_arr_songlen(), row = C.arr_ch >= 0 && C.arr_ch <= FD_NT + 2 ? C.arr_ch : C.trk;
+    const fd_tline *tl = c_arr_tl(row);
+    const double f = 50.0 / (double)sl;
+    char b[16];
+    int i, a, e, p, j;
+    snprintf(b, sizeof b, "%d.%d", Q.apos / 16 + 1, Q.apos % 16 / 4 + 1);
+    g_tiny(s, 1, 1, b, 1, 1);
+    for (i = 0; i < tl->na; i++) {                      /* the chosen row's clips over the whole song */
+        a = x0 + (int)(tl->arr[i].at * f), e = x0 + (int)((tl->arr[i].at + tl->arr[i].len) * f);
+        g_fill(s, a, 2, e - a - 1 > 1 ? e - a - 1 : 1, 3, 1);
+    }
+    if (!tl->na)
+        g_hl(s, x0, 3, 50, 1);
+    a = x0 + (int)(C.arr_at / 4.0 * f), e = x0 + ((int)((C.arr_at + 16 * c_arr_step()) / 4.0 * f) < 50 ? (int)((C.arr_at + 16 * c_arr_step()) / 4.0 * f) : 50);
+    if (e < a + 3)
+        e = a + 3;
+    g_hl(s, a - 1, 0, e - a + 2, 1), g_hl(s, a - 1, 6, e - a + 2, 1), g_vl(s, a - 1, 0, 7, 1), g_vl(s, e, 0, 7, 1);     /* the bars on the pads: a frame */
+    p = x0 + ((int)(Q.apos * f) < 49 ? (int)(Q.apos * f) : 49);
+    for (j = 0; j < 7; j++)
+        g_set(s, p, j, j == 0 || j == 1 || j == 5 || j == 6 ? 1 : !g_get(s, p, j));
+    for (i = 0; i < 128; i += 2)
+        g_set(s, i, 7, 1);
+}
+static void arr_rule(gfx *s, int y)                     /* the loop on the rule: solid while on, dashes while off */
+{
+    int a, b, i;
+    const int on = P.loop_n != 0, la = on ? (int)P.loop_a : C.arr_lpa, ln = on ? (int)P.loop_n : C.arr_lpn;
+    if (!ln)
+        return;
+    a = (int)arr_x(la), b = (int)arr_x(la + ln);
+    a = a > 0 ? a : 0, b = b < 128 ? b : 128;
+    if (b <= a)
+        return;
+    if (on) {
+        g_fill(s, a, y, b - a, 2, 1);
+        g_vl(s, a, y, 3, 1), g_vl(s, b - 1, y, 3, 1);
+    } else {
+        g_hl(s, a, y, b - a, 0);
+        for (i = a; i < b - 1; i += 4)
+            g_hl(s, i, y, 2, 1);
+        g_vl(s, a, y - 1, 3, 1), g_vl(s, b - 1, y - 1, 3, 1);
+    }
+}
+static void arr_play(gfx *s, int y)                     /* the playhead: a solid line in front (decided 9), its head while the song plays */
+{
+    const int x = (int)arr_x(Q.apos);
+    int k;
+    if (x < 0 || x >= 128)
+        return;
+    g_vl(s, x - 1, y + 3, 64 - y, 0), g_vl(s, x + 1, y + 3, 64 - y, 0);
+    g_vl(s, x, y, 64 - y, 1);
+    if (Q.playing)
+        for (k = 0; k < 4; k++)
+            g_hl(s, x - 3 + k, y - 1 + k, 7 - 2 * k, 1);
+}
+static void draw_arr(gfx *s)
+{
+    arr_grid(s);
+    g_fill(s, 0, 0, 128, 10, 0);
+    arr_header(s);
+    arr_rule(s, 7);
+    arr_play(s, 7);
+}
+/* the whole song, all eleven rows, k dots a row, the part on the pads framed */
+static void arr_minimap(gfx *s, int x, int w, int y, int k)
+{
+    const double f = (double)w / (double)c_arr_songlen();
+    int r, i, a, b, j;
+    for (r = 0; r < FD_NT + 3; r++) {
+        const fd_tline *tl = c_arr_tl(r);
+        for (i = 0; i < tl->na; i++) {
+            a = x + (int)(tl->arr[i].at * f), b = x + (int)((tl->arr[i].at + tl->arr[i].len) * f);
+            g_fill(s, a, y + r * k, b - a - 1 > 1 ? b - a - 1 : 1, k - 1 > 1 ? k - 1 : 1, 1);
+        }
+    }
+    a = x + (int)(C.arr_at / 4.0 * f), b = x + (int)((C.arr_at + 16 * c_arr_step()) / 4.0 * f);
+    a = a > x ? a : x;
+    b = b > a + 4 ? b : a + 4;
+    b = b < x + w ? b : x + w;
+    g_vl(s, a - 1, y - 1, 11 * k + 2, 1), g_vl(s, b, y - 1, 11 * k + 2, 1);
+    g_hl(s, a - 1, y - 1, b - a + 2, 1), g_hl(s, a - 1, y + 11 * k, b - a + 2, 1);
+    if (k > 1) {
+        const int px = x + (int)(Q.apos * f);
+        for (j = 0; j < 11 * k; j++)
+            g_set(s, px, y + j, j % 2);
+    }
+}
+static void draw_arr_pages(gfx *s)                      /* Loop held: the song whole, its bars on the pads in words */
+{
+    char b[16];
+    const int st = c_arr_step(), a = C.arr_at / 64 + 1, e = (C.arr_at + 16 * st - 1) / 64 + 1;
+    if (e > a) snprintf(b, sizeof b, "BARS %d-%d", a, e);
+    else snprintf(b, sizeof b, "BAR %d", a);
+    g_text(s, 0, 0, b, 1, 2);
+    arr_minimap(s, 1, 125, 19, 4);
+}
+static int arr_rnd(double v) { const double f = floor(v); return v - f == 0.5 ? ((long)f % 2 == 0 ? (int)f : (int)f + 1) : (int)lround(v); }     /* (as the mockup's drawing rounds: to even at a half) */
+static void arr_ring(gfx *s, int cx, int cy, int r)    /* a ring as the mockup draws one: a polygon of r * 8 sides */
+{
+    const int n = r * 8 > 12 ? r * 8 : 12;
+    int i;
+    for (i = 0; i < n; i++) {
+        const double a0 = 2 * M_PI * i / n, a1 = 2 * M_PI * (i + 1) / n;
+        g_line(s, arr_rnd(cx + r * cos(a0)), arr_rnd(cy + r * sin(a0)), arr_rnd(cx + r * cos(a1)), arr_rnd(cy + r * sin(a1)), 1);
+    }
+}
+static void arr_pic(gfx *s, int pic)
+{
+    int i;
+    if (pic == AC_TEMPO) {                              /* a metronome, its arm leaning */
+        g_line(s, 50, 44, 58, 16, 1), g_line(s, 78, 44, 70, 16, 1), g_hl(s, 58, 16, 13, 1), g_hl(s, 48, 44, 33, 1);
+        g_line(s, 64, 40, 76, 20, 1), g_line(s, 65, 40, 77, 20, 1);
+        g_fill(s, 73, 24, 4, 3, 1);
+    } else if (pic == AC_ZOOM) {                        /* a pad over its two steps, with the bar lines that fall in it */
+        const int n = C.arr_zoom <= AZ_1 ? 8 >> C.arr_zoom : 1;
+        g_rect(s, 24, 18, 80, 16, 1);
+        for (i = 1; i < n; i++) {
+            int j;
+            for (j = 0; j < 12; j += 2)
+                g_set(s, 24 + i * 80 / n, 20 + j, 1);
+        }
+        arr_ring(s, 44, 41, 4), arr_ring(s, 84, 41, 4);
+    }
+}
+static void draw_arr_card(gfx *s)                       /* the card: its name, its picture, its value in the white strip */
+{
+    g_text(s, 1, 0, C.arr_card[0], 1, 2);
+    arr_pic(s, C.arr_card[2][0]);
+    g_fill(s, 0, 48, 128, 16, 1);
+    g_textc(s, 64, 49, C.arr_card[1], 0, 2);
+}
+static void ic_arr(gfx *s, int x, int y)                /* ARRANGE on Session Mode's belt: rows of clips along a ruler */
+{
+    g_fill(s, x, y, 8, 4, 1), g_fill(s, x + 9, y, 9, 4, 1);
+    g_fill(s, x + 4, y + 5, 9, 4, 1);
+    g_fill(s, x, y + 10, 5, 4, 1), g_fill(s, x + 10, y + 10, 8, 4, 1);
+    g_hl(s, x, y + 16, 18, 1), g_vl(s, x + 6, y + 14, 4, 1);
+}
+
 void ui_draw(gfx *s, uint32_t now)
 {
     int i;
@@ -4297,6 +4523,10 @@ void ui_draw(gfx *s, uint32_t now)
         page_strip_now(s);
         return;
     }
+    if (C.pop == POP_ARR && c_arr()) {                  /* an arranger's knob: its card (620) */
+        draw_arr_card(s);
+        return;
+    }
     if (C.pop == POP_ENC && draw_enc(s))                /* a knob touched or turned: the card, anywhere */
         return;
     if (C.pop == POP_LAYER && draw_layers(s))           /* a press among the chosen pad's layers: the pad's layers, for a moment */
@@ -4344,15 +4574,20 @@ void ui_draw(gfx *s, uint32_t now)
     if (C.mode == MODE_SESSION || C.mixer) {
         if (C.now < C.sbelt_until) {
             static const icon_fn RET[3] = { ic_delay, ic_reverb, ic_chorus };       /* a return's box is the effect it holds */
-            icon_fn ic[SP_N] = { ic_clip, ic_track, ic_level, ic_pan, ic_send1, ic_send2, 0, 0, ic_master };
-            ic[SP_RA] = P.ret_ins[0] ? fx_icon(P.ret_ins[0]) : RET[P.ret[0] % 3], ic[SP_RB] = P.ret_ins[1] ? fx_icon(P.ret_ins[1]) : RET[P.ret[1] % 3];
-            belt(s, ic, SP_N, C.spg, C.sbelt_off, SP_NAME[C.spg], 0);
-            if (C.spg >= SP_TRACK) {                    /* which page of the mixer it is, right of its name (docs/mockups/move-screen 21) */
+            icon_fn ic[SP_N + 1] = { ic_arr, ic_clip, ic_track, ic_level, ic_pan, ic_send1, ic_send2, 0, 0, ic_master };
+            const int sess = C.mode == MODE_SESSION && !C.mixer;      /* (ARRANGE: Session Mode's belt only, before SESSION: 620) */
+            ic[1 + SP_RA] = P.ret_ins[0] ? fx_icon(P.ret_ins[0]) : RET[P.ret[0] % 3], ic[1 + SP_RB] = P.ret_ins[1] ? fx_icon(P.ret_ins[1]) : RET[P.ret[1] % 3];
+            belt(s, ic + !sess, SP_N + sess, sess && C.sarr ? 0 : C.spg + sess, C.sbelt_off, sess && C.sarr ? "ARRANGE" : SP_NAME[C.spg], 0);
+            if (C.spg >= SP_TRACK && !(sess && C.sarr)) {   /* which page of the mixer it is, right of its name (docs/mockups/move-screen 21) */
                 char b[12];
                 snprintf(b, sizeof b, "%d", C.spg - SP_TRACK + 1);
                 page_icon(s, 127 - g_tinyw(b, 1) - 6, 55, 1);
                 g_tiny(s, 127 - g_tinyw(b, 1), 55, b, 1, 1);
             }
+        } else if (c_arr_pages()) {                     /* the arranger, Loop held: the song whole (620) */
+            draw_arr_pages(s);
+        } else if (c_arr()) {                           /* the arranger at rest (620) */
+            draw_arr(s);
         } else {
             draw_session(s);
             corner(s);
@@ -4495,9 +4730,13 @@ void ui_words(char *out, int cap)
         snprintf(out, (size_t)cap, "Master. The project is reckoned at %d percent of a block. This machine's limit is %d", (q->cost + 5) / 10, (q->budget > 0 ? q->budget : FD_BUDGET_MOVE) / 10);
         return;
     }
+    if (c_arr()) {                                      /* the arranger (620) */
+        c_arr_words(out, cap);
+        return;
+    }
     if (C.mode == MODE_SESSION) {
         snprintf(out, (size_t)cap, "Session, scenes %d to %d, %s, track %d, %s", C.scene_top + 1, C.scene_top + 4,
-                 SP_NAME[C.spg], t + 1, k->name);
+                 C.sarr && !C.mixer ? "ARRANGE" : SP_NAME[C.spg], t + 1, k->name);
         return;
     }
     if (C.mixer) { snprintf(out, (size_t)cap, "Mixer, %s", SP_NAME[C.spg]); return; }

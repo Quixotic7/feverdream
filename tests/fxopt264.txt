@@ -6,6 +6,7 @@ speech 1
 expect sxn=1/1/0
 cc 49 127               # among the returns: return A, on its DELAY; Copy and a press: copied
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A. Delay, Mix
 cc 60 127
@@ -73,6 +74,7 @@ said IN ITS PLACE
 expect sxn=1/2/0
 cc 49 127               # track 3 (a synth): its instrument copied; PASTE on return A is refused, in words
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 41
 cc 60 127
@@ -81,6 +83,7 @@ cc 60 0
 said copied
 cc 49 127
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 43
 cc 49 127

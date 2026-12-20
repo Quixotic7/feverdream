@@ -4,6 +4,7 @@
 speech 1
 cc 49 127               # among the returns: return A, its step 1 on (clip 1 holds something)
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A
 step 1
@@ -74,6 +75,7 @@ said Clip 2 cut
 led note 85 0
 cc 49 127               # to the tracks, still in Session Mode: Copy and track 1's empty slot: refused in the page's words
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 cc 60 127
 pad 17 100
@@ -103,6 +105,7 @@ said Clip 1 copied
 cc 60 0
 cc 49 127
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 cc 60 127
 pad 17 100

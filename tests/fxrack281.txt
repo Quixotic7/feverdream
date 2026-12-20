@@ -27,6 +27,7 @@ step 3
 cc 49 0
 cc 49 127               # among the returns: return A holds DELAY
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A. Delay
 cc 49 127               # Shift + step 3: the return's own list
@@ -66,6 +67,7 @@ cc 49 0
 expect ov=0
 cc 49 127               # to the tracks: track 2's LOAD RACK lists the effects racks after its own kind's
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 42
 cc 49 127

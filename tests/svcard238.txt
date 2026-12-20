@@ -2,6 +2,7 @@
 speech 1
 cc 49 127               # Shift + Note/Session, track button 1: return A; into its DELAY's pages
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 43
 tap 3

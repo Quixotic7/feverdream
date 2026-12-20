@@ -14,6 +14,7 @@ wait 2000
 peak 1000
 cc 49 127               # among the returns: the master, at its MIX
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 41
 said Master
@@ -71,6 +72,7 @@ expect nl=0
 expect bh=4/0/16/1/0    # nothing recorded into track 1's clip
 cc 49 127               # on track 1: its clip as it was
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 expect nn=4
 expect nl=0

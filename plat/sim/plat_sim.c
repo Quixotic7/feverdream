@@ -110,7 +110,8 @@ int main(int argc, char **argv)
     }
     fd_init(getenv("FD_DATA"));                         /* (a data folder, to check what is kept between runs) */
     run(100);
-    while (fgets(line, sizeof line, f)) {
+    FILE *outer = 0;                                    /* include FILE: its lines first, then on (the arranger's example song: 620) */
+    while (fgets(line, sizeof line, f) || (outer && (fclose(f), f = outer, outer = 0, fgets(line, sizeof line, f)))) {
         char cmd[32] = "", a[128] = "", b[32] = "", c[32] = "";
         char *hash = strchr(line, '#');
         ln++;
@@ -118,7 +119,12 @@ int main(int argc, char **argv)
             *hash = 0;
         if (sscanf(line, "%31s %127s %31s %31s", cmd, a, b, c) < 1)
             continue;
-        if (!strcmp(cmd, "wait")) run((uint32_t)atoi(a));
+        if (!strcmp(cmd, "include") && !outer) {
+            FILE *g = fopen(a, "r");
+            if (g) outer = f, f = g;
+            else printf("FAIL line %d: no %s\n", ln, a), fails++;
+        }
+        else if (!strcmp(cmd, "wait")) run((uint32_t)atoi(a));
         else if (!strcmp(cmd, "note")) { midi(atoi(b) ? 0x90 : 0x80, atoi(a), atoi(b)); run(2); }
         else if (!strcmp(cmd, "cc")) { midi(0xB0, atoi(a), atoi(b)); run(2); }
         else if (!strcmp(cmd, "tap")) { midi(0xB0, atoi(a), 127); run(30); midi(0xB0, atoi(a), 0); run(30); }
@@ -264,7 +270,19 @@ int main(int argc, char **argv)
             else if (!strcmp(a, "colour")) fd_test_cmd(FC_TRACK_COLOUR, atoi(b) - 1, -1, atoi(c), 0);     /* page colour T N: track T given colour N, 0 to 7; -1 its default (548) */
             else if (!strcmp(a, "lay")) fd_test_cmd(FC_ARR_LAY, atoi(b) - 1, -1, 0, atoi(c));        /* page lay T N: T's clip 1 on its timeline, from its start, N sixteenths long (563) */
             else if (!strcmp(a, "loop")) fd_test_cmd(FC_ARR_LOOP, -1, -1, atoi(b) - 1, atoi(c));     /* page loop BAR N: the loop from that bar, N bars; 0 off (567) */
-            else if (!strcmp(a, "back")) fd_test_cmd(FC_ARR_BACK, -1, -1, 0, 0);                     /* page back: BACK TO ARRANGEMENT (563) */
+            else if (!strcmp(a, "back")) fd_test_cmd(FC_ARR_BACK, -1, -1, 0, 0);
+            else if (!strcmp(a, "seek")) fd_test_cmd2(FC_ARR_SEEK, -1, -1, atoi(b), 0, 1, 0, 0);     /* page seek N: the arrangement's playhead to sixteenth N (from 0: 620) */
+            else if (!strcmp(a, "type")) fd_test_cmd(FC_TRACK_TYPE, atoi(b) - 1, -1, atoi(c), 0);      /* page type T A: track T made a 0 synth, 1 sampler, 2 kit, 3 audio (620) */
+            else if (!strcmp(a, "arr") || !strcmp(a, "own")) {      /* page arr T C BAR BARS NAME: clip C of T (9 to 11 the returns and the master) named and laid from that bar; page own T BAR: the item there made its own (620) */
+                char d4[32] = "", e4[32] = "", n4[32] = "";
+                const int tt = atoi(b) <= 8 ? atoi(b) - 1 : 8 + atoi(b) - 9;
+                sscanf(line, "%*s %*s %*s %*s %31s %31s %31[^#\n]", d4, e4, n4);
+                if (!strcmp(a, "own")) fd_test_cmd2(FC_ARR_EDIT, tt, -1, (atoi(c) - 1) * 16, 6, 0, 0, 0);
+                else {
+                    fd_test_cmd2(FC_CLIP_NAME, tt, atoi(c) - 1, 0, 0, 0, 0, n4);
+                    fd_test_cmd2(FC_ARR_LAY, tt, -1, (atoi(d4) - 1) * 16, atoi(e4) * 16, atoi(c) - 1, 0, 0);
+                }
+            }                     /* page back: BACK TO ARRANGEMENT (563) */
             else if (!strcmp(a, "trigger") || !strcmp(a, "gate") || !strcmp(a, "toggle"))      /* page gate T C: clip C of T (from 1; 9 to 11 return A, B, the master) set to that MODE, as the page's MODE list sets it (275) */
                 fd_test_cmd(FC_CLIP_LAUNCH, atoi(b) - 1, atoi(c) - 1, 0, a[0] == 't' && a[1] == 'r' ? CM_TRIGGER : a[0] == 'g' ? CM_GATE : CM_TOGGLE);
             else if (!strcmp(a, "mfxdel")) fd_test_cmd(FC_MIDI_FX, atoi(b) - 1, -1, 0, atoi(c) - 1);      /* page mfxdel T PLACE: the page takes the MIDI effect at that place out (from 1) */      /* page key T NOTE: a key played on the page's keyboard into track T */

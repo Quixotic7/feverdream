@@ -73,6 +73,7 @@ wait 200
 led cc 72 119
 cc 49 127               # return A, the same: Shift + Note/Session, its DELAY's page, FEEDBACK locked on every step of its clip
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 tap 43
 tap 3

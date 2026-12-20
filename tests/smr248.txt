@@ -3,6 +3,7 @@
 speech 1
 cc 49 127               # among the returns: return A, on DELAY
 tap 50
+wait 320                # (Shift + a click of Session acts once the double-click window has passed: M0-AUDIT 620)
 cc 49 0
 said Return A. Delay, Mix
 cc 49 127               # Shift and a press: the effect's list, as a track's (264); MACRO MAP
