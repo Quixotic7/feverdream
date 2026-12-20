@@ -96,6 +96,13 @@ void arr_hold_tick(void);
 void arr_tick(void)
 {
     const int p = ph64();
+    static char proj[64];
+    if (strcmp(proj, st_project_name())) {                        /* another project: its own loop, from its start */
+        snprintf(proj, sizeof proj, "%s", st_project_name());
+        C.arr_lpa = C.arr_lpn = 0, C.arr_at = 0, C.arr_fol = 1, C.sm_from = 0;
+    }
+    if (P.loop_n)                                                 /* the loop as it is, wherever it was set: kept for Loop's click while it is off */
+        C.arr_lpa = (int)P.loop_a, C.arr_lpn = (int)P.loop_n;
     if (!c_arr())
         return;
     arr_hold_tick();
@@ -277,6 +284,8 @@ int arr_held_row(void)                                            /* the row who
 
 /* ------------------------------------------------------------------ the knobs: 5 LOOP FROM, 6 LOOP LEN, 7 TEMPO, 8 ZOOM; 1 to 4 the
  * chosen item's (dark with nothing chosen) */
+static void loop_knob_show(int i, int speak);
+static void loop_knob(int i, int d);
 static void card(const char *name, int pic, const char *value)
 {
     snprintf(C.arr_card[0], sizeof C.arr_card[0], "%s", name);
@@ -303,6 +312,9 @@ int arr_knob_touch(int i, int on)                                 /* 1: the arra
     if (on && (i == 6 || i == 7)) {
         C.pop_enc = i;
         knob_show(i, 1);
+    } else if (on && (i == 4 || i == 5)) {
+        C.pop_enc = i;
+        loop_knob_show(i, 1);
     } else if (on && C.pop == POP_ARR)                            /* a knob with no job here: the last card does not stand in for it */
         C.pop = POP_NONE;
     return 1;
@@ -311,7 +323,10 @@ int arr_knob(int i, int d)                                        /* 1: the arra
 {
     if (!c_arr())
         return 0;
-    if (i == 6) {                                                 /* TEMPO, a beat a minute a click; Shift a tenth */
+    if (i == 4 || i == 5) {                                       /* LOOP FROM, LOOP LEN */
+        C.pop_enc = i;
+        loop_knob(i, d);
+    } else if (i == 6) {                                          /* TEMPO, a beat a minute a click; Shift a tenth */
         cmd(FC_TEMPO, -1, -1, 0, 0, 0, clampf(P.bpm + (float)d * (c_shift() ? 0.1f : 1.0f), 40, 240));
         C.pop_enc = i;
         knob_show(i, 0);
@@ -325,6 +340,113 @@ int arr_knob(int i, int d)                                        /* 1: the arra
         knob_show(i, 0);
     }
     return 1;
+}
+
+
+/* ------------------------------------------------------------------ playing and the loop (M0-AUDIT 621). A step's click: the
+ * playhead there, at its release; a double click starts with the same and plays. A step held and a later one pressed: the loop over
+ * them and all between, on. Loop's click: the loop off, and on again with the same bars */
+static int step16(int i) { return (C.arr_at + i * c_arr_step()) / 4; }   /* a step's place, in sixteenths (the two finest zooms land on the sixteenth) */
+static void place_text(int p16, char *out, int cap, int big)      /* BAR 17, 17.3, 17.3.2 at the finest; big: "BAR 17" on a bar line */
+{
+    const int bar = p16 / 16 + 1, beat = p16 % 16 / 4 + 1, six = p16 % 4 + 1;
+    if (p16 % 16 == 0 && big) snprintf(out, (size_t)cap, "BAR %d", bar);
+    else if (p16 % 16 == 0) snprintf(out, (size_t)cap, "%d", bar);
+    else if (p16 % 4 == 0 || c_arr_step() >= 4) snprintf(out, (size_t)cap, "%d.%d", bar, beat);
+    else snprintf(out, (size_t)cap, "%d.%d.%d", bar, beat, six);
+}
+static void place_said_of(int p16, char *out, int cap)            /* "bar 17", "bar 17, beat 3", "bar 17, beat 3, sixteenth 2" */
+{
+    const int bar = p16 / 16 + 1, beat = p16 % 16 / 4 + 1, six = p16 % 4 + 1;
+    if (p16 % 16 == 0) snprintf(out, (size_t)cap, "bar %d", bar);
+    else if (p16 % 4 == 0) snprintf(out, (size_t)cap, "bar %d, beat %d", bar, beat);
+    else snprintf(out, (size_t)cap, "bar %d, beat %d, sixteenth %d", bar, beat, six);
+}
+static void loop_set(int a16, int n16)
+{
+    if (n16 > 0)
+        C.arr_lpa = a16, C.arr_lpn = n16;
+    cmd(FC_ARR_LOOP, -1, -1, a16, n16 > 0 ? n16 : 0, 1, 0);
+}
+static void loop_said(void)
+{
+    char a[40], b[40];
+    const int la = (int)P.loop_a, ln = (int)P.loop_n;
+    if (!ln) {
+        say("Loop off");
+        return;
+    }
+    place_said_of(la, a, sizeof a);
+    if (la % 16 == 0 && ln % 16 == 0) {
+        if (ln == 16) snprintf(b, sizeof b, "bar %d", la / 16 + 1);
+        else snprintf(b, sizeof b, "bars %d to %d", la / 16 + 1, (la + ln) / 16);
+        say("Loop, %s", b);
+    } else {
+        place_said_of(la + ln, b, sizeof b);
+        say("Loop, from %s to %s", a, b);
+    }
+}
+/* Loop's click: off, and on again with the same bars (the Move keeps them while it is off, as the page does) */
+static void loop_click(void)
+{
+    if (P.loop_n)
+        C.arr_lpa = (int)P.loop_a, C.arr_lpn = (int)P.loop_n, loop_set((int)P.loop_a, 0);
+    else if (C.arr_lpn)
+        loop_set(C.arr_lpa, C.arr_lpn);
+    else {
+        toast("NO LOOP", "YET");
+        say("No loop yet. Hold a step and press a later one");
+        return;
+    }
+    loop_said();
+}
+static void len_text(int n16, char *out, int cap)                /* 8 BARS, 1 BAR, 6 BEATS, 3/16 */
+{
+    if (n16 % 16 == 0) snprintf(out, (size_t)cap, n16 == 16 ? "1 BAR" : "%d BARS", n16 / 16);
+    else if (n16 % 4 == 0) snprintf(out, (size_t)cap, n16 == 4 ? "1 BEAT" : "%d BEATS", n16 / 4);
+    else snprintf(out, (size_t)cap, "%d/16", n16);
+}
+static void len_said(int n16, char *out, int cap)
+{
+    if (n16 % 16 == 0) snprintf(out, (size_t)cap, n16 == 16 ? "1 bar" : "%d bars", n16 / 16);
+    else if (n16 % 4 == 0) snprintf(out, (size_t)cap, n16 == 4 ? "1 beat" : "%d beats", n16 / 4);
+    else snprintf(out, (size_t)cap, "%d sixteenths", n16);
+}
+/* knobs 5 LOOP FROM and 6 LOOP LEN: a step a click, on the zoom's grid; LOOP LEN turned all the way down is OFF */
+static void loop_knob_show(int i, int speak)
+{
+    char v[16], w[40];
+    const int on = P.loop_n != 0, a = on ? (int)P.loop_a : C.arr_lpa, n = on ? (int)P.loop_n : 0;
+    if (i == 4) {
+        place_text(a, v, sizeof v, 1);
+        card("LOOP FROM", on ? AC_LOOP : AC_LOOPOFF, v);
+        if (speak) place_said_of(a, w, sizeof w), say("Loop from, %s%s", w, on ? "" : ". The loop is off");
+    } else {
+        if (n) len_text(n, v, sizeof v);
+        else snprintf(v, sizeof v, "OFF");
+        card("LOOP LEN", n ? AC_LOOP : AC_LOOPOFF, v);
+        if (speak && n) len_said(n, w, sizeof w), say("Loop length, %s", w);
+        else if (speak) say("Loop length, off");
+    }
+}
+static void loop_knob(int i, int d)
+{
+    const int st = c_arr_step() >= 4 ? c_arr_step() / 4 : 1, on = P.loop_n != 0;
+    char w[40];
+    if (i == 4) {                                                 /* where it starts: the loop moves, its length kept */
+        const int a = clampi((on ? (int)P.loop_a : C.arr_lpa) / st * st + d * st, 0, FD_ARR_END - st);
+        if (on) loop_set(a, (int)P.loop_n);
+        else C.arr_lpa = a;
+        place_said_of(a, w, sizeof w);
+        w[0] = (char)toupper((unsigned char)w[0]);
+        say("%s", w);
+    } else {                                                      /* how long: all the way down, off */
+        const int n = clampi((on ? (int)P.loop_n : 0) / st * st + d * st, 0, 999 * 16);
+        loop_set(on ? (int)P.loop_a : C.arr_lpa, n);
+        if (n) len_said(n, w, sizeof w), say("%s", w);
+        else say("Loop off");
+    }
+    loop_knob_show(i, 0);
 }
 
 /* ------------------------------------------------------------------ Loop, held: the steps are the whole song, a step a screenful */
@@ -342,6 +464,8 @@ void arr_loop(int down)
         memset(C.step, 0, sizeof C.step);
         return;
     }
+    if (C.loop.down && !C.loop.used && !C.loop.held)            /* a click, at its release: the loop off, or on again */
+        loop_click();
     C.loop.down = C.loop.held = 0;
     memset(C.step, 0, sizeof C.step);
 }
@@ -356,18 +480,47 @@ void arr_pad_up(int pad)
 {
     C.arr_pdown &= ~(1u << pad);
 }
+static int g_sclick = -1;                                         /* the step last clicked, for its double click */
+static uint32_t g_sclick_t;
 void arr_step(int i)
 {
+    int j;
     press(&C.step[i]);
     if (c_arr_pages()) {                                          /* Loop held: that screenful */
-        C.loop.used = 1;
+        C.loop.used = 1, C.step[i].used = 1;
         view_to(i * span());
         pages_said();
+        return;
+    }
+    for (j = 0; j < 16; j++)                                      /* a step held and another pressed: the loop over both and all between, on */
+        if (j != i && C.step[j].down) {
+            const int lo = j < i ? j : i, hi = j < i ? i : j, a = step16(lo), e = step16(hi + 1) > a ? step16(hi + 1) : a + 1;
+            C.step[i].used = C.step[j].used = 1;
+            loop_set(a, e - a);
+            loop_said();
+            return;
+        }
+    if (g_sclick == i && C.now - g_sclick_t <= FD_DOUBLE_MS) {    /* a double click: there, and play (its first click took the playhead there) */
+        C.step[i].used = 1, g_sclick = -1;
+        if (!Q.playing)
+            cmd(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        say("Playing, bar %d", Q.apos / 16 + 1);
     }
 }
 void arr_step_up(int i)
 {
-    C.step[i].down = C.step[i].held = C.step[i].used = 0;
+    btn *b = &C.step[i];
+    if (b->down && !b->used && !b->held && !c_arr_pages()) {      /* a click, at its release: the playhead there, playing or stopped */
+        char w[40];
+        const int p = step16(i);
+        cmd(FC_ARR_SEEK, -1, -1, p, 0, 1, 0);
+        C.arr_fol = 1;
+        g_sclick = i, g_sclick_t = C.now;
+        place_said_of(p, w, sizeof w);
+        w[0] = (char)toupper((unsigned char)w[0]);
+        say("%s", w);
+    }
+    b->down = b->held = b->used = 0;
 }
 void arr_hold_tick(void)
 {

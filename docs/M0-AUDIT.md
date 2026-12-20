@@ -18960,3 +18960,24 @@ Tests: `tests/arr620.txt` (the way in and out, the shortcut both ways and Shift 
 the words; and Session Mode as before: a pad launches its clip, a track button its scene, the belt, Shift + a click on LEVEL flips the columns after the window).
 
 Waits on the engine (`claude/b25-arr-engine`): a second click of a chosen row's button bringing that row back (decided 13: one track back); until then it says whether the row plays its session.
+
+## 621. The arranger on the Move, stage 2: playing and the loop (beta 25)
+
+The second stage of 620 (`docs/mockups/arranger-move`, "Play from here, and the loop"). All in `core/ctl_arr.c`.
+
+- **A step's click**, at its release: the playhead there, playing or stopped, said `Bar 9` (off the bar line `Bar 9, beat 3`, at the finest `.., sixteenth 2`). Its **double click** starts with the same and plays:
+  `Playing, bar 9`. The view follows the playhead again.
+- **A step held and another pressed** (the second within the window counts at once): the loop over both and all between, on (`ARR_LOOP` in sixteenths), `Loop, bars 9 to 12`. Neither let go is a click.
+- **Loop's click**, at its release (Loop held is the song's pages, 620): the loop off, and on again with the same bars. The Move keeps the last loop's bars as the page does, wherever they were set, and forgets them
+  with the project. With none yet: `No loop yet. Hold a step and press a later one`, and nothing changes. The screen's rule shows the kept bars as dashes while off, as drawn.
+- **Knob 5 LOOP FROM, knob 6 LOOP LEN**: a step a click on the zoom's grid, their cards as drawn (`BAR 5`, `8 BARS`; all the way down `OFF`, the picture in dashes). LOOP FROM moves the loop and keeps its length;
+  with the loop off it moves the kept bars. LOOP LEN turned up from OFF puts the loop on again from where it was. Lengths off the bar read `6 BEATS` or `3/16`. Said on touch (`Loop from, bar 5`,
+  `Loop length, 8 bars`) and as they turn.
+- Shift + Play from the top, Play, as today.
+
+Built screens beside the mockup's (`built/`): play from here, the loop set, the loop off, the three cards; each matches dot for dot.
+
+Tests: `tests/arr621.txt` (a click and its double click, the loop by two steps and its lights, Loop's click both ways, the cards and their turns, a step clicked while playing, Shift + Play).
+
+Waits on the engine (`claude/b25-arr-engine`, ARR_SEEK b 1, its audit 611): a step clicked while playing lands on the project's launch quantize, the step blinking until then (decided 12). Until it is merged the
+jump is at once.

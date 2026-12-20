@@ -4429,6 +4429,13 @@ static void arr_ring(gfx *s, int cx, int cy, int r)    /* a ring as the mockup d
         g_line(s, arr_rnd(cx + r * cos(a0)), arr_rnd(cy + r * sin(a0)), arr_rnd(cx + r * cos(a1)), arr_rnd(cy + r * sin(a1)), 1);
     }
 }
+static void arr_bars_under(gfx *s)                      /* a ruler under a card's picture, a long mark a bar */
+{
+    int i;
+    g_hl(s, 0, 45, 128, 1);
+    for (i = 0; i < 128; i += 8)
+        g_vl(s, i, 45 - (i % 32 == 0 ? 5 : 2), i % 32 == 0 ? 5 : 2, 1);
+}
 static void arr_pic(gfx *s, int pic)
 {
     int i;
@@ -4445,6 +4452,14 @@ static void arr_pic(gfx *s, int pic)
                 g_set(s, 24 + i * 80 / n, 20 + j, 1);
         }
         arr_ring(s, 44, 41, 4), arr_ring(s, 84, 41, 4);
+    } else if (pic == AC_LOOP || pic == AC_LOOPOFF) {   /* the loop over the bars: its stretch and its ends, or dashes while off */
+        arr_bars_under(s);
+        if (pic == AC_LOOP) {
+            g_fill(s, 32, 24, 64, 5, 1);
+            g_fill(s, 32, 20, 3, 20, 1), g_fill(s, 93, 20, 3, 20, 1);
+        } else
+            for (i = 32; i < 96; i += 4)
+                g_hl(s, i, 26, 2, 1);
     }
 }
 static void draw_arr_card(gfx *s)                       /* the card: its name, its picture, its value in the white strip */

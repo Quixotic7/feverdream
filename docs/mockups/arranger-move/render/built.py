@@ -35,6 +35,12 @@ CASES = [
     ("arr-card-tempo", lambda: card("TEMPO", p_tempo, "120 BPM"), "Knob 7: TEMPO"),
     ("arr-card-zoom", lambda: card("ZOOM", p_zoom(2), "2 BARS"), "Knob 8: ZOOM, 2 bars a pad"),
     ("arr-card-zoom32", lambda: card("ZOOM", p_zoom(1), "1/32"), "Knob 8 all the way: 1/32"),
+    ("arr-fromhere", lambda: rest(V(play=9, run=True, loop=None, trk=1)), "Play from here: step 9 double clicked"),
+    ("arr-loop", lambda: rest(V(play=9, run=False, loop=(9, 4), trk=1)), "The loop set with two fingers: bars 9 to 12"),
+    ("arr-loopoff", lambda: rest(V(play=9, loop=(9, 4), loop_on=False, trk=1)), "Loop's click: the loop off, its bars kept as dashes"),
+    ("arr-card-loopfrom", lambda: card("LOOP FROM", p_loop(32, 96), "BAR 5"), "Knob 5: LOOP FROM"),
+    ("arr-card-looplen", lambda: card("LOOP LEN", p_loop(32, 96), "8 BARS"), "Knob 6: LOOP LEN"),
+    ("arr-card-loopoff", lambda: card("LOOP LEN", p_loop(32, 96, 0), "OFF"), "Knob 6 all the way down: OFF"),
 ]
 
 
