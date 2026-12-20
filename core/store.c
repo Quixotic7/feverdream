@@ -3284,19 +3284,49 @@ int st_project_list_of(char names[][160], int max, const char *open_name)
     qsort(names, (size_t)n, 160, cmp_nocase);
     return n;
 }
-/* a folder no project has yet: BASE_1, BASE_2, and so on */
+/* a folder no project has yet: BASE_1, BASE_2, and so on. The base is cut to 36, so that the longest name, 40, keeps
+ * all but its last four with _999 (607; it was 20) */
 int st_project_free(const char *base, char *out, int cap)
 {
     char p[600];
     struct stat st;
     int i;
     for (i = 1; g_dir[0] && i < 1000; i++) {
-        snprintf(out, (size_t)cap, "%.20s_%d", base, i);
+        snprintf(out, (size_t)cap, "%.36s_%d", base, i);
         snprintf(p, sizeof p, "%s/projects/%s", g_dir, out);
         if (st_project_named(out) && stat(p, &st) != 0)
             return 1;
     }
     return 0;
+}
+/* a project's safety copy opened as one of its own: NAME_SAFE, else NAME_SAFE_1, _2 (docs/M0-AUDIT.md 607). NAME is cut
+ * so that _SAFE is never cut: to 35 alone, to 31 numbered */
+int st_project_safe_free(const char *name, char *out, int cap)
+{
+    char base[64], p[600];
+    struct stat st;
+    int i;
+    if (!g_dir[0])
+        return 0;
+    snprintf(out, (size_t)cap, "%.35s_SAFE", name);
+    snprintf(p, sizeof p, "%s/projects/%s", g_dir, out);
+    if (st_project_named(out) && stat(p, &st) != 0)
+        return 1;
+    snprintf(base, sizeof base, "%.31s_SAFE", name);
+    for (i = 1; i < 1000; i++) {
+        snprintf(out, (size_t)cap, "%s_%d", base, i);
+        snprintf(p, sizeof p, "%s/projects/%s", g_dir, out);
+        if (st_project_named(out) && stat(p, &st) != 0)
+            return 1;
+    }
+    return 0;
+}
+/* a project's folder, whether it is there or not; 0: no such name */
+int st_project_dir(const char *name, char *out, int cap)
+{
+    if (!g_dir[0] || !st_project_named(name))
+        return 0;
+    return snprintf(out, (size_t)cap, "%s/projects/%s", g_dir, name) < cap;
 }
 /* The host is pointed at a project's folder, made if need be, and the folder is noted as the open one. whole: its file
  * is known to be a whole project (it has just been read), so the next save keeps it as the one before */
@@ -3322,14 +3352,27 @@ int st_project_open(const char *name, int whole)
     return 1;
 }
 /* a project's file as text, from malloc; 0: there is none to read */
-char *st_project_text(const char *name, size_t *n)
+static char *project_text(const char *name, const char *file, size_t *n);
+char *st_project_text(const char *name, size_t *n) { return project_text(name, "project.json", n); }
+/* .. its safety copy's (project.json.opened, st_project_keep_opened) */
+char *st_project_opened_text(const char *name, size_t *n) { return project_text(name, "project.json.opened", n); }
+/* 1: that project has a safety copy */
+int st_project_has_opened(const char *name)
+{
+    char p[600];
+    if (!g_dir[0] || !st_project_named(name))
+        return 0;
+    snprintf(p, sizeof p, "%s/projects/%s/project.json.opened", g_dir, name);
+    return access(p, F_OK) == 0;
+}
+static char *project_text(const char *name, const char *file, size_t *n)
 {
     char p[600], *b;
     FILE *f;
     long sz;
     if (!g_dir[0] || !st_project_named(name))
         return 0;
-    snprintf(p, sizeof p, "%s/projects/%s/project.json", g_dir, name);
+    snprintf(p, sizeof p, "%s/projects/%s/%s", g_dir, name, file);
     if (!(f = fopen(p, "r")))
         return 0;
     fseek(f, 0, SEEK_END), sz = ftell(f), fseek(f, 0, SEEK_SET);
@@ -3340,6 +3383,49 @@ char *st_project_text(const char *name, size_t *n)
     *n = fread(b, 1, (size_t)sz, f), b[*n] = 0;
     fclose(f);
     return b;
+}
+/* The safety copy (docs/M0-AUDIT.md 607): the open project's file as it is on the disk when it is opened, kept as
+ * project.json.opened before the first save of that opening can write anything. Later saves never touch it (they write
+ * beside the file and rename: the copy, a second name of the same file where the disk allows, keeps what it held); the
+ * next opening of the project replaces it. Called only when the file has just been read whole: never from a file that
+ * would not open, nor for a project with no file yet. Written as st_save writes, under a temporary name made to reach
+ * the disk first. 1: it is kept */
+int st_project_keep_opened(void)
+{
+    char path[440], tmp[460], keep[460];
+    int ok = 0, dir;
+    if (!g_dir[0] || !so_dir()[0])
+        return 0;
+    snprintf(path, sizeof path, "%s/project.json", so_dir());
+    snprintf(tmp, sizeof tmp, "%s.opened.tmp", path);
+    snprintf(keep, sizeof keep, "%s.opened", path);
+    if (access(path, F_OK) != 0)
+        return 0;
+    unlink(tmp);
+    if (link(path, tmp) == 0)                           /* (the file itself already reached the disk when it was saved) */
+        ok = 1;
+    else {                                              /* a disk with no second names: a copy */
+        char buf[16384];
+        FILE *a = fopen(path, "rb"), *b = a ? fopen(tmp, "wb") : 0;
+        size_t n;
+        ok = a && b;
+        while (ok && (n = fread(buf, 1, sizeof buf, a)) > 0)
+            ok = fwrite(buf, 1, n, b) == n;
+        ok = ok && !ferror(a) && fflush(b) == 0 && fsync(fileno(b)) == 0;
+        if (b && fclose(b) != 0)
+            ok = 0;
+        if (a)
+            fclose(a);
+    }
+    if (!ok || rename(tmp, keep) != 0) {
+        unlink(tmp);
+        return 0;
+    }
+    if ((dir = open(so_dir(), O_RDONLY)) >= 0) {
+        fsync(dir);
+        close(dir);
+    }
+    return 1;
 }
 /* the open project's folder copied into a new one: its file and its stored sounds. It must have been saved first */
 int st_project_copy(const char *to)
@@ -3383,7 +3469,7 @@ int st_project_exists(const char *name)
     snprintf(p, sizeof p, "%s/projects/%s", g_dir, name);
     return stat(p, &st) == 0;
 }
-/* a project forgotten: its file, the one before it, its stored sounds and its folder. Never the open one */
+/* a project forgotten: its file, the one before it, its safety copy, its stored sounds and its folder. Never the open one */
 int st_project_remove(const char *name)
 {
     char dir[600], p[700];
@@ -3405,7 +3491,7 @@ int st_project_remove(const char *name)
         snprintf(p, sizeof p, "%s/sounds", dir);
         rmdir(p);
     }
-    if ((d = opendir(dir))) {                           /* project.json and all that is kept beside it: .bak, .format3, .unread1 (with one left the folder stayed, and the project's name with it: 606) */
+    if ((d = opendir(dir))) {                           /* project.json and all that is kept beside it: .bak, .opened, .format3, .unread1 (with one left the folder stayed, and the project's name with it: 606) */
         while ((e = readdir(d)))
             if (!strncmp(e->d_name, "project.json", 12) && strlen(e->d_name) < 64)
                 snprintf(p, sizeof p, "%s/%s", dir, e->d_name), unlink(p);

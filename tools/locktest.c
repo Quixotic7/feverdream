@@ -582,7 +582,7 @@ int main(int argc, char **argv)
                  g_dirfree, g_dirheld, n, js);
         ok("a page's list of the Move's projects is read from the disk with the lock not held (483)",
            g_dirfree >= 1 && !g_dirheld && n > 0 && !strncmp(js, "{\"open\":\"", 9)
-           && strstr(js, "\"list\":[\"alpha\",\"Beta_2\",\"default\",\"Gamma-1\"]}"), d483);
+           && strstr(js, "\"list\":[\"alpha\",\"Beta_2\",\"default\",\"Gamma-1\"],\"safe\":[]}"), d483);     /* (those with a safety copy after it: 607) */
     }
 
     /* The Move's own Projects list (Menu, LOAD): the projects folder and each project's colour are read with the lock

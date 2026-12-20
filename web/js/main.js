@@ -3482,7 +3482,8 @@ function fileMenu(x) {
     ...(hostProj ? [
       { label: "NEW PROJECT", tip: "An empty project on the Move. The open one is saved first", pick: () => projDo(PJ.NEW, "", "A NEW PROJECT. " + projOpen() + " IS SAVED FIRST.") },
       { label: "THE DEMO PROJECT", tip: "The demo, as a project of its own on the Move. The open one is saved first", pick: () => projDo(PJ.DEMO, "", "THE DEMO PROJECT. " + projOpen() + " IS SAVED FIRST.") },
-      { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip), as a project of its own on the Move. The open one is saved first", pick: () => projPicker.click() }] : [
+      { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip), as a project of its own on the Move. The open one is saved first", pick: () => projPicker.click() },
+      { label: "SAVE INCREMENTAL", tip: PJ_INCR_TIP, pick: projIncr }] : [
     { label: "NEW PROJECT", tip: "An empty project. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
       { label: "YES, START A NEW ONE", pick: () => projectReplaced("w_newempty", "A NEW PROJECT") }, { label: "NO, KEEP IT", pick: () => {} }]) },
     { label: "THE DEMO PROJECT", tip: "The project this started with. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
@@ -5634,8 +5635,11 @@ function findFocus() { const r = cv.getBoundingClientRect(); findIn.style.left =
 // ---- the projects kept on the Move (the owner, 7 December 2026: "save, name and load projects on the Move itself").
 // The Move does each as its own PROJECTS list does (core/app.c proj_step): opening one saves the one left first. The page
 // asks (serve.c 9, 10) and shows the list the Move gives back. A project's folder has underscores; it is shown with spaces
-const PJ = { OPEN: 1, NEW: 2, COPY: 3, FORGET: 4, SAVE: 5, SAVEAS: 7, RENAME: 8, DEMO: 9, SURE: 132 };      // (FORGET deletes nothing by itself: the Move waits for SURE, which YES sends: 569)
-let projInfo = null, projAskT = 0, projWait = null;      // projWait: the count of things done when one was asked, until it moves
+const PJ = { OPEN: 1, NEW: 2, COPY: 3, FORGET: 4, SAVE: 5, INCR: 6, SAVEAS: 7, RENAME: 8, DEMO: 9, SAFE: 11, SURE: 132 };      // (FORGET deletes nothing by itself: the Move waits for SURE, which YES sends: 569)
+let projInfo = null, projAskT = 0, projWait = null, projSafeOf = "";      // projWait: the count of things done when one was asked, until it moves; projSafeOf: whose safety copy was asked for (607)
+const PJ_INCR_TIP = "Save it under the next number (NAME 1, NAME 2) and go on in that one. The one before stays as it was";
+const projIncr = () => projDo(PJ.INCR, "", "SAVING " + projOpen() + " UNDER THE NEXT NUMBER.");      // (the Move's own Save Incremental, from the page: 607)
+const projSafe = (f) => { projSafeOf = f; projDo(PJ.SAFE, f); };      // a project's safety copy, as it was when it was last opened, as a project of its own (607)
 const projOpen = () => (projInfo ? projShow(projInfo.open) : "THE OPEN ONE");
 const projDue = () => { if (projWait !== null) projList(); };      // (asked of with the list not on the screen, from the FILE menu: how it went is asked for all the same)
 const projShow = (f) => String(f || "").replace(/_/g, " ").toUpperCase();
@@ -5650,7 +5654,8 @@ function projGot(j) {
   if (j.took === 2) return;
   if (j.took === 3) { projWait = null; return say("NOTHING WAS FORGOTTEN. RIGHT-CLICK THE PROJECT AND ASK AGAIN."); }
   if (j.took === 0) return say("THE MOVE IS BUSY WITH A PROJECT. TRY AGAIN IN A MOMENT.");
-  if (projWait !== null && j.seq !== projWait && !j.busy) { projWait = null; say(j.ok ? ["", "OPENED", "NEW PROJECT", "COPY KEPT", "FORGOTTEN", "SAVED", "SAVED", "SAVED AS", "RENAMED", "THE DEMO, IN A NEW PROJECT"][j.what] + ": " + projShow(j.msg) + "." : "NOT DONE: " + j.msg.toUpperCase() + "."); }
+  if (projWait !== null && j.seq !== projWait && !j.busy) { projWait = null; say(!j.ok ? "NOT DONE: " + j.msg.toUpperCase() + "." : j.what === PJ.SAFE ? "THE SAFETY COPY OF " + projShow(projSafeOf) + " IS OPEN AS " + projShow(j.msg) + "." :
+    ["", "OPENED", "NEW PROJECT", "COPY KEPT", "FORGOTTEN", "SAVED", "SAVED AS", "SAVED AS", "RENAMED", "THE DEMO, IN A NEW PROJECT"][j.what] + ": " + projShow(j.msg) + "."); }
   if (j.busy || projWait !== null) projAskT = performance.now() - 1200;                 // (asked again soon, to hear how it went)
 }
 function projName(it, what, def) {                      // a name for SAVE AS or RENAME: letters, numbers, - and spaces
@@ -5672,13 +5677,17 @@ function projRows(list) {
     const it = { label: projShow(f), kind: "project", right: f === open ? "OPEN" : "" };
     it.tip = f === open ? projShow(f) + ": the open project. Right-click to save it, save it as, rename or copy it" : projShow(f) + ". Click to open it: " + projShow(open) + " is saved first. Right-click for more";
     it.act = () => (f === open ? say(projShow(f) + " IS OPEN ALREADY.") : projDo(PJ.OPEN, f, "OPENING " + projShow(f) + ". " + projShow(open) + " IS SAVED FIRST."));
+    const safe = (projInfo.safe || []).includes(f) ? [{ label: "OPEN THE SAFETY COPY", tip: "The project as it was when it was last opened, as a project of its own. Nothing is replaced", pick: () => projSafe(f) }] : [];      // (none kept: no row, 607)
     it.menu = () => openMenu(mouse.x, mouse.y, projShow(f), f === open ? [
       { label: "SAVE", tip: "Save it on the Move now", pick: () => projDo(PJ.SAVE, "", "SAVING " + projShow(f) + ".") },
       { label: "SAVE AS...", tip: "Keep it under a new name, which becomes the open project. The old one stays as it was last saved", pick: () => projName(it, PJ.SAVEAS, projShow(f)) },
+      { label: "SAVE INCREMENTAL", tip: PJ_INCR_TIP, pick: projIncr },
       { label: "RENAME...", tip: "Give it another name", pick: () => projName(it, PJ.RENAME, projShow(f)) },
       { label: "SAVE A COPY", tip: "Keep a copy of it beside it, and stay in this one", pick: () => projDo(PJ.COPY, "", "A COPY OF " + projShow(f) + " IS KEPT.") },
+      ...safe,
     ] : [
       { label: "OPEN", tip: "Open it. " + projShow(open) + " is saved first", pick: () => it.act() },
+      ...safe,
       { label: "FORGET...", tip: "Delete it from the Move for good, with the sounds it stores", pick: () => setTimeout(() => { projAskForget(f); openMenu(mouse.x, mouse.y, "FORGET " + projShow(f) + "?", [
         { label: "YES. THIS CANNOT BE UNDONE", tip: "Its folder on the Move is deleted, with the sounds it stores", pick: () => projDo(PJ.SURE, f, "FORGETTING " + projShow(f) + ".") }]); }, 0) },
     ]);
@@ -11144,6 +11153,37 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.file606Result = out; console.log("FILE ON A HOST WITH PROJECTS page check", JSON.stringify(out));
     return out;
   },
+  // A project's safety copy and Save Incremental (docs/M0-AUDIT.md 607): the browser's right-click menus and FILE, on a host that keeps projects. OPEN THE SAFETY COPY only for a project that
+  // has one, open or not; SAVE INCREMENTAL after SAVE AS... and in FILE after OPEN A PROJECT FILE, never in a browser alone; what each asks and says. -> fdSelfTest.safe607Result
+  safe607: async () => {
+    const out = {}, host0 = hostProj, info0 = projInfo, wait0 = projWait, askT0 = projAskT, of0 = projSafeOf, eng0 = engine, port = node.port, own = Object.getOwnPropertyDescriptor(port, "postMessage"), pm = port.postMessage, sent = [], heard = () => (flash && flash.text) || "";
+    const SAFE_TIP = "The project as it was when it was last opened, as a project of its own. Nothing is replaced", INCR_TIP = "Save it under the next number (NAME 1, NAME 2) and go on in that one. The one before stays as it was";
+    const menuOf = (label) => { const list = []; projRows(list); const it = list.find((q) => q.label === label && q.menu); if (!it) return []; it.menu(); const m = menu ? menu.items : []; menu = null; return m; };
+    const pickOf = (m, label) => (m.find((q) => q.label === label) || { pick: () => {}, tip: "" });
+    const fileRows = () => { fileMenu(100); const m = menu.items; menu = null; return m; }, labels = (m) => m.map((q) => q.label);
+    try {
+      port.postMessage = function (m, x) { if (m && (m.projDo || m.projList)) { sent.push(m); return; } return pm.call(this, m, x); };
+      hostProj = true; engine = { host: "move" }; projAskT = 1e12; projInfo = { open: "WEIRD_DROP", seq: 4, list: ["NO_COPY", "OLD_ONE", "WEIRD_DROP"], safe: ["OLD_ONE", "WEIRD_DROP"], busy: 0, msg: "" };
+      const mine = menuOf("WEIRD DROP"), old = menuOf("OLD ONE"), none = menuOf("NO COPY"), ln = labels(mine);
+      out.incrRow = ln.indexOf("SAVE INCREMENTAL") === ln.indexOf("SAVE AS...") + 1 && pickOf(mine, "SAVE INCREMENTAL").tip === INCR_TIP;
+      out.safeOpen = mine.some((q) => q.label === "OPEN THE SAFETY COPY" && q.tip === SAFE_TIP);
+      out.safeOther = old.some((q) => q.label === "OPEN THE SAFETY COPY" && q.tip === SAFE_TIP) && !labels(old).includes("SAVE INCREMENTAL");
+      out.noneNoRow = none.length > 0 && !labels(none).includes("OPEN THE SAFETY COPY");
+      sent.length = 0; pickOf(mine, "SAVE INCREMENTAL").pick();
+      out.incrAsks = sent.length === 1 && sent[0].projDo.what === 6 && heard() === "SAVING WEIRD DROP UNDER THE NEXT NUMBER.";
+      projGot({ open: "WEIRD_DROP_1", seq: 5, busy: 0, ok: 1, what: 6, msg: "WEIRD_DROP_1", list: [] }); out.incrTold = heard() === "SAVED AS: WEIRD DROP 1.";
+      projInfo = { open: "WEIRD_DROP_1", seq: 5, list: ["OLD_ONE", "WEIRD_DROP_1"], safe: ["OLD_ONE"], busy: 0, msg: "" };
+      sent.length = 0; pickOf(menuOf("OLD ONE"), "OPEN THE SAFETY COPY").pick();
+      const asked = sent.filter((m) => m.projDo); out.safeAsks = asked.length === 1 && asked[0].projDo.what === 11 && asked[0].projDo.name === "OLD_ONE";
+      projGot({ open: "OLD_ONE_SAFE", seq: 6, busy: 0, ok: 1, what: 11, msg: "OLD_ONE_SAFE", list: [] }); out.safeTold = heard() === "THE SAFETY COPY OF OLD ONE IS OPEN AS OLD ONE SAFE.";
+      const fl = labels(fileRows()); out.fileRow = fl.indexOf("SAVE INCREMENTAL") === fl.indexOf("OPEN A PROJECT FILE") + 1 && pickOf(fileRows(), "SAVE INCREMENTAL").tip === INCR_TIP;
+      sent.length = 0; pickOf(fileRows(), "SAVE INCREMENTAL").pick(); out.fileAsks = sent.length === 1 && sent[0].projDo.what === 6;
+      hostProj = false; out.alone = !labels(fileRows()).includes("SAVE INCREMENTAL");
+    } finally { if (own) Object.defineProperty(port, "postMessage", own); else delete port.postMessage; hostProj = host0; projInfo = info0; projWait = wait0; projAskT = askT0; projSafeOf = of0; engine = eng0; menu = null; }
+    const want = ["incrRow", "safeOpen", "safeOther", "noneNoRow", "incrAsks", "incrTold", "safeAsks", "safeTold", "fileRow", "fileAsks", "alone"]; out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true);
+    window.fdSelfTest.safe607Result = out; console.log("SAFETY COPY AND SAVE INCREMENTAL page check", JSON.stringify(out));
+    return out;
+  },
   // An audio clip between audio tracks (docs/M0-AUDIT.md 604): dragged, dragged with Alt, cut and pasted in the session; dragged, copied and pasted, and two at once
   // on the timeline: its sound goes with it, and so does the file this page keeps for it; one undo; onto a track of notes refused. -> fdSelfTest.audio604Result
   audio604: async () => {
@@ -12702,7 +12742,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

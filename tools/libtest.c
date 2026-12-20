@@ -192,6 +192,38 @@ int main(void)
         ok("the project that was open is the one opened at the next start, and a note that names nothing falls back to the first", !strcmp(open1, pn) && !strcmp(open2, pn) && gone && left == 1 && !strcmp(open3, "default"), d);
     }
 
+    /* the safety copy, as the project was when it was opened, and numbered names (docs/M0-AUDIT.md 607) */
+    {
+        char keep[440], file[440], *was, *now, *after, nm[64], sf[64];
+        const char *const LONG = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789WXYZ";      /* (forty, the longest a name can be) */
+        size_t wn = 0, an = 0;
+        int none, kept, still, freed, safe, gone, held;
+        float bpm0 = P.bpm;
+        st_project_open("NOFILE607", 0);
+        none = !st_project_keep_opened() && !st_project_has_opened("NOFILE607");      /* no file yet: none */
+        st_project_open("KEEP607", 0);
+        P.bpm = 111;
+        st_save(&P);
+        kept = st_project_keep_opened();
+        was = st_project_opened_text("KEEP607", &wn);
+        P.bpm = 112, st_save(&P);
+        P.bpm = 113, st_save(&P);
+        now = st_project_text("KEEP607", &n);
+        after = st_project_opened_text("KEEP607", &an);
+        still = was && after && wn == an && !memcmp(was, after, wn) && strstr(after, "\"bpm\":111") && now && strstr(now, "\"bpm\":113");
+        freed = st_project_free(LONG, nm, sizeof nm);
+        safe = st_project_safe_free("KEEP607", sf, sizeof sf);
+        held = st_project_safe_free(LONG, keep, sizeof keep) && !strcmp(keep, "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345678_SAFE");
+        snprintf(keep, sizeof keep, "%s/projects/KEEP607/project.json.opened", dir), snprintf(file, sizeof file, "%s/projects/KEEP607", dir);
+        st_project_open("NOFILE607", 0);
+        gone = st_project_remove("KEEP607") && size_of(keep) < 0 && size_of(file) < 0;
+        snprintf(d, sizeof d, "with no file: %s; kept: %d; after two saves the copy %s; a forty-letter name numbered: %s; a safety copy's name: %s; forgotten with it: %s",
+                 none ? "none" : "ONE", kept, still ? "is as it was" : "CHANGED", nm, sf, gone ? "yes" : "NO");
+        ok("a project's safety copy is its file as it was opened, untouched by later saves and gone with it; numbered names keep 36 letters", none && kept && still && freed && !strcmp(nm, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_1") && safe && !strcmp(sf, "KEEP607_SAFE") && held && gone, d);
+        free(was), free(now), free(after);
+        P.bpm = bpm0;
+    }
+
     /* how the host speaks is its own, and no project's (docs/M0-AUDIT.md 46) */
     {
         fd_cmd k;

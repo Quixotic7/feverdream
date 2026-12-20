@@ -18,7 +18,7 @@ enum { CUR_BACK, CUR_OPEN, CUR_NEW, CUR_USE, CUR_DO, CUR_CHOICE, CUR_VALUE, CUR_
 enum { DC_NONE, DC_SYNTH, DC_PAD, DC_SAMPLER, DC_FX, DC_MFX, DC_MOD };
 enum { LIB_NONE, LIB_SAVE_PRESET, LIB_LOAD_PRESET, LIB_SAVE_KIT, LIB_LOAD_KIT, LIB_FORGET_PRESET, LIB_FORGET_KIT };
 /* .. and about the projects, which are folders (docs/M0-AUDIT.md 45) */
-enum { PROJ_NONE, PROJ_OPEN, PROJ_NEW, PROJ_COPY, PROJ_FORGET, PROJ_SAVE, PROJ_INCR, PROJ_SAVEAS, PROJ_RENAME, PROJ_DEMO, PROJ_FILE };     /* DEMO: a new project holding the demo; FILE: one holding what a page sent (fd_proj_file): 606 */
+enum { PROJ_NONE, PROJ_OPEN, PROJ_NEW, PROJ_COPY, PROJ_FORGET, PROJ_SAVE, PROJ_INCR, PROJ_SAVEAS, PROJ_RENAME, PROJ_DEMO, PROJ_FILE, PROJ_SAFE };     /* DEMO: a new project holding the demo; FILE: one holding what a page sent (fd_proj_file): 606; SAFE: a project's safety copy, opened as a project of its own (607) */
 /* the Tools belt (Shift + Step 13): what the engine's step tools do to the clip's loop (cmd.def, STEP_TOOL) */
 enum { TOOL_EUCLID, TOOL_ROTATE, TOOL_SHIFT, TOOL_REVERSE, TOOL_INVERT, TOOL_DENSITY, TOOL_QUANT, TOOL_SLICE, TOOL_N };       /* TOOL_SLICE: an audio clip's one tool (docs/M0-AUDIT.md 127) */
 int c_tool_at(int i);                           /* the tool on row i of the Clip Tools list: an audio clip has its own */

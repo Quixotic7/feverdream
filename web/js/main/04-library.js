@@ -1049,7 +1049,8 @@ function fileMenu(x) {
     ...(hostProj ? [
       { label: "NEW PROJECT", tip: "An empty project on the Move. The open one is saved first", pick: () => projDo(PJ.NEW, "", "A NEW PROJECT. " + projOpen() + " IS SAVED FIRST.") },
       { label: "THE DEMO PROJECT", tip: "The demo, as a project of its own on the Move. The open one is saved first", pick: () => projDo(PJ.DEMO, "", "THE DEMO PROJECT. " + projOpen() + " IS SAVED FIRST.") },
-      { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip), as a project of its own on the Move. The open one is saved first", pick: () => projPicker.click() }] : [
+      { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip), as a project of its own on the Move. The open one is saved first", pick: () => projPicker.click() },
+      { label: "SAVE INCREMENTAL", tip: PJ_INCR_TIP, pick: projIncr }] : [
     { label: "NEW PROJECT", tip: "An empty project. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
       { label: "YES, START A NEW ONE", pick: () => projectReplaced("w_newempty", "A NEW PROJECT") }, { label: "NO, KEEP IT", pick: () => {} }]) },
     { label: "THE DEMO PROJECT", tip: "The project this started with. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [

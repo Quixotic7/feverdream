@@ -18896,3 +18896,31 @@ Found on the way: forgetting a project left its folder, and said it could not be
 
 Why no check found it: `fd-host` has names for projects and no files. `tools/apphost.c` is the app as the Move runs it, with a disk, its threads and its server; `make app-test` does to it what a page can and reads the
 files after. Without the server's and the app's part (`node web/app-test.mjs bare`) six of its checks fail, the first with the song's file emptied. Self-test `file606` does the same for the menu.
+
+## 607. A safety copy of each project, as it was when it was opened; Save Incremental in the page (beta 25)
+
+On 20 December the owner lost a song on the Move. The fault of 606 emptied the open project, and the Move's save wrote the empty project over `project.json`, and at the next save over `project.json.bak`. Nothing kept the
+song as it was.
+
+Now:
+- When a project is opened (at the start, from the Move's PROJECTS list, from the page's), its file as it is on the disk then is kept beside it as `project.json.opened` (`st_project_keep_opened`), before the first save
+  of that opening can write: at the start before anything is saved, otherwise still under the file's lock. A second name of the same file where the disk allows, else a copy made to reach the disk; either under a
+  temporary name first, as `st_save` writes. A save writes beside the file and renames, so the copy keeps what it held whatever is saved after. The next opening of that project replaces it.
+- None from a file that would not open (596): it is refused, or at the start the one before it is opened, and the copy kept at the last opening stays. None for a project with no file yet: a new one, the demo,
+  a file a page opened and a safety copy opened have theirs from their next opening. SAVE AS, SAVE INCREMENTAL and RENAME are not openings: a renamed project keeps its copy, as it is in its folder.
+- Cleaning unused sounds (the Move's, the page's CLEAN OUT UNUSED SOUNDS: `fd_host_clean`, the one place a project's stored sounds are deleted) keeps every sound the safety copy names (`proj:`, the whole name).
+- Forgetting a project takes the copy with the rest (`st_project_remove` takes every `project.json*` since 606).
+- The page: right-click a project in the browser's PROJECTS list, open or not: `OPEN THE SAFETY COPY`, only where one is kept (the list says which, `"safe"`). It is opened as a project of its own, `NAME_SAFE`, then
+  `NAME_SAFE_1`, `_2` (`PROJ_SAFE`, 11; `st_project_safe_free`), the open one saved first, the stored sounds it names copied from the project's folder: the path of `PROJ_FILE`. Nothing is replaced. Said:
+  `THE SAFETY COPY OF NAME IS OPEN AS NAME SAFE.`
+- SAVE INCREMENTAL in the page (`PJ.INCR`, the Move's own `PROJ_INCR`): in the open project's right-click menu after SAVE AS..., and in FILE after OPEN A PROJECT FILE where the engine keeps projects. Said while asked
+  `SAVING NAME UNDER THE NEXT NUMBER.`, and when done `SAVED AS: NAME 1.` (it said `SAVED`).
+- A numbered name keeps 36 characters of its base, not 20 (`st_project_free`): the longest name is 40, and `_999` is 4. New project, copy, incremental, file, demo. A safety copy's name keeps 35 alone and 31
+  numbered, so that `_SAFE` is never cut.
+
+Gap: the Move's own Projects menu has no row for the safety copy in this round. On the Move it is in the project's folder, `project.json.opened`.
+
+Tests: `app-test` (a song opened and changed, its copy as it was after two saves and after the project was emptied in place and saved twice, `FD_CF_REPLACE`; a clean keeps the sound only the copy names; OPEN THE
+SAFETY COPY gives `default_SAFE` with its sound, the emptied one left as it was; save incremental `_1`, `_2`, each before keeping its file; a forty-letter name numbered to 36 and `_1`; a spoiled file not kept; forgotten
+with its copy; at the next start the open project's file kept as it was then). With beta 24's `core/`, seven of them fail. `libtest` (the store alone: none with no file, untouched by two saves, the names, gone when
+forgotten). Self-test `safe607` (the rows, where they are and are not, their tips, what each asks and says). `locktest` 483 reads the list's answer with `"safe"` after it.

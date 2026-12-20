@@ -66,7 +66,7 @@ export class RemotePort {
     } else if (m.sel) { this.focus.t = m.sel.t; this.focus.c = m.sel.c; this.focus.wa = m.sel.wa || 0; this.focus.wb = m.sel.wb || 0; this.focus.wp = m.sel.wp || 0; this.sendFocus(); }
     else if (m.fxw) { this.fxw = m.fxw; this.fxt = m.fxt; this.sendFx(); }
     else if (m.projList) this.raw(new Uint8Array([9]));      // the projects kept on the host, please
-    else if (m.projDo) this.raw(join([10, m.projDo.what & 255], ascii(String(m.projDo.name || "").slice(0, 60))));     // do this to one (core/ctl.h PROJ_OPEN .. PROJ_DEMO)
+    else if (m.projDo) this.raw(join([10, m.projDo.what & 255], ascii(String(m.projDo.name || "").slice(0, 60))));     // do this to one (core/ctl.h PROJ_OPEN .. PROJ_DEMO, PROJ_SAFE)
     else if (m.want === "snapshot") this.raw(new Uint8Array([3]));
     else if (m.peaks) { if (this.ws.readyState === 1 && this.ops && !this.old) this.ws.send(new Uint8Array([12, ...m.peaks.flat()])); }      // audio clips' peaks, a track and a clip each (serve.c, 12); not kept while out of reach: the page asks again
     else if (m.save) this.raw(join([4], ascii(String(m.save))));

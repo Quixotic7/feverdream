@@ -34,7 +34,8 @@ function client() {
     if (d.answer && !d.answer.ok) c.refused.push(d.answer.words);
     if (d.project || d.loaded !== undefined) { c.got.push(d); c.order.push(d.project ? "file" : "loaded"); }
   };
-  c.send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 1 }); };
+  c.send = (f, ...a) => c.sendAs(1, f, ...a);
+  c.sendAs = (flags, f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags }); };
   // one thing done to a project, and how it went
   c.proj = async (what, name = "") => { c.info = null; c.port.postMessage({ projList: true }); await until(() => c.info); const s = c.info.seq; c.port.postMessage({ projDo: { what, name } });
     await until(() => { c.port.postMessage({ projList: true }); return c.info.seq !== s && !c.info.busy; }); return c.info; };
@@ -93,6 +94,49 @@ try {
     ok("a project is forgotten whole, with what an earlier version's file left beside it", f.ok === 1 && !existsSync(join(P, "MY_SONG")), songs());
   }
   ok("and the song that was open is in its own file after all of it", holds("default", 90, "SONG606"));
+
+  // ---- the safety copy (docs/M0-AUDIT.md 607): the song as it was when it was opened, whatever is saved over it after
+  const opened = (name) => { try { return JSON.parse(readFileSync(join(P, name, "project.json.opened"), "utf8")); } catch { return null; } };
+  const sounds = (n) => { try { return readdirSync(join(P, n, "sounds")).filter((f) => f.includes("MINE606")).length; } catch { return -1; } };
+  {
+    const o = await A.proj(1, "default"); await until(() => A.model.bpm === 90);
+    const first = opened("default");
+    A.send("w_bpm", 101); await until(() => (disk("default") || {}).bpm === 101, 12000);
+    A.send("w_bpm", 102); await until(() => (disk("default") || {}).bpm === 102, 12000);
+    const kept = opened("default");
+    ok("opening a project keeps its file as it was, and later saves leave that copy alone", o.ok === 1 && !!first && first.bpm === 90 && !!kept && kept.bpm === 90 && JSON.stringify(kept).includes("SONG606") && disk("default").bpm === 102 && (o.safe || []).includes("default"),
+      "the copy at " + (kept || {}).bpm + ", the file at " + (disk("default") || {}).bpm + "; listed as kept: " + JSON.stringify(o.safe));
+    ok("a project made new has none until it is opened", !existsSync(join(P, "PROJECT_1", "project.json.opened")) && existsSync(join(P, "PROJECT_1", "project.json")));
+    // emptied in place, as the fault of 606 did: a new project in the open one's place, which the Move then saves over its file and over the one before
+    A.sendAs(5, "w_newempty");      // (flags 1 and FD_CF_REPLACE: in the open one's place, meant so)
+    await until(() => A.model.bpm === 120); A.send("w_bpm", 121); await until(() => (disk("default") || {}).bpm === 121, 12000);
+    A.send("w_bpm", 122); await until(() => (disk("default") || {}).bpm === 122, 12000);
+    const empt = !JSON.stringify(disk("default") || {}).includes("SONG606");
+    ok("emptied and saved twice over, the song is still in its safety copy", empt && (opened("default") || {}).bpm === 90 && JSON.stringify(opened("default")).includes("SONG606"), "the file " + (empt ? "emptied" : "NOT EMPTIED"));
+    A.send("w_clean"); await sleep(1500);
+    ok("cleaning out unused sounds keeps a sound only the safety copy names", sounds("default") === 1, "its sounds: " + sounds("default"));
+    A.got.length = 0;
+    const r = await A.proj(11, "default"); await until(() => A.model.bpm === 90);
+    A.send("w_bpm", 92); const own = await until(() => (disk("default_SAFE") || {}).bpm === 92, 12000);
+    ok("OPEN THE SAFETY COPY brings the song back as a project of its own, with its stored sound; the open one is not replaced", r.ok === 1 && r.what === 11 && r.open === "default_SAFE" && r.msg === "default_SAFE" && own && holds("default_SAFE", 92, "SONG606") && sounds("default_SAFE") === 1 && (disk("default") || {}).bpm === 122,
+      songs() + "; open " + r.open + "; " + (r.ok ? "" : "NOT DONE: " + r.msg));
+    const one = await A.proj(6), two = await A.proj(6);
+    ok("save incremental numbers it, and the one before keeps its file", one.ok === 1 && one.open === "default_SAFE_1" && one.msg === "default_SAFE_1" && two.open === "default_SAFE_2" && holds("default_SAFE", 92, "SONG606") && holds("default_SAFE_1", 92, "SONG606") && holds("default_SAFE_2", 92, "SONG606"), songs());
+    const LONG = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789WXYZ", sa = await A.proj(7, LONG), inc = await A.proj(6);
+    ok("a forty-letter name numbers to its first 36 and _1", sa.open === LONG && inc.ok === 1 && inc.open === LONG.slice(0, 36) + "_1" && !!disk(LONG.slice(0, 36) + "_1"), "open " + inc.open + "; " + (inc.ok ? "" : inc.msg));
+    mkdirSync(join(P, "SPOILT"), { recursive: true }); writeFileSync(join(P, "SPOILT", "project.json"), "{\"bpm\":"); const sp = await A.proj(1, "SPOILT");
+    ok("a file that would not open is not kept as a safety copy", sp.ok === 0 && !existsSync(join(P, "SPOILT", "project.json.opened")), sp.msg);
+    A.port.postMessage({ projDo: { what: 4, name: "default" } }); const f = await A.proj(132, "default");
+    ok("a project is forgotten with its safety copy", f.ok === 1 && !existsSync(join(P, "default")), songs());
+  }
+  { // at the next start, the project open then is kept as it is on the disk then
+    const at = A.info.open; A.send("w_bpm", 93); await until(() => (disk(at) || {}).bpm === 93, 12000);
+    host.kill("SIGTERM"); await Promise.race([gone, sleep(4000)]);
+    const again = spawn(join(web, "../build/sim/fd-apphost"), [DATA, String(PORT), web, "90", ...(bare ? ["bare"] : [])], { stdio: ["ignore", "pipe", "ignore"] });
+    await new Promise((r) => again.stdout.once("data", r)); await sleep(500);
+    ok("the project open at the start is kept as it was then", (opened(at) || {}).bpm === 93 && readFileSync(join(P, at, "project.json.opened"), "utf8") === readFileSync(join(P, at, "project.json"), "utf8"), at + " kept at " + (opened(at) || {}).bpm);
+    again.kill("SIGTERM"); await sleep(500);
+  }
 } catch (e) { ok("the checks ran", false, String(e && e.stack)); }
 host.kill("SIGTERM"); await Promise.race([gone, sleep(4000)]);
 console.log(failed ? failed + " FAILED" : "all passed");

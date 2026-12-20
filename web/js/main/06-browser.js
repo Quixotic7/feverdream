@@ -22,8 +22,11 @@ function findFocus() { const r = cv.getBoundingClientRect(); findIn.style.left =
 // ---- the projects kept on the Move (the owner, 7 December 2026: "save, name and load projects on the Move itself").
 // The Move does each as its own PROJECTS list does (core/app.c proj_step): opening one saves the one left first. The page
 // asks (serve.c 9, 10) and shows the list the Move gives back. A project's folder has underscores; it is shown with spaces
-const PJ = { OPEN: 1, NEW: 2, COPY: 3, FORGET: 4, SAVE: 5, SAVEAS: 7, RENAME: 8, DEMO: 9, SURE: 132 };      // (FORGET deletes nothing by itself: the Move waits for SURE, which YES sends: 569)
-let projInfo = null, projAskT = 0, projWait = null;      // projWait: the count of things done when one was asked, until it moves
+const PJ = { OPEN: 1, NEW: 2, COPY: 3, FORGET: 4, SAVE: 5, INCR: 6, SAVEAS: 7, RENAME: 8, DEMO: 9, SAFE: 11, SURE: 132 };      // (FORGET deletes nothing by itself: the Move waits for SURE, which YES sends: 569)
+let projInfo = null, projAskT = 0, projWait = null, projSafeOf = "";      // projWait: the count of things done when one was asked, until it moves; projSafeOf: whose safety copy was asked for (607)
+const PJ_INCR_TIP = "Save it under the next number (NAME 1, NAME 2) and go on in that one. The one before stays as it was";
+const projIncr = () => projDo(PJ.INCR, "", "SAVING " + projOpen() + " UNDER THE NEXT NUMBER.");      // (the Move's own Save Incremental, from the page: 607)
+const projSafe = (f) => { projSafeOf = f; projDo(PJ.SAFE, f); };      // a project's safety copy, as it was when it was last opened, as a project of its own (607)
 const projOpen = () => (projInfo ? projShow(projInfo.open) : "THE OPEN ONE");
 const projDue = () => { if (projWait !== null) projList(); };      // (asked of with the list not on the screen, from the FILE menu: how it went is asked for all the same)
 const projShow = (f) => String(f || "").replace(/_/g, " ").toUpperCase();
@@ -38,7 +41,8 @@ function projGot(j) {
   if (j.took === 2) return;
   if (j.took === 3) { projWait = null; return say("NOTHING WAS FORGOTTEN. RIGHT-CLICK THE PROJECT AND ASK AGAIN."); }
   if (j.took === 0) return say("THE MOVE IS BUSY WITH A PROJECT. TRY AGAIN IN A MOMENT.");
-  if (projWait !== null && j.seq !== projWait && !j.busy) { projWait = null; say(j.ok ? ["", "OPENED", "NEW PROJECT", "COPY KEPT", "FORGOTTEN", "SAVED", "SAVED", "SAVED AS", "RENAMED", "THE DEMO, IN A NEW PROJECT"][j.what] + ": " + projShow(j.msg) + "." : "NOT DONE: " + j.msg.toUpperCase() + "."); }
+  if (projWait !== null && j.seq !== projWait && !j.busy) { projWait = null; say(!j.ok ? "NOT DONE: " + j.msg.toUpperCase() + "." : j.what === PJ.SAFE ? "THE SAFETY COPY OF " + projShow(projSafeOf) + " IS OPEN AS " + projShow(j.msg) + "." :
+    ["", "OPENED", "NEW PROJECT", "COPY KEPT", "FORGOTTEN", "SAVED", "SAVED AS", "SAVED AS", "RENAMED", "THE DEMO, IN A NEW PROJECT"][j.what] + ": " + projShow(j.msg) + "."); }
   if (j.busy || projWait !== null) projAskT = performance.now() - 1200;                 // (asked again soon, to hear how it went)
 }
 function projName(it, what, def) {                      // a name for SAVE AS or RENAME: letters, numbers, - and spaces
@@ -60,13 +64,17 @@ function projRows(list) {
     const it = { label: projShow(f), kind: "project", right: f === open ? "OPEN" : "" };
     it.tip = f === open ? projShow(f) + ": the open project. Right-click to save it, save it as, rename or copy it" : projShow(f) + ". Click to open it: " + projShow(open) + " is saved first. Right-click for more";
     it.act = () => (f === open ? say(projShow(f) + " IS OPEN ALREADY.") : projDo(PJ.OPEN, f, "OPENING " + projShow(f) + ". " + projShow(open) + " IS SAVED FIRST."));
+    const safe = (projInfo.safe || []).includes(f) ? [{ label: "OPEN THE SAFETY COPY", tip: "The project as it was when it was last opened, as a project of its own. Nothing is replaced", pick: () => projSafe(f) }] : [];      // (none kept: no row, 607)
     it.menu = () => openMenu(mouse.x, mouse.y, projShow(f), f === open ? [
       { label: "SAVE", tip: "Save it on the Move now", pick: () => projDo(PJ.SAVE, "", "SAVING " + projShow(f) + ".") },
       { label: "SAVE AS...", tip: "Keep it under a new name, which becomes the open project. The old one stays as it was last saved", pick: () => projName(it, PJ.SAVEAS, projShow(f)) },
+      { label: "SAVE INCREMENTAL", tip: PJ_INCR_TIP, pick: projIncr },
       { label: "RENAME...", tip: "Give it another name", pick: () => projName(it, PJ.RENAME, projShow(f)) },
       { label: "SAVE A COPY", tip: "Keep a copy of it beside it, and stay in this one", pick: () => projDo(PJ.COPY, "", "A COPY OF " + projShow(f) + " IS KEPT.") },
+      ...safe,
     ] : [
       { label: "OPEN", tip: "Open it. " + projShow(open) + " is saved first", pick: () => it.act() },
+      ...safe,
       { label: "FORGET...", tip: "Delete it from the Move for good, with the sounds it stores", pick: () => setTimeout(() => { projAskForget(f); openMenu(mouse.x, mouse.y, "FORGET " + projShow(f) + "?", [
         { label: "YES. THIS CANNOT BE UNDONE", tip: "Its folder on the Move is deleted, with the sounds it stores", pick: () => projDo(PJ.SURE, f, "FORGETTING " + projShow(f) + ".") }]); }, 0) },
     ]);

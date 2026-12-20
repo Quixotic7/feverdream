@@ -1685,6 +1685,11 @@ int st_project_list_of(char names[][160], int max, const char *open_name);     /
 int st_project_free(const char *base, char *out, int cap);
 int st_project_open(const char *name, int whole);
 char *st_project_text(const char *name, size_t *n);
+char *st_project_opened_text(const char *name, size_t *n);     /* .. its safety copy's, project.json.opened (docs/M0-AUDIT.md 607) */
+int st_project_has_opened(const char *name);
+int st_project_safe_free(const char *name, char *out, int cap);     /* the name its safety copy is opened under: NAME_SAFE, NAME_SAFE_1 .. */
+int st_project_dir(const char *name, char *out, int cap);
+int st_project_keep_opened(void);                      /* the open project's file kept as its safety copy, as it is on the disk now: called as it is opened */
 int st_project_copy(const char *to);
 int st_project_rename(const char *to);                  /* the open project's folder under another name; 0: the name is taken, or it could not be moved */
 int st_project_exists(const char *name);

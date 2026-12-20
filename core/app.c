@@ -353,8 +353,11 @@ void fd_init(const char *data_dir)
         fd_devices_load(dir, fd_host_log);
     }
     m_project_init(&P);
-    if (st_load(&g_shadow))
+    if (st_load(&g_shadow)) {
         P = g_shadow;
+        if (st_loaded_from() == 0)                      /* its own file, read whole: kept as it is now, before anything is saved over it (docs/M0-AUDIT.md 607) */
+            st_project_keep_opened();
+    }
     {   /* How the host speaks is its own setting. Until it has been kept once, it is what the project's file says, as it
          * always was, and that is kept at the first step: so a person's mode comes across from before this */
         const int mode = st_setting_speech();
@@ -601,6 +604,19 @@ static void proj_step(void)
         if (!st_project_free(base, name, sizeof name))
             snprintf(why, sizeof why, "There is no room for another project");
     }
+    if (what == PROJ_SAFE) {                            /* a project's safety copy as one of its own, NIGHT_SAFE, then NIGHT_SAFE_1 (607) */
+        char src[64];
+        snprintf(src, sizeof src, "%s", name);
+        if (!st_project_named(src) || !(text = st_project_opened_text(src, &n)))
+            snprintf(why, sizeof why, "That project has no safety copy");
+        else if (!st_project_dir(src, from, sizeof from - 8))
+            snprintf(why, sizeof why, "That project has no safety copy");
+        else {
+            strcat(from, "/sounds");
+            if (!st_project_safe_free(src, name, sizeof name))
+                snprintf(why, sizeof why, "There is no room for another project");
+        }
+    }
     if (what == PROJ_INCR) {                            /* the next of its own name: NIGHT, NIGHT_1, NIGHT_2 */
         char base[64];
         int n = (int)strlen(was);
@@ -622,8 +638,8 @@ static void proj_step(void)
     }
     if (what == PROJ_SAVE)
         snprintf(name, sizeof name, "%s", was);
-    if (!why[0] && (what == PROJ_OPEN || what == PROJ_NEW || what == PROJ_DEMO || what == PROJ_FILE)) {
-        const int reads = what == PROJ_OPEN || what == PROJ_FILE;
+    if (!why[0] && (what == PROJ_OPEN || what == PROJ_NEW || what == PROJ_DEMO || what == PROJ_FILE || what == PROJ_SAFE)) {
+        const int reads = what == PROJ_OPEN || what == PROJ_FILE || what == PROJ_SAFE;
         fd_cmd k;
         fd_prep p;
         fd_reply r;
@@ -656,7 +672,8 @@ static void proj_step(void)
                     if (what == PROJ_FILE)
                         snprintf(from, sizeof from, "%s/sounds", so_dir());
                     st_project_open(name, what == PROJ_OPEN);
-                    if (what == PROJ_FILE) {            /* a file saved from the project being left names the sounds stored in it: they come too, before they are looked for */
+                    if (what == PROJ_FILE || what == PROJ_SAFE) {       /* a file saved from the project being left names the sounds stored in it: they come too, before they are looked for.
+                                                                           (A safety copy's: from the folder of the project it is the copy of) */
                         char to[540];
                         snprintf(to, sizeof to, "%s/sounds", so_dir());
                         so_copy_named(from, to, text);
@@ -676,7 +693,8 @@ static void proj_step(void)
                             st_project_remove(name);    /* (the folder just made for it) */
                         g_hold = 0;
                         snprintf(why, sizeof why, "%s", r.err);
-                    }
+                    } else if (what == PROJ_OPEN)       /* its file as it was found, kept before the first save of this opening can write (still under the file's lock: 607) */
+                        st_project_keep_opened();
                 }
                 pthread_mutex_unlock(&g_wmu);
             }
@@ -736,15 +754,16 @@ static void proj_step(void)
 }
 
 /* The page's projects on the Move (the owner, 7 December 2026: name, save and open projects kept on the Move from the
- * page's browser). what 0: the list, as a line of JSON: the open one, every one, and how the last thing asked of them
- * went. what 1 to 9: one of PROJ_OPEN .. PROJ_DEMO asked, as the Move's own PROJECTS list asks it; name: the
- * project's folder, or the new name for SAVE AS and RENAME (a space becomes an underscore). The work is proj_step's,
+ * page's browser). what 0: the list, as a line of JSON: the open one, every one, those with a safety copy ("safe"), and
+ * how the last thing asked of them went. what 1 to 9: one of PROJ_OPEN .. PROJ_DEMO asked, as the Move's own PROJECTS
+ * list asks it; or 11, PROJ_SAFE: a project's safety copy opened as a project of its own (607); name: the project's
+ * folder, or the new name for SAVE AS and RENAME (a space becomes an underscore). The work is proj_step's,
  * on the app's thread. Returns the list's length; or 1 asked, 0 refused (something else is being done) */
 int fd_proj_page(int what, const char *name, char *out, int cap)
 {
     if (what == 0) {
         char names[64][160], open_name[160];            /* (its own, not static: filled with the lock not held) */
-        int n, i, at;
+        int n, i, at, k;
         app_lock();                                     /* only what the control thread changes is copied under the lock: the folder is read after,
                                                            with it given back, as the audio thread must never wait on a disk (docs/M0-AUDIT.md 483) */
         snprintf(open_name, sizeof open_name, "%s", st_project_name());
@@ -757,10 +776,14 @@ int fd_proj_page(int what, const char *name, char *out, int cap)
         at += snprintf(out + at, (size_t)(cap - at), "\",\"list\":[");
         for (i = 0; i < n && at < cap - 64; i++)
             at += snprintf(out + at, (size_t)(cap - at), "%s\"%s\"", i ? "," : "", names[i]);
+        at += snprintf(out + at, (size_t)(cap - at), "],\"safe\":[");        /* those of them that have a safety copy (607) */
+        for (i = 0, k = 0; i < n && at < cap - 64; i++)
+            if (st_project_has_opened(names[i]))
+                at += snprintf(out + at, (size_t)(cap - at), "%s\"%s\"", k++ ? "," : "", names[i]);
         at += snprintf(out + at, (size_t)(cap - at), "]}");
         return at < cap ? at : cap - 1;
     }
-    if (what < PROJ_OPEN || what > PROJ_DEMO)
+    if (what < PROJ_OPEN || (what > PROJ_DEMO && what != PROJ_SAFE))
         return 0;
     {
         char nm[64];
