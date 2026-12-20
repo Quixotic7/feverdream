@@ -1,4 +1,4 @@
-# Refactor, phases 0 and 1: the spec
+# Refactor, phases 0 to 3b: the spec
 
 The owner's decision of 16 December 2026: **contracts first**. Phases 0, 1 and 2 of the refactor plan come before beta 19's
 items. The plan, and the two reviews it was merged from, are in the design session's architecture map
@@ -23,7 +23,7 @@ Baseline: `engine-rework` at `43157ba` (beta 18 and the document fixes).
   `--help`: any unknown option deploys.
 - Do not run the page's preview server while `make check` runs (host-test needs port 7741).
 - Before committing: grep new text for `quixotic|gmail|/Users/|/private/tmp`.
-- QA finding F1 (the Move's network exposure) stays held: do not fix it.
+- QA finding F1 (the Move's network exposure) was held through these phases; it was taken up after them, in beta 21 and beta 23 (audits 569, 597, 599).
 
 ## Phase 0: safety net and inventory
 
@@ -582,3 +582,158 @@ Two builders, in parallel, from `engine-rework` at `e7db46c`:
 
 Behaviour of any kind; steps 3 and 4 (phase 3b); the focus and target helper the Codex review suggested (it changes how targets are chosen: a
 spec of its own); the lock (phase 4).
+
+## Phase 3b: every shared variable has one home
+
+Written on 19 December 2026, on `engine-rework` at `cf5f64a` (beta 23), and changed the same day after the earlier design session read it. **Approved by the
+owner the same day**: steps 0, 1, 2 and the first group of step 3; the other groups are decided after those. It takes the place of
+phase 3's steps 3 and 4 as they were sketched; what is different, and why, is under "What the measurement changed".
+
+What it is for: a fault in one part of the page that comes from another part. The review of beta 22 found two kinds that the shared
+variables make easy: a wait, a choice or a copy that outlived its project (599, finding 18), and a press that was taken by what another part had
+left set (598).
+
+### What changes for a player
+
+Step 0 only, which is a fix and is done first, by itself. Steps 1 to 3 change nothing.
+
+### What was measured
+
+The page's 18 parts read with a parser (Emscripten's own copy of acorn), every name followed through its scopes:
+
+| | |
+|---|---|
+| Top-level names | 2,096, of them 353 variables (`let`) |
+| Variables that another part reads or writes (the self-tests aside) | 197 |
+| Variables that another part **writes** | **155**, in 458 places |
+| .. written by one other part only, and never by the part that declares them | 75, in 122 places |
+| .. the rest | 80, in 336 places; ten of them hold 189 |
+| Reads of a variable from another part | 4,152 |
+| Uses of the variables in all | 10,175, of them 3,025 in the self-tests, which write 75 of them in 655 places |
+| Parts that use each other in a circle | all 17 (the self-tests aside) |
+
+The ten: `FG` (41 writes from outside), `seldev` (31), `lastPitch` (25), `clip` (21), `carry` (20), `trig` (13), `bsel` (11), `dirty`, `clipboard`
+and `selArr` (9 each).
+
+### What the measurement changed
+
+Phase 3 sketched two steps more: every shared variable gathered into one `app` object, then each part a real module. Measured, the first
+is over ten thousand changed places, and it buys little: any part could still change any variable, now as `app.seldev`. The trouble
+is not where a variable is read, but that many parts write it.
+
+So the writes are what this phase takes on, 458 places and not ten thousand. A part may read another's variable as it does today. Only the part that is a
+variable's home changes it; others ask the home to. That is also what real modules need: a module may read another's variable as it is, and may not
+write it. So nothing here is lost if modules are wanted later.
+
+### Step 0: what another project lets go, put right first
+
+Three places say it today, and they differ: `projectGone()` (`04-library.js`), a list of its own where the page loads a project (`03-boot.js`, line 206), and
+`projectReplaced()` (`04-library.js`, a new project or the demo), which calls the first. When the project is changed at the Move, or the page finds the Move with another one open:
+
+- **Let go from now on, and kept today**: the points chosen in a lane (`selPt`, `selPts`), the key pressed in the piano roll (`rollKey`), each track's clip chosen for
+  laying down (`arrClip`), and how many missing sounds have been told of (`missTold`: the new project's are said); and three waits of a few seconds that neither
+  list names, whoever opens the project: a kit's or a preset's sounds on their way (`pendingKit`, 4 s), a clip about to be fitted to its sound (`pendingFit`, 2 s) and a pad's recording asked for
+  (`padRecAsk`). The first two waits can change the project just opened: a kit's sounds put on its track, a clip's length set.
+- **Stays as it is**: `select(0, 0)` and the `fixPitch` that goes with it, only where the page itself loads or makes a project. Someone who opens one at the Move has not asked the page to
+  go to another track.
+- **Work already begun for the project before.** Emptying the lists does not stop an `await`, a timer or an answer that was on its way: it comes back and writes into the new project's. Each keeps
+  which project it began with, and does nothing to the project or the page's choices if that is no longer the one open: a count, `projNo`, one more at every `projectGone()`. A first reading by
+  text names eight functions to look at: `layStrip`, `findSounds`, `audioRec`, `kitTryOn`, `manyCopy`, `padRecMenu`, `notesPaste`, `filesToLib`. The builder goes through every `await`, `then`, `setTimeout` and
+  answer's callback that writes to the project or to what is named in step 3's first group, and lists them in the audit entry, each with what was done. One that only finishes for
+  itself (a file kept in My Samples) goes on.
+- Tests: a self-test that changes the project while a kit's sounds, a fit and a pasted sound are on their way, and finds the new project as it was opened. It fails before.
+
+### Step 1: the gate
+
+- `web/partcheck.mjs`, run by `make check` as `make part-check`: reads `web/js/main/*.js` with acorn (found by `em-config EMSCRIPTEN_ROOT`, in its
+  `node_modules`: no new dependency, and nothing of it goes into a build) and follows names through their scopes.
+- It fails when
+  1. a part writes a variable of another part more often than `web/partcheck-baseline.json` allows (a count for each variable and part, as
+     `selcheck`'s baseline is kept);
+  2. a name is used or written that nothing declares and the browser does not give;
+  3. while the page loads, a part uses a `const`, `let` or `class` of a later part outside any function.
+- The self-tests' part is not held to rule 1: it sets the page up on purpose. Its writes are counted and said.
+- `--write` writes the baseline anew, and only ever lower: a higher count needs `--allow NAME` and the design session's yes. `--map` prints the
+  table above, and for each variable its home, who writes it and who reads it.
+- Done when: on `cf5f64a`'s parts it says 155 variables and 458 places; a write put in by hand from another part fails it, and so do a misspelt name
+  and a use of a later part's constant while loading.
+
+### Step 2: the variables that only lack the right home
+
+- The 75 that one other part writes, and their own part never: the declaration moves to the part that writes it, with its comment. 18 go from `01` to
+  `02` (the catalog's: `CAT`, `ENGINES`, `DRUMS` ...), 12 from `01` to `03` (what the start and the engine give: `model`, `S`, `node`, `link` ...), 8 from `01` to
+  `18` (the frame's: `W`, `H`, `now`, `mouse` ...), the rest in twos and threes; `--map` lists them.
+- A declaration that something uses while the page loads, before its new place, stays where it is and is named in the audit entry (rule 3 finds it).
+- Nothing but declarations moves. Proof: a script takes the 75 declarations out of `main.js` before and after; what is left is the same, byte for byte.
+- Done when: the baseline holds 80 variables and 336 places, or that and the ones left, named.
+
+### Step 3: a door for the rest, the open project's first
+
+- For each of the 80, one or more small functions in its home part, named for what is asked and not for the variable: `chooseDevice(key)`, not
+  `setSeldev`. The writes from other parts become calls. Two that change the same things for the same reason become one function.
+- In this order, each group a commit of its own. **The first group is part of what is asked for now. Groups 2 to 5 wait**: no fault of beta 22's is laid to them one by one, and the gate keeps them
+  from growing meanwhile. After the first, 58 variables and 296 places are left; the owner decides then whether, and which:
+  1. **What belongs to the open project.** The lists of step 0 become one object, `proj`, made by `freshProj()`; another project is `proj = freshProj()`. **No list is left that the
+     next variable can be forgotten in.** Work that goes on later keeps the `proj` it began with and asks whether it is still the one (`projNo` is gone again). To the gate, a field of `proj` is a
+     variable like the others: its home alone writes it, and the 40 writes from other parts become calls. In it:
+     - what is chosen on the timeline and in the clip: `selArr`, `arrMany`, `selPt`, `selPts`, `selNote`, `noteMany`, and the boxes being drawn, `itemBox`, `manyGhost`, `noteBox`;
+     - what is waited for: `layWaits`, `landWaits`, `arrWait`, `doneWaits`, `recLand`, `recSeen`, `recNews`, `ownTo`, `auLast`, `pendingFit`, `pendingKit`, `padRecAsk`;
+     - the timeline's and the clip view's copies, `arrCopy` and `noteCopy`; the kit being tried, `kitBack`, `kitOff`, `kitTry`; `arrY`, `rollKey`, `arrClip`, `missTold`.
+
+     What `projectGone()` does beside that stays in it, in its order: the kit's waiter told, the drag let go, the gesture begun anew, `peaksKept` and `pending` emptied. `clipboard`
+     stays outside: a copied track, device or kit is kept for the next project, a copied clip is let go where it is today. `selMode` stays outside: SELECT is a tool.
+  2. **What is chosen**: `seldev`, `bsel`, `focusKind`, `strip`, `showMaster`, `sel`.
+  3. **What the hand holds**: `drag`, `carry`, `bigKey`, `stepsHeld`, `loopDrag`.
+  4. **Drawing**: `FG` and `clip` are set, drawn with and put back, 62 writes. `const was = inkTo(c)` ... `inkTo(was)`, and the same for the clip: no function is made for it in every
+     frame. The time of a frame is measured before and after, the middle of 300 in the session, the arranger and a kit, with the processor slowed four times as a phone's: no more than 3 in 100 longer,
+     or the group is taken back.
+  5. What is left: the note last played and its flash (`lastPitch`, `trig`: one function, since many places write both), `dirty`, and the rest.
+- **Any fault met on the way is written down, not fixed here.** The design session decides it, and it is a commit of its own with its own test and its line
+  in the release notes.
+- `proj`'s thirty variables are read as `proj.selArr` and so on: about 750 uses, a third of them in the self-tests. They are the only reads this phase changes.
+- Done when, for the first group: no list of things to let go is left in the page, and step 0's self-test passes without `projNo`. For the whole, if it is done: the baseline is empty but for
+  those named in the audit entry with the reason.
+
+### Step 4: real modules, decided after step 3 and not before
+
+With the baseline empty a part can become a module by adding its imports and exports. What it would give: a name used without being imported is
+found by the browser itself, which rule 2 finds already. What it costs:
+- all 17 parts use each other, so the order in which modules start is no longer the order of their names. 36 places that use another part's name while
+  the page loads would have to wait for a start function; what is reached through functions called while loading has not been counted;
+- the Move serves 18 files where it serves one, or the parts are still joined and the modules are for reading only;
+- the self-tests write 75 variables of other parts, 655 places, and would need a door for each.
+
+The design session's advice today: leave it. The owner decides it after step 3, with the numbers as they are.
+
+### Builder and order
+
+One builder, steps 0 to 3 one after the other: they touch every part, so two would collide. Its own worktree and branch from `engine-rework`.
+Each step, and each group of step 3, is merged when it passes, so that nothing waits for the whole. While a group is being worked on, a
+fix for the owner comes first: it lands on `engine-rework`, and the builder takes it in before going on. Rules for every builder, above, hold. Audits from
+600, a step each.
+
+What it costs, guessed from what beta 23's rounds took: four merges (steps 0, 1, 2 and the first group), an hour or so each, about half of it the checks running; GitHub's build comes on top, once, with the beta.
+Groups 2 to 5 together are about as much again. Nothing is asked of the owner but a few minutes on an iPad with the beta they go out in.
+
+### Done when, for each merge
+
+- `make check` exits 0 on a still tree, and `make golden` matches (neither the engine nor the sound is touched: `core/` does not change).
+- The page's 83 self-tests at 1600 x 1000, in order, twice running: 83 of 83. A self-test may change only where it uses a variable that moved into `proj`.
+- Twelve pictures of the page, before and after, dot for dot: the session, the arranger, the clip with notes and with sound, the browser, a kit, a synth, a
+  return, the master, the large view, the phone's width and the iPad's. Each is drawn at a fixed time; one that differs between two runs of the
+  same build is left out, and named.
+- On an iPad or a phone: a drag of a clip, a box around several, a pinch. The self-tests press with a mouse. The design session does it in the browser with touch on; the
+  owner's hand is the last word, with the next beta.
+
+### What could go wrong
+
+- A write that becomes a call runs at the same moment as before: no door waits, and none is `async`.
+- `FG` and `clip` in the middle of a picture: a picture that leaves one changed on purpose for the next. The pictures above are there to find it.
+- A variable moved to a later part and used before its line has run stops the page from starting. Rule 3 finds what is used directly; the
+  self-tests start the page and find the rest.
+- If a step cannot be proved, it is taken back whole: each merge stands alone, and the page works after any of them.
+
+### Not in phase 3b
+
+Behaviour beyond step 0's; the engine; the focus and target helper (a spec of its own); splitting the self-tests; the lock (phase 4: the meter on the Move shows a
+longest hold of 1.2 ms against 2.9 ms a block and nothing late; one reading with the FM-1 linked is still to be taken).
