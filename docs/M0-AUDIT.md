@@ -18840,3 +18840,6 @@ it, the kit being heard. Another project is `proj = freshProj()`, in `projectGon
 - 762 uses renamed by the parser's positions, not by hand; three functions' own `proj` (a project being exported) is `song`.
 The baseline is 59 variables and 299 places, from 157 and 460. Groups 2 to 5 of the step wait for the owner's word.
 Tests: `partcheck-test` has the fields; self-test `other600` passes without `projNo`; nothing else of the self-tests changed but the thirty names.
+Twelve pictures of the page, beta 23's and this one's, drawn twice each at one fixed time (the session, the arranger, the clip with notes and with sound, the browser, a kit, a synth, a return, the master, QUARTET's large
+view, a phone's width, an iPad's): eleven are the same to the dot. The large view is not the same in two runs of beta 23 either, and one run of each are the same. With touch events at an iPad's size, a clip dragged and a box
+over three rows end as they do on beta 23. A pinch made so zooms on neither page: not checked, and for a hand.
