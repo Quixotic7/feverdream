@@ -630,6 +630,8 @@ char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t
  * It is written beside the file and made to reach the disk before anything is renamed; the file that was there is
  * kept as project.json.bak, and only then does the new one take its name. Whatever the moment, one of the two is
  * whole: st_load reads the file, and the one before it if the file is missing or will not parse. */
+#define FD_FORMAT 6                     /* what write_json writes */
+static int g_text_fmt, g_file_fmt;      /* the format of the project last read; of the file the open project came from, 0: not known, or this build's own */
 static int g_file_ok;                   /* the project's own file is whole: it was read, or written, in this run */
 int st_save(const fd_project *p)
 {
@@ -650,6 +652,12 @@ int st_save(const fd_project *p)
     }
     if (fclose(f) != 0)
         return 0;
+    if (g_file_ok && g_file_fmt > 0 && g_file_fmt < FD_FORMAT) {       /* made by an earlier version: that file is kept, once, for going back to it (599) */
+        char old[470];
+        snprintf(old, sizeof old, "%s.format%d", path, g_file_fmt);
+        if (access(old, F_OK) != 0 && link(path, old) == 0)
+            fd_host_log("project: the file as the earlier version left it is kept beside it, as project.json.format and its number");
+    }
     if (g_file_ok)
         rename(path, bak);                              /* the one before, if it is known to be whole: a spoiled file is not put over a good one */
     else if (access(path, F_OK) == 0) {                 /* a file that would not open, spoiled or made by a later version: put aside under a name of its own, not written over (596) */
@@ -665,7 +673,7 @@ int st_save(const fd_project *p)
     }
     if (rename(tmp, path) != 0)
         return 0;
-    g_file_ok = 1;
+    g_file_ok = 1, g_file_fmt = FD_FORMAT;
     if ((dir = open(so_dir(), O_RDONLY)) >= 0) {        /* and the two new names with it */
         fsync(dir);
         close(dir);
@@ -1947,6 +1955,9 @@ static int parse(fd_project *p, char *text, long sz)
     g_p = text;
     root = jval();
     fmt = root && root->type == '{' ? (int)jnum(root, "feverdream", 0) : 0;
+#ifndef FD_NO_FS
+    g_text_fmt = fmt;
+#endif
     if (fmt < 1 || fmt > 6) {
         free(g_pool), free(text);
         return 0;
@@ -2901,7 +2912,7 @@ int st_load(fd_project *p)
     snprintf(path, sizeof path, "%s/project.json", so_dir());
     g_file_ok = 0;
     if (load_file(p, path))
-        return g_file_ok = 1, g_from = 0, 1;
+        return g_file_ok = 1, g_file_fmt = g_text_fmt, g_from = 0, 1;
     snprintf(path, sizeof path, "%s/project.json.bak", so_dir());      /* the save before: the power went, or the file was spoiled */
     if (load_file(p, path))
         return g_from = 1, 1;
@@ -3298,7 +3309,7 @@ int st_project_open(const char *name, int whole)
     snprintf(p, sizeof p, "%s/projects/%s", g_dir, name);
     so_set_dir(p);
     snprintf(g_open, sizeof g_open, "%s", name);
-    g_file_ok = whole;
+    g_file_ok = whole, g_file_fmt = whole ? g_text_fmt : 0;
     snprintf(p, sizeof p, "%s/projects/.open", g_dir);
     snprintf(tmp, sizeof tmp, "%s.tmp", p);
     if ((f = fopen(tmp, "w"))) {

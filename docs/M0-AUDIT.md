@@ -18757,3 +18757,32 @@ internet, or by a virtual network's, opens it by its number. Not covered, as bef
 - A cut took its clips away though the engine had refused to hold them. It waits for the answer now.
 Self-test `many586`, whose five new checks fail on beta 22's page.
 Left for the owner: the Move's way back to the arrangement, and the review's smaller findings (`docs/reviews/BETA-22-REVIEW.md`, not kept here).
+
+## 599. The rest of the review of beta 22 (the owner, 20 December: "Please fix the open faults")
+
+**The Move**
+- RECORD (Shift + Record) has a fourth row, TRACKS: ARRANGE, or how many play their session; a press takes them all back to the arrangement (ARR_BACK), which the Move had no way to do.
+  A track that has something on the timeline and is taken off it, by a clip launched or recorded, is said, with the way back; shown too, the first time. No button does anything new.
+- A clip pasted while Copy is held leaves no paste waiting. A copy made on a page ends the Move's mark on the one before. Delete + a clip being recorded into leaves what was copied,
+  and the track plays on.
+- A knob let go ends its own value's Touch; the last one let go ends them all, and the locks. Two choices of a colour are two steps of undo.
+**The engine**
+- A row whose lanes hold all the points they can is not written by Touch, nor emptied by it; said on the Move. LANE_TOUCH asks whether the device has the value. A project made or
+  opened lets go what the hand held for the lanes.
+- The journal holds 32 steps, 12 before: a group of clips over every row is eleven joined.
+- A project an earlier version made: its file is kept once as `project.json.format` and its number, before it is first saved in this format.
+**The page**
+- Another project forgets what waited for the one before (a sound on its way into a clip, what follows a command), what was chosen and what was copied. A host launched again is
+  another project, though its count of them begins at one again.
+- While the engine is out of reach, a project opened, made, forgotten or saved and EXIT TO MOVE are refused in words. They were kept, and done when it was found again.
+- EXPORT STEMS writes its files as it renders, two megabytes at a time, handed to the browser: ten stems of a long song were all held in memory at once. An export is called off by Esc
+  or the FILE menu.
+**The network**
+- A connection that is no page's link and is quiet for fifteen seconds is closed; with every place taken, the quietest gives way. An upload from a page of somewhere else is refused
+  at its headers. One that is being closed keeps nothing it goes on sending.
+**The checks**
+- `make main-check`: main.js is its parts joined. On GitHub, checks that fail once must then pass twice running. A self-test that does not put back what it found fails.
+Left as they are: Record with an empty timeline starts the other tracks' chosen clips (563, the owner's); a program that is no browser is let in (569, the owner's); a knob on a track
+that plays its session is written into its clip with KNOBS: LANES (518), which is said as it is written. Not done: a slot with no clip but a shape of its own still records one
+bar on the Move; the cost of many lanes on the Move is not measured.
+Tests: `tests/open599.txt`, `clip-test`, `seq-test`, `web/host-test.mjs`, `web/test.mjs`, `scripts/powerloss.sh`, self-test `render579`.

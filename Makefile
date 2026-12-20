@@ -461,4 +461,7 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test
+# main.js is its parts joined, and not something edited by itself (docs/M0-AUDIT.md 599)
+main-check:
+	@node web/build.mjs --check
+check: main-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test

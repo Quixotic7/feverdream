@@ -295,6 +295,14 @@ try {
     });
     let up = "";
     for (let i = 0; i < 80 && up !== "101"; i++) { up = await open(""); if (up !== "101") await sleep(100); }      // (one at a time: the host has a few places)
+    {   // every place taken by connections that say nothing: the quietest gives way to a page (docs/M0-AUDIT.md 599)
+      const idle = Array.from({ length: 14 }, () => { const so = connect(PORT + 1, "127.0.0.1"); so.on("error", () => {}); return so; }); await sleep(1600);
+      const got = await open(""); ok("fourteen connections that say nothing do not shut a page out", got === "101", "answered " + got); for (const so of idle) so.destroy(); await sleep(100);
+    }
+    {   // a large upload from somewhere else is refused at its headers, its body not waited for
+      const t0 = Date.now(), got = await new Promise((r) => { const so = connect(PORT + 1, "127.0.0.1"); let g = ""; so.on("error", () => r(g)); so.on("close", () => r(g)); so.on("data", (d) => { g += d.toString("latin1"); }); so.on("connect", () => so.write("POST /libput/0/X.wav HTTP/1.1\r\nHost: 127.0.0.1:" + (PORT + 1) + "\r\nOrigin: http://evil.example\r\nContent-Length: 60000000\r\n\r\nRIFF")); setTimeout(() => { so.destroy(); r(g); }, 3000); });
+      ok("an upload from a page of somewhere else is refused before its body comes", got.slice(9, 12) === "403" && Date.now() - t0 < 2000, got.slice(0, 22) + ", after " + (Date.now() - t0) + " ms");
+    }
     {   // the name the page was asked for by (docs/M0-AUDIT.md 597): one a page elsewhere can have pointed at this host is turned away, though the page's own name is the same
       const P1 = ":" + (PORT + 1), ask = (hostName) => new Promise((r) => { const so = connect(PORT + 1, "127.0.0.1"); let got = ""; so.on("error", () => r("")); so.on("data", (d) => { got += d.toString("latin1"); if (got.includes("\r\n")) { so.destroy(); r(got.slice(9, 12)); } }); so.on("connect", () => so.write("GET /lib/0 HTTP/1.1\r\nHost: " + hostName + "\r\n\r\n")); });
       const bad = [], good = [];

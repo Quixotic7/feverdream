@@ -19,7 +19,7 @@ import { Fm1Relay } from "./fm1relay.js";
 import { prebuiltWhy, startEngine } from "./extdev.js";
 import { hsName, IVNAME } from "./harmon.js";
 import { pickPoint, Rope, seated } from "./qtpatch.js";
-import { bundle, fileFor, isZip, nameOf, poolOf, refsOf, unbundle, unusedOf, unzip, wavFloat, wavRead, zipParts, zonesSrc } from "./bundle.js";
+import { bundle, crc32, fileFor, isZip, nameOf, poolOf, refsOf, unbundle, unusedOf, unzip, wavFloat, wavHead, wavRead, zipParts, zonesSrc } from "./bundle.js";
 import { bootScene } from "./boot.js";
 import { AGENT, AGENT_ZAP, C64, FLOOR, GENIUS_BIG, GENIUS_HA, LIFT, ROBOT } from "./genius.js";
 import { decode as instDecode, isInstrument, kindOf as instKind, labelOf as instLabel, resolve as instResolve, textOf as instText } from "./multi.js";
@@ -1903,6 +1903,7 @@ async function run() {
         if (e.data.link === "old") { link = "old"; say("THIS PAGE IS OLDER THAN THE ENGINE IT FOUND. RELOAD THE PAGE."); }      // a host of another protocol: nothing is sent to it (js/remote.js)
         else if (e.data.link) {                         // the engine over the socket: found, or out of reach (it plays on by itself)
           link = e.data.link;
+          if (link === "up") { if (runSeen && e.data.run !== runSeen) { projectGone(); epochSeen = null; } runSeen = e.data.run; }      // (launched again since: its projects are numbered from one again, so the number says nothing, 599)
           let anew = false;                             // found again: it is told again that this page listens, unless it was launched again since: then it has its own sound, until LISTEN is clicked (docs/M0-AUDIT.md 213)
           if (link === "up") { anew = lis.want && lis.run !== e.data.run; lis.host = e.data.run; if (anew) listenStop("quiet"); else if (lis.want) listenTell(); }
           say(link === "up" ? "CONNECTED TO THE ENGINE ON " + engineName() + ". THIS PAGE CONTROLS IT." + (anew ? " IT WAS STARTED AGAIN AND HAS ITS OWN SOUND. CLICK LISTEN TO HEAR IT HERE." : "") : "LOST THE ENGINE ON " + engineName() + ". IT PLAYS ON BY ITSELF. LOOKING FOR IT.");
@@ -2932,6 +2933,8 @@ const fakeNo = (m, code, words) => ({ data: { answer: { id: (m && m.id) >>> 0, o
 function projectGone() {
   peaksKept.clear(); delete ui.abwd; arrY = 0;                             // (another project: the arranger's zoom is its own step again, 513, and its rows from the top, 557)
   landWaits = []; recNews = []; pending.clear();
+  layWaits = []; doneWaits = []; arrWait = null; recLand = null; recSeen = null; ownTo = null;      // (.. and a sound on its way into a clip, what follows a command, what is chosen and what is copied: of the project before, 599)
+  arrMany = []; selArr = null; itemBox = null; manyGhost = null; noteMany = null; noteBox = null; selNote = null; arrCopy = null; noteCopy = null; for (const k of Object.keys(auLast)) delete auLast[k];
   const b = kitBack; kitBack = null; kitOff = null; kitTry = null;
   if (b && b.next) b.next(false);                       // (its waiter told: not taken off, nothing said)
   drag = null; loopDrag = null;
@@ -3093,10 +3096,20 @@ function hand(blob, name) {                             // a file for the person
 // The song as a sound file. A second copy of the engine plays the project as fast as it can, away from the speakers:
 // the arrangement from its first bar to its last if it holds anything, else eight bars of what each track is playing.
 // stems: a file for each track and return instead, all as long, from what each gives the master (docs/M0-AUDIT.md 579, 580)
-let rendering = false;
+let runSeen = null;                                    // which launch of the engine's host this page last met (599)
+let rendering = false, renderStop = false;              // renderStop: called off, by Esc or the FILE menu
+// A stem's WAV file made as it is rendered (docs/M0-AUDIT.md 599): its frames go into pieces of two megabytes, each handed to the browser as a Blob, which need not keep it in
+// memory, so a long song's ten stems are never all held here. Its length is known beforehand
+class StemFile {
+  constructor(frames) { this.frames = frames; this.parts = []; this.size = 0; this.crc = 0; this.buf = new Float32Array(1 << 19); this.at = 0; this.done = 0; this.put8(wavHead(frames * 2, 44100, 2)); }
+  put8(u8) { this.crc = crc32(u8, this.crc); this.parts.push(new Blob([u8])); this.size += u8.length; }
+  flush() { if (this.at) { this.put8(new Uint8Array(this.buf.buffer.slice(0, this.at * 4))); this.at = 0; } }
+  block(f, o) { for (let i = 0; i < 128 && this.done < this.frames; i++, this.done++) { this.buf[this.at++] = f ? f[o + i] : 0; this.buf[this.at++] = f ? f[o + 128 + i] : 0; if (this.at === this.buf.length) this.flush(); } }
+  end() { while (this.done < this.frames) this.block(null, 0); this.flush(); return this; }
+}
 async function exportWav(bytes, stems = false) {
-  if (rendering) return say("A RENDER IS ALREADY BEING MADE.");
-  rendering = true;
+  if (rendering) return say("A RENDER IS ALREADY BEING MADE. ESC, OR THE FILE MENU, CALLS IT OFF.");
+  rendering = true; renderStop = false;
   try {
     say("GATHERING THE SONG'S SOUNDS...");
     const x = startEngine(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), extDevices).x;      // with the same devices from outside as the engine that plays
@@ -3112,9 +3125,10 @@ async function exportWav(bytes, stems = false) {
     if (end) { run("w_arrloop", 0, 0); run("w_arrseek", 0); run("w_arrmode", 1); run("w_play", 1); }
     else { let any = false; for (let t = 0; t < 8; t++) { const c = tr(t).clip; if (c >= 0) { run("w_launch", t, c); any = true; } } if (!any) run("w_play", 1); }
     const main = Math.ceil(bars * 240 / bpm * 44100 / 128), total = main + Math.ceil(44100 * 3 / 128), NS = stems ? 10 : 1;
-    const snd = new Array(NS).fill(null), top = new Float32Array(NS), from = stems ? x.w_stems(1) : 0;       // each a left and a right as one piece, kept from the first block that sounds
+    const snd = new Array(NS).fill(null), files10 = new Array(NS).fill(null), top = new Float32Array(NS), from = stems ? x.w_stems(1) : 0;       // each a left and a right as one piece, kept from the first block that sounds
     let last = 0;                                         // the last frame that sounds, in any of them
     for (let i = 0; i < total; i++) {
+      if (renderStop) return say("THE EXPORT IS CALLED OFF. NOTHING WAS SAVED.");
       if (i === main) run("w_play", 0);                 // the last notes and the echoes ring out
       const at = x.w_render(128), f = new Float32Array(x.memory.buffer, stems ? from : at, NS * 256);
       for (let k = 0; k < NS; k++) {
@@ -3122,6 +3136,11 @@ async function exportWav(bytes, stems = false) {
         for (let j = k * 256; j < k * 256 + 256; j++) { const a = f[j] < 0 ? -f[j] : f[j]; if (a > pk) pk = a; }
         if (pk > top[k]) top[k] = pk;
         if (pk >= 1e-4) last = i + 1;
+        if (stems) {                                    // written as it is made, from the first block that sounds, with the silence before it
+          if (!pk && !files10[k]) continue;
+          if (!files10[k]) { files10[k] = new StemFile(total * 128); for (let z = 0; z < i; z++) files10[k].block(null, 0); }
+          files10[k].block(f, k * 256); continue;
+        }
         if (!pk) continue;
         if (!snd[k]) snd[k] = new Float32Array(total * 256);
         snd[k].set(f.subarray(k * 256, k * 256 + 128), i * 128); snd[k].set(f.subarray(k * 256 + 128, k * 256 + 256), (total + i) * 128);
@@ -3133,14 +3152,13 @@ async function exportWav(bytes, stems = false) {
     if (stems) {
       const name = (proj.name || "feverdream").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "feverdream", files = [];
       for (let k = 0; k < NS; k++) {
-        if (!snd[k] || top[k] < 1e-4) continue;
-        const two = new Float32Array(n * 2), label = k < 8 ? (k + 1) + " " + trackName(k) : trackName(7 - k);
-        two.set(snd[k].subarray(0, n), 0); two.set(snd[k].subarray(total * 128, total * 128 + n), n); snd[k] = null;
-        files.push({ name: name + "-stems/" + label.replace(/[^A-Za-z0-9 _-]+/g, "_").trim() + ".wav", data: wavFloat(two, 44100, 2) });
+        if (!files10[k] || top[k] < 1e-4) continue;
+        const label = k < 8 ? (k + 1) + " " + trackName(k) : trackName(7 - k), q = files10[k].end();
+        files.push({ name: name + "-stems/" + label.replace(/[^A-Za-z0-9 _-]+/g, "_").trim() + ".wav", parts: q.parts, size: q.size, crc: q.crc });
       }
       if (!files.length) return say("NOTHING TO EXPORT: NO TRACK MAKES A SOUND." + lack);
       hand(new Blob(zipParts(files), { type: "application/zip" }), name + "-stems.zip");
-      return say("EXPORTED " + files.length + (files.length === 1 ? " STEM" : " STEMS") + " AS " + name.toUpperCase() + "-STEMS.ZIP, " + secs + " SECONDS EACH: " + what + "." + lack);
+      return say("EXPORTED " + files.length + (files.length === 1 ? " STEM" : " STEMS") + " AS " + name.toUpperCase() + "-STEMS.ZIP, " + (total * 128 / 44100).toFixed(1) + " SECONDS EACH: " + what + "." + lack);
     }
     const L = snd[0] ? snd[0].subarray(0, n) : new Float32Array(n), R = snd[0] ? snd[0].subarray(total * 128, total * 128 + n) : L;
     const wav = new DataView(new ArrayBuffer(44 + n * 4)), str = (at, t) => { for (let i = 0; i < t.length; i++) wav.setUint8(at + i, t.charCodeAt(i)); };
@@ -3399,6 +3417,7 @@ function fileMenu(x) {
     { label: "SAVE AS A FILE", tip: "Save the project as a file on this computer. It points at its sounds where they are; they are not in it. Command S", pick: saveProject },
     { label: "EXPORT WITH ITS SOUNDS", tip: "The project as one folder, zipped, with every sound it plays copied inside: for another computer, or to keep", pick: () => node.port.postMessage({ save: "bundle" }) },
     { label: "EXPORT AS A WAV FILE", tip: "The song as a sound file: the arrangement, or eight bars of the session if the arrangement is empty. At full level, whatever the master's volume is. A soloed track is heard alone, as it is here", pick: () => node.port.postMessage({ save: "export" }) },
+    ...(rendering ? [{ label: "CALL OFF THE EXPORT", tip: "Stop rendering. Nothing is saved", pick: () => { renderStop = true; } }] : []),
     { label: "EXPORT STEMS", tip: "The arrangement as a WAV file for each track and return, zipped. Each begins at bar 1 and all are as long, so they line up in another program. With their levels, pans and effects, without the master's. Solo is ignored; a muted or silent track is left out", pick: () => node.port.postMessage({ save: "stems" }) },
     { sep: true },
     { label: "FIND MISSING SOUNDS" + (missingList().length ? "  " + missingList().length : ""), tip: missingList().length ? "Missing: " + [...new Set(missingList().map((r) => nameOf(r.ref)))].join(", ").slice(0, 90) + ". Choose their files, and each goes where a sound of its name is missing"
@@ -10787,9 +10806,13 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const mine = w.find(([n]) => n.startsWith("7 ")), kit = w.find(([n]) => n.startsWith("1 ")); out.stems = !!mine && !!kit && new Set(w.map(([, q]) => q.data.length)).size === 1 && w.every(([, q]) => q.ch === 2 && q.rate === 44100);
       if (out.stems) out.apart = peak(mine[1], 0, 15.5) === 0 && peak(mine[1], 16, 17) > 0.01 && peak(mine[1], 64, 65) > 0.01 && peak(mine[1], 34, 47) < 0.01 && peak(kit[1], 32, 48) > 0.01 && peak(kit[1], 0, 31) === 0;
       out.stemWords = /^EXPORTED \d+ STEMS? AS .*-STEMS\.ZIP, .* SECONDS EACH: \d+ BARS OF THE ARRANGEMENT\.$/.test(heard()); out.said2 = heard();
+      // called off part way: nothing saved, and the next one is made as ever (599)
+      got = null; node.port.postMessage({ save: "stems" }); await till(() => rendering && /^RENDERING THE SONG\.\.\. \d+ PERCENT$/.test(heard()), 200); renderStop = true; await till(() => !rendering, 100); await wait(150); out.off = !got && heard() === "THE EXPORT IS CALLED OFF. NOTHING WAS SAVED."; out.again = !!(await render("stems"));
+      // another project: nothing chosen, copied or waiting is of the one before
+      layWaits = [{}]; doneWaits = [{}]; arrMany = [{ t: 0, at: 0 }, { t: 1, at: 0 }]; arrCopy = { many: 2 }; noteCopy = {}; noteMany = { t: 0, c: 0, set: new Set(["0:1", "0:2"]) }; recLand = {}; projectGone(); out.gone = !layWaits.length && !doneWaits.length && !arrMany.length && !arrCopy && !noteCopy && !noteMany && !recLand;
     } finally { URL.createObjectURL = mk; HTMLAnchorElement.prototype.click = ck; }
     send("w_solo", t, 0); send("w_metro", metro); send("w_master", vol); await wait(200);
-    out.ok = ["laid", "song", "level", "where", "words", "stems", "apart", "stemWords"].every((q) => out[q]);
+    out.ok = ["off", "again", "gone", "laid", "song", "level", "where", "words", "stems", "apart", "stemWords"].every((q) => out[q]);
     window.fdSelfTest.render579Result = out; console.log("A RENDER page check", JSON.stringify(out));
     return out;
   },
@@ -12520,13 +12543,13 @@ if (window.fdSelfTest)
             flash = fl;                                 // (the restore's own words are not the test's)
             await new Promise((z) => setTimeout(z, 300));
           }
-          stLookBack(look);
+          stLookBack(look); selMode = false; arrMany = []; itemBox = null; manyGhost = null; noteMany = null; noteBox = null; noteCopy = null; arrCopy = null;
           for (let i = 0; i < 20 && S && (S.state[0] > 0 !== look.play || (S.state[8] & 2) > 0 !== look.rec); i++) await new Promise((z) => setTimeout(z, 100));
           restored.project = stSame(await stProject(), text);
           restored.look = stLookDiff(look, stLook());
           restored.ok = restored.project && restored.look.length === 0;
         } catch (e) { restored.threw = String(e && e.stack || e).slice(0, 300); }
-        if (r && typeof r === "object") r.restored = restored; else r = { ok: false, value: r, restored };
+        if (r && typeof r === "object") { r.restored = restored; if (r.ok === true && !restored.ok) { r.ok = false; r.not = (r.not ? r.not + "," : "") + "restored"; } } else r = { ok: false, value: r, restored };
       }
       return r;
     };
@@ -20842,6 +20865,7 @@ addEventListener("keydown", (e) => {
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && ((!sxOn && tr(sel.t).type === 3) || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip
   if (focusKind === "browser" && !menu && ui.bopen && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); browKey(e.key); return; }
   if (e.key === "Escape" && focusKind === "browser" && !menu && (kitHear || hearSrc)) { if (!kitTryCancel()) { hearStop(); say("STOPPED."); } return; }
+  if (e.key === "Escape" && !menu && !askBox && rendering) { renderStop = true; return; }      // an export called off (599)
   if (e.key === "Escape" && !menu && !askBox && !bakeWin && !mapping && (arrMany.length || noteMany)) { arrMany = []; noteMany = null; say("NONE OF THEM IS CHOSEN NOW."); return; }
   if (e.key === "Escape") { if (menu) menu = null; else if (askBox) { askBox = null; say("NOT DONE."); } else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockNone(); send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
   if ((e.key === "Delete" || e.key === "Backspace") && !arrange && gridFocus && focusKind === "clip") { e.preventDefault(); if (sxOn) deleteClip(sxT(strip), sselOf(strip)); else deleteClip(sel.t, sel.c); return; }      // the chosen clip, when the slots were what was last pressed: a return's or the master's too (BETA-18-REVIEW-3 U2, 325)

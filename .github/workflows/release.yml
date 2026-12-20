@@ -57,11 +57,11 @@ jobs:
           git diff --quiet HEAD -- || { echo "::error::make web changed files that are in the repository"; git status --short; exit 1; }
 
       # nothing is packaged that fails its checks (docs/M0-AUDIT.md 481). Some of them time things: a busy runner may
-      # fail one, so a failure is run once more; a second failure fails the job
+      # fail one. After a failure they must pass twice running: a fault that comes and goes is not let by on one good run (599)
       - name: The checks (make check)
         run: |
           . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
-          make check || { echo "::warning::make check failed; running it once more"; make check; }
+          make check || { echo "::warning::make check failed; it must now pass twice running"; make check && make check; }
 
       - name: The Move's programs and the module (make package)
         run: make package

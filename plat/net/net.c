@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -34,12 +35,20 @@
 
 typedef struct {
     int fd, ws, dying;                  /* dying: close once the queue out is empty */
+    int64_t seen;                       /* when anything last came or went on it, in ms (599) */
     char cors[80];                      /* the page elsewhere that this answer may be read by: one on this very computer, asking for a library (http) */
     uint8_t *in, *out, *msg;            /* bytes read and not yet used; bytes to write; a message being put together */
     size_t nin, cin, nout, cout, sent, nmsg, cmsg;
 } conn;
 
+#define IDLE_MS 15000                  /* a place that is no page's link, and says nothing for so long, is given to the next who asks */
 static conn C[MAXC];
+static int64_t now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
 static int g_listen = -1;
 static char g_www[512];
 static net_cb g_cb;
@@ -241,6 +250,10 @@ static void http(int i)
         int st = 0;
         if (len > POST_MAX) {
             reply(c, "413 Payload Too Large", "text/plain", "too large\n", 10);
+            return;
+        }
+        if (o && !from_ok) {                            /* (before its body is waited for: nobody else's sixty megabytes are kept, 599) */
+            reply(c, "403 Forbidden", "text/plain", "not from that page\n", 19);
             return;
         }
         if (c->nin < hn + len) {                        /* more of it is to come */
@@ -479,8 +492,12 @@ void net_poll(int timeout_ms)
 {
     struct pollfd pf[MAXC + 1];
     int map[MAXC + 1], n = 0, i;
+    const int64_t t0 = now_ms();
     if (g_listen < 0)
         return;
+    for (i = 0; i < MAXC; i++)
+        if (C[i].fd >= 0 && !C[i].ws && t0 - C[i].seen > IDLE_MS)
+            drop(i);
     pf[n].fd = g_listen, pf[n].events = POLLIN, map[n++] = -1;
     for (i = 0; i < MAXC; i++)
         if (C[i].fd >= 0) {
@@ -494,6 +511,14 @@ void net_poll(int timeout_ms)
             int one = 1;
             for (i = 0; i < MAXC && C[i].fd >= 0; i++)
                 ;
+            if (i == MAXC) {                            /* every place taken: the one that has been quiet longest, if it is no page's link and has been for a second (599) */
+                int k, old = -1;
+                for (k = 0; k < MAXC; k++)
+                    if (!C[k].ws && t0 - C[k].seen > 1000 && (old < 0 || C[k].seen < C[old].seen))
+                        old = k;
+                if (old >= 0)
+                    drop(old), i = old;
+            }
             if (i == MAXC)
                 close(fd);
             else {
@@ -503,7 +528,7 @@ void net_poll(int timeout_ms)
                 setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
                 memset(&C[i], 0, sizeof C[i]);
-                C[i].fd = fd;
+                C[i].fd = fd, C[i].seen = t0;
             }
         }
     }
@@ -523,7 +548,11 @@ void net_poll(int timeout_ms)
                 drop(i);
                 continue;
             }
+            if (c->dying)
+                c->nin = 0;                             /* (answered already, its answer still going: what it goes on sending is read and let go, 599) */
             r = recv(c->fd, c->in + c->nin, 65536, 0);
+            if (r > 0)
+                c->seen = t0;
             if (r == 0 || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
                 drop(i);
                 continue;

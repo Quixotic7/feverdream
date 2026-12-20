@@ -59,12 +59,17 @@ export function fileFor(name, floats) {
 }
 
 // ---------------------------------------------------------------- WAV
-export function wavFloat(data, rate = 44100, ch = 1) {  // 32-bit float; of two channels, data holds the left's frames and then the right's
-  const b = new Uint8Array(44 + data.length * 4), v = new DataView(b.buffer);
-  ch = ch === 2 ? 2 : 1;
-  b.set(enc.encode("RIFF"), 0); v.setUint32(4, 36 + data.length * 4, true); b.set(enc.encode("WAVEfmt "), 8); v.setUint32(16, 16, true);
+export function wavHead(count, rate = 44100, ch = 1) {   // the 44 bytes before the samples of a 32-bit float file: count samples in all
+  const b = new Uint8Array(44), v = new DataView(b.buffer);
+  b.set(enc.encode("RIFF"), 0); v.setUint32(4, 36 + count * 4, true); b.set(enc.encode("WAVEfmt "), 8); v.setUint32(16, 16, true);
   v.setUint16(20, 3, true); v.setUint16(22, ch, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 4 * ch, true); v.setUint16(32, 4 * ch, true); v.setUint16(34, 32, true);
-  b.set(enc.encode("data"), 36); v.setUint32(40, data.length * 4, true);
+  b.set(enc.encode("data"), 36); v.setUint32(40, count * 4, true);
+  return b;
+}
+export function wavFloat(data, rate = 44100, ch = 1) {  // 32-bit float; of two channels, data holds the left's frames and then the right's
+  ch = ch === 2 ? 2 : 1;
+  const b = new Uint8Array(44 + data.length * 4), v = new DataView(b.buffer);
+  b.set(wavHead(data.length, rate, ch), 0);
   if (ch === 2) { const n = data.length >> 1; for (let i = 0; i < n; i++) { v.setFloat32(44 + i * 8, data[i], true); v.setFloat32(48 + i * 8, data[n + i], true); } }
   else b.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), 44);
   return b;
@@ -101,9 +106,9 @@ export function wavRead(bytes) {
 
 // ---------------------------------------------------------------- zip
 let CRC = null;
-function crc32(b) {
+export function crc32(b, prev = 0) {                    // prev: what the bytes before these came to, for a file made in pieces
   if (!CRC) { CRC = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC[n] = c >>> 0; } }
-  let c = 0xFFFFFFFF;
+  let c = (prev ^ 0xFFFFFFFF) >>> 0;
   for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8);
   return (c ^ 0xFFFFFFFF) >>> 0;
 }
@@ -114,21 +119,21 @@ export function zipStore(files) {
   for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
 }
-// the same, as the pieces that make it: a Blob takes them as they are, so a song's stems are never held twice
+// the same, as the pieces that make it (a file may be in pieces itself: { name, parts, size, crc }): a Blob takes them as they are, so a song's stems are never held twice
 export function zipParts(files) {
   const parts = [], central = [];
   let at = 0;
   for (const f of files) {
-    const name = enc.encode(f.name), crc = crc32(f.data), h = new Uint8Array(30 + name.length), v = new DataView(h.buffer);
+    const name = enc.encode(f.name), crc = f.parts ? f.crc : crc32(f.data), len = f.parts ? f.size : f.data.length, h = new Uint8Array(30 + name.length), v = new DataView(h.buffer);
     v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, 0x0800, true); v.setUint16(8, 0, true); v.setUint32(10, 0x00210000, true);
-    v.setUint32(14, crc, true); v.setUint32(18, f.data.length, true); v.setUint32(22, f.data.length, true); v.setUint16(26, name.length, true);
+    v.setUint32(14, crc, true); v.setUint32(18, len, true); v.setUint32(22, len, true); v.setUint16(26, name.length, true);
     h.set(name, 30);
     const c = new Uint8Array(46 + name.length), w = new DataView(c.buffer);
     w.setUint32(0, 0x02014b50, true); w.setUint16(4, 20, true); w.setUint16(6, 20, true); w.setUint16(8, 0x0800, true); w.setUint32(12, 0x00210000, true);
-    w.setUint32(16, crc, true); w.setUint32(20, f.data.length, true); w.setUint32(24, f.data.length, true); w.setUint16(28, name.length, true); w.setUint32(42, at, true);
+    w.setUint32(16, crc, true); w.setUint32(20, len, true); w.setUint32(24, len, true); w.setUint16(28, name.length, true); w.setUint32(42, at, true);
     c.set(name, 46);
-    parts.push(h, f.data); central.push(c);
-    at += h.length + f.data.length;
+    parts.push(h, ...(f.parts || [f.data])); central.push(c);
+    at += h.length + len;
   }
   const cn = central.reduce((n, c) => n + c.length, 0), end = new Uint8Array(22), e = new DataView(end.buffer);
   e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cn, true); e.setUint32(16, at, true);

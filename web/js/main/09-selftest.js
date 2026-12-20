@@ -3142,9 +3142,13 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const mine = w.find(([n]) => n.startsWith("7 ")), kit = w.find(([n]) => n.startsWith("1 ")); out.stems = !!mine && !!kit && new Set(w.map(([, q]) => q.data.length)).size === 1 && w.every(([, q]) => q.ch === 2 && q.rate === 44100);
       if (out.stems) out.apart = peak(mine[1], 0, 15.5) === 0 && peak(mine[1], 16, 17) > 0.01 && peak(mine[1], 64, 65) > 0.01 && peak(mine[1], 34, 47) < 0.01 && peak(kit[1], 32, 48) > 0.01 && peak(kit[1], 0, 31) === 0;
       out.stemWords = /^EXPORTED \d+ STEMS? AS .*-STEMS\.ZIP, .* SECONDS EACH: \d+ BARS OF THE ARRANGEMENT\.$/.test(heard()); out.said2 = heard();
+      // called off part way: nothing saved, and the next one is made as ever (599)
+      got = null; node.port.postMessage({ save: "stems" }); await till(() => rendering && /^RENDERING THE SONG\.\.\. \d+ PERCENT$/.test(heard()), 200); renderStop = true; await till(() => !rendering, 100); await wait(150); out.off = !got && heard() === "THE EXPORT IS CALLED OFF. NOTHING WAS SAVED."; out.again = !!(await render("stems"));
+      // another project: nothing chosen, copied or waiting is of the one before
+      layWaits = [{}]; doneWaits = [{}]; arrMany = [{ t: 0, at: 0 }, { t: 1, at: 0 }]; arrCopy = { many: 2 }; noteCopy = {}; noteMany = { t: 0, c: 0, set: new Set(["0:1", "0:2"]) }; recLand = {}; projectGone(); out.gone = !layWaits.length && !doneWaits.length && !arrMany.length && !arrCopy && !noteCopy && !noteMany && !recLand;
     } finally { URL.createObjectURL = mk; HTMLAnchorElement.prototype.click = ck; }
     send("w_solo", t, 0); send("w_metro", metro); send("w_master", vol); await wait(200);
-    out.ok = ["laid", "song", "level", "where", "words", "stems", "apart", "stemWords"].every((q) => out[q]);
+    out.ok = ["off", "again", "gone", "laid", "song", "level", "where", "words", "stems", "apart", "stemWords"].every((q) => out[q]);
     window.fdSelfTest.render579Result = out; console.log("A RENDER page check", JSON.stringify(out));
     return out;
   },
@@ -4875,13 +4879,13 @@ if (window.fdSelfTest)
             flash = fl;                                 // (the restore's own words are not the test's)
             await new Promise((z) => setTimeout(z, 300));
           }
-          stLookBack(look);
+          stLookBack(look); selMode = false; arrMany = []; itemBox = null; manyGhost = null; noteMany = null; noteBox = null; noteCopy = null; arrCopy = null;
           for (let i = 0; i < 20 && S && (S.state[0] > 0 !== look.play || (S.state[8] & 2) > 0 !== look.rec); i++) await new Promise((z) => setTimeout(z, 100));
           restored.project = stSame(await stProject(), text);
           restored.look = stLookDiff(look, stLook());
           restored.ok = restored.project && restored.look.length === 0;
         } catch (e) { restored.threw = String(e && e.stack || e).slice(0, 300); }
-        if (r && typeof r === "object") r.restored = restored; else r = { ok: false, value: r, restored };
+        if (r && typeof r === "object") { r.restored = restored; if (r.ok === true && !restored.ok) { r.ok = false; r.not = (r.not ? r.not + "," : "") + "restored"; } } else r = { ok: false, value: r, restored };
       }
       return r;
     };

@@ -21,7 +21,7 @@ P="$D/projects/default"
 FAILED=0
 [[ -x "$SIM" ]] || { echo "ERROR: run make sim first" >&2; exit 1; }
 ok() { if [[ "$2" == 0 ]]; then echo "ok   $1  $3"; else echo "FAIL $1  $3"; FAILED=$((FAILED + 1)); fi; }
-clean() { mkdir -p "$P" build/shots; rm -f "$P/project.json" "$P/project.json.bak" "$P/project.json.tmp" "$D/project.json" "$P"/project.json.unread*; }
+clean() { mkdir -p "$P" build/shots; rm -f "$P/project.json" "$P/project.json.bak" "$P/project.json.tmp" "$D/project.json" "$P"/project.json.unread* "$P"/project.json.format*; }
 whole() { node -e 'const fs=require("fs");let n=0;for(const f of process.argv.slice(1)){try{const j=JSON.parse(fs.readFileSync(f,"latin1"));if(j.tracks&&j.tracks.length===8)n++}catch{}}process.exit(n?0:1)' "$@"; }
 size() { wc -c < "$1" | tr -d ' '; }
 
@@ -45,6 +45,11 @@ grep -q "MADE BY A LATER ONE" "$P/project.json.unread2"; A=$?
 whole "$P/project.json"; B=$?
 ok "a project made by a later version is not written over: it is kept beside the one saved" $((A + B)) ""
 
+sed 's/"feverdream":6/"feverdream":5/' "$P/project.json" > "$P/five" && mv "$P/five" "$P/project.json"      # a project of the format before
+FD_DATA="$D" "$SIM" tests/keep2.txt build/shots > /dev/null 2>&1; FD_DATA="$D" "$SIM" tests/keep2.txt build/shots > /dev/null 2>&1
+grep -q '"feverdream":5' "$P/project.json.format5" && grep -q '"feverdream":6' "$P/project.json"; A=$?
+ok "a project an earlier version made: its file is kept as it was, however often it is saved after (599)" $A ""
+
 rm -f "$P/project.json"
 FD_DATA="$D" "$SIM" tests/keep2.txt build/shots > /dev/null 2>&1; A=$?
 ok "the project file gone: the one from the save before opens" $A ""
@@ -67,6 +72,6 @@ for i in $(seq 1 $N); do
 done
 ok "killed outright at $N moments while it edited and saved: a whole project was there every time" $BAD "$KILLED of $N runs were still going when they were killed; $BAD times neither file was whole"
 
-rm -f "$P/project.json" "$P/project.json.bak" "$P/project.json.tmp" "$P"/project.json.unread*
+rm -f "$P/project.json" "$P/project.json.bak" "$P/project.json.tmp" "$P"/project.json.unread* "$P"/project.json.format*
 if [[ "$FAILED" == 0 ]]; then echo "all passed"; else echo "$FAILED FAILED"; fi
 exit "$FAILED"

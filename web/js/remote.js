@@ -54,6 +54,7 @@ export class RemotePort {
   postMessage(m) {
     const id = (m.id ?? 0) >>> 0;
     if (m.k && this.old) return this.no(id, 4, OLD);     // a host this page cannot speak to: nothing is sent
+    if ((m.projDo || m.save) && this.met && !this.up) return this.no(0, 4, DOWN);      // (a project opened, forgotten, or the Move left: never kept to be done when it is found again, 599)
     if (m.k && this.met && !this.up) return this.no(id, 4, DOWN);     // the engine is out of reach: a change made now would land late, or not at all. It is not kept
     if (m.k) {                                          // a command: the record, its id in seq, then its blob. Its number comes from the engine's own list
       const blob = m.blob ? new Uint8Array(m.blob.buffer || m.blob, m.blob.byteOffset || 0, m.blob.byteLength) : null;

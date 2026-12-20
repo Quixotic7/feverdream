@@ -15,11 +15,17 @@ import { fileURLToPath } from "node:url";
 const web = dirname(fileURLToPath(import.meta.url)), root = join(web, "..");
 const HEAD = "// SPDX-License-Identifier: MPL-2.0\n// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not\n// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.\n";
 const parts = readdirSync(join(web, "js/main")).filter((f) => /\.js$/.test(f)).sort();
-writeFileSync(join(web, "js/main.js"), parts.map((f, i) => {
+const joined = parts.map((f, i) => {
   const text = readFileSync(join(web, "js/main", f), "utf8");
   if (!text.startsWith(HEAD)) throw new Error("web/js/main/" + f + " does not begin with the project's notice");
   return i ? text.slice(HEAD.length) : text;
-}).join(""));
+}).join("");
+if (process.argv.includes("--check")) {                 // is main.js its parts joined, as it is kept in the repository? Nothing is written
+  if (readFileSync(join(web, "js/main.js"), "utf8") !== joined) { console.error("FAIL web/js/main.js is not its parts joined: it was edited by itself, or a part without it. Run make web, and look at what changes"); process.exit(1); }
+  console.log("ok   web/js/main.js is its " + parts.length + " parts joined");
+  process.exit(0);
+}
+writeFileSync(join(web, "js/main.js"), joined);
 console.log("joined web/js/main.js from " + parts.length + " parts in web/js/main");
 if (process.argv.includes("--main")) process.exit(0);
 // the engine's files, one a line: the same list the Makefile's ENGINE_SRC reads

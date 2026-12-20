@@ -2463,6 +2463,12 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const s130 = new Uint8Array(1 + 8 + 2), w = new DataView(s130.buffer); s130[0] = 130; w.setUint32(1, 99, true); w.setUint32(5, 8, true); s130.set([123, 125], 9);
   P.got(s130);
   const ans = got.filter((q) => q.answer).map((q) => q.answer), snap = got.find((q) => q.snapshot), up = got.find((q) => q.link === "up");
+  {   // out of reach: a project opened, forgotten, the Move left, a save, are answered and not kept to be done once it is found again (docs/M0-AUDIT.md 599)
+    const Q = new RemotePort("ws://y/ws"), gq = [], sock = () => socks[socks.length - 1]; Q.onmessage = ({ data }) => gq.push(data); Q.got(hello(PROTO)); const s1 = sock(); s1.readyState = 3; s1.onclose(); gq.length = 0;
+    Q.postMessage({ projDo: { what: 4, name: "SONG" } }); Q.postMessage({ save: "file" }); const told = gq.filter((q) => q.answer && !q.answer.ok && q.answer.words).length;
+    Q.open(); Q.got(hello(PROTO)); const kinds = sock().sent.map((b) => b[0]);
+    ok("while the engine is out of reach a project's order and a save are refused in words, and not done when it is found again", told === 2 && !kinds.includes(10) && !kinds.includes(4), told + " told; sent once found: " + kinds.join(" "));
+  }
   ok("remote.js: the page's ids go out as seq; 142 is read as seq, code, result, rev, words; 130 as revision, epoch, text; the hello's epoch is passed on",
     PROTO === 4 && sentSeq.join() === "41,42" && ans.length === 1 && ans[0].id === 41 && ans[0].code === 2 && !ans[0].ok && ans[0].result === -1 && ans[0].rev === 99 && ans[0].words === "busy!"
       && !!snap && snap.epoch === 8 && snap.rev === 99 && new TextDecoder().decode(snap.snapshot) === "{}" && !!up && up.epoch === 7, JSON.stringify({ sentSeq, ans, snap: snap && { epoch: snap.epoch, rev: snap.rev } }));
