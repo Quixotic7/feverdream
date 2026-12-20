@@ -170,14 +170,14 @@ async function run() {
         if (e.data.link === "old") { link = "old"; say("THIS PAGE IS OLDER THAN THE ENGINE IT FOUND. RELOAD THE PAGE."); }      // a host of another protocol: nothing is sent to it (js/remote.js)
         else if (e.data.link) {                         // the engine over the socket: found, or out of reach (it plays on by itself)
           link = e.data.link;
-          if (link === "up") { if (runSeen && e.data.run !== runSeen) { projectGone(); epochSeen = null; } runSeen = e.data.run; }      // (launched again since: its projects are numbered from one again, so the number says nothing, 599)
+          if (link === "up") { epochOwn = 0; if (runSeen && e.data.run !== runSeen) { projectGone(); epochSeen = null; } runSeen = e.data.run; }      // (launched again since: its projects are numbered from one again, so the number says nothing, 599)
           let anew = false;                             // found again: it is told again that this page listens, unless it was launched again since: then it has its own sound, until LISTEN is clicked (docs/M0-AUDIT.md 213)
           if (link === "up") { anew = lis.want && lis.run !== e.data.run; lis.host = e.data.run; if (anew) listenStop("quiet"); else if (lis.want) listenTell(); }
           say(link === "up" ? "CONNECTED TO THE ENGINE ON " + engineName() + ". THIS PAGE CONTROLS IT." + (anew ? " IT WAS STARTED AGAIN AND HAS ITS OWN SOUND. CLICK LISTEN TO HEAR IT HERE." : "") : "LOST THE ENGINE ON " + engineName() + ". IT PLAYS ON BY ITSELF. LOOKING FOR IT.");
         }
         // the project: whole, as its file's text, then the pieces that change. The page changes it only by sending commands
         if (e.data.snapshot) {                          // the project whole; another epoch is another project (opened, made new, the demo, a file loaded, wherever): what waited on the one before is forgotten (449)
-          if (e.data.epoch !== undefined) { if (epochSeen != null && e.data.epoch !== epochSeen) projectGone(); epochSeen = e.data.epoch; }
+          if (e.data.epoch !== undefined) { if (e.data.epoch !== epochSeen) { if (epochSeen != null && performance.now() >= epochOwn) projectGone(); epochOwn = 0; } epochSeen = e.data.epoch; }      // (one this page opened or made: forgotten as it did, 600)
           model = fromSnapshot(utf8.decode(e.data.snapshot));
           if (e.data.rev !== undefined) model.rev = e.data.rev;     // (the revision it stands at: a command's answer is shown once the copy reaches its own)
         }
@@ -202,10 +202,9 @@ async function run() {
           if (clipboard && clipboard.kind === "clip") clipboard = null;      // (the engine forgets the clip it held with the project: 366)
           const back = e.data.why === "restore";
           if (e.data.loaded) {
-            projectGone();
-            arrClip.fill(-1); selArr = null; arrMany = []; noteMany = null; doneWaits = []; selPt = null; selPts = null; rollKey = -1; select(0, 0); fixPitch = true;
+            projectGone(); epochOwn = Infinity;
+            select(0, 0); fixPitch = true;
             if (!back) dropSamples();                   // another project: the sound files loaded into the last one do not belong to it
-            missTold = -1;
             if (!back && bundleIn) { const b = bundleIn; bundleIn = null; feedBundle(b); }       // one opened with its sounds: they go in now
             const nb = e.data.notes | 0;                // what could not be brought across as it was
             say(nb & 16 ? "OPENED. IT IS MORE THAN " + (engine ? engineName() : "THIS ENGINE") + " CAN PLAY AT ONCE, SO SOME OF ITS EFFECTS ARE SWITCHED OFF. THEY ARE STILL IN IT: TAKE SOMETHING OUT AND SWITCH THEM ON AGAIN."
@@ -418,7 +417,7 @@ function gotProject(bytes, why) {
 async function exportBundle(bytes) {
   try {
     say("GATHERING THE PROJECT'S SOUNDS...");
-    const proj = fromSnapshot(utf8.decode(bytes)), got = new Map();
+    const proj = fromSnapshot(utf8.decode(bytes)), got = new Map(), no = projNo;
     for (const r of refsOf(proj)) {
       const key = r.t + ":" + r.slot, mine = r.zone ? null : userSamples.get(key);
       if (r.zone && !engine) {                         // a ZONES' sound kept in this browser, under the name its zone gives it
@@ -431,6 +430,7 @@ async function exportBundle(bytes) {
       const res = await fetch("./sound/" + r.t + "/" + r.slot, { cache: "no-store" });
       if (res.ok) got.set(key, { file: r.ref.startsWith("proj:") ? r.ref.slice(5) : r.ref.replace(/^.*[\/\\]/, ""), bytes: new Uint8Array(await res.arrayBuffer()) });
     }
+    if (no !== projNo) return otherSaid("NOTHING WAS EXPORTED");      // (the sounds gathered last could be the other's)
     const name = (proj.name || "feverdream-project").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "feverdream-project", b = bundle(bytes, got, name);
     hand(new Blob([b.zip], { type: "application/zip" }), name + ".zip");
     say("EXPORTED " + name.toUpperCase() + ".ZIP WITH " + b.kept + (b.kept === 1 ? " SOUND" : " SOUNDS") + " INSIDE, " + Math.round(b.zip.length / 1024) + " KB."
@@ -440,12 +440,14 @@ async function exportBundle(bytes) {
 // the sounds of a bundle just opened, each into the places the project names it at
 let bundleIn = null;
 async function feedBundle(b) {
+  const no = projNo;
   let n = 0, bad = 0;
   for (const r of refsOf(b.model)) {
     const bytes = r.ref.startsWith("proj:") ? b.sounds.get(r.ref.slice(5)) : null;
     if (!bytes) continue;
     try {
       const s = await decodeSound(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), false, sndSecs(b.model.tracks[r.t]));
+      if (no !== projNo) return;                        // (another project was opened before its sounds were in)
       if (r.zone) { const q = { data: s.data, n: s.n, ch: s.ch }; zoneSnd.set(r.ref, q); if (KEEP) kvPut("zsnd:" + r.ref, q); }       // a ZONES' sound: kept by its name, as a zone's own is
       else putSound(r.t, r.slot, s.data, nameOf(r.ref), s.ch, true);
       n++;
@@ -467,13 +469,13 @@ function cleanSounds() {
 }
 // Missing sounds, found again: sound files are chosen, and each goes into every place that misses a sound of its name.
 async function findSounds(files) {
-  const want = missingList();
+  const want = missingList(), no = projNo;
   let n = 0;
   const left = new Set(want.map((r) => nameOf(r.ref)));
   for (const f of files) {
     const key = nameOf(f.name), places = want.filter((r) => nameOf(r.ref) === key);
     if (!places.length) continue;
-    try { const s = await decodeSound(await f.arrayBuffer(), false, Math.max(...places.map((r) => sndSecs(model.tracks[r.t])))); for (const r of places) { putSound(r.t, r.slot, s.data, key, s.ch, true); n++; } left.delete(key); } catch {}
+    try { const s = await decodeSound(await f.arrayBuffer(), false, Math.max(...places.map((r) => sndSecs(model.tracks[r.t])))); if (no !== projNo) return otherSaid(); for (const r of places) { putSound(r.t, r.slot, s.data, key, s.ch, true); n++; } left.delete(key); } catch {}
   }
   say(n ? "FOUND " + n + (n === 1 ? " SOUND." : " SOUNDS.") + (left.size ? " STILL MISSING: " + [...left].join(", ").slice(0, 70) + "." : " NOTHING IS MISSING NOW.")
     : want.length ? "NONE OF THOSE FILES HAS THE NAME OF A MISSING SOUND. MISSING: " + [...left].join(", ").slice(0, 70) + "." : "NOTHING IS MISSING.");
@@ -569,10 +571,11 @@ async function audioRec() {
   }
   if (st >= 4) return say("THE LAST RECORDING IS STILL BEING PUT AWAY. TRY AGAIN IN A MOMENT.");
   if (tr(t).type !== 3) return say(trackName(t) + " IS NOT AN AUDIO TRACK. SOUND IS RECORDED INTO AN AUDIO TRACK'S CLIP.");
-  const from = 4, needs = recNeedsMic(t);            // what comes into the track: its Audio From, and what is sent to it
+  const no = projNo, from = 4, needs = recNeedsMic(t);            // what comes into the track: its Audio From, and what is sent to it
   let late = 0;
   if (needs && !engine) {                            // the input is this computer's
     if (!(await micOpen())) return;
+    if (no !== projNo) return otherSaid("NOTHING IS BEING RECORDED");
     late = mic.late;
   }
   send("w_audiorec", t, c, 1, from, late);

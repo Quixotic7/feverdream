@@ -3308,6 +3308,43 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.record593Result = out; console.log("RECORDING ONTO THE TIMELINE page check", JSON.stringify(out));
     return out;
   },
+  // Another project opened while something for the one before is on its way (docs/M0-AUDIT.md 600): the demo put in by its command alone, as one opened at the
+  // Move reaches the page. A sound file being read, a kit's sounds, a microphone asked for: none reaches the new project; what was chosen and what waited is let go;
+  // a project this page opens with its own sounds still gets them, though its epoch comes after it. -> fdSelfTest.other600Result
+  other600: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, till = async (f, ms = 6000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await wait(30); return !!f(); }, heard = () => (flash && flash.text) || "";
+    const elsewhere = async () => { const e = epochSeen; send("w_demo"); await till(() => epochSeen !== e); await wait(60); };
+    const snd = new Float32Array(4410).map((_, i) => Math.sin(i / 9) * 0.5), wav = wavFloat(snd), file = (name) => ({ name, arrayBuffer: async () => wav.buffer.slice(0) }), holds = (n) => JSON.stringify(model.tracks).includes(n) || [...userSamples.values()].some((q) => q.name === n);
+    const own = Object.getOwnPropertyDescriptor(ac, "decodeAudioData"), dec = ac.decodeAudioData.bind(ac), slow = (ms) => { ac.decodeAudioData = async (b) => { await wait(ms); return dec(b); }; }, mic0 = micOpen, put0 = putSound; let puts = 0;
+    if (showMaster) { showMaster = false; strip = -1; }
+    try {
+      projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(500);
+      const t = model.tracks.findIndex((q) => q.type === 2); select(t, 0); await wait(200);
+      const slot = curSlot(t);
+      // a file let go on a pad: in, when nothing else happens; not in the project that came meanwhile
+      slow(60); await loadFile(file("STAYS600.wav")); out.lands = await till(() => holds("STAYS600"));
+      slow(700); const p1 = loadFile(file("GOES600.wav")); await wait(80); await elsewhere(); out.came = !holds("STAYS600") || "the old project is still there"; await p1; await wait(250);
+      out.file = !holds("GOES600"); out.fileSaid = heard() === "ANOTHER PROJECT WAS OPENED MEANWHILE. NOTHING WAS CHANGED IN IT.";
+      // a kit's own sound, on its way into the place that names it
+      S.state[16 + t * 20 + 19] = 65535; const dv = slotDev(t, slot); dv.path = "page:KIT600"; const p2 = feedSounds({ t, name: "K", what: "KIT", wants: [{ slot, path: "page:KIT600", name: "KIT600", wav: new Uint8Array(wavFloat(snd, 48000)) }] });
+      putSound = (...a) => { puts++; return put0(...a); };
+      await wait(80); const began = kitBusy; await elsewhere(); await p2; await wait(200); out.kit = began && !puts && !kitBusy; putSound = put0;
+      // the microphone asked for, and allowed only after
+      send("w_tracktype", 6, 3); await till(() => tr(6).type === 3); select(6, 0); await wait(100);
+      micOpen = async () => { await wait(500); mic = { late: 0, stream: null, src: null }; return true; }; const p3 = audioRec(); await wait(60); await elsewhere(); await p3; mic = null; await wait(200); out.mic = /NOTHING IS BEING RECORDED\.$/.test(heard()) && recState() === 0; micOpen = mic0;
+      // what was chosen and what waited
+      pendingKit = { t, until: now + 4000, rev: -1, seen: 0, wants: [] }; pendingFit = { t, c: 0, until: now + 2000 }; padRecAsk = { t, pad: 0, at: performance.now() }; selPt = { t, id: 0, pos: 0 }; selPts = { t, id: 0, pos: new Set([0]) }; rollKey = 40; arrClip[2] = 5;
+      await elsewhere(); out.letGo = !pendingKit && !pendingFit && !padRecAsk && !selPt && !selPts && rollKey < 0 && arrClip[2] < 0;
+      // a project opened here with its own sounds, read slower than its epoch comes
+      select(t, 0); slow(60); await loadFile(file("STAYS600.wav")); await till(() => holds("STAYS600")); await wait(200);
+      const text = new TextDecoder().decode(await stProject()), ref = /"((?:page|proj)[^"]*STAYS600[^"]*)"/.exec(text), next = text.split(ref ? ref[1] : "?").join("proj:OWN600.wav"), data = new TextEncoder().encode(next);
+      slow(600); bundleIn = { model: fromSnapshot(next), sounds: new Map([["OWN600.wav", new Uint8Array(wav)]]) }; node.port.postMessage({ load: data, name: "OWN600", why: "file" }, [data.buffer]);
+      out.ownSounds = !!ref && await till(() => /^OPENED WITH 1 SOUND FROM ITS OWN FOLDER\.$/.test(heard())) && [...userSamples.values()].some((q) => q.name === "OWN600");
+    } finally { if (own) Object.defineProperty(ac, "decodeAudioData", own); else delete ac.decodeAudioData; micOpen = mic0; putSound = put0; mic = null; }
+    out.ok = ["lands", "came", "file", "fileSaid", "kit", "mic", "letGo", "ownSounds"].every((k) => out[k] === true);
+    window.fdSelfTest.other600Result = out; console.log("ANOTHER PROJECT MEANWHILE page check", JSON.stringify(out));
+    return out;
+  },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
   // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
   top567: async () => {
@@ -4826,7 +4863,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

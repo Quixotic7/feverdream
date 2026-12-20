@@ -18791,3 +18791,24 @@ Left as they are: Record with an empty timeline starts the other tracks' chosen 
 that plays its session is written into its clip with KNOBS: LANES (518), which is said as it is written. Not done: a slot with no clip but a shape of its own still records one
 bar on the Move; the cost of many lanes on the Move is not measured.
 Tests: `tests/open599.txt`, `clip-test`, `seq-test`, `web/host-test.mjs`, `web/test.mjs`, `scripts/powerloss.sh`, self-test `render579`.
+
+## 600. Nothing of the project before reaches the next (refactor phase 3b, step 0)
+
+`docs/REFACTOR-SPEC.md`, phase 3b, approved by the owner on 19 December 2026. A sound file let go on a pad, a kit's sounds on their way, a microphone asked for: with another project opened before they
+were done, they went into that one. Shown by the self-test on beta 23's page, where all three and the choices kept fail.
+
+- `projNo`: one more at every `projectGone()`. Work that waits keeps it as it began, and stops if it is another when it goes on; asked for by hand, it says "ANOTHER PROJECT WAS OPENED MEANWHILE." and
+  what was not done. One list of what is let go, not two: `projectGone()` has `pendingKit`, `pendingFit`, `padRecAsk`, `selPt`, `selPts`, `rollKey`, `arrClip` and `missTold` too, and what `loaded` had of its own is gone, but for
+  `select(0, 0)` and `fixPitch`, which are only for a project the page opens or makes.
+- `epochOwn`: a project the page opens is told of twice, by `loaded` and by its new epoch after it. The second was taken for another project again; it would now have stopped the sounds a project brings with it.
+  After `loaded` the next epoch is its own, always; after NEW PROJECT and THE DEMO for a second, since a command may never be done. A link found again starts afresh.
+
+**Every place that waits and then writes**, and what was done:
+- Stopped: `feedSounds`, `feedBundle`, `findSounds`, `loadFile`, `zonesLoadFiles`, `soundDrop`, `loadFar`, a sound of the project loaded from the browser, `audioRec`, `padRecMenu`, `audioFromMenu`, `monitorSet`. `kitTryOn` and
+  `loadMoveKit` by `kitSeq`, which `projectGone()` now moves on.
+- Stopped too, for they ask the engine for sounds by their place, which is another project's by then: `saveChain`, `savePreset`, `saveKit`, `copyDevice`, `libSave`, `exportBundle`, and both exports.
+- Right as they are: `multiHand` and `zonesHand` ask at each sound whether the track still plays what they bring; the dice and a hold end with the drag; the two zooms and the renames touch no project; `layStrip`'s timer only lets a
+  note go; `manyCopy` and `notesPaste` wait for an answer, and those are let go. `filesToLib` keeps files in My Samples.
+**Found, and left for a decision**: a list or a name box open when another project comes in stays open, and what is chosen in it is done to the new one; a command sent in the moment between the
+Move's change and the page hearing of it reaches the new project (nothing in a command says which project it is for).
+Test: self-test `other600` (84 now).

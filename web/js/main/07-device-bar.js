@@ -857,10 +857,12 @@ async function soundDrop(q, t) {
   const spot = audioSpot(t);                             // (a slot, an item, a place on the timeline: 565)
   if (!spot) return say(arrange ? WRITING_WHY.toUpperCase() + "." : "THAT SLOT OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PUT IN IT.");
   if (engine && !/^(page|proj|builtin):/.test(q.path)) return void audioInto(t, spot, q.name, (at) => send("w_padfile", t, at, q.path), q.path);      // a file on the engine's own computer: the clip points at it where it is
-  const wav = await soundWav(q);
+  const no = projNo, wav = await soundWav(q);
+  if (no !== projNo) return otherSaid();
   if (!wav) return say("COULD NOT GET " + q.name + " OUT OF ITS SAMPLER.");
   try {
     const buf = await decodeSound(wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength));
+    if (no !== projNo) return otherSaid();
     audioInto(t, spot, q.name, (at) => {
       keepFile(t, at, { t, slot: at, name: q.name, data: buf.data.slice(), ch: buf.ch });
       keepSamples(); dirty = true;
@@ -878,7 +880,8 @@ const libWhy = (st) => (st === 409 ? "THERE IS ONE OF THAT NAME ALREADY." : st =
 const fileName = (s) => String(s).replace(/[\/\\:*?"<>|]/g, " ").replace(/[^ -~]/g, "").replace(/\s+/g, " ").trim().replace(/^\.+|\.+$/g, "").slice(0, 60);
 async function libSave(q, folder) {
   say("KEEPING " + q.name + " IN MY SAMPLES...");
-  const wav = await soundWav(q), base = fileName(q.name) || "SOUND";
+  const no = projNo, wav = await soundWav(q), base = fileName(q.name) || "SOUND";
+  if (no !== projNo) return otherSaid("NOTHING WAS KEPT");
   if (!wav) return say("COULD NOT GET " + q.name + " OUT OF ITS SAMPLER" + (engine ? ": ONLY A WAV FILE CAN BE COPIED FROM THERE." : "."));
   for (let n = 1; n <= 20; n++) {
     const file = base + (n > 1 ? " " + n : "") + ".wav", st = await libPost("put", (folder ? folder + "/" : "") + file, wav);

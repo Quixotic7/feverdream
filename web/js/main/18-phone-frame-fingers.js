@@ -521,11 +521,12 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
   if (showMaster && strip >= 0) return fileOnStrip(file);     // (the picker answering while a return or the master is shown: X3, 352)
   if (model && isZones(sel.t)) return zonesLoadFiles(sel.t, [file]);
   if (isInstrument(file.name)) return say("AN INSTRUMENT NEEDS ITS RECORDINGS TOO. LOAD ITS WHOLE FOLDER: MULTISAMPLE IN THE BROWSER, LOAD A FOLDER.");
-  const t = sel.t, T = tr(t);      // (the track as the file was let go: reading it takes a moment, and another may be chosen meanwhile, 591)
+  const no = projNo, t = sel.t, T = tr(t);      // (the track as the file was let go: reading it takes a moment, and another may be chosen meanwhile, 591)
   if (T.type === 4) { say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST."); return; }
   if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
   try {
     const buf = await decodeSound(await file.arrayBuffer(), wavesLike(model.tracks[t]), sndSecs(model.tracks[t])), n = buf.n, data = buf.data, ch = buf.ch;
+    if (no !== projNo) return otherSaid();
     if (T.type === 3) {                                // an audio track: into the chosen clip, which is made as long as the sound
       const nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
       audioInto(t, spot || ownSpot(t), nm2 + (buf.length > n ? " (ITS FIRST FOUR MINUTES)" : ""), (at) => {

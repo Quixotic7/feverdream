@@ -64,11 +64,12 @@ function saveChainAsk(t) {
   rename(t, ...devNameAt(), { save: "synthchain", def: freeName(devName(t) || trackName(t), library.presets.filter((q) => isChain(q) && q.device === p.device).map((q) => q.name)), what: p.device + " RACK" });
 }
 async function saveChain(t, name) {
-  const p = model && chainOf(model, t, CAT, name);
+  const p = model && chainOf(model, t, CAT, name), no = projNo;
   if (!p) return say(trackName(t) + " IS NOT A SYNTH TRACK NOW.");
   const entry = { name: p.name, kind: "chain", device: p.device, text: p.text }, got = p.ref ? await gatherSound(t, p.slot, p.ref) : "points";
   if (got && got.wav) entry.sound = got;
   for (const r of p.refs || []) { const g2 = await gatherSound(t, r.slot, r.ref); if (g2 && g2.wav) (entry.sounds = entry.sounds || []).push({ slot: r.slot, ...g2 }); }      // an ELASTICAT's other sounds
+  if (no !== projNo) return otherSaid(entry.name + " WAS NOT SAVED");
   const had = library.presets.some((q) => sameName(q.name, entry.name) && q.device === entry.device && isChain(q)), n = tr(t).ins.filter((q) => q).length;
   merge(library, { presets: [entry], kits: [] }); keepLibrary();
   send("w_devname", t, entry.name);                     // the instrument is called what it was saved as
@@ -76,11 +77,12 @@ async function saveChain(t, name) {
   say((had ? "REPLACED YOUR RACK " : "SAVED YOUR RACK ") + entry.name + ": " + entry.device + " WITH " + (n || "NO") + (n === 1 ? " EFFECT" : " EFFECTS") + (got === null ? ". ITS SOUND IS MISSING AND IS NOT IN IT." : ". IT IS IN THE BROWSER, UNDER YOUR RACKS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
 }
 async function savePreset(t, place, name, pad = 0) {
-  const p = presetOf(model, t, place, CAT, name, pad);
+  const p = presetOf(model, t, place, CAT, name, pad), no = projNo;
   if (!p) return say("THERE IS NOTHING THERE TO SAVE NOW.");
   const entry = { name: p.name, kind: p.kind, device: p.device, text: p.text }, got = p.ref ? await gatherSound(t, p.slot, p.ref) : "points";
   if (got && got.wav) entry.sound = got;
   for (const r of p.refs || []) { const g2 = await gatherSound(t, r.slot, r.ref); if (g2 && g2.wav) (entry.sounds = entry.sounds || []).push({ slot: r.slot, ...g2 }); }      // an ELASTICAT's other sounds
+  if (no !== projNo) return otherSaid(entry.name + " WAS NOT SAVED");
   const had = library.presets.some((q) => sameName(q.name, entry.name) && q.device === entry.device);
   merge(library, { presets: [entry], kits: [] }); keepLibrary();
   if (p.kind === "instrument" || p.kind === "sampler") send("w_devname", t, entry.name);      // the instrument is called what it was saved as
@@ -91,7 +93,9 @@ async function saveKit(t, name, chain = false) {
   const k = kitOf(model, t, name, chain), sounds = [], what = chain ? "RACK" : "KIT";
   if (!k) return say(trackName(t) + " IS NOT A KIT.");
   let lost = 0;
+  const no = projNo;
   for (const r of k.refs) { const got = await gatherSound(t, r.slot, r.ref); if (got && got.wav) sounds.push({ slot: r.slot, ...got }); else if (got === null) lost++; }
+  if (no !== projNo) return otherSaid(k.name + " WAS NOT SAVED");
   const one = { name: k.name, text: k.text, sounds }, had = library.kits.some((q) => sameName(q.name, one.name) && kitKind(q.text).chain === chain);
   merge(library, { presets: [], kits: [one] }); keepLibrary();
   send("w_devname", t, one.name);                       // the rack is called what it was saved as
@@ -341,7 +345,7 @@ function kitTryWatch() {                                 // anything else chosen
 }
 // A kit's or a preset's own sounds, each into the place that names it and that the engine could not find a sound for
 async function feedSounds(f) {
-  const t = f.t, L = model.tracks[t].devices, at = (slot) => model.tracks[t].type === 0 ? { path: poolOf(model.tracks[t])[slot] } : smpLike(model.tracks[t]) ? find(L, "src") : slotDev(t, slot);      // (an ELASTICAT: the place of its sixteen)
+  const no = projNo, t = f.t, L = model.tracks[t].devices, at = (slot) => model.tracks[t].type === 0 ? { path: poolOf(model.tracks[t])[slot] } : smpLike(model.tracks[t]) ? find(L, "src") : slotDev(t, slot);      // (an ELASTICAT: the place of its sixteen)
   let n = 0, bad = 0;
   kitBusy = true;
   try {
@@ -350,6 +354,7 @@ async function feedSounds(f) {
       if (!have || have.path !== s.path || !missing(t, s.slot)) continue;
       try {
         const raw = wavRead(s.wav), w = raw && raw.rate === 44100 ? raw : ac ? await decodeSound(s.wav.buffer.slice(s.wav.byteOffset, s.wav.byteOffset + s.wav.byteLength)) : raw;
+        if (no !== projNo) return;                      // (the kit was the project before's)
         if (w) { putSound(t, s.slot, w.data, s.name, w.ch, true); n++; } else bad++;
       } catch { bad++; }
     }
@@ -505,13 +510,21 @@ function answered(a) {
   landWatch();
 }
 // FILE > NEW PROJECT and THE DEMO: the project replaced, and everything this page kept of the one before forgotten (449)
-function projectReplaced(cmd, words) { send(cmd); node.port.postMessage({ fresh: true }); projectGone(); dropSamples(); select(0, 0); fixPitch = true; say(words); }
+function projectReplaced(cmd, words) { send(cmd); node.port.postMessage({ fresh: true }); projectGone(); epochOwn = performance.now() + 1000; dropSamples(); select(0, 0); fixPitch = true; say(words); }
 // a project opened, made new or replaced: what waited on the one before is forgotten, nothing said of it (431, 432)
 // a refusal as an engine answers it, for the self-tests that stand in for one: the command posted, its code, its words
 const fakeNo = (m, code, words) => ({ data: { answer: { id: (m && m.id) >>> 0, ok: false, code, result: -1, rev: 0, words } } });
 // (and, as one opened at the Move reaches the page by its epoch: the commands waiting for answers, a kit's take-off and the kit heard,
 // silently, and a drag in progress, dropped with its end not sent; the next edit is a step of undo of its own. Notes held on keys stay)
+// Work that waits (a file read, a sound fetched, the browser asked for the microphone) keeps projNo as it began, and asks when it goes on:
+// another number is another project, and nothing of the one before is put into it (docs/M0-AUDIT.md 600). epochOwn: until when the next new
+// epoch is of a project this page opened or made itself, which projectGone was called for already: what was begun for it since is kept. One opened here
+// is always followed by its epoch, however slow the way; one asked to be made may never be, so it is waited for a second at the most
+let projNo = 0, epochOwn = 0;
+const otherSaid = (words = "NOTHING WAS CHANGED IN IT") => say("ANOTHER PROJECT WAS OPENED MEANWHILE. " + words + ".");
 function projectGone() {
+  projNo++; kitSeq++;                                   // (kitSeq: a kit being fetched to be heard or loaded is neither)
+  pendingKit = null; pendingFit = null; padRecAsk = null; selPt = null; selPts = null; rollKey = -1; arrClip.fill(-1); missTold = -1;
   peaksKept.clear(); delete ui.abwd; arrY = 0;                             // (another project: the arranger's zoom is its own step again, 513, and its rows from the top, 557)
   landWaits = []; recNews = []; pending.clear();
   layWaits = []; doneWaits = []; arrWait = null; recLand = null; recSeen = null; ownTo = null;      // (.. and a sound on its way into a clip, what follows a command, what is chosen and what is copied: of the project before, 599)
@@ -537,7 +550,7 @@ function pasteTrack(to) {
   say(was + " IS NOW A COPY OF " + nm + (to < 0 ? ": ITS EFFECTS, MIX, MACROS, MODULATORS AND CLIPS." : ": ITS INSTRUMENT, SOUNDS, EFFECTS, MIX AND CLIPS.") + " UNDO BRINGS BACK WHAT IT WAS.");
 }
 async function copyDevice(place = seldev === "rack" ? "kit" : chosenMfx() >= 0 ? 64 + chosenMfx() : chosenEffect()) {
-  const t = sel.t, T = tr(t);
+  const t = sel.t, T = tr(t), no = projNo;
   if (!model) return;
   if (showMaster && strip >= 0) {                       // a return's or the master's chosen effect: copied as a track's effect is (264, 266)
     const P0 = shownFx() >= 0 ? stripPlaces(strip)[shownFx()] : null, p = P0 && presetOfFx(P0.dev, CAT, "");
@@ -549,6 +562,7 @@ async function copyDevice(place = seldev === "rack" ? "kit" : chosenMfx() >= 0 ?
     const k = kitOf(model, t, devName(t) || trackName(t)), sounds = [];
     if (!k) return say(trackName(t) + " IS NOT A KIT.");
     for (const r of k.refs) { const got = await gatherSound(t, r.slot, r.ref); if (got && got.wav) sounds.push({ slot: r.slot, ...got }); }
+    if (no !== projNo) return otherSaid("NOTHING WAS COPIED");
     clipboard = { kind: "kit", kit: { name: k.name, text: k.text, sounds } };
     return say("COPIED THE KIT " + k.name + ". CHOOSE A KIT TRACK, THEN PASTE.");
   }
@@ -558,6 +572,7 @@ async function copyDevice(place = seldev === "rack" ? "kit" : chosenMfx() >= 0 ?
   const entry = { name: (place < 0 && devName(t)) || p.name, kind: p.kind, device: p.device, text: p.text }, got = p.ref ? await gatherSound(t, p.slot, p.ref) : "points";
   if (got && got.wav) entry.sound = got;
   for (const r of p.refs || []) { const g2 = await gatherSound(t, r.slot, r.ref); if (g2 && g2.wav) (entry.sounds = entry.sounds || []).push({ slot: r.slot, ...g2 }); }      // an ELASTICAT's other sounds
+  if (no !== projNo) return otherSaid("NOTHING WAS COPIED");
   clipboard = { kind: "device", entry };
   say("COPIED " + p.device + (p.kind === "pad" ? " OF " + slotWords(t, pad) : "") + (entry.sound ? " WITH ITS SOUND" : "") + ". CHOOSE A TRACK" + (p.kind === "pad" ? " AND A PAD" : "") + ", THEN PASTE.");
 }
@@ -696,7 +711,8 @@ async function exportWav(bytes, stems = false) {
     const x = startEngine(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), extDevices).x;      // with the same devices from outside as the engine that plays
     const tx = sender(x), run = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob); };       // a second engine, given the same commands
     if (!run("w_load", bytes).ok) throw new Error("THE PROJECT WOULD NOT LOAD");
-    const proj = fromSnapshot(utf8.decode(bytes)), lost = await renderSounds(x, run, proj);
+    const no = projNo, proj = fromSnapshot(utf8.decode(bytes)), lost = await renderSounds(x, run, proj);
+    if (no !== projNo) return otherSaid("NOTHING WAS EXPORTED");       // (its sounds are asked of the engine, which holds another's by now)
     let end = 0;
     for (const k of proj.tracks) { const it = k.items || [], ar = k.arr || []; for (let i = 0; i + 3 < it.length; i += 4) end = Math.max(end, Math.ceil((it[i] + it[i + 1]) / 16)); for (let i = 0; i + 2 < ar.length; i += 3) end = Math.max(end, ar[i] + ar[i + 1]); }
     const bpm = proj.bpm || 120, bars = end || 8, solo = proj.tracks.some((k) => k.solo);

@@ -14,7 +14,9 @@ const notesFrom = (t) => (model ? model.tracks.map((k, i) => (i !== t && (evsOf(
 function audioFromMenu(t, x, y) {
   const name = trackName(t), a = afOf(t);
   const pick = (v, words) => async () => {
+    const no = projNo;
     if (v <= 2 && !engine && monOf(t) === 1 && !(await micOpen())) return;
+    if (no !== projNo) return otherSaid();
     send("w_audiofrom", t, v, -1);
     say(name + (tr(t).type === 3 ? " NOW RECORDS " : " NOW TAKES IN ") + words + (monOf(t) === 0 && v !== 3 ? ". IT IS NOT HEARD THROUGH " + name + ": MONITOR IS OFF." : "."));
   };
@@ -30,7 +32,9 @@ function audioFromMenu(t, x, y) {
 function monitorSet(t, m) {
   const name = trackName(t), audio = tr(t).type === 3, ext = afOf(t) <= 2 && (audio ? m > 0 : m === 1);     // (on a track with notes, only IN lets its audio input in)
   const go = async () => {
+    const no = projNo;
     if (ext && !engine && !(await micOpen())) return;
+    if (no !== projNo) return otherSaid();
     send("w_audiofrom", t, -1, m);
     const j = S.state[8] | 0, howl = ext && engine && (j & 32) > 0 && ((j & 128) > 0 || !(j & 64));
     say(name + ": MONITOR " + MON_WORD[m] + (!audio ? (m === 0 ? ". IT HEARS NO MIDI FROM; THE CONTROL CHANNEL STILL PLAYS IT WHILE IT IS CHOSEN." : m === 1 ? ". IT ALWAYS HEARS ITS MIDI FROM" + (afOf(t) !== AF_NONE ? ", AND ITS AUDIO INPUT." : ".") : ". IT HEARS ITS MIDI FROM WHILE IT IS THE CHOSEN TRACK.")

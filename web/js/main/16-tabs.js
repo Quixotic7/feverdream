@@ -793,7 +793,8 @@ function padRecMenu(pt, t, pad) {
   const go = (src, words) => async () => {
     let late = 0;
     if (recState() > 0) return say(recOn() ? "A RECORDING IS UNDER WAY ALREADY. PRESS RECORD TO END IT FIRST." : "THE LAST RECORDING IS STILL BEING PUT AWAY. TRY AGAIN IN A MOMENT.");
-    if (src <= 2 && !engine) { if (!(await micOpen())) return; late = mic.late; }
+    const no = projNo;
+    if (src <= 2 && !engine) { if (!(await micOpen())) return; if (no !== projNo) return otherSaid("NOTHING IS BEING RECORDED"); late = mic.late; }
     padRecAsk = { t, pad, at: performance.now() };
     send("w_padrec", t, pad, src, late);
     say("RECORDING " + words + " INTO PAD " + (pad + 1) + " OF " + trackName(t) + ". PRESS RECORD, OR R, TO END.");

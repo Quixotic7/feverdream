@@ -1903,14 +1903,14 @@ async function run() {
         if (e.data.link === "old") { link = "old"; say("THIS PAGE IS OLDER THAN THE ENGINE IT FOUND. RELOAD THE PAGE."); }      // a host of another protocol: nothing is sent to it (js/remote.js)
         else if (e.data.link) {                         // the engine over the socket: found, or out of reach (it plays on by itself)
           link = e.data.link;
-          if (link === "up") { if (runSeen && e.data.run !== runSeen) { projectGone(); epochSeen = null; } runSeen = e.data.run; }      // (launched again since: its projects are numbered from one again, so the number says nothing, 599)
+          if (link === "up") { epochOwn = 0; if (runSeen && e.data.run !== runSeen) { projectGone(); epochSeen = null; } runSeen = e.data.run; }      // (launched again since: its projects are numbered from one again, so the number says nothing, 599)
           let anew = false;                             // found again: it is told again that this page listens, unless it was launched again since: then it has its own sound, until LISTEN is clicked (docs/M0-AUDIT.md 213)
           if (link === "up") { anew = lis.want && lis.run !== e.data.run; lis.host = e.data.run; if (anew) listenStop("quiet"); else if (lis.want) listenTell(); }
           say(link === "up" ? "CONNECTED TO THE ENGINE ON " + engineName() + ". THIS PAGE CONTROLS IT." + (anew ? " IT WAS STARTED AGAIN AND HAS ITS OWN SOUND. CLICK LISTEN TO HEAR IT HERE." : "") : "LOST THE ENGINE ON " + engineName() + ". IT PLAYS ON BY ITSELF. LOOKING FOR IT.");
         }
         // the project: whole, as its file's text, then the pieces that change. The page changes it only by sending commands
         if (e.data.snapshot) {                          // the project whole; another epoch is another project (opened, made new, the demo, a file loaded, wherever): what waited on the one before is forgotten (449)
-          if (e.data.epoch !== undefined) { if (epochSeen != null && e.data.epoch !== epochSeen) projectGone(); epochSeen = e.data.epoch; }
+          if (e.data.epoch !== undefined) { if (e.data.epoch !== epochSeen) { if (epochSeen != null && performance.now() >= epochOwn) projectGone(); epochOwn = 0; } epochSeen = e.data.epoch; }      // (one this page opened or made: forgotten as it did, 600)
           model = fromSnapshot(utf8.decode(e.data.snapshot));
           if (e.data.rev !== undefined) model.rev = e.data.rev;     // (the revision it stands at: a command's answer is shown once the copy reaches its own)
         }
@@ -1935,10 +1935,9 @@ async function run() {
           if (clipboard && clipboard.kind === "clip") clipboard = null;      // (the engine forgets the clip it held with the project: 366)
           const back = e.data.why === "restore";
           if (e.data.loaded) {
-            projectGone();
-            arrClip.fill(-1); selArr = null; arrMany = []; noteMany = null; doneWaits = []; selPt = null; selPts = null; rollKey = -1; select(0, 0); fixPitch = true;
+            projectGone(); epochOwn = Infinity;
+            select(0, 0); fixPitch = true;
             if (!back) dropSamples();                   // another project: the sound files loaded into the last one do not belong to it
-            missTold = -1;
             if (!back && bundleIn) { const b = bundleIn; bundleIn = null; feedBundle(b); }       // one opened with its sounds: they go in now
             const nb = e.data.notes | 0;                // what could not be brought across as it was
             say(nb & 16 ? "OPENED. IT IS MORE THAN " + (engine ? engineName() : "THIS ENGINE") + " CAN PLAY AT ONCE, SO SOME OF ITS EFFECTS ARE SWITCHED OFF. THEY ARE STILL IN IT: TAKE SOMETHING OUT AND SWITCH THEM ON AGAIN."
@@ -2151,7 +2150,7 @@ function gotProject(bytes, why) {
 async function exportBundle(bytes) {
   try {
     say("GATHERING THE PROJECT'S SOUNDS...");
-    const proj = fromSnapshot(utf8.decode(bytes)), got = new Map();
+    const proj = fromSnapshot(utf8.decode(bytes)), got = new Map(), no = projNo;
     for (const r of refsOf(proj)) {
       const key = r.t + ":" + r.slot, mine = r.zone ? null : userSamples.get(key);
       if (r.zone && !engine) {                         // a ZONES' sound kept in this browser, under the name its zone gives it
@@ -2164,6 +2163,7 @@ async function exportBundle(bytes) {
       const res = await fetch("./sound/" + r.t + "/" + r.slot, { cache: "no-store" });
       if (res.ok) got.set(key, { file: r.ref.startsWith("proj:") ? r.ref.slice(5) : r.ref.replace(/^.*[\/\\]/, ""), bytes: new Uint8Array(await res.arrayBuffer()) });
     }
+    if (no !== projNo) return otherSaid("NOTHING WAS EXPORTED");      // (the sounds gathered last could be the other's)
     const name = (proj.name || "feverdream-project").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "feverdream-project", b = bundle(bytes, got, name);
     hand(new Blob([b.zip], { type: "application/zip" }), name + ".zip");
     say("EXPORTED " + name.toUpperCase() + ".ZIP WITH " + b.kept + (b.kept === 1 ? " SOUND" : " SOUNDS") + " INSIDE, " + Math.round(b.zip.length / 1024) + " KB."
@@ -2173,12 +2173,14 @@ async function exportBundle(bytes) {
 // the sounds of a bundle just opened, each into the places the project names it at
 let bundleIn = null;
 async function feedBundle(b) {
+  const no = projNo;
   let n = 0, bad = 0;
   for (const r of refsOf(b.model)) {
     const bytes = r.ref.startsWith("proj:") ? b.sounds.get(r.ref.slice(5)) : null;
     if (!bytes) continue;
     try {
       const s = await decodeSound(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), false, sndSecs(b.model.tracks[r.t]));
+      if (no !== projNo) return;                        // (another project was opened before its sounds were in)
       if (r.zone) { const q = { data: s.data, n: s.n, ch: s.ch }; zoneSnd.set(r.ref, q); if (KEEP) kvPut("zsnd:" + r.ref, q); }       // a ZONES' sound: kept by its name, as a zone's own is
       else putSound(r.t, r.slot, s.data, nameOf(r.ref), s.ch, true);
       n++;
@@ -2200,13 +2202,13 @@ function cleanSounds() {
 }
 // Missing sounds, found again: sound files are chosen, and each goes into every place that misses a sound of its name.
 async function findSounds(files) {
-  const want = missingList();
+  const want = missingList(), no = projNo;
   let n = 0;
   const left = new Set(want.map((r) => nameOf(r.ref)));
   for (const f of files) {
     const key = nameOf(f.name), places = want.filter((r) => nameOf(r.ref) === key);
     if (!places.length) continue;
-    try { const s = await decodeSound(await f.arrayBuffer(), false, Math.max(...places.map((r) => sndSecs(model.tracks[r.t])))); for (const r of places) { putSound(r.t, r.slot, s.data, key, s.ch, true); n++; } left.delete(key); } catch {}
+    try { const s = await decodeSound(await f.arrayBuffer(), false, Math.max(...places.map((r) => sndSecs(model.tracks[r.t])))); if (no !== projNo) return otherSaid(); for (const r of places) { putSound(r.t, r.slot, s.data, key, s.ch, true); n++; } left.delete(key); } catch {}
   }
   say(n ? "FOUND " + n + (n === 1 ? " SOUND." : " SOUNDS.") + (left.size ? " STILL MISSING: " + [...left].join(", ").slice(0, 70) + "." : " NOTHING IS MISSING NOW.")
     : want.length ? "NONE OF THOSE FILES HAS THE NAME OF A MISSING SOUND. MISSING: " + [...left].join(", ").slice(0, 70) + "." : "NOTHING IS MISSING.");
@@ -2302,10 +2304,11 @@ async function audioRec() {
   }
   if (st >= 4) return say("THE LAST RECORDING IS STILL BEING PUT AWAY. TRY AGAIN IN A MOMENT.");
   if (tr(t).type !== 3) return say(trackName(t) + " IS NOT AN AUDIO TRACK. SOUND IS RECORDED INTO AN AUDIO TRACK'S CLIP.");
-  const from = 4, needs = recNeedsMic(t);            // what comes into the track: its Audio From, and what is sent to it
+  const no = projNo, from = 4, needs = recNeedsMic(t);            // what comes into the track: its Audio From, and what is sent to it
   let late = 0;
   if (needs && !engine) {                            // the input is this computer's
     if (!(await micOpen())) return;
+    if (no !== projNo) return otherSaid("NOTHING IS BEING RECORDED");
     late = mic.late;
   }
   send("w_audiorec", t, c, 1, from, late);
@@ -2483,11 +2486,12 @@ function saveChainAsk(t) {
   rename(t, ...devNameAt(), { save: "synthchain", def: freeName(devName(t) || trackName(t), library.presets.filter((q) => isChain(q) && q.device === p.device).map((q) => q.name)), what: p.device + " RACK" });
 }
 async function saveChain(t, name) {
-  const p = model && chainOf(model, t, CAT, name);
+  const p = model && chainOf(model, t, CAT, name), no = projNo;
   if (!p) return say(trackName(t) + " IS NOT A SYNTH TRACK NOW.");
   const entry = { name: p.name, kind: "chain", device: p.device, text: p.text }, got = p.ref ? await gatherSound(t, p.slot, p.ref) : "points";
   if (got && got.wav) entry.sound = got;
   for (const r of p.refs || []) { const g2 = await gatherSound(t, r.slot, r.ref); if (g2 && g2.wav) (entry.sounds = entry.sounds || []).push({ slot: r.slot, ...g2 }); }      // an ELASTICAT's other sounds
+  if (no !== projNo) return otherSaid(entry.name + " WAS NOT SAVED");
   const had = library.presets.some((q) => sameName(q.name, entry.name) && q.device === entry.device && isChain(q)), n = tr(t).ins.filter((q) => q).length;
   merge(library, { presets: [entry], kits: [] }); keepLibrary();
   send("w_devname", t, entry.name);                     // the instrument is called what it was saved as
@@ -2495,11 +2499,12 @@ async function saveChain(t, name) {
   say((had ? "REPLACED YOUR RACK " : "SAVED YOUR RACK ") + entry.name + ": " + entry.device + " WITH " + (n || "NO") + (n === 1 ? " EFFECT" : " EFFECTS") + (got === null ? ". ITS SOUND IS MISSING AND IS NOT IN IT." : ". IT IS IN THE BROWSER, UNDER YOUR RACKS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
 }
 async function savePreset(t, place, name, pad = 0) {
-  const p = presetOf(model, t, place, CAT, name, pad);
+  const p = presetOf(model, t, place, CAT, name, pad), no = projNo;
   if (!p) return say("THERE IS NOTHING THERE TO SAVE NOW.");
   const entry = { name: p.name, kind: p.kind, device: p.device, text: p.text }, got = p.ref ? await gatherSound(t, p.slot, p.ref) : "points";
   if (got && got.wav) entry.sound = got;
   for (const r of p.refs || []) { const g2 = await gatherSound(t, r.slot, r.ref); if (g2 && g2.wav) (entry.sounds = entry.sounds || []).push({ slot: r.slot, ...g2 }); }      // an ELASTICAT's other sounds
+  if (no !== projNo) return otherSaid(entry.name + " WAS NOT SAVED");
   const had = library.presets.some((q) => sameName(q.name, entry.name) && q.device === entry.device);
   merge(library, { presets: [entry], kits: [] }); keepLibrary();
   if (p.kind === "instrument" || p.kind === "sampler") send("w_devname", t, entry.name);      // the instrument is called what it was saved as
@@ -2510,7 +2515,9 @@ async function saveKit(t, name, chain = false) {
   const k = kitOf(model, t, name, chain), sounds = [], what = chain ? "RACK" : "KIT";
   if (!k) return say(trackName(t) + " IS NOT A KIT.");
   let lost = 0;
+  const no = projNo;
   for (const r of k.refs) { const got = await gatherSound(t, r.slot, r.ref); if (got && got.wav) sounds.push({ slot: r.slot, ...got }); else if (got === null) lost++; }
+  if (no !== projNo) return otherSaid(k.name + " WAS NOT SAVED");
   const one = { name: k.name, text: k.text, sounds }, had = library.kits.some((q) => sameName(q.name, one.name) && kitKind(q.text).chain === chain);
   merge(library, { presets: [], kits: [one] }); keepLibrary();
   send("w_devname", t, one.name);                       // the rack is called what it was saved as
@@ -2760,7 +2767,7 @@ function kitTryWatch() {                                 // anything else chosen
 }
 // A kit's or a preset's own sounds, each into the place that names it and that the engine could not find a sound for
 async function feedSounds(f) {
-  const t = f.t, L = model.tracks[t].devices, at = (slot) => model.tracks[t].type === 0 ? { path: poolOf(model.tracks[t])[slot] } : smpLike(model.tracks[t]) ? find(L, "src") : slotDev(t, slot);      // (an ELASTICAT: the place of its sixteen)
+  const no = projNo, t = f.t, L = model.tracks[t].devices, at = (slot) => model.tracks[t].type === 0 ? { path: poolOf(model.tracks[t])[slot] } : smpLike(model.tracks[t]) ? find(L, "src") : slotDev(t, slot);      // (an ELASTICAT: the place of its sixteen)
   let n = 0, bad = 0;
   kitBusy = true;
   try {
@@ -2769,6 +2776,7 @@ async function feedSounds(f) {
       if (!have || have.path !== s.path || !missing(t, s.slot)) continue;
       try {
         const raw = wavRead(s.wav), w = raw && raw.rate === 44100 ? raw : ac ? await decodeSound(s.wav.buffer.slice(s.wav.byteOffset, s.wav.byteOffset + s.wav.byteLength)) : raw;
+        if (no !== projNo) return;                      // (the kit was the project before's)
         if (w) { putSound(t, s.slot, w.data, s.name, w.ch, true); n++; } else bad++;
       } catch { bad++; }
     }
@@ -2924,13 +2932,21 @@ function answered(a) {
   landWatch();
 }
 // FILE > NEW PROJECT and THE DEMO: the project replaced, and everything this page kept of the one before forgotten (449)
-function projectReplaced(cmd, words) { send(cmd); node.port.postMessage({ fresh: true }); projectGone(); dropSamples(); select(0, 0); fixPitch = true; say(words); }
+function projectReplaced(cmd, words) { send(cmd); node.port.postMessage({ fresh: true }); projectGone(); epochOwn = performance.now() + 1000; dropSamples(); select(0, 0); fixPitch = true; say(words); }
 // a project opened, made new or replaced: what waited on the one before is forgotten, nothing said of it (431, 432)
 // a refusal as an engine answers it, for the self-tests that stand in for one: the command posted, its code, its words
 const fakeNo = (m, code, words) => ({ data: { answer: { id: (m && m.id) >>> 0, ok: false, code, result: -1, rev: 0, words } } });
 // (and, as one opened at the Move reaches the page by its epoch: the commands waiting for answers, a kit's take-off and the kit heard,
 // silently, and a drag in progress, dropped with its end not sent; the next edit is a step of undo of its own. Notes held on keys stay)
+// Work that waits (a file read, a sound fetched, the browser asked for the microphone) keeps projNo as it began, and asks when it goes on:
+// another number is another project, and nothing of the one before is put into it (docs/M0-AUDIT.md 600). epochOwn: until when the next new
+// epoch is of a project this page opened or made itself, which projectGone was called for already: what was begun for it since is kept. One opened here
+// is always followed by its epoch, however slow the way; one asked to be made may never be, so it is waited for a second at the most
+let projNo = 0, epochOwn = 0;
+const otherSaid = (words = "NOTHING WAS CHANGED IN IT") => say("ANOTHER PROJECT WAS OPENED MEANWHILE. " + words + ".");
 function projectGone() {
+  projNo++; kitSeq++;                                   // (kitSeq: a kit being fetched to be heard or loaded is neither)
+  pendingKit = null; pendingFit = null; padRecAsk = null; selPt = null; selPts = null; rollKey = -1; arrClip.fill(-1); missTold = -1;
   peaksKept.clear(); delete ui.abwd; arrY = 0;                             // (another project: the arranger's zoom is its own step again, 513, and its rows from the top, 557)
   landWaits = []; recNews = []; pending.clear();
   layWaits = []; doneWaits = []; arrWait = null; recLand = null; recSeen = null; ownTo = null;      // (.. and a sound on its way into a clip, what follows a command, what is chosen and what is copied: of the project before, 599)
@@ -2956,7 +2972,7 @@ function pasteTrack(to) {
   say(was + " IS NOW A COPY OF " + nm + (to < 0 ? ": ITS EFFECTS, MIX, MACROS, MODULATORS AND CLIPS." : ": ITS INSTRUMENT, SOUNDS, EFFECTS, MIX AND CLIPS.") + " UNDO BRINGS BACK WHAT IT WAS.");
 }
 async function copyDevice(place = seldev === "rack" ? "kit" : chosenMfx() >= 0 ? 64 + chosenMfx() : chosenEffect()) {
-  const t = sel.t, T = tr(t);
+  const t = sel.t, T = tr(t), no = projNo;
   if (!model) return;
   if (showMaster && strip >= 0) {                       // a return's or the master's chosen effect: copied as a track's effect is (264, 266)
     const P0 = shownFx() >= 0 ? stripPlaces(strip)[shownFx()] : null, p = P0 && presetOfFx(P0.dev, CAT, "");
@@ -2968,6 +2984,7 @@ async function copyDevice(place = seldev === "rack" ? "kit" : chosenMfx() >= 0 ?
     const k = kitOf(model, t, devName(t) || trackName(t)), sounds = [];
     if (!k) return say(trackName(t) + " IS NOT A KIT.");
     for (const r of k.refs) { const got = await gatherSound(t, r.slot, r.ref); if (got && got.wav) sounds.push({ slot: r.slot, ...got }); }
+    if (no !== projNo) return otherSaid("NOTHING WAS COPIED");
     clipboard = { kind: "kit", kit: { name: k.name, text: k.text, sounds } };
     return say("COPIED THE KIT " + k.name + ". CHOOSE A KIT TRACK, THEN PASTE.");
   }
@@ -2977,6 +2994,7 @@ async function copyDevice(place = seldev === "rack" ? "kit" : chosenMfx() >= 0 ?
   const entry = { name: (place < 0 && devName(t)) || p.name, kind: p.kind, device: p.device, text: p.text }, got = p.ref ? await gatherSound(t, p.slot, p.ref) : "points";
   if (got && got.wav) entry.sound = got;
   for (const r of p.refs || []) { const g2 = await gatherSound(t, r.slot, r.ref); if (g2 && g2.wav) (entry.sounds = entry.sounds || []).push({ slot: r.slot, ...g2 }); }      // an ELASTICAT's other sounds
+  if (no !== projNo) return otherSaid("NOTHING WAS COPIED");
   clipboard = { kind: "device", entry };
   say("COPIED " + p.device + (p.kind === "pad" ? " OF " + slotWords(t, pad) : "") + (entry.sound ? " WITH ITS SOUND" : "") + ". CHOOSE A TRACK" + (p.kind === "pad" ? " AND A PAD" : "") + ", THEN PASTE.");
 }
@@ -3115,7 +3133,8 @@ async function exportWav(bytes, stems = false) {
     const x = startEngine(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), extDevices).x;      // with the same devices from outside as the engine that plays
     const tx = sender(x), run = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob); };       // a second engine, given the same commands
     if (!run("w_load", bytes).ok) throw new Error("THE PROJECT WOULD NOT LOAD");
-    const proj = fromSnapshot(utf8.decode(bytes)), lost = await renderSounds(x, run, proj);
+    const no = projNo, proj = fromSnapshot(utf8.decode(bytes)), lost = await renderSounds(x, run, proj);
+    if (no !== projNo) return otherSaid("NOTHING WAS EXPORTED");       // (its sounds are asked of the engine, which holds another's by now)
     let end = 0;
     for (const k of proj.tracks) { const it = k.items || [], ar = k.arr || []; for (let i = 0; i + 3 < it.length; i += 4) end = Math.max(end, Math.ceil((it[i] + it[i + 1]) / 16)); for (let i = 0; i + 2 < ar.length; i += 3) end = Math.max(end, ar[i] + ar[i + 1]); }
     const bpm = proj.bpm || 120, bars = end || 8, solo = proj.tracks.some((k) => k.solo);
@@ -5789,11 +5808,13 @@ async function loadFar(t, url, file, label) {           // a file of the Move's,
   if (tr(t).type === 4) return say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
   if (tr(t).type === 0 && !smpLike(tr(t)) && !isZones(t)) return say((names[t] || "") + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
   const spot = tr(t).type === 3 ? takeSpot(t) : null;     // (where it was let go, before the wait: 565)
+  const no = projNo;
   say("FETCHING " + label + (libFar ? " FROM THE MOVE..." : "..."));
   try {
     const r = await fetch(url, { cache: "no-store" });
     if (!r.ok) throw new Error("not there");
     const ab = await r.arrayBuffer();
+    if (no !== projNo) return otherSaid();
     if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0);
     await loadFile({ name: file, arrayBuffer: async () => ab }, false, spot);
   } catch { say("COULD NOT FETCH " + label + " FROM THE MOVE."); }
@@ -5921,7 +5942,7 @@ function browserItems(cat) {
       const own = ownSounds();
       own.forEach((r) => { const label = soundName(CAT, r.ref), q = { t: r.t, slot: r.slot, path: r.ref, name: label, zone: r.zone };
         list.push({ label, kind: "sample", tag: "", hear: { wav: () => soundWav(q) }, tip: "Kept with this project, and played by " + trackName(r.t),
-          load: async (t) => { const spot = tr(t).type === 3 ? takeSpot(t) : null, w = await soundWav(q); if (!w) return say("COULD NOT GET " + label + " FROM WHERE IT IS KEPT."); if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); await loadFile({ name: label + ".wav", arrayBuffer: async () => w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength) }, false, spot); } }); });
+          load: async (t) => { const no = projNo, spot = tr(t).type === 3 ? takeSpot(t) : null, w = await soundWav(q); if (no !== projNo) return otherSaid(); if (!w) return say("COULD NOT GET " + label + " FROM WHERE IT IS KEPT."); if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); await loadFile({ name: label + ".wav", arrayBuffer: async () => w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength) }, false, spot); } }); });
       if (!own.length) list.push({ head: "THIS PROJECT KEEPS NO SOUNDS OF ITS OWN YET." });
     }
   } else if (cat === "SAMPLES" && bplace > 0 && LIBS[bplace].has) {      // a folder of one of the host's libraries
@@ -7153,10 +7174,12 @@ async function soundDrop(q, t) {
   const spot = audioSpot(t);                             // (a slot, an item, a place on the timeline: 565)
   if (!spot) return say(arrange ? WRITING_WHY.toUpperCase() + "." : "THAT SLOT OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PUT IN IT.");
   if (engine && !/^(page|proj|builtin):/.test(q.path)) return void audioInto(t, spot, q.name, (at) => send("w_padfile", t, at, q.path), q.path);      // a file on the engine's own computer: the clip points at it where it is
-  const wav = await soundWav(q);
+  const no = projNo, wav = await soundWav(q);
+  if (no !== projNo) return otherSaid();
   if (!wav) return say("COULD NOT GET " + q.name + " OUT OF ITS SAMPLER.");
   try {
     const buf = await decodeSound(wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength));
+    if (no !== projNo) return otherSaid();
     audioInto(t, spot, q.name, (at) => {
       keepFile(t, at, { t, slot: at, name: q.name, data: buf.data.slice(), ch: buf.ch });
       keepSamples(); dirty = true;
@@ -7174,7 +7197,8 @@ const libWhy = (st) => (st === 409 ? "THERE IS ONE OF THAT NAME ALREADY." : st =
 const fileName = (s) => String(s).replace(/[\/\\:*?"<>|]/g, " ").replace(/[^ -~]/g, "").replace(/\s+/g, " ").trim().replace(/^\.+|\.+$/g, "").slice(0, 60);
 async function libSave(q, folder) {
   say("KEEPING " + q.name + " IN MY SAMPLES...");
-  const wav = await soundWav(q), base = fileName(q.name) || "SOUND";
+  const no = projNo, wav = await soundWav(q), base = fileName(q.name) || "SOUND";
+  if (no !== projNo) return otherSaid("NOTHING WAS KEPT");
   if (!wav) return say("COULD NOT GET " + q.name + " OUT OF ITS SAMPLER" + (engine ? ": ONLY A WAV FILE CAN BE COPIED FROM THERE." : "."));
   for (let n = 1; n <= 20; n++) {
     const file = base + (n > 1 ? " " + n : "") + ".wav", st = await libPost("put", (folder ? folder + "/" : "") + file, wav);
@@ -10972,6 +10996,43 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.record593Result = out; console.log("RECORDING ONTO THE TIMELINE page check", JSON.stringify(out));
     return out;
   },
+  // Another project opened while something for the one before is on its way (docs/M0-AUDIT.md 600): the demo put in by its command alone, as one opened at the
+  // Move reaches the page. A sound file being read, a kit's sounds, a microphone asked for: none reaches the new project; what was chosen and what waited is let go;
+  // a project this page opens with its own sounds still gets them, though its epoch comes after it. -> fdSelfTest.other600Result
+  other600: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, till = async (f, ms = 6000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await wait(30); return !!f(); }, heard = () => (flash && flash.text) || "";
+    const elsewhere = async () => { const e = epochSeen; send("w_demo"); await till(() => epochSeen !== e); await wait(60); };
+    const snd = new Float32Array(4410).map((_, i) => Math.sin(i / 9) * 0.5), wav = wavFloat(snd), file = (name) => ({ name, arrayBuffer: async () => wav.buffer.slice(0) }), holds = (n) => JSON.stringify(model.tracks).includes(n) || [...userSamples.values()].some((q) => q.name === n);
+    const own = Object.getOwnPropertyDescriptor(ac, "decodeAudioData"), dec = ac.decodeAudioData.bind(ac), slow = (ms) => { ac.decodeAudioData = async (b) => { await wait(ms); return dec(b); }; }, mic0 = micOpen, put0 = putSound; let puts = 0;
+    if (showMaster) { showMaster = false; strip = -1; }
+    try {
+      projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(500);
+      const t = model.tracks.findIndex((q) => q.type === 2); select(t, 0); await wait(200);
+      const slot = curSlot(t);
+      // a file let go on a pad: in, when nothing else happens; not in the project that came meanwhile
+      slow(60); await loadFile(file("STAYS600.wav")); out.lands = await till(() => holds("STAYS600"));
+      slow(700); const p1 = loadFile(file("GOES600.wav")); await wait(80); await elsewhere(); out.came = !holds("STAYS600") || "the old project is still there"; await p1; await wait(250);
+      out.file = !holds("GOES600"); out.fileSaid = heard() === "ANOTHER PROJECT WAS OPENED MEANWHILE. NOTHING WAS CHANGED IN IT.";
+      // a kit's own sound, on its way into the place that names it
+      S.state[16 + t * 20 + 19] = 65535; const dv = slotDev(t, slot); dv.path = "page:KIT600"; const p2 = feedSounds({ t, name: "K", what: "KIT", wants: [{ slot, path: "page:KIT600", name: "KIT600", wav: new Uint8Array(wavFloat(snd, 48000)) }] });
+      putSound = (...a) => { puts++; return put0(...a); };
+      await wait(80); const began = kitBusy; await elsewhere(); await p2; await wait(200); out.kit = began && !puts && !kitBusy; putSound = put0;
+      // the microphone asked for, and allowed only after
+      send("w_tracktype", 6, 3); await till(() => tr(6).type === 3); select(6, 0); await wait(100);
+      micOpen = async () => { await wait(500); mic = { late: 0, stream: null, src: null }; return true; }; const p3 = audioRec(); await wait(60); await elsewhere(); await p3; mic = null; await wait(200); out.mic = /NOTHING IS BEING RECORDED\.$/.test(heard()) && recState() === 0; micOpen = mic0;
+      // what was chosen and what waited
+      pendingKit = { t, until: now + 4000, rev: -1, seen: 0, wants: [] }; pendingFit = { t, c: 0, until: now + 2000 }; padRecAsk = { t, pad: 0, at: performance.now() }; selPt = { t, id: 0, pos: 0 }; selPts = { t, id: 0, pos: new Set([0]) }; rollKey = 40; arrClip[2] = 5;
+      await elsewhere(); out.letGo = !pendingKit && !pendingFit && !padRecAsk && !selPt && !selPts && rollKey < 0 && arrClip[2] < 0;
+      // a project opened here with its own sounds, read slower than its epoch comes
+      select(t, 0); slow(60); await loadFile(file("STAYS600.wav")); await till(() => holds("STAYS600")); await wait(200);
+      const text = new TextDecoder().decode(await stProject()), ref = /"((?:page|proj)[^"]*STAYS600[^"]*)"/.exec(text), next = text.split(ref ? ref[1] : "?").join("proj:OWN600.wav"), data = new TextEncoder().encode(next);
+      slow(600); bundleIn = { model: fromSnapshot(next), sounds: new Map([["OWN600.wav", new Uint8Array(wav)]]) }; node.port.postMessage({ load: data, name: "OWN600", why: "file" }, [data.buffer]);
+      out.ownSounds = !!ref && await till(() => /^OPENED WITH 1 SOUND FROM ITS OWN FOLDER\.$/.test(heard())) && [...userSamples.values()].some((q) => q.name === "OWN600");
+    } finally { if (own) Object.defineProperty(ac, "decodeAudioData", own); else delete ac.decodeAudioData; micOpen = mic0; putSound = put0; mic = null; }
+    out.ok = ["lands", "came", "file", "fileSaid", "kit", "mic", "letGo", "ownSounds"].every((k) => out[k] === true);
+    window.fdSelfTest.other600Result = out; console.log("ANOTHER PROJECT MEANWHILE page check", JSON.stringify(out));
+    return out;
+  },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
   // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
   top567: async () => {
@@ -12490,7 +12551,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -14980,7 +15041,7 @@ function zonesAdd(t, items, at = -1) {
 }
 async function zonesLoadFiles(t, files) {                // sound files of this computer, as zones: kept in this browser, where the engine is here
   if (engine) return say("A FILE OF THIS COMPUTER GOES ONTO THE MOVE FIRST: DROP IT ON MY SAMPLES IN THE BROWSER, THEN CLICK IT THERE.");
-  const items = [], at = zDropKey();
+  const items = [], at = zDropKey(), no = projNo;
   for (const f of files) {
     if (!/\.(wav|aif|aiff|aifc|mp3|m4a|flac|ogg)$/i.test(f.name)) continue;
     try {
@@ -14990,6 +15051,7 @@ async function zonesLoadFiles(t, files) {                // sound files of this 
       items.push({ path, name: f.name });
     } catch { say("COULD NOT READ " + f.name.toUpperCase().slice(0, 40)); }
   }
+  if (no !== projNo) return otherSaid();
   if (items.length) zonesAdd(t, items, at);
 }
 async function zoneData(path) {
@@ -18647,7 +18709,8 @@ function padRecMenu(pt, t, pad) {
   const go = (src, words) => async () => {
     let late = 0;
     if (recState() > 0) return say(recOn() ? "A RECORDING IS UNDER WAY ALREADY. PRESS RECORD TO END IT FIRST." : "THE LAST RECORDING IS STILL BEING PUT AWAY. TRY AGAIN IN A MOMENT.");
-    if (src <= 2 && !engine) { if (!(await micOpen())) return; late = mic.late; }
+    const no = projNo;
+    if (src <= 2 && !engine) { if (!(await micOpen())) return; if (no !== projNo) return otherSaid("NOTHING IS BEING RECORDED"); late = mic.late; }
     padRecAsk = { t, pad, at: performance.now() };
     send("w_padrec", t, pad, src, late);
     say("RECORDING " + words + " INTO PAD " + (pad + 1) + " OF " + trackName(t) + ". PRESS RECORD, OR R, TO END.");
@@ -19029,7 +19092,9 @@ const notesFrom = (t) => (model ? model.tracks.map((k, i) => (i !== t && (evsOf(
 function audioFromMenu(t, x, y) {
   const name = trackName(t), a = afOf(t);
   const pick = (v, words) => async () => {
+    const no = projNo;
     if (v <= 2 && !engine && monOf(t) === 1 && !(await micOpen())) return;
+    if (no !== projNo) return otherSaid();
     send("w_audiofrom", t, v, -1);
     say(name + (tr(t).type === 3 ? " NOW RECORDS " : " NOW TAKES IN ") + words + (monOf(t) === 0 && v !== 3 ? ". IT IS NOT HEARD THROUGH " + name + ": MONITOR IS OFF." : "."));
   };
@@ -19045,7 +19110,9 @@ function audioFromMenu(t, x, y) {
 function monitorSet(t, m) {
   const name = trackName(t), audio = tr(t).type === 3, ext = afOf(t) <= 2 && (audio ? m > 0 : m === 1);     // (on a track with notes, only IN lets its audio input in)
   const go = async () => {
+    const no = projNo;
     if (ext && !engine && !(await micOpen())) return;
+    if (no !== projNo) return otherSaid();
     send("w_audiofrom", t, -1, m);
     const j = S.state[8] | 0, howl = ext && engine && (j & 32) > 0 && ((j & 128) > 0 || !(j & 64));
     say(name + ": MONITOR " + MON_WORD[m] + (!audio ? (m === 0 ? ". IT HEARS NO MIDI FROM; THE CONTROL CHANNEL STILL PLAYS IT WHILE IT IS CHOSEN." : m === 1 ? ". IT ALWAYS HEARS ITS MIDI FROM" + (afOf(t) !== AF_NONE ? ", AND ITS AUDIO INPUT." : ".") : ". IT HEARS ITS MIDI FROM WHILE IT IS THE CHOSEN TRACK.")
@@ -20736,11 +20803,12 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
   if (showMaster && strip >= 0) return fileOnStrip(file);     // (the picker answering while a return or the master is shown: X3, 352)
   if (model && isZones(sel.t)) return zonesLoadFiles(sel.t, [file]);
   if (isInstrument(file.name)) return say("AN INSTRUMENT NEEDS ITS RECORDINGS TOO. LOAD ITS WHOLE FOLDER: MULTISAMPLE IN THE BROWSER, LOAD A FOLDER.");
-  const t = sel.t, T = tr(t);      // (the track as the file was let go: reading it takes a moment, and another may be chosen meanwhile, 591)
+  const no = projNo, t = sel.t, T = tr(t);      // (the track as the file was let go: reading it takes a moment, and another may be chosen meanwhile, 591)
   if (T.type === 4) { say((names[t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST."); return; }
   if (T.type === 0 && !smpLike(T) && !wavesLike(model.tracks[t])) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[t] || "") + " IS A SYNTH."); return; }
   try {
     const buf = await decodeSound(await file.arrayBuffer(), wavesLike(model.tracks[t]), sndSecs(model.tracks[t])), n = buf.n, data = buf.data, ch = buf.ch;
+    if (no !== projNo) return otherSaid();
     if (T.type === 3) {                                // an audio track: into the chosen clip, which is made as long as the sound
       const nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
       audioInto(t, spot || ownSpot(t), nm2 + (buf.length > n ? " (ITS FIRST FOUR MINUTES)" : ""), (at) => {
