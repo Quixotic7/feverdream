@@ -1541,6 +1541,11 @@ void q_process(float *l, float *r, int frames)
             }
             if (g_jat >= 0 && g_jat < t1) {             /* a jump that waited lands on its line (611) */
                 const int64_t at = g_jat;
+                if (RT.st) {                            /* (notes recorded onto the timeline end with the move of the playhead, Record with them: 616) */
+                    rt_end_now();
+                    if (Q.rec)
+                        rn_off_at(at);
+                }
                 Q.apos = g_jpos, g_jat = -1;
                 arr_now(at, 1);
                 g_anext = at + FD_STEP;

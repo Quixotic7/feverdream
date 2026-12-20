@@ -19061,7 +19061,7 @@ new clip of the timeline's own there.
   follows its arrangement. Result: the slot its clip takes.
 - How it grows (`rt_step`, `core/seq.c`): when the playhead comes to its place an item of it is laid a bar long; each time the playhead comes into the bar after it, the item and its clip are made a
   bar longer, so they are always the bars begun. What it grows over gives way as under `ARR_LAY`, a bar at a time (the design session's answer: as 593).
-- How it ends: at once, where it got to, by Record off, a stop, a move of the playhead (`ARR_SEEK`, PLAY from the top; Record goes off with it), another `REC_TL`, a `REC_CLIP` on its track, or its
+- How it ends: at once, where it got to, by Record off, a stop, a move of the playhead (`ARR_SEEK`, PLAY from the top, and a jump that waited, 611, when it lands; Record goes off with it), another `REC_TL`, a `REC_CLIP` on its track, or its
   track taken to its session; by `RECORD` 2 at its own next bar line (the end of the bar it is in), Record off there; by itself at the loop's end and at sixteen bars, a clip's 256 steps, Record
   going off with it (the design session's answers). Ended before it began, nothing of it is laid. One at a time.
 - Notes reach it as Record writes them: the chosen track's and the armed tracks' (`q_armed`).

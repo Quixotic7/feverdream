@@ -1762,6 +1762,20 @@ static void test_rec_tl(void)
              cut, recoff, l3, it4, l4, Q.rec, waited, it5, l5, rec5);
     ok("REC_TL: RECORD 2 ends it on its next bar line; the loop's end ends it, Record with it; with the clock stopped it starts the clock and records from the playhead; a stop ends it",
        cut && !recoff && l3 == 16 && it4 == FD_NC && l4 == 48 && waited && it5 == FD_NC && l5 == 32 && !rec5, why);
+    /* a jump that waited (611) ends it where it lands, Record with it, as a plain move of the playhead does at once */
+    rtl_fresh();
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    until16(4);
+    C(FC_REC_TL, 1, -1, 0, 0, 0, 0);
+    until16(20);
+    C(FC_ARR_SEEK, -1, -1, 160, 1, 1, 0);
+    cut = Q.rec && q_rtl_track() == 1;
+    until16(162);
+    recoff = Q.rec, waited = q_rtl_track();
+    it = item_at(1, 16, &len);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "while the jump waits it records %d; landed: Record %d, recording on track %d; its item clip %d, %d long (16)", cut, recoff, waited, it, len);
+    ok("REC_TL: a jump that waited ends it where it lands, Record with it", cut && !recoff && waited == -1 && it == FD_NC && len == 16, why);
     /* ended before it began: nothing of it; sixteen bars: full, Record off; refusals */
     rtl_fresh();
     C(FC_PLAY, -1, -1, 1, 0, 0, 0);
