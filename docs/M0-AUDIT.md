@@ -18771,6 +18771,10 @@ Left for the owner: the Move's way back to the arrangement, and the review's sma
 - A row whose lanes hold all the points they can is not written by Touch, nor emptied by it; said on the Move. LANE_TOUCH asks whether the device has the value. A project made or
   opened lets go what the hand held for the lanes.
 - The journal holds 32 steps, 12 before: a group of clips over every row is eleven joined.
+- More than about a hundred clips copied or moved at once on the timeline could be undone in part only: the places where what a slot held is kept (595) were 96, and with none left
+  the command pushed out steps of its own. There is one for every slot now. GitHub's run of `clip-test` found it, its compiler drawing other numbers than ours; the test draws three runs.
+- A redo could give a clip of a timeline's own the wrong session clip to be linked to again (its src; its notes were right): a timeline's step holds the src of every slot, and took it
+  after the kept clip had come back (since 595). The last that gives a slot its clip says it, once the step is whole.
 - A project an earlier version made: its file is kept once as `project.json.format` and its number, before it is first saved in this format.
 **The page**
 - Another project forgets what waited for the one before (a sound on its way into a clip, what follows a command), what was chosen and what was copied. A host launched again is

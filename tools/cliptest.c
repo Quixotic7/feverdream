@@ -1264,7 +1264,9 @@ static void test_strips(void)
         ok(".. pasted two tracks down: both clips of that track's own", x == 1 && P.t[3].na == 2 && P.t[3].arr[0].clip >= FD_NC && P.t[3].arr[1].clip >= FD_NC && P.t[3].clip[P.t[3].arr[0].clip].nn == 3 && tl_sound(), "");
         fresh();
         ok(".. nothing held once a project is made", group_round(FC_ARR_GROUP, -1, -1, 4, 0, 0, 0, 0) == 0 && !strcmp(R.err, "No clips are copied"), R.err);
-        for (x = 0; x < 4000; x++) {                    /* by chance, over every row */
+        for (x = 0; x < 12000; x++) {                   /* by chance, over every row: three runs of four thousand, each from a start of its own (599: one run missed what another compiler's order of arguments found) */
+            if (x % 4000 == 0)
+                g_gr = 12345u + (uint32_t)(x / 4000) * 5u * 7919u;
             const int h = rnd(11), all = rnd(4);
             if (x % 400 == 0) {
                 fresh();
@@ -1288,7 +1290,7 @@ static void test_strips(void)
             bad += z < 0, did += z == 1, no += z == 0, sound &= tl_sound();
         }
         snprintf(why, sizeof why, "%d done, %d refused, %d wrong; timelines %s", did, no, bad, sound ? "sound" : "BROKEN");
-        ok(".. four thousand by chance: undo and redo exact, a refusal changes nothing, no two items over one sixteenth, own clips held by their items alone", !bad && sound && did > 1000 && no > 100, why);
+        ok(".. twelve thousand by chance: undo and redo exact, a refusal changes nothing, no two items over one sixteenth, own clips held by their items alone", !bad && sound && did > 3000 && no > 300, why);
     }
     {   /* a deleted item's own clip after another took its slot (docs/M0-AUDIT.md 595): undone far enough, the item plays its own notes again */
         static uint8_t bl[5 * 11 * FD_NARR];
@@ -1305,7 +1307,9 @@ static void test_strips(void)
         ok("an item deleted, another made its own in its place, both undone: its own notes are back", i == 3 && P.t[1].clip[x].nn == 1 && m_arr_at(m_tl(&P, 1), 0) >= 0, why);
         REDO(), REDO();
         ok(".. and redone, the other's", P.t[1].clip[x].nn == 3 && m_arr_at(m_tl(&P, 1), 0) < 0, "");
-        for (trial = 0; trial < 400; trial++) {
+        for (trial = 0; trial < 1200; trial++) {        /* (three starts: the second and third found what the first did not, 599) */
+            if (trial % 400 == 0)
+                g_gr = trial ? (uint32_t)trial * 10007u : 1u;
             fresh();
             for (i = 0; i < 3; i++)
                 notes(1 + i, i, 1 + i), notes(1 + i, 3, 4), slock(i % 3, i, 0, 0, 0.3f);
@@ -1339,6 +1343,10 @@ static void test_strips(void)
                     over += tl_sound() ? 0 : 1000;
                 now = text();
                 if (u_depth() == d0) {
+                    if (n > 1 && !same(now, T[n - 1]) && same(T[n - 1], T[n - 2])) {    /* (the step before kept the clip and then changed nothing: this edit is that step's) */
+                        free(T[n - 1]), T[n - 1] = now;
+                        continue;
+                    }
                     if (!same(now, T[n - 1]))
                         bad += 1000000;                 /* (changed with no step: not this test's to see) */
                     free(now);
@@ -1363,7 +1371,7 @@ static void test_strips(void)
                 free(T[i]);
         }
         snprintf(why, sizeof why, "%d undone, %d redone, %d not as they were; timelines %s", steps, redo, bad, over ? "BROKEN" : "sound");
-        ok("four hundred random sessions on the timelines, undone to their start and redone: every project on the way exactly as it was", !bad && !over && steps > 1500 && redo == steps, why);
+        ok("twelve hundred random sessions on the timelines, undone to their start and redone: every project on the way exactly as it was", !bad && !over && steps > 1500 && redo == steps, why);
         {                                               /* more clips held than the hold takes: refused, and what was held before stays */
             int m = 0, y, z;
             fresh();

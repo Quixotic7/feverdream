@@ -2501,8 +2501,10 @@ __attribute__((weak)) void u_row_drop(int rs) { (void)rs; }
 static void sxn_free(int k);
 /* A clip of a timeline's own lies in a slot that is free once no item plays it; the journal's steps name the slot, not what was in it. So what a slot held is kept
  * when another clip is about to be put in it, if a step could bring back an item that plays it: with the step that puts the other there, and undone and redone with
- * that step (docs/M0-AUDIT.md 595). With no place left the oldest steps go, so no step is left that would give back the wrong notes */
-#define NOWNK 96
+ * that step (docs/M0-AUDIT.md 595). With no place left the oldest steps go, so no step is left that would give back the wrong notes.
+ * There is a place for every slot there is: one command can need them all (a hundred and more clips copied at once), and must never push out steps of its own, which
+ * left half of it undone (599; found by GitHub's run of clip-test) */
+#define NOWNK ((FD_NT + 3) * (FD_NCA - FD_NC))
 static struct { uint32_t id; int8_t t; int16_t c; uint8_t on; fd_clip was; } g_ownk[NOWNK];      /* id: the step it goes with; 0: this command's, not known yet */
 static uint32_t g_uid, g_ucmd;                          /* g_ucmd: the newest step when this command began */
 uint64_t u_own_moved[FD_NT + 3];                        /* the slots the last undo or redo changed, a bit each from FD_NC on: for who tells the pages */
@@ -2632,8 +2634,8 @@ void u_own_keep(int t, int c)                           /* slot c of track (or s
             ;
         if (i < NOWNK)
             break;
-        if (!u_n)
-            return;                                     /* (no step left that could ask for it) */
+        if (!u_n || (int32_t)(U[0].id - g_ucmd) > 0)
+            return;                                     /* (no step left that could ask for it; this command's own are never let go) */
         for (k = 1; k < u_n && U[k].j; k++)
             ;
         for (i = 0; i < k; i++)
@@ -2659,6 +2661,19 @@ void u_own_seal(int done)                               /* the command is over: 
         }
     g_ucmd = g_uid;
 }
+/* What an own clip was made from (src) is in a timeline's step too, for all its slots. A step swapped after a kept clip came back took that clip's for the other's, and a
+ * redo gave it to the wrong one: so the last that gave a slot its clip says it, once the whole group is done (599) */
+static int16_t g_src[FD_NT + 3][FD_NCA - FD_NC];       /* one more than the src; 0: not given back in this group */
+static void src_begin(void) { memset(g_src, 0, sizeof g_src); }
+static void src_is(int t, int c, int src) { if (t >= 0 && t < FD_NT + 3 && c >= FD_NC && c < FD_NCA) g_src[t][c - FD_NC] = (int16_t)(src + 1); }
+static void src_end(void)
+{
+    int t, c;
+    for (t = 0; t < FD_NT + 3; t++)
+        for (c = 0; c < FD_NCA - FD_NC; c++)
+            if (g_src[t][c])
+                m_tclips(&P, t)[c + FD_NC].src = (uint8_t)(g_src[t][c] - 1);
+}
 static void ownk_swap(uint32_t id)
 {
     int i;
@@ -2666,6 +2681,7 @@ static void ownk_swap(uint32_t id)
         if (g_ownk[i].on && g_ownk[i].id == id) {
             fd_clip *const live = &m_tclips(&P, g_ownk[i].t)[g_ownk[i].c];
             u_tmp = *live, *live = g_ownk[i].was, g_ownk[i].was = u_tmp;
+            src_is(g_ownk[i].t, g_ownk[i].c, live->src);
             u_own_moved[g_ownk[i].t] |= 1ull << (g_ownk[i].c - FD_NC);
             m_own_drop(m_tl(&P, g_ownk[i].t), m_tclips(&P, g_ownk[i].t));
         }
@@ -3207,6 +3223,7 @@ static const char *u_swap(int i)
     else if (U[i].c == -12) {                           /* a strip's clip (230) */
         fd_clip *live = &P.sclip[U[i].t % 3][U[i].ps < 0 || U[i].ps >= FD_NCA ? 0 : U[i].ps];
         u_tmp = *live, *live = U[i].snap, U[i].snap = u_tmp;
+        src_is(FD_NT + U[i].t % 3, U[i].ps, live->src);
         m_clip_bound(live);
     }
     else if (U[i].c == -10) {                           /* a track's timeline */
@@ -3242,6 +3259,7 @@ static const char *u_swap(int i)
         u_tmp = *live;
         *live = U[i].snap;
         U[i].snap = u_tmp;
+        src_is(U[i].t, U[i].c, live->src);
         if (U[i].rshape)                                /* kept while REC_CLIP recorded into it: its content as kept, its shape as it is now, all three together, so the take's
                                                            length and its playhead's phase stay; the other side keeps the live clip whole (453) */
             live->la = u_tmp.la, live->lo = u_tmp.lo, live->len = u_tmp.len, live->pages = u_tmp.pages;
@@ -3260,9 +3278,11 @@ const char *u_undo(void)
         return 0;
     for (t = 0; t < FD_NT; t++)
         now[t] = P.t[t].clip_sel;
+    src_begin();
     do                                                  /* (a step joined to the one before it goes with it) */
         u_n--, u_r++, w = u_swap(u_n);
     while (u_n && U[u_n].j);
+    src_end();
     memcpy(U[u_n].asel, now, sizeof now);               /* (the chosen clips as the undo found them: what its redo is to compare with, 501) */
     return w;
 }
@@ -3287,9 +3307,11 @@ const char *u_redo(void)
     u_mv_t = -1, u_rc_t = -1, u_sc_none();
     if (!u_r)
         return 0;
+    src_begin();
     do
         u_r--, w = u_swap(u_n++);
     while (u_r && U[u_n].j);
+    src_end();
     return w;
 }
 
