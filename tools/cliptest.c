@@ -1967,6 +1967,42 @@ static void test_ramp(void)
        fabsf(lane_at(1, lane, 104) - (0.5f - 0.5f * 0.70711f)) < 1e-3f && (mutes[0] == 0.0f || mutes[0] == 1.0f) && r1 == -1000 && r2 == -1000 && r3 == -1000 && r4 == -1000 && r5 == -1000 && ex
        && mutes[1] == 2 && fabsf(mutes[2] - 0.25f) < 1e-4f, why);
 }
+/* a new empty clip laid on the timeline (ARR_NEW; the arranger on the Move, engine work 4: 613) */
+static void test_arr_new(void)
+{
+    char why[600];
+    static fd_tline tl0, tl1;
+    static fd_clip c0, c1;
+    int a, b, d, u0, ex, na0, sx;
+    fresh();
+    C(FC_ARR_LAY, 1, -1, 0, 64, 0, 0);                  /* clip 1 over bars 1 to 4 */
+    u0 = u_depth();
+    tl0 = P.t[1].tl, c0 = P.t[1].clip[FD_NC];
+    a = C(FC_ARR_NEW, 1, -1, 16, 16, 0, 0);             /* bar 2, a bar */
+    tl1 = P.t[1].tl, c1 = P.t[1].clip[FD_NC];
+    na0 = P.t[1].na;
+    snprintf(why, sizeof why, "slot %d named %s, %d steps, %d notes, %d pages; items %d: the one at 16 plays %d for %d; steps of undo %d",
+             a, a >= 0 ? P.t[1].clip[a].name : "-", a >= 0 ? P.t[1].clip[a].len : -1, a >= 0 ? P.t[1].clip[a].nn : -1, a >= 0 ? P.t[1].clip[a].pages : -1,
+             na0, P.t[1].arr[m_arr_at(&P.t[1].tl, 16)].clip, P.t[1].arr[m_arr_at(&P.t[1].tl, 16)].len, u_depth() - u0);
+    ok("ARR_NEW: a new empty clip of its own, CLIP 17, as long as what is laid, what it covers giving way as under ARR_LAY; one step of undo",
+       a == FD_NC && !strcmp(P.t[1].clip[a].name, "CLIP 17") && P.t[1].clip[a].len == 16 && P.t[1].clip[a].nn == 0 && na0 == 2 && P.t[1].arr[m_arr_at(&P.t[1].tl, 16)].clip == FD_NC && u_depth() - u0 == 1, why);
+    UNDO();
+    ex = !memcmp(&P.t[1].tl, &tl0, sizeof tl0) && !P.t[1].clip[FD_NC].used;
+    REDO();
+    ex = ex && !memcmp(&P.t[1].tl, &tl1, sizeof tl1) && !memcmp(&P.t[1].clip[FD_NC], &c1, sizeof c1);
+    b = C(FC_ARR_NEW, 1, -1, 128, 512, 0, 0);           /* 32 bars: a clip of 16, looped */
+    d = C(FC_ARR_NEW, 1, -1, 640, 16, 0, 0);
+    UNDO(), UNDO();
+    C(FC_CLIP_NAME, 1, FD_NC, 0, 0, 0, 0);
+    sx = C(FC_ARR_NEW, FD_NT + 1, -1, 0, 32, 0, 0);
+    snprintf(why, sizeof why, "undone and redone exactly %d; long: slot %d %s, %d steps, its item %d long; the next %s; return B's: slot %d %s; refused: no length %d, before the start %d",
+             ex, b, b >= 0 ? P.t[1].clip[b].name : "-", b >= 0 ? P.t[1].clip[b].len : -1, P.t[1].na, d >= 0 ? P.t[1].clip[d].name : "-", sx, sx >= 0 ? P.sclip[1][sx].name : "-",
+             C(FC_ARR_NEW, 1, -1, 0, 0, 0, 0), C(FC_ARR_NEW, 1, -1, -1, 16, 0, 0));
+    ok("ARR_NEW: exact undo and redo; a long item loops a clip of 256 steps; the next free name, CLIP 18; a strip's timeline too; refused with no length or before the start",
+       ex && b == FD_NC + 1 && !strcmp(P.t[1].clip[FD_NC + 1].name, "CLIP 18") && P.t[1].clip[FD_NC + 1].len == FD_NS && d == FD_NC + 2 && sx == FD_NC && !strcmp(P.sclip[1][FD_NC].name, "CLIP 17")
+       && C(FC_ARR_NEW, 1, -1, 0, 0, 0, 0) == -1000 && C(FC_ARR_NEW, 1, -1, -1, 16, 0, 0) == -1000, why);
+    (void)c0;
+}
 static void test_touch(void)
 {
     char why[400];
@@ -2928,6 +2964,7 @@ int main(void)
     test_follow();
     test_touch();
     test_ramp();
+    test_arr_new();
     test_heard();
     test_pins519();
     test_sclip_own();

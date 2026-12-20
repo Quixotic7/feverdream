@@ -1582,6 +1582,7 @@ static int sx_clip_op(const fd_cmd *k)
     case FC_ARR_PUT: case FC_ARR_DEL: case FC_ARR_MOVE: case FC_ARR_LANE: case FC_ARR_LAY: case FC_ARR_EDIT: case FC_ARR_VIEW:     /* (its timeline, as a track's: 515) */
     case FC_ARR_ALANE: case FC_ARR_SPAN: case FC_LANE_TOUCH:   /* (its lanes: 516, 518) */
     case FC_ARR_RAMP:                                   /* (a ramp in one of them: 612) */
+    case FC_ARR_NEW:                                    /* (a new empty clip of its own: 613) */
     case FC_TRACK_COPY:                                 /* (a return made a copy of the other whole: 276) */
     case FC_STEP_TOOL:                                  /* (the Move's clip tools on a return's or the master's clip: 278) */
     case FC_KIT_LOAD:                                   /* (an effects rack loaded on a return or the master: 281; any other kit or rack is refused there) */
@@ -2088,6 +2089,50 @@ static int clip_own(const fd_clip *of, int from, int t, int c)
     cls[cl].src = 255;                                  /* made from no session clip of this row: LINK is refused (the design session's answer 6, 515) */
     touch_clip(t, cl);
     return cl;
+}
+/* a new clip of track (or strip) t's timeline's own named (613): the next CLIP n from 17 up that none of its other own clips is called; 1 to 16 read as the
+ * session slots' own names */
+static void own_name(int t, int cl)
+{
+    const fd_clip *const cls = m_tclips(&P, t);
+    char nm[sizeof cls[0].name];
+    int n, c, taken = 1;
+    for (n = FD_NC + 1; taken && n < 1000; n++) {
+        snprintf(nm, sizeof nm, "CLIP %d", n);
+        for (taken = 0, c = FD_NC; c < FD_NCA && !taken; c++)
+            taken = c != cl && cls[c].used && !strcmp(cls[c].name, nm);
+        if (!taken)
+            break;
+    }
+    snprintf(m_tclips(&P, t)[cl].name, sizeof cls[0].name, "%s", nm);
+}
+/* ARR_NEW (613): a new empty clip of the timeline's own laid on track (or strip) t, as long as what is laid up to a clip's 256 steps (an item longer
+ * loops it); what it covers gives way, as under ARR_LAY. One step of undo. Result: its slot */
+static int arr_new(const fd_cmd *k, fd_reply *r)
+{
+    const int t = k->t;
+    fd_tline *const tl = m_tl(&P, t);
+    fd_clip *const cls = m_tclips(&P, t);
+    int cl, len;
+    if (!SXT(t) && P.t[t].type == TY_AUDIO)
+        return refuse(r, "An audio track's clips are recorded as sound");
+    if (k->a < 0 || k->b < 1 || k->a > FD_ARR_END)
+        return refuse(r, "No such place on the timeline, or no length");
+    if ((cl = m_own_slot(tl, cls)) < 0)
+        return refuse(r, "No room for another clip of its own: a track has 64");
+    u_push_arr(g_name ? g_name : "NEW CLIP", t);
+    u_own_keep(t, cl);
+    m_clip_init(&cls[cl]);
+    len = k->b > FD_NS ? FD_NS : k->b;
+    cls[cl].used = 1, cls[cl].src = 255;                /* (made from no session clip: LINK is refused, as an own copy of another track's clip) */
+    cls[cl].len = (uint16_t)len, cls[cl].pages = (uint16_t)((len + 15) / 16);
+    own_name(t, cl);
+    touch_clip(t, cl);
+    m_arr_lay(tl, k->a, k->b, cl, 0);
+    m_own_drop(tl, cls);
+    r->result = cl;
+    touch_arr(t);
+    return 1;
 }
 /* the clip an item laid on track t plays when it is laid from clip c of track `from`: c itself where it is a session clip of t's; else a clip of t's timeline's
  * own, a copy. -1: no room for one */
@@ -5958,6 +6003,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_ARR_LAY:                                    /* (an own clip's item pasted: a clip of its own too) */
         return arr_lay(k, r);
+    case FC_ARR_NEW:
+        return arr_new(k, r);
     case FC_AUDIO_LAY:
         return audio_lay(k, r);
     case FC_ARR_GROUP:

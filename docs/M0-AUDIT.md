@@ -19000,6 +19000,20 @@ between points, so a bent ramp is written as points.
 Tests: `cliptest` (straight from what the lane held, the point between replaced; +100 and -100 at a quarter and a half; one step, undone and redone exactly; falling; the mute's lane; five refusals
 with nothing changed; return A's lane), `cmdtest`'s session.
 
+## 613. A new empty clip laid on the timeline (the arranger on the Move, engine work 4)
+
+The Move's NEW CLIP, and Shift + step 14 in its arranger, lay a new empty clip on the timeline. Nothing did that in one step: the page lays a clip that exists.
+- `ARR_NEW` (140, NT; t `FD_NT` + s a strip): a new clip of the timeline's own, empty, laid from sixteenth a for b sixteenths. The clip is as long as what is laid, up to a clip's 256 steps; a
+  longer item loops it. What it lays over gives way as under `ARR_LAY` (an item it lies inside keeps its start, cut where the new one begins). It plays no session clip, so LINK is refused for it.
+- Its name (the design session's answer, 20 December): `CLIP n`, the next from 17 up that none of the track's own clips is called (`own_name`). Never 1 to 16: those read as the session slots'
+  own names. A new clip recorded onto the timeline is named the same way; `AUDIO_LAY` keeps naming by the sound.
+- One step of undo, the slot it takes kept with it (`u_own_keep`): undone and redone exactly. Refused on an audio track (`An audio track's clips are recorded as sound`), with no length, before the
+  start, and with all 64 own clips in use. Result: its slot. The Move chooses the length it sends (Shift + step 14: a bar).
+- The page does not send it; `web/js/cmds.js` is unchanged.
+Tests: `cliptest` (CLIP 17, a bar, empty, one step; undone and redone exactly; a 32-bar item looping a 256-step clip; CLIP 18 next; a return's timeline; refusals), `cmdtest`'s session, `clip-fuzz`'s new
+draw (`ARR_NEW`). A run of 3,000 seeds also found four faults of older commands, none with `ARR_NEW` in its shortest sequence (seeds 1564, 2091, 2443: a clip moved, a scene remembered, undone,
+remembered again, and an audio clip plays a sound it is not called by; 2747: a launch, a scene's row taken out, a launch, and undo then redo does not give the text back). Not fixed here.
+
 ## 620. The arranger on the Move, stage 1: getting there and seeing it (beta 25)
 
 The design the owner approved on 20 December 2026 (`docs/mockups/arranger-move/NOTES.md`, the artboard beside it), design A, the map: a pad row is a row of the timeline, time runs left to right, a pad is two
