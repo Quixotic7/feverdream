@@ -1670,6 +1670,116 @@ static void test_rec_own(void)
     ok("notes recorded into a linked item: the item becomes its own first, the notes in its own clip, the session clip and the other item untouched; one step of undo, exact both ways",
        own >= FD_NC && nno == nn0 + 2 && P.t[1].clip[0].nn == nn0 && i1 >= 0 && P.t[1].tl.arr[i1].clip == 0 && undone && redone && back >= 0, why);
 }
+/* notes recorded onto the timeline where it is empty (REC_TL; the arranger on the Move, engine work 1: 616) */
+static void until16(int pos)                            /* play until the arrangement's playhead is on sixteenth pos */
+{
+    int i;
+    for (i = 0; i < 20000 && Q.apos != pos; i++)
+        play(128.0 / FD_SR, 0);
+}
+static int item_at(int t, int pos, int *len)
+{
+    const int i = m_arr_at(&P.t[t].tl, pos);
+    if (i < 0)
+        return *len = 0, -1;
+    *len = (int)P.t[t].tl.arr[i].len;
+    return (int)P.t[t].tl.arr[i].at == pos ? P.t[t].tl.arr[i].clip : -2;
+}
+static void rtl_fresh(void)
+{
+    fresh();
+    C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0);
+    C(FC_ARR_SEEK, -1, -1, 0, 0, 1, 0);
+    settle();
+}
+static void test_rec_tl(void)
+{
+    char why[900];
+    static fd_tline tl0, tl1;
+    static fd_clip c1;
+    int cl, na_wait, it, len, nn, u0, ex, rec, cut, len2, it2, l3, recoff, l4, it4, waited, l5, it5, rec5;
+    /* while playing: from the next bar, a bar at a time, the bars begun; one step of undo, exact */
+    rtl_fresh();
+    C(FC_ARR_LAY, 1, -1, 48, 32, 0, 0);                 /* an item at bar 4, to be grown over */
+    tl0 = P.t[1].tl;
+    u0 = u_depth();
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    until16(4);
+    cl = C(FC_REC_TL, 1, -1, 0, 0, 0, 0);
+    na_wait = P.t[1].tl.na;
+    until16(20);
+    C(FC_PAD, 1, -1, 60, 100, 0, 0);
+    play(0.1, 0);
+    C(FC_PAD, 1, -1, 60, 0, 0, 0);
+    until16(52);                                        /* into bar 4: grown over the item there */
+    rec = Q.rec;
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    it = item_at(1, 16, &len);
+    it2 = item_at(1, 64, &len2);
+    nn = cl >= 0 ? P.t[1].clip[cl].nn : -1;
+    tl1 = P.t[1].tl, c1 = P.t[1].clip[cl < 0 ? 0 : cl];
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    ex = !memcmp(&P.t[1].tl, &tl0, sizeof tl0) && !P.t[1].clip[cl < 0 ? 0 : cl].used;
+    C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    ex = ex && !memcmp(&P.t[1].tl, &tl1, sizeof tl1) && !memcmp(&P.t[1].clip[cl < 0 ? 0 : cl], &c1, sizeof c1);
+    snprintf(why, sizeof why, "slot %d; items while it waited %d (1); from 16: clip %d, %d long (48: bars 2 to 4 begun), %s, %d steps, %d notes; the item it grew over now from 64, %d long (16); Record was %d; steps %d; undone and redone exactly %d",
+             cl, na_wait, it, len, cl >= 0 ? P.t[1].clip[cl].name : "-", cl >= 0 ? P.t[1].clip[cl].len : 0, nn, len2, rec, u_depth() - u0, ex);
+    ok("REC_TL: a new clip of the timeline's own from the next bar, a bar longer as each bar begins, what it grows over giving way; the note in it; one step of undo, exact both ways",
+       cl == FD_NC && na_wait == 1 && it == FD_NC && len == 48 && !strcmp(P.t[1].clip[FD_NC].name, "CLIP 17") && P.t[1].clip[FD_NC].len == 48 && nn == 1 && it2 == 0 && len2 == 16 && rec && ex, why);
+    /* RECORD 2: at its own next bar line, Record off there */
+    rtl_fresh();
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    until16(2);
+    C(FC_REC_TL, 1, -1, 0, 0, 0, 0);
+    until16(20);
+    C(FC_RECORD, -1, -1, 2, 0, 0, 0);
+    until16(30);
+    cut = Q.rec;
+    until16(36);
+    item_at(1, 16, &l3);
+    recoff = Q.rec;
+    /* the loop's end ends it; with the clock stopped it starts the clock, from the playhead */
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    rtl_fresh();
+    C(FC_ARR_LOOP, -1, -1, 0, 4, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    until16(4);
+    C(FC_REC_TL, 1, -1, 0, 0, 0, 0);
+    until16(64 - 1);
+    until16(2);                                         /* round the loop */
+    it4 = item_at(1, 16, &l4);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    rtl_fresh();
+    C(FC_ARR_SEEK, -1, -1, 8, 0, 1, 0);
+    C(FC_REC_TL, 1, -1, 0, 0, 0, 0);
+    waited = Q.playing && Q.rec;
+    until16(30);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    it5 = item_at(1, 8, &l5);
+    rec5 = Q.rec;
+    snprintf(why, sizeof why, "RECORD 2 at 20: Record on at 30 %d, off at 36 %d; its item %d long (16); the loop's end: clip %d, %d long (48), Record %d; stopped: started %d, from 8: clip %d, %d long (32), Record after the stop %d",
+             cut, recoff, l3, it4, l4, Q.rec, waited, it5, l5, rec5);
+    ok("REC_TL: RECORD 2 ends it on its next bar line; the loop's end ends it, Record with it; with the clock stopped it starts the clock and records from the playhead; a stop ends it",
+       cut && !recoff && l3 == 16 && it4 == FD_NC && l4 == 48 && waited && it5 == FD_NC && l5 == 32 && !rec5, why);
+    /* ended before it began: nothing of it; sixteen bars: full, Record off; refusals */
+    rtl_fresh();
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    until16(4);
+    C(FC_REC_TL, 1, -1, 0, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    until16(24);
+    it = P.t[1].tl.na, nn = P.t[1].clip[FD_NC].used;
+    C(FC_REC_TL, 1, -1, 0, 0, 0, 0);
+    until16(32 + 256 + 8);                              /* (it began at bar 3) */
+    it2 = item_at(1, 32, &len2);
+    rec = Q.rec;
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "ended before it began: items %d, slot used %d; full: clip %d, %d long (256), Record %d; refused: a return %d, an audio track %d",
+             it, nn, it2, len2, rec, C(FC_REC_TL, FD_NT, -1, 0, 0, 0, 0), (C(FC_TRACK_TYPE, 6, -1, TY_AUDIO, 0, 0, 0), C(FC_REC_TL, 6, -1, 0, 0, 0, 0)));
+    ok("REC_TL: ended before it began, nothing of it; at sixteen bars full, Record off; refused on a return and an audio track",
+       it == 0 && !nn && it2 == FD_NC && len2 == 256 && !rec && C(FC_REC_TL, FD_NT, -1, 0, 0, 0, 0) == -1000 && C(FC_REC_TL, 6, -1, 0, 0, 0, 0) == -1000, why);
+}
 static void test_arm(void)
 {
     char why[600];
@@ -3703,6 +3813,7 @@ static const struct { const char *name; void (*fn)(void); } TESTS[] = {
     { "arranger", test_arranger },
     { "jump", test_jump },
     { "recown", test_rec_own },
+    { "rectl", test_rec_tl },
     { "own", test_own },
     { "lanes_own", test_lanes_own },
     { "bake_fx", test_bake_fx },

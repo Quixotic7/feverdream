@@ -2092,7 +2092,7 @@ static int clip_own(const fd_clip *of, int from, int t, int c)
 }
 /* a new clip of track (or strip) t's timeline's own named (613): the next CLIP n from 17 up that none of its other own clips is called; 1 to 16 read as the
  * session slots' own names */
-static void own_name(int t, int cl)
+void fd_own_name(int t, int cl)
 {
     const fd_clip *const cls = m_tclips(&P, t);
     char nm[sizeof cls[0].name];
@@ -2126,11 +2126,10 @@ static int arr_new(const fd_cmd *k, fd_reply *r)
     len = k->b > FD_NS ? FD_NS : k->b;
     cls[cl].used = 1, cls[cl].src = 255;                /* (made from no session clip: LINK is refused, as an own copy of another track's clip) */
     cls[cl].len = (uint16_t)len, cls[cl].pages = (uint16_t)((len + 15) / 16);
-    own_name(t, cl);
+    fd_own_name(t, cl);
     touch_clip(t, cl);
     m_arr_lay(tl, k->a, k->b, cl, 0);
-    m_own_drop(tl, cls);
-    r->result = cl;
+    r->result = cl;                                     /* (touch_arr lets go the clips of its own of what it covered, their players with them) */
     touch_arr(t);
     return 1;
 }
@@ -2895,6 +2894,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (q_rec_ending())                             /* (a RECORD 2 end waits: 384) */
             return refuse(r, "A recording is ending at the bar");
         rec_end_on(k);                                  /* a second on the same track: the first ends at once, cut to its bars; Record stays on (383, 497) */
+        if (q_rtl_track() == t)                         /* (notes onto its timeline: ended where they got to, 616) */
+            q_rtl_end();
         sel0 = P.t[t].clip_sel, was = Q.tr[t].clip, wq = Q.tr[t].queued, used0 = cl->used;
         u_push(g_name ? g_name : "EDIT", t, c), g_markh[t][c] = clip_hash(cl);     /* always a step of its own, even where the slot is as it was last kept (385) */
         u_mark_rec(sel0);                               /* (its undo stops what plays the slot and gives back the chosen clip: 395) */
@@ -2910,6 +2911,29 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         Q.rec = 1;
         break;
     }
+    case FC_REC_TL:                                     /* notes recorded onto the timeline where it is empty (the arranger on the Move, engine work 1: 616) */
+        if (SXT(t))
+            return refuse(r, "A return's clips hold locks: nothing is recorded into them");
+        if (P.t[t].type == TY_AUDIO)
+            return refuse(r, "An audio track's clips are recorded as sound");
+        if (P.t[t].seq == SQ_TUMBLE)
+            return refuse(r, "TUMBLE has no steps to record into");
+        if (q_rec_ending())
+            return refuse(r, "A recording is ending at the bar");
+        if (Q.arec)
+            return refuse(r, "The session is being written into the arrangement");
+        if (m_own_slot(&P.t[t].tl, P.t[t].clip) < 0)
+            return refuse(r, "No room for another clip of its own: a track has 64");
+        if (q_rec_clip(t) >= 0)                         /* (a new clip of its session being recorded: it ends first, cut to its bars) */
+            q_rec_cut(t, 0);
+        if (!(P.afol >> t & 1))
+            touch_project();
+        r->result = q_rtl_start(t);
+        touch_arr(t);
+        Q.rec = 1;
+        if (!Q.playing)
+            q_play(1);
+        break;
     case FC_FILL:
         Q.fill = k->a != 0;
         break;

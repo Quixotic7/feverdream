@@ -391,6 +391,7 @@ static void session(void)
     /* last, a new clip recorded into an empty slot (docs/PAGE-CLIPS-SPEC.md 3, docs/M0-AUDIT.md 365). Its end (Record off, the clock stopped)
      * cuts it by how far its recording got, which is the engine's running state, not the project's, as the notes Record writes are: so
      * nothing after it here ends it */
+    C(FC_REC_TL, 5, -1, 0, 0, 0, 0);                    /* notes onto track 6's timeline (616): it starts the clock, its item from the playhead */
     C(FC_REC_CLIP, 2, 12, 0, 0, 0, 0);
 }
 

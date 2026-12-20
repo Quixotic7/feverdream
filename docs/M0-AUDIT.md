@@ -19051,6 +19051,35 @@ own first, as an edit from the page makes it, and it is how Live treats a clip o
 Tests: `seqtest recown` (two items of one clip; two notes recorded into the first: it plays a clip of its own with both, the session clip and the second item untouched; one undo and one redo exact;
 linked again after). `cliptest`, `rectest`, `cmdtest` as before. `clip-fuzz` as in 614.
 
+## 616. Notes recorded onto the timeline where it is empty (the arranger on the Move, engine work 1)
+
+`REC_CLIP` records a new clip into a session slot only, so on the Move's arranger nothing could be recorded where the timeline is empty. As `AUDIO_REC` -1 does for sound (593), notes now grow a
+new clip of the timeline's own there.
+- `REC_TL` (142, NT), the shape proposed and taken by the design session: a new clip of the timeline's own on track t, named as `ARR_NEW` names one (613). While the clock runs it begins on the
+  timeline's next bar (`q_arr_bar`, at once on a bar line); with the clock stopped it starts the clock (counted in, where the host counts in) and begins at the playhead. Record goes on and the track
+  follows its arrangement. Result: the slot its clip takes.
+- How it grows (`rt_step`, `core/seq.c`): when the playhead comes to its place an item of it is laid a bar long; each time the playhead comes into the bar after it, the item and its clip are made a
+  bar longer, so they are always the bars begun. What it grows over gives way as under `ARR_LAY`, a bar at a time (the design session's answer: as 593).
+- How it ends: at once, where it got to, by Record off, a stop, a move of the playhead (`ARR_SEEK`, PLAY from the top; Record goes off with it), another `REC_TL`, a `REC_CLIP` on its track, or its
+  track taken to its session; by `RECORD` 2 at its own next bar line (the end of the bar it is in), Record off there; by itself at the loop's end and at sixteen bars, a clip's 256 steps, Record
+  going off with it (the design session's answers). Ended before it began, nothing of it is laid. One at a time.
+- Notes reach it as Record writes them: the chosen track's and the armed tracks' (`q_armed`).
+- One step of undo for it all, joined to the Record pass's notes on every track (`u_push_arr_rec`, `u_push_rec`): one undo takes the timeline and the slot back as they were, one redo gives them again.
+  Ended before it began, its step is still kept and gives back what was there, which is nothing changed.
+- Refused on a strip, an audio track (it records sound: `AUDIO_REC` -1), TUMBLE, while a `RECORD` 2 end waits, while the session is written into the arrangement, and with all 64 own clips in use.
+- For the Move: `q_rtl_track` (the track, waiting or begun) and `q_rtl_clip` (the slot it grows, once begun).
+- The page does not send it; `web/js/cmds.js` is unchanged.
+
+Fixed on the way, found by `clip-fuzz` with the new draws:
+- The slot of a new clip was kept for undo twice, by its own step and by `u_own_keep` (595), when it held a clip of its own let go before: undo then redo gave the old clip back in it (seed 46 here: a
+  loop, CUT BARS, `REC_TL` at once on the bar the cut put the playhead on). The same in 615's `rec_own`. Now the slot's own step is kept first, and `u_own_keep` sees it and keeps nothing more.
+- `ARR_NEW` (613) cleared the marks of the own clips it covered itself, before `touch_arr` looked: a track playing one of them from its session went on waiting for a clip no longer there (seed 1478:
+  a clip moved, every track to its session, `ARR_NEW` over an item of its own). `touch_arr` lets them go now, their players with them.
+Both pinned in `clip-fuzz` (`46`, `1478`).
+Tests: `seqtest rectl` (while playing from the next bar, a bar at a time, grown over an item, a note in it, one step exact both ways; `RECORD` 2 at its line; the loop's end; the clock stopped; a
+stop; ended before it began; sixteen bars full; refusals), `cmdtest`'s session, `clip-fuzz`'s draw `REC_TL`. A run of 4,000 seeds besides finds only faults of older commands (the sound of 614;
+`CLIP_LOOP` from step 256 on an audio track: seeds 2644, 3454, 3512, 3673).
+
 ## 620. The arranger on the Move, stage 1: getting there and seeing it (beta 25)
 
 The design the owner approved on 20 December 2026 (`docs/mockups/arranger-move/NOTES.md`, the artboard beside it), design A, the map: a pad row is a row of the timeline, time runs left to right, a pad is two
