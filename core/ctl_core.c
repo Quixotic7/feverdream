@@ -38,8 +38,8 @@ int c_ssview(void);
 int c_lo(void) { const int s = c_sx_strip(); return s >= 0 ? FD_NT + s : c_ssview() ? FD_NT + C.strk % 3 : C.trk; }     /* (in Session Mode too, on a strip's page: its steps are its clip's, 236; 256; Session Mode among the returns: the chosen return, whose clips the columns show, BETA-18-REVIEW A7, 289) */
 /* where a refusal on the lane owner says it is: "ON A RETURN", "ON THE MASTER" (the owner's words: never "strip"; 260) */
 const char *c_lo_on(void) { const int lo = c_lo(); return lo >= FD_NT + 2 ? "ON THE MASTER" : "ON A RETURN"; }
-int c_lo_sel(int lo) { return lo >= FD_NT ? P.ssel[(lo - FD_NT) % 3] % FD_NCA : P.t[lo].clip_sel; }     /* (a strip's timeline-only clip chosen on the page: 519) */
-fd_clip *c_trk_clip(void) { return &T()->clip[T()->clip_sel]; }
+int c_lo_sel(int lo) { return lo >= FD_NT ? P.ssel[(lo - FD_NT) % 3] % FD_NCA : C.oclip[lo & (FD_NT - 1)] ? C.oclip[lo & (FD_NT - 1)] - 1 : P.t[lo].clip_sel; }     /* (a track's own clip open from the arranger: 622) */     /* (a strip's timeline-only clip chosen on the page: 519) */
+fd_clip *c_trk_clip(void) { return &T()->clip[c_lo_sel(C.trk) % FD_NCA]; }
 fd_clip *c_clip(void) { const int lo = c_lo(); return lo >= FD_NT ? &P.sclip[lo - FD_NT][c_lo_sel(lo)] : c_trk_clip(); }
 int c_shift(void) { return C.shift.down || C.shift_latch || C.toggle.down; }
 /* Does that slot hold a clip? One with something in it: notes, locks, a polygon's notes or a sound. A slot only marked

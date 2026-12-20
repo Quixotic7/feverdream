@@ -1,0 +1,870 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+/* The control layer (core/ctl_core.c), its part: the arranger's items on the Move (docs/mockups/arranger-move/NOTES.md, M0-AUDIT 622).
+ * A pad's click chooses the item there at once, its double click opens its notes; held, the wheel moves it, a second pad sets an end,
+ * a step cuts it, Plus / Minus take it to another row. An item moves when it is let go: while it is held the lights, the screen and the
+ * card show where it would land, and the command goes at the release, one step of undo; Back before that calls it off (rule 4). An
+ * empty pad held: the row's clips on the wheel, laid at the let go. Copy and Delete held with a pad or a wheel press; the Session
+ * button held with pads chooses several. Knobs 1 to 4 are the chosen item's START, LENGTH, LEFT EDGE and CLIP, sent when let go.
+ * The view of the items with what is held applied (c_arr_items) is what the screen and the lights draw. ctl_arr.c is the rest */
+#include "ctl_int.h"
+int fd_ctl_cmd(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);      /* app.c: done at once (ctl_core.c says so too) */
+
+static int step16(void) { return c_arr_step() >= 4 ? c_arr_step() / 4 : 1; }     /* the grid in sixteenths: the two finest land on the sixteenth */
+static int rowh(int row) { return row < FD_NT ? row : FD_NT + (row - FD_NT) % 3; }
+static int is_sel(int row, int at)
+{
+    int i;
+    for (i = 0; i < C.arr_nsel; i++)
+        if (C.arr_sel[i].row == row && C.arr_sel[i].at == at)
+            return 1;
+    return 0;
+}
+static int item_idx(int row, int at)                            /* the item that starts there, or -1 */
+{
+    const fd_tline *tl = c_arr_tl(row);
+    int i;
+    for (i = 0; i < tl->na; i++)
+        if ((int)tl->arr[i].at == at)
+            return i;
+    return -1;
+}
+static int pad_place(int pad, int *row, int *a16, int *b16)   /* a pad's row and its stretch of time, in sixteenths; 0: no row there */
+{
+    const int r = 3 - pad / 8, col = pad % 8, st = c_arr_step();
+    *row = C.arr_row + r;
+    *a16 = (C.arr_at + col * 2 * st) / 4, *b16 = (C.arr_at + (col + 1) * 2 * st) / 4;
+    if (*b16 <= *a16)
+        *b16 = *a16 + 1;
+    return *row <= FD_NT + 2;
+}
+static int pad_item(int pad)                                    /* the item a pad stands on: one that starts in it, else one that goes on through it; -1 */
+{
+    int row, a, b, i, hit = -1;
+    const fd_tline *tl;
+    if (!pad_place(pad, &row, &a, &b))
+        return -1;
+    tl = c_arr_tl(row);
+    for (i = 0; i < tl->na; i++) {
+        if (a <= (int)tl->arr[i].at && (int)tl->arr[i].at < b)
+            return i;
+        if ((int)tl->arr[i].at < a && a < (int)(tl->arr[i].at + tl->arr[i].len))
+            hit = i;
+    }
+    return hit;
+}
+
+/* ------------------------------------------------------------------ the items as they would be, what is held applied */
+static int moving(int row, int at)                              /* moves with the held item: it, or all chosen when it is one of them */
+{
+    if (C.ah_on != 1)
+        return 0;
+    if (C.ah_row == row && C.ah_at == at)
+        return 1;
+    return C.arr_nsel > 1 && is_sel(C.ah_row, C.ah_at) && is_sel(row, at);
+}
+int c_arr_items(int row, arr_vi *out, int max)
+{
+    int n = 0, r, i;
+    for (r = 0; r < FD_NT + 3 && n < max; r++) {
+        const fd_tline *tl = c_arr_tl(r);
+        for (i = 0; i < tl->na && n < max; i++) {
+            const fd_arr *a = &tl->arr[i];
+            const int mv = moving(r, (int)a->at), sel = is_sel(r, (int)a->at);
+            arr_vi v;
+            v.at = (int)a->at, v.len = a->len, v.clip = a->clip, v.idx = i, v.row0 = r, v.flags = (uint8_t)((sel ? VI_SEL : 0) | (a->clip >= FD_NC ? VI_OWN : 0));
+            if (C.ak_on && C.arr_nsel == 1 && sel) {            /* a knob of the chosen item turned: where it would be */
+                if (C.ak_on == 1) v.at = C.ak_val;
+                else if (C.ak_on == 2) v.len = C.ak_val;
+                else if (C.ak_on == 3) v.len = v.at + v.len - C.ak_val, v.at = C.ak_val;
+                else if (C.ak_on == 4) v.clip = C.ak_val, v.flags = (uint8_t)(v.flags & ~VI_OWN);
+            }
+            if (mv && (C.ah_dt || C.ah_dr)) {
+                if (r == row && n < max) {                      /* where it was: dots */
+                    arr_vi g = v;
+                    g.flags = VI_GHOST;
+                    out[n++] = g;
+                }
+                if (r + C.ah_dr == row && n < max) {
+                    v.at += C.ah_dt;
+                    out[n++] = v;
+                }
+            } else if (r == row)
+                out[n++] = v;
+        }
+    }
+    return n;
+}
+
+/* ------------------------------------------------------------------ commands: each a step of undo of its own, refused in the engine's words */
+static int arrcmd(int op, int t, int a, int b, int d, float v, int pad, const void *blob, int nblob)
+{
+    fd_cmd k;
+    memset(&k, 0, sizeof k);
+    k.op = (uint16_t)op, k.t = (int16_t)t, k.c = -1, k.dv = -1, k.pad = (int16_t)pad, k.a = a, k.b = b, k.d = d, k.v = v;
+    if (!fd_ctl_cmd(&k, blob, nblob, &R)) {
+        refused();
+        return 0;
+    }
+    return 1;
+}
+static int names(uint8_t *b, int moving_only)                   /* the chosen items (or those moving), five bytes each, as ARR_GROUP names them */
+{
+    int i, n = 0;
+    for (i = 0; i < C.arr_nsel; i++) {
+        const int row = C.arr_sel[i].row, at = C.arr_sel[i].at;
+        if (moving_only && !moving(row, at))
+            continue;
+        b[n * 5] = (uint8_t)rowh(row);
+        b[n * 5 + 1] = (uint8_t)at, b[n * 5 + 2] = (uint8_t)(at >> 8), b[n * 5 + 3] = (uint8_t)(at >> 16), b[n * 5 + 4] = (uint8_t)(at >> 24);
+        n++;
+    }
+    return n;
+}
+static void item_name(int row, int at, char *out, int cap)
+{
+    const int i = item_idx(row, at);
+    if (i < 0) snprintf(out, (size_t)cap, "ITEM");
+    else c_arr_name(row, i, out, cap);
+}
+static void name_said(const char *nm, char *out, int cap)       /* SUB 1 -> Sub 1 */
+{
+    int i;
+    snprintf(out, (size_t)cap, "%s", nm);
+    for (i = 1; out[i]; i++)
+        out[i] = (char)tolower((unsigned char)out[i]);
+}
+static void place_words(int p16, char *out, int cap)            /* "bar 9", "bar 9, beat 3" */
+{
+    if (p16 % 16 == 0) snprintf(out, (size_t)cap, "bar %d", p16 / 16 + 1);
+    else if (p16 % 4 == 0) snprintf(out, (size_t)cap, "bar %d, beat %d", p16 / 16 + 1, p16 % 16 / 4 + 1);
+    else snprintf(out, (size_t)cap, "bar %d, beat %d, sixteenth %d", p16 / 16 + 1, p16 % 16 / 4 + 1, p16 % 4 + 1);
+}
+static void place_card(int p16, char *out, int cap)             /* BAR 17, 17.3, 17.3.2 */
+{
+    if (p16 % 16 == 0) snprintf(out, (size_t)cap, "BAR %d", p16 / 16 + 1);
+    else if (p16 % 4 == 0) snprintf(out, (size_t)cap, "%d.%d", p16 / 16 + 1, p16 % 16 / 4 + 1);
+    else snprintf(out, (size_t)cap, "%d.%d.%d", p16 / 16 + 1, p16 % 16 / 4 + 1, p16 % 4 + 1);
+}
+static void len_card(int n16, char *out, int cap)
+{
+    if (n16 % 16 == 0) snprintf(out, (size_t)cap, n16 == 16 ? "1 BAR" : "%d BARS", n16 / 16);
+    else if (n16 % 4 == 0) snprintf(out, (size_t)cap, n16 == 4 ? "1 BEAT" : "%d BEATS", n16 / 4);
+    else snprintf(out, (size_t)cap, "%d/16", n16);
+}
+static void len_words(int n16, char *out, int cap)
+{
+    if (n16 % 16 == 0) snprintf(out, (size_t)cap, n16 == 16 ? "1 bar" : "%d bars", n16 / 16);
+    else if (n16 % 4 == 0) snprintf(out, (size_t)cap, n16 == 4 ? "1 beat" : "%d beats", n16 / 4);
+    else snprintf(out, (size_t)cap, "%d sixteenths", n16);
+}
+static void card(const char *name, int pic, const char *value)
+{
+    snprintf(C.arr_card[0], sizeof C.arr_card[0], "%s", name);
+    snprintf(C.arr_card[1], sizeof C.arr_card[1], "%s", value);
+    C.arr_card[2][0] = (char)pic;
+    C.pop = POP_ARR, C.pop_until = C.now + 1000u;
+}
+static void tag(const char *t)                                  /* the header's left: the chosen item's name for a second */
+{
+    snprintf(C.arr_tag, sizeof C.arr_tag, "%s", t);
+    C.arr_tag_until = C.now + 1000u;
+}
+
+/* ------------------------------------------------------------------ choosing */
+static void sel_none(void) { C.arr_nsel = 0, C.ak_on = 0; }
+static void sel_one(int row, int at)
+{
+    C.arr_nsel = 1, C.arr_sel[0].row = (int8_t)row, C.arr_sel[0].at = at, C.ak_on = 0;
+    C.arr_ch = row;
+    if (row < FD_NT && row != C.trk)
+        C.trk = row, C.bank = row / 4;
+    else if (row >= FD_NT)
+        C.strk = row - FD_NT;
+}
+static void sel_toggle(int row, int at)
+{
+    int i;
+    for (i = 0; i < C.arr_nsel; i++)
+        if (C.arr_sel[i].row == row && C.arr_sel[i].at == at) {
+            C.arr_sel[i] = C.arr_sel[--C.arr_nsel];
+            return;
+        }
+    if (C.arr_nsel < ARR_NSEL)
+        C.arr_sel[C.arr_nsel].row = (int8_t)row, C.arr_sel[C.arr_nsel].at = at, C.arr_nsel++;
+}
+static void chosen_said(void)
+{
+    char nm[16], w[16], b[64];
+    const int row = C.arr_sel[0].row, at = C.arr_sel[0].at, i = item_idx(row, at);
+    const fd_tline *tl = c_arr_tl(row);
+    if (C.arr_nsel != 1 || i < 0) {
+        char t[16];
+        snprintf(t, sizeof t, "%d ITEMS", C.arr_nsel);
+        if (C.arr_nsel) tag(t);
+        say(C.arr_nsel ? "%d items" : "Nothing chosen", C.arr_nsel);
+        return;
+    }
+    c_arr_name(row, i, nm, sizeof nm), name_said(nm, w, sizeof w);
+    tag(nm);
+    {
+        const int e = (int)(tl->arr[i].at + tl->arr[i].len);
+        if (at % 16 == 0 && e % 16 == 0) snprintf(b, sizeof b, e - at == 16 ? "bar %d" : "bars %d to %d", at / 16 + 1, e / 16);
+        else place_words(at, b, sizeof b);
+    }
+    say("%s, %s, %s", w, tl->arr[i].clip >= FD_NC ? "its own" : "linked", b);
+}
+/* the item's notes: the track's pads, on that item's clip (docs/mockups/arranger-move "its notes"); an item with a clip of its own shows
+ * that clip, one of the timeline's (16 to 79), on the steps and the clip's pages */
+void arri_notes(int row, int at)
+{
+    const int i = item_idx(row, at);
+    const fd_tline *tl = c_arr_tl(row);
+    char nm[16], w[16];
+    if (i < 0)
+        return;
+    sel_one(row, at);
+    if (row >= FD_NT) {                                           /* a return's or the master's clip: their steps, as among the returns */
+        cmd(FC_LAUNCH, rowh(row), tl->arr[i].clip % FD_NCA, 4, 0, 0, 0);
+        arr_to_note();
+        return;
+    }
+    if (tl->arr[i].clip >= FD_NC)
+        C.oclip[row] = (uint8_t)(tl->arr[i].clip + 1);
+    else {
+        C.oclip[row] = 0;
+        cmd(FC_LAUNCH, row, tl->arr[i].clip, 4, 0, 0, 0);       /* chosen, not launched */
+    }
+    C.spage[row] = 0;
+    arr_to_note();
+    c_arr_name(row, i, nm, sizeof nm), name_said(nm, w, sizeof w);
+    say("%s's notes", w);
+}
+
+/* ------------------------------------------------------------------ the clipboard: what ARR_GROUP holds (3), laid by 4 */
+static void copy_items(const uint8_t *b, int n, int row0, const char *nm, int cut)
+{
+    if (!arrcmd(FC_ARR_GROUP, -1, 3, 0, 0, 0, -1, b, n * 5))
+        return;
+    C.acb = 1, C.acb_row = row0, C.acb_t = C.now, C.ccb_has = 0;
+    if (!cut) {
+        char w[16];
+        toast(nm, "COPIED");
+        name_said(nm, w, sizeof w);
+        say("%s copied. Press an empty pad to put it there", w);
+    }
+}
+static void paste_at(int row, int at)
+{
+    char a[16];
+    if (!C.acb && C.ccb_has && C.ccb_t < FD_NT && row < FD_NT) {  /* a clip copied in Session Mode pastes here too: laid as its clip */
+        const int len = (P.t[C.ccb_t].clip[C.ccb_c].len + 15) / 16 * 16;
+        if (arrcmd(FC_ARR_LAY, row, at, len > 0 ? len : 16, C.ccb_c, 0, C.ccb_t == row ? -1 : C.ccb_t, 0, 0)) {
+            snprintf(a, sizeof a, "CLIP %d", C.ccb_c + 1);
+            toast(a, "PASTED"), say("Clip %d pasted, %s", C.ccb_c + 1, (place_words(at, a, sizeof a), a));
+        }
+        return;
+    }
+    if (!C.acb) {
+        toast("NOTHING", "COPIED");
+        say("Nothing is copied yet. Copy held and a pad copies an item");
+        return;
+    }
+    if (arrcmd(FC_ARR_GROUP, -1, 4, at, row - C.acb_row, 0, -1, 0, 0)) {
+        char w[40];
+        place_words(at, w, sizeof w);
+        toast("PASTED", "");
+        say("Pasted, %s", w);
+    }
+}
+static void cut_items(const uint8_t *b, int n, int row0, const char *nm)
+{
+    copy_items(b, n, row0, nm, 1);
+    if (C.acb && arrcmd(FC_ARR_GROUP, -1, 2, 0, 0, 0, -1, b, n * 5)) {
+        char w[16];
+        toast(nm, "CUT");
+        name_said(nm, w, sizeof w);
+        say("%s cut", w);
+        sel_none();
+    }
+}
+
+/* ------------------------------------------------------------------ the pads */
+static int g_lastpad = -1;                                      /* an item's quick click, for its double click */
+static int g_lastrow, g_lastat;
+static uint32_t g_lastup;
+static void lay_list(int row)                                   /* the row's clips that hold something, from its chosen one */
+{
+    const int h = rowh(row), sel = row < FD_NT ? P.t[row].clip_sel % FD_NC : P.ssel[row - FD_NT] % FD_NC;
+    int c, k;
+    C.al_n = 0;
+    for (k = 0; k < FD_NC; k++) {
+        c = (sel + k) % FD_NC;
+        if (row < FD_NT ? c_clip_has(row, c) : !m_clip_empty(&m_tclips(&P, h)[c]))
+            C.al_list[C.al_n++] = (uint8_t)c;
+    }
+}
+static int clip_len16(int row, int c)
+{
+    const fd_clip *k = &m_tclips(&P, rowh(row))[c % FD_NCA];
+    const int n = (k->len * (k->speed == 5 ? 1 : 1) + 15) / 16 * 16;     /* (in whole bars, as laid) */
+    return n > 0 ? n : 16;
+}
+static void lay_show(int speak)
+{
+    char nm[16], v[16], w[16], l[24];
+    const int c = C.al_list[C.al_cur % (C.al_n ? C.al_n : 1)];
+    const fd_clip *k = &m_tclips(&P, rowh(C.ah_row))[c];
+    if (!C.al_n) {
+        card("NO CLIPS", AC_CLIP, "");
+        if (speak) say("This row has no clips to lay. Make one in Session Mode");
+        return;
+    }
+    if (k->name[0]) snprintf(nm, sizeof nm, "%.11s", k->name);
+    else snprintf(nm, sizeof nm, "CLIP %d", c + 1);
+    len_card(C.al_len, v, sizeof v);
+    C.arr_cpic = c, C.arr_cpicn = C.al_n, C.arr_cpicat = C.al_cur, C.arr_cpicrow = C.ah_row;
+    card(nm, AC_CLIP, v);
+    C.pop_until = C.now + 100000u;
+    if (speak) {
+        name_said(nm, w, sizeof w), len_words(C.al_len, l, sizeof l);
+        say("%s, clip %d of %d, %s", w, C.al_cur + 1, C.al_n, l);
+    }
+}
+static void hold_card(int speak)                                /* the held item: its name, where it would land */
+{
+    char nm[16], v[16], w[16], p[40];
+    item_name(C.ah_row, C.ah_at, nm, sizeof nm);
+    place_card(C.ah_at + C.ah_dt, v, sizeof v);
+    card(nm, AC_MOVE, v);
+    C.pop_until = C.now + 100000u;
+    if (speak) {
+        name_said(nm, w, sizeof w), place_words(C.ah_at + C.ah_dt, p, sizeof p);
+        if (C.ah_dr) {
+            const int r2 = C.ah_row + C.ah_dr;
+            char rw[16];
+            if (r2 < FD_NT) snprintf(rw, sizeof rw, "track %d", r2 + 1);
+            else snprintf(rw, sizeof rw, "%s", r2 == FD_NT + 2 ? "the master" : r2 == FD_NT ? "return A" : "return B");
+            say("%s, %s, %s", w, rw, p);
+        } else
+            say("%s, %s", w, p);
+    }
+}
+void arri_pad(int pad)
+{
+    int row, a, b, i;
+    const fd_tline *tl;
+    if (!pad_place(pad, &row, &a, &b))
+        return;
+    tl = c_arr_tl(row);
+    i = pad_item(pad);
+    if (C.ah_on == 1 && C.ah_pad != pad) {                        /* an item held, another pad: its end there; one before it, its left edge (decided 3) */
+        const int it = item_idx(C.ah_row, C.ah_at);
+        char nm[16], v[16], w[16], l[24];
+        C.ah_used = 1;
+        if (it < 0 || row != C.ah_row)
+            return;
+        item_name(C.ah_row, C.ah_at, nm, sizeof nm), name_said(nm, w, sizeof w);
+        snprintf(C.arr_cname, sizeof C.arr_cname, "%s", nm);
+        if (a >= C.ah_at) {
+            const int len = b - C.ah_at;
+            if (arrcmd(FC_ARR_EDIT, rowh(row), C.ah_at, 1, len, 0, -1, 0, 0)) {
+                len_card(len, v, sizeof v), len_words(len, l, sizeof l);
+                card(nm, AC_LEN, v), say("%s, %s", w, l);
+            }
+        } else if (arrcmd(FC_ARR_EDIT, rowh(row), C.ah_at, 2, a, 0, -1, 0, 0)) {
+            const int was = C.ah_at;
+            C.ah_at = a;
+            for (i = 0; i < C.arr_nsel; i++)
+                if (C.arr_sel[i].row == row && C.arr_sel[i].at == was)
+                    C.arr_sel[i].at = a;
+            place_card(a, v, sizeof v), place_words(a, l, sizeof l);
+            card("LEFT EDGE", AC_LEFT, v), say("%s starts at %s", w, l);
+        }
+        return;
+    }
+    if (C.ah_on == 2 && C.ah_pad != pad && row == C.ah_row && a > C.ah_at) {      /* laying, a later pad: it fills up to there */
+        C.al_len = b - C.ah_at;
+        lay_show(1);
+        return;
+    }
+    if (C.ah_on)
+        return;
+    if (C.del.down) {                                             /* Delete held + a pad: that item out, cut */
+        uint8_t nb[5];
+        char nm[16];
+        C.del.used = 1;
+        if (i < 0)
+            return;
+        nb[0] = (uint8_t)rowh(row), nb[1] = (uint8_t)tl->arr[i].at, nb[2] = (uint8_t)(tl->arr[i].at >> 8), nb[3] = (uint8_t)(tl->arr[i].at >> 16), nb[4] = 0;
+        c_arr_name(row, i, nm, sizeof nm);
+        cut_items(nb, 1, row, nm);
+        return;
+    }
+    if (C.copy.down) {                                            /* Copy held + an item: copied; + an empty pad: pasted there, again and again */
+        C.copy.used = 1;
+        if (i >= 0) {
+            uint8_t nb[5];
+            char nm[16];
+            nb[0] = (uint8_t)rowh(row), nb[1] = (uint8_t)tl->arr[i].at, nb[2] = (uint8_t)(tl->arr[i].at >> 8), nb[3] = (uint8_t)(tl->arr[i].at >> 16), nb[4] = 0;
+            c_arr_name(row, i, nm, sizeof nm);
+            copy_items(nb, 1, row, nm, 0);
+            C.acb_mrow = row, C.acb_mat = (int)tl->arr[i].at;
+        } else
+            paste_at(row, a);
+        return;
+    }
+    if (C.toggle.down) {                                          /* the Session button held: several, a tap each (the left thumb's Shift) */
+        C.toggle.used = 1;
+        if (i >= 0) {
+            sel_toggle(row, (int)tl->arr[i].at);
+            chosen_said();
+        }
+        return;
+    }
+    if (i >= 0) {
+        const int at = (int)tl->arr[i].at;
+        if (g_lastpad >= 0 && g_lastrow == row && g_lastat == at && C.now - g_lastup <= FD_DOUBLE_MS) {     /* its double click: its notes */
+            g_lastpad = -1;
+            arri_notes(row, at);
+            return;
+        }
+        if (!is_sel(row, at))                                     /* chosen at once: the double click starts with the same (rule 2) */
+            sel_one(row, at), chosen_said();
+        else if (C.arr_nsel == 1)
+            chosen_said();
+        C.ah_on = 1, C.ah_pad = pad, C.ah_row = row, C.ah_at = at, C.ah_dt = C.ah_dr = 0, C.ah_used = 0, C.ah_held = 0, C.ah_t = C.now;
+        return;
+    }
+    if (C.acb_wait) {                                             /* a paste waits: here */
+        paste_at(row, a);
+        C.acb_wait = 0;
+        return;
+    }
+    if (C.arr_nsel) {                                             /* an empty place: what is chosen is let go */
+        sel_none();
+        say("Nothing chosen");
+    }
+    C.ah_on = 2, C.ah_pad = pad, C.ah_row = row, C.ah_at = a, C.ah_used = 0, C.ah_held = 0, C.ah_t = C.now, C.ah_dt = C.ah_dr = 0;
+}
+void arri_pad_up(int pad)
+{
+    if (!C.ah_on || C.ah_pad != pad)
+        return;
+    if (C.ah_on == 1) {
+        if (C.ah_cancel)
+            ;
+        else if (C.ah_dt || C.ah_dr) {                            /* let go: it moves, one step of undo */
+            const int to = C.ah_at + C.ah_dt, r2 = C.ah_row + C.ah_dr;
+            uint8_t nb[ARR_NSEL * 5];
+            const int n = C.arr_nsel > 1 && is_sel(C.ah_row, C.ah_at) ? names(nb, 1) : 0;
+            int ok, k;
+            if (n > 1)
+                ok = arrcmd(FC_ARR_GROUP, -1, 0, C.ah_dt, C.ah_dr, 0, -1, nb, n * 5);
+            else if (C.ah_dr)
+                ok = arrcmd(FC_ARR_EDIT, rowh(C.ah_row), C.ah_at, 8, to, 0, rowh(r2), 0, 0);
+            else
+                ok = arrcmd(FC_ARR_EDIT, rowh(C.ah_row), C.ah_at, 0, to, 0, -1, 0, 0);
+            if (ok) {
+                for (k = 0; k < C.arr_nsel; k++)
+                    if (n > 1 ? 1 : (C.arr_sel[k].row == C.ah_row && C.arr_sel[k].at == C.ah_at))
+                        C.arr_sel[k].at += C.ah_dt, C.arr_sel[k].row = (int8_t)(C.arr_sel[k].row + C.ah_dr);
+                if (C.arr_nsel == 1)
+                    C.arr_ch = C.arr_sel[0].row;
+            }
+            C.pop = POP_NONE;
+        } else if (!C.ah_used && !C.ah_held) {                    /* a quick click: for the double click */
+            g_lastpad = pad, g_lastrow = C.ah_row, g_lastat = C.ah_at, g_lastup = C.now;
+        }
+        if (C.pop == POP_ARR && C.arr_card[2][0] == AC_MOVE)
+            C.pop = POP_NONE;
+    } else if (C.ah_on == 2 && C.ah_held && !C.ah_cancel && C.al_n) {      /* laying: let go, laid (decided 4) */
+        const int c = C.al_list[C.al_cur % C.al_n];
+        char nm[16], w[16], p[40];
+        if (arrcmd(FC_ARR_LAY, rowh(C.ah_row), C.ah_at, C.al_len, c, 0, -1, 0, 0)) {
+            sel_one(C.ah_row, C.ah_at);
+            item_name(C.ah_row, C.ah_at, nm, sizeof nm), name_said(nm, w, sizeof w), place_words(C.ah_at, p, sizeof p);
+            tag(nm);
+            say("%s laid, %s", w, p);
+        }
+        C.pop = POP_NONE;
+    } else if (C.ah_on == 2 && C.pop == POP_ARR)
+        C.pop = POP_NONE;
+    C.ah_on = 0, C.ah_cancel = 0;
+}
+void arri_tick(void)
+{
+    int k;
+    for (k = 0; k < C.arr_nsel; k++)                              /* a chosen item gone or moved from under it (Undo, a page): let go */
+        if (item_idx(C.arr_sel[k].row, C.arr_sel[k].at) < 0 && !(C.ah_on == 1 && C.ah_used))
+            C.arr_sel[k--] = C.arr_sel[--C.arr_nsel];
+    if (C.ah_on && !C.ah_held && !C.ah_cancel && C.now - C.ah_t >= FD_HOLD_MS) {     /* nothing shows before the hold window (rule 2) */
+        C.ah_held = 1;
+        if (C.ah_on == 1)
+            hold_card(1);
+        else {
+            lay_list(C.ah_row);
+            C.al_cur = 0;
+            C.al_len = C.al_n ? clip_len16(C.ah_row, C.al_list[0]) : 16;
+            lay_show(1);
+        }
+    }
+    if (C.acb_wait && !c_arr())
+        C.acb_wait = 0;
+}
+
+/* ------------------------------------------------------------------ what else a held item takes: the wheel, Plus / Minus, Left / Right, a step */
+int arri_wheel(int d)
+{
+    if (C.ah_on == 1 && !C.ah_cancel) {                           /* held: it moves, a step a click */
+        C.ah_used = 1, C.ah_held = 1;
+        C.ah_dt += d * step16();
+        if (C.ah_at + C.ah_dt < 0)
+            C.ah_dt = -C.ah_at;
+        hold_card(1);
+        return 1;
+    }
+    if (C.ah_on == 2 && C.ah_held && C.al_n && !C.ah_cancel) {    /* laying: the row's clips; the length follows the clip unless a pad set it */
+        C.al_cur = clampi(C.al_cur + (d > 0 ? 1 : -1), 0, C.al_n - 1);
+        C.al_len = clip_len16(C.ah_row, C.al_list[C.al_cur]);
+        lay_show(1);
+        return 1;
+    }
+    return 0;
+}
+int arri_rows(int d)                                            /* Plus / Minus with an item held: the row above or below */
+{
+    const int r2 = C.ah_row + C.ah_dr - d;
+    if (C.ah_on != 1 || C.ah_cancel)
+        return 0;
+    C.ah_used = 1, C.ah_held = 1;
+    if (r2 < 0 || r2 > FD_NT + 2 || (r2 >= FD_NT) != (C.ah_row >= FD_NT)) {
+        say("No row %s there for it", d > 0 ? "above" : "below");
+        return 1;
+    }
+    C.ah_dr -= d;
+    if (r2 < C.arr_row || r2 >= C.arr_row + 4)                  /* the bank with it */
+        C.arr_row = r2 / 4 * 4;
+    hold_card(1);
+    return 1;
+}
+int arri_arrows(int d)
+{
+    return arri_wheel(d);                                         /* a step earlier or later, as the wheel */
+}
+int arri_step(int i)                                            /* an item held and a step: cut there (the steps inside it lit amber) */
+{
+    const int it = C.ah_on == 1 ? item_idx(C.ah_row, C.ah_at) : -1;
+    const fd_tline *tl = c_arr_tl(C.ah_row);
+    int p;
+    char v[16], w[40];
+    if (C.ah_on != 1 || C.ah_cancel)
+        return 0;
+    C.ah_used = 1;
+    p = (C.arr_at + i * c_arr_step()) / 4;
+    if (it < 0 || p <= (int)tl->arr[it].at || p >= (int)(tl->arr[it].at + tl->arr[it].len)) {
+        say("A cut falls inside the item");
+        return 1;
+    }
+    item_name(C.ah_row, C.ah_at, C.arr_cname, sizeof C.arr_cname);
+    if (arrcmd(FC_ARR_EDIT, rowh(C.ah_row), C.ah_at, 3, p, 0, -1, 0, 0)) {
+        place_card(p, v, sizeof v), place_words(p, w, sizeof w);
+        card("SPLIT", AC_LEFT, v);
+        say("Split at %s", w);
+    }
+    return 1;
+}
+int c_arr_cut_step(int i)                                       /* 1: step i lights amber, a place the held item can be cut */
+{
+    const int it = C.ah_on == 1 && !C.ah_dt && !C.ah_dr ? item_idx(C.ah_row, C.ah_at) : -1;
+    const fd_tline *tl = c_arr_tl(C.ah_row);
+    const int p = (C.arr_at + i * c_arr_step()) / 4;
+    return it >= 0 && C.ah_held && p > (int)tl->arr[it].at && p < (int)(tl->arr[it].at + tl->arr[it].len);
+}
+int c_arr_holding(void) { return C.ah_on == 1 && C.ah_held; }
+
+/* ------------------------------------------------------------------ the wheel's press, and Back */
+int arri_press(void)                                            /* 1: taken */
+{
+    uint8_t nb[ARR_NSEL * 5];
+    char nm[16];
+    const int n = names(nb, 0);
+    if (C.del.down) {                                             /* Delete held + a press: what is chosen, cut */
+        C.del.used = 1;
+        if (!n) { say("Nothing chosen to delete"); return 1; }
+        if (n == 1) item_name(C.arr_sel[0].row, C.arr_sel[0].at, nm, sizeof nm);
+        else snprintf(nm, sizeof nm, "%d ITEMS", n);
+        cut_items(nb, n, C.arr_sel[0].row, nm);
+        return 1;
+    }
+    if (C.copy.down) {                                            /* Copy held + a press: what is chosen, copied */
+        C.copy.used = 1;
+        if (!n) { say("Nothing chosen to copy"); return 1; }
+        if (n == 1) item_name(C.arr_sel[0].row, C.arr_sel[0].at, nm, sizeof nm);
+        else snprintf(nm, sizeof nm, "%d ITEMS", n);
+        copy_items(nb, n, C.arr_sel[0].row, nm, 0);
+        return 1;
+    }
+    if (c_shift() && C.arr_nsel == 1) {                           /* Shift + a press: all the item can do, as the page's right-click */
+        if (C.shift.down) C.shift.used = 1;
+        ov_open(OV_ARRI);
+        return 1;
+    }
+    if (C.arr_nsel == 1 && !c_shift()) {                          /* its notes */
+        arri_notes(C.arr_sel[0].row, C.arr_sel[0].at);
+        return 1;
+    }
+    return 0;
+}
+int arri_back(void)                                             /* Back: a hold under way, a paste that waits, what is chosen */
+{
+    if (C.ah_on && !C.ah_cancel) {
+        C.ah_cancel = 1, C.ah_dt = C.ah_dr = 0;
+        C.pop = POP_NONE;
+        say(C.ah_on == 1 ? "Not moved" : "Not laid");
+        return 1;
+    }
+    if (C.ak_on) {
+        C.ak_on = 0, C.pop = POP_NONE;
+        say("Not changed");
+        return 1;
+    }
+    if (C.acb_wait) {
+        C.acb_wait = 0;
+        say("Paste off");
+        return 1;
+    }
+    if (C.arr_nsel) {
+        sel_none();
+        say("Nothing chosen");
+        return 1;
+    }
+    return 0;
+}
+void arri_copy_up(void)                                         /* Copy let go after an item was copied: the paste waits for an empty pad */
+{
+    if (C.acb && C.acb_mrow >= 0)
+        C.acb_wait = 1;
+}
+int c_arr_copied(int row, int at) { return (C.copy.down || C.acb_wait) && C.acb_mrow == row && C.acb_mat == at; }     /* it blinks white */
+
+/* ------------------------------------------------------------------ knobs 1 to 4: START, LENGTH, LEFT EDGE, CLIP of the chosen item, sent when let go */
+static int ak_item(void) { return C.arr_nsel == 1 ? item_idx(C.arr_sel[0].row, C.arr_sel[0].at) : -1; }
+static void ak_show(int i, int speak)
+{
+    const int row = C.arr_sel[0].row, it = ak_item();
+    const fd_tline *tl = c_arr_tl(row);
+    char v[16], w[40], nm[16];
+    int val;
+    if (it < 0)
+        return;
+    val = C.ak_on == i + 1 ? C.ak_val : i == 0 || i == 2 ? (int)tl->arr[it].at : i == 1 ? tl->arr[it].len : tl->arr[it].clip;
+    c_arr_name(row, it, nm, sizeof nm);
+    snprintf(C.arr_cname, sizeof C.arr_cname, "%s", nm);
+    if (i == 0) place_card(val, v, sizeof v), card("START", AC_START, v);
+    else if (i == 1) len_card(val, v, sizeof v), card("LENGTH", AC_LEN, v);
+    else if (i == 2) place_card(val, v, sizeof v), card("LEFT EDGE", AC_LEFT, v);
+    else {
+        const fd_clip *k = &m_tclips(&P, rowh(row))[val % FD_NCA];
+        if (k->name[0]) snprintf(v, sizeof v, "%.10s", k->name);
+        else snprintf(v, sizeof v, val >= FD_NC ? "OWN CLIP" : "CLIP %d", val + 1);
+        lay_list(row);
+        {
+            int j;
+            C.arr_cpicat = 0, C.arr_cpicn = C.al_n, C.arr_cpic = val, C.arr_cpicrow = row;
+            for (j = 0; j < C.al_n; j++)
+                if (C.al_list[j] == val)
+                    C.arr_cpicat = j;
+        }
+        card("CLIP", AC_CLIP, v);
+    }
+    if (speak) {
+        if (i == 0) place_words(val, w, sizeof w), say("Start, %s", w);
+        else if (i == 1) len_words(val, w, sizeof w), say("Length, %s", w);
+        else if (i == 2) place_words(val, w, sizeof w), say("Left edge, %s", w);
+        else name_said(v, w, sizeof w), say("Clip, %s", w);
+    }
+}
+int arri_knob_touch(int i, int on)
+{
+    const int it = ak_item();
+    if (i > 3)
+        return 0;
+    if (on) {
+        if (it < 0) {
+            if (C.pop == POP_ARR) C.pop = POP_NONE;
+            return 1;
+        }
+        C.pop_enc = i;
+        ak_show(i, 1);
+        return 1;
+    }
+    if (C.ak_on == i + 1 && it >= 0) {                            /* let go: sent, one step of undo */
+        const int row = C.arr_sel[0].row, at = C.arr_sel[0].at, v = C.ak_val;
+        const fd_tline *tl = c_arr_tl(row);
+        const int len = tl->arr[it].len, end = at + len;
+        C.ak_on = 0;
+        if (i == 0 && v != at && arrcmd(FC_ARR_EDIT, rowh(row), at, 0, v, 0, -1, 0, 0))
+            C.arr_sel[0].at = v;
+        else if (i == 1 && v != len)
+            arrcmd(FC_ARR_EDIT, rowh(row), at, 1, v, 0, -1, 0, 0);
+        else if (i == 2 && v != at && arrcmd(FC_ARR_EDIT, rowh(row), at, 2, v, 0, -1, 0, 0))
+            C.arr_sel[0].at = v;
+        else if (i == 3 && v != tl->arr[it].clip)                 /* another of the row's clips over the same bars */
+            arrcmd(FC_ARR_LAY, rowh(row), at, len, v, 0, -1, 0, 0);
+        (void)end;
+    }
+    return 1;
+}
+int arri_knob(int i, int d)
+{
+    const int it = ak_item(), row = C.arr_nsel ? C.arr_sel[0].row : 0;
+    const fd_tline *tl = c_arr_tl(row);
+    char v[16], w[40];
+    int val;
+    if (i > 3)
+        return 0;
+    if (it < 0)
+        return 1;
+    if (C.ak_on != i + 1)
+        C.ak_on = i + 1, C.ak_val = i == 0 || i == 2 ? (int)tl->arr[it].at : i == 1 ? tl->arr[it].len : tl->arr[it].clip;
+    val = C.ak_val;
+    if (i == 0) val = clampi(val / step16() * step16() + d * step16(), 0, FD_ARR_END);
+    else if (i == 1) val = clampi(val / step16() * step16() + d * step16(), step16(), 999 * 16);
+    else if (i == 2) val = clampi(val / step16() * step16() + d * step16(), 0, (int)(tl->arr[it].at + tl->arr[it].len) - 1);
+    else {                                                        /* CLIP: the row's clips that hold something, six clicks a clip */
+        int n, j, at = 0;
+        C.acc[i] += d, n = C.acc[i] / 6, C.acc[i] -= n * 6;
+        lay_list(row);
+        for (j = 0; j < C.al_n; j++)
+            if (C.al_list[j] == val)
+                at = j;
+        if (n && C.al_n)
+            val = C.al_list[clampi(at + n, 0, C.al_n - 1)];
+    }
+    C.ak_val = val;
+    ak_show(i, 0);
+    if (i == 0 || i == 2) place_words(val, w, sizeof w), say("%s", (w[0] = (char)toupper((unsigned char)w[0]), w));
+    else if (i == 1) len_words(val, w, sizeof w), say("%s", w);
+    else {
+        const fd_clip *k = &m_tclips(&P, rowh(row))[val % FD_NCA];
+        if (k->name[0]) snprintf(v, sizeof v, "%.11s", k->name);
+        else snprintf(v, sizeof v, val >= FD_NC ? "OWN CLIP" : "CLIP %d", val + 1);
+        name_said(v, w, sizeof w), say("%s", w);
+    }
+    return 1;
+}
+
+/* ------------------------------------------------------------------ Shift + a press with an item chosen: all it can do (answer 5): ITS NOTES, DUPLICATE, SPLIT (at the
+ * playhead), MAKE IT ITS OWN or LINK IT TO ITS CLIP AGAIN, RENAME. COPY and DELETE are Copy and Delete held with a press */
+enum { AI_NOTES, AI_DUP, AI_SPLIT, AI_OWN, AI_LINK, AI_NAME };
+static int ai_rows(uint8_t *r)
+{
+    const int row = C.arr_sel[0].row, it = C.arr_nsel == 1 ? item_idx(row, C.arr_sel[0].at) : -1;
+    int n = 0;
+    if (it < 0)
+        return 0;
+    r[n++] = AI_NOTES, r[n++] = AI_DUP, r[n++] = AI_SPLIT;
+    {
+        const fd_tline *tl = c_arr_tl(row);
+        const int c = tl->arr[it].clip;
+        if (c < FD_NC) r[n++] = AI_OWN;
+        else if (m_tclips(&P, rowh(row))[c % FD_NCA].src != 255) r[n++] = AI_LINK;     /* (none once its session clip is gone, as the page: the engine refuses it) */
+    }
+    r[n++] = AI_NAME;
+    return n;
+}
+int arri_list_n(void) { uint8_t r[8]; return ai_rows(r); }
+void arri_list_item(int i, char *out, int cap)
+{
+    static const char *const W[6] = { "ITS NOTES", "DUPLICATE", "SPLIT", "MAKE IT ITS OWN", "LINK IT TO ITS CLIP AGAIN", "RENAME" };
+    uint8_t r[8];
+    const int n = ai_rows(r);
+    snprintf(out, (size_t)cap, "%s", i >= 0 && i < n ? W[r[i]] : "");
+}
+void arri_list_press(void)
+{
+    uint8_t r[8];
+    const int n = ai_rows(r), row = C.arr_sel[0].row, at = C.arr_sel[0].at, it = item_idx(row, at);
+    const fd_tline *tl = c_arr_tl(row);
+    char nm[16], w[16], p[40];
+    if (C.ov_sel < 0 || C.ov_sel >= n || it < 0)
+        return;
+    c_arr_name(row, it, nm, sizeof nm), name_said(nm, w, sizeof w);
+    switch (r[C.ov_sel]) {
+    case AI_NOTES:
+        C.ov = OV_NONE;
+        arri_notes(row, at);
+        break;
+    case AI_DUP:
+        C.ov = OV_NONE;
+        if (arrcmd(FC_ARR_EDIT, rowh(row), at, 4, 0, 0, -1, 0, 0)) {
+            toast(nm, "DUPLICATED");
+            say("%s duplicated after itself", w);
+        }
+        break;
+    case AI_SPLIT:                                                /* at the playhead, as the page's Cmd+E */
+        C.ov = OV_NONE;
+        if (Q.apos <= at || Q.apos >= (int)(tl->arr[it].at + tl->arr[it].len)) {
+            say("The playhead is not inside this item");
+            break;
+        }
+        if (arrcmd(FC_ARR_EDIT, rowh(row), at, 3, Q.apos, 0, -1, 0, 0)) {
+            place_words(Q.apos, p, sizeof p);
+            toast(nm, "SPLIT");
+            say("%s split at %s", w, p);
+        }
+        break;
+    case AI_OWN:
+        C.ov = OV_NONE;
+        if (arrcmd(FC_ARR_EDIT, rowh(row), at, 6, 0, 0, -1, 0, 0)) {
+            toast(nm, "ITS OWN");
+            say("%s has a clip of its own now", w);
+        }
+        break;
+    case AI_LINK:
+        C.ov = OV_NONE;
+        if (arrcmd(FC_ARR_EDIT, rowh(row), at, 7, 0, 0, -1, 0, 0)) {
+            toast(nm, "LINKED");
+            say("%s is linked to its session clip again", w);
+        }
+        break;
+    case AI_NAME:                                                 /* written with the wheel, as a track's name */
+        ov_open(OV_NAME);
+        snprintf(C.nm, sizeof C.nm, "%.11s", m_tclips(&P, rowh(row))[tl->arr[it].clip % FD_NCA].name);
+        C.nm_ch = 0, C.nm_for = NM_CLIP;
+        C.nm_pos = (uint8_t)strlen(C.nm), C.nm_edit = C.nm_ok = C.nm_hn = C.nm_hi = C.nm_strip = 0;
+        C.arr_nmrow = row, C.arr_nmclip = tl->arr[it].clip;
+        say("Name of %s. The wheel moves along it, a press opens a letter for the wheel, and knob 1 changes the letter. The pads type, Delete takes a letter away, knob 8 makes a name up. Capture keeps the name, Back leaves", w);
+        break;
+    }
+}
+
+/* Shift + a step in the arranger: 1, 2, 3, 5, 6 and 12 as today (0: today's code does them); 15 the chosen item again after itself; 14,
+ * a new empty clip at the playhead, waits on the engine and is dark; the other eight say their job and where it is (answer 6) */
+int arri_shift_step(int i)
+{
+    static const char *const JOB[16] = { 0, 0, 0, "Track type", 0, 0, "Change device", "Pad layout", "Scale", "Pad functions", "Device power", 0, "Tools", 0, 0, "Clip tools" };
+    if (i == 14) {
+        const int row = C.arr_nsel ? C.arr_sel[0].row : 0, at = C.arr_nsel ? C.arr_sel[0].at : 0;
+        char nm[16], w[16];
+        if (C.arr_nsel != 1) {
+            say("Nothing chosen to duplicate");
+            return 1;
+        }
+        item_name(row, at, nm, sizeof nm), name_said(nm, w, sizeof w);
+        if (arrcmd(FC_ARR_EDIT, rowh(row), at, 4, 0, 0, -1, 0, 0)) {
+            toast(nm, "DUPLICATED");
+            say("%s duplicated after itself", w);
+        }
+        return 1;
+    }
+    if (i == 13)                                                  /* (a new empty clip at the playhead: the engine's, to come) */
+        return 1;
+    if (JOB[i]) {
+        say("%s: in Note Mode, not in the arranger", JOB[i]);
+        return 1;
+    }
+    return 0;
+}

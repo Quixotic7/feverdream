@@ -605,6 +605,15 @@ void name_done(void)                             /* the tick, or Capture: the na
             refused();
         return;
     }
+    if (C.nm_for == NM_CLIP) {                          /* an arranger item's clip (622): a command, as a page's renaming is */
+        const int h = C.arr_nmrow < FD_NT ? C.arr_nmrow : FD_NT + (C.arr_nmrow - FD_NT) % 3;
+        C.ov = OV_NONE;
+        if (cmdq(FC_CLIP_NAME, h, C.arr_nmclip, -1, 0, 0, 0, 0, C.nm, (int)strlen(C.nm)))
+            msg("CLIP", C.nm);
+        else
+            refused();
+        return;
+    }
     if (C.nm_for == NM_TRACK) {                         /* the chosen track's: a command, as a page's renaming is */
         C.ov = OV_NONE;
         if (cmdq(FC_TRACK_NAME, C.trk, -1, -1, 0, 0, 0, 0, C.nm, (int)strlen(C.nm))) {

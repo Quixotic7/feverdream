@@ -1,0 +1,217 @@
+# The arranger on the Move, stage 3: items (docs/mockups/arranger-move "Choose, move, trim, split, delete" and "Lay a clip, copy a clip";
+# M0-AUDIT 622). The example song, the loop on bars 5 to 12, the playhead on bar 5; track 2's row chosen
+speech 1
+include tests/arrsong.inc
+page loop 5 8
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+cc 42 127
+cc 42 0
+wait 20
+pad 19 100              # SUB 1 clicked: chosen at once, its name in the header for a second
+wait 20
+said Sub 1, linked, bars 5 to 12
+shot arr-chosen
+pad 19 0
+led note 86 120         # its pads white
+led note 87 120
+led cc 71 120           # knobs 1 to 4 lit: they are the item's
+wait 1100
+pad 19 100              # held, the wheel: it moves, shown where it would land
+wait 350
+said Sub 1, bar 5
+cc 14 4
+said Sub 1, bar 9
+shot arr-move
+expect apos=64
+led note 88 120         # (the lights: where it would be)
+led note 86 0           # (.. and not where it was)
+pad 19 0                # let go: moved, one step of undo
+wait 20
+tap 56
+said UNDO
+shot arr-undo-move
+wait 1100
+pad 19 100              # held, a later pad: its end there
+wait 350
+pad 24 100
+pad 24 0
+said Sub 1, 12 bars
+shot arr-len
+pad 19 0
+tap 56
+wait 1100
+pad 19 100              # held, a step: cut there, the steps inside it amber
+wait 350
+led note 21 38
+led note 24 38
+led note 28 0
+shot arr-cutsteps
+note 24 100
+note 24 0
+said Split at bar 9
+shot arr-split
+pad 19 0
+tap 56
+wait 1100
+cc 41 127               # several: track 3's row, nothing chosen, then the Session button held and three taps
+cc 41 0
+tap 51
+said Nothing chosen
+cc 50 127
+pad 27 100
+pad 27 0
+pad 19 100
+pad 19 0
+pad 13 100
+pad 13 0
+cc 50 0
+said 3 items
+expect mode=session
+shot arr-many
+pad 1 100               # an empty place: let go
+pad 1 0
+said Nothing chosen
+wait 1100
+cc 42 127
+cc 42 0
+pad 19 100              # Delete held + a press: what is chosen, cut
+pad 19 0
+wait 1100
+cc 119 127
+cc 3 127
+cc 3 0
+cc 119 0
+said Sub 1 cut
+shot arr-cut
+pad 19 100              # .. and pasted back where it was: Copy let go waits for nothing, a paste is Copy held + an empty pad
+pad 19 0
+cc 60 127
+pad 19 100
+pad 19 0
+cc 60 0
+said Pasted, bar 5
+wait 1100
+cc 60 127               # Copy held + CHORDS: copied, it blinks
+pad 13 100
+pad 13 0
+said Chords copied
+shot arr-copied
+seen note 80 120
+cc 60 0
+pad 16 100              # let go, then an empty pad: pasted there
+pad 16 0
+said Pasted, bar 15
+tap 56
+wait 1100
+cc 41 127               # track 3: an empty pad held, the wheel: its clips; let go: laid
+cc 41 0
+wait 20
+pad 9 100
+wait 100
+nosaid Stabs
+wait 250
+said clip 1 of 2
+led note 76 120
+led note 77 119
+cc 14 1
+said Stabs, clip 2 of 2, 4 bars
+pad 9 0
+said Stabs laid, bar 1
+shot arr-laid
+wait 1100
+tap 56
+wait 1100
+cc 42 127               # SUB 2 (bar 17) chosen: the knobs' cards
+cc 42 0
+cc 14 4                 # (the pads on: bars 9 to 24)
+wait 20
+pad 21 100
+pad 21 0
+wait 1100
+note 0 127
+wait 20
+said Start, bar 17
+shot arr-card-start
+note 0 0
+note 1 127
+wait 20
+said Length, 8 bars
+shot arr-card-length
+note 1 0
+note 2 127
+cc 73 1
+wait 20
+said Bar 18
+shot arr-card-left
+note 2 0
+wait 20
+note 3 127
+wait 20
+said Clip, Sub 2
+shot arr-card-clip
+note 3 0
+tap 56
+said UNDO
+wait 1100
+pad 21 100              # (SUB 2 chosen again: the undo took it back from under the choice)
+pad 21 0
+wait 20
+cc 49 127               # Shift + a press: all it can do
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 1
+wait 300
+shot arr-list
+tap 51
+cc 14 124               # back to bar 1
+cc 41 127
+cc 41 0
+pad 13 100              # CHORDS: a double click, its notes
+pad 13 0
+pad 13 100
+pad 13 0
+wait 20
+said Chords's notes
+expect mode=note
+tap 50                  # .. and the arranger again
+said Arranger
+cc 14 4
+pad 15 100              # STABS on bar 21, its own: its own clip's notes
+pad 15 0
+pad 15 100
+pad 15 0
+wait 20
+said Stabs's notes
+expect mode=note
+step 1                  # a step put in: into its own clip
+expect nn=1
+tap 50
+said Arranger
+pad 13 100              # STABS on bar 17, linked: its session clip, which has no note
+pad 13 0
+pad 13 100
+pad 13 0
+wait 20
+said Stabs's notes
+expect nn=0
+tap 50
+pad 21 100              # Shift + step 15: the chosen item again after itself
+pad 21 0
+wait 20
+cc 49 127
+led cc 30 124
+led cc 29 0
+step 15
+cc 49 0
+said Sub 2 duplicated after itself
+tap 56
+said UNDO
+cc 49 127               # Shift + a dark step: its job and where it is
+step 8
+cc 49 0
+said Pad layout: in Note Mode, not in the arranger

@@ -16,6 +16,8 @@ static int arp_slot(int t);
 int c_shift_live(int i)
 {
     const int ty = T()->type;
+    if (c_arr() && i >= 0 && i < 16)                    /* the arranger: 1, 2, 3, 5, 6, 12 as today; 15 the chosen item again after itself (622) */
+        return i == 0 || i == 1 || i == 2 || i == 4 || i == 5 || i == 11 || (i == 14 && C.arr_nsel == 1);
     if ((c_sview() || c_ssview()) && i >= 0 && i < 16)  /* among the returns: 3, 4, 7 to 10 and 13 have no job (34 E) */
         return !(i == 3 || i == 6 || i == 7 || i == 8 || i == 9 || i == 12);      /* (3: the return's own list, 281) */
     if (i < 0 || i > 15 || !SHIFT_LIVE[i])
@@ -46,6 +48,8 @@ void shift_step(int i)
     const int t = C.trk;
     int k;
     if (C.ov == OV_BROWSE)                              /* a sound is being chosen: that is ended with Back or a press first */
+        return;
+    if (c_arr() && arri_shift_step(i))                  /* the arranger's own and its dark ones (622) */
         return;
     if ((c_sview() || c_ssview()) && i != 0 && i != 1 && i != 4 && i != 5 && i != 11) {     /* among the returns (34 E): 1, 2, 5, 6, 12 as ever; the rest the strip's, or dark and said why */
         const int s = C.strk;
@@ -222,6 +226,7 @@ void track_select(int t)
 {
     C.trk = clampi(t, 0, FD_NT - 1);
     C.bank = C.trk / 4;
+    C.oclip[C.trk] = 0;                                 /* (an own clip opened from the arranger is let go: its session clip again, 622) */
     C.indev[C.trk] = 0;                                 /* back at the chain, the wheel on the device last entered */
     C.tpop_until = C.now + 1000u, C.tpop_trk = C.trk;   /* the track popup: number, type, preset */
     C.trig_view = 0, C.pads_view = 0, C.ghost = 0, C.ov = OV_NONE, C.mapv = C.grab = 0;

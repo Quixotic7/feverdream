@@ -411,6 +411,10 @@ void pl_tick(void)
 void ov_press(void)
 {
     const fd_track *t = T();
+    if (C.ov == OV_ARRI) {                              /* an arranger item's list (622) */
+        arri_list_press();
+        return;
+    }
     if (C.ov == OV_PAGES) {
         pl_press();
         return;

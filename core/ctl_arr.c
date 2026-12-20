@@ -106,6 +106,7 @@ void arr_tick(void)
     if (!c_arr())
         return;
     arr_hold_tick();
+    arri_tick();
     if (Q.playing && C.arr_fol && !in_view(p))                    /* a screen at a time */
         C.arr_at = p / span() * span();
 }
@@ -169,7 +170,14 @@ void arr_to_note(void)
 {
     view_reset();
     C.mode = MODE_NOTE;
-    if (C.arr_ch < FD_NT && C.arr_ch != C.trk)
+    if (C.arr_ch >= FD_NT) {                                      /* a return or the master chosen: the returns and the master, that one chosen (answer 2) */
+        C.sview = 1, C.strk = C.arr_ch - FD_NT;
+        if (!C.sxin[C.strk]) C.sxin[C.strk] = 1, C.sxsel[C.strk] = (uint8_t)c_sx_box_at(C.strk, c_sx_first(C.strk));
+        sx_page_say(C.strk);
+        return;
+    }
+    C.sview = 0;
+    if (C.arr_ch != C.trk)
         C.trk = C.arr_ch, C.bank = C.trk / 4;
     C.tpop_until = C.now + 1000u, C.tpop_trk = C.trk;              /* (the track popup, as a track chosen shows it) */
     say("Track %d, %s, %s", C.trk + 1, T()->name, FD_TYPE_NAME[T()->type]);
@@ -180,6 +188,8 @@ int arr_back(void)                                                /* Back: one t
 {
     if (!c_arr())
         return 0;
+    if (arri_back())
+        return 1;
     arr_out();
     return 1;
 }
@@ -187,6 +197,8 @@ void arr_wheel(int d)
 {
     const int ht = held_track();
     if (ht >= 0 || held_sx() >= 0)                                /* (a row's button held: its pan, as in Note Mode: wheel_turn) */
+        return;
+    if (arri_wheel(d))                                            /* an item held: it moves; an empty pad held: its clips (622) */
         return;
     if (C.shift.down || C.shift_latch) {                          /* Shift + the wheel: zoom (the left hand's Shift is Shift) */
         C.shift.used = 1;
@@ -198,6 +210,8 @@ void arr_wheel(int d)
 }
 void arr_arrows(int d)
 {
+    if (arri_arrows(d))
+        return;
     if (c_shift()) {                                              /* the song's start or end */
         const int end = c_arr_songlen() * 4;
         view_to(d < 0 ? 0 : (end - 1) / span() * span());
@@ -209,6 +223,8 @@ void arr_plus_minus(int d)                                        /* the rows in
 {
     char r[40];
     const int to = clampi(C.arr_row - d * 4, 0, FD_NT);
+    if (arri_rows(d))
+        return;
     if (to == C.arr_row) {
         rows_said(r, sizeof r, 1);
         say("%s, the %s", r, d > 0 ? "first" : "last");
@@ -239,12 +255,13 @@ void arr_track_btn(int i, int down)
         if (b->down && !b->used && !b->held && row <= FD_NT + 2) {
             if (row != C.arr_ch)
                 row_choose(row);
-            else                                                  /* a second click: the row back to the arrangement, which waits on the engine (decided 13) */
-            {
-                char w[16];
-                if (row < FD_NT) snprintf(w, sizeof w, "Track %d", row + 1);
-                else snprintf(w, sizeof w, "%s", sx_name(row - FD_NT));
-                say("%s. %s", w, c_arr_away(row) ? "It plays its session" : "It plays the arrangement");
+            else {                                                /* a second click: that row back to the arrangement, from the playhead (decided 13; ARR_BACK t, 609) */
+                char w[16], a[16];
+                if (row < FD_NT) snprintf(w, sizeof w, "Track %d", row + 1), snprintf(a, sizeof a, "TRACK %d", row + 1);
+                else snprintf(w, sizeof w, "%s", sx_name(row - FD_NT)), snprintf(a, sizeof a, "%s", row == FD_NT + 2 ? "MASTER" : row == FD_NT ? "RETURN A" : "RETURN B");
+                if (c_arr_away(row) && cmd(FC_ARR_BACK, row_h(row), -1, 0, 0, 0, 0))
+                    toast(a, "ARRANGE");
+                say("%s plays the arrangement", w);
             }
         }
         b->down = b->held = b->used = 0;
@@ -252,9 +269,9 @@ void arr_track_btn(int i, int down)
     }
     if (row > FD_NT + 2)                                          /* the third bank's fourth button: dark */
         return;
-    if (c_shift() && C.arr_row < FD_NT) {                         /* Shift + a button: the same row in the other bank of tracks */
+    if (c_shift()) {                                              /* Shift + a button: that row of the other bank of tracks; from the third, tracks 1 to 4 (answer 3) */
         C.shift.used = 1, C.toggle.used = C.toggle.used || C.toggle.down;
-        C.arr_row ^= 4, row ^= 4;
+        C.arr_row = C.arr_row == 0 ? 4 : 0, row = C.arr_row + i;
         row_choose(row);
         return;
     }
@@ -309,6 +326,8 @@ int arr_knob_touch(int i, int on)                                 /* 1: the arra
 {
     if (!c_arr())
         return 0;
+    if (i < 4)
+        return arri_knob_touch(i, on);
     if (on && (i == 6 || i == 7)) {
         C.pop_enc = i;
         knob_show(i, 1);
@@ -323,6 +342,8 @@ int arr_knob(int i, int d)                                        /* 1: the arra
 {
     if (!c_arr())
         return 0;
+    if (i < 4)
+        return arri_knob(i, d);
     if (i == 4 || i == 5) {                                       /* LOOP FROM, LOOP LEN */
         C.pop_enc = i;
         loop_knob(i, d);
@@ -475,10 +496,12 @@ void arr_pad(int pad, int vel)
 {
     (void)vel;
     C.arr_pdown |= 1u << pad;
+    arri_pad(pad);
 }
 void arr_pad_up(int pad)
 {
     C.arr_pdown &= ~(1u << pad);
+    arri_pad_up(pad);
 }
 static int g_sclick = -1;                                         /* the step last clicked, for its double click */
 static uint32_t g_sclick_t;
@@ -486,6 +509,10 @@ void arr_step(int i)
 {
     int j;
     press(&C.step[i]);
+    if (arri_step(i)) {                                           /* an item held: cut there (622) */
+        C.step[i].used = 1;
+        return;
+    }
     if (c_arr_pages()) {                                          /* Loop held: that screenful */
         C.loop.used = 1, C.step[i].used = 1;
         view_to(i * span());
@@ -513,7 +540,7 @@ void arr_step_up(int i)
     if (b->down && !b->used && !b->held && !c_arr_pages()) {      /* a click, at its release: the playhead there, playing or stopped */
         char w[40];
         const int p = step16(i);
-        cmd(FC_ARR_SEEK, -1, -1, p, 0, 1, 0);
+        cmd(FC_ARR_SEEK, -1, -1, p, 1, 1, 0);                    /* (playing: on the launch quantize, the step blinking until then: decided 12, 611) */
         C.arr_fol = 1;
         g_sclick = i, g_sclick_t = C.now;
         place_said_of(p, w, sizeof w);

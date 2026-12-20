@@ -19055,3 +19055,40 @@ Tests: `tests/arr621.txt` (a click and its double click, the loop by two steps a
 
 Waits on the engine (`claude/b25-arr-engine`, ARR_SEEK b 1, its audit 611): a step clicked while playing lands on the project's launch quantize, the step blinking until then (decided 12). Until it is merged the
 jump is at once.
+
+## 622. The arranger on the Move, stage 3: items; the row back and the waiting jump wired (beta 25)
+
+The third stage of 620 (`docs/mockups/arranger-move`, "Choose, move, trim, split, delete" and "Lay a clip, copy a clip"), with the design session's answers of 20 December. New part `core/ctl_arri.c`.
+
+- **What waited on the engine, wired** (its 609, 611 merged): a second click of a chosen row's button brings that row back to the arrangement from the playhead (`ARR_BACK` t; `TRACK 3` / `ARRANGE`,
+  `Track 3 plays the arrangement`). A step clicked while playing lands on the project's launch quantize (`ARR_SEEK` b 1); its step blinks white until then (`q_arr_jump_wait`).
+- **The answers**: a clip on an empty track has an outline for its tab, no instrument. The Session button with a return or the master chosen opens the returns and the master as a track, that one chosen;
+  Session from there comes back to the arranger. Shift + a track button goes to the other bank of tracks; from the third bank to tracks 1 to 4, that button's row.
+- **Choosing.** A pad on an item chooses it at its press (its double click starts with the same: rule 2): white on the pads, filled on the screen with its name cut out, the name in the header for a
+  second, knobs 1 to 4 lit; said `Sub 1, linked, bars 5 to 12` (`its own` for an item with a clip of its own). An empty pad lets it go; so does Back. With the Session button held each tap adds an
+  item or takes it out (`3 ITEMS`). A chosen item the timeline no longer has (Undo, a page) is let go.
+- **Held** (past the hold window, when its card shows): the wheel moves it a step a click, Left / Right too, Plus / Minus to the row above or below (a track to a track, a strip to a strip). The
+  lights and the screen show where it would land and, dotted, where it was; the card is its name, the moving item and its place. It moves at the let go, one step of undo (`ARR_EDIT` 0, or 8 to
+  another row; several chosen and one of them held: `ARR_GROUP` 0); Back before that calls it off (`Not moved`). A second pad sets its end there (`ARR_EDIT` 1), or one before it its left edge (2).
+  A step cuts it there (3): the steps inside it light amber, the rest dark.
+- **Its notes**: its double click, or a press of the wheel. Note Mode on the item's clip; one with a clip of its own shows that clip (16 to 79, `C.oclip`): the steps, the notes, a step put in go
+  there, not into the session clip. Choosing a track or another clip lets it go.
+- **Laying a clip**: an empty pad held. After the window the row's clips that hold something, its chosen one first, on the wheel, each with its card (its name, a box for each clip, its notes);
+  the empty pads it can fill to grey; a later pad pressed sets the length; let go, laid (`ARR_LAY`), linked, chosen: `Stabs laid, bar 1`. Back while held: not laid.
+- **Copy, cut, paste**: Copy held + an item copies it (`ARR_GROUP` 3: the engine holds it, clips and all); it blinks white while Copy is held and while its paste waits. Copy held + an empty pad pastes
+  there (`ARR_GROUP` 4, again and again); Copy let go, the next empty pad pastes. Delete held + an item takes it out, cut; Delete held + a press takes out what is chosen, Copy held + a press copies it
+  (one hand each). A clip copied in Session Mode pastes here as itself (`ARR_LAY`), until an item is copied.
+- **Knobs 1 to 4**: START, LENGTH, LEFT EDGE, CLIP (the row's clips that hold something, six clicks a clip), their cards as drawn; turned, the screen and the lights show the change, which is sent when
+  the knob is let go, one step of undo. CLIP lays the other clip over the same bars.
+- **Shift + a press**: the item's list (answer 5): ITS NOTES, DUPLICATE, SPLIT (at the playhead; outside the item `The playhead is not inside this item`), MAKE IT ITS OWN or LINK IT TO ITS CLIP AGAIN
+  (none once its session clip is gone, as the page), RENAME, written with the wheel as a track's name is (`NM_CLIP`, `CLIP_NAME`).
+- **Shift + steps** (answer 6): 1, 2, 3, 5, 6 and 12 as today; 15 the chosen item again after itself; 14 dark until the engine has a new clip on the timeline; the other eight say their job and where it
+  is: `Pad layout: in Note Mode, not in the arranger`.
+
+Built screens beside the mockup's: chosen, moving, several, laid and the START, LENGTH and LEFT EDGE cards match dot for dot. The LENGTH and SPLIT cards differ by the name in the box (the item's
+own; the mockup's said SUB 2 on each); the CLIP card draws the row's clips and the clip's real notes where the mockup drew four boxes and made-up notes; the list and the messages are drawn as every
+list and message on the Move.
+
+Tests: `tests/arr622.txt` (each gesture, its lights, its screen, its words and the timeline after; undo of a move; a step put into an own clip's notes and not the session's).
+
+Waits on the engine: NEW CLIP at the end of the lay list and Shift + step 14 (engine work 4).

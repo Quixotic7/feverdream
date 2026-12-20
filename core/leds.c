@@ -505,10 +505,10 @@ static void arr_pad_led(int i, int blink)
 {
     const int r = 3 - i / 8, col = i % 8, row = C.arr_row + r, st = c_arr_step();
     const int a = C.arr_at + col * 2 * st, b = a + 2 * st, ph = Q.apos * 4;
-    const fd_tline *tl;
+    arr_vi v[FD_NARR * 2];
     const uint8_t *c;
-    int k, hit = -1, head = 0, away;
-    if (C.arr_pdown >> i & 1) {                         /* a press shows as a press */
+    int k, n, hit = -1, head = 0, away;
+    if (C.arr_pdown >> i & 1 && !(C.ah_on == 1 && C.ah_held)) {      /* a press shows as a press */
         led_send(0, N_PAD0 + i, C_WHITE);
         return;
     }
@@ -516,15 +516,34 @@ static void arr_pad_led(int i, int blink)
         led_send(0, N_PAD0 + i, C_OFF);
         return;
     }
-    tl = c_arr_tl(row), c = arr_rgb(row), away = c_arr_away(row);
-    for (k = 0; k < tl->na; k++) {
-        const int i0 = (int)tl->arr[k].at * 4, i1 = (int)(tl->arr[k].at + tl->arr[k].len) * 4;
+    n = c_arr_items(row, v, FD_NARR * 2), c = arr_rgb(row), away = c_arr_away(row);
+    for (k = 0; k < n; k++) {
+        const int i0 = v[k].at * 4, i1 = (v[k].at + v[k].len) * 4;
+        if (v[k].flags & VI_GHOST)
+            continue;
         if (a <= i0 && i0 < b) {
             hit = k, head = 1;
             break;
         }
         if (i0 < a && a < i1)
             hit = k;
+    }
+    if (C.ah_on == 2 && C.ah_held && row == C.ah_row && hit < 0 && a / 4 >= C.ah_at) {     /* laying: the held pad white, the empty pads after it it can fill to grey */
+        int k2, free = 1;
+        for (k2 = 0; k2 < n; k2++)
+            if (!(v[k2].flags & VI_GHOST) && v[k2].at >= C.ah_at && v[k2].at * 4 < a)
+                free = 0;
+        if (a / 4 == C.ah_at) { led_send(0, N_PAD0 + i, C_WHITE); return; }
+        if (free) { led_send(0, N_PAD0 + i, C_GREY); return; }
+    }
+    if (hit >= 0 && c_arr_copied(v[hit].row0, v[hit].at)) {        /* copied: it blinks white */
+        if (blink) led_send(0, N_PAD0 + i, C_WHITE);
+        else led_rgb(0, N_PAD0 + i, c[0], c[1], c[2]);
+        return;
+    }
+    if (hit >= 0 && (v[hit].flags & VI_SEL)) {                    /* chosen: white */
+        led_send(0, N_PAD0 + i, C_WHITE);
+        return;
     }
     if (Q.playing && a <= ph && ph < b) {               /* the playhead's pad */
         if (hit < 0) { led_send(0, N_PAD0 + i, C_DGREEN); return; }
@@ -546,7 +565,7 @@ static void arr_pad_led(int i, int blink)
         led_rgb(0, N_PAD0 + i, c[0] / 5, c[1] / 5, c[2] / 5);
     else if (!head)
         led_rgb(0, N_PAD0 + i, c[0] * 34 / 100, c[1] * 34 / 100, c[2] * 34 / 100);
-    else if (tl->arr[hit].clip >= FD_NC)                /* its own clip: its colour halfway to white, never as white as chosen */
+    else if (v[hit].flags & VI_OWN)                     /* its own clip: its colour halfway to white, never as white as chosen */
         led_rgb(0, N_PAD0 + i, c[0] * 55 / 100 + 115, c[1] * 55 / 100 + 115, c[2] * 55 / 100 + 115);
     else
         led_rgb(0, N_PAD0 + i, c[0], c[1], c[2]);
@@ -559,6 +578,8 @@ static void arr_step_led(int i)
     int v;
     if (C.step[i].down)
         v = C_WHITE;
+    else if (c_arr_holding())                           /* an item held: the steps inside it amber, the places it can be cut; the rest dark */
+        v = c_arr_cut_step(i) ? C_AMBER : C_OFF;
     else if (c_arr_pages()) {
         const int a = i * sp, end = c_arr_songlen() * 4;
         v = a <= ph && ph < a + sp ? C_GREEN : a == C.arr_at / sp * sp ? C_WHITE : a < end ? C_GREY : a < end + sp ? C_DGREY : C_OFF;
@@ -569,6 +590,11 @@ static void arr_step_led(int i)
             v = a == l0 || a + st >= l1 ? C_WHITE : C_LGREY;
         if (a <= ph && ph < a + st)
             v = C_GREEN;
+        {
+            int jp;
+            if (q_arr_jump_wait(&jp) && jp >= 0 && a <= jp * 4 && jp * 4 < a + st && (C.now / 125u) & 1u)     /* a jump waiting for the launch quantize: its step blinks (decided 12) */
+                v = C_WHITE;
+        }
     }
     led_send(0, N_STEP0 + i, v);
 }
@@ -596,7 +622,8 @@ static void arr_knob_led(int i)                         /* knobs 5 to 8 always l
     const float sl = (float)c_arr_songlen();
     float v = -1;
     int k;
-    if (i == 4) v = P.loop_n ? (float)P.loop_a / sl : 0;
+    if (i < 4 && C.arr_nsel == 1) v = (float)(4 - i) / 4.0f;     /* the chosen item's: lit (622) */
+    else if (i == 4) v = P.loop_n ? (float)P.loop_a / sl : 0;
     else if (i == 5) v = P.loop_n ? (float)P.loop_n / sl : 0;
     else if (i == 6) v = (P.bpm - 40) / 200;
     else if (i == 7) v = (float)C.arr_zoom / (AZ_N - 1);

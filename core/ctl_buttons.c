@@ -316,6 +316,8 @@ static void on_cc(int cc, int v)
                 C.mixbank = 0;
                 view_reset();
                 C.mode = C.mode == MODE_NOTE ? MODE_SESSION : MODE_NOTE;
+                if (C.mode == MODE_SESSION && C.arr)    /* back to the arranger from where its Session button went, a return's too (620; answer 2) */
+                    C.sview = 0;
                 C.mixer = 0, C.mix_from = 0;            /* (a mixer left by the mode's click forgets where it was opened from, as Back's closing does: G, 381) */
                 say_view();
             }
@@ -510,6 +512,8 @@ static void on_cc(int cc, int v)
         } else {
             if (C.cb_hold && (C.mode == MODE_NOTE || c_sx_strip() >= 0))     /* (a return's page in Session Mode shows its clip's steps too: BETA-18-REVIEW C13, 303) */
                 C.cb_armed = 1;
+            if (c_arr())                                /* the arranger: an item copied, its paste waits for an empty pad (622) */
+                arri_copy_up();
             if (C.ccb_hold)                             /* a clip copied in this hold: the paste waits for the next plain press on an empty slot (docs/BETA19-SPEC.md 2) */
                 C.ccb_wait = 1;
             C.ccb_hold = 0;

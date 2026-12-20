@@ -173,6 +173,10 @@ void pt_say_cable(int k)
 void c_ov_item(int i, char *out, int cap)
 {
     const char *b;
+    if (C.ov == OV_ARRI) {                              /* an arranger item's list (622) */
+        arri_list_item(i, out, cap);
+        return;
+    }
     switch (C.ov) {
     case OV_SETUP:
         if (i == ST_SPEECH) snprintf(out, (size_t)cap, "SPEECH %s", SPEECH_NAME[P.speech % 3]);
@@ -434,6 +438,10 @@ const char *c_ov_title(void)
         return "PAGES";
     if (C.ov == OV_RECM)
         return "RECORD";
+    if (C.ov == OV_ARRI)
+        return "ITEM";
+    if (C.ov == OV_NAME && C.nm_for == NM_CLIP)
+        return "CLIP NAME";
     static const char *const N[] = { "", "SETTINGS", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "CLIP TOOLS", "PAD SOUND", "", "", "PROJECTS", "PAD LAYOUT", "INSTRUMENT", "TOOLS", "PAD FUNCTIONS", "PROJECT", "NAME", "ADD DEVICE", "TRACK", "COPY TO" };
     static char tb[20];
     if (C.ov == OV_TRACK) {
@@ -929,6 +937,7 @@ void ov_open(int ov)
     C.col_run = 0;
     C.br.moved = C.now, C.br.dir = 0;                   /* (every list is drawn as the sound browser is, and slides as it does) */
     switch (ov) {
+    case OV_ARRI: C.ov_n = arri_list_n(); break;
     case OV_SETUP: C.ov_n = ST_N; break;
     case OV_RECM:                                       /* its own name aloud, as the settings say theirs (docs/BETA19-SPEC.md 6) */
         C.ov_n = RM_N;

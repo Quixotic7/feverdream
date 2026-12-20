@@ -280,6 +280,7 @@ int main(int argc, char **argv)
                 if (!strcmp(a, "own")) fd_test_cmd2(FC_ARR_EDIT, tt, -1, (atoi(c) - 1) * 16, 6, 0, 0, 0);
                 else {
                     fd_test_cmd2(FC_CLIP_NAME, tt, atoi(c) - 1, 0, 0, 0, 0, n4);
+                    fd_test_cmd2(FC_CLIP_LEN, tt, atoi(c) - 1, atoi(e4) * 16 > 256 ? 256 : atoi(e4) * 16, 0, 0, 0, 0);      /* (as long as it is laid the first time) */
                     fd_test_cmd2(FC_ARR_LAY, tt, -1, (atoi(d4) - 1) * 16, atoi(e4) * 16, atoi(c) - 1, 0, 0);
                 }
             }                     /* page back: BACK TO ARRANGEMENT (563) */
