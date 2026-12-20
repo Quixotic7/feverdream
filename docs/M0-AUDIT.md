@@ -18935,7 +18935,7 @@ From an outside review of audio tracks, its items 9 and 12: the session's slots 
 - Where: the slot's text and its tip, the arrow keys' words, the words of a launch by Enter, a dragged clip's label, the clip's right-click title (a used slot's now says its name, as a return's did), the clip view's header,
   and the phone's slots.
 - An arranger item linked to a session clip uses the same function, so it reads the sound's name too, as its slot does. An item's own clip keeps the name it was given, as before.
-- Left: the lower part's tab bar still says `CLIP n` beside the track's name, as it did for a clip with a name given; the Move's screen is not changed in this round.
+- Follow-up: the lower part's tab bar names the chosen clip with the same `clipName` (it said `CLIP n` even for a named clip); `names608` checks it by what the bar draws. `menu542` set `flash = null` to clear its words, and `drawStatus` then read `.until` of null on the next frame: the test now clears it as the others do, `{ text: "", until: 0 }`, and the self-test runs log no page error. The Move's screen is not changed in this round.
 
 **Cmd+E and Cmd+D** (Ctrl on Windows and Linux; `18-phone-frame-fingers.js`, `keySplit` and `keyDup`). Both are kept from the browser (`preventDefault`: no bookmark, no find), do nothing while a name or the
 browser's FIND is typed, and are refused with `WRITING_WHY` while the session is written to the arrangement. What is chosen is what Delete takes: the timeline last pressed, several items (`manyItems`) or one (`arrChosen`).
