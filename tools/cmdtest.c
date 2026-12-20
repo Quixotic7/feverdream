@@ -344,6 +344,10 @@ static void session(void)
     C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
     C(FC_TIME_SHOW, -1, -1, 1, 0, 0, 0);                /* TIME in seconds (610) */
     C(FC_ARR_NEW, 4, -1, 192, 32, 0, 0);                /* a new empty clip on the timeline (613) */
+    C(FC_ARR_LOOP, -1, -1, 2, 1, 0, 0);                 /* bars added under the loop, then cut (614) */
+    C(FC_ARR_BARS, -1, -1, 0, 0, 0, 0);
+    C(FC_ARR_LOOP, -1, -1, 3, 1, 0, 0);
+    C(FC_ARR_BARS, -1, -1, 1, 0, 0, 0);
     C(FC_LAUNCH, 7, 2, 0, 0, 0, 0);
     C(FC_LAUNCH, 6, 4, 4, 0, 0, 0);
     C(FC_LAUNCH, 6, 5, 2, 0, 0, 0);

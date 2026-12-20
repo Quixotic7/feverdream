@@ -19014,6 +19014,28 @@ Tests: `cliptest` (CLIP 17, a bar, empty, one step; undone and redone exactly; a
 draw (`ARR_NEW`). A run of 3,000 seeds also found four faults of older commands, none with `ARR_NEW` in its shortest sequence (seeds 1564, 2091, 2443: a clip moved, a scene remembered, undone,
 remembered again, and an audio clip plays a sound it is not called by; 2747: a launch, a scene's row taken out, a launch, and undo then redo does not give the text back). Not fixed here.
 
+## 614. ADD BARS and CUT BARS on every row (the arranger on the Move, engine work 7, decided 16)
+
+The owner decided that bars are added or cut across the whole song from the loop: set the loop over them, then ADD BARS or CUT BARS. `ARR_GROUP` moves items only.
+- `ARR_BARS` (141, N0): a 0 ADD, a 1 CUT, over the loop's sixteenths, on every row: the eight tracks and the two returns' and the master's timelines (`arr_bars`, `bars_row`).
+- ADD: empty time as long as the loop is put in at the loop's start. Every item and lane point from there moves later. An item across the start is split there as `ARR_EDIT` 3 splits one; its second
+  piece moves, with a clip of its own where the item had one. The loop stays where it is, over the new empty bars (the design session's answer).
+- CUT: the loop's bars are taken out and everything after moves earlier. An item partly inside is cut to what lies outside; one across the whole cut is split and joined up shorter, two pieces as
+  `ARR_EDIT` 3 makes them (the second with a clip of its own where it had one). The loop then goes off; the Move keeps it as the last loop, as Loop's click keeps it (`arr_lpa`, the Move's side).
+  A playhead inside the cut goes to the cut's place; one before or after it stays where it is.
+- Lanes play as before on both sides of the edge: where a lane has points from the loop's start on, a point is put at each edge with the value heard there (ADD: at the start and at the end of the new
+  bars, so they hold it; CUT: at the sixteenth before the cut and at the cut's place). A lane that moves in steps gets one only where it had a value.
+- Tried first on copies of every row, so a refusal changes nothing: no loop (`Set the loop over the bars first`), something pushed past the timeline's end or a point past sixteenth 65,535, more
+  items or points than a row holds, a row without room for the clips of its own its splits need. Then one step of undo for every row it changed (a group); the loop is no step of undo (engine work 5
+  is for later). Result: how many rows changed.
+- The page does not send it; `web/js/cmds.js` is unchanged.
+Tests: `cliptest` (ADD: an item split, an own item into two own clips, return A's item moved, the lane the same at 16, across the new bars and after, the loop staying, one undo and redo exact; CUT: an
+item joined up, an own item cut, return A's item inside gone, the lane the same on both sides, the loop off, the playhead to the cut, exact; refused with no loop; an own item across the whole cut into
+two own clips), `cmdtest`'s session, `clip-fuzz`'s draws `ARR_BARS` and `ARR_LOOP`.
+
+Found: with these draws `clip-fuzz`'s 200 seeds reach a fault that `engine-rework` has too (its own 3,000-seed run: seed 2529). An audio clip moved to another audio track (604), its row
+remembered (`SCENE_OP` 0), the move undone, the row pasted (`SCENE_OP` 1): the pasted clip names a sound place the undo emptied, and plays nothing (seed 166 here). Not fixed in this entry.
+
 ## 620. The arranger on the Move, stage 1: getting there and seeing it (beta 25)
 
 The design the owner approved on 20 December 2026 (`docs/mockups/arranger-move/NOTES.md`, the artboard beside it), design A, the map: a pad row is a row of the timeline, time runs left to right, a pad is two
