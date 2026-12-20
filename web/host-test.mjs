@@ -365,7 +365,9 @@ try {
       cmdTo(PB, MUTE, 4, { t: 2, a: 1 }); cmdTo(PB, NEW, 5); cmdTo(PB, ops.PAD, 6, { t: 0, a: 60, b: 0 });      // (an edit, a project made new, a note's end)
       await until(() => ans(PB, 6));
       const snapE = PB.snaps[PB.snaps.length - 1].epoch; say(PB, e1 + 1); cmdTo(PB, MUTE, 7, { t: 3, a: 1 }); await until(() => ans(PB, 7));
-      const C3 = client(); await until(() => C3.model); const m = C3.model.tracks.map((t) => t.mute | 0).join(""); C3.close();
+      // (the server's copy follows a tick after the answers: a page that joins now may be sent the one before, so it waits for the copy to catch up, as a page does)
+      const C3 = client(), mutes = () => C3.model ? C3.model.tracks.map((t) => t.mute | 0).join("") : "";
+      await until(() => mutes() === "01010000", 4000); const m = mutes(); C3.close();
       const no = (q) => !!q && q.code === 9 && /^Another project was opened/.test(q.words);
       ok("an edit meant for the project before is refused once another is open, and so is a project made new over it; a note's end is not; the page that opened it goes on at once, and the other from when it was sent it",
         ans(PB, 1).code === 0 && ans(PA, 2).code === 0 && ans(PA, 3).code === 0 && no(ans(PB, 4)) && no(ans(PB, 5)) && ans(PB, 6).code === 0 && ans(PB, 7).code === 0 && m === "01010000",
