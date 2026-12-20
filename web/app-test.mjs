@@ -124,13 +124,16 @@ try {
     ok("save incremental numbers it, and the one before keeps its file", one.ok === 1 && one.open === "default_SAFE_1" && one.msg === "default_SAFE_1" && two.open === "default_SAFE_2" && holds("default_SAFE", 92, "SONG606") && holds("default_SAFE_1", 92, "SONG606") && holds("default_SAFE_2", 92, "SONG606"), songs());
     const LONG = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789WXYZ", sa = await A.proj(7, LONG), inc = await A.proj(6);
     ok("a forty-letter name numbers to its first 36 and _1", sa.open === LONG && inc.ok === 1 && inc.open === LONG.slice(0, 36) + "_1" && !!disk(LONG.slice(0, 36) + "_1"), "open " + inc.open + "; " + (inc.ok ? "" : inc.msg));
+    const lo = await A.proj(1, LONG), s1 = await A.proj(11, LONG), s2 = await A.proj(11, LONG);     // a forty-letter name's safety copy: cut to 35, then to 31 numbered, never into _SAFE
+    ok("a forty-letter name's safety copy opens as its first 35 and _SAFE, then its first 31 and _SAFE_1", lo.ok === 1 && s1.ok === 1 && s1.open === LONG.slice(0, 35) + "_SAFE" && s2.ok === 1 && s2.open === LONG.slice(0, 31) + "_SAFE_1", s1.open + ", " + s2.open + (s2.ok ? "" : "; " + s2.msg));
     mkdirSync(join(P, "SPOILT"), { recursive: true }); writeFileSync(join(P, "SPOILT", "project.json"), "{\"bpm\":"); const sp = await A.proj(1, "SPOILT");
     ok("a file that would not open is not kept as a safety copy", sp.ok === 0 && !existsSync(join(P, "SPOILT", "project.json.opened")), sp.msg);
     A.port.postMessage({ projDo: { what: 4, name: "default" } }); const f = await A.proj(132, "default");
     ok("a project is forgotten with its safety copy", f.ok === 1 && !existsSync(join(P, "default")), songs());
   }
   { // at the next start, the project open then is kept as it is on the disk then
-    const at = A.info.open; A.send("w_bpm", 93); await until(() => (disk(at) || {}).bpm === 93, 12000);
+    const at = A.info.open;
+    for (let i = 0; i < 4 && (disk(at) || {}).bpm !== 93; i++) { A.send("w_bpm", 93); await until(() => (disk(at) || {}).bpm === 93, 6000); }     // (until the page has been sent the project just opened, its command is refused: 605)
     host.kill("SIGTERM"); await Promise.race([gone, sleep(4000)]);
     const again = spawn(join(web, "../build/sim/fd-apphost"), [DATA, String(PORT), web, "90", ...(bare ? ["bare"] : [])], { stdio: ["ignore", "pipe", "ignore"] });
     await new Promise((r) => again.stdout.once("data", r)); await sleep(500);

@@ -213,7 +213,8 @@ int main(void)
         still = was && after && wn == an && !memcmp(was, after, wn) && strstr(after, "\"bpm\":111") && now && strstr(now, "\"bpm\":113");
         freed = st_project_free(LONG, nm, sizeof nm);
         safe = st_project_safe_free("KEEP607", sf, sizeof sf);
-        held = st_project_safe_free(LONG, keep, sizeof keep) && !strcmp(keep, "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345678_SAFE");
+        held = st_project_safe_free(LONG, keep, sizeof keep) && !strcmp(keep, "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345678_SAFE")
+            && st_project_safe_free("ABCDEFGHIJKLMNOPQRSTUVWXYZ01234567_9WXYZ", keep, sizeof keep) && !strcmp(keep, "ABCDEFGHIJKLMNOPQRSTUVWXYZ01234567_SAFE");     /* (the _ the cut left at its end goes) */
         snprintf(keep, sizeof keep, "%s/projects/KEEP607/project.json.opened", dir), snprintf(file, sizeof file, "%s/projects/KEEP607", dir);
         st_project_open("NOFILE607", 0);
         gone = st_project_remove("KEEP607") && size_of(keep) < 0 && size_of(file) < 0;

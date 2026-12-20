@@ -3300,7 +3300,18 @@ int st_project_free(const char *base, char *out, int cap)
     return 0;
 }
 /* a project's safety copy opened as one of its own: NAME_SAFE, else NAME_SAFE_1, _2 (docs/M0-AUDIT.md 607). NAME is cut
- * so that _SAFE is never cut: to 35 alone, to 31 numbered */
+ * so that _SAFE is never cut: to 35 alone, to 31 numbered; and a _ or - the cut leaves at its end goes, so that it never
+ * reads NAME__SAFE */
+static void safe_base(const char *name, int keep, char *out, int cap)
+{
+    int n;
+    snprintf(out, (size_t)cap, "%.*s", keep, name);
+    n = (int)strlen(out);
+    if (n < (int)strlen(name))
+        while (n > 1 && (out[n - 1] == '_' || out[n - 1] == '-'))
+            out[--n] = 0;
+    snprintf(out + n, (size_t)(cap - n), "_SAFE");
+}
 int st_project_safe_free(const char *name, char *out, int cap)
 {
     char base[64], p[600];
@@ -3308,11 +3319,11 @@ int st_project_safe_free(const char *name, char *out, int cap)
     int i;
     if (!g_dir[0])
         return 0;
-    snprintf(out, (size_t)cap, "%.35s_SAFE", name);
+    safe_base(name, 35, out, cap);
     snprintf(p, sizeof p, "%s/projects/%s", g_dir, out);
     if (st_project_named(out) && stat(p, &st) != 0)
         return 1;
-    snprintf(base, sizeof base, "%.31s_SAFE", name);
+    safe_base(name, 31, base, sizeof base);
     for (i = 1; i < 1000; i++) {
         snprintf(out, (size_t)cap, "%s_%d", base, i);
         snprintf(p, sizeof p, "%s/projects/%s", g_dir, out);

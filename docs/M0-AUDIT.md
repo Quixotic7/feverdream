@@ -18915,12 +18915,13 @@ Now:
   `THE SAFETY COPY OF NAME IS OPEN AS NAME SAFE.`
 - SAVE INCREMENTAL in the page (`PJ.INCR`, the Move's own `PROJ_INCR`): in the open project's right-click menu after SAVE AS..., and in FILE after OPEN A PROJECT FILE where the engine keeps projects. Said while asked
   `SAVING NAME UNDER THE NEXT NUMBER.`, and when done `SAVED AS: NAME 1.` (it said `SAVED`).
-- A numbered name keeps 36 characters of its base, not 20 (`st_project_free`): the longest name is 40, and `_999` is 4. New project, copy, incremental, file, demo. A safety copy's name keeps 35 alone and 31
-  numbered, so that `_SAFE` is never cut.
+- A numbered name keeps 36 characters of its base, not 20 (`st_project_free`): the longest name is 40, and `_999` is 4. New project, copy, incremental, file, demo. A safety copy's name keeps 35 of the project's
+  name alone (`NAME_SAFE`) and 31 numbered (`NAME_SAFE_1`, so `_SAFE_999` fits in 40): the cut never eats into `_SAFE`, and a `_` or `-` the cut leaves at the end goes, so it never reads `NAME__SAFE` (the design
+  session's rule). The 36 of the others is cut as before, with nothing taken off its end.
 
 Gap: the Move's own Projects menu has no row for the safety copy in this round. On the Move it is in the project's folder, `project.json.opened`.
 
 Tests: `app-test` (a song opened and changed, its copy as it was after two saves and after the project was emptied in place and saved twice, `FD_CF_REPLACE`; a clean keeps the sound only the copy names; OPEN THE
-SAFETY COPY gives `default_SAFE` with its sound, the emptied one left as it was; save incremental `_1`, `_2`, each before keeping its file; a forty-letter name numbered to 36 and `_1`; a spoiled file not kept; forgotten
+SAFETY COPY gives `default_SAFE` with its sound, the emptied one left as it was; save incremental `_1`, `_2`, each before keeping its file; a forty-letter name numbered to 36 and `_1`, and its safety copy opened twice, to 35 and `_SAFE`, then 31 and `_SAFE_1`; a spoiled file not kept; forgotten
 with its copy; at the next start the open project's file kept as it was then). With beta 24's `core/`, seven of them fail. `libtest` (the store alone: none with no file, untouched by two saves, the names, gone when
 forgotten). Self-test `safe607` (the rows, where they are and are not, their tips, what each asks and says). `locktest` 483 reads the list's answer with `"safe"` after it.
