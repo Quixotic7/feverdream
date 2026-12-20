@@ -410,6 +410,7 @@ static void on_cc(int cc, int v)
     case CC_UNDO:
         if (down) {
             const char *const w = cmdq(FC_UNDO, -1, -1, -1, c_shift() != 0, 0, 0, 0, 0, 0) && R.result ? u_was_what : 0;
+            C.col_run = 0;                              /* (a colour chosen after it is a step of its own) */
             if (w) msg(c_shift() ? "REDO" : "UNDO", w);
             else msg("NOTHING", c_shift() ? "TO REDO" : "TO UNDO");
         }

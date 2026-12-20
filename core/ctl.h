@@ -150,6 +150,7 @@ typedef struct {
     int load_all;                       /* asked of app.c, which may touch files: a track's sounds read again; one more than the track */
     /* keeping (docs/DESIGN.md 6.8, docs/M0-AUDIT.md 44) */
     /* What the Move's controls were missing (docs/M0-AUDIT.md 99) */
+    uint8_t col_run;                                    /* a colour has been chosen in this visit to the track's list (599) */
     uint16_t afol_was; uint8_t afol_seen;               /* who followed the arrangement at the last look (599) */
     struct { uint8_t on, dv; int16_t t, id; } held[8];  /* what each knob touched holds for the lanes, as it was when it was touched (599) */
     int snd_on, snd_t, snd_c, snd_place, snd_said;      /* a sound on its way into an audio clip (588): waited for, its track, clip and place; said already (Grab) */

@@ -309,9 +309,12 @@ void trow_colour_turn(int n, int wrap)
     char cn[16];
     if (to == was)
         return;
-    keep_once("COLOUR");                                /* (a turn of the knob one step of undo, the next another: 599) */
-    if (clipx(FC_TRACK_COLOUR, t, -1, to, 0, 0, 0))
+    if (!C.col_run)                                     /* (the changes of one visit to the list are one step of undo, 549; the next visit's another, 599) */
+        keep("TRACK COLOUR");
+    if (clipx(FC_TRACK_COLOUR, t, -1, to, 0, 0, 0)) {
+        C.col_run = 1;
         say("Track %d is now %s", t + 1, c_track_colour_said(t, cn, sizeof cn));
+    }
 }
 int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
 {
@@ -923,6 +926,7 @@ void ov_open(int ov)
     C.ov = ov, C.ov_sel = 0, C.ov_step = -1, C.ov_edit = 0, C.ov_open_t = C.now;
     if (ov != OV_FXOPT && ov != OV_FX && ov != OV_LIB)  /* (a strip's effect's options list, and the lists it opens, are the strip's; any other list is a track's: 264) */
         C.fx_sx = 0;
+    C.col_run = 0;
     C.br.moved = C.now, C.br.dir = 0;                   /* (every list is drawn as the sound browser is, and slides as it does) */
     switch (ov) {
     case OV_SETUP: C.ov_n = ST_N; break;

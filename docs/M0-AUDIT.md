@@ -18765,7 +18765,8 @@ Left for the owner: the Move's way back to the arrangement, and the review's sma
   A track that has something on the timeline and is taken off it, by a clip launched or recorded, is said, with the way back; shown too, the first time. No button does anything new.
 - A clip pasted while Copy is held leaves no paste waiting. A copy made on a page ends the Move's mark on the one before. Delete + a clip being recorded into leaves what was copied,
   and the track plays on.
-- A knob let go ends its own value's Touch; the last one let go ends them all, and the locks. Two choices of a colour are two steps of undo.
+- A knob let go ends its own value's Touch; the last one let go ends them all, and the locks. The colours
+  chosen in one visit to a track's list are one step of undo (549), and the next visit's another.
 **The engine**
 - A row whose lanes hold all the points they can is not written by Touch, nor emptied by it; said on the Move. LANE_TOUCH asks whether the device has the value. A project made or
   opened lets go what the hand held for the lanes.

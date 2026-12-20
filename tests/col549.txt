@@ -42,3 +42,38 @@ tap 56                  # one undo: the run was one step
 wait 300
 rgb note 16 130D00
 said UNDO TRACK COLOUR
+tap 3                   # two visits to the list are two steps of undo (599)
+cc 14 7
+said Colour: amber
+cc 71 6
+said Track 2 is now yellow
+tap 51
+tap 3
+cc 14 7
+cc 71 6
+said Track 2 is now chartreuse
+tap 51
+tap 56
+said UNDO TRACK COLOUR
+tap 3
+cc 14 7
+said Colour: yellow
+tap 51
+tap 56
+said UNDO TRACK COLOUR
+tap 3
+cc 14 7
+said Colour: amber
+cc 71 6                 # undone with the list open: the next colour is a step of its own
+said Track 2 is now yellow
+tap 56
+said UNDO TRACK COLOUR
+cc 71 12
+said Track 2 is now chartreuse
+tap 56
+said UNDO TRACK COLOUR
+wait 300
+tap 51
+tap 3
+cc 14 7
+said Colour: amber
