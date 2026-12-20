@@ -18954,3 +18954,19 @@ The owner decided that a step clicked in the Move's arranger while playing moves
 - As with a plain seek, sound being recorded onto a timeline (593) ends when the jump is asked, not when it lands.
 - Every sender sent b 0; nothing sent today changes. The page does not send b 1.
 Tests: `seqtest jump` (by the bar, waiting until past the line and landing within a sixteenth of it; by the beat; at once; a plain seek over a wait; landed by a stop; at once while stopped).
+
+## 612. A ramp in a lane (the arranger on the Move, decided 5)
+
+The owner chose curves for the Move's lanes as a ramp between two steps: hold a step, press a later one, knob 1 the end value, knob 2 BEND, one step of undo on letting go. Lanes are straight lines
+between points, so a bent ramp is written as points.
+- `ARR_RAMP` (139, NT; t `FD_NT` + s a strip): lane number pad, from sixteenth a to a later sixteenth d, from a start value to the end value v, BEND b from -100 through 0 to +100. The start is the blob,
+  four bytes of a float; with none, what the lane holds at a (refused where it holds nothing there: `The lane has no value there: give the ramp its start`). The Move can always send it.
+- The curve: the share of the way gone at x of it (0 to 1) is x to the power 4^(-b/100): 4 at -100 (rises late: half way it has gone a sixteenth of the way), 1 at 0, 1/4 at +100 (rises early: half way, 0.84
+  of it). A falling ramp falls early or late the same way. A power curve keeps both ends where they are and is the same shape whatever the values.
+- The points from a to d, both ends, are replaced. Straight: a point at each end, the line between them being the ramp. Bent: a point every sixteenth, a to d. Each value is kept within what the
+  lane's value can be, as `ARR_LANE` keeps it (a device's range, a stepped value whole, the mute 0 or 1).
+- One step of undo (`FD_CF_CONT` joins it to the one before, as `ARR_SPAN`). Refused whole, nothing changed, with no such lane, d not after a, BEND past 100, a value not a number, or more points
+  than a track's 2,048. Result: how many points the track has.
+- The page does not send it; `web/js/cmds.js` is unchanged. `clip-fuzz` draws no lane edits, so it has no draw for this.
+Tests: `cliptest` (straight from what the lane held, the point between replaced; +100 and -100 at a quarter and a half; one step, undone and redone exactly; falling; the mute's lane; five refusals
+with nothing changed; return A's lane), `cmdtest`'s session.

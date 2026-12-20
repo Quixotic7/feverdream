@@ -323,6 +323,10 @@ static void session(void)
     cmd(FC_LANE_TOUCH, 1, -1, DV_MIX, -1, 1, MX_LEVEL, 0, 0, 0, 0, 0);
     cmd(FC_LANE_TOUCH, 1, -1, DV_MIX, -1, 0, MX_LEVEL, 0, 0, 0, 0, 0);
     cmd(FC_ARR_SPAN, 1, -1, -1, 0, 0, 0, 64, 0, 0, 0, 0);
+    {   /* a ramp in a lane (612), bent, from a start given */
+        const float st = 0.25f;
+        cmd(FC_ARR_RAMP, 1, -1, -1, 0, 16, 40, 48, 0.9f, &st, 4, 0);
+    }
     C(FC_REC_LANES, -1, -1, 0, 0, 0, 0);
     C(FC_SCLIP, -1, -1, 0, 2, FD_NC, 0);                /* return A's timeline-only clip chosen, to be edited (answer 17, 519), its length set; its first again */
     C(FC_SCLIP, -1, -1, 0, 3, 12, 0);

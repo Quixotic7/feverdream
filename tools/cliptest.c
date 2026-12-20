@@ -1880,6 +1880,76 @@ static int touch(int t, int dv, int id, int on)
     const fd_cmd k = { FC_LANE_TOUCH, 0, 0, (int16_t)t, -1, (int16_t)dv, -1, on, id, 0, 0 };
     return fd_cmd_apply(&k, 0, 0, &R) ? R.result : -1000;
 }
+/* a ramp in a lane (ARR_RAMP; the arranger on the Move, decided 5: 612) */
+static int ramp(int t, int lane, int a, int d, int bend, float end, const float *start, int flags)
+{
+    const fd_cmd k = { FC_ARR_RAMP, (uint16_t)flags, 0, (int16_t)t, -1, -1, (int16_t)lane, a, bend, d, end };
+    return fd_cmd_apply(&k, start, start ? 4 : 0, &R) ? R.result : -1000;
+}
+static float lane_at(int t, int lane, float pos)
+{
+    int has;
+    return m_apt_value(m_tl(&P, t), lane, pos, 0, &has);
+}
+static void test_ramp(void)
+{
+    char why[600];
+    static fd_tline before, after;
+    const float zero = 0.0f, half = 0.5f;
+    int lane, n0, n1, n2, n3, u0, ex, gone30, r1, r2, r3, r4, r5, ml, sl;
+    float straight, early25, early50, late50, late25, mutes[3];
+    fresh();
+    lane = C(FC_ARR_ALANE, 1, -1, 0, MX_LEVEL, 0, 0);
+    C(FC_ARR_LANE, 1, -1, 0, MX_LEVEL, 0, 0.2f);
+    C(FC_ARR_LANE, 1, -1, 0, MX_LEVEL, 30, 0.9f);       /* (a point inside the ramp, to be replaced) */
+    n0 = ramp(1, lane, 16, 48, 0, 1.0f, 0, 0);          /* straight, from what the lane holds at 16 */
+    straight = lane_at(1, lane, 32);
+    gone30 = 1;
+    for (ex = 0; ex < P.t[1].tl.napt; ex++)
+        if (P.t[1].tl.apt[ex].pos == 30)
+            gone30 = 0;
+    snprintf(why, sizeof why, "points %d (0, 16 and 48); at 32 %.4f (0.7867: from 0.5733 at 16, between 0.2 at 0 and 0.9 at 30, to 1); the point at 30 gone %d", n0, (double)straight, gone30);
+    ok("ARR_RAMP straight: a point at each end, from what the lane held at its start, the points between replaced", n0 == 3 && fabsf(straight - (0.2f + 0.7f * 16 / 30 + (1.0f - 0.2f - 0.7f * 16 / 30) * 0.5f)) < 1e-4f && gone30, why);
+    u0 = u_depth();
+    before = P.t[1].tl;
+    n1 = ramp(1, lane, 16, 48, 100, 1.0f, &zero, 0);    /* rises early */
+    early25 = lane_at(1, lane, 24), early50 = lane_at(1, lane, 32);
+    after = P.t[1].tl;
+    UNDO();
+    ex = !memcmp(&P.t[1].tl, &before, sizeof before);
+    REDO();
+    ex = ex && !memcmp(&P.t[1].tl, &after, sizeof after);
+    n2 = ramp(1, lane, 16, 48, -100, 1.0f, &zero, 0);   /* rises late */
+    late25 = lane_at(1, lane, 24), late50 = lane_at(1, lane, 32);
+    snprintf(why, sizeof why, "+100: %d points, at a quarter %.4f (0.7071), half %.4f (0.8409); one step %d, undone and redone exactly %d; -100: %d points, at a quarter %.4f (0.0039), half %.4f (0.0625)",
+             n1, (double)early25, (double)early50, u_depth() - u0, ex, n2, (double)late25, (double)late50);
+    ok("ARR_RAMP bent: a point every sixteenth, x to the power 1/4 at +100 (rises early) and 4 at -100 (rises late); one step of undo, exact both ways",
+       n1 == 1 + 33 && fabsf(early25 - 0.70711f) < 1e-3f && fabsf(early50 - 0.84090f) < 1e-3f && ex && u_depth() - u0 == 2
+       && n2 == n1 && fabsf(late25 - 0.00391f) < 1e-3f && fabsf(late50 - 0.0625f) < 1e-3f, why);
+    /* a falling ramp, the mute's lane (0 or 1), refusals with nothing changed, a strip's lane */
+    n3 = ramp(1, lane, 100, 116, 100, 0.0f, &half, 0);
+    ml = C(FC_ARR_ALANE, 1, -1, 0, MX_LMUTE, 0, 0);
+    ramp(1, ml, 0, 8, 0, 1.0f, &zero, 0);
+    {
+        int has;
+        mutes[0] = m_apt_value(&P.t[1].tl, ml, 7, 1, &has);     /* (the mute jumps: held from each point) */
+    }
+    before = P.t[1].tl, u0 = u_depth();
+    r1 = ramp(1, lane, 48, 48, 0, 1.0f, &zero, 0);
+    r2 = ramp(1, lane, 0, 16, 101, 1.0f, &zero, 0);
+    r3 = ramp(1, 9, 0, 16, 0, 1.0f, &zero, 0);
+    r4 = ramp(1, C(FC_ARR_ALANE, 1, -1, 0, MX_PAN, 0, 0), 0, 16, 0, 1.0f, 0, 0);     /* (an empty lane, no start given) */
+    r5 = ramp(1, lane, 0, 3000, 50, 1.0f, &zero, 0);    /* (more points than a track holds) */
+    ex = !memcmp(P.t[1].tl.apt, before.apt, sizeof before.apt) && P.t[1].tl.napt == before.napt && u_depth() == u0 + 1;     /* (+1: the PAN lane made) */
+    sl = C(FC_ARR_ALANE, FD_NT, -1, 0, MX_LEVEL, 0, 0);
+    mutes[1] = (float)ramp(FD_NT, sl, 0, 16, 0, 0.5f, &zero, 0);
+    mutes[2] = lane_at(FD_NT, sl, 8);
+    snprintf(why, sizeof why, "falling: %d points, at a quarter %.4f; the mute's lane at 7: %.2f; refused: %d %d %d %d %d, nothing changed %d; return A: %.0f points, at 8 %.3f",
+             n3, (double)lane_at(1, lane, 104), (double)mutes[0], r1, r2, r3, r4, r5, ex, (double)mutes[1], (double)mutes[2]);
+    ok("ARR_RAMP: falls as it rises, the mute's lane 0 or 1, refused whole (no length, BEND past 100, no lane, no start, no room), a strip's lane too",
+       fabsf(lane_at(1, lane, 104) - (0.5f - 0.5f * 0.70711f)) < 1e-3f && (mutes[0] == 0.0f || mutes[0] == 1.0f) && r1 == -1000 && r2 == -1000 && r3 == -1000 && r4 == -1000 && r5 == -1000 && ex
+       && mutes[1] == 2 && fabsf(mutes[2] - 0.25f) < 1e-4f, why);
+}
 static void test_touch(void)
 {
     char why[400];
@@ -2840,6 +2910,7 @@ int main(void)
     test_lanes();
     test_follow();
     test_touch();
+    test_ramp();
     test_heard();
     test_pins519();
     test_sclip_own();
