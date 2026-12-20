@@ -1898,6 +1898,27 @@ static void test_touch(void)
         ok("REC_LANES: the project's knob moves into the lanes, saved with it, no step of undo", a == 1 && P.rlanes == 1 && strstr(t1, "\"rlanes\":1") && u_depth() == 0, why);
         free(t1);
     }
+    /* TIME (610): beats or seconds, the project's, saved only when seconds, no step of undo; a file from before reads as beats */
+    fresh();
+    {
+        char *t0 = text(), *t1;
+        fd_reply rr;
+        const fd_cmd ld = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+        int was, keep, back, wrong;
+        was = C(FC_TIME_SHOW, -1, -1, -1, 0, 0, 0);
+        a = C(FC_TIME_SHOW, -1, -1, 1, 0, 0, 0);
+        keep = C(FC_TIME_SHOW, -1, -1, -1, 0, 0, 0);
+        wrong = C(FC_TIME_SHOW, -1, -1, 2, 0, 0, 0);
+        t1 = text();
+        fd_cmd_apply(&ld, (const uint8_t *)t1, (int)strlen(t1), &rr);
+        b = P.tsec;
+        fd_cmd_apply(&ld, (const uint8_t *)t0, (int)strlen(t0), &rr);
+        back = P.tsec;
+        snprintf(why, sizeof why, "new %d; set %d; asked %d; 2 %d; read back %d; journal %d; a file without it %d (it says tsec: %d)", was, a, keep, wrong, b, u_depth(), back, strstr(t0, "tsec") != 0);
+        ok("TIME_SHOW: seconds or beats, the project's, saved with it only when seconds, no step of undo; a file from before reads as beats",
+           was == 0 && a == 1 && keep == 1 && wrong == -1000 && b == 1 && strstr(t1, "\"tsec\":1") && !strstr(t0, "tsec") && u_depth() == 0 && back == 0, why);
+        free(t0), free(t1);
+    }
     /* a value turned and held on a track that follows its arrangement: its lane, a point each sixteenth, no lock; by Touch; one step of undo */
     fresh();
     notes(1, 0, 16);

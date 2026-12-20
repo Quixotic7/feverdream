@@ -18933,3 +18933,13 @@ On the Move a second click of a chosen track button brings that track back to it
   every sender sent -1, so nothing that is sent today changes. A t past the strips is refused, `No such track`. Kept with the project as before (`afol`), no step of undo. Result: the bits of those that follow.
 - The page does not send it with a track yet; `web/js/cmds.js` is unchanged.
 Tests: `cliptest` (after a scene, track 3 back alone, then return B; past the strips refused; none given, all of them).
+
+## 610. TIME: the Move's readings in bars and beats or in minutes and seconds (the arranger on the Move, decided 6)
+
+Testers asked to read places in the song in seconds. The owner decided it changes the readings alone; the grid stays in sixteenths and bars, so the engine needs no seconds of its own: one tempo for the song turns
+a sixteenth into time.
+- `TIME_SHOW` (138): a 1 seconds, a 0 bars and beats, -1 asks. Kept with the project as `"tsec":1`, written only when it is seconds: a file from before, and every project that never set it, read as bars and beats,
+  and write the same file as before. An older build reads past the key. No step of undo, as `REC_LANES`; refused past 1.
+- Read by the Move alone (`P.tsec`). The page keeps it with the project and does not read it; its own switch needs a design of its own (NOTES.md). `web/js/cmds.js` is unchanged.
+- The project's format stays 6: nothing an older build reads changes meaning.
+Tests: `cliptest` (new 0; set; asked; 2 refused; saved and read back; a file without it reads 0; no step of undo), `cmdtest`'s session.

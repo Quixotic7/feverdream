@@ -591,6 +591,8 @@ typedef struct fd_project {
     uint16_t afol;              /* which follow their arrangement, a bit a track, FD_NT + s a strip (docs/ARRANGER-STRIPS-SPEC.md 6, 517): the rest play their session. A
                                    launch or a scene takes its tracks off (cmd.c), ARR_BACK puts every one back */
     fd_mm sxm[3];               /* the strips' own mappings, macros and modulators, as a track's (part 37; docs/M0-AUDIT.md 248) */
+    uint8_t tsec;               /* TIME: the Move's readings of places in the song in minutes and seconds (1) or in bars and beats (0): the project's, read by the Move alone
+                                   (docs/mockups/arranger-move/NOTES.md, decided 6; audit 610) */
     uint16_t nattic;            /* devices of kinds this version does not know, kept as they were read so that */
     char attic[FD_ATTIC];       /* saving does not lose them: each a byte of track, two of length, then its text */
     fd_track t[FD_NT];

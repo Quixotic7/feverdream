@@ -2706,6 +2706,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             touch_project();
         q_arr_mode(k->a);
         break;
+    case FC_TIME_SHOW:                                  /* TIME, bars and beats or minutes and seconds: the Move's readings alone; the project's, no step of undo (610) */
+        if (k->a < -1 || k->a > 1)
+            return refuse(r, "No such way to show time");
+        if (k->a >= 0 && P.tsec != (k->a != 0))
+            P.tsec = (uint8_t)(k->a != 0), touch_project();
+        r->result = P.tsec;
+        break;
     case FC_REC_LANES:                                  /* knob moves into the lanes (1) or into the clips (0): the project's, no step of undo (518) */
         if (k->a < 0 || k->a > 1)
             return refuse(r, "No such way to record knob moves");
