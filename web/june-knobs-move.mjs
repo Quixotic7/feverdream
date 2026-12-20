@@ -17,7 +17,8 @@ const sh = (cmd) => execFileSync("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTi
 const state = () => Object.fromEntries(sh("cat /dev/shm/fd-state").trim().split(" ").map((p) => p.split("=")));
 const c = { port: new RemotePort("ws://" + HOST + "/ws"), snap: null, tele: null };
 c.port.onmessage = ({ data: d }) => { if (d.snapshot && !c.snap) c.snap = d.snapshot.slice(); if (d.state) c.tele = d; };
-const send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 1 }); };
+// (flags 5: 1, and FD_CF_REPLACE: the demo or a new project in the open one's place, which is put back after: docs/M0-AUDIT.md 606)
+const send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 5 }); };
 if (!(await until(() => c.snap && c.tele))) { console.log("the Move's engine did not answer"); process.exit(2); }
 const s0 = state();
 if (s0.vol === undefined) { console.log("no test hook: start it with scripts/deploy.sh --test 0"); process.exit(2); }

@@ -441,14 +441,14 @@ void lib_save(int kit, int place)                 /* under a name made ready, as
  * new one's would, and whatever was half done in the one that was left is let go */
 void c_proj_done(int what, int ok, const char *text)
 {
-    static const char *const DONE[] = { "", "OPENED", "NEW", "COPY KEPT", "FORGOTTEN", "SAVED", "SAVED AS", "SAVED AS", "RENAMED" };
+    static const char *const DONE[] = { "", "OPENED", "NEW", "COPY KEPT", "FORGOTTEN", "SAVED", "SAVED AS", "SAVED AS", "RENAMED", "NEW", "OPENED" };
     char b[48];
     if (!ok) {
         toast("NOT DONE", "");
         say("%s", text && text[0] ? text : "That could not be done");
         return;
     }
-    if (what == PROJ_OPEN || what == PROJ_NEW) {
+    if (what == PROJ_OPEN || what == PROJ_NEW || what == PROJ_DEMO || what == PROJ_FILE) {
         int t;
         C.sampling = 0, C.rec_seen = 0, C.rnew = 0, C.rec_pad = -1, C.mixer = 0, C.mix_from = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0, C.ov = OV_NONE;
         C.mapv = C.grab = C.tcb = 0;
@@ -464,7 +464,7 @@ void c_proj_done(int what, int ok, const char *text)
         C.syn_on = 0, C.trk = 0, C.bank = 0;             /* (the project opened says what is chosen in it) */
     }
     proj_show(text, b, sizeof b);
-    msg(DONE[what % 9], b);
+    msg(DONE[what % 11], b);
 }
 void c_lib_done(int what, int ok, const char *text, int code)
 {

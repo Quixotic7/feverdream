@@ -2005,7 +2005,7 @@ async function run() {
       soundLandWatch();                                 // a sound let go on an audio track: its clip made, or asked for again (565)
       bakeWatch(); padBakeWatch(); grabWatch(); kitTryWatch();
       recWatch();                                       // a recording that began or ended since the last look
-      kitSoundsDue();
+      kitSoundsDue(); projDue();
       if (proj.pendingFit) {                                 // a built-in sound just put in an audio clip: now that its length is known, the clip is made to fit it
         const f = proj.pendingFit;
         if (now > f.until) proj.pendingFit = null;
@@ -3476,12 +3476,18 @@ function drawRes() {
 // The top bar: the menus, the transport with record, the tempo, where the music is, the key, then the two views,
 // how hard the audio thread is working, and the Move.
 function fileMenu(x) {
+  // Where the engine keeps its projects (the Move), a new one, the demo and a file's are each a project of its own there, the open one saved first: in the open one's place, the Move would
+  // save them over its file (docs/M0-AUDIT.md 606)
   openMenu(x, 22, "FILE", [
+    ...(hostProj ? [
+      { label: "NEW PROJECT", tip: "An empty project on the Move. The open one is saved first", pick: () => projDo(PJ.NEW, "", "A NEW PROJECT. " + projOpen() + " IS SAVED FIRST.") },
+      { label: "THE DEMO PROJECT", tip: "The demo, as a project of its own on the Move. The open one is saved first", pick: () => projDo(PJ.DEMO, "", "THE DEMO PROJECT. " + projOpen() + " IS SAVED FIRST.") },
+      { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip), as a project of its own on the Move. The open one is saved first", pick: () => projPicker.click() }] : [
     { label: "NEW PROJECT", tip: "An empty project. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
       { label: "YES, START A NEW ONE", pick: () => projectReplaced("w_newempty", "A NEW PROJECT") }, { label: "NO, KEEP IT", pick: () => {} }]) },
     { label: "THE DEMO PROJECT", tip: "The project this started with. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
       { label: "YES, THE DEMO", pick: () => projectReplaced("w_demo", "THE DEMO PROJECT") }, { label: "NO, KEEP IT", pick: () => {} }]) },
-    { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip). It replaces this one", pick: () => projPicker.click() },
+    { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip). It replaces this one", pick: () => projPicker.click() }]),
     { sep: true },
     { label: "SAVE AS A FILE", tip: "Save the project as a file on this computer. It points at its sounds where they are; they are not in it. Command S", pick: saveProject },
     { label: "EXPORT WITH ITS SOUNDS", tip: "The project as one folder, zipped, with every sound it plays copied inside: for another computer, or to keep", pick: () => node.port.postMessage({ save: "bundle" }) },
@@ -5628,8 +5634,10 @@ function findFocus() { const r = cv.getBoundingClientRect(); findIn.style.left =
 // ---- the projects kept on the Move (the owner, 7 December 2026: "save, name and load projects on the Move itself").
 // The Move does each as its own PROJECTS list does (core/app.c proj_step): opening one saves the one left first. The page
 // asks (serve.c 9, 10) and shows the list the Move gives back. A project's folder has underscores; it is shown with spaces
-const PJ = { OPEN: 1, NEW: 2, COPY: 3, FORGET: 4, SAVE: 5, SAVEAS: 7, RENAME: 8, SURE: 132 };      // (FORGET deletes nothing by itself: the Move waits for SURE, which YES sends: 569)
+const PJ = { OPEN: 1, NEW: 2, COPY: 3, FORGET: 4, SAVE: 5, SAVEAS: 7, RENAME: 8, DEMO: 9, SURE: 132 };      // (FORGET deletes nothing by itself: the Move waits for SURE, which YES sends: 569)
 let projInfo = null, projAskT = 0, projWait = null;      // projWait: the count of things done when one was asked, until it moves
+const projOpen = () => (projInfo ? projShow(projInfo.open) : "THE OPEN ONE");
+const projDue = () => { if (projWait !== null) projList(); };      // (asked of with the list not on the screen, from the FILE menu: how it went is asked for all the same)
 const projShow = (f) => String(f || "").replace(/_/g, " ").toUpperCase();
 function projList() { const t = performance.now(); if (node && hostProj && t - projAskT > 1500) { projAskT = t; node.port.postMessage({ projList: true }); } }
 function projDo(what, name, said) {
@@ -5642,7 +5650,7 @@ function projGot(j) {
   if (j.took === 2) return;
   if (j.took === 3) { projWait = null; return say("NOTHING WAS FORGOTTEN. RIGHT-CLICK THE PROJECT AND ASK AGAIN."); }
   if (j.took === 0) return say("THE MOVE IS BUSY WITH A PROJECT. TRY AGAIN IN A MOMENT.");
-  if (projWait !== null && j.seq !== projWait && !j.busy) { projWait = null; say(j.ok ? ["", "OPENED", "NEW PROJECT", "COPY KEPT", "FORGOTTEN", "SAVED", "SAVED", "SAVED AS", "RENAMED"][j.what] + ": " + projShow(j.msg) + "." : "NOT DONE: " + j.msg.toUpperCase() + "."); }
+  if (projWait !== null && j.seq !== projWait && !j.busy) { projWait = null; say(j.ok ? ["", "OPENED", "NEW PROJECT", "COPY KEPT", "FORGOTTEN", "SAVED", "SAVED", "SAVED AS", "RENAMED", "THE DEMO, IN A NEW PROJECT"][j.what] + ": " + projShow(j.msg) + "." : "NOT DONE: " + j.msg.toUpperCase() + "."); }
   if (j.busy || projWait !== null) projAskT = performance.now() - 1200;                 // (asked again soon, to hear how it went)
 }
 function projName(it, what, def) {                      // a name for SAVE AS or RENAME: letters, numbers, - and spaces
@@ -11117,6 +11125,25 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.shut605Result = out; console.log("WHAT WAS OPEN IS SHUT page check", JSON.stringify(out));
     return out;
   },
+  // FILE's NEW PROJECT, THE DEMO PROJECT and OPEN A PROJECT FILE (docs/M0-AUDIT.md 606): on a host that keeps projects each is asked of it as a project of its own, and no command that
+  // empties the open one is ever sent; how it went is said with the list not on the screen; in a browser alone, as before: asked first, then the command. -> fdSelfTest.file606Result
+  file606: async () => {
+    const out = {}, host0 = hostProj, info0 = projInfo, wait0 = projWait, askT0 = projAskT, port = node.port, own = Object.getOwnPropertyDescriptor(port, "postMessage"), pm = port.postMessage, sent = [], heard = () => (flash && flash.text) || "";
+    const row = (n) => { fileMenu(100); const it = menu.items.find((q) => q.label === n); menu = null; return it; }, whole = () => sent.filter((m) => /^PROJECT_/.test(m.name || "") || m.fresh).length;
+    try {
+      port.postMessage = function (m, x) { if (m && (m.projDo || m.projList || m.fresh || /^PROJECT_/.test(m.name || ""))) { sent.push(m); return; } return pm.call(this, m, x); };
+      hostProj = true; projInfo = { open: "WEIRD_DROP", seq: 4, list: ["WEIRD_DROP"], busy: 0, msg: "" };
+      row("NEW PROJECT").pick(); out.asks = sent.length === 1 && !!sent[0].projDo && sent[0].projDo.what === 2 && !menu; out.says = heard() === "A NEW PROJECT. WEIRD DROP IS SAVED FIRST.";
+      projGot({ open: "WEIRD_DROP", seq: 4, busy: 1, took: 1, msg: "", list: [] }); projAskT = -1e9; projDue(); out.polls = sent.length === 2 && !!sent[1].projList;
+      projGot({ open: "PROJECT_1", seq: 5, busy: 0, ok: 1, what: 2, msg: "PROJECT_1", list: [] }); out.told = heard() === "NEW PROJECT: PROJECT 1."; projAskT = -1e9; projDue(); out.rests = sent.length === 2;
+      sent.length = 0; row("THE DEMO PROJECT").pick(); out.demo = sent.length === 1 && !!sent[0].projDo && sent[0].projDo.what === 9; projGot({ open: "DEMO_1", seq: 6, busy: 0, ok: 1, what: 9, msg: "DEMO_1", list: [] }); out.demoTold = heard() === "THE DEMO, IN A NEW PROJECT: DEMO 1.";
+      out.file = /as a project of its own/.test(row("OPEN A PROJECT FILE").tip); out.none = !whole();
+      hostProj = false; sent.length = 0; row("NEW PROJECT").pick(); out.alone = !sent.length && !!menu && menu.title === "THROW THIS PROJECT AWAY?"; menu = null;
+    } finally { if (own) Object.defineProperty(port, "postMessage", own); else delete port.postMessage; hostProj = host0; projInfo = info0; projWait = wait0; projAskT = askT0; menu = null; }
+    const want = ["asks", "says", "polls", "told", "rests", "demo", "demoTold", "file", "none", "alone"]; out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true);
+    window.fdSelfTest.file606Result = out; console.log("FILE ON A HOST WITH PROJECTS page check", JSON.stringify(out));
+    return out;
+  },
   // An audio clip between audio tracks (docs/M0-AUDIT.md 604): dragged, dragged with Alt, cut and pasted in the session; dragged, copied and pasted, and two at once
   // on the timeline: its sound goes with it, and so does the file this page keeps for it; one undo; onto a track of notes refused. -> fdSelfTest.audio604Result
   audio604: async () => {
@@ -12675,7 +12702,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

@@ -1043,12 +1043,18 @@ function drawRes() {
 // The top bar: the menus, the transport with record, the tempo, where the music is, the key, then the two views,
 // how hard the audio thread is working, and the Move.
 function fileMenu(x) {
+  // Where the engine keeps its projects (the Move), a new one, the demo and a file's are each a project of its own there, the open one saved first: in the open one's place, the Move would
+  // save them over its file (docs/M0-AUDIT.md 606)
   openMenu(x, 22, "FILE", [
+    ...(hostProj ? [
+      { label: "NEW PROJECT", tip: "An empty project on the Move. The open one is saved first", pick: () => projDo(PJ.NEW, "", "A NEW PROJECT. " + projOpen() + " IS SAVED FIRST.") },
+      { label: "THE DEMO PROJECT", tip: "The demo, as a project of its own on the Move. The open one is saved first", pick: () => projDo(PJ.DEMO, "", "THE DEMO PROJECT. " + projOpen() + " IS SAVED FIRST.") },
+      { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip), as a project of its own on the Move. The open one is saved first", pick: () => projPicker.click() }] : [
     { label: "NEW PROJECT", tip: "An empty project. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
       { label: "YES, START A NEW ONE", pick: () => projectReplaced("w_newempty", "A NEW PROJECT") }, { label: "NO, KEEP IT", pick: () => {} }]) },
     { label: "THE DEMO PROJECT", tip: "The project this started with. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
       { label: "YES, THE DEMO", pick: () => projectReplaced("w_demo", "THE DEMO PROJECT") }, { label: "NO, KEEP IT", pick: () => {} }]) },
-    { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip). It replaces this one", pick: () => projPicker.click() },
+    { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip). It replaces this one", pick: () => projPicker.click() }]),
     { sep: true },
     { label: "SAVE AS A FILE", tip: "Save the project as a file on this computer. It points at its sounds where they are; they are not in it. Command S", pick: saveProject },
     { label: "EXPORT WITH ITS SOUNDS", tip: "The project as one folder, zipped, with every sound it plays copied inside: for another computer, or to keep", pick: () => node.port.postMessage({ save: "bundle" }) },

@@ -1669,6 +1669,7 @@ int so_copy_out(const char *ref, const char *todir);
 int so_copy_in(const char *fromdir);
 int so_copy_file(const char *from, const char *to);
 int so_copy_wavs(const char *fromdir, const char *todir);
+int so_copy_named(const char *fromdir, const char *todir, const char *text);       /* .. only those a project's text names */
 int st_setting_speech(void);                            /* the host's own speech mode as it is kept, 0 to 2; -1: not kept yet */
 int st_setting_pads(void);                              /* how the pads answer the hand, packed (ctl.h, c_padfn_pack); -1: not kept yet */
 int st_project_colour(const char *name);                /* a project's colour, 0 to 15, from its file; 0: none */

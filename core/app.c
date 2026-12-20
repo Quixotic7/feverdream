@@ -578,19 +578,27 @@ static void power_feed(const uint8_t p[4])
  * under the sound's lock. If the engine refuses it the host is pointed back. A new project is the same with the
  * engine's own empty one. A copy saves the open project and copies its folder; forgetting takes a folder away, never
  * the open one's. Nothing of this happens while a recording is under way or waiting to be put away. */
+/* The demo, and a project's file a page sends, are projects of their own too: what is open is never written over by them (docs/M0-AUDIT.md 606) */
+static struct { char *text; size_t n; int from; volatile int state; int result; char msg[96]; } g_pf;      /* the file a page sent: 1 asked, 2 opened, 3 not (msg: why; none: it is no project) */
 static struct { unsigned seq; int ok, what; char msg[96]; } g_pj;     /* how the last thing asked of the projects went, for the page */
 static void proj_step(void)
 {
     const int what = C.proj_ask;
-    char name[64], was[64], why[96] = "";
+    char name[64], was[64], why[96] = "", from[540];
     char *text = 0;
     size_t n = 0;
-    int ok = 0;
+    int ok = 0, notone = 0;
     if (!what)
         return;
     snprintf(name, sizeof name, "%s", C.proj_name), snprintf(was, sizeof was, "%s", st_project_name());
-    if (what == PROJ_NEW || what == PROJ_COPY) {
-        if (!st_project_free("PROJECT", name, sizeof name))
+    if (what == PROJ_NEW || what == PROJ_COPY || what == PROJ_DEMO) {
+        if (!st_project_free(what == PROJ_DEMO ? "DEMO" : "PROJECT", name, sizeof name))
+            snprintf(why, sizeof why, "There is no room for another project");
+    }
+    if (what == PROJ_FILE && (!st_project_named(name) || st_project_exists(name))) {       /* the file's own name, if no project has it */
+        char base[64];
+        snprintf(base, sizeof base, "%s", st_project_named(name) ? name : "PROJECT");
+        if (!st_project_free(base, name, sizeof name))
             snprintf(why, sizeof why, "There is no room for another project");
     }
     if (what == PROJ_INCR) {                            /* the next of its own name: NIGHT, NIGHT_1, NIGHT_2 */
@@ -614,18 +622,21 @@ static void proj_step(void)
     }
     if (what == PROJ_SAVE)
         snprintf(name, sizeof name, "%s", was);
-    if (!why[0] && (what == PROJ_OPEN || what == PROJ_NEW)) {
+    if (!why[0] && (what == PROJ_OPEN || what == PROJ_NEW || what == PROJ_DEMO || what == PROJ_FILE)) {
+        const int reads = what == PROJ_OPEN || what == PROJ_FILE;
         fd_cmd k;
         fd_prep p;
         fd_reply r;
         memset(&k, 0, sizeof k), memset(&r, 0, sizeof r), memset(&p, 0, sizeof p);
-        k.op = (uint16_t)(what == PROJ_NEW ? FC_PROJECT_NEW : FC_PROJECT_LOAD), k.t = k.c = k.dv = k.pad = -1, k.a = what == PROJ_NEW;
+        k.op = (uint16_t)(what == PROJ_NEW ? FC_PROJECT_NEW : what == PROJ_DEMO ? FC_PROJECT_DEMO : FC_PROJECT_LOAD), k.t = k.c = k.dv = k.pad = -1, k.a = what == PROJ_NEW;
+        if (what == PROJ_FILE)
+            text = g_pf.text, n = g_pf.n, g_pf.text = 0;
         if (what == PROJ_OPEN && !(text = st_project_text(name, &n)))
             snprintf(why, sizeof why, "That project's file could not be read");
         else {
             fd_cmd_prepare(&k, text, (int)n, &p);
-            if (what == PROJ_OPEN && !p.proj_ok)
-                snprintf(why, sizeof why, "That is not a Feverdream project. Nothing changed");
+            if (reads && !p.proj_ok)
+                notone = 1, snprintf(why, sizeof why, "That is not a Feverdream project. Nothing changed");
             else {
                 int busy;
                 pthread_mutex_lock(&g_wmu);
@@ -642,13 +653,27 @@ static void proj_step(void)
                     g_save_want = 0;
                     if (g_save_else)
                         g_hold = 1, g_hold_rev = fd_rev() + 1;
+                    if (what == PROJ_FILE)
+                        snprintf(from, sizeof from, "%s/sounds", so_dir());
                     st_project_open(name, what == PROJ_OPEN);
+                    if (what == PROJ_FILE) {            /* a file saved from the project being left names the sounds stored in it: they come too, before they are looked for */
+                        char to[540];
+                        snprintf(to, sizeof to, "%s/sounds", so_dir());
+                        so_copy_named(from, to, text);
+                    }
                     cmd_lock();
                     ok = fd_cmd_apply2(&k, text, (int)n, &p, &r);
                     g_hold_rev = fd_rev();
+                    if (ok && what == PROJ_FILE) {      /* (under this same hold: the page is told it is open before it is sent the project, plat/net/serve.c) */
+                        fd_cross_made(g_pf.from);
+                        g_pf.result = r.result;
+                        __atomic_store_n(&g_pf.state, 2, __ATOMIC_RELEASE);
+                    }
                     app_unlock();
                     if (!ok) {                          /* (the engine takes a project it has read; but if it did not, nothing has moved) */
                         st_project_open(was, 1);
+                        if (what != PROJ_OPEN)
+                            st_project_remove(name);    /* (the folder just made for it) */
                         g_hold = 0;
                         snprintf(why, sizeof why, "%s", r.err);
                     }
@@ -697,6 +722,13 @@ static void proj_step(void)
     }
     free(text);
     app_lock();
+    if (what == PROJ_FILE) {
+        free(g_pf.text), g_pf.text = 0;
+        if (!ok) {
+            snprintf(g_pf.msg, sizeof g_pf.msg, "%s", notone ? "" : why);
+            __atomic_store_n(&g_pf.state, 3, __ATOMIC_RELEASE);
+        }
+    }
     C.proj_ask = PROJ_NONE;
     c_proj_done(what, ok, ok ? name : why);
     g_pj.ok = ok, g_pj.what = what, snprintf(g_pj.msg, sizeof g_pj.msg, "%s", ok ? name : why), g_pj.seq++;
@@ -705,7 +737,7 @@ static void proj_step(void)
 
 /* The page's projects on the Move (the owner, 7 December 2026: name, save and open projects kept on the Move from the
  * page's browser). what 0: the list, as a line of JSON: the open one, every one, and how the last thing asked of them
- * went. what 1 to 8: one of PROJ_OPEN .. PROJ_RENAME asked, as the Move's own PROJECTS list asks it; name: the
+ * went. what 1 to 9: one of PROJ_OPEN .. PROJ_DEMO asked, as the Move's own PROJECTS list asks it; name: the
  * project's folder, or the new name for SAVE AS and RENAME (a space becomes an underscore). The work is proj_step's,
  * on the app's thread. Returns the list's length; or 1 asked, 0 refused (something else is being done) */
 int fd_proj_page(int what, const char *name, char *out, int cap)
@@ -728,7 +760,7 @@ int fd_proj_page(int what, const char *name, char *out, int cap)
         at += snprintf(out + at, (size_t)(cap - at), "]}");
         return at < cap ? at : cap - 1;
     }
-    if (what < PROJ_OPEN || what > PROJ_RENAME)
+    if (what < PROJ_OPEN || what > PROJ_DEMO)
         return 0;
     {
         char nm[64];
@@ -738,12 +770,49 @@ int fd_proj_page(int what, const char *name, char *out, int cap)
         nm[i] = 0;
         app_lock();
         if (C.proj_ask == PROJ_NONE) {
-            snprintf(C.proj_name, sizeof C.proj_name, "%s", what == PROJ_NEW || what == PROJ_COPY || what == PROJ_SAVE || what == PROJ_INCR ? "" : nm);
+            snprintf(C.proj_name, sizeof C.proj_name, "%s", what == PROJ_NEW || what == PROJ_DEMO || what == PROJ_COPY || what == PROJ_SAVE || what == PROJ_INCR ? "" : nm);
             C.proj_ask = what, ok = 1;
         }
         app_unlock();
         return ok;
     }
+}
+
+/* A project's file a page sends (FILE > OPEN A PROJECT FILE): a project of its own, named for the file, with the open
+ * one saved first as any is that is left; never put in the open one's place, whose file the next save would write over
+ * (the owner lost a song to that: docs/M0-AUDIT.md 606). from: the page, one more than its number. The server's thread
+ * asks, and then looks for how it went: 0 still being done, 1 opened (result: PROJECT_LOAD's), 2 not (why; empty: it is
+ * no project). 0 from fd_proj_file: something else is being done with the projects */
+int fd_proj_file(const char *file, const char *text, int n, int from)
+{
+    char nm[64], *copy;
+    int i, k = 0, ok = 0;
+    const char *b = strrchr(file ? file : "", '/');
+    for (b = b ? b + 1 : file ? file : "", i = 0; b[i] && b[i] != '.' && k < 40; i++)     /* its name without what follows the dot, as a project's is written */
+        nm[k++] = (b[i] >= 'a' && b[i] <= 'z') ? (char)(b[i] - 32) : (b[i] >= 'A' && b[i] <= 'Z') || (b[i] >= '0' && b[i] <= '9') || b[i] == '-' ? b[i] : '_';
+    nm[k] = 0;
+    if (n < 0 || !(copy = malloc((size_t)n + 1)))
+        return 0;
+    memcpy(copy, text, (size_t)n), copy[n] = 0;
+    app_lock();
+    if (C.proj_ask == PROJ_NONE) {
+        free(g_pf.text);
+        g_pf.text = copy, g_pf.n = (size_t)n, g_pf.from = from, g_pf.state = 1, g_pf.result = 0, g_pf.msg[0] = 0, copy = 0;
+        snprintf(C.proj_name, sizeof C.proj_name, "%s", nm);
+        C.proj_ask = PROJ_FILE, ok = 1;
+    }
+    app_unlock();
+    free(copy);
+    return ok;
+}
+int fd_proj_file_done(int *result, char *why, int cap)
+{
+    const int s = __atomic_load_n(&g_pf.state, __ATOMIC_ACQUIRE);
+    if (s < 2)
+        return 0;
+    *result = g_pf.result;
+    snprintf(why, (size_t)cap, "%s", g_pf.msg);
+    return s - 1;
 }
 
 /* The Move's own Projects list (core/ctl.c, ov_open): the projects folder, and each project's colour from its file, read

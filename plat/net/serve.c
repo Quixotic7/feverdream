@@ -8,7 +8,8 @@
  *     2  what it is looking at: track and clip (two 16-bit numbers; two more are read past: an earlier protocol's)
  *     3  send me the whole project again
  *     4  the project as a file, please: the rest is a word saying why, given back with it
- *     5  open this project: a length byte and a word saying why, a length byte and the file's name, then its text
+ *     5  open this project: a length byte and a word saying why, a length byte and the file's name, then its text. Where the
+ *        host keeps projects it becomes one of its own, beside the open one, which is saved first; with the word "open", in the open one's place (606)
  *     6  let me hear what the host plays: a byte, 1 yes or 0 no; a byte, 1 the host plays on too; a byte, 1 its LISTEN was
  *        clicked just now (without it the host is not quiet, if it was launched or given its own sound back since the last
  *        click: docs/M0-AUDIT.md 213). Said again every second
@@ -17,7 +18,7 @@
  *     8  the effects' pictures on my screen: a count byte, then each one's slot (two bytes) and size (four), as the
  *        page's own engine is asked for them (core/fx.c x_fx_view). They come after what moves (132)
  *     9  the projects kept on the host, please (where the host keeps any: the Move): answered with 139
- *    10  do this to a project: a byte (core/ctl.h PROJ_OPEN .. PROJ_RENAME), then the project's name, or the new name for
+ *    10  do this to a project: a byte (core/ctl.h PROJ_OPEN .. PROJ_DEMO), then the project's name, or the new name for
  *        SAVE AS and RENAME. Answered with 139: the list, saying whether it was taken ("took": 1 yes, 0 the host is busy).
  *        PROJ_FORGET deletes a project for good, so it takes two (569): the first, 4, deletes nothing ("took" 2: say it
  *        again); then 132 (4 + 128) with the same name from the same page within ten minutes does it, once ("took" 3: no such
@@ -260,6 +261,12 @@ static void send_cmd(int cl, const fd_cmd *k, const uint8_t *blob, int nblob)
 {
     cjob *q = 0;
     int i;
+    /* This host keeps its projects, and saves the open one by itself: a project put in its place would be written over its file. A page asks for a new one, the
+     * demo or a file's as a project of its own (10, 5). One that does not know that (left open since before) is told so, and nothing is changed (606) */
+    if (H.file && (k->op == FC_PROJECT_NEW || k->op == FC_PROJECT_DEMO || k->op == FC_PROJECT_LOAD) && !(k->flags & FD_CF_REPLACE)) {
+        answer(cl, k->seq, FD_E_REFUSED, -1, g_copyrev, "Nothing was changed. Reload this page, then do that again");
+        return;
+    }
     if (g_cjn >= NCJ)
         reap(60);                                       /* all out: wait for the oldest to come back */
     for (i = 0; i < NCJ && !q; i++)
@@ -387,17 +394,35 @@ static void listen_pump(void)
             }
     }
 }
+/* a project's file being made a project of its own by the host (5): the page that sent it is told when it is open, before it is sent the project */
+static struct { int on, cl, hn; uint8_t head[1 + 1 + 1 + 255 + 1 + 255]; } FW;
 static void on_close(int cl)
 {
     if (cl >= 0 && cl < MAXC && K[cl].on) {
         const int was = K[cl].listen;
         K[cl].on = 0, K[cl].listen = 0, g_nclients--;
         peaks_forget(cl);
+        if (FW.cl == cl)
+            FW.cl = -1;
         if (H.fm1_in)
             H.fm1_in(cl, 0, -1);                        /* (its FM-1, if it had the host's, has gone with it) */
         if (was)
             listen_count();
     }
+}
+static void file_pump(void)
+{
+    char why[96] = "";
+    int r, result = 0;
+    if (!FW.on || !(r = H.file_done(&result, why, (int)sizeof why)))
+        return;
+    FW.on = 0;
+    if (FW.cl < 0 || !K[FW.cl].on)
+        return;
+    FW.head[1] = (uint8_t)(r == 1 ? result & 255 : 0);
+    net_send(FW.cl, FW.head, FW.hn, 0, 0);
+    if (r != 1 && why[0])                               /* (none: it is no project, which the page says itself) */
+        answer(FW.cl, 0, FD_E_REFUSED, -1, g_copyrev, why);
 }
 static void on_message(int cl, const uint8_t *d, int n)
 {
@@ -520,6 +545,20 @@ static void on_message(int cl, const uint8_t *d, int n)
         if (at > n)
             break;
         reap(100);
+        if (H.file && !(wn == 4 && !memcmp(d + 2, "open", 4))) {        /* ("open": in the open one's place, as the checks on the Move put back what they found) */
+            char file[256];
+            memcpy(file, d + 3 + wn, (size_t)nn), file[nn] = 0;
+            head[hn++] = 135, head[hn++] = 0;
+            memcpy(head + hn, d + 1, (size_t)(1 + wn)), hn += 1 + wn;
+            memcpy(head + hn, d + 2 + wn, (size_t)(1 + nn)), hn += 1 + nn;
+            if (FW.on || !H.file(file, (const char *)d + at, n - at, cl + 1)) {
+                net_send(cl, head, hn, 0, 0);
+                answer(cl, 0, FD_E_REFUSED, -1, g_copyrev, "The Move is busy with a project. Try again in a moment");
+                break;
+            }
+            FW.on = 1, FW.cl = cl, FW.hn = hn, memcpy(FW.head, head, (size_t)hn);
+            break;
+        }
         memset(&lj, 0, sizeof lj);
         lj.kind = XJ_CMD, lj.cmd = k, lj.from = cl + 1;
         fd_cmd_prepare(&k, d + at, n - at, &lj.prep);   /* the text is parsed here, into a project of its own */
@@ -570,7 +609,9 @@ static void tick(void)
                 if (K[k2].on && !K[k2].fresh)
                     memcpy(msg, m, (size_t)n * 4), put(k2, 138, msg, n * 4);
     }
-    if (sync_copy(g_have ? 20 : 250) && g_sync.any) {   /* what changed is in the copy now: its text is written here, from the copy */
+    const int synced = sync_copy(g_have ? 20 : 250);
+    file_pump();                                        /* (between the copy and the sending of it) */
+    if (synced && g_sync.any) {   /* what changed is in the copy now: its text is written here, from the copy */
         all = g_sync.dirty.all;
         if (!all)
             delta = st_delta_text(&g_copy, &g_sync.dirty, g_sync.rev, &dn);
@@ -645,6 +686,7 @@ static void *run(void *arg)
             tick();
             next = now + TICK_MS;
         }
+        file_pump();
         net_poll((int)(next - now_ms() > 0 ? (next - now_ms() > 5 ? 5 : next - now_ms()) : 0));       /* never long asleep: refusals go back promptly */
         reap(0);
         if (H.fm1_out) {                                /* what the host has for a page's FM-1: on its way at once, not with the tick */

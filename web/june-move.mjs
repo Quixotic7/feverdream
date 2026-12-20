@@ -23,7 +23,8 @@ c.port.onmessage = ({ data: d }) => {
   if (d.state) c.tele = d;
   if (d.sound && c.on) { if (c.seq >= 0 && d.seq !== ((c.seq + 1) >>> 0)) c.gaps++; c.seq = d.seq; c.rec.push(d.sound); }
 };
-const send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 1 }); };
+// (flags 5: 1, and FD_CF_REPLACE: the demo or a new project in the open one's place, which is put back after: docs/M0-AUDIT.md 606)
+const send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 5 }); };
 const late = () => c.tele && c.tele.res ? c.tele.res[6] : NaN, over70 = () => c.tele && c.tele.res ? c.tele.res[5] : NaN;
 let hb = null;
 const listen = (on) => { c.port.postMessage({ listen: { on, spk: false, click: on } }); clearInterval(hb); if (on) hb = setInterval(() => c.port.postMessage({ listen: { on: true, spk: false } }), 900); };

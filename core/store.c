@@ -3405,9 +3405,12 @@ int st_project_remove(const char *name)
         snprintf(p, sizeof p, "%s/sounds", dir);
         rmdir(p);
     }
-    snprintf(p, sizeof p, "%s/project.json", dir), unlink(p);
-    snprintf(p, sizeof p, "%s/project.json.bak", dir), unlink(p);
-    snprintf(p, sizeof p, "%s/project.json.tmp", dir), unlink(p);
+    if ((d = opendir(dir))) {                           /* project.json and all that is kept beside it: .bak, .format3, .unread1 (with one left the folder stayed, and the project's name with it: 606) */
+        while ((e = readdir(d)))
+            if (!strncmp(e->d_name, "project.json", 12) && strlen(e->d_name) < 64)
+                snprintf(p, sizeof p, "%s/%s", dir, e->d_name), unlink(p);
+        closedir(d);
+    }
     return rmdir(dir) == 0;
 }
 

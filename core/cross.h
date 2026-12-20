@@ -65,6 +65,7 @@ int fd_post(fd_job *j);                 /* hand a job over. 0: too many are wait
 int fd_wait(const fd_job *j, int ms);   /* wait for it. 0: the audio thread did not come to it in that time */
 void fd_cross_run(void);                /* the audio thread, before each block */
 void fd_cross_page_new(int from);       /* the asker: another page has that number now (fd_job.from) */
+void fd_cross_made(int from);           /* under the lock fd_cross_run is called under: the project open now was opened for that page (fd_job.from), which goes on in it at once */
 void fd_cross_hold(int by);             /* under the lock fd_cross_run is called under, +1 then -1: while held, it applies no command (they wait their turn) and
                                            hands no pictures over, so the project stands still for one who reads it outside that lock */
 /* The effects' pictures (SPECTRUM's transform, EQ 8's, SCOPE's kinds) are never worked out by the audio thread

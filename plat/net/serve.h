@@ -18,9 +18,11 @@ typedef struct {
     int (*midi)(uint8_t out[][4], int max, int pages);  /* 0, or: the notes a track sends to a device of a page's computer (MIDI To), each its track, then
                                            its three bytes; pages: whether a page is there to take them. Sent to every page (message 138) */
     int (*proj)(int what, const char *name, char *out, int cap);    /* 0, or: the projects kept on the host (messages 9, 10): what 0 lists them as JSON
-                                           into out, its length returned; 1 to 8 asks for one thing done to one (core/app.c fd_proj_page) */
+                                           into out, its length returned; 1 to 9 asks for one thing done to one (core/app.c fd_proj_page) */
     void (*fm1_in)(int client, const uint8_t *d, int n);    /* 0, or: a page's FM-1 (message 11, its first byte left off; n < 0: that page has gone) */
     int (*fm1_out)(int *client, uint8_t *out, int cap);     /* 0, or: bytes for that FM-1 and the page they go to (message 140); 0 none */
+    int (*file)(const char *name, const char *text, int n, int from);     /* 0, or: a project's file a page opens (message 5) becomes a project of its own, beside the open one (core/app.c fd_proj_file) */
+    int (*file_done)(int *result, char *why, int cap);      /* .. and how that went. A host with these lets no page put a project in the open one's place (606) */
 } serve_host;
 
 /* addr "127.0.0.1": this machine only; "0.0.0.0": the local network. 0: could not listen. Starts its own thread. */

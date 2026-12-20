@@ -18876,3 +18876,23 @@ Tests: `host-test` (an edit, a NEW over it, a note's end, the maker's next comma
 
 Also, from a review of 600 to 603: `layWaits` and `doneWaits` are changed by `05-session.js` alone, so that is their home now (603 said `04`: the check does not see a change inside a list); the timeline's eleven rows are one
 number, `ANR`, in `04-library.js`.
+
+## 606. The File menu emptied the project that was open on the Move (beta 24)
+
+The owner, on the Move: FILE > NEW PROJECT kept the project's name, WEIRD DROP, and cleared everything in it. The song was brought back from a backup.
+
+Why: FILE's NEW PROJECT and THE DEMO PROJECT sent `PROJECT_NEW` and `PROJECT_DEMO`, and OPEN A PROJECT FILE a `PROJECT_LOAD`, whatever engine they spoke to. In a browser alone that is right: there is one project, and the
+question says it is thrown away. The Move keeps a folder for each project and saves the open one by itself, three seconds after a change: the empty project went over the song's file, and at the next save over its `.bak`.
+It has been so since the page could speak to the Move. The browser's own `+ NEW PROJECT` row, and the Move's PROJECTS list, always did it rightly: the open one saved, then a folder of its own.
+
+Now, where the engine keeps projects:
+- NEW PROJECT asks as the browser's row does. THE DEMO PROJECT is a project of its own too (`PROJ_DEMO`, folder `DEMO_1`). Neither asks "throw this away?", as nothing is. How it went is said though the list is not on the screen.
+- OPEN A PROJECT FILE makes a project named for the file (`fd_proj_file`, `PROJ_FILE`; `MY_SONG`, then `MY_SONG_1`). The sounds it names that the project being left stores are copied beside it. Its page is told it is open before
+  it is sent it, and goes on in it at once. A file that is no project leaves no folder behind.
+- The server refuses a bare `PROJECT_NEW`, `PROJECT_DEMO` or `PROJECT_LOAD` (`Nothing was changed. Reload this page, then do that again`): a page left open since before, or any other, cannot do it either. The checks that run on the Move
+  say they mean it (`FD_CF_REPLACE`, or the word `open` with a file), and put back what they found.
+
+Found on the way: forgetting a project left its folder, and said it could not be done, once a file of an earlier version was kept in it (599, 596). All that is kept beside `project.json` goes now.
+
+Why no check found it: `fd-host` has names for projects and no files. `tools/apphost.c` is the app as the Move runs it, with a disk, its threads and its server; `make app-test` does to it what a page can and reads the
+files after. Without the server's and the app's part (`node web/app-test.mjs bare`) six of its checks fail, the first with the song's file emptied. Self-test `file606` does the same for the menu.

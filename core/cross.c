@@ -161,6 +161,7 @@ static void command(fd_job *j)
     if (page && fd_epoch() != was)
         g_own[j->from] = fd_epoch();
 }
+void fd_cross_made(int from) { if (from >= 1 && from <= XPAGES) g_own[from] = fd_epoch(); }
 void fd_cross_page_new(int from) { if (from >= 1 && from <= XPAGES) __atomic_store_n(&g_own[from], 0, __ATOMIC_RELEASE); }
 
 void fd_cross_run(void)

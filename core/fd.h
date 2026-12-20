@@ -30,6 +30,8 @@ void fd_audio_in(const int16_t *stereo, int frames);    /* before fd_audio: the 
 int fd_leds_take(uint8_t out[][4], int max);            /* packets for the surface; returns how many */
 int fd_ui_step(uint32_t now_ms);                        /* 1: the player asked to leave (back to Move) */
 int fd_proj_page(int what, const char *name, char *out, int cap);    /* the page's projects on the Move (plat/net/serve.c 9, 10). Any thread */
+int fd_proj_file(const char *file, const char *text, int n, int from);     /* a project's file from a page, opened as a project of its own. Any thread: 1, it will be; then */
+int fd_proj_file_done(int *result, char *why, int cap);                 /* .. how it went: 0 not yet, 1 opened, 2 not (core/app.c) */
 void fd_leave_ask(void);                                /* the page asked to leave, as Setup's EXIT does: the next fd_ui_step says 1. Any thread */
 int fd_frame(uint8_t packed[1024], uint32_t now_ms);    /* the screen now, packed for the panel; 1: it changed */
 int fd_intro_file(const char *path);                    /* the picture shown at launch, from its file (module/intro.fdl): how many frames it has; 0: none, and nothing is shown */

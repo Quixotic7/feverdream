@@ -520,7 +520,7 @@ int main(int argc, char **argv)
 
     {   /* the page and its socket, to the local network: a thread of its own, kept off the sound's core (serve.c).
          * There is no password yet: anyone on the network who finds the port can change the project */
-        static const serve_host H = { "move", host_load, host_idle, fd_leave_ask, fd_midi_page_take, fd_proj_page, fm1pipe_page_in, fm1pipe_page_out };
+        static const serve_host H = { "move", host_load, host_idle, fd_leave_ask, fd_midi_page_take, fd_proj_page, fm1pipe_page_in, fm1pipe_page_out, fd_proj_file, fd_proj_file_done };
         char www[600];
         snprintf(www, sizeof www, "%s/web", g_dir);
         {   /* LIGHTHOUSE's films are with the page's (docs/M0-AUDIT.md 169): the Move's own small copies beside them */

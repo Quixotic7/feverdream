@@ -274,7 +274,7 @@ async function run() {
       soundLandWatch();                                 // a sound let go on an audio track: its clip made, or asked for again (565)
       bakeWatch(); padBakeWatch(); grabWatch(); kitTryWatch();
       recWatch();                                       // a recording that began or ended since the last look
-      kitSoundsDue();
+      kitSoundsDue(); projDue();
       if (proj.pendingFit) {                                 // a built-in sound just put in an audio clip: now that its length is known, the clip is made to fit it
         const f = proj.pendingFit;
         if (now > f.until) proj.pendingFit = null;

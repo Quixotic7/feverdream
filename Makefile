@@ -384,6 +384,12 @@ lock-test: build/sim/fd-locktest
 	@mkdir -p build/lockdata
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits FD_MULTILIB=tests/lib/sfz build/sim/fd-locktest build/lockdata
 
+# the projects kept on the Move, as a page changes them (docs/M0-AUDIT.md 606): the app with its disk, its threads and its server
+build/sim/fd-apphost: tools/apphost.c plat/net/net.c plat/net/serve.c plat/net/net.h plat/net/serve.h sim
+	$(CC) $(OPT) -std=gnu11 -Wall -Wextra -Icore -Iplat/net -o $@ tools/apphost.c plat/net/net.c plat/net/serve.c $(filter-out build/sim/plat_sim.o,$(OBJ)) $(LIBS)
+app-test: build/sim/fd-apphost web
+	@node web/app-test.mjs
+
 # does a project survive the power going: a file cut short, gone, spoiled; the program killed while it saves
 power-test: sim
 	@scripts/powerloss.sh
@@ -468,4 +474,4 @@ main-check:
 part-check:
 	@node web/partcheck-test.mjs
 	@node web/partcheck.mjs
-check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test
+check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test host-test app-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test

@@ -22,8 +22,10 @@ function findFocus() { const r = cv.getBoundingClientRect(); findIn.style.left =
 // ---- the projects kept on the Move (the owner, 7 December 2026: "save, name and load projects on the Move itself").
 // The Move does each as its own PROJECTS list does (core/app.c proj_step): opening one saves the one left first. The page
 // asks (serve.c 9, 10) and shows the list the Move gives back. A project's folder has underscores; it is shown with spaces
-const PJ = { OPEN: 1, NEW: 2, COPY: 3, FORGET: 4, SAVE: 5, SAVEAS: 7, RENAME: 8, SURE: 132 };      // (FORGET deletes nothing by itself: the Move waits for SURE, which YES sends: 569)
+const PJ = { OPEN: 1, NEW: 2, COPY: 3, FORGET: 4, SAVE: 5, SAVEAS: 7, RENAME: 8, DEMO: 9, SURE: 132 };      // (FORGET deletes nothing by itself: the Move waits for SURE, which YES sends: 569)
 let projInfo = null, projAskT = 0, projWait = null;      // projWait: the count of things done when one was asked, until it moves
+const projOpen = () => (projInfo ? projShow(projInfo.open) : "THE OPEN ONE");
+const projDue = () => { if (projWait !== null) projList(); };      // (asked of with the list not on the screen, from the FILE menu: how it went is asked for all the same)
 const projShow = (f) => String(f || "").replace(/_/g, " ").toUpperCase();
 function projList() { const t = performance.now(); if (node && hostProj && t - projAskT > 1500) { projAskT = t; node.port.postMessage({ projList: true }); } }
 function projDo(what, name, said) {
@@ -36,7 +38,7 @@ function projGot(j) {
   if (j.took === 2) return;
   if (j.took === 3) { projWait = null; return say("NOTHING WAS FORGOTTEN. RIGHT-CLICK THE PROJECT AND ASK AGAIN."); }
   if (j.took === 0) return say("THE MOVE IS BUSY WITH A PROJECT. TRY AGAIN IN A MOMENT.");
-  if (projWait !== null && j.seq !== projWait && !j.busy) { projWait = null; say(j.ok ? ["", "OPENED", "NEW PROJECT", "COPY KEPT", "FORGOTTEN", "SAVED", "SAVED", "SAVED AS", "RENAMED"][j.what] + ": " + projShow(j.msg) + "." : "NOT DONE: " + j.msg.toUpperCase() + "."); }
+  if (projWait !== null && j.seq !== projWait && !j.busy) { projWait = null; say(j.ok ? ["", "OPENED", "NEW PROJECT", "COPY KEPT", "FORGOTTEN", "SAVED", "SAVED", "SAVED AS", "RENAMED", "THE DEMO, IN A NEW PROJECT"][j.what] + ": " + projShow(j.msg) + "." : "NOT DONE: " + j.msg.toUpperCase() + "."); }
   if (j.busy || projWait !== null) projAskT = performance.now() - 1200;                 // (asked again soon, to hear how it went)
 }
 function projName(it, what, def) {                      // a name for SAVE AS or RENAME: letters, numbers, - and spaces

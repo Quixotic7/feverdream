@@ -121,6 +121,30 @@ int so_copy_wavs(const char *fromdir, const char *todir)
     closedir(d);
     return n;
 }
+/* .. only those a project's text names */
+int so_copy_named(const char *fromdir, const char *todir, const char *text)
+{
+    DIR *d = text ? opendir(fromdir) : 0;
+    struct dirent *e;
+    int n = 0;
+    if (!d)
+        return 0;
+    while ((e = readdir(d))) {
+        char from[500], to[500], ref[80];
+        struct stat st;
+        if (!plain(e->d_name))
+            continue;
+        snprintf(ref, sizeof ref, "proj:%.63s", e->d_name);
+        if (!strstr(text, ref))
+            continue;
+        snprintf(from, sizeof from, "%.400s/%.63s", fromdir, e->d_name);
+        snprintf(to, sizeof to, "%.400s/%.63s", todir, e->d_name);
+        if (stat(to, &st) != 0 && copy_file(from, to))
+            n++;
+    }
+    closedir(d);
+    return n;
+}
 /* .. and a kit put into a project brings them: into the open project's sounds/ */
 int so_copy_in(const char *fromdir)
 {

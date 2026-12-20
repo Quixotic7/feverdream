@@ -21,6 +21,8 @@ enum {
 
 enum {
     FD_CF_CONT = 1,             /* this goes on with a gesture already begun: no new step for undo */
+    FD_CF_REPLACE = 4,          /* PROJECT_NEW, _DEMO, _LOAD from a page to a host that keeps projects: in place of the open one, meant so (the checks on the Move). Without it
+                                   the server refuses them, as the open project's file would be written over (plat/net/serve.c, 606) */
     FD_CF_BACK = 2,             /* a sound put back where it was (a page giving its engine the sounds it keeps): no change, so no step of undo (docs/M0-AUDIT.md 132) */
 };
 
