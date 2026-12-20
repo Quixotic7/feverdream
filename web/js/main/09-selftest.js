@@ -3420,6 +3420,83 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.audio604Result = out; console.log("AN AUDIO CLIP BETWEEN AUDIO TRACKS page check", JSON.stringify(out));
     return out;
   },
+  // An audio clip in the session is named by its sound (docs/M0-AUDIT.md 608): its slot's tip, its name everywhere, the arrow keys' words and a dragged clip's label say the
+  // sound's name; a name given wins, and cleared the sound's comes back; a clip of notes with no name still reads CLIP n. -> fdSelfTest.names608Result
+  names608: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 6000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(40); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const snd = (n) => new Float32Array(22050).map((_, i) => Math.sin(i / n) * 0.4), file = (name, n) => { const w = wavFloat(snd(n)); return { name, arrayBuffer: async () => w.buffer.slice(0) }; };
+    const A = 5, hasTip = (t, w) => { frame1(); return hits.some((q) => (q.tip || "").startsWith(w + " of " + (names[t] || "")) && /Click to choose it|, chosen/.test(q.tip)); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const top0 = rowTop; setArrange(false); rowTop = 0;
+    send("w_tracktype", A, 4); send("w_tracktype", A, 3); for (let c = 0; c < 8; c++) send("w_clipop", A, c, 0);
+    await till(() => tr(A).type === 3 && !tr(A).used); await wait(300);
+    select(A, 0); await wait(150); await loadFile(file("ONE608.wav", 9)); out.loaded = await till(() => sndOf(A, 0) > 0); await wait(300); frame1();
+    const nm = soundName(CAT, (model.tracks[A].sounds || [])[sndOf(A, 0) - 1]), tn = trackName(A);
+    out.nm = nm; out.sound = /ONE608/.test(nm) && clipName(A, 0) === nm && slotName(A, 0) === nm;
+    out.tip = hasTip(A, nm);
+    arrowSaid(A, 0); out.words = heard() === tn + ", " + nm + ". ENTER LAUNCHES IT.";
+    clipCarry(A, 0); out.carry = !!carry && carry.label === nm; carry = null;
+    send("w_clipname", A, 0, "MINE608"); out.own = await till(() => clipName(A, 0) === "MINE608") && hasTip(A, "MINE608");
+    arrowSaid(A, 0); out.ownWords = heard() === tn + ", MINE608. ENTER LAUNCHES IT.";
+    send("w_clipname", A, 0, ""); out.back = await till(() => clipName(A, 0) === nm) && hasTip(A, nm) && !(model.tracks[A].clips.find((q) => q.i === 0) || {}).name;
+    const N = [0, 1, 2, 3, 4].find((i) => tr(i).type !== 3 && tr(i).type !== 4 && (tr(i).used & 1)) ?? -1; send("w_clipname", N, 0, ""); await till(() => !(cnames[N] && cnames[N][0]));
+    out.notes = N >= 0 && clipName(N, 0) === "CLIP 1" && hasTip(N, "Clip 1"); out.notesSeen = N + " " + clipName(N, 0);
+    arrowSaid(N, 0); out.notesWords = /^.*, SLOT 1(, PLAYING| ENTER LAUNCHES|\. ENTER LAUNCHES)/.test(heard());
+    rowTop = top0;
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["loaded", "sound", "tip", "words", "carry", "own", "ownWords", "back", "notes", "notesWords"]; out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.names608Result = out; console.log("AN AUDIO CLIP NAMED BY ITS SOUND page check", JSON.stringify(out));
+    return out;
+  },
+  // Cmd+E and Cmd+D (docs/M0-AUDIT.md 608): Cmd+E splits the chosen item at the playhead, only inside it; several at once in one step of undo, those it is not inside left;
+  // Cmd+D duplicates the chosen item, several items, the pressed slot's clip; both refused while the arranger is written, and nothing while a name is typed. -> fdSelfTest.keys608Result
+  keys608: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 6000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(40); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const cmdK = (key) => { const e = new KeyboardEvent("keydown", { key, metaKey: MAC, ctrlKey: !MAC, bubbles: true, cancelable: true }); dispatchEvent(e); return e.defaultPrevented; };
+    const at = (t, p) => arrParse()[t].find((i) => i.at === p), len = (t, p) => (at(t, p) || {}).len | 0, shape = () => JSON.stringify(arrParse());
+    const seek = async (p) => { send("w_arrseek16", p); return till(() => Math.round((S.state[9] + S.state[12]) * 16) === p); };
+    const one = (t, p) => { proj.arrMany = []; proj.selArr = { t, at: p }; lastPick = "item"; }, many = (l) => { manySet(l); lastPick = "item"; };
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const nt = [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => tr(i).type !== 3 && tr(i).type !== 4 && tr(i).used), N = nt[0], M = nt[1], c0 = (t) => Math.max(0, Math.log2(tr(t).used & -tr(t).used) | 0); out.tracks = nt.join();
+    for (let q = 0; q < 8; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0);
+    await till(() => arrParse().every((q) => !q.length));
+    setArrange(true); send("w_arrgrid", 0, 2); await wait(300);
+    send("w_arrlay", N, 0, 32, c0(N), 0); send("w_arrlay", M, 16, 32, c0(M), 0); send("w_arrlay", N, 64, 16, c0(N), 0); out.laid = await till(() => len(N, 0) === 32 && len(M, 16) === 32 && len(N, 64) === 16);
+    proj.arrMany = []; proj.selArr = null; out.noneE = cmdK("e") && heard() === "CHOOSE AN ITEM IN THE ARRANGER TO SPLIT IT AT THE PLAYHEAD.";
+    one(N, 0); await seek(0); let sh = shape(); cmdK("e"); await wait(200); out.edge = heard() === "THE PLAYHEAD IS NOT INSIDE THE CHOSEN ITEM." && shape() === sh;
+    await seek(48); cmdK("e"); await wait(200); out.outside = heard() === "THE PLAYHEAD IS NOT INSIDE THE CHOSEN ITEM." && shape() === sh;
+    await seek(8); const w1 = rowClip(N, at(N, 0).clip) + " IS SPLIT AT " + posWords(8).toUpperCase() + "."; cmdK("e"); out.one = await till(() => len(N, 0) === 8 && len(N, 8) === 24) && heard() === w1;
+    gest.begin(); cmdK("z"); out.oneUndo = await till(() => shape() === sh);
+    many([{ t: N, at: 0 }, { t: M, at: 16 }, { t: N, at: 64 }]); await seek(24); cmdK("e");
+    out.many = await till(() => len(N, 0) === 24 && len(N, 24) === 8 && len(M, 16) === 8 && len(M, 24) === 24) && len(N, 64) === 16 && heard() === "2 ITEMS ARE SPLIT AT " + posWords(24).toUpperCase() + ".";
+    gest.begin(); cmdK("z"); out.manyUndo = await till(() => shape() === sh);
+    many([{ t: N, at: 0 }, { t: M, at: 16 }, { t: N, at: 64 }]); await seek(56); cmdK("e"); await wait(200); out.manyNone = heard() === "THE PLAYHEAD IS NOT INSIDE THE CHOSEN ITEMS." && shape() === sh;
+    one(N, 64); const w2 = itemWords(N, at(N, 64)) + " IS DUPLICATED AFTER ITSELF."; out.dPrevented = cmdK("d"); out.dupItem = await till(() => len(N, 80) === 16) && heard() === w2;
+    gest.begin(); cmdK("z"); await till(() => shape() === sh);
+    many([{ t: N, at: 0 }, { t: M, at: 16 }]); const sp = manySpan(manyItems()); cmdK("d"); out.dupMany = await till(() => len(N, sp) === 32 && len(M, 16 + sp) === 32) && heard() === "2 CLIPS ARE COPIED.";
+    gest.begin(); cmdK("z"); await till(() => shape() === sh);
+    one(N, 0); await seek(8); send("w_arrrec", 1); await till(() => arrWriting()); cmdK("e"); await wait(200); const ww = WRITING_WHY.toUpperCase() + ".";
+    out.writingE = heard() === ww && shape() === sh; if (flash) flash.text = ""; cmdK("d"); await wait(200); out.writingD = heard() === ww && shape() === sh;
+    send("w_arrrec", 0); await till(() => !arrWriting());
+    // the session: Cmd+E has nothing to split there; Cmd+D copies the pressed slot's clip to the track's next empty slot
+    setArrange(false); proj.selArr = null; proj.arrMany = []; select(N, c0(N)); focusKind = "clip"; gridFocus = true; lastPick = "";
+    cmdK("e"); out.sessE = heard() === "CHOOSE AN ITEM IN THE ARRANGER TO SPLIT IT AT THE PLAYHEAD.";
+    let k = -1; for (let i = 1; i < 16 && k < 0; i++) if (!(tr(N).used >> ((c0(N) + i) % 16) & 1)) k = (c0(N) + i) % 16;
+    const u0 = tr(N).used; cmdK("d"); out.dupSlot = k > 0 && await till(() => (tr(N).used >> k & 1) === 1) && heard() === "COPIED TO CLIP " + (k + 1);
+    gest.begin(); cmdK("z"); await till(() => tr(N).used === u0);
+    // a name being typed: neither does anything, nor is the browser's own kept from the field
+    select(N, 0); focusKind = "clip"; gridFocus = true; nameClip(N, 0); await wait(100); if (flash) flash.text = ""; const u1 = tr(N).used;
+    cmdK("d"); cmdK("e"); await wait(300); out.nameBox = !!edit && !heard() && tr(N).used === u1; renameEnd(false); await wait(100);
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["laid", "noneE", "edge", "outside", "one", "oneUndo", "many", "manyUndo", "manyNone", "dPrevented", "dupItem", "dupMany", "writingE", "writingD", "sessE", "dupSlot", "nameBox"];
+    out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join(); out.heard = heard();
+    window.fdSelfTest.keys608Result = out; console.log("CMD+E AND CMD+D page check", JSON.stringify(out));
+    return out;
+  },
   // Play from the top (docs/M0-AUDIT.md 567): Shift and Space, or Shift and a click on Play: bar 1 with no loop, the loop's start with one, from a
   // stop and while it plays; a plain Space goes on from where it stopped. -> fdSelfTest.top567Result
   top567: async () => {
@@ -3509,7 +3586,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const X = (c) => TOPX + c * CW, edge = (c, col) => is(X(c) + 30, rowY(0) + 1, col), block = (c, col) => is(X(c) + CW - 7, rowY(0) + ROW - 4, col);
     const name = (c, col) => { for (let x = X(c) + 4; x < X(c) + 50; x++) for (let y = SY + 3; y < SY + 11; y++) if (is(x, y, col)) return true; return false; }, head = (c, col) => is(X(c) + 2, SY + 2, col);
     const A = 8, cA = SCOL[0], ct = tcol(t), slot = (re) => hits.find((q) => re.test(q.tip || "")), hd = (nm) => hits.find((q) => (q.tip || "").startsWith(nm));
-    const tipT = () => slot(new RegExp("^Clip 1 of " + trackName(t) + "\\. The arranger is playing it\\. Click to choose it")), tipA = () => slot(/, its locks\. The arranger is playing it\. Click to choose it/);
+    const tipT = () => slot(new RegExp("^" + (slotName(t, 0) || "Clip 1").replace(/[^A-Za-z0-9 ]/g, ".") + " of " + trackName(t) + "\\. The arranger is playing it\\. Click to choose it")), tipA = () => slot(/, its locks\. The arranger is playing it\. Click to choose it/);
     // every row follows its arrangement: grey names, and nothing shown as about to play
     out.grey = name(t, DIM) && !name(t, ct) && name(A, DIM) && !name(A, cA) && head(o, DIM) && head(t, OFF);
     out.headTip = /^Track 2 .*\. It plays the arrangement: launch a clip or a scene and it plays its session\. Double-click/.test((hd("Track 2 ") || {}).tip || "") && (hd(SNAME[0] + ": ") || { tip: "" }).tip.includes(". It plays the arrangement: launch a clip");
@@ -4938,7 +5015,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "names608", "keys608", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

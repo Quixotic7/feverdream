@@ -67,7 +67,7 @@ function drawPhone() {
       click: () => { if (me && used) pressOf(t, k).click(); else pick(k); }, start: () => { if (me && used) pressOf(t, k).start(); }, end: () => { if (me && used) send("w_press", t, k, 1); }, dbl: () => { pick(k); ui.ptab = 3; if (arrange) setArrange(false); }, menu: () => clipMenu(t, k) });
     if (lit) fillr(x + 1, 39, cw - 2, 16, c); else if (used) box(x + 1, 39, cw - 2, 16, fade(c, 0.6));
     if (me) box(x, 38, cw, 18, INK);
-    if (used) { if (on) rect(x + 4, 44, 5, 5, PAPER); else tri(x + 4, 44, lit ? PAPER : c); ntext(x + 12, 44, String(t < 0 ? sclipName(strip, k) : (cnames[t] && cnames[t][k]) || k + 1), lit ? PAPER : INK, cw - 14); }
+    if (used) { if (on) rect(x + 4, 44, 5, 5, PAPER); else tri(x + 4, 44, lit ? PAPER : c); ntext(x + 12, 44, String(t < 0 ? sclipName(strip, k) : slotName(t, k) || k + 1), lit ? PAPER : INK, cw - 14); }
     else text(x + (cw >> 1) - 2, 44, "+", GREY);
   }
   rect(0, top - 2, W, 1, LINE);
@@ -98,7 +98,7 @@ function phoneClips(y0, y1) {                           // every track's clips i
       fillr(x + 1, y + 1, cw - 2, rh - 2, used ? (lit ? c : fade(c, 0.68)) : OFF);       // a clip is a block of its track's colour; an empty slot a dark one
       if (on && used) box(x + 1, y + 1, cw - 2, rh - 2, INK);
       if (me) { box(x, y, cw, rh, INK); box(x + 1, y + 1, cw - 2, rh - 2, INK); }
-      if (used) ntext(x + 3, y + 7, String((cnames[t] && cnames[t][k]) || k + 1), PAPER, cw - 4);
+      if (used) ntext(x + 3, y + 7, String(slotName(t, k) || k + 1), PAPER, cw - 4);
     }
     if (mh < 30) continue;
     meter(x + 2, my, 7, mh, T.meter * 1.4, unheard(t));              // its strip: a meter, a fader, its mute
@@ -624,6 +624,27 @@ async function filesToLib(files) {
   if (done) { ui.bopen = true; bplace = 1; bpath[1] = folder; bsel = bseek = "sample" + last.replace(/\.wav$/, "").toUpperCase(); keep(); }
   say((done ? "COPIED " + done + (done > 1 ? " SOUNDS" : " SOUND") + " TO MY SAMPLES ON " + libWhere().toUpperCase() + (folder ? ", IN " + folder.toUpperCase() : "") + "." : "NOTHING WAS COPIED.") + (done < sounds.length ? " " + (sounds.length - done) + " COULD NOT BE: " + why : ""));
 }
+// Cmd+E (608): the chosen items, one or several (as Delete takes them), split where the playhead is, as SPLIT HERE splits one; several are one step of undo
+function keySplit(many, one) {
+  const ph = Math.round((S.state[9] + S.state[12]) * 16), inside = (i) => ph > i.at && ph < i.at + i.len;
+  if (!many.length && !one) return say("CHOOSE AN ITEM IN THE ARRANGER TO SPLIT IT AT THE PLAYHEAD.");
+  if (one) {
+    if (!inside(one)) return say("THE PLAYHEAD IS NOT INSIDE THE CHOSEN ITEM.");
+    send("w_arredit", one.t, one.at, 3, ph); return say(rowClip(one.t, one.clip) + " IS SPLIT AT " + posWords(ph).toUpperCase() + ".");
+  }
+  const n = many.filter(inside).length;
+  if (!n) return say("THE PLAYHEAD IS NOT INSIDE THE CHOSEN ITEMS.");
+  const i = many.find(inside);                          // (several chosen: ARR_GROUP 5, which leaves those it is not inside)
+  send("w_arrgroup", 5, 0, ph, many.map((q) => [q.t, q.at])); say((n > 1 ? n + " ITEMS ARE" : rowClip(i.t, i.clip) + " IS") + " SPLIT AT " + posWords(ph).toUpperCase() + ".");
+}
+// Cmd+D (608): the chosen items as their DUPLICATE; else a slot's clip as the EDIT menu's DUPLICATE THE CLIP; else several notes as their DUPLICATE
+function keyDup(many, one) {
+  if (many.length) return manyMove(manySpan(many), 0, true);
+  if (one) { send("w_arredit", one.t, one.at, 4, 0); arrPick(one.t, one.at + one.len); return say(itemWords(one.t, one) + " IS DUPLICATED AFTER ITSELF."); }
+  if (!arrange && gridFocus && focusKind === "clip") return clipDup(shownT(), shownC());
+  if (ui.tab === 1 && lastPick === "notes" && !(showMaster && strip >= 0) && manyNotes().length) { if (notesCopy(false)) notesPaste(); return; }
+  say("CHOOSE A CLIP OR AN ITEM TO DUPLICATE IT.");
+}
 const KEYS = "awsedftgyhujk";
 let kbOct = 0;                                          // how many octaves off C3 the computer's keys play
 addEventListener("keydown", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; shiftHeld = e.shiftKey; keyRep = !!e.repeat; }, true);
@@ -646,6 +667,13 @@ addEventListener("keydown", (e) => {
       else say(CMDKEY.toUpperCase() + "+X CUTS THE CHOSEN STEPS, OR THE CHOSEN CLIP. CHOOSE A STEP, OR PRESS A CLIP'S SLOT, FIRST.");
     }
     else if (k === "v" && !edit) { e.preventDefault(); pasteChosen(); }
+    else if (k === "e" || k === "d") {                 // Cmd+E splits the chosen items at the playhead; Cmd+D duplicates the chosen items, clip or notes (608)
+      e.preventDefault();                               // (never the browser's own: a bookmark, a find)
+      if (edit || document.activeElement === findIn) return;      // (a name or a FIND being typed)
+      if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
+      const many = arrange && lastPick === "item" ? manyItems() : [], one = arrange && lastPick === "item" && !many.length ? arrChosen() : null;
+      if (k === "e") keySplit(many, one); else keyDup(many, one);
+    }
     else if (k === "r") {                               // rename, as in Live: the kit or preset of yours chosen in the browser if the pointer is there, else the track
       e.preventDefault();
       const b = mouse.x < BWID && browAt.get(bsel);
@@ -749,7 +777,7 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     const on = tr(sel.t).clip === sel.c;
     send("w_launch", sel.t, on ? -1 : sel.c);
-    say(on ? trackName(sel.t) + " STOPS." : trackName(sel.t) + ": " + ((cnames[sel.t] && cnames[sel.t][sel.c]) || "SLOT " + (sel.c + 1)) + " LAUNCHED.");
+    say(on ? trackName(sel.t) + " STOPS." : trackName(sel.t) + ": " + (slotName(sel.t, sel.c) || "SLOT " + (sel.c + 1)) + " LAUNCHED.");
     return;
   }
   if (e.key === "Tab") { e.preventDefault(); if (lastHalf === "upper" && !PHONE) tabViews(); else { ui.tab = ui.tab ? 0 : 1; keep(); } return; }      // what was last worked in: SESSION and ARRANGE, or the devices and the clip's notes (510)

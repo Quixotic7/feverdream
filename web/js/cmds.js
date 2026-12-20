@@ -204,7 +204,7 @@ export const CALLS = {
   w_arrput: ["ARR_PUT", (t, bar, len, clip) => F(t, -1, bar, len, clip)],
   w_arrlay: ["ARR_LAY", (t, at, len, clip, off = 0, from = -1) => F(t, -1, at, len, clip, off, { pad: from })],     // from: another track's clip, laid here as an own copy     // the timeline by sixteenths (docs/mockups/arranger/NOTES.md): an item, off sixteenths into its clip
   w_arredit: ["ARR_EDIT", (t, at, op, d, to = -1) => F(t, -1, at, op, d, 0, { pad: to })],     // (op 8: moved to track or strip to, from sixteenth d, 515)     // the item over sixteenth at: 0 moved to d, 1 d long, 2 its left edge to d, 3 split at d, 4 duplicated, 5 deleted
-  // several items at once (584): op 0 moved, 1 copied, 2 taken out, 3 held, 4 what is held laid; by b sixteenths (4: from sixteenth b), d rows; list: [track or strip, a sixteenth each covers]
+  // several items at once (584): op 0 moved, 1 copied, 2 taken out, 3 held, 4 what is held laid; by b sixteenths (4: from sixteenth b), d rows; 5 split at sixteenth d (608); list: [track or strip, a sixteenth each covers]
   w_arrgroup: ["ARR_GROUP", (op, b = 0, d = 0, list = []) => {
     const blob = new Uint8Array(list.length * 5), v = new DataView(blob.buffer);
     list.forEach(([t, at], i) => { blob[i * 5] = t; v.setUint32(i * 5 + 1, at, true); });

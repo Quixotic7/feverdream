@@ -2144,7 +2144,7 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
     int64_t by;
     uint32_t rows = 0, to = 0;
     int i, j, t;
-    if (k->a < 0 || k->a > 4)
+    if (k->a < 0 || k->a > 5)
         return refuse(r, "No such change to items");
     if (n < 1 || n > AG_ROWS * FD_NARR || (!put && !b))
         return refuse(r, put ? "No clips are copied" : "No items named");
@@ -2179,6 +2179,53 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
         to |= 1u << t2;
         if (put && t2 == t && g[i].clip < FD_NC && m_tclips(&P, t)[g[i].clip].used)
             g[i].h = -1;                                /* (its session clip is there: played again, as a copied item's is) */
+    }
+    if (k->a == 5) {                                    /* split at sixteenth d, each named item it lies inside, not on its edge, as ARR_EDIT op 3 splits one (608) */
+        const int at = k->d;
+        uint32_t cut = 0;
+        int m = 0;
+        for (t = 0; t < AG_ROWS; t++) {                 /* (room counted first: refused, nothing changes) */
+            const fd_tline *const tl = m_tl(&P, t);
+            const fd_clip *const cls = m_tclips(&P, t);
+            int add = 0, need = 0, have = 0, c;
+            for (i = 0; i < n; i++)
+                if (g[i].t == t && at > (int)g[i].a.at && at < (int)g[i].a.at + g[i].a.len)
+                    add++, need += g[i].a.clip >= FD_NC;
+            if (!add)
+                continue;
+            if (tl->na + add > FD_NARR)
+                return refuse(r, "No room: a timeline row holds 64 items");
+            for (c = FD_NC; c < FD_NCA; c++)
+                have += !cls[c].used && !m_own_refs(tl, c);
+            if (need > have)
+                return refuse(r, "No room for more clips of their own: a track has 64");
+            cut |= 1u << t, m += add;
+        }
+        if (!m)
+            return refuse(r, "The playhead is not inside the chosen items");
+        u_group_begin(g_name ? g_name : "SPLIT CLIPS");
+        for (t = 0; t < AG_ROWS; t++)
+            if (cut >> t & 1)
+                u_push_arr("SPLIT CLIPS", t);
+        u_group_end();
+        for (i = 0; i < n; i++) {
+            fd_tline *const tl = m_tl(&P, g[i].t);
+            fd_clip *const cls = m_tclips(&P, g[i].t);
+            const fd_arr a = g[i].a;
+            const int end = (int)a.at + a.len;
+            int own = -1;
+            if (at <= (int)a.at || at >= end)
+                continue;
+            if (a.clip >= FD_NC && (own = m_own_copy(tl, cls, a.clip)) >= 0)      /* the second piece of an own one: a clip of its own, as ARR_EDIT's */
+                touch_clip(g[i].t, own);
+            m_arr_del(tl, m_arr_at(tl, (int)a.at));
+            m_arr_lay(tl, (int)a.at, at - (int)a.at, a.clip, a.off), m_arr_lay(tl, at, end - at, own >= 0 ? own : a.clip, a.off + at - (int)a.at);
+        }
+        for (t = 0; t < AG_ROWS; t++)
+            if (cut >> t & 1)
+                touch_arr(t);
+        r->result = m;
+        return 1;
     }
     if (k->a == 3) {                                    /* held: each clip once */
         int nc = 0;

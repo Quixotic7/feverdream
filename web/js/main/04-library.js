@@ -1133,6 +1133,12 @@ function keyScaleItem(x) {
       { label: "NOTE: " + rn, pick: () => setTimeout(() => openMenu(x, 22, "THE KEY'S NOTE", NOTEN.map((nm, i) => ({ label: nm, on: i === root, pick: () => { send("w_key", i, scale); say("THE KEY'S NOTE: " + nm + "."); } }))), 0) },
       { label: "SCALE: " + sn, pick: () => setTimeout(() => openMenu(x, 22, "THE SCALE", SCALEN.map((nm, i) => ({ label: nm, on: i === scale, pick: () => { send("w_key", root, i); say("THE SCALE: " + nm + "."); } }))), 0) }]) };
 }
+function clipDup(t, c) {                                // a copy of clip c in track (or strip, t below 0) t's next empty slot: the EDIT menu's DUPLICATE THE CLIP, and Cmd+D with a slot pressed (608)
+  const T = tr(t); let k = -1;
+  for (let i = 1; i < 16 && k < 0; i++) if (!(T.used >> ((c + i) % 16) & 1)) k = (c + i) % 16;
+  if (k < 0) return say("EVERY SLOT OF " + trackName(t) + " IS FULL.");
+  send("w_clipcopy", t, c, t, k); say("COPIED TO CLIP " + (k + 1)); if (t < 0) selectStrip(-1 - t, k); else select(t, k);
+}
 function editMenu(x) {                                 // every row on what is shown: a return's or the master's with one shown; what it cannot do is not listed (BETA-18-REVIEW-2 R1, 304)
   const t = shownT(), c = shownC(), sx = t < 0;
   openMenu(x, 22, "EDIT", [
@@ -1153,11 +1159,7 @@ function editMenu(x) {                                 // every row on what is s
     { label: "PASTE INTO THIS SLOT", tip: "Put the copied clip in the chosen slot, replacing what is there", pick: () => {
       if (!clipboard || clipboard.kind !== "clip") return say("NO CLIP IS COPIED YET. CHOOSE A CLIP AND COPY IT FIRST.");
       pasteChosen(); } },
-    { label: "DUPLICATE THE CLIP", tip: "A copy of the chosen clip in " + trackName(t) + "'s next empty slot", pick: () => {
-      const T = tr(t); let k = -1;
-      for (let i = 1; i < 16 && k < 0; i++) if (!(T.used >> ((c + i) % 16) & 1)) k = (c + i) % 16;
-      if (k < 0) return say("EVERY SLOT OF " + trackName(t) + " IS FULL.");
-      send("w_clipcopy", t, c, t, k); say("COPIED TO CLIP " + (k + 1)); if (sx) selectStrip(-1 - t, k); else select(t, k); } },
+    { label: "DUPLICATE THE CLIP", tip: "A copy of the chosen clip in " + trackName(t) + "'s next empty slot", pick: () => clipDup(t, c) },
     { label: "COPY THE TRACK", tip: "Remember " + trackName(t) + " whole, to paste it over another " + (sx ? "return" : "track") + ". " + CMDKEY + "+C copies whatever was last pressed: a track's header, a clip or a device", pick: () => copyTrack(t) },
     { label: "COPY THE DEVICE", tip: "Remember the chosen " + (sx ? "effect" : "instrument or effect") + " as it stands, to paste it on another track", pick: () => copyDevice() },
     { label: "PASTE  " + CMDKEY.toUpperCase() + "+V", tip: clipboard ? "Paste what was copied (a " + clipboard.kind + ") onto what is chosen" : "Nothing is copied yet", pick: () => pasteChosen() },
