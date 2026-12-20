@@ -37,6 +37,13 @@ loads and the one the Move gets. Each part is valid JavaScript on its own: cut o
 reloading. Commit the joined `main.js` with the part: GitHub's release build fails if `make web` changes a file. A
 console error names a line of the joined file; `node tools/mainline.mjs N` names the part and its line.
 
+**A variable is changed by the part that declares it.** The parts are one program, so any of them could change any
+variable; that is how a fault in one part comes from another. `make part-check` (`web/partcheck.mjs`, in `make check`)
+fails when a part changes another's variable in more places than `web/partcheck-baseline.json` allows: write a function in
+the variable's own part, named for what is asked, and call it. Reading is free. It also finds a name nothing declares, and
+a later part's constant used while the page loads. `node web/partcheck.mjs --map` lists every shared variable, its home,
+who changes it and who reads it.
+
 Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps nothing in the browser.
 
 ### The page's self-tests

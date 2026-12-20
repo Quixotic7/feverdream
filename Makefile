@@ -464,4 +464,8 @@ lib-test: build/tools/fd-libtest
 # main.js is its parts joined, and not something edited by itself (docs/M0-AUDIT.md 599)
 main-check:
 	@node web/build.mjs --check
-check: main-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test
+# a variable of the page is changed by the part that declares it, or no more than the baseline allows (web/partcheck.mjs, docs/M0-AUDIT.md 601)
+part-check:
+	@node web/partcheck-test.mjs
+	@node web/partcheck.mjs
+check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test

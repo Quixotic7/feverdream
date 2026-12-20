@@ -18812,3 +18812,12 @@ were done, they went into that one. Shown by the self-test on beta 23's page, wh
 **Found, and left for a decision**: a list or a name box open when another project comes in stays open, and what is chosen in it is done to the new one; a command sent in the moment between the
 Move's change and the page hearing of it reaches the new project (nothing in a command says which project it is for).
 Test: self-test `other600` (84 now).
+
+## 601. Who changes what in the page: a check (refactor phase 3b, step 1)
+
+`web/partcheck.mjs` (`make part-check`, in `make check`) reads the page's parts with acorn, which Emscripten comes with, and follows every name through its scopes. It fails when a part changes another's variable in
+more places than `web/partcheck-baseline.json` allows, when a name is used that nothing declares, and when a part uses a later part's constant, variable or class while the page loads. `--map` prints who changes and
+reads what; `--write` writes the baseline, which only goes down. On beta 23's parts it says what the spec was written from: 155 variables changed from another part, in 458 places; 157 and 460 since step 0, which lets two more go from
+`projectGone()`. No name was found undeclared, and none used too early.
+Its limits: a change inside a variable (a field, an item of a list) is not seen; a function called while loading is not followed.
+Test: `web/partcheck-test.mjs`, three small parts, right and then wrong in each way.
