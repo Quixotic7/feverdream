@@ -1,6 +1,6 @@
 # The arranger on the Move: notes for the build
 
-Drawn 20 December 2026. **Waiting for the owner's answers; nothing here is approved or built.**
+Drawn 20 December 2026. **Approved by the owner to build, 20 December 2026** ("The arranger design is good to build now"), with the answers in the last section.
 
 The artboard is `index.html` beside this file: one page, opened from disk. `render/gen.py` writes it
 (`python3 docs/mockups/arranger-move/render/gen.py`); `render/draw.py` has the example song, the screens and the
