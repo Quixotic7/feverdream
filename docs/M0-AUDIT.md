@@ -18821,3 +18821,9 @@ reads what; `--write` writes the baseline, which only goes down. On beta 23's pa
 `projectGone()`. No name was found undeclared, and none used too early.
 Its limits: a change inside a variable (a field, an item of a list) is not seen; a function called while loading is not followed.
 Test: `web/partcheck-test.mjs`, three small parts, right and then wrong in each way.
+
+## 602. 76 of the page's variables declared in the part that changes them (refactor phase 3b, step 2)
+
+Each was declared in one part, never changed there, and changed by one other part alone: its declaration stands now at the head of that part (`W`, `H`, `hits`, `mouse` in `18`; `model`, `S`, `node`, `link` in `03`; the catalog's lists
+in `02`), its comment with it. The spec counted 75 on beta 23; step 0 made `doneWaits` one more. All could go: none is used by a part that runs before its new place. The baseline is 81 variables and 337 places.
+Nothing else moved. A script took every top-level `let` out of the parts before and after: what is left is the same, byte for byte, in all 18 parts, and the 355 variables are the same, with the same first values.

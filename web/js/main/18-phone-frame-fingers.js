@@ -1,6 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
 // distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let W = 640, H = 400, FW = 640;      // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
+let now = 0;
+let hits = [], mouse = { x: -1, y: -1 };
+let flash = { text: "", until: 0 };
+let grips = [];
+let bootS = 2;
+let keyRep = false;      // the key in hand is a held key's repeat
+let gridFocus = false;      // the session's slots were what was last pressed, so Delete means the chosen clip
+let SY = 24;      // where the tracks begin under the top bar
+let nameSpot = null;
+let TOPX = 0;      // where the upper part (clips, arrangement, a large view) begins: the browser's edge, or with it folded and the Info box open, the folded browser's (the owner, 7 December 2026)
+let BWID = 0;
+let altHeld = false, cmdHeld = false, shiftHeld = false;
 // ---------------------------------------------------------------- a phone held upright
 // Too narrow for the desk's layout, so its own: the transport, a row of the eight tracks, a row of the chosen track's
 // clips (not on CLIPS, whose grid launches them all), then one of four pages chosen along the bottom. The tracks'

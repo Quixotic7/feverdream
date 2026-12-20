@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
 // distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let fitCut = null, bigCut = [];      // while a large view is drawn: the words cut to fit it (the self-test's bigLabels: none may be)
 // ---- devices group 5 (docs/DEVICES-PLAN.md 2.4, 2.7, 2.8): CHORALROOT, RAKE, GRIII
 // a number of a MIDI effect's data, under its name, dragged up and down; fmt words it
 function blobNum(slot, i, x, y, w, label, lo, hi, c = MIDIC, fmt = (n) => String(n), idle = "") {
@@ -485,7 +487,6 @@ function drawBig() {
   for (const [l, tip, go] of (b.big.tools ? b.big.tools(b.d) : [])) { bx -= tw(l) + 12; button(bx, top + 4, tw(l) + 10, 11, l, false, { tip, click: go }, c); }
   fitCut = []; b.big.draw(x, top + 16, Wd, h - 16, b.d); bigCut = fitCut; fitCut = null;
 }
-let SEQ = ["STEP", "LANES", "TUMBLE"];
 const dropNote = (t, pitch) => send("w_tumble", t, sel.c, 0, pitch, 0);       // a note into the chosen clip's polygon
 function tknob(x, y, label, v, shown, set) {            // a knob the page keeps: the tumble sequencer's
   const over = hit(x, y, 38, 34, { tip: label + " " + shown + ". Drag up or right for more, down or left for less", start: () => v, drag: (d, v0) => set(Math.max(0, Math.min(1, v0 + upOf(d) / 110))) });

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
 // distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let bfolderOver = null;
 // ---------------------------------------------------------------- the browser: what can be loaded, down the left
 // Double-click a thing to load it on the chosen track, or drag it to a track. It folds to a rail, and its right edge
 // is a handle.
-let PRESETS = [["BASS", "LEAD", "PAD", "PLUCK"], ["E PIANO", "BELL", "FM BASS", "ORGAN", "BRASS"], ["NYLON", "STEEL", "HARP", "MUTED", "KOTO"]];     // until the catalog says
-let TOPX = 0;                                           // where the upper part (clips, arrangement, a large view) begins: the browser's edge, or with it folded and the Info box open, the folded browser's (the owner, 7 December 2026)
-let BWID = 0, bscroll = 0, bsel = "", carry = null, bseen = false;
+let bscroll = 0, bsel = "", carry = null, bseen = false;
 // the box that finds a thing by name: a field of the page's own, out of sight, that takes the typing
 const findIn = document.createElement("input");
 findIn.type = "text"; findIn.maxLength = 20; findIn.spellcheck = false; findIn.autocapitalize = "characters";
@@ -23,7 +23,7 @@ function findFocus() { const r = cv.getBoundingClientRect(); findIn.style.left =
 // The Move does each as its own PROJECTS list does (core/app.c proj_step): opening one saves the one left first. The page
 // asks (serve.c 9, 10) and shows the list the Move gives back. A project's folder has underscores; it is shown with spaces
 const PJ = { OPEN: 1, NEW: 2, COPY: 3, FORGET: 4, SAVE: 5, SAVEAS: 7, RENAME: 8, SURE: 132 };      // (FORGET deletes nothing by itself: the Move waits for SURE, which YES sends: 569)
-let hostProj = false, projInfo = null, projAskT = 0, projWait = null;      // projWait: the count of things done when one was asked, until it moves
+let projInfo = null, projAskT = 0, projWait = null;      // projWait: the count of things done when one was asked, until it moves
 const projShow = (f) => String(f || "").replace(/_/g, " ").toUpperCase();
 function projList() { const t = performance.now(); if (node && hostProj && t - projAskT > 1500) { projAskT = t; node.port.postMessage({ projList: true }); } }
 function projDo(what, name, said) {

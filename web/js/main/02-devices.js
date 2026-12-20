@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
 // distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let par = new Map(), mix = new Map();
+let insPlay = [new Map(), new Map(), new Map(), new Map()];
+let modp = Array.from({ length: 8 }, () => new Map()), mfxp = [new Map(), new Map(), new Map(), new Map()], ins = [new Map(), new Map()], fx = [new Map(), new Map(), new Map(), new Map()], sound = ["", ""], kit = [], seqPar = new Map(), stripPar = new Map();
+let CAT = null, ENGINES = ["SUB", "FM", "PLUCK"], NPRE = [4, 5, 5], INSERTS = ["NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ"];
+let DRUMS = ["SYN KICK", "SYN SNARE", "SYN HAT", "SYN OPEN", "SYN CLAP", "SYN TOM", "SYN BELL", "SYN ZAP"];
+let retDev = [null, null], retPar = [new Map(), new Map()];      // a return that holds an effect of the chains' instead (docs/M0-AUDIT.md 110): its device and its values
+let PRESETS = [["BASS", "LEAD", "PAD", "PLUCK"], ["E PIANO", "BELL", "FM BASS", "ORGAN", "BRASS"], ["NYLON", "STEEL", "HARP", "MUTED", "KOTO"]];      // until the catalog says
+let SEQ = ["STEP", "LANES", "TUMBLE"];
 // ---------------------------------------------------------------- devices, from the page's own copy of the project
 // what a pad is called: what it holds, or, holding nothing, its note
 function padLabel(l) { const k = kit[l]; return k ? (k.needs || (k.empty ? noteName(36 + l) : k.name || PADS[l & 15])) : PADS[l] || noteName(36 + l); }
@@ -224,7 +233,6 @@ function resetPar(dv, p) {                              // a double click: back 
 }
 // A control's words in the Info box: its name and value, what the help file says of it (web/js/help.js, "DEVICE/LABEL"),
 // why it does nothing now if it does nothing, then how to use it. ?helpkeys in the address shows each control's key
-let helpDev = "";
 const HELPKEYS = new URLSearchParams(location.search).has("helpkeys");
 // what a value does, from the help (web/js/help.js "DEVICE/Full Name" or "DEVICE/LABEL"): for the keys, switches and lists
 // that are not knobs, so every one of a device's values explains itself in the Info box as its knobs do
@@ -1092,10 +1100,9 @@ function drawMapList(top, bot, w, max) {                // in the browser's plac
 // The page's own engine loads a device as a WebAssembly module. The server lists the ones it has in devices/index.json;
 // FILE > LOAD A DEVICE takes one from this computer. With the engine on the Move or the desk host this is not used:
 // that engine loads its devices itself, as native libraries.
-let extDevices = [];
 // the devices the page loads at start: those built from devices/ and those sent to us built (devices/prebuilt), the
 // second only when its sha256 is the one written beside it. One refused is said, with why, when the engine reports
-let preRefused = [], devWarn = "";
+let preRefused = [];
 async function findDevices() {
   const out = [];
   preRefused = [];

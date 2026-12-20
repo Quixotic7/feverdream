@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
 // distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let vsScale = null;      // a slider's scale, where it is not the plain one: [sections, lines in each] (QUARTET's envelopes: 7 of 4, as the instrument's own panel)
 // The patch side, in the chain (FLIP), as mock-up 10b draws it (11.10): a module a titled box in its colour, its rows'
 // names by its columns' heads (PM's names), a socket where a row meets a column, an output's name on a filled chip;
 // ATTENUATORS a row each with its AMT knob, IN, CV, OUT; the dotted lines for what is joined inside; the cables ropes

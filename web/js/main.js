@@ -36,7 +36,7 @@ const helpFlat = (t) => !t ? "" : !String(t).includes("\n") ? String(t) : String
 const { COMMIT, VERSION, BETA = "" } = await import("./version.js").catch(() => ({ COMMIT: "unbuilt", VERSION: "unknown" }));
 const BETAW = BETA ? "BETA " + BETA : "";                // "BETA 4", or "BETA 4+": beta 4 and changes made after it
 
-let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
+let OX = 0;      // where the part being drawn starts, from the left
 // The look (docs/DESIGN-LOOK.md): flat blocks of colour on dark panels. Every panel has an edge, a round corner and
 // its name top left; a picture sits in a darker well; a thing that is off is a dark block, one that is on is a block
 // of its track's colour, and white says now: the playhead, the chosen thing, what is under the pointer.
@@ -70,18 +70,15 @@ const SHORT = ["WAVE 1", "WAVE 2", "OCT 2", "DETUNE", "MIX", "SUB", "NOISE", "GL
 const cv = document.getElementById("screen"), g = cv.getContext("2d"), words = document.getElementById("words");
 g.imageSmoothingEnabled = false;
 
-let view = "boot", t0 = performance.now(), now = 0, ac = null, node = null, starting = false, failed = "";
-let S = null, names = [], par = new Map(), mix = new Map();
-let sel = { t: 0, c: 0 }, hits = [], clip = null, drag = null, mouse = { x: -1, y: -1 }, status = "", said = "";
-let insPlay = [new Map(), new Map(), new Map(), new Map()];
-let scrollX = 0, barW = 0, shut = {}, lastPitch = 48, lockStep = -1, showMaster = false, flash = { text: "", until: 0 };
-let modp = Array.from({ length: 8 }, () => new Map()), mfxp = [new Map(), new Map(), new Map(), new Map()], ins = [new Map(), new Map()], fx = [new Map(), new Map(), new Map(), new Map()], sound = ["", ""], kit = [], seqPar = new Map(), stripPar = new Map();
+let t0 = performance.now();
+let zHandAt = -1e9;
+let lastSet = null;      // the last value turned: { t, dv, id }
+let sel = { t: 0, c: 0 }, clip = null, drag = null, said = "";
+let scrollX = 0, shut = {}, lastPitch = 48, lockStep = -1, showMaster = false;
 // The lists of devices and their presets. These are what the page shows before the engine's catalog arrives; the
 // catalog (js/devices.js) then replaces them, so a device added to the engine is listed here without a line of this file.
-let CAT = null, ENGINES = ["SUB", "FM", "PLUCK"], NPRE = [4, 5, 5], INSERTS = ["NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ"], FXNAME = ["DELAY", "REVERB", "CHORUS", "MASTER"];
-let DRUMS = ["SYN KICK", "SYN SNARE", "SYN HAT", "SYN OPEN", "SYN CLAP", "SYN TOM", "SYN BELL", "SYN ZAP"];
+let FXNAME = ["DELAY", "REVERB", "CHORUS", "MASTER"];
 let ret = [0, 1];                                       // what return A and return B hold: 0 the delay, 1 the reverb, 2 the chorus
-let retDev = [null, null], retPar = [new Map(), new Map()];      // a return that holds an effect of the chains' instead (docs/M0-AUDIT.md 110): its device and its values
 const retName = (b) => { const y = retDev[b] && CAT && CAT.byType.get(retDev[b].type); return y ? y.name : FXNAME[ret[b]]; };
 const sendName = (label) => label === "SEND A" ? retName(0) : label === "SEND B" ? retName(1) : label;     // a send is called by what its return holds
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], noteName = (n) => NOTES[n % 12] + (Math.floor(n / 12) - 1);
@@ -90,7 +87,6 @@ const held = new Map();
 const ui = { bw: 150, bopen: true, mixH: null, botH: 212, tab: 0, lanes: [0, 1, 2], ptab: 0 };
 const LANES = ["VELOCITY", "CHANCE", "CONDITION", "RATCHET", "FUNCTION", "FN AMOUNT"];
 const SXLANES = [1, 2, 4, 5];                            // a return's lower lanes: what its step has (no velocity, no ratchet: the design session, 272)
-let FUNCS = [], CONDS = [];
 const FRESH = new URLSearchParams(location.search).has("fresh");       // a look that leaves no trace: nothing is read from this browser or kept in it, the layout included
 if (!FRESH) try { Object.assign(ui, JSON.parse(localStorage.getItem("fd.ui") || "{}")); } catch {}
 if (ui.bcat === "CHAINS") ui.bcat = "RACKS";         // (the browser's CHAINS are RACKS since docs/DEVICES-PLAN.md 1.3)
@@ -162,7 +158,6 @@ function tw(s, k = 1) {                                // how wide words are: to
   return (w - FACE.gap) * k;
 }
 const ntext = (x, y, s, c = INK, w = 0) => cased(() => text(x, y, w ? fitw(s, w) : s, c));      // a name, as it was typed; w: cut to that width
-let fitCut = null, bigCut = [];                                       // while a large view is drawn: the words cut to fit it (the self-test's bigLabels: none may be)
 const fitw = (s, w, k = 1) => { const was = s = String(s); while (s && tw(s, k) >= w) s = s.slice(0, -1); if (fitCut && s !== was) fitCut.push(was + ">" + s); return s; };      // words, as many of their letters as go in a width
 function rect(x, y, w, h, c = FG) { if (w > 0 && h > 0) { g.fillStyle = c; g.fillRect(x, y, w, h); } }
 function box(x, y, w, h, c = FG) {                     // an outline; one large enough has its corners off
@@ -335,7 +330,6 @@ function hit(x, y, w, h, o) {
 // A handle that resizes a part of the page (docs/M0-AUDIT.md 60). It is a hit like any other, but it lies over
 // everything drawn in the frame, whatever was drawn after it: a handle that other things covered in part was a few
 // dots wide in places, and the pointer flickered between its two shapes as the hand crossed in and out.
-let grips = [];
 function grip(x, y, w, h, o) {
   grips.push({ ...o, x: x + OX, y, w, h });
   const mx = mouse.x - OX;
@@ -386,11 +380,9 @@ const KIT_HEAR_OK = new Set(["w_kitload", "w_kittryback", "w_mute", "w_solo"]); 
 const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_press", "w_fill", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec", "w_audiorec", "w_padrec", "w_midiin", "w_tracksel", "w_devsel", "w_expr", "w_preview"]);
 // Where the engine is. A page served by an engine's own host (the Move, or a headless one on a desk) controls that
 // engine over a socket; a page served as plain files runs the engine itself, in this browser. ?local forces the latter.
-let epochSeen = null;                                    // the project's epoch last seen on a snapshot (docs/REFACTOR-SPEC.md, phase 1)
-let engine = null, link = "";                           // { host: "move" | "desk" } once the server has said so; "up" or "lost"
+let engine = null;      // { host: "move" | "desk" } once the server has said so
 if (!new URLSearchParams(location.search).has("local")) findEngine().then((e) => { engine = e; libProbe(!e); });
 const engineName = () => engine ? (engine.host === "move" ? "THE MOVE" : "THE DESK HOST") : "THIS BROWSER";
-let model = null;                                       // the page's own copy of the project (js/model.js)
 const utf8 = new TextDecoder();
 // Every command the page posts has an id, a counter from 1 that wraps at 2^32, which the engine gives back in the command's answer
 // ({ answer: { id, ok, code, result, rev, words } }, js/worklet.js and js/remote.js). `pending` holds what was sent under each id
@@ -608,6 +600,15 @@ function selSync() {
     }
   }
 }
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let par = new Map(), mix = new Map();
+let insPlay = [new Map(), new Map(), new Map(), new Map()];
+let modp = Array.from({ length: 8 }, () => new Map()), mfxp = [new Map(), new Map(), new Map(), new Map()], ins = [new Map(), new Map()], fx = [new Map(), new Map(), new Map(), new Map()], sound = ["", ""], kit = [], seqPar = new Map(), stripPar = new Map();
+let CAT = null, ENGINES = ["SUB", "FM", "PLUCK"], NPRE = [4, 5, 5], INSERTS = ["NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ"];
+let DRUMS = ["SYN KICK", "SYN SNARE", "SYN HAT", "SYN OPEN", "SYN CLAP", "SYN TOM", "SYN BELL", "SYN ZAP"];
+let retDev = [null, null], retPar = [new Map(), new Map()];      // a return that holds an effect of the chains' instead (docs/M0-AUDIT.md 110): its device and its values
+let PRESETS = [["BASS", "LEAD", "PAD", "PLUCK"], ["E PIANO", "BELL", "FM BASS", "ORGAN", "BRASS"], ["NYLON", "STEEL", "HARP", "MUTED", "KOTO"]];      // until the catalog says
+let SEQ = ["STEP", "LANES", "TUMBLE"];
 // ---------------------------------------------------------------- devices, from the page's own copy of the project
 // what a pad is called: what it holds, or, holding nothing, its note
 function padLabel(l) { const k = kit[l]; return k ? (k.needs || (k.empty ? noteName(36 + l) : k.name || PADS[l & 15])) : PADS[l] || noteName(36 + l); }
@@ -831,7 +832,6 @@ function resetPar(dv, p) {                              // a double click: back 
 }
 // A control's words in the Info box: its name and value, what the help file says of it (web/js/help.js, "DEVICE/LABEL"),
 // why it does nothing now if it does nothing, then how to use it. ?helpkeys in the address shows each control's key
-let helpDev = "";
 const HELPKEYS = new URLSearchParams(location.search).has("helpkeys");
 // what a value does, from the help (web/js/help.js "DEVICE/Full Name" or "DEVICE/LABEL"): for the keys, switches and lists
 // that are not knobs, so every one of a device's values explains itself in the Info box as its knobs do
@@ -1699,10 +1699,9 @@ function drawMapList(top, bot, w, max) {                // in the browser's plac
 // The page's own engine loads a device as a WebAssembly module. The server lists the ones it has in devices/index.json;
 // FILE > LOAD A DEVICE takes one from this computer. With the engine on the Move or the desk host this is not used:
 // that engine loads its devices itself, as native libraries.
-let extDevices = [];
 // the devices the page loads at start: those built from devices/ and those sent to us built (devices/prebuilt), the
 // second only when its sha256 is the one written beside it. One refused is said, with why, when the engine reports
-let preRefused = [], devWarn = "";
+let preRefused = [];
 async function findDevices() {
   const out = [];
   preRefused = [];
@@ -1734,6 +1733,23 @@ devPicker.addEventListener("change", async () => {
   node.port.postMessage({ device: bytes, name });
 });
 
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let view = "boot", ac = null, node = null, starting = false, failed = "";
+let S = null, names = [];
+let FUNCS = [], CONDS = [];
+let epochSeen = null;      // the project's epoch last seen on a snapshot (docs/REFACTOR-SPEC.md, phase 1)
+let link = "";      // the link to the engine: "up" or "lost"
+let model = null;      // the page's own copy of the project (js/model.js)
+let extDevices = [];
+let devWarn = "";
+let library = { presets: [], kits: [] };
+let runSeen = null;      // which launch of the engine's host this page last met (599)
+let NOTEN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], SCALEN = ["MAJOR", "MINOR"];
+let cnames = [], snames = [];      // what the clips and the scenes are called
+let hostProj = false;
+let lastStep = -2;
+let muReady = false;
+let FNINFO = [];
 // ---------------------------------------------------------------- boot
 // The screen before the sound starts (docs/M0-AUDIT.md 66), after the owner's mockup of it: a grey frame round a dark
 // screen, on which a one-bit picture moves (js/boot.js: tentacles lift monitors, a creature, its third eye, a spiral)
@@ -1743,7 +1759,7 @@ devPicker.addEventListener("change", async () => {
 // the page's own letters. A frame is a thirtieth of a second.
 const BOOTC = { bezel: "#6b6b6b", main: "#e8e4d5", gold: "#9e8f38", orange: "#e86f24", dark: "#0c0e13", shade: "#05060a", off: [12, 14, 19], on: [105, 105, 100] };
 const scene = bootScene(), bootWords = new Map();
-let bootS = 2, bootSkip = 0, bootRunAt = -1;
+let bootSkip = 0, bootRunAt = -1;
 const BOOTHOLD = new URLSearchParams(location.search).get("bootframe");      // ?bootframe=N: the boot screen held at that frame, for a look at it
 const bootFrame = () => (BOOTHOLD !== null && !starting ? +BOOTHOLD || 0 : Math.floor((now - t0) * 0.03) + bootSkip);
 // The words, which are the owner's own (docs/M0-AUDIT.md 67): the frame a line is printed at, the line, and for a line
@@ -2331,7 +2347,7 @@ const recSlot = (t, k) => { const b = recBits(t); return (b >> 2 & 1 && (b >> 4)
 // One guard where every command passes (send1, by the command's kind and its clip, js/cmds.js busyClip): the press, the key or the drag in hand
 // ends there, said once a gesture in the page's own words; the words its caller would say after are held back for the rest of that task, and a
 // drag's at its release, so no success is said (BETA-18-REVIEW-6, the design session's rule, 474)
-let busyNow = false, busyGest = -1, busyAt = { t: -1, c: -1, ms: 0 }, keyRep = false;     // keyRep: the key in hand is a held key's repeat
+let busyNow = false, busyGest = -1, busyAt = { t: -1, c: -1, ms: 0 };
 function busyHush() { if (!busyNow) { busyNow = true; queueMicrotask(() => { busyNow = false; }); } }
 function recBusy(t, c) {
   busyHush();
@@ -2423,11 +2439,14 @@ function gotSound(q) {
   keepFile(q.t, q.slot, { t: q.t, slot: q.slot, name: nameOf(ref) || "REC", data: q.data, ch: q.ch === 2 ? 2 : 1 });
   keepSamples(); dirty = true;
 }
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let layWaits = [];      // [{ id, t, spot, place, name, until, again, ans }]
+let doneWaits = [];      // what follows a command done
 // ---------------------------------------------------------------- your presets and kits (js/library.js, docs/M0-AUDIT.md 28)
 // A preset is one synth's or one effect's settings under a name; a kit is a Drum Rack whole. They are a person's own,
 // not a project's: this browser keeps them whichever project is open and wherever the engine runs, and they go into
 // a project by a command. EDIT saves one, the browser lists them, FILE hands the whole library out as one file.
-let library = { presets: [], kits: [] }, pendingKit = null, kitBusy = false;
+let pendingKit = null, kitBusy = false;
 const keepLibrary = () => { if (!FRESH) kvPut("library", library); };
 const trackName = (t) => (t < 0 ? SNAME[-1 - t] : names[t] || "TRACK " + (t + 1));      // (a return's or the master's, the lane owner below 0: 274)
 const chosenEffect = () => seldev.startsWith("ins") && !showMaster ? +seldev.slice(3) : -1;
@@ -2810,7 +2829,6 @@ function presetsFor(key) {
 // What a right-click on a device's header opens: save what it holds as yours, and your own that could take its place
 // what a track's instrument holds is called, where it has a name of its own: a kit's, or a preset's
 const devName = (t) => (model && model.tracks[t] && model.tracks[t].dname) || "";
-let devHeadAt = null;                                   // where the chosen device's header was drawn last: a name asked for from a menu at the top is typed there
 let devMenuAt = null;                                   // where a device's menu was opened: its name is written there, on the device, not at the row's left end
 const devNameAt = () => { const at = devMenuAt; devMenuAt = null; return at ? [Math.max(0, Math.min(at.x - BWID - 30, W - 88)), at.y - 5] : devHeadAt ? [Math.min(devHeadAt.x - BWID, W - 88), devHeadAt.y] : [0, TABY + TABH + 2]; };      // (used once: a save asked for from the EDIT menu has no device under the pointer)
 function devRename(t, what) {
@@ -2869,7 +2887,7 @@ function deviceMenu(key, title) {
 // One thing is remembered at a time: a clip, a track, a device as it stands (with the sound it plays) or a kit. Cmd or
 // Ctrl with C copies what was last pressed: a track's header is the track, a clip's slot the clip, a device the device.
 // V pastes onto what is chosen now. A paste is the engine's own command, so undo takes it back (a kit asks first).
-let focusKind = "clip", gridFocus = false;               // gridFocus: the session's slots were what was last pressed, so Delete means the chosen clip
+let focusKind = "clip";
 // A clip copied or cut is the clip as it was then (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366): the engine holds a copy of it (CLIP_HOLD),
 // outside the project and its undo, which pastes as often as wanted whatever happens to its slot after; forgotten with the project
 function copyClip(t, c) {
@@ -3114,7 +3132,6 @@ function hand(blob, name) {                             // a file for the person
 // The song as a sound file. A second copy of the engine plays the project as fast as it can, away from the speakers:
 // the arrangement from its first bar to its last if it holds anything, else eight bars of what each track is playing.
 // stems: a file for each track and return instead, all as long, from what each gives the master (docs/M0-AUDIT.md 579, 580)
-let runSeen = null;                                    // which launch of the engine's host this page last met (599)
 let rendering = false, renderStop = false;              // renderStop: called off, by Esc or the FILE menu
 // A stem's WAV file made as it is rendered (docs/M0-AUDIT.md 599): its frames go into pieces of two megabytes, each handed to the browser as a Blob, which need not keep it in
 // memory, so a long song's ten stems are never all held here. Its length is known beforehand
@@ -3424,7 +3441,6 @@ function drawRes() {
 }
 // The top bar: the menus, the transport with record, the tempo, where the music is, the key, then the two views,
 // how hard the audio thread is working, and the Move.
-let NOTEN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], SCALEN = ["MAJOR", "MINOR"];
 function fileMenu(x) {
   openMenu(x, 22, "FILE", [
     { label: "NEW PROJECT", tip: "An empty project. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
@@ -3757,7 +3773,7 @@ function rowsWanted() {                                  // every row a track, a
   return Math.min(MAXROW, n);
 }
 function showRow(k) { if (k < rowTop) rowTop = k; else if (k >= rowTop + VIS) rowTop = k - VIS + 1; rowTop = Math.max(0, rowTop); }
-let SY = 24, BOT = 0;                                     // where the tracks begin under the top bar; where the lower part ends
+let BOT = 0;      // where the lower part ends
 let CW = 68, SCW = 96, ROW = 13, MIXH = 44, MIXY = 0, TABY = 0, BARY = 0, STRIPY = 0, IOH = 0;
 // Where things go in the part right of the browser, W wide. From the bottom: the status line, then the lower part
 // (devices or the clip editor) under its tab row, whose height is the user's (ui.botH); above it the mixer, whose
@@ -4464,7 +4480,6 @@ function takeSpot(t) { const q = spotNow; spotNow = null; return q || ownSpot(t)
 // A sound into an audio track where `spot` says. put(place): sends the sound into that place of the track's sixteen. path: what the project would
 // call it; where the track holds that very sound already, that place is used again. The engine then makes the clip, or the timeline's clips, as long
 // as the sound (AUDIO_LAY); a file it has not read yet is asked about again until it has
-let layWaits = [];                                      // [{ id, t, spot, place, name, until, again, ans }]
 function audioInto(t, spot, name, put, path = "") {
   const held = (model.tracks[t].sounds || []).findIndex((q, i) => path && q === path && !(tr(t).miss >> i & 1)), place = held >= 0 ? held : audioPlace(t, spot.c);
   if (place < 0) { say(trackName(t) + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST."); return false; }
@@ -4498,7 +4513,7 @@ function arrShow(t, it) { rowSelect(t, it.clip); lastPick = "item"; selArr = { t
 // ---- several items chosen at once (the owner, 19 December; 586): by a box drawn with Shift held, or with SELECT on, which is a finger's way; by Shift
 // and a click, or with SELECT on a click, one more or one less. selArr is the first of them and its clip is the one shown; another item or an empty
 // place pressed lets them go. arrMany: their places, [{ t, at }]; at least two, or none
-let arrMany = [], selMode = false, itemBox = null, manyGhost = null, doneWaits = [];      // itemBox: { p0, p1, y0, y1, base }, in sixteenths and dots down the rows; manyGhost: { dt, dr, copy }; doneWaits: what follows a command done
+let arrMany = [], selMode = false, itemBox = null, manyGhost = null;      // itemBox: { p0, p1, y0, y1, base }, in sixteenths and dots down the rows; manyGhost: { dt, dr, copy }
 const boxing = () => selMode || mods.shift || shiftHeld;
 const manyAt = (t, at) => arrMany.some((q) => q.t === t && q.at === at);
 function manyItems() {                                  // the chosen items as they are now, first to last; none unless there are two
@@ -4638,11 +4653,10 @@ nameIn.setAttribute("aria-label", "Track name");
 nameIn.style.cssText = "position:absolute;left:0;top:0;width:120px;height:20px;border:0;padding:0;opacity:0;pointer-events:none;font-size:16px";
 document.body.appendChild(nameIn);
 let edit = null;
-let cnames = [], snames = [], clipboard = null;          // what the clips and the scenes are called; the clip last copied
+let clipboard = null;      // the clip last copied
 const clipName = (t, c) => t < 0 ? sclipName(-1 - t, c) : c >= 16 ? (model && clipOf(model, t, c).name) || "OWN CLIP" : (cnames[t] && cnames[t][c]) || "CLIP " + (c + 1);      // (an own clip keeps the name it had)
 // Where a name is typed when its caller has no place of its own for it (docs/M0-AUDIT.md 109): over the thing that was
 // pressed or right-clicked to ask for it, a row of the browser at its name. nameSpot: that thing, as it was drawn.
-let nameSpot = null;
 function spotAt(key) {
   const b = key ? browAt.get(key) : null;
   if (b) return [b.x - BWID - 16, b.y - 2];
@@ -5541,12 +5555,12 @@ function listenSaid(s) { if (lis.said && s.dry > lis.said.dry) lis.dryAt = perfo
 // page is closed (docs/DEVICES-PLAN.md 9.1)
 addEventListener("pagehide", () => { if (lis.want) listenStop("quiet"); });
 
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let bfolderOver = null;
 // ---------------------------------------------------------------- the browser: what can be loaded, down the left
 // Double-click a thing to load it on the chosen track, or drag it to a track. It folds to a rail, and its right edge
 // is a handle.
-let PRESETS = [["BASS", "LEAD", "PAD", "PLUCK"], ["E PIANO", "BELL", "FM BASS", "ORGAN", "BRASS"], ["NYLON", "STEEL", "HARP", "MUTED", "KOTO"]];     // until the catalog says
-let TOPX = 0;                                           // where the upper part (clips, arrangement, a large view) begins: the browser's edge, or with it folded and the Info box open, the folded browser's (the owner, 7 December 2026)
-let BWID = 0, bscroll = 0, bsel = "", carry = null, bseen = false;
+let bscroll = 0, bsel = "", carry = null, bseen = false;
 // the box that finds a thing by name: a field of the page's own, out of sight, that takes the typing
 const findIn = document.createElement("input");
 findIn.type = "text"; findIn.maxLength = 20; findIn.spellcheck = false; findIn.autocapitalize = "characters";
@@ -5563,7 +5577,7 @@ function findFocus() { const r = cv.getBoundingClientRect(); findIn.style.left =
 // The Move does each as its own PROJECTS list does (core/app.c proj_step): opening one saves the one left first. The page
 // asks (serve.c 9, 10) and shows the list the Move gives back. A project's folder has underscores; it is shown with spaces
 const PJ = { OPEN: 1, NEW: 2, COPY: 3, FORGET: 4, SAVE: 5, SAVEAS: 7, RENAME: 8, SURE: 132 };      // (FORGET deletes nothing by itself: the Move waits for SURE, which YES sends: 569)
-let hostProj = false, projInfo = null, projAskT = 0, projWait = null;      // projWait: the count of things done when one was asked, until it moves
+let projInfo = null, projAskT = 0, projWait = null;      // projWait: the count of things done when one was asked, until it moves
 const projShow = (f) => String(f || "").replace(/_/g, " ").toUpperCase();
 function projList() { const t = performance.now(); if (node && hostProj && t - projAskT > 1500) { projAskT = t; node.port.postMessage({ projList: true }); } }
 function projDo(what, name, said) {
@@ -6318,6 +6332,9 @@ function drawBrowser() {                                // returns its width
   return bw;
 }
 
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let helpDev = "";
+let devHeadAt = null;      // where the chosen device's header was drawn last: a name asked for from a menu at the top is typed there
 // ---------------------------------------------------------------- the device bar: the chosen track's chain
 const DH = 12, DEVH = 156;                              // a device's header; the height every device is made for
 function hbtn(x, y, w, label, o) {                  // a button on a device's header
@@ -6328,7 +6345,7 @@ function hbtn(x, y, w, label, o) {                  // a button on a device's he
 // A device is one thing in the track's chain, with its own box. Its header: fold it away (left corner), its name,
 // then on the right what is its own (presets, load), a swap button that lists what could stand in its place, and its
 // power. Clicking the header chooses the device; an effect's header can be dragged to another place in the chain.
-let seldev = "", devRects = [], menu = null;
+let seldev = "", menu = null;
 function powerIcon(x, y, c) { box(x, y + 2, 6, 6, c); rect(x + 2, y + 2, 2, 1, PAPER); rect(x + 2, y, 2, 5, c); }
 function swapIcon(x, y, c) { rect(x, y + 1, 7, 1, c); rect(x + 5, y, 1, 3, c); rect(x + 1, y + 5, 7, 1, c); rect(x + 2, y + 4, 1, 3, c); }
 // the effects there are, each with its number. The numbers have gaps where an outside device that is not an effect
@@ -6564,7 +6581,6 @@ function fitv(s, w) {                                  // a value in the room it
   let n2 = num; while (n2 && tw(n2) >= w) n2 = n2.slice(0, -1);       // (cut here, not by fitw: a value shortened on purpose is not a label cut, which the large views' check counts)
   return n2;
 }
-let noChance = false;                                  // while a MIDI effect's body is drawn: its CHANCE is in its tab, not on it
 const chOpen = new Set();                               // the MIDI effects whose CHANCE strip is pulled out, "track:id"
 function knobCell(dv, p, x, y, label, cw = 38, idle = "", n = 13, what = "") {      // what: its name in the Info box, where that is not the engine's
   if (!p || (noChance && p.label === "CHANCE")) return;
@@ -6593,7 +6609,7 @@ function fader(dv, p, x, y, label) {
 // A panel's main values are set by dragging on its picture, which moves as the sound does; a choice is a row of
 // words; what is left is a few knobs or faders beside it. The pictures read the track's own signal (S.scope), the
 // sub synth's newest voice (S.live) and a sample's outline (S.wave).
-let trig = 0, lastStep = -2;
+let trig = 0;
 const WV = ["SAW", "SQR", "TRI", "SIN"], RATIOS = [0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14], TAU = Math.PI * 2;   // grey for lines; a lighter one for words
 const fr = (t) => t - Math.floor(t), val = (p) => Math.round(p.min + p.v * (p.max - p.min));
 const OSC = (w, t, pw) => w === 0 ? 2 * t - 1 : w === 1 ? (t < pw ? 1 : -1) : w === 2 ? 4 * Math.abs(t - 0.5) - 1 : Math.sin(2 * Math.PI * t);
@@ -6821,7 +6837,6 @@ function drawJune(x, y) {
 // face in the order of the instrument it is modelled on, PLAY, LFO, DCO, HPF, VCF, VCA, ENV, CHORUS; sliders for the
 // smooth values, keys with a light over them, slide switches; the pictures above, moving as the folded device's do.
 // A slider is a knob laid out straight: the same press (turn), right-click, locks, macro and source bands, Info box.
-let vsScale = null;                                     // a slider's scale, where it is not the plain one: [sections, lines in each] (QUARTET's envelopes: 7 of 4, as the instrument's own panel)
 function vslider(dv, p, x, y, h, label, show, set, get) {     // show: the words under it (p.text); set/get: a value it stands for another way (ENV's size)
   if (!p) return;
   const c = tcol(sel.t), th = h - 22, ty = y + 11, v = get ? get(p.v) : p.v, cl = claimed(dv, p, x, y, 26, h, p.label);
@@ -7124,7 +7139,7 @@ function drawSmpControls(M, x, y, w) {
 // be, carried onto an audio track's clip, and carried into a folder of your own samples to be kept there as a file.
 // A sound changed is the project's own from then on: the file it came from is never touched.
 const soundAsks = new Map();                            // answers awaited from the engine in this page: a number -> what to do with the sound
-let soundAskN = 0, bseek = "", bfolderOver = null;
+let soundAskN = 0, bseek = "";
 function curSound(t = sel.t) {                          // { t, slot, path, name } of the chosen sampler's sound, or null
   const T = model && model.tracks[t];
   if (!T || !T.devices || (!smpLike(T) && T.type !== 2)) return null;
@@ -12624,6 +12639,8 @@ if (window.fdSelfTest)                                  // (asked when it is cal
     const run = window.fdSelfTest[k];
     window.fdSelfTest[k] = (...a) => { const why = !FRESH ? selfTestRefusal : engine ? selfTestHost() : ""; if (why) { say(why); return Promise.resolve({ pass: false, refused: why }); } return run(...a); };
   }
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let vsScale = null;      // a slider's scale, where it is not the plain one: [sections, lines in each] (QUARTET's envelopes: 7 of 4, as the instrument's own panel)
 // The patch side, in the chain (FLIP), as mock-up 10b draws it (11.10): a module a titled box in its colour, its rows'
 // names by its columns' heads (PM's names), a socket where a row meets a column, an output's name on a filled chip;
 // ATTENUATORS a row each with its AMT knob, IN, CV, OUT; the dotted lines for what is joined inside; the cables ropes
@@ -14829,7 +14846,7 @@ function drawEcf(k, x, y, dv, m) {
 // handed over is kept in this browser under the name the project points at, "page:NAME.sfz", so a reload, an undo or
 // the project opened again finds it.
 const muSt = [], muHave = new Array(8).fill(null), muSrc = new Map(), muKept = new Map(), muAsks = new Map(), instLibs = { 0: false, 3: false };
-let muAskN = 0, muChain = Promise.resolve(), muReady = false, muTold = null, mnav = { place: -1, rel: "" };
+let muAskN = 0, muChain = Promise.resolve(), muTold = null, mnav = { place: -1, rel: "" };
 const isMulti = (t) => { const d = model && CAT && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "multi"; };
 const multiPath = (t) => { const d = isMulti(t) ? find(model.tracks[t].devices, "src") : null; return d && d.path && isInstrument(d.path) ? d.path : ""; };     // (what the place held before it was MULTI's is no instrument)
 const muAsk = (m, xfer) => new Promise((done) => {
@@ -15003,7 +15020,7 @@ const ZF = { LO: 0, HI: 1, ROOT: 2, VLO: 3, VHI: 4, GRP: 5, WHEN: 6, LOOP: 7, TU
 const ZT_NAME = ["STACK", "VELOCITY", "ROUND ROBIN", "RANDOM", "CYCLE"], ZT_TIP = ["all the zones that fit play together", "the zone whose velocity range holds the note plays; XFADE blends neighbours",
   "the next zone each time, in order", "any zone, never the same twice running", "the next zone each time, back to the first when a bar starts"];
 const zoneSnd = new Map(), zHave = new Array(8).fill(null), zSt = [];
-let zGeom = null, zTab = -1, zLastSeen = [-1, -1, -1, -1, -1, -1, -1, -1], zHandAt = -1e9;
+let zGeom = null, zTab = -1, zLastSeen = [-1, -1, -1, -1, -1, -1, -1, -1];
 const isZones = (t) => { const d = model && CAT && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "zones"; };
 function zonesOf(t) {
   const d = isZones(t) ? find(model.tracks[t].devices, "src") : null;
@@ -16758,6 +16775,8 @@ function drawSelect(x, y, dv, m) {
   choice(x, y + 56, 86, dv, P(0), ["RND", "UP", "DOWN"], MIDIC);
   knobCell(dv, P(1), x, y + 72, "COUNT", 43); knobCell(dv, P(2), x + 43, y + 72, "CHANCE", 43);
 }
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let fitCut = null, bigCut = [];      // while a large view is drawn: the words cut to fit it (the self-test's bigLabels: none may be)
 // ---- devices group 5 (docs/DEVICES-PLAN.md 2.4, 2.7, 2.8): CHORALROOT, RAKE, GRIII
 // a number of a MIDI effect's data, under its name, dragged up and down; fmt words it
 function blobNum(slot, i, x, y, w, label, lo, hi, c = MIDIC, fmt = (n) => String(n), idle = "") {
@@ -17242,7 +17261,6 @@ function drawBig() {
   for (const [l, tip, go] of (b.big.tools ? b.big.tools(b.d) : [])) { bx -= tw(l) + 12; button(bx, top + 4, tw(l) + 10, 11, l, false, { tip, click: go }, c); }
   fitCut = []; b.big.draw(x, top + 16, Wd, h - 16, b.d); bigCut = fitCut; fitCut = null;
 }
-let SEQ = ["STEP", "LANES", "TUMBLE"];
 const dropNote = (t, pitch) => send("w_tumble", t, sel.c, 0, pitch, 0);       // a note into the chosen clip's polygon
 function tknob(x, y, label, v, shown, set) {            // a knob the page keeps: the tumble sequencer's
   const over = hit(x, y, 38, 34, { tip: label + " " + shown + ". Drag up or right for more, down or left for less", start: () => v, drag: (d, v0) => set(Math.max(0, Math.min(1, v0 + upOf(d) / 110))) });
@@ -17917,6 +17935,10 @@ function seqCardBar(x, y, h, col) {
   for (let i = 0; i < 8; i++) rect(x + 1 + (i % 4) * 3, y + 5 + (i >> 2) * 3, 2, 2, ink);
   for (let i = 0; i < 5; i++) { const px = cx + (open ? 4 - i : i); rect(px, cy + i, 2, 1, open ? PAPER : INK); rect(px, cy + 8 - i, 2, 1, open ? PAPER : INK); }
 }
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let barW = 0;
+let devRects = [];
+let noChance = false;      // while a MIDI effect's body is drawn: its CHANCE is in its tab, not on it
 // ---------------------------------------------------------------- the card's tabs: STEP, GEN, TOOLS (mock-up 34)
 // STEP is the chosen step's card. GEN and TOOLS work on the page of steps shown, not on one step: no step need be chosen.
 const SEQTAB = ["STEP", "GEN", "TOOLS"], SEQTABSAY = ["THE CHOSEN STEP", "THE GENERATOR: A SHAPE OVER THE PAGE'S STEPS", "THE STEP TOOLS"];
@@ -18291,7 +18313,6 @@ function drawSeqStep(x, y, h) {
 // the step only, until the next lock, or in a line from each lock to the next and round the loop's end. The mixer has
 // lanes too: its level, pan and sends, and its mute, which is only ever a lock.
 const laneAdd = new Map();                               // the lanes added by hand and still empty, a clip at a time ("t:c" -> ["inst:param"])
-let lastSet = null;                                      // the last value turned: { t, dv, id }
 const LANEH = 32;
 const LANEW = ["TRIG", "STEP", "HOLD", "GLIDE"];        // how a lane's locks play: the engine's LANE_*
 const LANEWT = ["Trig, as ever: a lock jumps at its step and holds until the next note starts, then the track's own value again", "Step: it plays by itself. It jumps, holds for its own step only, and goes back. A short stab, whatever the notes do", "Hold: it plays by itself. It jumps and stays until the next lock. The track's own value is not heard while the clip plays", "Glide: it plays by itself, moving in a line from each lock to the next, and from the loop's last round to its first. This is what recording a knob writes"];
@@ -18565,7 +18586,7 @@ function padWatch() {
   for (let l = 0; l < NPAD; l++) { const n = L[l * 8 + 7]; if (!fresh && n !== padSeen.n[l]) padAt[l] = performance.now(); padSeen.n[l] = n; }
   if (fresh) { padSeen.t = sel.t; padAt.fill(0); }
 }
-let padRects = [], rackBank = 0, rackSeen = -1, bankWait = { b: -1, t: 0 }, altHeld = false, cmdHeld = false, shiftHeld = false;
+let padRects = [], rackBank = 0, rackSeen = -1, bankWait = { b: -1, t: 0 };
 const CMDKEY = /Mac|iPhone|iPad/.test(navigator.platform || "") ? "Cmd" : "Ctrl";
 // A pad let go over another: the two change places, so one let go over an empty pad has moved; with Alt held the other
 // becomes a copy of it (as Live's Drum Rack does both). The sounds this page keeps for pads go the same way, in send().
@@ -19079,6 +19100,8 @@ function drawBarIn() {
   }
   hits.push({ x: OX, y: BARY, w: W, h: STRIPY - BARY, wheel: (dx, dy) => { scrollX += Math.abs(dx) > Math.abs(dy) ? dx : dy; }, pan: { start: () => scrollX, drag: (d, v0) => { scrollX = v0 - d.dx; } } });
 }
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let status = "";
 // ---------------------------------------------------------------- routes: where each track's sound and notes go
 // A grid, a row a track. On the left, where its sound goes: the master, or into another track before that track's
 // effects; one place, so a click moves it. On the right, which other track's instrument its notes play as well.
@@ -19269,7 +19292,6 @@ function drawBottom() {
 // A clip's live functions, in the clip editor's left column: a chain that changes the notes as they play, top to
 // bottom, while the notes stay as written. A row is a function: its power, its name (click for a list: move it, swap
 // it, take it out) and its amount (drag). The dashed row adds one.
-let FNINFO = [];
 const SXFN = new Set(["QUANTIZE", "HUMANIZE", "SWING", "LENGTH"]);     // the functions a return's clip has: those that move a step and its hold (the design session's Q3; 280)
 function drawFns(t, c, y, bottom, col, ox) {
   const isx = t < 0, F = (isx ? sxView(-1 - t).fns : S.fns) || [0], n = F[0], RH = 12, kinds = FNINFO.map((k, j) => [k, j]).slice(1).filter(([k]) => !isx || SXFN.has(k.name));
@@ -20283,6 +20305,20 @@ function drawStatus() {
   }
 }
 
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let W = 640, H = 400, FW = 640;      // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
+let now = 0;
+let hits = [], mouse = { x: -1, y: -1 };
+let flash = { text: "", until: 0 };
+let grips = [];
+let bootS = 2;
+let keyRep = false;      // the key in hand is a held key's repeat
+let gridFocus = false;      // the session's slots were what was last pressed, so Delete means the chosen clip
+let SY = 24;      // where the tracks begin under the top bar
+let nameSpot = null;
+let TOPX = 0;      // where the upper part (clips, arrangement, a large view) begins: the browser's edge, or with it folded and the Info box open, the folded browser's (the owner, 7 December 2026)
+let BWID = 0;
+let altHeld = false, cmdHeld = false, shiftHeld = false;
 // ---------------------------------------------------------------- a phone held upright
 // Too narrow for the desk's layout, so its own: the transport, a row of the eight tracks, a row of the chosen track's
 // clips (not on CLIPS, whose grid launches them all), then one of four pages chosen along the bottom. The tracks'

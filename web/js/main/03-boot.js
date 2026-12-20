@@ -1,6 +1,23 @@
 // SPDX-License-Identifier: MPL-2.0
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
 // distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let view = "boot", ac = null, node = null, starting = false, failed = "";
+let S = null, names = [];
+let FUNCS = [], CONDS = [];
+let epochSeen = null;      // the project's epoch last seen on a snapshot (docs/REFACTOR-SPEC.md, phase 1)
+let link = "";      // the link to the engine: "up" or "lost"
+let model = null;      // the page's own copy of the project (js/model.js)
+let extDevices = [];
+let devWarn = "";
+let library = { presets: [], kits: [] };
+let runSeen = null;      // which launch of the engine's host this page last met (599)
+let NOTEN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], SCALEN = ["MAJOR", "MINOR"];
+let cnames = [], snames = [];      // what the clips and the scenes are called
+let hostProj = false;
+let lastStep = -2;
+let muReady = false;
+let FNINFO = [];
 // ---------------------------------------------------------------- boot
 // The screen before the sound starts (docs/M0-AUDIT.md 66), after the owner's mockup of it: a grey frame round a dark
 // screen, on which a one-bit picture moves (js/boot.js: tentacles lift monitors, a creature, its third eye, a spiral)
@@ -10,7 +27,7 @@
 // the page's own letters. A frame is a thirtieth of a second.
 const BOOTC = { bezel: "#6b6b6b", main: "#e8e4d5", gold: "#9e8f38", orange: "#e86f24", dark: "#0c0e13", shade: "#05060a", off: [12, 14, 19], on: [105, 105, 100] };
 const scene = bootScene(), bootWords = new Map();
-let bootS = 2, bootSkip = 0, bootRunAt = -1;
+let bootSkip = 0, bootRunAt = -1;
 const BOOTHOLD = new URLSearchParams(location.search).get("bootframe");      // ?bootframe=N: the boot screen held at that frame, for a look at it
 const bootFrame = () => (BOOTHOLD !== null && !starting ? +BOOTHOLD || 0 : Math.floor((now - t0) * 0.03) + bootSkip);
 // The words, which are the owner's own (docs/M0-AUDIT.md 67): the frame a line is printed at, the line, and for a line
@@ -598,7 +615,7 @@ const recSlot = (t, k) => { const b = recBits(t); return (b >> 2 & 1 && (b >> 4)
 // One guard where every command passes (send1, by the command's kind and its clip, js/cmds.js busyClip): the press, the key or the drag in hand
 // ends there, said once a gesture in the page's own words; the words its caller would say after are held back for the rest of that task, and a
 // drag's at its release, so no success is said (BETA-18-REVIEW-6, the design session's rule, 474)
-let busyNow = false, busyGest = -1, busyAt = { t: -1, c: -1, ms: 0 }, keyRep = false;     // keyRep: the key in hand is a held key's repeat
+let busyNow = false, busyGest = -1, busyAt = { t: -1, c: -1, ms: 0 };
 function busyHush() { if (!busyNow) { busyNow = true; queueMicrotask(() => { busyNow = false; }); } }
 function recBusy(t, c) {
   busyHush();

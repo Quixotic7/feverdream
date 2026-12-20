@@ -36,7 +36,7 @@ const helpFlat = (t) => !t ? "" : !String(t).includes("\n") ? String(t) : String
 const { COMMIT, VERSION, BETA = "" } = await import("./version.js").catch(() => ({ COMMIT: "unbuilt", VERSION: "unknown" }));
 const BETAW = BETA ? "BETA " + BETA : "";                // "BETA 4", or "BETA 4+": beta 4 and changes made after it
 
-let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
+let OX = 0;      // where the part being drawn starts, from the left
 // The look (docs/DESIGN-LOOK.md): flat blocks of colour on dark panels. Every panel has an edge, a round corner and
 // its name top left; a picture sits in a darker well; a thing that is off is a dark block, one that is on is a block
 // of its track's colour, and white says now: the playhead, the chosen thing, what is under the pointer.
@@ -70,18 +70,15 @@ const SHORT = ["WAVE 1", "WAVE 2", "OCT 2", "DETUNE", "MIX", "SUB", "NOISE", "GL
 const cv = document.getElementById("screen"), g = cv.getContext("2d"), words = document.getElementById("words");
 g.imageSmoothingEnabled = false;
 
-let view = "boot", t0 = performance.now(), now = 0, ac = null, node = null, starting = false, failed = "";
-let S = null, names = [], par = new Map(), mix = new Map();
-let sel = { t: 0, c: 0 }, hits = [], clip = null, drag = null, mouse = { x: -1, y: -1 }, status = "", said = "";
-let insPlay = [new Map(), new Map(), new Map(), new Map()];
-let scrollX = 0, barW = 0, shut = {}, lastPitch = 48, lockStep = -1, showMaster = false, flash = { text: "", until: 0 };
-let modp = Array.from({ length: 8 }, () => new Map()), mfxp = [new Map(), new Map(), new Map(), new Map()], ins = [new Map(), new Map()], fx = [new Map(), new Map(), new Map(), new Map()], sound = ["", ""], kit = [], seqPar = new Map(), stripPar = new Map();
+let t0 = performance.now();
+let zHandAt = -1e9;
+let lastSet = null;      // the last value turned: { t, dv, id }
+let sel = { t: 0, c: 0 }, clip = null, drag = null, said = "";
+let scrollX = 0, shut = {}, lastPitch = 48, lockStep = -1, showMaster = false;
 // The lists of devices and their presets. These are what the page shows before the engine's catalog arrives; the
 // catalog (js/devices.js) then replaces them, so a device added to the engine is listed here without a line of this file.
-let CAT = null, ENGINES = ["SUB", "FM", "PLUCK"], NPRE = [4, 5, 5], INSERTS = ["NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ"], FXNAME = ["DELAY", "REVERB", "CHORUS", "MASTER"];
-let DRUMS = ["SYN KICK", "SYN SNARE", "SYN HAT", "SYN OPEN", "SYN CLAP", "SYN TOM", "SYN BELL", "SYN ZAP"];
+let FXNAME = ["DELAY", "REVERB", "CHORUS", "MASTER"];
 let ret = [0, 1];                                       // what return A and return B hold: 0 the delay, 1 the reverb, 2 the chorus
-let retDev = [null, null], retPar = [new Map(), new Map()];      // a return that holds an effect of the chains' instead (docs/M0-AUDIT.md 110): its device and its values
 const retName = (b) => { const y = retDev[b] && CAT && CAT.byType.get(retDev[b].type); return y ? y.name : FXNAME[ret[b]]; };
 const sendName = (label) => label === "SEND A" ? retName(0) : label === "SEND B" ? retName(1) : label;     // a send is called by what its return holds
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], noteName = (n) => NOTES[n % 12] + (Math.floor(n / 12) - 1);
@@ -90,7 +87,6 @@ const held = new Map();
 const ui = { bw: 150, bopen: true, mixH: null, botH: 212, tab: 0, lanes: [0, 1, 2], ptab: 0 };
 const LANES = ["VELOCITY", "CHANCE", "CONDITION", "RATCHET", "FUNCTION", "FN AMOUNT"];
 const SXLANES = [1, 2, 4, 5];                            // a return's lower lanes: what its step has (no velocity, no ratchet: the design session, 272)
-let FUNCS = [], CONDS = [];
 const FRESH = new URLSearchParams(location.search).has("fresh");       // a look that leaves no trace: nothing is read from this browser or kept in it, the layout included
 if (!FRESH) try { Object.assign(ui, JSON.parse(localStorage.getItem("fd.ui") || "{}")); } catch {}
 if (ui.bcat === "CHAINS") ui.bcat = "RACKS";         // (the browser's CHAINS are RACKS since docs/DEVICES-PLAN.md 1.3)
@@ -162,7 +158,6 @@ function tw(s, k = 1) {                                // how wide words are: to
   return (w - FACE.gap) * k;
 }
 const ntext = (x, y, s, c = INK, w = 0) => cased(() => text(x, y, w ? fitw(s, w) : s, c));      // a name, as it was typed; w: cut to that width
-let fitCut = null, bigCut = [];                                       // while a large view is drawn: the words cut to fit it (the self-test's bigLabels: none may be)
 const fitw = (s, w, k = 1) => { const was = s = String(s); while (s && tw(s, k) >= w) s = s.slice(0, -1); if (fitCut && s !== was) fitCut.push(was + ">" + s); return s; };      // words, as many of their letters as go in a width
 function rect(x, y, w, h, c = FG) { if (w > 0 && h > 0) { g.fillStyle = c; g.fillRect(x, y, w, h); } }
 function box(x, y, w, h, c = FG) {                     // an outline; one large enough has its corners off
@@ -335,7 +330,6 @@ function hit(x, y, w, h, o) {
 // A handle that resizes a part of the page (docs/M0-AUDIT.md 60). It is a hit like any other, but it lies over
 // everything drawn in the frame, whatever was drawn after it: a handle that other things covered in part was a few
 // dots wide in places, and the pointer flickered between its two shapes as the hand crossed in and out.
-let grips = [];
 function grip(x, y, w, h, o) {
   grips.push({ ...o, x: x + OX, y, w, h });
   const mx = mouse.x - OX;
@@ -386,11 +380,9 @@ const KIT_HEAR_OK = new Set(["w_kitload", "w_kittryback", "w_mute", "w_solo"]); 
 const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_press", "w_fill", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec", "w_audiorec", "w_padrec", "w_midiin", "w_tracksel", "w_devsel", "w_expr", "w_preview"]);
 // Where the engine is. A page served by an engine's own host (the Move, or a headless one on a desk) controls that
 // engine over a socket; a page served as plain files runs the engine itself, in this browser. ?local forces the latter.
-let epochSeen = null;                                    // the project's epoch last seen on a snapshot (docs/REFACTOR-SPEC.md, phase 1)
-let engine = null, link = "";                           // { host: "move" | "desk" } once the server has said so; "up" or "lost"
+let engine = null;      // { host: "move" | "desk" } once the server has said so
 if (!new URLSearchParams(location.search).has("local")) findEngine().then((e) => { engine = e; libProbe(!e); });
 const engineName = () => engine ? (engine.host === "move" ? "THE MOVE" : "THE DESK HOST") : "THIS BROWSER";
-let model = null;                                       // the page's own copy of the project (js/model.js)
 const utf8 = new TextDecoder();
 // Every command the page posts has an id, a counter from 1 that wraps at 2^32, which the engine gives back in the command's answer
 // ({ answer: { id, ok, code, result, rev, words } }, js/worklet.js and js/remote.js). `pending` holds what was sent under each id

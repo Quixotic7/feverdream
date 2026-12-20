@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
 // distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let status = "";
 // ---------------------------------------------------------------- routes: where each track's sound and notes go
 // A grid, a row a track. On the left, where its sound goes: the master, or into another track before that track's
 // effects; one place, so a click moves it. On the right, which other track's instrument its notes play as well.
@@ -191,7 +193,6 @@ function drawBottom() {
 // A clip's live functions, in the clip editor's left column: a chain that changes the notes as they play, top to
 // bottom, while the notes stay as written. A row is a function: its power, its name (click for a list: move it, swap
 // it, take it out) and its amount (drag). The dashed row adds one.
-let FNINFO = [];
 const SXFN = new Set(["QUANTIZE", "HUMANIZE", "SWING", "LENGTH"]);     // the functions a return's clip has: those that move a step and its hold (the design session's Q3; 280)
 function drawFns(t, c, y, bottom, col, ox) {
   const isx = t < 0, F = (isx ? sxView(-1 - t).fns : S.fns) || [0], n = F[0], RH = 12, kinds = FNINFO.map((k, j) => [k, j]).slice(1).filter(([k]) => !isx || SXFN.has(k.name));

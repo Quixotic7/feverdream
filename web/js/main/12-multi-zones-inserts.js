@@ -7,7 +7,7 @@
 // handed over is kept in this browser under the name the project points at, "page:NAME.sfz", so a reload, an undo or
 // the project opened again finds it.
 const muSt = [], muHave = new Array(8).fill(null), muSrc = new Map(), muKept = new Map(), muAsks = new Map(), instLibs = { 0: false, 3: false };
-let muAskN = 0, muChain = Promise.resolve(), muReady = false, muTold = null, mnav = { place: -1, rel: "" };
+let muAskN = 0, muChain = Promise.resolve(), muTold = null, mnav = { place: -1, rel: "" };
 const isMulti = (t) => { const d = model && CAT && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "multi"; };
 const multiPath = (t) => { const d = isMulti(t) ? find(model.tracks[t].devices, "src") : null; return d && d.path && isInstrument(d.path) ? d.path : ""; };     // (what the place held before it was MULTI's is no instrument)
 const muAsk = (m, xfer) => new Promise((done) => {
@@ -181,7 +181,7 @@ const ZF = { LO: 0, HI: 1, ROOT: 2, VLO: 3, VHI: 4, GRP: 5, WHEN: 6, LOOP: 7, TU
 const ZT_NAME = ["STACK", "VELOCITY", "ROUND ROBIN", "RANDOM", "CYCLE"], ZT_TIP = ["all the zones that fit play together", "the zone whose velocity range holds the note plays; XFADE blends neighbours",
   "the next zone each time, in order", "any zone, never the same twice running", "the next zone each time, back to the first when a bar starts"];
 const zoneSnd = new Map(), zHave = new Array(8).fill(null), zSt = [];
-let zGeom = null, zTab = -1, zLastSeen = [-1, -1, -1, -1, -1, -1, -1, -1], zHandAt = -1e9;
+let zGeom = null, zTab = -1, zLastSeen = [-1, -1, -1, -1, -1, -1, -1, -1];
 const isZones = (t) => { const d = model && CAT && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "zones"; };
 function zonesOf(t) {
   const d = isZones(t) ? find(model.tracks[t].devices, "src") : null;

@@ -15,7 +15,7 @@ function rowsWanted() {                                  // every row a track, a
   return Math.min(MAXROW, n);
 }
 function showRow(k) { if (k < rowTop) rowTop = k; else if (k >= rowTop + VIS) rowTop = k - VIS + 1; rowTop = Math.max(0, rowTop); }
-let SY = 24, BOT = 0;                                     // where the tracks begin under the top bar; where the lower part ends
+let BOT = 0;      // where the lower part ends
 let CW = 68, SCW = 96, ROW = 13, MIXH = 44, MIXY = 0, TABY = 0, BARY = 0, STRIPY = 0, IOH = 0;
 // Where things go in the part right of the browser, W wide. From the bottom: the status line, then the lower part
 // (devices or the clip editor) under its tab row, whose height is the user's (ui.botH); above it the mixer, whose
@@ -722,7 +722,6 @@ function takeSpot(t) { const q = spotNow; spotNow = null; return q || ownSpot(t)
 // A sound into an audio track where `spot` says. put(place): sends the sound into that place of the track's sixteen. path: what the project would
 // call it; where the track holds that very sound already, that place is used again. The engine then makes the clip, or the timeline's clips, as long
 // as the sound (AUDIO_LAY); a file it has not read yet is asked about again until it has
-let layWaits = [];                                      // [{ id, t, spot, place, name, until, again, ans }]
 function audioInto(t, spot, name, put, path = "") {
   const held = (model.tracks[t].sounds || []).findIndex((q, i) => path && q === path && !(tr(t).miss >> i & 1)), place = held >= 0 ? held : audioPlace(t, spot.c);
   if (place < 0) { say(trackName(t) + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST."); return false; }
@@ -756,7 +755,7 @@ function arrShow(t, it) { rowSelect(t, it.clip); lastPick = "item"; selArr = { t
 // ---- several items chosen at once (the owner, 19 December; 586): by a box drawn with Shift held, or with SELECT on, which is a finger's way; by Shift
 // and a click, or with SELECT on a click, one more or one less. selArr is the first of them and its clip is the one shown; another item or an empty
 // place pressed lets them go. arrMany: their places, [{ t, at }]; at least two, or none
-let arrMany = [], selMode = false, itemBox = null, manyGhost = null, doneWaits = [];      // itemBox: { p0, p1, y0, y1, base }, in sixteenths and dots down the rows; manyGhost: { dt, dr, copy }; doneWaits: what follows a command done
+let arrMany = [], selMode = false, itemBox = null, manyGhost = null;      // itemBox: { p0, p1, y0, y1, base }, in sixteenths and dots down the rows; manyGhost: { dt, dr, copy }
 const boxing = () => selMode || mods.shift || shiftHeld;
 const manyAt = (t, at) => arrMany.some((q) => q.t === t && q.at === at);
 function manyItems() {                                  // the chosen items as they are now, first to last; none unless there are two
@@ -896,11 +895,10 @@ nameIn.setAttribute("aria-label", "Track name");
 nameIn.style.cssText = "position:absolute;left:0;top:0;width:120px;height:20px;border:0;padding:0;opacity:0;pointer-events:none;font-size:16px";
 document.body.appendChild(nameIn);
 let edit = null;
-let cnames = [], snames = [], clipboard = null;          // what the clips and the scenes are called; the clip last copied
+let clipboard = null;      // the clip last copied
 const clipName = (t, c) => t < 0 ? sclipName(-1 - t, c) : c >= 16 ? (model && clipOf(model, t, c).name) || "OWN CLIP" : (cnames[t] && cnames[t][c]) || "CLIP " + (c + 1);      // (an own clip keeps the name it had)
 // Where a name is typed when its caller has no place of its own for it (docs/M0-AUDIT.md 109): over the thing that was
 // pressed or right-clicked to ask for it, a row of the browser at its name. nameSpot: that thing, as it was drawn.
-let nameSpot = null;
 function spotAt(key) {
   const b = key ? browAt.get(key) : null;
   if (b) return [b.x - BWID - 16, b.y - 2];

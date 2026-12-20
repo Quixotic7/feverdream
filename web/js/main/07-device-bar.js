@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
 // distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let helpDev = "";
+let devHeadAt = null;      // where the chosen device's header was drawn last: a name asked for from a menu at the top is typed there
 // ---------------------------------------------------------------- the device bar: the chosen track's chain
 const DH = 12, DEVH = 156;                              // a device's header; the height every device is made for
 function hbtn(x, y, w, label, o) {                  // a button on a device's header
@@ -11,7 +14,7 @@ function hbtn(x, y, w, label, o) {                  // a button on a device's he
 // A device is one thing in the track's chain, with its own box. Its header: fold it away (left corner), its name,
 // then on the right what is its own (presets, load), a swap button that lists what could stand in its place, and its
 // power. Clicking the header chooses the device; an effect's header can be dragged to another place in the chain.
-let seldev = "", devRects = [], menu = null;
+let seldev = "", menu = null;
 function powerIcon(x, y, c) { box(x, y + 2, 6, 6, c); rect(x + 2, y + 2, 2, 1, PAPER); rect(x + 2, y, 2, 5, c); }
 function swapIcon(x, y, c) { rect(x, y + 1, 7, 1, c); rect(x + 5, y, 1, 3, c); rect(x + 1, y + 5, 7, 1, c); rect(x + 2, y + 4, 1, 3, c); }
 // the effects there are, each with its number. The numbers have gaps where an outside device that is not an effect
@@ -247,7 +250,6 @@ function fitv(s, w) {                                  // a value in the room it
   let n2 = num; while (n2 && tw(n2) >= w) n2 = n2.slice(0, -1);       // (cut here, not by fitw: a value shortened on purpose is not a label cut, which the large views' check counts)
   return n2;
 }
-let noChance = false;                                  // while a MIDI effect's body is drawn: its CHANCE is in its tab, not on it
 const chOpen = new Set();                               // the MIDI effects whose CHANCE strip is pulled out, "track:id"
 function knobCell(dv, p, x, y, label, cw = 38, idle = "", n = 13, what = "") {      // what: its name in the Info box, where that is not the engine's
   if (!p || (noChance && p.label === "CHANCE")) return;
@@ -276,7 +278,7 @@ function fader(dv, p, x, y, label) {
 // A panel's main values are set by dragging on its picture, which moves as the sound does; a choice is a row of
 // words; what is left is a few knobs or faders beside it. The pictures read the track's own signal (S.scope), the
 // sub synth's newest voice (S.live) and a sample's outline (S.wave).
-let trig = 0, lastStep = -2;
+let trig = 0;
 const WV = ["SAW", "SQR", "TRI", "SIN"], RATIOS = [0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14], TAU = Math.PI * 2;   // grey for lines; a lighter one for words
 const fr = (t) => t - Math.floor(t), val = (p) => Math.round(p.min + p.v * (p.max - p.min));
 const OSC = (w, t, pw) => w === 0 ? 2 * t - 1 : w === 1 ? (t < pw ? 1 : -1) : w === 2 ? 4 * Math.abs(t - 0.5) - 1 : Math.sin(2 * Math.PI * t);
@@ -504,7 +506,6 @@ function drawJune(x, y) {
 // face in the order of the instrument it is modelled on, PLAY, LFO, DCO, HPF, VCF, VCA, ENV, CHORUS; sliders for the
 // smooth values, keys with a light over them, slide switches; the pictures above, moving as the folded device's do.
 // A slider is a knob laid out straight: the same press (turn), right-click, locks, macro and source bands, Info box.
-let vsScale = null;                                     // a slider's scale, where it is not the plain one: [sections, lines in each] (QUARTET's envelopes: 7 of 4, as the instrument's own panel)
 function vslider(dv, p, x, y, h, label, show, set, get) {     // show: the words under it (p.text); set/get: a value it stands for another way (ENV's size)
   if (!p) return;
   const c = tcol(sel.t), th = h - 22, ty = y + 11, v = get ? get(p.v) : p.v, cl = claimed(dv, p, x, y, 26, h, p.label);
@@ -807,7 +808,7 @@ function drawSmpControls(M, x, y, w) {
 // be, carried onto an audio track's clip, and carried into a folder of your own samples to be kept there as a file.
 // A sound changed is the project's own from then on: the file it came from is never touched.
 const soundAsks = new Map();                            // answers awaited from the engine in this page: a number -> what to do with the sound
-let soundAskN = 0, bseek = "", bfolderOver = null;
+let soundAskN = 0, bseek = "";
 function curSound(t = sel.t) {                          // { t, slot, path, name } of the chosen sampler's sound, or null
   const T = model && model.tracks[t];
   if (!T || !T.devices || (!smpLike(T) && T.type !== 2)) return null;

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
 // distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let barW = 0;
+let devRects = [];
+let noChance = false;      // while a MIDI effect's body is drawn: its CHANCE is in its tab, not on it
 // ---------------------------------------------------------------- the card's tabs: STEP, GEN, TOOLS (mock-up 34)
 // STEP is the chosen step's card. GEN and TOOLS work on the page of steps shown, not on one step: no step need be chosen.
 const SEQTAB = ["STEP", "GEN", "TOOLS"], SEQTABSAY = ["THE CHOSEN STEP", "THE GENERATOR: A SHAPE OVER THE PAGE'S STEPS", "THE STEP TOOLS"];
@@ -375,7 +379,6 @@ function drawSeqStep(x, y, h) {
 // the step only, until the next lock, or in a line from each lock to the next and round the loop's end. The mixer has
 // lanes too: its level, pan and sends, and its mute, which is only ever a lock.
 const laneAdd = new Map();                               // the lanes added by hand and still empty, a clip at a time ("t:c" -> ["inst:param"])
-let lastSet = null;                                      // the last value turned: { t, dv, id }
 const LANEH = 32;
 const LANEW = ["TRIG", "STEP", "HOLD", "GLIDE"];        // how a lane's locks play: the engine's LANE_*
 const LANEWT = ["Trig, as ever: a lock jumps at its step and holds until the next note starts, then the track's own value again", "Step: it plays by itself. It jumps, holds for its own step only, and goes back. A short stab, whatever the notes do", "Hold: it plays by itself. It jumps and stays until the next lock. The track's own value is not heard while the clip plays", "Glide: it plays by itself, moving in a line from each lock to the next, and from the loop's last round to its first. This is what recording a knob writes"];
@@ -649,7 +652,7 @@ function padWatch() {
   for (let l = 0; l < NPAD; l++) { const n = L[l * 8 + 7]; if (!fresh && n !== padSeen.n[l]) padAt[l] = performance.now(); padSeen.n[l] = n; }
   if (fresh) { padSeen.t = sel.t; padAt.fill(0); }
 }
-let padRects = [], rackBank = 0, rackSeen = -1, bankWait = { b: -1, t: 0 }, altHeld = false, cmdHeld = false, shiftHeld = false;
+let padRects = [], rackBank = 0, rackSeen = -1, bankWait = { b: -1, t: 0 };
 const CMDKEY = /Mac|iPhone|iPad/.test(navigator.platform || "") ? "Cmd" : "Ctrl";
 // A pad let go over another: the two change places, so one let go over an empty pad has moved; with Alt held the other
 // becomes a copy of it (as Live's Drum Rack does both). The sounds this page keeps for pads go the same way, in send().

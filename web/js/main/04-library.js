@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
 // distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
+let layWaits = [];      // [{ id, t, spot, place, name, until, again, ans }]
+let doneWaits = [];      // what follows a command done
 // ---------------------------------------------------------------- your presets and kits (js/library.js, docs/M0-AUDIT.md 28)
 // A preset is one synth's or one effect's settings under a name; a kit is a Drum Rack whole. They are a person's own,
 // not a project's: this browser keeps them whichever project is open and wherever the engine runs, and they go into
 // a project by a command. EDIT saves one, the browser lists them, FILE hands the whole library out as one file.
-let library = { presets: [], kits: [] }, pendingKit = null, kitBusy = false;
+let pendingKit = null, kitBusy = false;
 const keepLibrary = () => { if (!FRESH) kvPut("library", library); };
 const trackName = (t) => (t < 0 ? SNAME[-1 - t] : names[t] || "TRACK " + (t + 1));      // (a return's or the master's, the lane owner below 0: 274)
 const chosenEffect = () => seldev.startsWith("ins") && !showMaster ? +seldev.slice(3) : -1;
@@ -388,7 +391,6 @@ function presetsFor(key) {
 // What a right-click on a device's header opens: save what it holds as yours, and your own that could take its place
 // what a track's instrument holds is called, where it has a name of its own: a kit's, or a preset's
 const devName = (t) => (model && model.tracks[t] && model.tracks[t].dname) || "";
-let devHeadAt = null;                                   // where the chosen device's header was drawn last: a name asked for from a menu at the top is typed there
 let devMenuAt = null;                                   // where a device's menu was opened: its name is written there, on the device, not at the row's left end
 const devNameAt = () => { const at = devMenuAt; devMenuAt = null; return at ? [Math.max(0, Math.min(at.x - BWID - 30, W - 88)), at.y - 5] : devHeadAt ? [Math.min(devHeadAt.x - BWID, W - 88), devHeadAt.y] : [0, TABY + TABH + 2]; };      // (used once: a save asked for from the EDIT menu has no device under the pointer)
 function devRename(t, what) {
@@ -447,7 +449,7 @@ function deviceMenu(key, title) {
 // One thing is remembered at a time: a clip, a track, a device as it stands (with the sound it plays) or a kit. Cmd or
 // Ctrl with C copies what was last pressed: a track's header is the track, a clip's slot the clip, a device the device.
 // V pastes onto what is chosen now. A paste is the engine's own command, so undo takes it back (a kit asks first).
-let focusKind = "clip", gridFocus = false;               // gridFocus: the session's slots were what was last pressed, so Delete means the chosen clip
+let focusKind = "clip";
 // A clip copied or cut is the clip as it was then (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366): the engine holds a copy of it (CLIP_HOLD),
 // outside the project and its undo, which pastes as often as wanted whatever happens to its slot after; forgotten with the project
 function copyClip(t, c) {
@@ -692,7 +694,6 @@ function hand(blob, name) {                             // a file for the person
 // The song as a sound file. A second copy of the engine plays the project as fast as it can, away from the speakers:
 // the arrangement from its first bar to its last if it holds anything, else eight bars of what each track is playing.
 // stems: a file for each track and return instead, all as long, from what each gives the master (docs/M0-AUDIT.md 579, 580)
-let runSeen = null;                                    // which launch of the engine's host this page last met (599)
 let rendering = false, renderStop = false;              // renderStop: called off, by Esc or the FILE menu
 // A stem's WAV file made as it is rendered (docs/M0-AUDIT.md 599): its frames go into pieces of two megabytes, each handed to the browser as a Blob, which need not keep it in
 // memory, so a long song's ten stems are never all held here. Its length is known beforehand
@@ -1002,7 +1003,6 @@ function drawRes() {
 }
 // The top bar: the menus, the transport with record, the tempo, where the music is, the key, then the two views,
 // how hard the audio thread is working, and the Move.
-let NOTEN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], SCALEN = ["MAJOR", "MINOR"];
 function fileMenu(x) {
   openMenu(x, 22, "FILE", [
     { label: "NEW PROJECT", tip: "An empty project. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
