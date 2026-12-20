@@ -18925,3 +18925,32 @@ Tests: `app-test` (a song opened and changed, its copy as it was after two saves
 SAFETY COPY gives `default_SAFE` with its sound, the emptied one left as it was; save incremental `_1`, `_2`, each before keeping its file; a forty-letter name numbered to 36 and `_1`, and its safety copy opened twice, to 35 and `_SAFE`, then 31 and `_SAFE_1`; a spoiled file not kept; forgotten
 with its copy; at the next start the open project's file kept as it was then). With beta 24's `core/`, seven of them fail. `libtest` (the store alone: none with no file, untouched by two saves, the names, gone when
 forgotten). Self-test `safe607` (the rows, where they are and are not, their tips, what each asks and says). `locktest` 483 reads the list's answer with `"safe"` after it.
+
+## 608. An audio clip in the session is named by its sound; Cmd+E splits, Cmd+D duplicates (beta 25)
+
+From an outside review of audio tracks, its items 9 and 12: the session's slots of audio clips read `1`, `2`, `3` where Live names a clip by its sound, and Cmd+E and Cmd+D did nothing.
+
+**A clip named by its sound.** One rule, `clipName` by way of `slotName` and `clipSound` (`05-session.js`): a clip's own name wins; else, for a clip that plays a sound, that sound's name as its device shows it
+(`soundName`); else `CLIP n`, or the number where a slot is narrow, as before. Nothing is stored: a name given still wins, and cleared the sound's name is back.
+- Where: the slot's text and its tip, the arrow keys' words, the words of a launch by Enter, a dragged clip's label, the clip's right-click title (a used slot's now says its name, as a return's did), the clip view's header,
+  and the phone's slots.
+- An arranger item linked to a session clip uses the same function, so it reads the sound's name too, as its slot does. An item's own clip keeps the name it was given, as before.
+- Left: the lower part's tab bar still says `CLIP n` beside the track's name, as it did for a clip with a name given; the Move's screen is not changed in this round.
+
+**Cmd+E and Cmd+D** (Ctrl on Windows and Linux; `18-phone-frame-fingers.js`, `keySplit` and `keyDup`). Both are kept from the browser (`preventDefault`: no bookmark, no find), do nothing while a name or the
+browser's FIND is typed, and are refused with `WRITING_WHY` while the session is written to the arrangement. What is chosen is what Delete takes: the timeline last pressed, several items (`manyItems`) or one (`arrChosen`).
+- Cmd+E splits each chosen item the playhead lies inside, not on its edge, at the playhead: one item by `ARR_EDIT` op 3, as SPLIT HERE, with its words; several by the new `ARR_GROUP` op 5, one step of undo
+  (`<n> ITEMS ARE SPLIT AT ...`, or the one item's words when only one of them holds the playhead). Inside none: `THE PLAYHEAD IS NOT INSIDE THE CHOSEN ITEM.` (or `ITEMS`); nothing chosen, or not in the arranger:
+  `CHOOSE AN ITEM IN THE ARRANGER TO SPLIT IT AT THE PLAYHEAD.`
+- Cmd+D: several items as their DUPLICATE (`manyMove`), one as its DUPLICATE (`ARR_EDIT` op 4); else a pressed slot's clip as the EDIT menu's DUPLICATE THE CLIP (now `clipDup`, `04-library.js`, which the menu
+  calls too); else several notes in the clip view by the notes' own DUPLICATE (copy, then paste after themselves); else `CHOOSE A CLIP OR AN ITEM TO DUPLICATE IT.`
+- The page shows no list of keyboard shortcuts, nor does `docs/WEB.md`: none was made.
+
+**`ARR_GROUP` op 5** (`core/cmd.c` `arr_group`, `core/cmd.def`), the design session's answer: several splits as one step of undo needed it, as `ARR_EDIT` makes a step of its own each time. The blob names the items as
+for the other ops; `d` is the sixteenth. Each named item it lies strictly inside is split there as `ARR_EDIT` op 3 splits one (an own clip's second piece has a clip of its own); the others are left. Room is counted
+first, so a refusal changes nothing. One step of undo, `SPLIT CLIPS`, a timeline each for the rows it touches. Result: how many were split; none: refused, `The playhead is not inside the chosen items`, and no step. The page
+sends it only with two or more items chosen. `tools/clipfuzz.c` draws no `ARR_GROUP`; `cliptest`'s chance runs are left as they were.
+
+Tests: `cliptest` (two items split at once, one with an own clip, one left; one undo brings all back, redo exact; on an edge and outside every one refused, nothing changed, no step), self-tests `names608` (the sound's
+name in the slot's tip, the words, a dragged label; a name given wins, cleared the sound's is back; a clip of notes still `CLIP 1`) and `keys608` (Cmd+E inside, on the edge and outside, one and several, one undo for several;
+Cmd+D on one item, several and a slot; both refused while writing; neither while the name box is open). The ordered run is 89. `sess564` looked for a slot's tip `Clip 1 of ...`; the demo's clip has a name, which its tip now says, so it looks for the slot's name.

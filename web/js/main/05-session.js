@@ -69,7 +69,7 @@ const sselOf = (s) => (model && model.ssel ? model.ssel[s] | 0 : 0);
 // what the arrow keys say of the slot they chose: a track's, and a return's or the master's (P8, docs/M0-AUDIT.md 360)
 function arrowSaid(t2, c2) {
   const T2 = tr(t2), has = model && clipOf(model, t2, c2) && (clipOf(model, t2, c2).notes.length > 0 || T2.type === 3 && clipOf(model, t2, c2).au);
-  say(trackName(t2) + ", " + ((cnames[t2] && cnames[t2][c2]) || "SLOT " + (c2 + 1)) + (T2.clip === c2 ? ", PLAYING. ENTER STOPS IT." : has ? ". ENTER LAUNCHES IT." : ", EMPTY. ENTER STOPS THE TRACK."));
+  say(trackName(t2) + ", " + (slotName(t2, c2) || "SLOT " + (c2 + 1)) + (T2.clip === c2 ? ", PLAYING. ENTER STOPS IT." : has ? ". ENTER LAUNCHES IT." : ", EMPTY. ENTER STOPS THE TRACK."));
 }
 function stripArrowSaid(s, k) {
   const st = stripSt(s), used = st.used >> k & 1;
@@ -320,7 +320,7 @@ function drawSession() {
     for (let k = rowTop; k < Math.min(ROWS, rowTop + VIS); k++) {
       const y = rowY(k), used = (T.used >> k & 1) | (madeOf(t) >> k & 1), pl = slotPlays(t, T.clip, k), on = pl === "session", cue = T.queued === k, me = isSel && sel.c === k, lit = on || (cue && blink);
       // the clip itself chooses it, to edit; its button on the left plays or stops it
-      const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: used ? "Clip " + (k + 1) + " of " + name + (pl === "arr" ? ARRTIP : "") + (me ? ", chosen. Double-click for its notes" : ". Click to choose it; double-click for its notes") + ". Drag it to another slot to move it; with Alt, to copy it"
+      const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: used ? (slotName(t, k) || "Clip " + (k + 1)) + " of " + name + (pl === "arr" ? ARRTIP : "") + (me ? ", chosen. Double-click for its notes" : ". Click to choose it; double-click for its notes") + ". Drag it to another slot to move it; with Alt, to copy it"
         : "Empty slot" + (me ? ", chosen. Double-click for a new clip in it" : ". Click to choose it; double-click for a new clip in it"), click: () => select(t, k), dbl: () => { select(t, k); if (!used) newClip(t, k); ui.tab = 1; },
         drag: () => clipCarry(t, k), drop: clipDrop, end: () => { if (carry && carry.clip) carry = null; },     // (dragged to another slot: 369)
         menu: () => clipMenu(t, k) });
@@ -343,7 +343,7 @@ function drawSession() {
         if (fol) folMark(x, y, ink);                     // FOLLOW does something: an arrow that turns down
         else if (CW >= 86 && T.type === 3) [3, 7, 5, 8, 4].forEach((bh, i) => rect(x + CW - 15 + i * 2, y + ((ROW - bh) >> 1), 1, bh, fade(PAPER, 0.45)));     // a clip of sound
         else if (CW >= 86) for (let i = 0; i < 9; i++) rect(x + CW - 14 + (i % 3) * 3, y + ((ROW - 8) >> 1) + ((i / 3) | 0) * 3, 2, 2, fade(PAPER, 0.45));     // a clip of steps
-        const cn = cnames[t] && cnames[t][k];
+        const cn = slotName(t, k);
         ntext(x + bw + 7, y + ty, String(cn ? cn : CW >= 66 ? "CLIP " + (k + 1) : k + 1), ink, CW - bw - 10 - (fol ? 10 : CW >= 86 ? 14 : 0));      // (its name cut ten dots sooner for the sign)
       } else {                                          // an empty slot: a dark block. On the armed track it has a record button, as Live's has
         fillr(x + 2, y + 1, CW - 5, ROW - 2, over ? GREY : OFF);
@@ -526,7 +526,7 @@ function newClip(t, k) {
 }
 function deleteClip(t, k) {                             // the slot empty again; a clip that plays is stopped first. Undo brings it back
   if (!((tr(t).used | madeOf(t)) >> k & 1)) return say("SLOT " + (k + 1) + " OF " + trackName(t) + " IS EMPTY ALREADY.");
-  const nm = t < 0 ? clipName(t, k) : (cnames[t] && cnames[t][k]) || "CLIP " + (k + 1);
+  const nm = clipName(t, k);
   if (tr(t).clip === k) send("w_launch", t, -1);
   send("w_clipop", t, k, 0);
   say(nm + " OF " + trackName(t) + " DELETED. UNDO BRINGS IT BACK.");
@@ -595,7 +595,7 @@ function clipDrop() {
 function clipMenu(t, k) {
   const used = (tr(t).used | madeOf(t)) >> k & 1, on = tr(t).clip === k, sx = t < 0;
   if (sx) selectStrip(-1 - t, k); else select(t, k);
-  openMenu(mouse.x, mouse.y, (sx ? clipName(t, k) : "CLIP " + (k + 1)) + " OF " + trackName(t), [
+  openMenu(mouse.x, mouse.y, (sx || used ? clipName(t, k) : "CLIP " + (k + 1)) + " OF " + trackName(t), [
     { label: "RENAME", tip: "Give this clip a name of up to eleven letters", pick: () => nameClip(t, k) },     // (this slot, whatever the engine has chosen by the pick: V6, 334)
     { label: on ? "STOP" : "PLAY", tip: on ? "Stop " + trackName(t) : used ? "Play this clip" : "Play this empty slot: the track falls silent", pick: () => send("w_launch", t, on ? -1 : k) },
     { label: "COPY", tip: "Remember this clip as it is now, to paste it into another slot. " + CMDKEY + "+C does the same with its slot chosen", pick: () => copyClip(t, k) },
@@ -915,7 +915,11 @@ nameIn.style.cssText = "position:absolute;left:0;top:0;width:120px;height:20px;b
 document.body.appendChild(nameIn);
 let edit = null;
 let clipboard = null;      // the clip last copied
-const clipName = (t, c) => t < 0 ? sclipName(-1 - t, c) : c >= 16 ? (model && clipOf(model, t, c).name) || "OWN CLIP" : (cnames[t] && cnames[t][c]) || "CLIP " + (c + 1);      // (an own clip keeps the name it had)
+// A session clip's name (608): its own name wins; else, for a clip that plays a sound, that sound's name, as its device shows it; "" for
+// neither, where each place puts CLIP n, SLOT n or the number. Nothing is stored: renaming still wins, and a name cleared brings the sound's back
+const clipSound = (t, c) => { const a = model && t >= 0 && t < 8 && clipOf(model, t, c).au, path = a && (model.tracks[t].sounds || [])[a[0] - 1]; return path ? soundName(CAT, path) : ""; };
+const slotName = (t, c) => (cnames[t] && cnames[t][c]) || clipSound(t, c);
+const clipName = (t, c) => t < 0 ? sclipName(-1 - t, c) : c >= 16 ? (model && clipOf(model, t, c).name) || "OWN CLIP" : slotName(t, c) || "CLIP " + (c + 1);      // (an own clip keeps the name it had)
 // Where a name is typed when its caller has no place of its own for it (docs/M0-AUDIT.md 109): over the thing that was
 // pressed or right-clicked to ask for it, a row of the browser at its name. nameSpot: that thing, as it was drawn.
 function spotAt(key) {

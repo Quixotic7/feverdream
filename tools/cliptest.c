@@ -1248,6 +1248,23 @@ static void test_strips(void)
         n = put5(bl, 0, 1, 112), n = put5(bl, n, 2, 130);
         ok(".. all or none: one named before bar 1 refuses them all, nothing changed", group_round(FC_ARR_GROUP, -1, -1, 0, -120, 0, bl, n * 5) == 0 && !strcmp(R.err, "An item cannot start before bar 1, or past the timeline's end"), R.err);
         ok(".. and one moved off the tracks", group_round(FC_ARR_GROUP, -1, -1, 0, 0, 6, bl, n * 5) == 0, R.err);
+        fresh();                                        /* split at one sixteenth (608): the items it lies inside, an own one's second piece with a clip of its own; the rest left */
+        notes(1, 2, 3), notes(2, 0, 2);
+        CX(FC_ARR_LAY, 1, -1, -1, 0, 16, 2, 0), CX(FC_ARR_LAY, 1, -1, -1, 32, 16, 2, 0), CX(FC_ARR_LAY, 2, -1, -1, 32, 32, 0, 0), CX(FC_ARR_EDIT, 2, -1, -1, 32, 6, 0, 0);
+        n = put5(bl, 0, 1, 0), n = put5(bl, n, 1, 32), n = put5(bl, n, 2, 40);
+        x = P.t[2].arr[0].clip;
+        z = group_round(FC_ARR_GROUP, -1, -1, 5, 0, 40, bl, n * 5);
+        UNDO();                                         /* (once more, as sent: its result, and the one step it is) */
+        fd_cmd_apply(&(fd_cmd){ FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 5, 0, 40, 0 }, bl, n * 5, &R);
+        snprintf(why, sizeof why, "%d (%s), result %d; track 2 %d items, track 3 %d items", z, R.err, R.result, P.t[1].na, P.t[2].na);
+        ok("ARR_GROUP 5: two items split at once, one it is not inside left; one step of undo brings all back, redo exact", z == 1 && R.result == 2 && P.t[1].na == 3 && P.t[2].na == 2
+               && m_arr_at(m_tl(&P, 1), 0) >= 0 && P.t[1].arr[m_arr_at(m_tl(&P, 1), 0)].len == 16 && P.t[1].arr[m_arr_at(m_tl(&P, 1), 32)].len == 8 && P.t[1].arr[m_arr_at(m_tl(&P, 1), 40)].len == 8
+               && P.t[1].arr[m_arr_at(m_tl(&P, 1), 40)].clip == 2 && P.t[2].arr[m_arr_at(m_tl(&P, 2), 32)].clip == x && P.t[2].arr[m_arr_at(m_tl(&P, 2), 40)].clip >= FD_NC
+               && P.t[2].arr[m_arr_at(m_tl(&P, 2), 40)].clip != x && P.t[2].arr[m_arr_at(m_tl(&P, 2), 40)].off == 8 && tl_sound(), why);
+        n = put5(bl, 0, 1, 0), n = put5(bl, n, 1, 32);
+        y = u_depth();
+        ok(".. on an item's edge, or outside every one: refused, nothing changed, no step of undo", group_round(FC_ARR_GROUP, -1, -1, 5, 0, 32, bl, n * 5) == 0 && u_depth() == y
+               && !strcmp(R.err, "The playhead is not inside the chosen items") && group_round(FC_ARR_GROUP, -1, -1, 5, 0, 100, bl, n * 5) == 0, R.err);
         fresh();
         notes(1, 2, 3);                                 /* held, taken out, and pasted: the clips with them, whatever has come of the timeline since */
         CX(FC_ARR_LAY, 1, -1, -1, 0, 16, 2, 0), CX(FC_ARR_LAY, 1, -1, -1, 32, 16, 2, 0), CX(FC_ARR_EDIT, 1, -1, -1, 32, 6, 0, 0);
