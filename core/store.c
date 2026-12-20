@@ -293,7 +293,9 @@ static void write_head(FILE *f, const fd_project *p)
     fprintf(f, "]");
     if (p->rlv[0] != 0.8f || p->rlv[1] != 0.8f || p->rpn[0] != 0.5f || p->rpn[1] != 0.5f || p->rmute || p->rnone)     /* the returns' level, pan, mute, an empty first place (docs/M0-AUDIT.md 227): a file without it is at unity */
         fprintf(f, ",\n\"strips\":[%.4f,%.4f,%.4f,%.4f,%d,%d]", (double)p->rlv[0], (double)p->rlv[1], (double)p->rpn[0], (double)p->rpn[1], p->rmute & 3, p->rnone & 3);
-    fprintf(f, ",\n\"dw\":1,\"afol\":%d,\"rlanes\":%d", p->afol & FD_AFOL_ALL, p->rlanes != 0);     /* (rlanes: knob moves into the lanes, 518) */     /* (which follow their arrangement, a bit each, 8 + s a strip: 517) */                      /* DELAY, REVERB and CHORUS's DRY/WET, the returns' places alike: brought over (233) */
+    fprintf(f, ",\n\"dw\":1,\"afol\":%d,\"rlanes\":%d", p->afol & FD_AFOL_ALL, p->rlanes != 0);
+    if (p->tsec)                                        /* TIME in seconds (610): a file without it reads in bars and beats */
+        fprintf(f, ",\"tsec\":1");     /* (rlanes: knob moves into the lanes, 518) */     /* (which follow their arrangement, a bit each, 8 + s a strip: 517) */                      /* DELAY, REVERB and CHORUS's DRY/WET, the returns' places alike: brought over (233) */
     {   /* the strips' clips, where any was edited or chosen (docs/M0-AUDIT.md 230); in the head, so a change of them reaches a page's copy (237): a project without them writes the same file as before */
         int s2, any = 0, c;
         for (s2 = 0; s2 < 3; s2++)
@@ -2175,6 +2177,7 @@ static int parse(fd_project *p, char *text, long sz)
     }
     m_lane_fix(p);                                      /* each lane's way of moving, from its value as the devices now are (516) */
     p->rlanes = (uint8_t)(jnum(root, "rlanes", 0) != 0);     /* (knob moves into the lanes, or the clips: 518) */
+    p->tsec = (uint8_t)(jnum(root, "tsec", 0) != 0);   /* (TIME in seconds; a file from before, bars and beats: 610) */
     p->afol = raw >= 5 && jget(root, "afol") ? (uint16_t)((int)jnum(root, "afol", FD_AFOL_ALL) & FD_AFOL_ALL) : FD_AFOL_ALL;     /* which follow their arrangement, as
                                                            saved; a file before: every one (pure Live: answer 10, 517) */
     {                                                   /* no id is ever given twice: the next one is past every one the file holds */

@@ -1826,6 +1826,15 @@ static void test_follow(void)
     d = P.afol;
     snprintf(why, sizeof why, "after a scene %x, STOP_ALL %x, the master's SCLIP %x, return B's LAUNCH %x", a, b, c, d);
     ok("a scene and STOP_ALL take every track and strip to its session; a strip's launch takes it alone", !a && !b && c == (FD_AFOL_ALL & ~(1u << (FD_NT + 2))) && d == (FD_AFOL_ALL & ~(1u << (FD_NT + 1))), why);
+    /* ARR_BACK with a track or a strip given (the arranger on the Move, engine work 3): only that one comes back; the others stay on their session */
+    C(FC_SCENE, -1, -1, 0, 0, 0, 0);
+    a = C(FC_ARR_BACK, 2, -1, 0, 0, 0, 0);
+    b = C(FC_ARR_BACK, FD_NT + 1, -1, 0, 0, 0, 0);
+    c = C(FC_ARR_BACK, FD_NT + 3, -1, 0, 0, 0, 0);
+    d = P.afol;
+    C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "after a scene: track 3 back %x, return B back %x, past the strips %d (afol %x); none given %x", a, b, c, d, P.afol);
+    ok("ARR_BACK with a track brings back that one alone, a strip by FD_NT + s; none given brings back all", a == 1u << 2 && b == (1u << 2 | 1u << (FD_NT + 1)) && d == b && c == -1000 && P.afol == FD_AFOL_ALL, why);
     /* ARR_MODE, kept for old pages: 0 every one to its session, 1 back */
     C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
     a = P.afol;
@@ -1888,6 +1897,76 @@ static int touch(int t, int dv, int id, int on)
     const fd_cmd k = { FC_LANE_TOUCH, 0, 0, (int16_t)t, -1, (int16_t)dv, -1, on, id, 0, 0 };
     return fd_cmd_apply(&k, 0, 0, &R) ? R.result : -1000;
 }
+/* a ramp in a lane (ARR_RAMP; the arranger on the Move, decided 5: 612) */
+static int ramp(int t, int lane, int a, int d, int bend, float end, const float *start, int flags)
+{
+    const fd_cmd k = { FC_ARR_RAMP, (uint16_t)flags, 0, (int16_t)t, -1, -1, (int16_t)lane, a, bend, d, end };
+    return fd_cmd_apply(&k, start, start ? 4 : 0, &R) ? R.result : -1000;
+}
+static float lane_at(int t, int lane, float pos)
+{
+    int has;
+    return m_apt_value(m_tl(&P, t), lane, pos, 0, &has);
+}
+static void test_ramp(void)
+{
+    char why[600];
+    static fd_tline before, after;
+    const float zero = 0.0f, half = 0.5f;
+    int lane, n0, n1, n2, n3, u0, ex, gone30, r1, r2, r3, r4, r5, ml, sl;
+    float straight, early25, early50, late50, late25, mutes[3];
+    fresh();
+    lane = C(FC_ARR_ALANE, 1, -1, 0, MX_LEVEL, 0, 0);
+    C(FC_ARR_LANE, 1, -1, 0, MX_LEVEL, 0, 0.2f);
+    C(FC_ARR_LANE, 1, -1, 0, MX_LEVEL, 30, 0.9f);       /* (a point inside the ramp, to be replaced) */
+    n0 = ramp(1, lane, 16, 48, 0, 1.0f, 0, 0);          /* straight, from what the lane holds at 16 */
+    straight = lane_at(1, lane, 32);
+    gone30 = 1;
+    for (ex = 0; ex < P.t[1].tl.napt; ex++)
+        if (P.t[1].tl.apt[ex].pos == 30)
+            gone30 = 0;
+    snprintf(why, sizeof why, "points %d (0, 16 and 48); at 32 %.4f (0.7867: from 0.5733 at 16, between 0.2 at 0 and 0.9 at 30, to 1); the point at 30 gone %d", n0, (double)straight, gone30);
+    ok("ARR_RAMP straight: a point at each end, from what the lane held at its start, the points between replaced", n0 == 3 && fabsf(straight - (0.2f + 0.7f * 16 / 30 + (1.0f - 0.2f - 0.7f * 16 / 30) * 0.5f)) < 1e-4f && gone30, why);
+    u0 = u_depth();
+    before = P.t[1].tl;
+    n1 = ramp(1, lane, 16, 48, 100, 1.0f, &zero, 0);    /* rises early */
+    early25 = lane_at(1, lane, 24), early50 = lane_at(1, lane, 32);
+    after = P.t[1].tl;
+    UNDO();
+    ex = !memcmp(&P.t[1].tl, &before, sizeof before);
+    REDO();
+    ex = ex && !memcmp(&P.t[1].tl, &after, sizeof after);
+    n2 = ramp(1, lane, 16, 48, -100, 1.0f, &zero, 0);   /* rises late */
+    late25 = lane_at(1, lane, 24), late50 = lane_at(1, lane, 32);
+    snprintf(why, sizeof why, "+100: %d points, at a quarter %.4f (0.7071), half %.4f (0.8409); one step %d, undone and redone exactly %d; -100: %d points, at a quarter %.4f (0.0039), half %.4f (0.0625)",
+             n1, (double)early25, (double)early50, u_depth() - u0, ex, n2, (double)late25, (double)late50);
+    ok("ARR_RAMP bent: a point every sixteenth, x to the power 1/4 at +100 (rises early) and 4 at -100 (rises late); one step of undo, exact both ways",
+       n1 == 1 + 33 && fabsf(early25 - 0.70711f) < 1e-3f && fabsf(early50 - 0.84090f) < 1e-3f && ex && u_depth() - u0 == 2
+       && n2 == n1 && fabsf(late25 - 0.00391f) < 1e-3f && fabsf(late50 - 0.0625f) < 1e-3f, why);
+    /* a falling ramp, the mute's lane (0 or 1), refusals with nothing changed, a strip's lane */
+    n3 = ramp(1, lane, 100, 116, 100, 0.0f, &half, 0);
+    ml = C(FC_ARR_ALANE, 1, -1, 0, MX_LMUTE, 0, 0);
+    ramp(1, ml, 0, 8, 0, 1.0f, &zero, 0);
+    {
+        int has;
+        mutes[0] = m_apt_value(&P.t[1].tl, ml, 7, 1, &has);     /* (the mute jumps: held from each point) */
+    }
+    before = P.t[1].tl, u0 = u_depth();
+    r1 = ramp(1, lane, 48, 48, 0, 1.0f, &zero, 0);
+    r2 = ramp(1, lane, 0, 16, 101, 1.0f, &zero, 0);
+    r3 = ramp(1, 9, 0, 16, 0, 1.0f, &zero, 0);
+    r4 = ramp(1, C(FC_ARR_ALANE, 1, -1, 0, MX_PAN, 0, 0), 0, 16, 0, 1.0f, 0, 0);     /* (an empty lane, no start given) */
+    r5 = ramp(1, lane, 0, 3000, 50, 1.0f, &zero, 0);    /* (more points than a track holds) */
+    ex = !memcmp(P.t[1].tl.apt, before.apt, sizeof before.apt) && P.t[1].tl.napt == before.napt && u_depth() == u0 + 1;     /* (+1: the PAN lane made) */
+    sl = C(FC_ARR_ALANE, FD_NT, -1, 0, MX_LEVEL, 0, 0);
+    mutes[1] = (float)ramp(FD_NT, sl, 0, 16, 0, 0.5f, &zero, 0);
+    mutes[2] = lane_at(FD_NT, sl, 8);
+    snprintf(why, sizeof why, "falling: %d points, at a quarter %.4f; the mute's lane at 7: %.2f; refused: %d %d %d %d %d, nothing changed %d; return A: %.0f points, at 8 %.3f",
+             n3, (double)lane_at(1, lane, 104), (double)mutes[0], r1, r2, r3, r4, r5, ex, (double)mutes[1], (double)mutes[2]);
+    ok("ARR_RAMP: falls as it rises, the mute's lane 0 or 1, refused whole (no length, BEND past 100, no lane, no start, no room), a strip's lane too",
+       fabsf(lane_at(1, lane, 104) - (0.5f - 0.5f * 0.70711f)) < 1e-3f && (mutes[0] == 0.0f || mutes[0] == 1.0f) && r1 == -1000 && r2 == -1000 && r3 == -1000 && r4 == -1000 && r5 == -1000 && ex
+       && mutes[1] == 2 && fabsf(mutes[2] - 0.25f) < 1e-4f, why);
+}
 static void test_touch(void)
 {
     char why[400];
@@ -1905,6 +1984,27 @@ static void test_touch(void)
         snprintf(why, sizeof why, "result %d; read back %d; journal %d", a, P.rlanes, u_depth());
         ok("REC_LANES: the project's knob moves into the lanes, saved with it, no step of undo", a == 1 && P.rlanes == 1 && strstr(t1, "\"rlanes\":1") && u_depth() == 0, why);
         free(t1);
+    }
+    /* TIME (610): beats or seconds, the project's, saved only when seconds, no step of undo; a file from before reads as beats */
+    fresh();
+    {
+        char *t0 = text(), *t1;
+        fd_reply rr;
+        const fd_cmd ld = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+        int was, keep, back, wrong;
+        was = C(FC_TIME_SHOW, -1, -1, -1, 0, 0, 0);
+        a = C(FC_TIME_SHOW, -1, -1, 1, 0, 0, 0);
+        keep = C(FC_TIME_SHOW, -1, -1, -1, 0, 0, 0);
+        wrong = C(FC_TIME_SHOW, -1, -1, 2, 0, 0, 0);
+        t1 = text();
+        fd_cmd_apply(&ld, (const uint8_t *)t1, (int)strlen(t1), &rr);
+        b = P.tsec;
+        fd_cmd_apply(&ld, (const uint8_t *)t0, (int)strlen(t0), &rr);
+        back = P.tsec;
+        snprintf(why, sizeof why, "new %d; set %d; asked %d; 2 %d; read back %d; journal %d; a file without it %d (it says tsec: %d)", was, a, keep, wrong, b, u_depth(), back, strstr(t0, "tsec") != 0);
+        ok("TIME_SHOW: seconds or beats, the project's, saved with it only when seconds, no step of undo; a file from before reads as beats",
+           was == 0 && a == 1 && keep == 1 && wrong == -1000 && b == 1 && strstr(t1, "\"tsec\":1") && !strstr(t0, "tsec") && u_depth() == 0 && back == 0, why);
+        free(t0), free(t1);
     }
     /* a value turned and held on a track that follows its arrangement: its lane, a point each sixteenth, no lock; by Touch; one step of undo */
     fresh();
@@ -2827,6 +2927,7 @@ int main(void)
     test_lanes();
     test_follow();
     test_touch();
+    test_ramp();
     test_heard();
     test_pins519();
     test_sclip_own();

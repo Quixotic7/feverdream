@@ -1279,6 +1279,47 @@ static void test_arranger(void)
 }
 
 /* ------------------------------------------------------------------ own clips (docs/mockups/arranger/NOTES.md 1) */
+/* a jump that waits for the launch quantize (ARR_SEEK b 1; the arranger on the Move, decided 12: 611) */
+static void test_jump(void)
+{
+    char why[400];
+    int a, b, c, d, e, wait, at, wb;
+    int64_t line;
+    fresh();
+    C(FC_LAUNCH_AT, -1, -1, LAT_BAR, 0, 0, 0);
+    C(FC_ARR_SEEK, -1, -1, 0, 0, 1, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.5, 0);                                       /* a quarter of the way into bar 1 */
+    line = q_quant();
+    C(FC_ARR_SEEK, -1, -1, 64, 1, 1, 0);                /* to bar 5, at the next bar */
+    a = Q.apos, wait = q_arr_jump_wait(&at);
+    play(1.0, 0);                                       /* three quarters in: not yet */
+    b = Q.apos;
+    play(0.6, 0);                                       /* past the bar line */
+    c = Q.apos, wb = q_arr_jump_wait(0);
+    snprintf(why, sizeof why, "asked at sixteenth %d: waits %d for %d; later %d; past the line %d (the line at tick %lld; now %lld), waits %d", a, wait, at, b, c, (long long)line, (long long)Q.tick, wb);
+    ok("ARR_SEEK b 1 while playing waits for the launch quantize's next line, as a clip launch does", a < 16 && wait && at == 64 && b < 16 && c >= 64 && c < 68 && !wb, why);
+    C(FC_LAUNCH_AT, -1, -1, LAT_BEAT, 0, 0, 0);
+    play(0.1, 0);
+    C(FC_ARR_SEEK, -1, -1, 0, 1, 1, 0);
+    a = Q.apos;
+    play(0.55, 0);                                      /* a beat is 0.5 s */
+    b = Q.apos;
+    C(FC_LAUNCH_AT, -1, -1, LAT_ONCE, 0, 0, 0);
+    C(FC_ARR_SEEK, -1, -1, 32, 1, 1, 0);
+    c = Q.apos;
+    C(FC_LAUNCH_AT, -1, -1, LAT_BAR, 0, 0, 0);
+    C(FC_ARR_SEEK, -1, -1, 96, 1, 1, 0);
+    C(FC_ARR_SEEK, -1, -1, 48, 0, 1, 0);                /* a plain seek: at once, and the wait gone */
+    d = Q.apos, wb = q_arr_jump_wait(0);
+    C(FC_ARR_SEEK, -1, -1, 80, 1, 1, 0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);                     /* stopped while it waits: it lands */
+    e = Q.apos;
+    C(FC_ARR_SEEK, -1, -1, 112, 1, 1, 0);               /* the clock stopped: at once */
+    snprintf(why, sizeof why, "by the beat: %d then %d; at once: %d; a plain seek over a wait: %d (waits %d); stopped while waiting: %d; asked while stopped: %d (waits %d)",
+             a, b, c, d, wb, e, Q.apos, q_arr_jump_wait(0));
+    ok("the jump: by the beat, at once, given way to a plain seek, landed by a stop, and at once with the clock stopped", a > 16 && b < 4 && c == 32 && d == 48 && !wb && e == 80 && Q.apos == 112 && !q_arr_jump_wait(0), why);
+}
 static void test_own(void)
 {
     char why[300];
@@ -3618,6 +3659,7 @@ static const struct { const char *name; void (*fn)(void); } TESTS[] = {
     { "returns", test_returns },
     { "session", test_session },
     { "arranger", test_arranger },
+    { "jump", test_jump },
     { "own", test_own },
     { "lanes_own", test_lanes_own },
     { "bake_fx", test_bake_fx },

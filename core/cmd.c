@@ -1581,6 +1581,7 @@ static int sx_clip_op(const fd_cmd *k)
     case FC_CLIP_MOVE:                                  /* (its clip dragged to another slot, as a track's: 369) */
     case FC_ARR_PUT: case FC_ARR_DEL: case FC_ARR_MOVE: case FC_ARR_LANE: case FC_ARR_LAY: case FC_ARR_EDIT: case FC_ARR_VIEW:     /* (its timeline, as a track's: 515) */
     case FC_ARR_ALANE: case FC_ARR_SPAN: case FC_LANE_TOUCH:   /* (its lanes: 516, 518) */
+    case FC_ARR_RAMP:                                   /* (a ramp in one of them: 612) */
     case FC_TRACK_COPY:                                 /* (a return made a copy of the other whole: 276) */
     case FC_STEP_TOOL:                                  /* (the Move's clip tools on a return's or the master's clip: 278) */
     case FC_KIT_LOAD:                                   /* (an effects rack loaded on a return or the master: 281; any other kit or rack is refused there) */
@@ -2753,6 +2754,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             touch_project();
         q_arr_mode(k->a);
         break;
+    case FC_TIME_SHOW:                                  /* TIME, bars and beats or minutes and seconds: the Move's readings alone; the project's, no step of undo (610) */
+        if (k->a < -1 || k->a > 1)
+            return refuse(r, "No such way to show time");
+        if (k->a >= 0 && P.tsec != (k->a != 0))
+            P.tsec = (uint8_t)(k->a != 0), touch_project();
+        r->result = P.tsec;
+        break;
     case FC_REC_LANES:                                  /* knob moves into the lanes (1) or into the clips (0): the project's, no step of undo (518) */
         if (k->a < 0 || k->a > 1)
             return refuse(r, "No such way to record knob moves");
@@ -2762,16 +2770,27 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             q_touch_end();
         r->result = P.rlanes;
         break;
-    case FC_ARR_BACK:                                   /* BACK TO ARRANGEMENT: every track and strip follows its arrangement again, from the playhead's place (517) */
-        if (P.afol != FD_AFOL_ALL)
-            touch_project();
-        q_arr_mode(1);
+    case FC_ARR_BACK:                                   /* BACK TO ARRANGEMENT: every track and strip follows its arrangement again, from the playhead's place (517);
+                                                           t given, that one alone (the arranger on the Move, engine work 3: 609) */
+        if (t >= FD_NT + 3)
+            return refuse(r, "No such track");
+        if (t >= 0) {
+            if (!(P.afol >> t & 1))
+                touch_project();
+            q_arr_follow(t, 1);
+        } else {
+            if (P.afol != FD_AFOL_ALL)
+                touch_project();
+            q_arr_mode(1);
+        }
         r->result = P.afol;
         break;
     case FC_ARR_SEEK:
         if (rc_cut())                                   /* the playhead moved: what was recorded up to here is laid where it was (593) */
             rec_land();
-        if (k->d == 1)
+        if (k->b == 1)                                  /* waits for the launch quantize while playing (611) */
+            q_arr_jump(k->d == 1 ? k->a : k->a * 16);
+        else if (k->d == 1)
             q_arr_seek16(k->a);
         else
             q_arr_seek(k->a);
@@ -5832,6 +5851,51 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             u_push_arr(g_name ? g_name : "CLEAR LANE", t);
         m_apt_clear(tr, k->pad, k->a, k->d > 65536 ? 65536 : k->d);
         r->result = n0 - tr->napt;
+        touch_arr(t);
+        break;
+    }
+    case FC_ARR_RAMP: {                                 /* a ramp in a lane, as points (the arranger on the Move, decided 5: 612). A step of undo */
+        fd_tline *tr = m_tl(&P, t);
+        const int lane = k->pad, a = k->a, d = k->d, bend = k->b;
+        const int jump = lane >= 0 && lane < tr->nal && (tr->al[lane].inst ? tr->al[lane].jump : tr->al[lane].param == MX_LMUTE);
+        const float p = powf(4.0f, (float)-bend / 100.0f);     /* BEND: the share of the way gone at x of it is x to the power p (4 at -100, 1 at 0, 1/4 at +100) */
+        float s, e = k->v;
+        int i2, n = 0, x;
+        if (lane < 0 || lane >= tr->nal)
+            return refuse(r, "No such lane on the timeline");
+        if (a < 0 || d <= a || d > 65535)
+            return refuse(r, "A ramp goes from one place on the timeline to a later one");
+        if (bend < -100 || bend > 100)
+            return refuse(r, "BEND goes from -100 to 100");
+        if (nblob >= 4)
+            memcpy(&s, blob, 4);
+        else {
+            int has;
+            s = m_apt_value(tr, lane, (float)a, jump, &has);
+            if (!has)
+                return refuse(r, "The lane has no value there: give the ramp its start");
+        }
+        if (!(s == s) || !(e == e))
+            return refuse(r, "That is not a number");
+        for (i2 = 0; i2 < tr->napt; i2++)               /* (the points it replaces, for the room) */
+            n += tr->apt[i2].lane == lane && tr->apt[i2].pos >= a && tr->apt[i2].pos <= d;
+        if (tr->napt - n + (bend ? d - a + 1 : 2) > FD_NAPT)
+            return refuse(r, "That track's lanes on the timeline have no room for another point");
+        if (!(k->flags & FD_CF_CONT))
+            u_push_arr(g_name ? g_name : "RAMP", t);
+        m_apt_clear(tr, lane, a, d + 1);
+        for (x = a; x <= d; x += bend ? 1 : d - a) {    /* (straight: its two ends, a line between them) */
+            const float f = (float)(x - a) / (float)(d - a);
+            float pv = s + (e - s) * (x == d ? 1.0f : powf(f, p));
+            if (tr->al[lane].inst) {                    /* a device's value: kept within what it can be, as ARR_LANE keeps it */
+                const fd_param *q = lane_param(t, tr->al[lane].inst, tr->al[lane].param);
+                if (q)
+                    pv = q->kind == K_CONT ? (pv < 0 ? 0 : pv > 1 ? 1 : pv) : pv < q->min ? q->min : pv > q->max ? q->max : (float)(int)(pv + 0.5f);
+            } else if (tr->al[lane].param == MX_LMUTE)
+                pv = pv > 0.5f ? 1.0f : 0.0f;
+            m_apt_set(tr, x, lane, pv);
+        }
+        r->result = tr->napt;
         touch_arr(t);
         break;
     }

@@ -18954,3 +18954,48 @@ sends it only with two or more items chosen. `tools/clipfuzz.c` draws no `ARR_GR
 Tests: `cliptest` (two items split at once, one with an own clip, one left; one undo brings all back, redo exact; on an edge and outside every one refused, nothing changed, no step), self-tests `names608` (the sound's
 name in the slot's tip, the words, a dragged label; a name given wins, cleared the sound's is back; a clip of notes still `CLIP 1`) and `keys608` (Cmd+E inside, on the edge and outside, one and several, one undo for several;
 Cmd+D on one item, several and a slot; both refused while writing; neither while the name box is open). The ordered run is 89. `sess564` looked for a slot's tip `Clip 1 of ...`; the demo's clip has a name, which its tip now says, so it looks for the slot's name.
+
+## 609. One track back to its arrangement (the arranger on the Move, engine work 3)
+
+On the Move a second click of a chosen track button brings that track back to its arrangement (`docs/mockups/arranger-move/NOTES.md`, decided 13). `ARR_BACK` brought back every one.
+- `ARR_BACK` with t a track, or `FD_NT` + s a strip, brings back that one alone, from the playhead's place, as `q_arr_follow` does; the others stay on their session. t -1 brings back all, as before:
+  every sender sent -1, so nothing that is sent today changes. A t past the strips is refused, `No such track`. Kept with the project as before (`afol`), no step of undo. Result: the bits of those that follow.
+- The page does not send it with a track yet; `web/js/cmds.js` is unchanged.
+Tests: `cliptest` (after a scene, track 3 back alone, then return B; past the strips refused; none given, all of them).
+
+## 610. TIME: the Move's readings in bars and beats or in minutes and seconds (the arranger on the Move, decided 6)
+
+Testers asked to read places in the song in seconds. The owner decided it changes the readings alone; the grid stays in sixteenths and bars, so the engine needs no seconds of its own: one tempo for the song turns
+a sixteenth into time.
+- `TIME_SHOW` (138): a 1 seconds, a 0 bars and beats, -1 asks. Kept with the project as `"tsec":1`, written only when it is seconds: a file from before, and every project that never set it, read as bars and beats,
+  and write the same file as before. An older build reads past the key. No step of undo, as `REC_LANES`; refused past 1.
+- Read by the Move alone (`P.tsec`). The page keeps it with the project and does not read it; its own switch needs a design of its own (NOTES.md). `web/js/cmds.js` is unchanged.
+- The project's format stays 6: nothing an older build reads changes meaning.
+Tests: `cliptest` (new 0; set; asked; 2 refused; saved and read back; a file without it reads 0; no step of undo), `cmdtest`'s session.
+
+## 611. A jump that waits for the launch quantize (the arranger on the Move, decided 12)
+
+The owner decided that a step clicked in the Move's arranger while playing moves the playhead on the project's launch quantize, the step blinking until then. A seek went at once.
+- `ARR_SEEK` with b 1 (`q_arr_jump`, `core/seq.c`): while the clock runs the playhead goes to its place on the next line of the project's LAUNCH AT, the same line a clip launched then would begin on (`q_quant`,
+  the beat's, or at once). From that tick the arrangement plays from there, each item part way in as a seek gives it. With the clock stopped, or LAUNCH AT at once, it goes at once. d 1 a sixteenth, else a bar, as before.
+- One waits at a time: another jump takes its place; a plain seek, and PLAY from the top, put it away; a stop lands it where it was going.
+- `q_arr_jump_wait` says whether one waits and where, for the Move's blinking step. It is the engine's running state: nothing of it is saved, and it is no step of undo.
+- As with a plain seek, sound being recorded onto a timeline (593) ends when the jump is asked, not when it lands.
+- Every sender sent b 0; nothing sent today changes. The page does not send b 1.
+Tests: `seqtest jump` (by the bar, waiting until past the line and landing within a sixteenth of it; by the beat; at once; a plain seek over a wait; landed by a stop; at once while stopped).
+
+## 612. A ramp in a lane (the arranger on the Move, decided 5)
+
+The owner chose curves for the Move's lanes as a ramp between two steps: hold a step, press a later one, knob 1 the end value, knob 2 BEND, one step of undo on letting go. Lanes are straight lines
+between points, so a bent ramp is written as points.
+- `ARR_RAMP` (139, NT; t `FD_NT` + s a strip): lane number pad, from sixteenth a to a later sixteenth d, from a start value to the end value v, BEND b from -100 through 0 to +100. The start is the blob,
+  four bytes of a float; with none, what the lane holds at a (refused where it holds nothing there: `The lane has no value there: give the ramp its start`). The Move can always send it.
+- The curve: the share of the way gone at x of it (0 to 1) is x to the power 4^(-b/100): 4 at -100 (rises late: half way it has gone a sixteenth of the way), 1 at 0, 1/4 at +100 (rises early: half way, 0.84
+  of it). A falling ramp falls early or late the same way. A power curve keeps both ends where they are and is the same shape whatever the values.
+- The points from a to d, both ends, are replaced. Straight: a point at each end, the line between them being the ramp. Bent: a point every sixteenth, a to d. Each value is kept within what the
+  lane's value can be, as `ARR_LANE` keeps it (a device's range, a stepped value whole, the mute 0 or 1).
+- One step of undo (`FD_CF_CONT` joins it to the one before, as `ARR_SPAN`). Refused whole, nothing changed, with no such lane, d not after a, BEND past 100, a value not a number, or more points
+  than a track's 2,048. Result: how many points the track has.
+- The page does not send it; `web/js/cmds.js` is unchanged. `clip-fuzz` draws no lane edits, so it has no draw for this.
+Tests: `cliptest` (straight from what the lane held, the point between replaced; +100 and -100 at a quarter and a half; one step, undone and redone exactly; falling; the mute's lane; five refusals
+with nothing changed; return A's lane), `cmdtest`'s session.

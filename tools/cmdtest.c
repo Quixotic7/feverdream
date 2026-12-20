@@ -323,6 +323,10 @@ static void session(void)
     cmd(FC_LANE_TOUCH, 1, -1, DV_MIX, -1, 1, MX_LEVEL, 0, 0, 0, 0, 0);
     cmd(FC_LANE_TOUCH, 1, -1, DV_MIX, -1, 0, MX_LEVEL, 0, 0, 0, 0, 0);
     cmd(FC_ARR_SPAN, 1, -1, -1, 0, 0, 0, 64, 0, 0, 0, 0);
+    {   /* a ramp in a lane (612), bent, from a start given */
+        const float st = 0.25f;
+        cmd(FC_ARR_RAMP, 1, -1, -1, 0, 16, 40, 48, 0.9f, &st, 4, 0);
+    }
     C(FC_REC_LANES, -1, -1, 0, 0, 0, 0);
     C(FC_SCLIP, -1, -1, 0, 2, FD_NC, 0);                /* return A's timeline-only clip chosen, to be edited (answer 17, 519), its length set; its first again */
     C(FC_SCLIP, -1, -1, 0, 3, 12, 0);
@@ -335,6 +339,10 @@ static void session(void)
         ok("a scene takes every track and strip to its session, whether or not its row holds their clip", P.afol == 0, d);
         C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
     }
+    C(FC_SCENE, -1, -1, 0, 0, 0, 0);                    /* one track back alone (609), then all */
+    C(FC_ARR_BACK, 3, -1, 0, 0, 0, 0);
+    C(FC_ARR_BACK, -1, -1, 0, 0, 0, 0);
+    C(FC_TIME_SHOW, -1, -1, 1, 0, 0, 0);                /* TIME in seconds (610) */
     C(FC_LAUNCH, 7, 2, 0, 0, 0, 0);
     C(FC_LAUNCH, 6, 4, 4, 0, 0, 0);
     C(FC_LAUNCH, 6, 5, 2, 0, 0, 0);
