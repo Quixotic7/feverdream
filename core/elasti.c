@@ -273,6 +273,7 @@ void el_serve(void)
 
 /* ------------------------------------------------------------------ the instrument */
 #define NHELD 16
+#define CH1 9                           /* the engine's chord slots used here, eight from this one: those below it end with the track's next note */
 typedef struct {
     _Alignas(16) unsigned char mem[EL_MEM];
     ec_dsp_t *d;
@@ -283,6 +284,7 @@ typedef struct {
     int8_t use, want, turn;             /* use: the place the engine reads now and one, 0 none. want: the one its SAMPLE value names. turn: the place looked at next */
     float bpm;
     int key;                            /* TRIG: how far the note sounding is from middle C */
+    int in;                             /* how much of that is in the pitch the engine has now: a chord note's is counted from it */
     struct { int16_t pitch; uint8_t on, kind; int16_t n; } held[NHELD];        /* kind: 0 the main note, 1 a chord note (n its slot), 2 a slice (n), 3 a loop key (n), 4 the loop played stopped */
     uint32_t lk[4];                     /* the newest note's locks */
     float lv[EL_NP];
@@ -458,7 +460,13 @@ static void params(el_state *s, const fd_inctx *x)
     ec_track_params_default(&p);
     s->mach = (uint8_t)I(EL_MACH);
     p.machine = MACH[s->mach], p.poly = I(EL_POLY);
-    p.pitch = (float)(I(EL_PITCH) + (s->mach == ELM_TRIG ? s->key : 0));
+    {   /* the track's pitch moves with its note, and the engine's chord notes with the track: what they are counted from
+         * moves back as far, so each stays at its own key (docs/M0-AUDIT.md 711) */
+        const int key = s->mach == ELM_TRIG ? s->key : 0;
+        if (key != s->in)
+            ec_dsp_chord_shift(s->d, 0, (float)(s->in - key)), s->in = key;
+    }
+    p.pitch = (float)(I(EL_PITCH) + s->in);
     p.loop_start = V(EL_START) * 1.28f, p.loop_end = V(EL_END) * 1.28f;
     p.range_start = V(EL_RSTART) * 1.28f, p.range_end = V(EL_REND) * 1.28f;
     {                                                   /* STEPS is how long the range lasts (docs/M0-AUDIT.md 111): the engine's own count is for the whole sound */
@@ -529,7 +537,7 @@ static int ready(el_state *s, const fd_inctx *x)
         return 0;
     }
     s->d = ec_dsp_init(s->mem, x->rate);
-    s->bpm = 0, s->run = 0;
+    s->bpm = 0, s->run = 0, s->in = 0;
     memset(&s->cur, 0, sizeof s->cur);
     s->ready = 1;
     return 1;
@@ -659,11 +667,11 @@ static void el_on(void *state, const fd_inctx *x, const fd_noteon *n)
             for (i = 0; i < NHELD; i++)
                 if (s->held[i].on && s->held[i].kind == 1)
                     used |= 1 << s->held[i].n;
-            for (slot = 1; slot <= 8 && (used >> slot & 1); slot++)
+            for (slot = CH1; slot < CH1 + 8 && (used >> slot & 1); slot++)
                 ;
-            if (slot > 8)
+            if (slot >= CH1 + 8)
                 break;
-            ev(s, EC_EV_CHORD_ON, slot, 0, 0, vel, (float)(vali(s, x, EL_PITCH) + up));
+            ev(s, EC_EV_CHORD_ON, slot, 0, 0, vel, (float)(up - s->in));      /* (how far from the track's note: the engine adds the track's pitch, PITCH in it) */
             hold(s, n->pitch, 1, slot);
         }
         break;

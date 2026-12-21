@@ -19682,3 +19682,37 @@ on a screen at least 600 points across its short side, `web/index.html` sets the
 opaque strip of the page's own colour, the whole width and as tall as the status bar, takes the touches behind it. That such a strip stops the blur is what other developers report, not Apple's word. `at()` reads the canvas's own place, so a finger finds its dot.
 In a browser's tab, on the desk and on a phone the class is never set: no padding, no strip, and the picture where it was.
 Test: self-test `home701` (a tab's layout by the numbers; a status bar of 24 points stood in for, the strip, the dots under a finger, and all as it was after). Not seen on an iPad: whether the blur is gone.
+
+## 710. ELASTICAT: each added key of a chord was off by the first key's distance from middle C (beta 27)
+
+On TRIG the first key held sets the track's pitch, PITCH and how far the key is from middle C. Every other key is a chord note of the engine's, whose pitch is given as the distance from the track's and has the track's added to it, all
+the time it sounds (`chord_on`, `chord_render`). `el_on` gave PITCH and how far the key is from middle C. So the first key's distance went in twice, and PITCH too: 57 with 64 gave 57 and 61. With the first key on middle C and PITCH at 0
+it was right. It has been so since chords came (103). The engine's header called that pitch absolute; it says what it is now.
+A chord note is given its distance from the track's note. It follows PITCH, turned or locked, as the first key does. The pitch wheel is a mapping, and PITCH goes in steps, so it never reached ELASTICAT's pitch: as before. The INTRVL
+values are the track's, and the same for each key: as before.
+
+## 711. ELASTICAT: a new first key ended the chord notes still held (beta 27)
+
+The first key let go, the others held on, at their own pitch. But the next key pressed was a first key again: the engine ends a track's chord notes in slots 1 to 8 with its next note, so the keys still held went silent.
+- The chord notes are in slots 9 to 16, which the engine keeps for keys held by hand. Each ends when its own key is let go, or its step's length is over.
+- As the track's pitch goes to the new first key, what the chord notes are counted from goes back as far, in the same moment (`ec_dsp_chord_shift`, an addition of this engine's), so they stay where they are. The same as the machine is
+  turned from TRIG to LOOP under a chord, where the key leaves the track's pitch.
+In a song: a chord note longer than the first of its chord now sounds on under the next step's note, for its whole length, where it was cut off.
+
+Songs with chords on TRIG sound different: right, where the added notes were off, and with the held notes of 711. One note at a time, the first note of a chord, and LOOP, SLICE and S.POLY are as they were. `golden` has no ELASTICAT in it.
+Tests, by what is heard, in `elastitest`: 19 chords of two, three and eight keys, the first below, on and above middle C, pressed at once and apart, and again with the first let go; 120 keys pressed and let go by chance, up to eight held;
+five warps; PITCH before a chord and turned under one; the machine turned. The first four fail without 710, the second also with 710 alone, and the last with 710 alone.
+
+## 712. CASSETTE's crackle fades out when no sound comes in (beta 27, the owner's)
+
+HISS on GATE shut the hiss and not the crackle: a song left open and stopped, with CRACKLE on its master, clicked on by itself.
+- **GATE**: a second after the last sound over the hiss gate's own level (-66 dBFS) the clicks to come get softer, over 4 seconds, to none. With sound again they are back in 50 ms. A gap shorter than the second changes no click. It is
+  counted by the frame, so a block's length does not matter, and it turns down what sets a click off, so one that has begun rings out. New on a stopped track, it is silent until the first sound.
+- **ALWAYS**: hiss and crackle all the time. A project from before GATE was made opens on ALWAYS, and crackles on as it did.
+- The hiss's gate is as it was.
+Found on the way: the effect was put to sleep after a tenth of a second of silence, and with no hiss the gap between two clicks was enough. With NOISE at 0 the crackle stopped at the first such gap, on ALWAYS too (CRACKLE at 20 %: 0.1 s
+after the sound). And turned to ALWAYS while asleep, it neither hissed nor crackled until sound came. It stays awake now while it has a sound of its own to make (`sounds_alone`), and sleeps as the others do after that; on ALWAYS with
+NOISE or CRACKLE up, never.
+The help of HISS and CRACKLE says it, in the design session's words.
+Tests, in `ecfxtest`: there with sound and for a second after; lower each second and nothing at all after 6; the same with few clicks; no click changed by a gap of half a second; back within a tenth of a second; ALWAYS; blocks of 32 and of
+441; asleep and turned to ALWAYS; and through the engine on a track, a return and the master. All but the first fail without it.

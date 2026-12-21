@@ -1278,6 +1278,13 @@ void ec_dsp_bend(ec_dsp_t *d, int track, float semis)
     d->tr[track].bend = ec_clampf(semis, -24.f, 24.f);
 }
 
+void ec_dsp_chord_shift(ec_dsp_t *d, int track, float semis)        /* Feverdream */
+{
+    if (!d || track < 0 || track >= EC_TRACKS) return;
+    for (int i = 0; i < EC_CHORD_VOICES; ++i)
+        if (d->cvm[i].used && d->cvm[i].track == track) d->cvm[i].pitch += semis;
+}
+
 void ec_dsp_mod_sources(const ec_dsp_t *d, int track, float *src)
 {
     for (int k = 0; k < EC_MSRC_N; ++k)
