@@ -69,6 +69,7 @@
  * says so to its clients and goes on serving: it cannot be made to wait for ever. */
 #define _GNU_SOURCE
 #include <ctype.h>
+#include <math.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
@@ -110,7 +111,8 @@ static int g_syncing;
 
 /* commands on their way across: each with the client that sent it, to be told if it was refused */
 #define NCJ 64
-typedef struct { fd_job j; int used, cl; uint8_t small[200]; } cjob;     /* (a name, or a file's path: a pad keeps 159 letters of one) */
+typedef struct { fd_job j; int used, cl; uint8_t small[8192]; } cjob;     /* (a name, a file's path, or the list of what a command is for: every note of a clip is 6912 bytes, every item of the timeline 3520. It was 200, and a list of more
+                                                           than 40 items or 22 notes was refused as none named: 723) */
 static cjob CJ[NCJ];
 static int g_cjn;               /* how many are out */
 
@@ -258,11 +260,22 @@ static void reap(int wait_ms)
     }
 }
 static void refuse_cl(int cl, uint32_t seq, const char *why) { answer(cl, seq, FD_E_NOT_ANSWERING, -1, g_copyrev, why); }     /* not queued: answered here (489) */
+/* Are its numbers ones a command can have? Any program on the network can send any: a value that is none (it reached the sound, which stays silent from there on), a count so
+ * large that it is another once multiplied by sixteen (BAKE never came back). a and b are places, counts and choices, far under this; d is a device's id too (723) */
+#define NUM_MAX 0x7FFFFFF
+static int numbers_ok(const fd_cmd *k)
+{
+    return isfinite(k->v) && fabsf(k->v) <= 1e9f && k->a >= -NUM_MAX && k->a <= NUM_MAX && k->b >= -NUM_MAX && k->b <= NUM_MAX;
+}
 /* a command from a client, on its way. What of it takes time or memory is done here first */
 static void send_cmd(int cl, const fd_cmd *k, const uint8_t *blob, int nblob)
 {
     cjob *q = 0;
     int i;
+    if (!numbers_ok(k)) {
+        answer(cl, k->seq, FD_E_REFUSED, -1, g_copyrev, "That is no number for this");
+        return;
+    }
     /* This host keeps its projects, and saves the open one by itself: a project put in its place would be written over its file. A page asks for a new one, the
      * demo or a file's as a project of its own (10, 5). One that does not know that (left open since before) is told so, and nothing is changed (606) */
     if (H.file && (k->op == FC_PROJECT_NEW || k->op == FC_PROJECT_DEMO || k->op == FC_PROJECT_LOAD) && !(k->flags & FD_CF_REPLACE)) {
@@ -484,7 +497,7 @@ static void on_message(int cl, const uint8_t *d, int n)
         uint8_t head[1] = { 139 };
         if (!H.proj)
             break;
-        if (d[0] == 10 && n >= 2) {
+        if (d[0] == 10 && n >= 2 && d[1]) {             /* (0 asks for nothing to be done: the list, as 9. It was asked of the host with no place to put it, and the host died: 723) */
             const int nn = n - 2 > 63 ? 63 : n - 2;
             memcpy(nm, d + 2, (size_t)nn), nm[nn] = 0;
             if (d[1] == 4) {                            /* PROJ_FORGET: nothing yet, the same again with 128 does it */
@@ -506,6 +519,7 @@ static void on_message(int cl, const uint8_t *d, int n)
     }
     case 8: {
         int i, m = n > 1 ? d[1] : 0;
+        const int past = 2 + m * 6, st = past < n ? (int8_t)d[past] : -1;      /* (the strip is after all it says it sent, not only those kept) */
         m = m > FD_TELE_FX ? FD_TELE_FX : m;
         for (i = 0; i < m && 2 + i * 6 + 6 <= n; i++) {
             int16_t s;
@@ -514,7 +528,7 @@ static void on_message(int cl, const uint8_t *d, int n)
             K[cl].fxs[i] = s, K[cl].fxn[i] = z;
         }
         K[cl].nfx = i;
-        K[cl].fxt = 2 + m * 6 < n ? (int8_t)d[2 + m * 6] : -1;      /* (after them, a strip chosen in the page: its pictures and its locked values are its, 240) */
+        K[cl].fxt = st >= FD_PT_STRIP(0) && st <= FD_PT_STRIP(2) ? st : -1;      /* (after them, a strip chosen in the page: its pictures and its locked values are its, 240) */
         break;
     }
     case 7:

@@ -5,6 +5,7 @@
  * For now one mutex with priority inheritance; see core.h. Files are only ever touched outside it. */
 #include <dirent.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -768,30 +769,55 @@ static void proj_step(void)
  * how the last thing asked of them went. what 1 to 9: one of PROJ_OPEN .. PROJ_DEMO asked, as the Move's own PROJECTS
  * list asks it; or 11, PROJ_SAFE: a project's safety copy opened as a project of its own (607); name: the project's
  * folder, or the new name for SAVE AS and RENAME (a space becomes an underscore). The work is proj_step's,
- * on the app's thread. Returns the list's length; or 1 asked, 0 refused (something else is being done) */
+ * on the app's thread. Returns the list's length (0 with no room for one); or 1 asked, 0 refused (something else is being done) */
+static int js_add(char *out, int cap, int at, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
+static int js_add(char *out, int cap, int at, const char *fmt, ...)      /* never past cap: what does not fit is left out whole (723) */
+{
+    va_list ap;
+    int k;
+    if (at >= cap)
+        return at;
+    va_start(ap, fmt);
+    k = vsnprintf(out + at, (size_t)(cap - at), fmt, ap);
+    va_end(ap);
+    if (k < 0 || k >= cap - at) {
+        out[at] = 0;
+        return at;
+    }
+    return at + k;
+}
 int fd_proj_page(int what, const char *name, char *out, int cap)
 {
     if (what == 0) {
         char names[64][160], open_name[160];            /* (its own, not static: filled with the lock not held) */
+        const int end = cap - 32;                       /* (the names stop short of the end, so what closes the line always fits) */
         int n, i, at, k;
+        if (!out || cap < 64)
+            return 0;
+        out[0] = 0;
         app_lock();                                     /* only what the control thread changes is copied under the lock: the folder is read after,
                                                            with it given back, as the audio thread must never wait on a disk (docs/M0-AUDIT.md 483) */
         snprintf(open_name, sizeof open_name, "%s", st_project_name());
-        at = snprintf(out, (size_t)cap, "{\"open\":\"%s\",\"seq\":%u,\"ok\":%d,\"what\":%d,\"busy\":%d,\"msg\":\"", open_name, g_pj.seq, g_pj.ok, g_pj.what, C.proj_ask != PROJ_NONE);
-        for (i = 0; g_pj.msg[i] && at < cap - 8; i++)
+        at = js_add(out, end, 0, "{\"open\":\"%s\",\"seq\":%u,\"ok\":%d,\"what\":%d,\"busy\":%d,\"msg\":\"", open_name, g_pj.seq, g_pj.ok, g_pj.what, C.proj_ask != PROJ_NONE);
+        for (i = 0; at && g_pj.msg[i]; i++)
             if (g_pj.msg[i] != '"' && g_pj.msg[i] != '\\' && (unsigned char)g_pj.msg[i] >= 32)
-                out[at++] = g_pj.msg[i];
+                at = js_add(out, end, at, "%c", g_pj.msg[i]);
         app_unlock();
+        if (!at)
+            return 0;
         n = st_project_list_of(names, 64, open_name);
-        at += snprintf(out + at, (size_t)(cap - at), "\",\"list\":[");
-        for (i = 0; i < n && at < cap - 64; i++)
-            at += snprintf(out + at, (size_t)(cap - at), "%s\"%s\"", i ? "," : "", names[i]);
-        at += snprintf(out + at, (size_t)(cap - at), "],\"safe\":[");        /* those of them that have a safety copy (607) */
-        for (i = 0, k = 0; i < n && at < cap - 64; i++)
-            if (st_project_has_opened(names[i]))
-                at += snprintf(out + at, (size_t)(cap - at), "%s\"%s\"", k++ ? "," : "", names[i]);
-        at += snprintf(out + at, (size_t)(cap - at), "]}");
-        return at < cap ? at : cap - 1;
+        at = js_add(out, cap, at, "\",\"list\":[");
+        for (i = k = 0; i < n; i++) {
+            const int was = at;
+            at = js_add(out, end, at, "%s\"%s\"", k ? "," : "", names[i]), k += at != was;
+        }
+        at = js_add(out, cap, at, "],\"safe\":[");      /* those of them that have a safety copy (607) */
+        for (i = k = 0; i < n; i++)
+            if (st_project_has_opened(names[i])) {
+                const int was = at;
+                at = js_add(out, end, at, "%s\"%s\"", k ? "," : "", names[i]), k += at != was;
+            }
+        return js_add(out, cap, at, "]}");
     }
     if (what < PROJ_OPEN || (what > PROJ_DEMO && what != PROJ_SAFE))
         return 0;

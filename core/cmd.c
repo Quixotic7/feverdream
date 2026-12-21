@@ -1456,6 +1456,15 @@ int fd_cmd_plays(const fd_cmd *k)
     }
 }
 
+/* A sound's numbers as they came from a page: one that is none, or past all sense, would stay in every echo and filter it reached, and the sound with it, for good (723) */
+static void pcm_take(float *to, const void *from, int n)
+{
+    int i;
+    memcpy(to, from, sizeof(float) * (size_t)n);
+    for (i = 0; i < n; i++)
+        if (!(fabsf(to[i]) <= 100.0f))                  /* (forty dB over full: a NaN is not under it either) */
+            to[i] = isnan(to[i]) ? 0 : to[i] > 0 ? 100.0f : -100.0f;
+}
 void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
 {
     memset(p, 0, sizeof *p);
@@ -1470,12 +1479,12 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
         if (blob && frames >= 2 && frames <= FD_SR * (k->t >= 0 && k->t < FD_NT && P.t[k->t].type == TY_AUDIO ? FD_SND_SECS_AU : FD_SND_SECS) && (p->pcm = malloc(sizeof(float) * (size_t)(frames + 4) * (two ? 2 : 1)))) {
             memcpy(p->name, blob, 24);
             p->name[23] = 0;
-            memcpy(p->pcm, (const char *)blob + 24, sizeof(float) * (size_t)frames);
+            pcm_take(p->pcm, (const char *)blob + 24, frames);
             memset(p->pcm + frames, 0, sizeof(float) * 4);
             p->frames = frames, p->ch = two && !fold ? 2 : 1;
             if (two) {                                  /* the right channel's frames come after the left's (docs/M0-AUDIT.md 85) */
                 int i;
-                memcpy(p->pcm + frames + 4, (const char *)blob + 24 + sizeof(float) * (size_t)frames, sizeof(float) * (size_t)frames);
+                pcm_take(p->pcm + frames + 4, (const char *)blob + 24 + sizeof(float) * (size_t)frames, frames);
                 memset(p->pcm + 2 * frames + 4, 0, sizeof(float) * 4);
                 for (i = 0; fold && i < frames; i++)
                     p->pcm[i] = (p->pcm[i] + p->pcm[frames + 4 + i]) * 0.5f;
@@ -1486,7 +1495,8 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
     } else if (k->op == FC_PREVIEW && k->a) {           /* a sound to hear once: into memory of its own, at most twenty seconds */
         const int frames = nblob / 4 > FD_SR * 20 ? FD_SR * 20 : nblob / 4;
         if (blob && frames >= 2 && (p->pcm = malloc(sizeof(float) * (size_t)(frames + 4)))) {
-            memcpy(p->pcm, blob, sizeof(float) * (size_t)frames);
+            pcm_take(p->pcm, blob, frames);
+            memset(p->pcm + frames, 0, sizeof(float) * 4);
             p->frames = frames;
         }
     } else if (k->op == FC_AUDIO_REC && k->a == 1) {    /* a recording begun: the most it can hold, silent. Where memory is locked (the Move) every page of it is there once it is taken, here, not found missing while it records */
@@ -5853,7 +5863,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         int n, wrote = 0;
         if (P.t[t].type == TY_AUDIO)
             return refuse(r, "An audio track's clips are sound: there are no notes to bake");
-        if (bars < 1 || steps > FD_NS)
+        if (bars < 1 || bars > FD_NS / 16)
             return refuse(r, "A clip is baked to 1 to 16 bars");
         if (k->b == 1 && !z_active(t))
             return refuse(r, "No MIDI effect is switched on: there is nothing after to bake");

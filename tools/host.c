@@ -84,6 +84,7 @@ static int desk_proj(int what, const char *name, char *out, int cap)
     if (what == 1 && i < g_np) g_po = i;                                    /* OPEN */
     else if ((what == 2 || what == 3) && g_np < 8) snprintf(g_pn[g_np], 48, "PROJECT_%d", g_np + 1), g_po = what == 2 ? g_np : g_po, g_np++;     /* NEW, COPY */
     else if (what == 4 && i < g_np && i != g_po) { memmove(g_pn[i], g_pn[i + 1], (size_t)(g_np - i - 1) * 48), g_np--, g_po -= g_po > i; }   /* FORGET */
+    else if ((what == 7 || what == 8) && strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_- ") != strlen(name)) g_pok = 0;      /* (as the Move: not a name a project can have) */
     else if (what == 7 && g_np < 8) { snprintf(g_pn[g_np], 48, "%s", name), g_po = g_np++; }      /* SAVE AS */
     else if (what == 8) snprintf(g_pn[g_po], 48, "%s", name);              /* RENAME */
     else if (what != 5) g_pok = 0;

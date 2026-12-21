@@ -19775,3 +19775,17 @@ Found by 720's checks. The project asked for as a file (message 4, FILE > SAVE a
 thirtieth of a second before was then missing from every page's copy until that piece changed again. Whoever brings it now tells it (`changes_out`).
 
 Tests of the three: `host-test`, with a page that takes only what changed, its copy held to the host's file after each command and its undo; `web-test` for the browser's own engine.
+
+## 723. Nothing a program on the network sends stops the host (beta 28)
+
+A message 10 whose second byte was 0 asked the host for its list of projects with no place to put it, and the host died: the Move silent, by one message from anything on the network. Every message the server takes was then looked at for the same kind of fault, and sent at
+random to a host built to notice them.
+- **10** with a 0 is answered as 9 is, with the list. `fd_proj_page` writes nothing past the room it is given, and gives a whole line or none.
+- **8**: the strip a page has chosen was read from the middle of a picture's own bytes where the message named more than six pictures, and any number was taken for a strip. It is read after all the message names, and only a strip there is counts.
+- **1, a command**: a value that is no number, or a place or count so large that it is another once multiplied, is refused (`numbers_ok`: "That is no number for this"). BAKE asked for such a count of bars never came back, and the sound with it; it is refused there too.
+- **A sound's own numbers** (PAD_SAMPLE, PREVIEW): one that is none, or past all sense, stayed in the engine's echoes and filters, and there was no sound from then on. They are made silence, or cut, as the sound is taken in. A sound heard once also had four frames after its end
+  that nobody had set.
+- **A command's list longer than 200 bytes was dropped**: more than 40 items of the timeline, or 22 notes, chosen in a page linked to the Move could not be moved, copied or taken out ("No items named"). Up to 8192 bytes are kept now, more than any list there is.
+The other messages (2 to 7, 9, 11 to 13) take short, long and odd ones without harm, as they did.
+Tests: `host-test`, on a host of its own, each of these and three thousand messages of any kind; `lock-test` for the list with no room. By hand, a build that checks every reach into memory took 8000 such messages, and every command there is took 360000 random records with
+the sound still sounding.

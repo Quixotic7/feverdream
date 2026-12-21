@@ -585,6 +585,24 @@ int main(int argc, char **argv)
            && strstr(js, "\"list\":[\"alpha\",\"Beta_2\",\"default\",\"Gamma-1\"],\"safe\":[]}"), d483);     /* (those with a safety copy after it: 607) */
     }
 
+    {   /* .. and in no room, or little: nothing written past it, and what is given is whole (723) */
+        static char js[20000];
+        char whole[4000], d723[200];
+        int cap, bad = 0, first = 0, k = fd_proj_page(0, 0, 0, 0) || fd_proj_page(0, 0, js, 0) || fd_proj_page(0, 0, 0, 500);
+        const int full = fd_proj_page(0, 0, whole, (int)sizeof whole);
+        for (cap = 1; cap < full + 80; cap++) {
+            memset(js, 0x55, sizeof js);
+            const int n = fd_proj_page(0, 0, js, cap);
+            int over = 0;
+            for (int q = cap; q < (int)sizeof js; q++)
+                over |= js[q] != 0x55;
+            bad += over || n >= cap || (n && (n < 2 || strcmp(js + n - 2, "]}") || (int)strlen(js) != n));
+            first = !first && n ? cap : first;
+        }
+        snprintf(d723, sizeof d723, "asked with no room %d (0); the whole is %d bytes; %d of its shorter rooms wrong; the first line in %d", k, full, bad, first);
+        ok("a page's list of the Move's projects asked for with no room, or with little, is never written past it and is whole (723)", !k && !bad && full > 80 && first > 0, d723);
+    }
+
     /* The Move's own Projects list (Menu, LOAD): the projects folder and each project's colour are read with the lock
      * not held; the list, its order, the row it opens on and the colour under the wheel are as before (docs/M0-AUDIT.md 484) */
     {

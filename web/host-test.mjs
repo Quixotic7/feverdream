@@ -28,7 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms) { if (f()) return true; await sleep(15); } return false; };
 const utf8 = new TextDecoder();
 
-const host = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT), "--www", web, "--seconds", "90", "--devices", join(web, "../build/devices")], { stdio: ["ignore", "pipe", "inherit"] });
+const host = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT), "--www", web, "--seconds", "110", "--devices", join(web, "../build/devices")], { stdio: ["ignore", "pipe", "inherit"] });
 let alive = true;
 host.on("exit", () => { alive = false; });
 await new Promise((r) => host.stdout.once("data", r));
@@ -55,7 +55,7 @@ const notesOf = (m, t, c) => ((m.tracks[t].clips.find((q) => q.i === c) || {}).n
 
 // A host that stops answering must fail these checks, not hang them: it did once, when a command took the engine's
 // lock twice (the Move froze the same way).
-setTimeout(() => { console.log("FAIL the checks hung: the host stopped answering"); try { host.kill("SIGKILL"); } catch {} process.exit(1); }, 100000).unref();
+setTimeout(() => { console.log("FAIL the checks hung: the host stopped answering"); try { host.kill("SIGKILL"); } catch {} process.exit(1); }, 120000).unref();
 try {
   { // the files and the question "is an engine serving this page?"
     globalThis.location = { host: "127.0.0.1:" + PORT };
@@ -457,6 +457,53 @@ try {
     const now = D.port.tele(raw), then = D.port.tele(raw.slice(0, raw.length - 16));
     ok("what moves without its last sixteen bytes, as a host from before sends it, is read as it was, nothing being recorded", now.rtl.length === 4 && [...then.rtl].join() === "-1,0,0,0" && now.state.join() === then.state.join() && Object.keys(then.fxv).length === 0 && then.snow === null && now.snow === null, raw.length + " bytes");
     D.close();
+  }
+  // ---- what any program on the network can send (docs/M0-AUDIT.md 723): each of these once killed the host, froze its sound or was misread. A host of its own, which keeps projects
+  {
+    const h = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT + 1), "--www", web, "--seconds", "60", "--projects"], { stdio: "ignore" }); let up = true; h.on("exit", () => { up = false; });
+    const raw = () => new Promise((r) => { const ws = new WebSocket("ws://127.0.0.1:" + (PORT + 1) + "/ws"), q = { ws, got: [], ans: [], ops: null, sent: 0, tele: null }; ws.binaryType = "arraybuffer"; ws.onerror = () => r(null); ws.onopen = () => r(q);
+      ws.onmessage = ({ data }) => { const b = typeof data === "string" ? [] : new Uint8Array(data), v = typeof data === "string" ? null : new DataView(data); if (b[0] === 129) q.ops = opsFrom(JSON.parse(utf8.decode(b.subarray(1))).cmds); if (b[0] === 139) q.got.push(JSON.parse(utf8.decode(b.subarray(1)))); if (b[0] === 132) q.tele = b;
+        if (b[0] === 130) q.model = JSON.parse(utf8.decode(b.subarray(9))); if (b[0] === 131 && q.model) applyDelta(q.model, JSON.parse(utf8.decode(b.subarray(1)))); if (b[0] === 142) q.ans.push({ seq: v.getUint32(1, true), code: v.getUint16(5, true), result: v.getInt32(7, true), words: utf8.decode(b.subarray(15)) }); }; });
+    let Q = null; for (let i = 0; i < 60 && !Q; i++) { await sleep(100); Q = await raw(); }
+    await until(() => Q.ops && Q.model && Q.tele);
+    const lives = async () => { await sleep(120); return up && (await fetch("http://127.0.0.1:" + (PORT + 1) + "/engine").then((r) => r.ok, () => false)); };
+    const cmd = async (name, f = {}, blob = []) => { const b = new Uint8Array(33 + blob.length), v = new DataView(b.buffer), seq = ++Q.sent; b[0] = 1; v.setUint16(1, Q.ops[name] ?? 999, true); v.setUint16(3, 1, true); v.setUint32(5, seq, true); ["t", "c", "dv", "pad"].forEach((q, i) => v.setInt16(9 + 2 * i, f[q] ?? -1, true));
+      v.setInt32(17, f.a ?? 0, true); v.setInt32(21, f.b ?? 0, true); v.setInt32(25, f.d ?? 0, true); v.setFloat32(29, f.v ?? 0, true); b.set(blob, 33); Q.ws.send(b); await until(() => Q.ans.some((a) => a.seq === seq), 3000); return Q.ans.find((a) => a.seq === seq) || { code: -1, words: "NO ANSWER" }; };
+    const list = async (...m) => { const n = Q.got.length; Q.ws.send(new Uint8Array(m)); await until(() => Q.got.length > n, 2000); return Q.got.length > n ? Q.got[Q.got.length - 1] : {}; };
+    const l9 = await list(9), l0 = await list(10, 0), l1 = await list(10), l2 = await list(10, 0, 65, 66), odd = await list(10, 77, 65), long = await list(10, 4, ...Array(300).fill(65));
+    ok("message 10 that asks for nothing is answered with the list, as 9 is; an ask there is none of, a name with no end and one of 300 letters do no harm", await lives() && [l9, l0, l1, l2].every((l) => l.list && l.list.join() === "DEMO,NIGHT_DRIVE" && l.took === undefined) && odd.list && long.took === 2, "alive " + up + "; " + [l9, l0, l1, l2].map((l) => (l.list || []).length).join(" ") + "; took " + odd.took + " " + long.took);
+    { // the strip after the pictures asked for: where the message says it is, and only one there is
+      const pics = (count, sent, strip) => { const b = [8, count]; for (let i = 0; i < sent; i++) b.push(0, 0, 0, 0, 0, 0); if (strip !== undefined) b.push(strip & 255); return new Uint8Array(b); };
+      const size = async (m) => { Q.ws.send(m); Q.tele = null; await sleep(150); await until(() => Q.tele); return Q.tele.length; };
+      const plain = await size(pics(0, 0)), strip = await size(pics(0, 0, 10)), eight = await size(pics(8, 8, 10)), none = await size(pics(0, 0, 100)), neg = await size(pics(0, 0, -128)), cut = await size(pics(255, 1));
+      ok("a strip is read after all the pictures the message says it asks for, and one there is none of is none", await lives() && strip === plain + 1192 && eight === strip + 48 && none === plain && neg === plain && cut === plain + 8, [plain, strip, eight, none, neg, cut].join(" "));
+    }
+    { // numbers no command can have
+      const no = (a) => a.code === 1 && a.words === "That is no number for this", bake = { t: 1, c: 0, a: 0x7fffffff };
+      const n1 = await cmd("PARAM_SET", { t: 1, dv: 3, a: 0, b: -1, v: NaN }), n2 = await cmd("MASTER", { v: Infinity }), n3 = await cmd("BAKE", bake), n4 = await cmd("ARR_SEEK", { a: -0x80000000 }), n5 = await cmd("BAKE", { ...bake, a: 0x7ffffff }), fine = await cmd("MASTER", { v: 0.5 }), what = await cmd("nothing", {}), far = await cmd("TRACK_MUTE", { t: 32767, a: 1 });
+      const bad = new Uint8Array(24 + 4000), bv = new DataView(bad.buffer); for (let i = 0; i < 1000; i++) bv.setFloat32(24 + 4 * i, i % 3 ? NaN : 1e38, true);
+      const smp = await cmd("PAD_SAMPLE", { t: 0, a: 0 }, bad); await cmd("PAD", { t: 0, a: 36, b: 120 }); await sleep(250); await cmd("PAD", { t: 0, a: 36, b: 0 }); await sleep(150);
+      const st = new Float32Array(Q.tele.slice(4, 4 + 212 * 4).buffer), m = [...st];
+      ok("a value that is no number, or a count past all sense, is refused, and the sound goes on; a sound full of such numbers is taken without them", await lives() && [n1, n2, n3, n4].every(no) && n5.code === 1 && /1 to 16 bars/.test(n5.words) && fine.code === 0 && what.code !== 0 && far.code !== 0 && smp.code === 0 && m.every(Number.isFinite),
+        [n1, n2, n3, n4, n5, fine, what, far, smp].map((a) => a.code).join(" ") + "; \"" + n1.words + "\"; the meters " + (m.every(Number.isFinite) ? "are numbers" : "ARE NOT"));
+    }
+    { // a list longer than two hundred bytes: 60 items at once, 40 notes at once
+      await cmd("PROJECT_NEW", { a: 0 }).catch(() => {}); await sleep(200); await cmd("NOTE_TOGGLE", { t: 1, c: 0, a: 0, b: 60 });
+      for (let i = 0; i < 60; i++) await cmd("ARR_LAY", { t: 1, a: 16 * i, b: 16, d: 0 });
+      const names = []; for (let i = 0; i < 60; i++) names.push(1, 16 * i & 255, 16 * i >> 8, 0, 0);
+      const hold = await cmd("ARR_GROUP", { a: 3 }, names), take = await cmd("ARR_GROUP", { a: 2 }, names), lay = await cmd("ARR_GROUP", { a: 6, b: 32, v: 1 });
+      const notes = []; for (let i = 0; i < 40; i++) notes.push(16 + i, 0, 62, 100, 24, 0, 0, 0, 0);
+      const put = await cmd("NOTE_GROUP", { t: 1, c: 0, a: 3 }, notes);
+      ok("sixty items and forty notes at once, over the link, are all taken", hold.result === 60 && take.result === 60 && lay.result === 60 && put.result === 40, [hold, take, lay, put].map((a) => a.result + (a.words ? " (" + a.words + ")" : "")).join(", "));
+    }
+    { // anything at all, by chance: every kind of message, any length, any bytes; then the host is as it should be
+      let s = 723; const rnd = (n) => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s >>> 8) % n; };
+      for (let i = 0; i < 3000; i++) { const k = [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 99][rnd(14)], b = new Uint8Array(1 + (rnd(3) ? rnd(14) : rnd(300))); for (let q = 1; q < b.length; q++) b[q] = rnd(3) ? rnd(12) : rnd(256); b[0] = k; if (Q.ws.readyState === 1) Q.ws.send(b); if (i % 50 === 0) await sleep(5); }
+      const R2 = await raw(); const well = R2 && await until(() => R2.model && R2.tele, 5000);
+      ok("three thousand messages of any kind, length and bytes leave the host as it was: another page is let in and sent the project", await lives() && well && R2.model.tracks.length === 8);
+      if (R2) R2.ws.close();
+    }
+    Q.ws.close(); h.kill("SIGKILL");
   }
 } catch (e) { ok("the checks ran to the end", false, String(e && e.stack || e)); }
 async function findEngineAt() { const r = await fetch(base + "/engine"); return (await r.json()).host; }
