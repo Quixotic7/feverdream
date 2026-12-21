@@ -5801,7 +5801,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         edit(k, t, c);
         if (!SXT(t) && P.t[t].type == TY_AUDIO) {      /* (an audio clip's loop stays on pages: 531) */
             fd_cmd k2 = *k;
-            k2.a = k->a < 0 ? 0 : k->a / 16 * 16;
+            k2.a = k->a < 0 ? 0 : (k->a >= FD_NS ? FD_NS - 1 : k->a) / 16 * 16;      /* (from step 255 at the latest, as any clip's; then its page: 641) */
             loop_do(cl, &k2);
         } else
             loop_do(cl, k);

@@ -3114,12 +3114,36 @@ static void test_held_undone(void)
         free(x), free(y);
     }
 }
+/* CLIP_LOOP past the last step on an audio track's empty clip: the last page, as on a track of notes the last step (641) */
+static void test_loop_past(void)
+{
+    const fd_cmd ld = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+    char why[500], *x, *y, *at;
+    fd_clip e, s, n, f;
+    au_setup();
+    C(FC_CLIP_LOOP, 3, 7, 256, 26, 0, 0), e = P.t[3].clip[7];
+    C(FC_CLIP_LOOP, 3, 0, 300, 26, 0, 0), s = P.t[3].clip[0];
+    C(FC_CLIP_LOOP, 1, 7, 256, 26, 0, 0), n = P.t[1].clip[7];
+    x = text();                                         /* a file as beta 24 saved one */
+    y = malloc(strlen(x) + 100);
+    at = strstr(x, "\"la\":15,\"len\":16");
+    f = e, f.lo = 99;
+    if (at) {
+        sprintf(y, "%.*s\"la\":15,\"lo\":15,\"len\":1%s", (int)(at - x), x, at + 16);
+        fd_cmd_apply(&ld, y, (int)strlen(y), &R), f = P.t[3].clip[7].la == 15 ? P.t[3].clip[7] : P.t[3].clip[0];
+    }
+    snprintf(why, sizeof why, "empty: page %d step %d, %d long; with a sound: %d %d, %d; notes: %d %d, %d; opened from a file that has it at step 255: %d %d, %d", e.la, e.lo, e.len, s.la, s.lo, s.len, n.la, n.lo, n.len, f.la, f.lo, f.len);
+    ok("641: a loop asked past step 255 begins on the last page of an audio track's clip, empty or not, on the last step of a clip of notes; a file with the broken one opens on its page",
+       e.la == 15 && !e.lo && e.len == 16 && !s.lo && n.la == 15 && n.lo == 15 && n.len == 1 && f.la == 15 && !f.lo && f.len == 16, why);
+    free(x), free(y);
+}
 
 int main(void)
 {
     test_within();
     test_audio_across();
     test_held_undone();
+    test_loop_past();
     test_move();
     test_copy();
     test_paste();

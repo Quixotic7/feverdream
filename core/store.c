@@ -2147,6 +2147,8 @@ static int parse(fd_project *p, char *text, long sz)
                 continue;
             c = &k->clip[ci];
             read_clip(x, c, fmt);
+            if (k->type == TY_AUDIO && c->lo)           /* an audio track's empty clip whose loop was set past step 256 before 641: on its page, a page long */
+                c->lo = 0, c->len = 16, m_clip_bound(c);
         }
         if (!k->clip[k->clip_sel].used)
             k->clip[k->clip_sel].used = 1;
