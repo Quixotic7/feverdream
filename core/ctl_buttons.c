@@ -238,6 +238,21 @@ void rec_hand_off(int knob)
     if (knob >= 0 && knob < 8)
         C.held[knob].on = 0;
 }
+/* each tick: a Record pass had notes that found no room for a clip of their own (q_rec_lost, 617): told once a pass, wherever the Move is. Another
+ * project's count, and the one there is at the start, are taken as they are (625) */
+static void rec_lost_watch(void)
+{
+    static int was = -1;
+    static char proj[64];
+    const int now = q_rec_lost(), other = strcmp(proj, st_project_name()) != 0;
+    if (other)
+        snprintf(proj, sizeof proj, "%s", st_project_name());
+    if (was >= 0 && !other && now > was) {
+        toast("NO ROOM", "TO RECORD");
+        say("Not recorded: this track has no room for another clip of its own");
+    }
+    was = now;
+}
 static void on_cc(int cc, int v)
 {
     const int down = v > 0;
@@ -940,6 +955,7 @@ void c_tick(uint32_t now)
                 say_view();
         }
     }
+    rec_lost_watch();
     if (q_touch_full()) {
         toast("LANES FULL", "NOT RECORDED");
         say("This row's lanes hold all the points they can: the knob's moves are not recorded");

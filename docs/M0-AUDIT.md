@@ -19242,3 +19242,10 @@ Tests: `tests/arr624.txt` (a clip grown from a stop with a note in it, ended at 
 others). `recm19`, `open599`: the RECORD list's new row.
 
 Not checked: any of it on the unit; sound recorded with a real input (the simulator's is silent).
+
+## 625. The Move tells of notes that found no room (beta 25)
+
+617 counts the Record passes that had notes with no room for a clip of their own (`q_rec_lost`). The Move reads it each tick, wherever it is, and when it goes up shows `NO ROOM` / `TO RECORD` and says `Not recorded: this
+track has no room for another clip of its own`, once a pass. The count at the start, and another project's, are taken as they are.
+
+Test: `tests/reclost625.txt` (a recording that waits for its bar, its row filled meanwhile, told in Note Mode, once).
