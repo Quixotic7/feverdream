@@ -10,7 +10,7 @@
  * return A and the master, their items and an own clip; every clip command above names a strip (FD_NT + s) as often as a track, and ARR_LAY (from
  * the same track or strip, or another), ARR_EDIT 0 to 8 and ARR_MODE come into the sequences, on tracks and strips alike; CLIP_LOOP and CLIP_SPAN
  * too (a loop from any step: docs/BETA19-SPEC.md 4, audit 531), and CLIP_OP 4 and 5 (crop to the loop, the loop into a new clip: 5, 532); TRACK_COLOUR
- * (548) and a row's height (550). After every step the rules below are checked; on a failure, the seed and
+ * (548) and a row's height (550); the timeline's lanes, their points, spans and ramps, on tracks and strips (686). After every step the rules below are checked; on a failure, the seed and
  * the shortest sequence that still fails (steps taken out one at a time while it fails). `fd-clipfuzz n first`: n seeds
  * from seed first; CLIPFUZZ_DUMP=folder writes the two texts an undo failure compared there.
  *
@@ -57,15 +57,16 @@ int u_redo_depth(void);
 #define NSTEP 60
 
 enum { S_REC_START, S_REC_BAR, S_REC_NOW, S_RECORD_ON, S_RECORD_OFF, S_LAUNCH, S_STOP, S_STOP_ALL, S_MOVE, S_COPY, S_HOLD,
-       S_PUT, S_DELETE, S_SCENE, S_UNDO, S_REDO, S_TIME, S_LAY, S_EDIT, S_MODE, S_LOOP, S_SPAN, S_CROP, S_NEWLOOP, S_COLOUR, S_HEIGHT, S_NEW, S_BARS, S_ALOOP, S_RECTL, S_N };
+       S_PUT, S_DELETE, S_SCENE, S_UNDO, S_REDO, S_TIME, S_LAY, S_EDIT, S_MODE, S_LOOP, S_SPAN, S_CROP, S_NEWLOOP, S_COLOUR, S_HEIGHT, S_NEW, S_BARS, S_ALOOP, S_RECTL, S_LPOINT, S_LSPAN, S_LRAMP, S_LANE, S_N };
 static const char *const S_NAME[S_N] = { "REC_CLIP", "RECORD 2 (end at the bar)", "RECORD 0 (end now)", "RECORD 1", "RECORD 0",
     "LAUNCH", "LAUNCH -1 (stop)", "STOP_ALL", "CLIP_MOVE", "CLIP_COPY", "CLIP_HOLD", "CLIP_PUT", "CLIP_OP 0", "SCENE_OP",
     "UNDO", "REDO", "time", "ARR_LAY", "ARR_EDIT", "ARR_MODE", "CLIP_LOOP", "CLIP_SPAN", "CLIP_OP 4 (crop)", "CLIP_OP 5 (the loop into a new clip)",
-    "TRACK_COLOUR", "ARR_VIEW 3 (the row's height)", "ARR_NEW", "ARR_BARS", "ARR_LOOP", "REC_TL" };
+    "TRACK_COLOUR", "ARR_VIEW 3 (the row's height)", "ARR_NEW", "ARR_BARS", "ARR_LOOP", "REC_TL",
+    "ARR_LANE", "ARR_SPAN", "ARR_RAMP", "ARR_ALANE" };
 typedef struct { uint8_t kind; int8_t t, c, a, b; int16_t n; } step;
 
-enum { R_PLAYER, R_CHOSEN, R_ITEM, R_SRC, R_RECSLOT, R_REFUSAL, R_UNDO, R_SPLAYER, R_LOOP, R_SOUND, R_N };
-static const char *const R_NAME[R_N] = { "player", "chosen", "item", "src", "recslot", "refusal", "undo", "splayer", "loop", "sound" };
+enum { R_PLAYER, R_CHOSEN, R_ITEM, R_SRC, R_RECSLOT, R_REFUSAL, R_UNDO, R_SPLAYER, R_LOOP, R_SOUND, R_LANE, R_N };
+static const char *const R_NAME[R_N] = { "player", "chosen", "item", "src", "recslot", "refusal", "undo", "splayer", "loop", "sound", "lane" };
 
 /* ------------------------------------------------------------------ the engine */
 static fd_reply R;
@@ -171,6 +172,36 @@ static void rec_take(rec_state *s)
     memcpy(s->tr, Q.tr, sizeof s->tr), memcpy(s->sx, Q.sx, sizeof s->sx);
 }
 
+/* the timeline's lanes (686): a point put, taken out, a lane cleared; a span taken out; a ramp; a lane made or taken out. By the mixer's value or by the
+ * lane's number, on tracks and strips; now and then of a device's value, past the lanes there are, or no number: refused. g_lstep: it kept a step of undo */
+static int g_lstep;
+static int lane_edit(const step *s)
+{
+    const fd_tline *const tl = m_tl(&P, s->t);
+    const float v = s->c == 15 ? INFINITY : (float)(s->c % 11) / 10.0f;
+    const int nal = tl->nal;
+    int ok = 0;
+    g_lstep = 1;
+    if (s->kind == S_LPOINT) {                          /* a: 0 put (one of three with a second point, one stroke), 1 taken out, 2 the lane cleared. b: the mixer's value, or 5 and up a lane's number */
+        fd_cmd k = { FC_ARR_LANE, 0, 0, s->t, -1, -1, (int16_t)(s->b >= 5 ? s->b - 5 : -1), s->a, s->b >= 5 ? 0 : s->b, s->n, v };
+        ok = fd_cmd_apply(&k, 0, 0, &R) ? 1 : 0;
+        if (ok && !s->a && s->c % 3 == 0) {
+            k.flags = FD_CF_CONT, k.d += 4, k.v = 0.5f;
+            fd_cmd_apply(&k, 0, 0, &R);
+        }
+    } else if (s->kind == S_LSPAN)
+        ok = CP(FC_ARR_SPAN, s->t, -1, s->b, s->n, 0, s->n + 4 * s->c, 0);
+    else if (s->kind == S_LRAMP) {                      /* from what the lane holds (c odd), or a start of its own; bent by a */
+        const fd_cmd k = { FC_ARR_RAMP, 0, 0, s->t, -1, -1, s->b, s->n, 25 * s->a, s->n + 1 + 3 * s->c, v };
+        const float from = s->c == 14 ? NAN : 0.3f;
+        ok = fd_cmd_apply(&k, &from, s->c & 1 ? 0 : 4, &R) ? 1 : 0;
+    } else {                                            /* a lane made (a 0: of the mixer's value b, or b 6 and up a value of the track's instrument), or lane b taken out (a 1) */
+        const uint32_t in = !s->a && s->b >= 6 && s->t < FD_NT ? m_src_inst(&P.t[s->t], m_cur_slot(&P.t[s->t])) : 0;
+        ok = CP(FC_ARR_ALANE, s->t, -1, s->b, s->a, s->b >= 6 ? s->b - 6 : s->b, (int)in, 0);
+        g_lstep = tl->nal != nal;                       /* (one that was there is only shown: no step) */
+    }
+    return ok;
+}
 static int apply(const step *s)
 {
     switch (s->kind) {
@@ -202,6 +233,7 @@ static int apply(const step *s)
     case S_NEW: return C(FC_ARR_NEW, s->t, -1, s->n, 16 * (1 + s->b), 0, 0);     /* (613) */
     case S_BARS: return C(FC_ARR_BARS, -1, -1, s->a, 0, 0, 0);     /* bars added or cut under the loop (614; with none, refused) */
     case S_RECTL: return C(FC_REC_TL, s->t, -1, 0, 0, 0, 0);     /* notes onto the timeline (616) */
+    case S_LPOINT: case S_LSPAN: case S_LRAMP: case S_LANE: return lane_edit(s);
     case S_ALOOP: return C(FC_ARR_LOOP, -1, -1, s->n, s->c > 0 ? s->c : 0, 1, 0);     /* the song's loop, or none (no step of undo) */
     }
     return 1;
@@ -252,6 +284,24 @@ static void broken(unsigned out[R_N])
                 t = t0;
             }
         }
+    for (t = 0; t < FD_NT + 3; t++) {                   /* every point: of a lane there is, one to a place, a number, the mixer's within 0 to 1; no more than a row holds (686) */
+        const fd_tline *const tl = m_tl(&P, t);
+        const int t0 = t, tb = t < FD_NT ? t : FD_NT - 1;
+        int j, bad = tl->napt > FD_NAPT || tl->nal > FD_NAL ? 0 : -1;
+        for (i = 0; i < tl->napt && bad < 0; i++) {
+            const fd_apt *const q = &tl->apt[i];
+            if (q->lane >= tl->nal || !isfinite(q->v) || (!tl->al[q->lane].inst && (q->v < 0 || q->v > 1)))
+                bad = i;
+            for (j = 0; j < i && bad < 0; j++)
+                if (tl->apt[j].lane == q->lane && tl->apt[j].pos == q->pos)
+                    bad = i;
+        }
+        if (bad >= 0) {
+            t = tb;
+            NOTE(R_LANE, 1u << tb, "row %d: point %d of %d, lane %d of %d, at %d: %g", t0, bad, tl->napt, tl->apt[bad].lane, tl->nal, tl->apt[bad].pos, (double)tl->apt[bad].v);
+            t = t0;
+        }
+    }
     for (i = 0; i < 3 * FD_NCA; i++) {                 /* the strips' (515): noted on the last track's bit, the strip said */
         const int st = i / FD_NCA, ci = i % FD_NCA, h = FD_NT + st;
         const fd_play *p = &Q.sx[st];
@@ -307,7 +357,7 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy)
                 for (k = 0; k < d1 - d0 && nr > 0; k++)
                     ust[nu++] = rst[--nr];
             else if (d1 != d0 || rd1 != rd0 || (took && d0 == d1 && rd1 == 0 && !onto_itself(s) && (s->kind == S_MOVE || s->kind == S_COPY || s->kind == S_PUT
-                     || s->kind == S_DELETE || s->kind == S_CROP || s->kind == S_NEWLOOP || s->kind == S_REC_START || (s->kind == S_SCENE && s->b) || s->kind == S_LAY || s->kind == S_EDIT || s->kind == S_COLOUR || s->kind == S_NEW || s->kind == S_BARS || (s->kind == S_RECTL && q_rtl_clip() >= 0))))
+                     || s->kind == S_DELETE || s->kind == S_CROP || s->kind == S_NEWLOOP || s->kind == S_REC_START || (s->kind == S_SCENE && s->b) || s->kind == S_LAY || s->kind == S_EDIT || s->kind == S_COLOUR || s->kind == S_NEW || s->kind == S_BARS || (s->kind == S_RECTL && q_rtl_clip() >= 0) || (s->kind >= S_LPOINT && s->kind <= S_LANE && g_lstep))))
             {
                 int add = d1 - d0 + (d0 == d1 ? 1 : 0), drop;
                 if (d1 < d0)
@@ -334,6 +384,24 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy)
                 return i;
             }
             free(after);
+        } else if (s->kind >= S_LPOINT && s->kind <= S_LANE) {     /* a lane's edit: one step of undo, which gives the project's text back as it was before it (686) */
+            for (t = 0; t < FD_NT; t++)
+                recording |= q_rec_clip(t) >= 0;
+            if (!recording) {
+                if (g_lstep)
+                    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+                after = text();
+                r = g_lstep ? same(before, after) : u_depth() == d0;
+                if (g_lstep)
+                    C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+                free(after);
+                if (!r) {
+                    *rule = R_UNDO, snprintf(why, nwhy, "an UNDO after it did not give the project's text before it back");
+                    free(before);
+                    return i;
+                }
+            }
+            recording = 0;
         }
         free(before);
         /* the state's rules */
@@ -438,7 +506,7 @@ static void make(int seed, step *seq, int n)
         rng = 1;
     for (i = 0; i < n; i++) {
         step *s = &seq[i];
-        const int w = pick(113);
+        const int w = pick(123);
         memset(s, 0, sizeof *s);
         s->t = (int8_t)(pick(3) ? pick(FD_NT) : FD_NT + pick(3)), s->c = (int8_t)slot();     /* (a strip a third of the time: 515) */
         if (w < 7) s->kind = S_REC_START, s->c = (int8_t)(2 + pick(6));
@@ -476,6 +544,10 @@ static void make(int seed, step *seq, int n)
         else if (w < 96) s->kind = S_CROP;
         else if (w < 97) s->kind = S_NEWLOOP, s->b = (int8_t)(pick(8) ? slot() : pick(FD_NC + 2) - 1);
         else if (w < 98) s->kind = S_SPAN, s->a = (int8_t)(pick(3) - 1 + (pick(2) ? 0 : pick(16))), s->n = (int16_t)(pick(3) ? 1 + pick(64) : -1), s->b = (int8_t)(pick(3) ? -1 : 1 + pick(16));
+        else if (w >= 118) s->kind = S_LPOINT, s->a = (int8_t)(pick(5) ? 0 : 1 + pick(2)), s->b = (int8_t)pick(9), s->c = (int8_t)pick(16), s->n = (int16_t)(pick(12) ? 4 * pick(32) : -1);     /* the lanes on the timeline (686) */
+        else if (w >= 116) s->kind = S_LRAMP, s->a = (int8_t)(pick(3) ? pick(9) - 4 : 0), s->b = (int8_t)pick(3), s->c = (int8_t)pick(16), s->n = (int16_t)(4 * pick(32));
+        else if (w >= 115) s->kind = S_LSPAN, s->b = (int8_t)pick(3), s->c = (int8_t)pick(16), s->n = (int16_t)(4 * pick(32));
+        else if (w >= 113) s->kind = S_LANE, s->a = (int8_t)(pick(3) == 0), s->b = (int8_t)(s->a ? pick(3) : pick(10));
         else if (w >= 111) s->kind = S_RECTL;           /* notes recorded onto the timeline (616) */
         else if (w >= 109) s->kind = S_ALOOP, s->n = (int16_t)(8 * pick(12)), s->c = (int8_t)(pick(6) ? 8 * (1 + pick(8)) : 0);     /* the loop the bars are added or cut under */
         else if (w >= 107) s->kind = S_BARS, s->a = (int8_t)pick(2);     /* ADD or CUT BARS (614) */
@@ -504,6 +576,7 @@ static void show(const step *s)
     case S_COLOUR: printf("%s t %d by %d", S_NAME[s->kind], s->t, s->a); break;
     case S_HEIGHT: printf("%s t %d: %d", S_NAME[s->kind], s->t, s->n); break;
     case S_BARS: printf("%s %s", S_NAME[s->kind], s->a ? "cut" : "add"); break;
+    case S_LPOINT: case S_LSPAN: case S_LRAMP: case S_LANE: printf("%s t %d a %d b %d c %d at %d", S_NAME[s->kind], s->t, s->a, s->b, s->c, s->n); break;
     case S_ALOOP: printf("%s from %d for %d", S_NAME[s->kind], s->n, s->c); break;
     case S_NEW: printf("%s t %d from %d for %d", S_NAME[s->kind], s->t, s->n, 16 * (1 + s->b)); break;
     case S_TIME: printf("%s: %d blocks of 128", S_NAME[s->kind], s->n); break;

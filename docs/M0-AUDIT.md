@@ -19469,3 +19469,12 @@ Test: `cliptest`, no number and both infinities, as a ramp's end and start, stra
 An item after the loop's start was checked against the timeline's end (`FD_ARR_END`), the second piece of one across it was not, so it could be laid where no command reaches. It is checked the same way, on the copies tried first, so a
 refusal changes nothing: `That does not fit on the timeline`. A piece that begins at the end itself is laid, as `ARR_LAY` lays one there.
 Test: `cliptest`, both.
+
+## 686. More of the timeline in the tests (beta 26)
+
+- `clip-fuzz` edits the timeline's lanes: a point put (now and then two in one stroke), taken out, a lane cleared; a span; a ramp, bent or straight, from a value or from what the lane holds; a lane made or taken out, the mixer's and an
+  instrument's; on tracks and strips, some of them to be refused. A new rule for each point (its lane is there, one to a place, a number, the mixer's within 0 to 1), and an undo right after each such edit gives the text before it back.
+  With the step of undo taken out of `ARR_SPAN` it fails. The other seeds make other sequences than before; the pinned ones are as they were.
+- `cliptest`: ADD and CUT BARS with no loop, with a loop from the start, with a mute's lane and a stepped one at every sixteenth, while playing, while recording into an item, and in front of a `REC_TL` that records.
+- `seqtest tlmean`: `REC_TL` undone while it records, and redone; a project opened while it waits and while it records; a project with an `ARR_NEW` and a `REC_TL` clip saved and opened again; a jump that waits, with a second one, with
+  the loop switched under it, and with a project opened.
