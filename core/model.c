@@ -2726,6 +2726,15 @@ void u_push_rec(int t, int c, int pass)
     U[i].snap = P.t[t].clip[c], U[i].rp = (uint16_t)pass, U[i].j = (uint8_t)(join && i > 0);
     u_n++, u_r = 0;
 }
+static void tl_take(int t, fd_tl *o);
+/* .. and track t's timeline as it was before the pass made an item of it its own (615): a step of the pass, joined as the clips are */
+void u_push_arr_rec(int t, int pass)
+{
+    const int join = u_n > 0 && !u_r && U[u_n - 1].rp == (uint16_t)pass && pass;
+    const int i = u_room("RECORD", t, -10);
+    tl_take(t, &U[i].tl), U[i].rp = (uint16_t)pass, U[i].j = (uint8_t)(join && i > 0);
+    u_n++, u_r = 0;
+}
 /* the newest step is REC_CLIP's own: its undo stops what plays the slot and gives back the chosen clip sel0 (395) */
 void u_mark_rec(int sel0) { if (u_n && !u_r) U[u_n - 1].rcsel = (int8_t)sel0; }
 int u_rc_t = -1, u_rc_c, u_rc_sel;

@@ -874,6 +874,7 @@ int u_redo_depth(void);                                 /* the steps that can be
 int u_depth(void);                                      /* the steps that can be undone now */
 int u_reaches(int redo, int t, int c);                  /* would the next undo (redo 1: redo) change clip c of track t, or the whole track? (BETA-18-REVIEW-6 Q6, 385) */
 extern int u_mv_t, u_mv_from, u_mv_to;                  /* the last undo or redo was of such a move: its track or strip, -1 none (380) */                                 /* the newest step joined to the one before it: one step for undo and redo */
+void u_push_arr_rec(int t, int pass);                   /* track t's timeline before a Record pass made an item its own: a step of the pass (615) */
 void u_push_arr(const char *what, int t);               /* track t's timeline, its items and its lanes' points, as one step of undo */
 /* .. and of a kit's pad as it was (docs/M0-AUDIT.md 85): what it held is kept by cmd.c under a number, ps, and the
  * journal asks cmd.c to put it back (u_pad_swap) or to let it go when the step is given up (u_pad_drop) */
@@ -1532,6 +1533,11 @@ void q_sx_home(void);
 const fd_param *m_sx_param(const fd_project *p, int s, uint32_t inst, int param);     /* the value a lock on a strip names, or 0 (review 11) */
 float m_lock_clamp(const fd_param *pr, float v);                                  /* a project opened or made: each strip plays its chosen clip from its start (review 7) */
 void q_launch(int t, int c, int now);                   /* c -1: stop the track */
+int q_rtl_start(int t);                                 /* REC_TL on track t: notes recorded onto its timeline (616); the slot of its clip, -1 none free */
+void q_rtl_end(void);                                   /* .. ended at once where it got to, Record as it is */
+int q_rtl_track(void);                                  /* the track notes are being recorded onto the timeline of (waiting or begun), -1 none */
+int q_rtl_clip(void);                                   /* .. the slot of the clip it grows, once begun; -1 none */
+void fd_own_name(int t, int cl);                        /* a new clip of the timeline's own named CLIP n, from 17 up (cmd.c, 613) */
 void q_arr_jump(int pos);                               /* the playhead to sixteenth pos on the launch quantize's next line while playing, else at once (ARR_SEEK b 1, 611) */
 int q_arr_jump_wait(int *pos);                          /* 1: such a jump waits; pos its place (or -1), for the Move's blinking step */
 void q_launch_at(int t, int c, int when);               /* .. at LAT_ONCE, LAT_BEAT or LAT_BAR */

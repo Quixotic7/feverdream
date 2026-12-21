@@ -1582,6 +1582,7 @@ static int sx_clip_op(const fd_cmd *k)
     case FC_ARR_PUT: case FC_ARR_DEL: case FC_ARR_MOVE: case FC_ARR_LANE: case FC_ARR_LAY: case FC_ARR_EDIT: case FC_ARR_VIEW:     /* (its timeline, as a track's: 515) */
     case FC_ARR_ALANE: case FC_ARR_SPAN: case FC_LANE_TOUCH:   /* (its lanes: 516, 518) */
     case FC_ARR_RAMP:                                   /* (a ramp in one of them: 612) */
+    case FC_ARR_NEW:                                    /* (a new empty clip of its own: 613) */
     case FC_TRACK_COPY:                                 /* (a return made a copy of the other whole: 276) */
     case FC_STEP_TOOL:                                  /* (the Move's clip tools on a return's or the master's clip: 278) */
     case FC_KIT_LOAD:                                   /* (an effects rack loaded on a return or the master: 281; any other kit or rack is refused there) */
@@ -2088,6 +2089,183 @@ static int clip_own(const fd_clip *of, int from, int t, int c)
     cls[cl].src = 255;                                  /* made from no session clip of this row: LINK is refused (the design session's answer 6, 515) */
     touch_clip(t, cl);
     return cl;
+}
+/* a new clip of track (or strip) t's timeline's own named (613): the next CLIP n from 17 up that none of its other own clips is called; 1 to 16 read as the
+ * session slots' own names */
+void fd_own_name(int t, int cl)
+{
+    const fd_clip *const cls = m_tclips(&P, t);
+    char nm[sizeof cls[0].name];
+    int n, c, taken = 1;
+    for (n = FD_NC + 1; taken && n < 1000; n++) {
+        snprintf(nm, sizeof nm, "CLIP %d", n);
+        for (taken = 0, c = FD_NC; c < FD_NCA && !taken; c++)
+            taken = c != cl && cls[c].used && !strcmp(cls[c].name, nm);
+        if (!taken)
+            break;
+    }
+    snprintf(m_tclips(&P, t)[cl].name, sizeof cls[0].name, "%s", nm);
+}
+/* ARR_NEW (613): a new empty clip of the timeline's own laid on track (or strip) t, as long as what is laid up to a clip's 256 steps (an item longer
+ * loops it); what it covers gives way, as under ARR_LAY. One step of undo. Result: its slot */
+static int arr_new(const fd_cmd *k, fd_reply *r)
+{
+    const int t = k->t;
+    fd_tline *const tl = m_tl(&P, t);
+    fd_clip *const cls = m_tclips(&P, t);
+    int cl, len;
+    if (!SXT(t) && P.t[t].type == TY_AUDIO)
+        return refuse(r, "An audio track's clips are recorded as sound");
+    if (k->a < 0 || k->b < 1 || k->a > FD_ARR_END)
+        return refuse(r, "No such place on the timeline, or no length");
+    if ((cl = m_own_slot(tl, cls)) < 0)
+        return refuse(r, "No room for another clip of its own: a track has 64");
+    u_push_arr(g_name ? g_name : "NEW CLIP", t);
+    u_own_keep(t, cl);
+    m_clip_init(&cls[cl]);
+    len = k->b > FD_NS ? FD_NS : k->b;
+    cls[cl].used = 1, cls[cl].src = 255;                /* (made from no session clip: LINK is refused, as an own copy of another track's clip) */
+    cls[cl].len = (uint16_t)len, cls[cl].pages = (uint16_t)((len + 15) / 16);
+    fd_own_name(t, cl);
+    touch_clip(t, cl);
+    m_arr_lay(tl, k->a, k->b, cl, 0);
+    r->result = cl;                                     /* (touch_arr lets go the clips of its own of what it covered, their players with them) */
+    touch_arr(t);
+    return 1;
+}
+/* ADD BARS and CUT BARS on one row (ARR_BARS, 614): n sixteenths put in at sixteenth a (add), or taken out from a (cut), in timeline tl of row t. Its items
+ * and its lanes' points after them move; an item across an edge is split there as ARR_EDIT 3 splits one, its second piece a clip of its own where it
+ * had one (own: 0 counts those pieces in *own and makes none, for a try on a copy). Each lane keeps what it plays before and after, a point put at an
+ * edge where that is wanted. 0: it does not fit (past the timeline's end, more items or points than a row holds) */
+static int bars_row(fd_tline *tl, int t, int a, int n, int add, int own, int *nown)
+{
+    static fd_arr out[FD_NARR + 8];
+    const int b = a + n;
+    int i, no = 0, l;
+    for (i = 0; i < tl->na; i++) {
+        const fd_arr it = tl->arr[i];
+        const int at = (int)it.at, end = at + it.len;
+        fd_arr x = it;
+        if (no > FD_NARR)
+            return 0;
+        if (add) {
+            if (at >= a) {
+                if (at + n > FD_ARR_END)
+                    return 0;
+                x.at = (uint32_t)(at + n), out[no++] = x;
+            } else if (end > a) {                       /* across the edge: split there, the second piece moved */
+                int cl = it.clip;
+                x.len = (uint16_t)(a - at), out[no++] = x;
+                if (cl >= FD_NC) {
+                    (*nown)++;
+                    if (own && (cl = m_own_copy(tl, m_tclips(&P, t), cl)) < 0)
+                        return 0;
+                }
+                x.at = (uint32_t)(a + n), x.len = (uint16_t)(end - a), x.off = (uint16_t)(it.off + a - at > 65535 ? 65535 : it.off + a - at), x.clip = (uint8_t)cl;
+                out[no++] = x;
+            } else
+                out[no++] = x;
+        } else if (end <= a)
+            out[no++] = x;
+        else if (at >= b)
+            x.at = (uint32_t)(at - n), out[no++] = x;
+        else {                                          /* partly or wholly under the cut: what lies outside it stays, the right part joined up at a */
+            int cl = it.clip;
+            if (at < a)
+                x.len = (uint16_t)(a - at), out[no++] = x;
+            if (end > b) {
+                if (at < a && cl >= FD_NC) {
+                    (*nown)++;
+                    if (own && (cl = m_own_copy(tl, m_tclips(&P, t), cl)) < 0)
+                        return 0;
+                }
+                x.at = (uint32_t)a, x.len = (uint16_t)(end - b), x.off = (uint16_t)(it.off + b - at > 65535 ? 65535 : it.off + b - at), x.clip = (uint8_t)cl;
+                out[no++] = x;
+            }
+        }
+    }
+    if (no > FD_NARR)
+        return 0;
+    memcpy(tl->arr, out, sizeof out[0] * (size_t)no), tl->na = (uint8_t)no;
+    for (l = 0; l < tl->nal; l++) {
+        const int jump = tl->al[l].inst ? tl->al[l].jump : tl->al[l].param == MX_LMUTE;
+        int any = 0, h1 = 0, h2 = 0, at0 = 0, atm = 0;
+        float v1 = 0, v2;
+        for (i = 0; i < tl->napt; i++)
+            any |= tl->apt[i].lane == l && tl->apt[i].pos >= a;
+        if (!any)
+            continue;
+        if (add) {
+            v2 = m_apt_value(tl, l, (float)a, jump, &h2);
+            for (i = 0; i < tl->napt; i++)
+                if (tl->apt[i].lane == l && tl->apt[i].pos >= a) {
+                    if (tl->apt[i].pos + n > 65535)
+                        return 0;
+                    tl->apt[i].pos = (uint16_t)(tl->apt[i].pos + n);
+                }
+            for (i = 0; i < tl->napt; i++)
+                atm |= tl->apt[i].lane == l && tl->apt[i].pos == b;
+            if (h2 && (!m_apt_set(tl, a, l, v2) || (!atm && !m_apt_set(tl, b, l, v2))))
+                return 0;
+            continue;
+        }
+        if (a > 0)
+            v1 = m_apt_value(tl, l, (float)(a - 1), jump, &h1);
+        v2 = m_apt_value(tl, l, (float)b, jump, &h2);
+        m_apt_clear(tl, l, a, b);
+        for (i = 0; i < tl->napt; i++)
+            if (tl->apt[i].lane == l && tl->apt[i].pos >= b)
+                tl->apt[i].pos = (uint16_t)(tl->apt[i].pos - n);
+        for (i = 0; i < tl->napt; i++)
+            if (tl->apt[i].lane == l)
+                at0 |= tl->apt[i].pos == a, atm |= a > 0 && tl->apt[i].pos == a - 1;
+        if ((h2 && !at0 && !m_apt_set(tl, a, l, v2)) || (a > 0 && h1 && !atm && !m_apt_set(tl, a - 1, l, v1)))
+            return 0;
+    }
+    return 1;
+}
+/* ARR_BARS (614): bars as long as the loop put in at its start (add) or the loop's bars taken out (cut), on every row, tracks and strips. Tried on copies
+ * first, so a refusal changes nothing; then one step of undo for every row it changes. Add leaves the loop where it is, over the new empty bars; cut
+ * turns it off (the Move keeps it as the last loop), and a playhead inside the cut goes to its place */
+static int arr_bars(const fd_cmd *k, fd_reply *r)
+{
+    static fd_tline tmp[FD_NT + 3];
+    const int add = k->a == 0, a = (int)P.loop_a, n = (int)P.loop_n;
+    int h, need = 0, room = 0, changed = 0;
+    if (k->a < 0 || k->a > 1)
+        return refuse(r, "No such change to the bars");
+    if (!n)
+        return refuse(r, "Set the loop over the bars first");
+    for (h = 0; h < FD_NT + 3; h++) {
+        int c;
+        tmp[h] = *m_tl(&P, h);
+        if (!bars_row(&tmp[h], h, a, n, add, 0, &need))
+            return refuse(r, "That does not fit on the timeline");
+        for (c = FD_NC; c < FD_NCA; c++)
+            room += !m_tclips(&P, h)[c].used && !m_own_refs(m_tl(&P, h), c);
+        if (need > room)                                /* (each row's own pieces from its own row's slots) */
+            return refuse(r, "No room for another clip of its own: a track has 64");
+        need = room = 0;
+    }
+    u_group_begin(g_name ? g_name : add ? "ADD BARS" : "CUT BARS");
+    for (h = 0; h < FD_NT + 3; h++) {
+        fd_tline *tl = m_tl(&P, h);
+        int dummy = 0;
+        if (tl->na == tmp[h].na && !memcmp(tl->arr, tmp[h].arr, sizeof tl->arr[0] * tl->na) && tl->napt == tmp[h].napt && !memcmp(tl->apt, tmp[h].apt, sizeof tl->apt[0] * tl->napt))
+            continue;
+        u_push_arr(add ? "ADD BARS" : "CUT BARS", h);
+        bars_row(tl, h, a, n, add, 1, &dummy);
+        touch_arr(h);
+        changed++;
+    }
+    u_group_end();
+    if (!add) {
+        P.loop_n = 0, touch_project();
+        if (Q.apos >= a && Q.apos < a + n)
+            q_arr_seek16(a);
+    }
+    r->result = changed;
+    return 1;
 }
 /* the clip an item laid on track t plays when it is laid from clip c of track `from`: c itself where it is a session clip of t's; else a clip of t's timeline's
  * own, a copy. -1: no room for one */
@@ -2716,6 +2894,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (q_rec_ending())                             /* (a RECORD 2 end waits: 384) */
             return refuse(r, "A recording is ending at the bar");
         rec_end_on(k);                                  /* a second on the same track: the first ends at once, cut to its bars; Record stays on (383, 497) */
+        if (q_rtl_track() == t)                         /* (notes onto its timeline: ended where they got to, 616) */
+            q_rtl_end();
         sel0 = P.t[t].clip_sel, was = Q.tr[t].clip, wq = Q.tr[t].queued, used0 = cl->used;
         u_push(g_name ? g_name : "EDIT", t, c), g_markh[t][c] = clip_hash(cl);     /* always a step of its own, even where the slot is as it was last kept (385) */
         u_mark_rec(sel0);                               /* (its undo stops what plays the slot and gives back the chosen clip: 395) */
@@ -2731,6 +2911,29 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         Q.rec = 1;
         break;
     }
+    case FC_REC_TL:                                     /* notes recorded onto the timeline where it is empty (the arranger on the Move, engine work 1: 616) */
+        if (SXT(t))
+            return refuse(r, "A return's clips hold locks: nothing is recorded into them");
+        if (P.t[t].type == TY_AUDIO)
+            return refuse(r, "An audio track's clips are recorded as sound");
+        if (P.t[t].seq == SQ_TUMBLE)
+            return refuse(r, "TUMBLE has no steps to record into");
+        if (q_rec_ending())
+            return refuse(r, "A recording is ending at the bar");
+        if (Q.arec)
+            return refuse(r, "The session is being written into the arrangement");
+        if (m_own_slot(&P.t[t].tl, P.t[t].clip) < 0)
+            return refuse(r, "No room for another clip of its own: a track has 64");
+        if (q_rec_clip(t) >= 0)                         /* (a new clip of its session being recorded: it ends first, cut to its bars) */
+            q_rec_cut(t, 0);
+        if (!(P.afol >> t & 1))
+            touch_project();
+        r->result = q_rtl_start(t);
+        touch_arr(t);
+        Q.rec = 1;
+        if (!Q.playing)
+            q_play(1);
+        break;
     case FC_FILL:
         Q.fill = k->a != 0;
         break;
@@ -5958,6 +6161,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_ARR_LAY:                                    /* (an own clip's item pasted: a clip of its own too) */
         return arr_lay(k, r);
+    case FC_ARR_NEW:
+        return arr_new(k, r);
+    case FC_ARR_BARS:
+        return arr_bars(k, r);
     case FC_AUDIO_LAY:
         return audio_lay(k, r);
     case FC_ARR_GROUP:
