@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Arranger page additions</title>
+<meta name="claude:search" content="A design mockup for a music groovebox's browser page: five additions to its arranger, shown as pixel screens in the order a person meets them. Add or cut bars on every track, record notes onto the timeline, new empty clips, bent automation lines, and a ruler in minutes and seconds.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Space+Grotesk:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0f1219;--panel:#1a1e2a;--line:#2c3242;--ink:#eae6d4;--dim:#a9b0c4}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Space Grotesk",system-ui,sans-serif;overflow-x:clip}
+header,section{padding:clamp(24px,4vw,52px) max(4vw,16px)}
+header>*,section>*{max-width:1240px;margin-inline:auto}
+header{padding-bottom:12px}
+h1{font:400 clamp(28px,5vw,46px)/1.05 Silkscreen,monospace;margin:0 auto 14px}
+h2{font:400 clamp(20px,3vw,28px)/1.15 Silkscreen,monospace;margin:0 auto 8px;color:var(--c)}
+p{margin:0 auto 10px}
+nav{display:flex;gap:8px;overflow-x:auto;padding-block:8px}
+nav a{flex:none;color:var(--bg);background:var(--c);padding:10px 14px;border-radius:6px;text-decoration:none;font-weight:700;min-height:44px}
+a:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+section{border-top:2px solid var(--line)}
+.g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:18px}
+figure{margin:0;background:var(--panel);border-radius:10px;padding:10px}
+img{display:block;width:100%;height:auto;image-rendering:pixelated;border-radius:4px}
+figcaption{padding:10px 4px 2px}figcaption b{display:block;color:var(--c)}
+ul{margin:18px auto 0;padding-left:20px;color:var(--dim)}li{margin-bottom:6px;max-width:80ch}li b{color:var(--ink)}
+@media(max-width:760px){.g{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<header><h1>Five things the Move has and the page needs</h1>
+<p>Each one is drawn on the real page, in the order you would meet it. There are no new buttons: everything is in a list you already open, or a gesture on something already there.</p>
+<nav aria-label="Sections" id="n"></nav></header>
+<div id="m"></div>
+<script>{
+const S=[
+["bars","Add and cut bars","#ffaa00","Set the loop over some bars, then right-click it. On an iPad, hold a finger on it.",[
+["1a","Point at ADD","A white line down every track shows where the empty bars go in."],
+["1b","After ADD","Four empty bars. Everything after them is four bars later, and the loop stays over the gap."],
+["1c","Point at CUT","Red covers exactly what will go, on every track at once."],
+["1d","After CUT","The bars are gone, what came after has closed up, and the loop is off."]],[
+"<b>All rows, always:</b> eight tracks, both returns and the master, with their automation. A clip across the edge is split.",
+"<b>One undo</b> brings it all back.",
+"<b>With the loop off,</b> both rows are dim and say to set the loop first."]],
+["record","Record notes to the timeline","#ff6a5c","Choose a track, press Record and play. Over an empty place it now makes a clip there.",[
+["2a","Waiting","A box blinks where recording will begin, at the next bar."],
+["2b","Recording","The same red block that sound already gets. It grows a bar at a time."],
+["2c","Done","It is a clip on the timeline only, chosen for you."],
+["2d","Its notes","They open below, so you can fix one straight away."]],[
+"<b>It ends</b> with Record, Stop, a click on the ruler, the end of the loop, or after sixteen bars.",
+"<b>Over a clip</b> it records into that clip, as today.",
+"<b>What it grows over gives way,</b> as it does for sound. One undo brings everything back."]],
+["new","New empty clips","#3caaff","Two ways: one bar where you click, or any length by dragging.",[
+["3a","Right-click an empty place","NEW CLIP HERE lays one bar and opens its notes."],
+["3b","Or pick NEW CLIP","It is first in the list the row's clip button already opens."],
+["3c","Then drag along the row","The new clip is as long as your drag. The row's button reads NEW."],
+["3d","Laid","Empty, chosen and ready for notes below."]],[
+"<b>On the timeline only:</b> it takes no session slot, so it has no chain sign.",
+"<b>NEW stays picked</b> on that row until you choose a clip from the list again.",
+"<b>Audio tracks do not have it,</b> since their clips are sounds."]],
+["bend","Bent automation lines","#ffe61e","Hold Alt (Option on a Mac) over a line between two points, then drag up or down.",[
+["4a","Alt over a line","The line turns white: this is the part that will bend."],
+["4b","Drag","The old line stays as dashes, and a label reads the bend, from -100 to +100."],
+["4c","Let go","The bend is in the lane. One undo makes it straight again."],
+["4d","With a finger","Hold on the line for its list: EARLY, STRAIGHT or LATE."]],[
+"<b>A bend is written as a point every sixteenth.</b> Those points stay hidden until you point at one or zoom in, so the curve reads as a curve.",
+"<b>To bend it again,</b> undo first or draw a new line over it. The page cannot tell a finished bend from points you drew yourself.",
+"<b>Lanes that move in steps,</b> such as MUTE, do not bend."]],
+["time","Minutes and seconds","#1edcbe","Right-click the ruler and choose MIN:SEC.",[
+["5b","The switch","It is at the top of the list the ruler already has."],
+["5a","In seconds","The ruler and the position at the top of the page read time. The lines down the rows stay on the bars, so clips still land on the beat."]],[
+"<b>Kept with the project, and shared with the Move:</b> changing it in one place changes both.",
+"<b>The marks follow the zoom:</b> every second close up, every minute far out."]]];
+document.getElementById("n").innerHTML=S.map(s=>`<a href="#${s[0]}" style="--c:${s[2]}">${s[1]}</a>`).join("");
+document.getElementById("m").innerHTML=S.map(s=>`<section id="${s[0]}" style="--c:${s[2]}"><h2>${s[1]}</h2><p>${s[3]}</p><div class="g">${s[4].map(f=>`<figure><img src="${f[0]}.png" alt="${f[1]}: ${f[2]}"><figcaption><b>${f[1]}</b>${f[2]}</figcaption></figure>`).join("")}</div><ul>${s[5].map(x=>`<li>${x}</li>`).join("")}</ul></section>`).join("");
+}</script></body></html>

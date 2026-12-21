@@ -1,0 +1,22 @@
+# The page's arranger gets what only the Move has
+
+`index.html` beside this file is the mockup. Its pictures are the real page at `c5aad17`, in a scratch copy, with the new
+parts drawn into it. **Not approved yet.** The engine has every command; the page sends none of them today.
+
+1. **Add and cut bars** (`ARR_BARS`): two rows at the top of the loop's right-click list, ADD n BARS HERE and CUT THESE n
+   BARS. A row under the pointer shows its effect over every row: a white line where bars go in, red over what goes. A loop
+   that is not whole bars reads ADD THE LOOP'S LENGTH HERE and CUT WHAT IS IN THE LOOP. Loop off: both dim, and the tip
+   says to set it first.
+2. **Record notes onto the timeline** (`REC_TL`): Record in the arranger, the chosen track following the arrangement, with
+   no item where recording would begin. Drawn as sound being recorded is (593). Done, the clip is chosen and its notes open
+   below.
+3. **A new empty clip** (`ARR_NEW`): NEW CLIP HERE in an empty place's list, one bar. NEW CLIP first in LAY DOWN, then a
+   drag gives its length; the row's button reads NEW until another clip is picked. Not on audio tracks.
+4. **Bent lines** (`ARR_RAMP`): Alt over a line between two points turns it white. A drag up or down sets BEND, the old
+   line kept as dashes, a label with the value. A finger's way: the line's list has EARLY, STRAIGHT, LATE (+70, 0, -70).
+   Points closer than 7 dots on both sides are drawn without their marks until the pointer is on them. Not in lanes that
+   move in steps.
+5. **Minutes and seconds** (`TIME_SHOW`): BARS / MIN:SEC at the top of the ruler's list. The ruler and the position in the
+   top bar read time; the rows' lines stay on bars. Kept with the project, so the Move's switch and the page's are one.
+
+Every picture has its words in the page's status line and Info box, as today.
