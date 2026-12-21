@@ -2336,10 +2336,13 @@ void q_rec_pass(void)
     g_rpass = g_rpass % 65535 + 1;
     memset(g_rkept, 0, sizeof g_rkept);
 }
+/* track t still plays a slot of its timeline's own that no item plays any more (a recording undone: it stops at its launch time): nothing is written
+ * into it, or the slot would be in use again with no item of its own (687) */
+int q_own_gone(int t) { return Q.tr[t].clip >= FD_NC && Q.tr[t].clip < FD_NCA && !P.t[t].clip[Q.tr[t].clip].used; }
 static int rec_ok(int t)
 {
     const fd_play *p = &Q.tr[t];
-    return Q.rec && Q.playing && p->clip >= 0 && p->started && P.t[t].seq != SQ_TUMBLE && P.t[t].type != TY_AUDIO && q_armed(t);
+    return Q.rec && Q.playing && p->clip >= 0 && !q_own_gone(t) && p->started && P.t[t].seq != SQ_TUMBLE && P.t[t].type != TY_AUDIO && q_armed(t);
 }
 static int g_rlost, g_rlostp;                           /* the passes with notes lost for want of a clip of their own, and the last of them (617) */
 int q_rec_lost(void) { return g_rlost; }

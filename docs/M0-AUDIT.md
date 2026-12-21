@@ -19479,6 +19479,15 @@ Test: `cliptest`, both.
 - `seqtest tlmean`: `REC_TL` undone while it records, and redone; a project opened while it waits and while it records; a project with an `ARR_NEW` and a `REC_TL` clip saved and opened again; a jump that waits, with a second one, with
   the loop switched under it, and with a project opened.
 
+## 687. A recording undone, and played on (beta 26)
+
+Found by 686's test. Undo while `REC_TL` records takes its item and its clip away, and the track plays the emptied slot until its launch time, up to a bar later. A note played in that time was written into it, and so was a knob turned,
+as a lock, with a step of undo of its own. The slot was then in use with no item: one of the track's 64 gone, and nothing to show it.
+Nothing is recorded now into one of the timeline's own slots that is no longer in use (`q_own_gone`), a note or a lock. The note sounds, and the knob turns its device's own value, as where no clip plays. The player is not told, having
+just undone it. Session slots are as they were.
+Test: `seqtest recundo`, a synth's note, its knob, a kit's pad with its knob, each at once and a tenth of a second after the undo: the own slots in use counted before, while it records and after, the slot as it was, no step of undo, and
+the redo whole.
+
 ## 688. Items moved, and one of them given a start and a length of its own, in one step (beta 26)
 
 The owner's decision 19 (`docs/mockups/arranger-move/NOTES.md`): an item held, moved with the wheel, then ended at another pad, is one step of undo. `ARR_EDIT` always keeps a step, and a move sent first lays the item at its full length,
