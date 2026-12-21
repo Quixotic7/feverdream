@@ -2048,16 +2048,22 @@ static void rt_end_now(void)
     if (RT.st)
         RT.st = 0;
 }
+static void rt_lost(void)                              /* ended while it waited, with nothing of it, and the player told (617) */
+{
+    RT.st = 0;
+    rec_lost();
+}
 static void rt_begin(void)
 {
-    const int t = RT.t, cl = RT.cl;
+    const int t = RT.t;
     fd_tline *tl = &P.t[t].tl;
-    fd_clip *c = &P.t[t].clip[cl];
-    if (c->used || m_own_refs(tl, cl) || !m_arr_fits(tl, RT.at, 16) || P.t[t].type == TY_AUDIO) {     /* (its slot taken, or its row filled, while it waited: nothing of it) */
-        RT.st = 0;
-        rec_lost();                                     /* (.. and the player is told: 617) */
+    const int cl = m_own_slot(tl, P.t[t].clip);         /* (the one free now: the one it was told may have been taken while it waited, 683) */
+    fd_clip *c;
+    if (!fol(t) || cl < 0 || !m_arr_fits(tl, RT.at, 16) || P.t[t].type == TY_AUDIO) {     /* (its track taken to its session, 681, or no room any more) */
+        rt_lost();
         return;
     }
+    RT.cl = (int8_t)cl, c = &P.t[t].clip[cl];
     /* its step of undo, kept as it begins: one that never began leaves none (617) */
     u_push_arr_rec(t, g_rpass);
     u_push_rec(t, cl, g_rpass);                         /* (the slot as it was, by a step of its own: kept once, so no second keep of it, 595) */
@@ -2070,6 +2076,12 @@ static void rt_begin(void)
     RT.len = 16, RT.st = 2;
     fd_touch_clip(t, cl);
     Q.touched_arr |= (uint16_t)(1u << t);
+}
+/* whether the playhead, going on as the loop is now, still comes to sixteenth `at` */
+static int rt_comes(int at)
+{
+    const int e = P.loop_n && Q.apos < (int)(P.loop_a + P.loop_n) ? (int)(P.loop_a + P.loop_n) : -1;     /* where it goes round, if it does */
+    return at > Q.apos ? e < 0 || at < e : e >= 0 && at >= (int)P.loop_a;
 }
 static void rt_step(int wrapped)                       /* the playhead has just come to Q.apos (wrapped: by the loop) */
 {
@@ -2095,6 +2107,8 @@ static void rt_step(int wrapped)                       /* the playhead has just 
     }
     if (RT.st == 1 && Q.apos == RT.at)
         rt_begin();
+    else if (RT.st == 1 && !rt_comes(RT.at))            /* (the loop set in front of its bar, or taken elsewhere, while it waited: 682) */
+        rt_lost();
 }
 /* REC_TL asked for on track t (cmd.c has refused what it refuses): it begins on the timeline's next bar
  * while playing (at once on one), at the playhead when the clock starts. Result: the slot its clip will take */

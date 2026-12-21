@@ -19447,8 +19447,8 @@ Test: `tests/arr661.txt`.
 ## 662. All of a hold is one step of undo, measured from where the item is shown
 
 A second pad set the item's end at once, from where the item had been before the wheel moved it, and the move came after it as a step of its own. Now everything done to a held item is only shown (the lights, the screen, the
-card, the steps it can be cut at) until it is let go, and goes as one command: a move alone and an end alone as before, both together as `ARR_GROUP` 0 with the first item's start and length (the engine's part, 680 on).
-Back calls off all of it: `Not moved`, or `Not changed` for an end alone (decided 19). A step pressed after a move in the same hold: the item is put there first, then cut where it is shown.
+card, the steps it can be cut at) until it is let go, and goes as one command: a move alone and an end alone as before, both together as `ARR_GROUP` 0 with the first item's start and length (688).
+Back calls off all of it: `Not moved`, or `Not changed` for an end alone (decided 19). With several chosen the held one gets its end and the others move with it; refused, everything is where it was. A step pressed after a move in the same hold: the item is put there first, then cut where it is shown.
 Test: `tests/arr662.txt`, on the items themselves.
 
 ## 663. A second pad within the hold window shows and says nothing yet
@@ -19551,3 +19551,68 @@ Test: `tests/arr678.txt`.
 The mixer's bank is put back with its page, and nothing that was held crosses (Loop held as it went back stayed held). Back out of the arranger, or in again by the wheel, clears the place to go back to: the shortcut used to
 jump to a place left long before.
 Test: `tests/arr679.txt`.
+
+## 680. The clips ADD BARS and CUT BARS make reach a page that takes only the changes (beta 26)
+
+680 to 686 are the engine's part of a review of beta 25's arranger. Each fault was read from the code there and reproduced with a failing test here before anything was changed.
+
+An item with a clip of its own, across an edge of the bars added or cut, is split, and its second piece plays a copy of the clip. The copy was not marked as changed: `touch_arr` marks a slot only as it comes into use, and this one
+was in use already. A page beside the Move was told of the item and not of its clip, until it next took the whole project.
+Now the copy is marked where it is made (`bars_row`), as `ARR_EDIT` marks its own.
+Test: `cliptest`, what a client is sent after ADD and CUT BARS: a track's new clip, whole, and a return's by its mark.
+
+## 681. A REC_TL that waits, its track taken to its session (beta 26)
+
+It was laid all the same as its bar came, on a track that no longer followed the timeline: a bar with nothing in it, and a step of undo. Now nothing is laid, no step is kept, what could be redone still can, and it is counted for the
+player (`q_rec_lost`). Record stays as it is, as where a full track ends it (617). A track brought back to its arrangement before the bar comes is recorded.
+Test: `seqtest recwait`, by `ARR_MODE` 0, a launch and `STOP_ALL`.
+
+## 682. A REC_TL that waits for a bar that can no longer come (beta 26)
+
+With the loop set in front of its bar, or taken to another place, the playhead never came to it. `REC_TL` went on waiting, and began by itself much later, when the loop was moved again. At each sixteenth it is asked whether the playhead,
+going on as the loop is now, still comes there (`rt_comes`); if not, it ends, and is counted for the player.
+A bar that still comes is waited for: a loop set after it or round it, and a loop whose first bar it waits for, made longer (it comes later then, at the new end).
+Test: `seqtest recwait`, two loops that end it, brought back after, and three that do not.
+
+## 683. A REC_TL that waits, its slot taken (beta 26)
+
+Its slot was chosen as it was asked for. Another new clip on the track before its bar came took the same one, and the recording was given up with 63 slots free. It takes the next free slot as it begins now; only a track with none, or a
+row with all its items, ends it. The slot in `REC_TL`'s answer is the one it takes if nothing else does first; `q_rtl_clip` gives the one it has.
+Test: `seqtest recwait`, an `ARR_NEW` while it waits, with a note, undone and redone exactly; every slot in use.
+
+## 684. A value without end is refused by the lanes (beta 26)
+
+`ARR_RAMP` refused a value that is no number and let an infinite one by. It cleared the points under the ramp, and what it then put there was wrong or nothing. `ARR_LANE` let one by too: it was kept as the value's end, and in a lane
+whose device is gone, as it was.
+Both refuse it now, before anything is cleared or kept for undo: `That is not a number`. `ARR_SPAN` and `ARR_ALANE` take no value.
+Test: `cliptest`, no number and both infinities, as a ramp's end and start, straight and bent, and as a point by the lane and by the mixer's value: 18 refusals, nothing changed.
+
+## 685. ADD BARS refuses what would begin past the timeline's end (beta 26)
+
+An item after the loop's start was checked against the timeline's end (`FD_ARR_END`), the second piece of one across it was not, so it could be laid where no command reaches. It is checked the same way, on the copies tried first, so a
+refusal changes nothing: `That does not fit on the timeline`. A piece that begins at the end itself is laid, as `ARR_LAY` lays one there.
+Test: `cliptest`, both.
+
+## 686. More of the timeline in the tests (beta 26)
+
+- `clip-fuzz` edits the timeline's lanes: a point put (now and then two in one stroke), taken out, a lane cleared; a span; a ramp, bent or straight, from a value or from what the lane holds; a lane made or taken out, the mixer's and an
+  instrument's; on tracks and strips, some of them to be refused. A new rule for each point (its lane is there, one to a place, a number, the mixer's within 0 to 1), and an undo right after each such edit gives the text before it back.
+  With the step of undo taken out of `ARR_SPAN` it fails. The other seeds make other sequences than before; the pinned ones are as they were.
+- `cliptest`: ADD and CUT BARS with no loop, with a loop from the start, with a mute's lane and a stepped one at every sixteenth, while playing, while recording into an item, and in front of a `REC_TL` that records.
+- `seqtest tlmean`: `REC_TL` undone while it records, and redone; a project opened while it waits and while it records; a project with an `ARR_NEW` and a `REC_TL` clip saved and opened again; a jump that waits, with a second one, with
+  the loop switched under it, and with a project opened.
+
+## 688. Items moved, and one of them given a start and a length of its own, in one step (beta 26)
+
+The owner's decision 19 (`docs/mockups/arranger-move/NOTES.md`): an item held, moved with the wheel, then ended at another pad, is one step of undo. `ARR_EDIT` always keeps a step, and a move sent first lays the item at its full length,
+over neighbours it does not cover in the end.
+`ARR_GROUP` 0 with `pad` 1: the named items move as before by b sixteenths and d rows, and the first one named then starts at sixteenth `v` and is `c` sixteenths long. The other named items only move.
+- The fields: `a` 0, `b` and `d` the move (both may be 0), `c` the length, `pad` 1, `v` the start; the names in the blob, the one with the new shape first. `v` is a float, which holds every whole number up to 16,777,216 exactly; the
+  timeline ends at 159,984.
+- What is heard of it at every sixteenth stays as the move alone gives it, its place in the clip going on by the difference and round the clip's loop, as `ARR_EDIT` 2 has it.
+- Only the last shapes are laid. One step of undo. The result is how many, as before.
+- Refused before anything changes, with op 0's own refusals: `c` under 1; `v` before the start; `v` + `c` past the timeline's end, or longer than the 999 bars an item can be; the new shape over another of the named ones where that one goes:
+  `Those clips would lie over each other`.
+- `pad` -1 or 0, and every other op: as before.
+Tests: `cliptest`, a neighbour only the old length would have covered, on the same row and another; both ends at once, each sixteenth compared; three named; 14 refusals with nothing changed; 6,000 moves by chance on tracks and strips,
+what is heard compared with what was, undone and redone exactly. `clip-fuzz` draws it, with an undo right after that gives the text before it back.
