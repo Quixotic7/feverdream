@@ -252,8 +252,10 @@ static void rec_lost_watch(void)
     if (other)
         snprintf(proj, sizeof proj, "%s", st_project_name());
     if (was >= 0 && !other && now > was) {
-        toast("NO ROOM", "TO RECORD");
-        say("Not recorded: this track has no room for another clip of its own");
+        const int why = q_rec_lost_why();               /* (691: set before the count goes up) */
+        if (why == RL_SESSION) toast("GONE TO", "SESSION"), say("Not recorded: this track went to its session");
+        else if (why == RL_LOOP) toast("OUT OF", "THE LOOP"), say("Not recorded: the loop no longer reaches that bar");
+        else toast("NO ROOM", "TO RECORD"), say("Not recorded: this track has no room for another clip of its own");
     }
     was = now;
 }

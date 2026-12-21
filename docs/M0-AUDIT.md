@@ -19489,7 +19489,9 @@ Test: `tests/arr668.txt`.
 ## 669. A clip that grew and ends with nothing in it is told
 
 `Clip 17, 1 bar, nothing recorded in it`, and `EMPTY` on the screen. It said it was recorded. One taken away by Undo before it ends says nothing more.
-Test: `tests/arr669.txt`.
+One that waited for its bar and never began is told why (691), shown and said: `Not recorded: this track went to its session` (`GONE TO SESSION`), `Not recorded: the loop no longer reaches that bar` (`OUT OF THE LOOP`), or that
+there is no room, as before (625).
+Tests: `tests/arr669.txt`, `tests/arr669b.txt`.
 
 ## 670. Words too long for the screen are made shorter, never smaller
 
