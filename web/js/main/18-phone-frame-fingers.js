@@ -25,7 +25,7 @@ let altHeld = false, cmdHeld = false, shiftHeld = false;
 // clip editor. There is no browser here: a device's swap list and its add list stand in for it.
 let PHONE = false;
 function phoneNotes() {                                 // the notes a synth's touch pads play: the key's own, upward from its note in octave 3
-  const mask = S.state[15] || 4095, out = [];
+  const mask = S.state[15] & 4095 || 4095, out = [];
   for (let p = 48 + (S.state[13] | 0); out.length < 24 && p < 120; p++) if (mask >> (p % 12) & 1) out.push(p);
   return out;
 }

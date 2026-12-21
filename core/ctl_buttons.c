@@ -252,10 +252,45 @@ static void rec_lost_watch(void)
     if (other)
         snprintf(proj, sizeof proj, "%s", st_project_name());
     if (was >= 0 && !other && now > was) {
-        toast("NO ROOM", "TO RECORD");
-        say("Not recorded: this track has no room for another clip of its own");
+        const int why = q_rec_lost_why();               /* (691: set before the count goes up) */
+        if (why == RL_SESSION) toast("GONE TO", "SESSION"), say("Not recorded: this track went to its session");
+        else if (why == RL_LOOP) toast("OUT OF", "THE LOOP"), say("Not recorded: the loop no longer reaches that bar");
+        else toast("NO ROOM", "TO RECORD"), say("Not recorded: this track has no room for another clip of its own");
     }
     was = now;
+}
+static void mode_click(void)                            /* a quick click of Session: the mode */
+{
+    C.mixbank = 0;
+    view_reset();
+    if (C.mode == MODE_NOTE && C.arr)                   /* back to the arranger: its row the chosen track, or the strip whose page this is (650) */
+        arr_from_note();
+    C.mode = C.mode == MODE_NOTE ? MODE_SESSION : MODE_NOTE;
+    if (C.mode == MODE_SESSION && C.arr)                /* back to the arranger from where its Session button went, a return's too (620; answer 2), whatever page a mixer was left on (675) */
+        C.sview = 0, C.spg = SP_CLIP;
+    C.mixer = 0, C.mix_from = 0;                        /* (a mixer left by the mode's click forgets where it was opened from, as Back's closing does: G, 381) */
+    say_view();
+}
+/* Shift + a single click of Session, once no second one can come: what it does on each page (664). click 0: Session let go after something else was done with it held */
+static void mode_shift_click(int click)
+{
+    if (click && !C.sampling && !C.ov && ((C.mode == MODE_NOTE && C.mixer) || C.mode == MODE_SESSION) && C.spg >= SP_TRACK && C.spg <= SP_SB) {
+        C.mixbank = !C.mixbank;                         /* (the mixer's columns, as a click there flips them) */
+        say(C.mixbank ? "Returns and master" : "Tracks");
+    } else if (!(C.mode == MODE_NOTE && C.mixer)) {     /* the returns and the master in place of the tracks, and again back (the owner, 34 D) */
+        view_reset();                                   /* (a step held, a list, Sampling Mode: none of them crosses to the other side; 284) */
+        C.sview = !C.sview;                             /* (in Session Mode it stays there: their clips on the first three columns, 34 E) */
+        if (C.mode == MODE_SESSION)
+            C.spg = SP_CLIP;
+        if (C.mode == MODE_SESSION && click)
+            C.arr = 0, C.sarr = 0;                      /* (from the arranger: the returns' clips, as today in Session Mode) */
+        if (C.sview) {
+            if (!C.sxin[C.strk]) C.sxin[C.strk] = 1, C.sxsel[C.strk] = (uint8_t)c_sx_box_at(C.strk, c_sx_first(C.strk));     /* (on its first effect: 243) */
+            sx_page_say(C.strk);
+        } else
+            say_view();
+    } else                                              /* (a return's or the master's page of Note Mode's mixer: the mode) */
+        mode_click();
 }
 static void on_cc(int cc, int v)
 {
@@ -309,9 +344,9 @@ static void on_cc(int cc, int v)
                 C.sm_eat = 0, C.toggle.down = 0;
                 break;
             }
-            if (C.toggle.down && !C.toggle.used && !C.toggle.held && (C.shift.down || C.shift_latch) && !C.sampling && !C.ov
-                && (((C.mode == MODE_NOTE && C.mixer) || C.mode == MODE_SESSION) && C.spg >= SP_TRACK && C.spg <= SP_SB ? 1 : !(C.mode == MODE_NOTE && C.mixer))) {
-                /* Shift + a single click waits out the double-click window, since a double click is the arranger's (clash 6): then what it did before */
+            if (C.toggle.down && !C.toggle.used && !C.toggle.held && (C.shift.down || C.shift_latch) && !(C.sampling && c_rec_busy())) {
+                /* Shift + a single click waits out the double-click window, since a double click is the arranger's, wherever the Move is (clash 6; decided 20, 664):
+                 * then what it did before (mode_shift_click). Not while Sampling records: there it does it at once, as before */
                 C.sm_wait = 1, C.sm_up = C.now;
             } else if (C.toggle.down && !C.toggle.used && !C.toggle.held && !C.sampling && !C.ov
                 && ((C.mode == MODE_NOTE && C.mixer) || C.mode == MODE_SESSION) && C.spg >= SP_TRACK && C.spg <= SP_SB) {
@@ -319,30 +354,12 @@ static void on_cc(int cc, int v)
                 C.mixbank = !C.mixbank;
                 say(C.mixbank ? "Returns and master" : "Tracks");
             } else if (C.toggle.down && !C.toggle.held && (C.shift.down || C.shift_latch) && !(C.mode == MODE_NOTE && C.mixer)) {
-                /* Shift + a click, outside a mixer: the returns and the master in place of the tracks, and again back (the owner, 34 D) */
-                view_reset();                           /* (a step held, a list, Sampling Mode: none of them crosses to the other side; 284) */
-                C.sview = !C.sview;                     /* (in Session Mode it stays there: their clips on the first three columns, 34 E) */
-                if (C.mode == MODE_SESSION)
-                    C.spg = SP_CLIP;
-                if (C.sview) {
-                    if (!C.sxin[C.strk]) C.sxin[C.strk] = 1, C.sxsel[C.strk] = (uint8_t)c_sx_box_at(C.strk, c_sx_first(C.strk));     /* (on its first effect: 243) */
-                    sx_page_say(C.strk);
-                } else
-                    say_view();
+                mode_shift_click(!C.toggle.used);                     /* (used for something else meanwhile, or Sampling recording: at once, as ever) */
             } else if (C.toggle.down && !C.toggle.used && !C.toggle.held && c_arr()) {     /* the arranger: the chosen track's pads (clash 3) */
                 C.mixbank = 0;
                 arr_to_note();
-            } else if (C.toggle.down && !C.toggle.used && !C.toggle.held) {    /* a quick click: the mode, at its release */
-                C.mixbank = 0;
-                view_reset();
-                if (C.mode == MODE_NOTE && C.arr)       /* back to the arranger: its row the chosen track, or the strip whose page this is (650) */
-                    arr_from_note();
-                C.mode = C.mode == MODE_NOTE ? MODE_SESSION : MODE_NOTE;
-                if (C.mode == MODE_SESSION && C.arr)    /* back to the arranger from where its Session button went, a return's too (620; answer 2) */
-                    C.sview = 0;
-                C.mixer = 0, C.mix_from = 0;            /* (a mixer left by the mode's click forgets where it was opened from, as Back's closing does: G, 381) */
-                say_view();
-            }
+            } else if (C.toggle.down && !C.toggle.used && !C.toggle.held)     /* a quick click: the mode, at its release */
+                mode_click();
             C.toggle.down = 0;
         }
         break;
@@ -412,6 +429,7 @@ static void on_cc(int cc, int v)
         }
         break;
     case CC_REC:
+        C.ln_did = 0;                                   /* (as Undo's: 676) */
         if (down && c_shift()) {                        /* Shift + Record: RECORD, the record settings, and again closed; Record itself as it was (docs/BETA19-SPEC.md 6) */
             if (C.ov == OV_RECM)
                 back_click();
@@ -462,6 +480,7 @@ static void on_cc(int cc, int v)
         break;
     case CC_UNDO:
         if (down) {
+            C.ln_did = 0;                               /* (a lane's hold goes on past it: its next change is a step of its own, 676) */
             const char *const w = cmdq(FC_UNDO, -1, -1, -1, c_shift() != 0, 0, 0, 0, 0, 0) && R.result ? u_was_what : 0;
             C.col_run = 0;                              /* (a colour chosen after it is a step of its own) */
             if (w) msg(c_shift() ? "REDO" : "UNDO", w);
@@ -612,7 +631,10 @@ static void on_note(int n, int vel)
     if (n >= N_PAD0 && n < N_PAD0 + 32) {
         if (c_arr() && (!C.ov || !vel)) {               /* the arranger: the map (M0-AUDIT 620); a pad let go under a list too */
             if (vel) arr_pad(n - N_PAD0, vel);
-            else arr_pad_up(n - N_PAD0);
+            else {
+                arr_pad_up(n - N_PAD0);
+                if (!fad_up(n - N_PAD0)) pad_up(n - N_PAD0);    /* (and one held as the arranger came is let go as any pad is: its note, its pressure, its layer, a STUTTER, a clip's GATE, a fader: 660) */
+            }
             return;
         }
         if (C.sampling && !C.ov) {
@@ -951,20 +973,7 @@ void c_tick(uint32_t now)
     arrr_tick();
     if (C.sm_wait && now - C.sm_up > FD_DOUBLE_MS) {    /* Shift + a single click of Session, the window passed with no second press: what it did before (clash 6) */
         C.sm_wait = 0;
-        if (((C.mode == MODE_NOTE && C.mixer) || C.mode == MODE_SESSION) && C.spg >= SP_TRACK && C.spg <= SP_SB && !C.ov && !C.sampling) {
-            C.mixbank = !C.mixbank;                     /* (the mixer's columns, as a click there flips them) */
-            say(C.mixbank ? "Returns and master" : "Tracks");
-        } else if (!(C.mode == MODE_NOTE && C.mixer)) {
-            view_reset();
-            C.sview = !C.sview;
-            if (C.mode == MODE_SESSION)
-                C.spg = SP_CLIP, C.arr = 0, C.sarr = 0;     /* (from the arranger: the returns' clips, as today in Session Mode) */
-            if (C.sview) {
-                if (!C.sxin[C.strk]) C.sxin[C.strk] = 1, C.sxsel[C.strk] = (uint8_t)c_sx_box_at(C.strk, c_sx_first(C.strk));
-                sx_page_say(C.strk);
-            } else
-                say_view();
-        }
+        mode_shift_click(1);
     }
     rec_lost_watch();
     if (q_touch_full()) {
@@ -1030,7 +1039,11 @@ void c_tick(uint32_t now)
         btn *b = &C.trkb[i];
         if (b->down && !b->held && now - b->t >= FD_HOLD_MS) {
             b->held = 1;
-            if (!c_sview())                             /* (a strip's button: its name was said as it was pressed, 263) */
+            if (c_arr()) {                              /* the arranger's: the row it names (666) */
+                const int row = C.arr_btn[i] - 1;
+                if (row >= FD_NT) say("%s", sx_name(row - FD_NT));
+                else if (row >= 0) say("Track %d, %s", row + 1, P.t[row].name);
+            } else if (!c_sview())                      /* (a strip's button: its name was said as it was pressed, 263) */
                 say("Track %d, %s", C.bank * 4 + i + 1, P.t[C.bank * 4 + i].name);
         }
     }

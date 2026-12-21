@@ -2497,7 +2497,7 @@ typedef struct { uint8_t na, nal; fd_arr arr[FD_NARR]; uint16_t napt; fd_alane a
 /* the strips' effects, kept for undo (docs/M0-AUDIT.md 234): what each place holds, its values, its id, its data beside them */
 typedef struct { uint8_t ret[2], ret_ins[2], xk[3][FD_NINS], rnone; uint16_t xoff; float retp[2][FD_INSP], xp[3][FD_NINS][FD_INSP], fx[FX_NP];
                  uint32_t id_fx[4], xid[3][FD_NINS]; int16_t xblob[3][FD_NINS][FD_MBLOB]; fd_mm sxm[3]; } fd_strips;
-static struct { uint32_t id; char what[24]; int8_t t, c, ps, pb, qs, kv, mt, mf, mto, msel, msela, rcsel, scb[FD_NT], sca[FD_NT]; uint8_t j, rshape, psel[FD_NT], asel[FD_NT]; uint16_t rp; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
+static struct { uint32_t id; char what[24]; int8_t t, c, ps, pb, qs, kv, mt, mf, mto, msel, msela, rcsel, scb[FD_NT], sca[FD_NT]; uint8_t j, rshape, psel[FD_NT], asel[FD_NT]; uint16_t rp, kept[FD_NT + 3]; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; fd_strips st; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
 __attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
 __attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
 __attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
@@ -2712,7 +2712,7 @@ static int u_room(const char *what, int t, int c)
     }
     snprintf(U[u_n].what, sizeof U[u_n].what, "%s", u_gname ? u_gname : what);
     U[u_n].id = ++g_uid ? g_uid : ++g_uid;
-    U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c, U[u_n].j = (uint8_t)(u_gname && u_gn++ > 0 && u_n > 0), U[u_n].rp = 0, U[u_n].mt = -1, U[u_n].msel = -1, U[u_n].msela = -1, U[u_n].rcsel = -1, memset(U[u_n].scb, -1, sizeof U[u_n].scb);
+    U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c, U[u_n].j = (uint8_t)(u_gname && u_gn++ > 0 && u_n > 0), U[u_n].rp = 0, U[u_n].mt = -1, U[u_n].msel = -1, U[u_n].msela = -1, U[u_n].rcsel = -1, memset(U[u_n].scb, -1, sizeof U[u_n].scb), memset(U[u_n].kept, 0, sizeof U[u_n].kept);
     for (i = 0; i < FD_NT; i++)                         /* every track's chosen clip as the step found it (H2, 501) */
         U[u_n].psel[i] = U[u_n].asel[i] = P.t[i].clip_sel;
     U[u_n].rshape = (uint8_t)(c >= 0 && c < FD_NCA && t >= 0 && t < FD_NT && q_rec_clip(t) == c);      /* kept while REC_CLIP records into it: its shape is the recording's (453) */
@@ -3285,6 +3285,25 @@ static const char *u_swap(int i)
     return U[i].what;
 }
 
+/* An item an undo or a redo brought back plays a clip that is there: a session slot of its row that is no longer in use, its clip never recorded or gone since
+ * the item went, is an empty clip again, as one emptied under its items is (500, 520). That is no step of its own: the other way takes the mark back, where the
+ * slot is still empty and no item plays it (689). i: the first step of the group just turned */
+static void u_items_kept(int i)
+{
+    int h, c;
+    for (h = 0; h < FD_NT + 3; h++) {
+        fd_clip *const cl = m_tclips(&P, h);
+        const fd_tline *const tl = m_tl(&P, h);
+        const int sel = h < FD_NT ? P.t[h].clip_sel : P.ssel[h - FD_NT];
+        for (c = 0; U[i].kept[h] && c < FD_NC; c++)
+            if ((U[i].kept[h] >> c & 1) && c != sel && !m_own_refs(tl, c) && fd_clip_blank(&cl[c]))
+                cl[c].used = 0;
+        U[i].kept[h] = 0;
+        for (c = 0; c < tl->na; c++)
+            if (tl->arr[c].clip < FD_NC && !cl[tl->arr[c].clip].used)
+                cl[tl->arr[c].clip].used = 1, U[i].kept[h] |= (uint16_t)(1u << tl->arr[c].clip);
+    }
+}
 const char *u_undo(void)
 {
     const char *w;
@@ -3300,6 +3319,7 @@ const char *u_undo(void)
         u_n--, u_r++, w = u_swap(u_n);
     while (u_n && U[u_n].j);
     src_end();
+    u_items_kept(u_n);
     memcpy(U[u_n].asel, now, sizeof now);               /* (the chosen clips as the undo found them: what its redo is to compare with, 501) */
     return w;
 }
@@ -3320,6 +3340,7 @@ int u_sel_before(int redo, int t)
 
 const char *u_redo(void)
 {
+    const int first = u_n;
     const char *w;
     u_mv_t = -1, u_rc_t = -1, u_sc_none();
     if (!u_r)
@@ -3329,6 +3350,7 @@ const char *u_redo(void)
         u_r--, w = u_swap(u_n++);
     while (u_r && U[u_n].j);
     src_end();
+    u_items_kept(first);
     return w;
 }
 

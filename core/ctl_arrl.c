@@ -71,11 +71,14 @@ float c_arr_lane_at(const arr_lane *l, float p16, int *has)
     *has = 0;
     return l->lane < 0 ? 0 : norm(l, m_apt_value(m_tl(&P, hrow()), l->lane, p16, l->jump, has));
 }
-int c_arr_lane_pts(const arr_lane *l, int *at, float *v, int max)
+/* its points in order of time, whatever order they are stored in (decided 24, 673): the last before the pads' bars to the first after. Sorted by place, a byte at
+ * a time: as long as there are points, however they lie */
+static int lane_pts(const arr_lane *l, int *at, float *v)
 {
+    static uint32_t key[2][FD_NAPT];                            /* (place, and number under it) */
     const fd_tline *tl = m_tl(&P, hrow());
     const int a = C.arr_at / 4, b = (C.arr_at + 16 * c_arr_step()) / 4;
-    int i, j, n = 0, before = -1, after = -1;
+    int i, n = 0, before = -1, after = -1, sorted = 1, sh, k = 0;
     if (l->lane < 0)
         return 0;
     for (i = 0; i < tl->napt; i++)
@@ -83,15 +86,34 @@ int c_arr_lane_pts(const arr_lane *l, int *at, float *v, int max)
             if (tl->apt[i].pos < a && (before < 0 || tl->apt[i].pos > tl->apt[before].pos)) before = i;
             if (tl->apt[i].pos > b && (after < 0 || tl->apt[i].pos < tl->apt[after].pos)) after = i;
         }
-    for (i = 0; i < tl->napt && n < max; i++) {
+    for (i = 0; i < tl->napt; i++) {
         if (tl->apt[i].lane != l->lane || ((tl->apt[i].pos < a || tl->apt[i].pos > b) && i != before && i != after))
             continue;
-        for (j = n++; j > 0 && at[j - 1] > tl->apt[i].pos; j--)
-            at[j] = at[j - 1], v[j] = v[j - 1];
-        at[j] = tl->apt[i].pos, v[j] = norm(l, tl->apt[i].v);
+        key[0][n] = (uint32_t)tl->apt[i].pos << 16 | (uint32_t)i;
+        sorted &= !n || key[0][n] > key[0][n - 1];
+        n++;
     }
+    for (sh = 16; !sorted && sh < 32; sh += 8, k ^= 1) {
+        int from[257] = { 0 };
+        for (i = 0; i < n; i++) from[(key[k][i] >> sh & 255) + 1]++;
+        for (i = 0; i < 256; i++) from[i + 1] += from[i];
+        for (i = 0; i < n; i++) key[k ^ 1][from[key[k][i] >> sh & 255]++] = key[k][i];
+    }
+    for (i = 0; i < n; i++)
+        at[i] = (int)(key[k][i] >> 16), v[i] = norm(l, tl->apt[key[k][i] & 0xffff].v);
     return n;
 }
+/* the lane shown, worked out once a frame, for the screen and the lights (674): asked for first, and kept until c_arr_lane_over, which the lights call when the
+ * frame is done. Nothing changes the project between them: both are drawn under one hold of the lock */
+static arr_lane_view g_view;
+static int g_view_ok;
+const arr_lane_view *c_arr_lane_now(void)
+{
+    if (!g_view_ok)
+        c_arr_lane(&g_view.l), g_view.n = lane_pts(&g_view.l, g_view.at, g_view.v), g_view_ok = 1;
+    return &g_view;
+}
+void c_arr_lane_over(void) { g_view_ok = 0; }
 static int npts(const arr_lane *l)
 {
     const fd_tline *tl = m_tl(&P, hrow());
@@ -225,18 +247,23 @@ int arrl_press(void)                                            /* the wheel's p
 
 /* ------------------------------------------------------------------ the steps */
 static int s16(int i) { return (C.arr_at + i * c_arr_step()) / 4; }
+static void points_out(const arr_lane *l, int from, int to)
+{
+    char w[40];
+    C.del.used = 1, C.ln_did = 0;
+    arr_place_say(from, w, sizeof w);
+    if (l->lane < 0 || !lcmd(FC_ARR_SPAN, from, 0, to, 0, l->lane, 0, 0) || R.result < 1) say("No point there, %s", w);
+    else say("Point taken out, %s", w);
+    C.ln_did = 0;
+}
+static void ramp_none(void) { say("Both ends are in one sixteenth: no room for a ramp"); }      /* (the finest zooms: 668) */
 int arrl_step(int i)                                            /* 1: the lane took it; 0: the ruler's (a click is the playhead) */
 {
     arr_lane l;
     const int p = s16(i), e = s16(i + 1) > p ? s16(i + 1) : p + 1;
     c_arr_lane(&l);
     if (C.del.down) {                                           /* Delete held + a step: its points out */
-        char w[40];
-        C.del.used = 1, C.ln_did = 0;
-        arr_place_say(p, w, sizeof w);
-        if (l.lane < 0 || !lcmd(FC_ARR_SPAN, p, 0, e, 0, l.lane, 0, 0) || R.result < 1) say("No point there, %s", w);
-        else say("Point taken out, %s", w);
-        C.ln_did = 0;
+        points_out(&l, p, e);
         return 1;
     }
     if (C.ln_hs >= 0 && C.step[C.ln_hs].down && C.ln_hs != i) { /* one held and another: a ramp from the earlier to the later */
@@ -248,7 +275,8 @@ int arrl_step(int i)                                            /* 1: the lane t
                 ramp_said();
             else
                 C.rp_on = 0;
-        }
+        } else
+            ramp_none();
         return 1;
     }
     C.ln_hs = i, C.ln_did = 0, C.rp_on = 0, g_put_at = -1;
@@ -270,10 +298,11 @@ void arrl_pad(int pad, int vel)
     c_arr_lane(&l);
     v = kept(&l, ((float)(pad / 8) + (float)clampi(vel, 1, 127) / 127.0f) / 4.0f);     /* (the bottom row low, the top high: decided 17) */
     if (C.del.down) {                                           /* Delete held + a pad: that column's points out, as a step's */
-        const int e = a + (c_arr_step() / 2 > 0 ? c_arr_step() / 2 : 1);
-        C.del.used = 1, C.ln_did = 0;
-        if (l.lane >= 0) lcmd(FC_ARR_SPAN, a, 0, e, 0, l.lane, 0, 0);
-        C.ln_did = 0;
+        points_out(&l, a, a + (c_arr_step() / 2 > 0 ? c_arr_step() / 2 : 1));      /* (said as a step's: 667) */
+        return;
+    }
+    if (C.ln_hp >= 0 && C.ln_hp % 8 != pad % 8 && a == g_pad_at) {
+        ramp_none();
         return;
     }
     if (C.ln_hp >= 0 && C.ln_hp != pad && a != g_pad_at) {      /* one held and another: a ramp between them */

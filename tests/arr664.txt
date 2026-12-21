@@ -1,0 +1,141 @@
+# The shortcut works everywhere, and Shift + a single click does what it did on each page (decided 20) (docs/M0-AUDIT.md 664)
+speech 1
+include tests/arrsong.inc
+page track 2
+tap 50
+tap 50
+expect mode=note
+wait 1100
+cc 49 127               # a list open in Note Mode
+step 2
+cc 49 0
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+said Arranger, bar 1
+expect ov=0
+expect mode=session
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+expect mode=note        # .. and back
+expect ov=0
+wait 400
+cc 49 127               # the mixer's page of a return
+step 12
+cc 49 0
+expect mixer=1
+cc 14 4
+said Return A
+wait 400
+cc 49 127
+tap 50
+cc 49 0
+wait 340
+expect mode=session     # a single click there: the mode, as ever
+expect mixer=0
+tap 50
+wait 340
+cc 49 127
+step 12
+cc 49 0
+cc 14 4
+wait 400
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+said Arranger, bar 1
+expect mixer=0
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+expect mode=note
+expect mixer=1
+cc 49 127
+step 12
+cc 49 0
+expect mixer=0
+wait 400
+cc 49 127               # a list open and one click: the returns and the master, as ever
+step 2
+cc 49 0
+cc 49 127
+tap 50
+cc 49 0
+wait 340
+expect ov=0
+said Return A
+cc 49 127
+tap 50
+cc 49 0
+wait 340
+wait 400
+page track 6            # Sampling, on the audio track
+tap 118
+expect samp=1
+wait 400
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+said Arranger, bar 1
+expect samp=0
+expect mode=session
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+expect mode=note        # .. and back to it
+expect samp=1
+wait 400
+pad 25 100              # while it records: no shortcut, the clicks are what they were
+wait 100
+pad 25 0
+said Recording
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+nosaid Arranger
+expect mode=note
+tap 51
+wait 2500
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+expect mode=session
+page track 2
+wait 400
+pad 19 100              # a name being written in the arranger: left as Back leaves it, and back to where it came from
+pad 19 0
+wait 400
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 4
+cc 3 127
+cc 3 0
+said Name of Sub 1
+expect ov=19
+wait 400
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+expect ov=0
+expect mode=note

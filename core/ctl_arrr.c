@@ -31,7 +31,7 @@ static int grow_tl(void)                                           /* a new clip
     const int at = at16();
     if (!cmd(FC_REC_TL, C.trk, -1, 0, 0, 0, 0))
         return 0;
-    C.rtl_t = C.trk + 1, C.rtl_c = -1;
+    C.rtl_t = C.trk + 1, C.rtl_c = -1, C.rtl_full = 0;
     told("Recording onto the timeline", at);
     return 1;
 }
@@ -72,7 +72,7 @@ int arrr_record(void)                                           /* Record presse
         say(Q.rec ? "Record on" : "Record off");
         return 1;
     }
-    if (T()->type == TY_AUDIO) {
+    if (T()->type == TY_AUDIO && !Q.rec) {                        /* (Record on already, for its knobs and lanes: this press switches it off, below; the next records sound: decided 18, 661) */
         if (C.rec_ask || c_rec_busy())
             return 1;
         C.rec_ask = 1 + (rec_track_in(C.trk) ? RS_TRACK : C.rec_src), C.rec_t = C.trk, C.rec_c = -1, C.rec_slot = -1, C.rec_pad = -1;
@@ -108,18 +108,21 @@ void arrr_tick(void)                                            /* the clip that
     if (!C.rtl_t)
         return;
     if (q_rtl_track() == C.rtl_t - 1) {
-        if (q_rtl_clip() >= 0)
-            C.rtl_c = q_rtl_clip();
+        if (q_rtl_clip() >= 0) {
+            const fd_clip *k = &P.t[C.rtl_t - 1].clip[q_rtl_clip() % FD_NCA];
+            C.rtl_c = q_rtl_clip(), C.rtl_full = k->nn || k->nl || k->tn;
+        }
         return;
     }
     if (C.rtl_c >= FD_NC) {
         const fd_clip *k = &P.t[C.rtl_t - 1].clip[C.rtl_c % FD_NCA];
-        if (k->used) {
+        const int full = k->used && (k->nn || k->nl || k->tn);
+        if (full || (k->used && !C.rtl_full)) {                   /* (gone, or emptied since by Undo: that has said so) */
             snprintf(nm, sizeof nm, "%.11s", k->name[0] ? k->name : "OWN CLIP");
             arr_len_card(k->len, a, sizeof a), arr_len_say(k->len, w, sizeof w);
-            toast(nm, a);
+            toast(nm, full ? a : "EMPTY");
             arr_name_say(nm, a, sizeof a);
-            say("%s recorded, %s", a, w);
+            say(full ? "%s recorded, %s" : "%s, %s, nothing recorded in it", a, w);     /* (669) */
         }
     }
     C.rtl_t = 0;

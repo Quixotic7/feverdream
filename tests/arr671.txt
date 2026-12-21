@@ -1,0 +1,28 @@
+# A very narrow clip of its own keeps its fold and its tab inside its box: the fold goes first, then the tab (docs/M0-AUDIT.md 671)
+speech 1
+page arr 2 1 9 1 A
+page arr 2 2 17 2 B
+page arr 2 1 25 4 C
+page own 2 9
+page own 2 17
+page own 2 25
+page track 1
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 49 127               # four bars a pad: a bar is four dots
+cc 14 127
+cc 49 0
+wait 340
+dot 32 26 1             # one bar, three dots wide: its box alone
+dot 30 26 0
+dot 35 26 0
+dot 33 26 0
+dot 65 26 1             # two bars, seven wide: its tab, no fold
+dot 67 26 1
+dot 66 28 1
+dot 69 28 0
+dot 97 26 1             # four bars: both
+dot 106 28 1

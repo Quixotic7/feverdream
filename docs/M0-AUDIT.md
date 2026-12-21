@@ -19428,3 +19428,235 @@ Test: `tests/arrcost.txt` (no such frame takes more than four times the one at r
 Undo with an item's list open took the item away, the list became the song's under the same cursor, and a press ran ADD BARS. The list is an item's or the song's from its opening to its closing (`C.ai_item`), and closes when its item
 goes: `That item is gone from the timeline`. A name being written for it closes too, with nothing kept.
 Test: `tests/arr658.txt` (no bars added).
+
+# The Move's arranger, beta 26 (660 to 679)
+
+From a review of the build at beta 25 and the owner's decisions 18 to 24 (`docs/mockups/arranger-move/NOTES.md`). Each was reproduced first: its script fails on the build before it.
+
+## 660. A pad held in Note Mode and let go in the arranger is let go
+
+Its note went on for ever: the arranger took the release and did nothing with it. A pad let go there now ends whatever it held, as anywhere: its note and its pressure, a layer or a pitch played alone, a STUTTER, a clip's
+GATE, a fader.
+Pressed and let go again in Note Mode it went on sounding: the engine counts how often each pitch is held, so a chord's shared note lasts until both are let go, and the second press wrote over the pad's record of the note it still
+held. A press now ends first whatever its pad still holds.
+Test: `tests/arr660.txt` (a note, its pressure, the pad pressed again, a let go that never came, a STUTTER), `tests/arr660b.txt` (a layer, a clip on GATE, a fader; the fader's hold ended with its page before too).
+
+## 661. Record on an audio track's row while Record is on switches it off
+
+Record on from elsewhere stays on when the row is chosen; one press turns it off, and with it off a press records sound (decided 18). Before, the press began to record sound and Record could not be left there.
+Test: `tests/arr661.txt`.
+
+## 662. All of a hold is one step of undo, measured from where the item is shown
+
+A second pad set the item's end at once, from where the item had been before the wheel moved it, and the move came after it as a step of its own. Now everything done to a held item is only shown (the lights, the screen, the
+card, the steps it can be cut at) until it is let go, and goes as one command: a move alone and an end alone as before, both together as `ARR_GROUP` 0 with the first item's start and length (688).
+Back calls off all of it: `Not moved`, or `Not changed` for an end alone (decided 19). With several chosen the held one gets its end and the others move with it; refused, everything is where it was. A step pressed after a move in the same hold: the item is put there first, then cut where it is shown.
+Test: `tests/arr662.txt`, on the items themselves.
+
+## 663. A second pad within the hold window shows and says nothing yet
+
+For an item and for an empty pad alike. The length it set is kept when the window has passed, and shown then; the wheel afterwards changes the clip and keeps the length. Both pads let go before the window ends: nothing was
+held, and nothing changes.
+Test: `tests/arr663.txt`.
+
+## 664. The shortcut works everywhere
+
+Shift + a double click of Session goes to the arranger with a list, a question or a name open (closed as Back closes it, a level at a time), on every mixer page and in Sampling, and again back, to Sampling too (decided 20).
+Not while Sampling records: there each click does what it did, at once. Shift + a single click does on each page what it did before, once the double-click window has passed: the mixer's columns, the returns and the master, or on a
+return's page of the mixer the mode.
+Tests: `tests/arr664.txt`, `tests/arr664b.txt` (a question).
+
+## 665. At rest the wheel's touch says what is chosen
+
+`Arranger, tracks 1 to 4, bars 1 to 16. Sub 1 chosen`, or `3 items chosen` (the notes' rule 5).
+Test: `tests/arr665.txt`.
+
+## 666. A row's button is the row it named when it was pressed
+
+Held, it says that row, a return or the master by its own name; it said the track of Note Mode's bank. Let go, held for its pan or its level, it acts on that row though the bank changed under it.
+Test: `tests/arr666.txt`.
+
+## 667. Delete held + a pad in a lane speaks as a step does
+
+`Point taken out, bar 3`, or `No point there, bar 1`. It said nothing.
+Test: `tests/arr667.txt`.
+
+## 668. A ramp with both ends in one sixteenth says so
+
+At the two finest zooms two steps, or two columns of pads, can be the same sixteenth. `Both ends are in one sixteenth: no room for a ramp`, and nothing else; two such pads put a second point over the first.
+Test: `tests/arr668.txt`.
+
+## 669. A clip that grew and ends with nothing in it is told
+
+`Clip 17, 1 bar, nothing recorded in it`, and `EMPTY` on the screen. It said it was recorded. One taken away by Undo before it ends says nothing more.
+One that waited for its bar and never began is told why (691), shown and said: `Not recorded: this track went to its session` (`GONE TO SESSION`), `Not recorded: the loop no longer reaches that bar` (`OUT OF THE LOOP`), or that
+there is no room, as before (625).
+Tests: `tests/arr669.txt`, `tests/arr669b.txt`.
+
+## 670. Words too long for the screen are made shorter, never smaller
+
+Loop held past bar 96: `113-128` without BARS. A card's name of eleven letters is cut to the ten that fit. The list's row is `RELINK CLIP`. Two times that do not fit together, from ten minutes on, are the first alone: `10:08`;
+the map under it shows how far the pads reach. What is said stays whole (decided 15 and 23).
+Tests: `tests/arr670.txt`, `tests/arr670b.txt`.
+
+## 671. A very narrow clip of its own keeps its fold and its tab inside its box
+
+The fold goes first (under ten dots), then the tab (under five). Both were drawn over what stood beside it.
+Test: `tests/arr671.txt`, by the dots themselves.
+
+## 672. A pad pressed in a lane lights the row it is in
+
+Pressed as hard as can be, a pad's height is the top of its quarter, which lit the row above. A quarter's top is its own row's.
+Test: `tests/arr672.txt`.
+
+## 673. A lane with many points shows its shape from all of them
+
+The lights took the first 64 as stored and the screen the first 256, so a long recorded lane was dark or flat in places. Points are taken in order of time, whatever order they are stored in, and all of them: a step is lit if any
+point is in it, and where several stand in one column of dots the line goes through the lowest and the highest (decided 24).
+Test: `tests/arr673.txt` (a thousand points, the first put in last).
+
+## 674. The lane's cost
+
+The lane was named and all its points gone through again for each of 56 lights, and its points sorted one by one for each step. It is worked out once a frame, for the screen and the lights together. A lane of 256 points is now
+part of the slowest-frame check, and one of 2,048, all a row can hold. On the desk, the slowest of 200 frames, the best of three, over three runs:
+
+| | before | after |
+|---|---|---|
+| 256 points, a pad a 32nd | 32 to 45 us | 8 to 9 us |
+| 256 points, a pad 8 bars | 72 to 88 us | 10 to 14 us |
+| 2,048 points, a pad 8 bars | 137 to 174 us | 30 to 47 us |
+| .. a step held | 131 to 165 us | 41 to 46 us |
+
+Not measured on the Move.
+Test: `tests/arrcost.txt`.
+
+## 675. After the mixer, Session goes back to the arranger
+
+Shift + Step 12 twice in a track's pads left the mixer's page behind, and in the arranger Shift + a click of Session flipped the mixer's columns. The page is put back as the arranger comes.
+Test: `tests/arr675.txt`.
+
+## 676. A lane's hold carried across Undo or Record
+
+What was turned next joined the step of undo before it, so one more Undo took away what was there before the hold. Its next change begins a step of its own.
+Test: `tests/arr676.txt`.
+
+## 677. A paste ends the wait; a new clip lands on a step
+
+Pasting repeats while Copy is held and ends when it is let go; copied and let go before any paste, it waits for one pad, and a refusal there leaves it waiting, as in Session Mode (decided 22). Shift + Step 14 lays the new clip on
+the step the playhead is in (decided 21).
+Test: `tests/arr677.txt`.
+
+## 678. A knob's change goes to the item it was turned for
+
+Another item chosen while a knob was turned and not let go: the change was lost, and so was the first of two knobs turned together. It is sent to its own item before the choice changes.
+Test: `tests/arr678.txt`.
+
+## 679. The shortcut's way back
+
+The mixer's bank is put back with its page, and nothing that was held crosses (Loop held as it went back stayed held). Back out of the arranger, or in again by the wheel, clears the place to go back to: the shortcut used to
+jump to a place left long before.
+Test: `tests/arr679.txt`.
+
+## 680. The clips ADD BARS and CUT BARS make reach a page that takes only the changes (beta 26)
+
+680 to 686 are the engine's part of a review of beta 25's arranger. Each fault was read from the code there and reproduced with a failing test here before anything was changed.
+
+An item with a clip of its own, across an edge of the bars added or cut, is split, and its second piece plays a copy of the clip. The copy was not marked as changed: `touch_arr` marks a slot only as it comes into use, and this one
+was in use already. A page beside the Move was told of the item and not of its clip, until it next took the whole project.
+Now the copy is marked where it is made (`bars_row`), as `ARR_EDIT` marks its own.
+Test: `cliptest`, what a client is sent after ADD and CUT BARS: a track's new clip, whole, and a return's by its mark.
+
+## 681. A REC_TL that waits, its track taken to its session (beta 26)
+
+It was laid all the same as its bar came, on a track that no longer followed the timeline: a bar with nothing in it, and a step of undo. Now nothing is laid, no step is kept, what could be redone still can, and it is counted for the
+player (`q_rec_lost`). Record stays as it is, as where a full track ends it (617). A track brought back to its arrangement before the bar comes is recorded.
+Test: `seqtest recwait`, by `ARR_MODE` 0, a launch and `STOP_ALL`.
+
+## 682. A REC_TL that waits for a bar that can no longer come (beta 26)
+
+With the loop set in front of its bar, or taken to another place, the playhead never came to it. `REC_TL` went on waiting, and began by itself much later, when the loop was moved again. At each sixteenth it is asked whether the playhead,
+going on as the loop is now, still comes there (`rt_comes`); if not, it ends, and is counted for the player.
+A bar that still comes is waited for: a loop set after it or round it, and a loop whose first bar it waits for, made longer (it comes later then, at the new end).
+Test: `seqtest recwait`, two loops that end it, brought back after, and three that do not.
+
+## 683. A REC_TL that waits, its slot taken (beta 26)
+
+Its slot was chosen as it was asked for. Another new clip on the track before its bar came took the same one, and the recording was given up with 63 slots free. It takes the next free slot as it begins now; only a track with none, or a
+row with all its items, ends it. The slot in `REC_TL`'s answer is the one it takes if nothing else does first; `q_rtl_clip` gives the one it has.
+Test: `seqtest recwait`, an `ARR_NEW` while it waits, with a note, undone and redone exactly; every slot in use.
+
+## 684. A value without end is refused by the lanes (beta 26)
+
+`ARR_RAMP` refused a value that is no number and let an infinite one by. It cleared the points under the ramp, and what it then put there was wrong or nothing. `ARR_LANE` let one by too: it was kept as the value's end, and in a lane
+whose device is gone, as it was.
+Both refuse it now, before anything is cleared or kept for undo: `That is not a number`. `ARR_SPAN` and `ARR_ALANE` take no value.
+Test: `cliptest`, no number and both infinities, as a ramp's end and start, straight and bent, and as a point by the lane and by the mixer's value: 18 refusals, nothing changed.
+
+## 685. ADD BARS refuses what would begin past the timeline's end (beta 26)
+
+An item after the loop's start was checked against the timeline's end (`FD_ARR_END`), the second piece of one across it was not, so it could be laid where no command reaches. It is checked the same way, on the copies tried first, so a
+refusal changes nothing: `That does not fit on the timeline`. A piece that begins at the end itself is laid, as `ARR_LAY` lays one there.
+Test: `cliptest`, both.
+
+## 686. More of the timeline in the tests (beta 26)
+
+- `clip-fuzz` edits the timeline's lanes: a point put (now and then two in one stroke), taken out, a lane cleared; a span; a ramp, bent or straight, from a value or from what the lane holds; a lane made or taken out, the mixer's and an
+  instrument's; on tracks and strips, some of them to be refused. A new rule for each point (its lane is there, one to a place, a number, the mixer's within 0 to 1), and an undo right after each such edit gives the text before it back.
+  With the step of undo taken out of `ARR_SPAN` it fails. The other seeds make other sequences than before; the pinned ones are as they were.
+- `cliptest`: ADD and CUT BARS with no loop, with a loop from the start, with a mute's lane and a stepped one at every sixteenth, while playing, while recording into an item, and in front of a `REC_TL` that records.
+- `seqtest tlmean`: `REC_TL` undone while it records, and redone; a project opened while it waits and while it records; a project with an `ARR_NEW` and a `REC_TL` clip saved and opened again; a jump that waits, with a second one, with
+  the loop switched under it, and with a project opened.
+
+## 687. A recording undone, and played on (beta 26)
+
+Found by 686's test. Undo while `REC_TL` records takes its item and its clip away, and the track plays the emptied slot until its launch time, up to a bar later. A note played in that time was written into it, and so was a knob turned,
+as a lock, with a step of undo of its own. The slot was then in use with no item: one of the track's 64 gone, and nothing to show it.
+Nothing is recorded now into one of the timeline's own slots that is no longer in use (`q_own_gone`), a note or a lock. The note sounds, and the knob turns its device's own value, as where no clip plays. The player is not told, having
+just undone it. Session slots are as they were.
+Test: `seqtest recundo`, a synth's note, its knob, a kit's pad with its knob, each at once and a tenth of a second after the undo: the own slots in use counted before, while it records and after, the slot as it was, no step of undo, and
+the redo whole.
+
+## 688. Items moved, and one of them given a start and a length of its own, in one step (beta 26)
+
+The owner's decision 19 (`docs/mockups/arranger-move/NOTES.md`): an item held, moved with the wheel, then ended at another pad, is one step of undo. `ARR_EDIT` always keeps a step, and a move sent first lays the item at its full length,
+over neighbours it does not cover in the end.
+`ARR_GROUP` 0 with `pad` 1: the named items move as before by b sixteenths and d rows, and the first one named then starts at sixteenth `v` and is `c` sixteenths long. The other named items only move.
+- The fields: `a` 0, `b` and `d` the move (both may be 0), `c` the length, `pad` 1, `v` the start; the names in the blob, the one with the new shape first. `v` is a float, which holds every whole number up to 16,777,216 exactly; the
+  timeline ends at 159,984.
+- What is heard of it at every sixteenth stays as the move alone gives it, its place in the clip going on by the difference and round the clip's loop, as `ARR_EDIT` 2 has it.
+- Only the last shapes are laid. One step of undo. The result is how many, as before.
+- Refused before anything changes, with op 0's own refusals: `c` under 1; `v` before the start; `v` + `c` past the timeline's end, or longer than the 999 bars an item can be; the new shape over another of the named ones where that one goes:
+  `Those clips would lie over each other`.
+- `pad` -1 or 0, and every other op: as before.
+Tests: `cliptest`, a neighbour only the old length would have covered, on the same row and another; both ends at once, each sixteenth compared; three named; 14 refusals with nothing changed; 6,000 moves by chance on tracks and strips,
+what is heard compared with what was, undone and redone exactly. `clip-fuzz` draws it, with an undo right after that gives the text before it back.
+
+## 689. An undo does not bring back an item whose clip is gone (`clip-fuzz` seed 3688; beta 26)
+
+A new clip waited to be recorded, and its slot was laid on the timeline. The item was taken out (deleted, moved to another row, or its bars cut), and Record went off before the clip began, so its slot was no clip again. Undo gave back
+the item, which named a slot not in use. Beta 25 has it.
+By the rule there is already for a slot emptied under its items (500, 520), the item comes back with an empty clip in its slot. It is seen to when all the steps of an undo or a redo are done (`u_items_kept`), so a clip that comes back
+with its item in the same step is not touched. It is no step of its own: the redo takes the mark back, unless the slot has been chosen or filled since.
+Tests: `cliptest`, the item deleted, cut, moved, and its slot chosen before the redo; both `clip-fuzz` pins, by a cut and by a delete. They fail without it.
+
+## 690. A track left on an emptied slot as a row pushes its wait off the session (`clip-fuzz` seed 1014 as drawn at `c38b0fd`; beta 26)
+
+A clip that plays is moved to another track, and its own track plays the emptied slot until its launch time. A row was taken out, the last slot launched, and the undo gave the row back: the launched slot went off the session, its wait
+with it, and nothing was left to stop the track. It played on an empty slot until something else was launched. Beta 25 has it.
+The track stops at its launch time now, as where any other wait it hung on is dropped (533, `row_head`). A track that plays a clip that is there plays on.
+Tests: `cliptest`, both; a `clip-fuzz` pin. They fail without it; the seed as it was drawn then passes with it.
+
+## 691. Why a recording onto the timeline came to nothing (beta 26)
+
+681 and 682 are counted for the player with 617's count, and its words, `this track has no room for another clip of its own`, are not true of them. The words, the design session's:
+- `Not recorded: this track went to its session` (681)
+- `Not recorded: the loop no longer reaches that bar` (682)
+
+The engine keeps why the last of them was (`q_rec_lost_why`: `RL_ROOM` 0, `RL_SESSION` 1, `RL_LOOP` 2), set before the count goes up. The Move reads it there; its toast and spoken words are the Move builder's.
+For the page it is on `w_state` 15, bits 12 and 13, over the twelve notes of the key, as number 8, which has the count, has one bit left that a float holds exactly. The count is written first and the reason after it, in the same
+message, so a count that has gone up never comes with an older reason. Two lost between two looks: the last one's is enough. 3 is not used, and is read as 0. The message is as long as it was.
+An older page reads the number in one place, `phoneNotes`, and only the key's bits of it: it says the old words. A newer page with an older engine reads 0, and says them too. `phoneNotes` takes the low twelve bits first now, so a reason
+alone never stands for the key's notes.
+Each `REC_TL` that waited and came to nothing is told, also a second one in the same Record pass; notes that found no room are told once a pass, as before.
+Tests: `seqtest recwait` (the reason in the engine and in the state, the key's bits as they were, a second one in one pass); self-test `lost617` (each reason's words, 3 and 0 the old ones, nothing said until the count moves, the key's
+notes the same).

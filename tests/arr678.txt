@@ -1,0 +1,38 @@
+# A knob turned and not let go when the choice changes: its change goes to the item it was turned for (docs/M0-AUDIT.md 678)
+speech 1
+include tests/arrsong.inc
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 340
+pad 19 100
+pad 19 0
+wait 340
+note 0 127
+cc 71 1                 # START, a bar on
+wait 20
+itemlen 2 64 128
+pad 25 100              # another item chosen, the knob still held
+pad 25 0
+wait 20
+itemlen 2 80 128
+note 0 0
+wait 340
+itemlen 1 0 64
+tap 56
+itemlen 2 64 128
+wait 1100
+pad 19 100              # two knobs: the first's change is not lost
+pad 19 0
+wait 340
+note 0 127
+cc 71 1
+note 1 127
+cc 72 1
+note 0 0
+note 1 0
+itemlen 2 80 144

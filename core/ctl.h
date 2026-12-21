@@ -227,7 +227,7 @@ typedef struct {
     /* Shift + a double click of Session (docs/mockups/arranger-move, decided 2 and 7): the first click's release, waiting for the window;
      * and where the shortcut came from, to go back to: its mode, whether Session Mode showed the arranger, the returns, a mixer, the belt */
     uint32_t sm_up;
-    int sm_wait, sm_eat, sm_from, sm_mode, sm_arr, sm_sview, sm_mixer, sm_spg;
+    int sm_wait, sm_eat, sm_from, sm_mode, sm_arr, sm_sview, sm_mixer, sm_spg, sm_mixbank, sm_samp;
     uint32_t arr_pdown;
     /* the arranger's items (622): the chosen ones, by row and first sixteenth; the header's name for a second; an item or an empty pad held
      * (ah_on 1, 2): its pad, row, place, how far the wheel and Plus / Minus have taken it, whether the hold window passed, called off by Back;
@@ -238,8 +238,12 @@ typedef struct {
     char arr_tag[16];
     uint32_t arr_tag_until, ah_t, acb_t;
     int ah_on, ah_pad, ah_row, ah_at, ah_dt, ah_dr, ah_used, ah_held, ah_cancel, ak_on, ak_val;
+    int ah_dl, ah_len, ah_edge;         /* .. its ends set by a second pad: how far its start went from where the move puts it, its length (0: as it is), the end set last (1 its
+                                         * end, 2 its start); all of the hold is sent as it is let go (662) */
+    int ak_row, ak_at;                  /* the item the turned knob is of (678) */
+    int8_t arr_btn[4];                  /* the row each track button named as it was pressed, one more; 0 none (666) */
     int acb_fresh, acb, acb_row, acb_wait, acb_mrow, acb_mat;
-    int al_n, al_cur, al_len;
+    int al_n, al_cur, al_len, al_set;   /* (al_set: a second pad set the length, 663) */
     uint8_t al_list[16];
     /* an item's own clip open in Note Mode (c_oclip, 650): its track, its slot (0 none: an own clip's is 16 or more), and the session clip the track
      * had chosen as it was opened */
@@ -250,6 +254,7 @@ typedef struct {
      * anything yet (its first change is the step of undo), and the ramp under way: from, to, their values, BEND */
     int ai_item, ai_row, ai_at;         /* the open list is an item's: its row and place (658); 0: the song's */
     int al_new;                         /* the lay list ends with NEW CLIP */
+    int rtl_full;                       /* .. and it held something when last looked at (669) */
     int set_song, rtl_t, rtl_c;         /* SONG in the RECORD list at WRITE; the track a clip grows on the timeline of, one more, and its slot (624) */
     int ln_on, ln_sel, ln_hs, ln_hp, ln_did, rp_on, rp_a, rp_d, rp_bend;
     float rp_v0, rp_v1;                 /* the arranger's pads down, a bit a pad: white while pressed */
@@ -385,13 +390,17 @@ int c_arr_recording(int row, int clip);
 int c_arr_items(int row, arr_vi *out, int max);  /* a row's items as they would be: moved, trimmed, a ghost where a moved one was */
 int c_arr_copied(int row, int at);              /* that item was copied: it blinks while Copy is held or its paste waits */
 int c_arr_cut_step(int i);                      /* step i is a place the held item can be cut: amber */
+int c_arr_hold_at(void);                        /* where the held item would start */
 int c_arr_holding(void);                        /* an item held past the window */
 typedef struct { uint32_t inst; int param, lane, jump; const fd_param *p; char name[12], say[32]; } arr_lane;     /* lane: its number on the timeline, -1 none yet; p: 0 for the mute */
 void c_arr_clock(int p16, int tenths, char *out, int cap);       /* a place in the song as minutes and seconds */
 int c_arr_laning(void);                         /* the chosen row's lanes are open */
 int c_arr_lane(arr_lane *o);                    /* the one shown; 0 none */
 float c_arr_lane_at(const arr_lane *l, float p16, int *has);     /* what it holds there, 0..1 of its range */
-int c_arr_lane_pts(const arr_lane *l, int *at, float *v, int max);       /* its points in order: the last before the pads' bars to the first after */
+typedef struct { arr_lane l; int n, at[FD_NAPT]; float v[FD_NAPT]; } arr_lane_view;     /* the one shown and its points in order of time, 0..1 of its range: the last before
+                                                 * the pads' bars to the first after */
+const arr_lane_view *c_arr_lane_now(void);      /* .. worked out once a frame; */
+void c_arr_lane_over(void);                     /* .. the frame is done */
 int c_arr_row(void);                            /* the chosen row: 0..7 the chosen track, 8..10 a strip */
 int c_oclip(int t);                             /* the item's own clip open on track t in Note Mode, 16 to 79; -1 none */
 int c_arr(void);                                /* 1: the arranger has the surface (Session Mode's page, nothing over it) */

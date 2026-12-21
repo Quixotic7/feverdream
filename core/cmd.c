@@ -1859,16 +1859,21 @@ static int row_moves(int c, int from) { return c >= from && c < FD_NC; }
 static void row_head(int h, int from, int by)
 {
     fd_play *p = h < FD_NT ? &Q.tr[h] : &Q.sx[(h - FD_NT) % 3];
+    int off = 0;
     if (h < FD_NT)
         q_rec_shift(h, from, by);                       /* a new clip being recorded goes on in its clip, which moved (383) */
-    if (row_moves(p->queued, from))
-        p->queued = (int8_t)(p->queued + by >= 0 && p->queued + by < FD_NC ? p->queued + by : -1);
+    if (row_moves(p->queued, from)) {
+        off = p->queued + by < 0 || p->queued + by >= FD_NC;
+        p->queued = (int8_t)(off ? -1 : p->queued + by);
+    }
     if (row_moves(p->clip, from)) {
         if (p->clip + by >= 0 && p->clip + by < FD_NC)
             p->clip = (int8_t)(p->clip + by);
         else
             q_stop_now(h);
     }
+    if (off && p->clip >= (h < FD_NT ? 0 : FD_NC) && p->clip < FD_NCA && !m_tclips(&P, h)[p->clip].used)
+        launch_at(h, -1, q_when(h, -1));                /* (that wait was all that let it play on a slot emptied before: it stops at its launch time, as row_unwait has it, 690) */
 }
 static void row_tl(int t, int from, int by)             /* .. its timeline's: its items and its own clips' session clips (a strip's too, FD_NT + s: 515) */
 {
@@ -2288,11 +2293,15 @@ static int bars_row(fd_tline *tl, int t, int a, int n, int add, int own, int *no
                 x.at = (uint32_t)(at + n), out[no++] = x;
             } else if (end > a) {                       /* across the edge: split there, the second piece moved */
                 int cl = it.clip;
+                if (a + n > FD_ARR_END)
+                    return 0;
                 x.len = (uint16_t)(a - at), out[no++] = x;
                 if (cl >= FD_NC) {
                     (*nown)++;
                     if (own && (cl = m_own_copy(tl, m_tclips(&P, t), cl)) < 0)
                         return 0;
+                    if (own)                            /* (among what changed: touch_arr sees a slot already in use, 680) */
+                        touch_clip(t, cl);
                 }
                 x.at = (uint32_t)(a + n), x.len = (uint16_t)(end - a), x.off = (uint16_t)(it.off + a - at > 65535 ? 65535 : it.off + a - at), x.clip = (uint8_t)cl;
                 out[no++] = x;
@@ -2311,6 +2320,8 @@ static int bars_row(fd_tline *tl, int t, int a, int n, int add, int own, int *no
                     (*nown)++;
                     if (own && (cl = m_own_copy(tl, m_tclips(&P, t), cl)) < 0)
                         return 0;
+                    if (own)                            /* (among what changed: touch_arr sees a slot already in use, 680) */
+                        touch_clip(t, cl);
                 }
                 x.at = (uint32_t)a, x.len = (uint16_t)(end - b), x.off = (uint16_t)(it.off + b - at > 65535 ? 65535 : it.off + b - at), x.clip = (uint8_t)cl;
                 out[no++] = x;
@@ -2454,6 +2465,8 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
     static fd_tline sim;
     static const char *const WHAT[5] = { "MOVE CLIPS", "COPY CLIPS", "DELETE CLIPS", "", "PASTE CLIPS" };
     const int put = k->a == 4, n = put ? g_ahold.n : nb / 5, lay = k->a < 2 || put, dr = lay ? k->d : 0;
+    const int shape = k->a == 0 && k->pad == 1;         /* moved, the first named given a start and a length of its own: v and c (688) */
+    fd_arr first = { 0 };                               /* .. as it will be laid */
     int64_t by;
     uint32_t rows = 0, to = 0;
     int i, j, t;
@@ -2489,6 +2502,22 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
             return refuse(r, FD_AU_FROM);
         if (g[i].a.at + by < 0 || g[i].a.at + by > FD_ARR_END)
             return refuse(r, "An item cannot start before bar 1, or past the timeline's end");
+        if (shape && !i) {
+            const int64_t loop = (q_loop_ticks(&m_tclips(&P, t)[g[0].clip]) + FD_STEP - 1) / FD_STEP;
+            int64_t off;
+            if (k->c < 1)
+                return refuse(r, "The item would have no length");
+            if (!(k->v >= 0) || k->v > FD_ARR_END)
+                return refuse(r, "An item cannot start before bar 1, or past the timeline's end");
+            if ((int)k->v + k->c > FD_ARR_END || k->c > 999 * 16)      /* (999 bars: the longest an item is) */
+                return refuse(r, "That does not fit on the timeline");
+            first = g[0].a, first.at = (uint32_t)k->v, first.len = (uint16_t)k->c;
+            off = g[0].a.off + (int64_t)first.at - (g[0].a.at + by);      /* (what is heard at every sixteenth kept, as ARR_EDIT 2 keeps it) */
+            if (off < 0 && loop > 0)
+                off = (off % loop + loop) % loop;
+            first.off = (uint16_t)(off < 0 ? 0 : off > 65535 ? 65535 : off);
+        } else if (shape && t2 == g[0].t + dr && g[i].a.at + by < (int64_t)first.at + first.len && (int64_t)first.at < g[i].a.at + by + g[i].a.len)
+            return refuse(r, "Those clips would lie over each other");
         to |= 1u << t2;
         if (put && t2 == t && g[i].clip < FD_NC && m_tclips(&P, t)[g[i].clip].used)
             g[i].h = -1;                                /* (its session clip is there: played again, as a copied item's is) */
@@ -2577,7 +2606,7 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
         for (i = 0; i < n; i++)
             if (g[i].t + dr == t) {
                 need += put ? g[i].h >= 0 : dr != 0 || (k->a == 1 && g[i].a.clip >= FD_NC);
-                if (m_arr_lay(&sim, (int)(g[i].a.at + by), g[i].a.len, g[i].a.clip, g[i].a.off) < 0)
+                if ((shape && !i ? m_arr_lay(&sim, (int)first.at, first.len, first.clip, first.off) : m_arr_lay(&sim, (int)(g[i].a.at + by), g[i].a.len, g[i].a.clip, g[i].a.off)) < 0)
                     return refuse(r, "No room: a timeline row holds 64 items");
             }
         for (c = FD_NC; c < FD_NCA; c++)
@@ -2606,9 +2635,10 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
     if (k->a == 0 || k->a == 2)
         for (i = 0; i < n; i++)
             m_arr_del(m_tl(&P, g[i].t), m_arr_at(m_tl(&P, g[i].t), (int)g[i].a.at));
-    if (lay)
-        for (i = 0; i < n; i++)
-            m_arr_lay(m_tl(&P, g[i].t + dr), (int)(g[i].a.at + by), g[i].a.len, g[i].clip, g[i].a.off);
+    for (i = 0; i < n && lay; i++) {
+        const fd_arr q = shape && !i ? first : g[i].a;
+        m_arr_lay(m_tl(&P, g[i].t + dr), (int)(shape && !i ? first.at : g[i].a.at + by), q.len, g[i].clip, q.off);
+    }
     for (t = 0; t < AG_ROWS; t++)
         if ((rows | to) >> t & 1)
             touch_arr(t);
@@ -4769,7 +4799,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         const fd_param *p;
         uint32_t inst = k->d > 0 ? (uint32_t)k->d : 0;
         /* Record is on and the track's clip plays: the step a turned value is locked on (docs/M0-AUDIT.md 110). b -2: never */
-        const int rs = k->b == -1 && c < 0 && Q.rec && Q.playing && Q.tr[t].clip >= 0 && Q.tr[t].clip < FD_NCA && !lanes_rec(t) ? q_step(t) : -1;     /* (into the lanes: no lock, 518) */
+        const int rs = k->b == -1 && c < 0 && Q.rec && Q.playing && Q.tr[t].clip >= 0 && Q.tr[t].clip < FD_NCA && !lanes_rec(t) && !q_own_gone(t) ? q_step(t) : -1;     /* (into the lanes: no lock, 518; nor into a slot no item plays any more, 687) */
         const int lc = rs >= 0 && rs < FD_NS ? Q.tr[t].clip : c, ls = rs >= 0 && rs < FD_NS ? rs : k->b, live = lc != c;
         int dv = k->dv, pad = k->pad, lay = pad >= 0 ? 0 : tr->lay_sel, ok = 1;     /* lay: which of the pad's layers it means: a pad said by its number means its first; with none said, the one shown */
         float v = k->v;
@@ -6136,7 +6166,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (k->a != 2 && (k->d < 0 || k->d > 65535))
             return refuse(r, "No such place on the timeline");
         if (k->a == 0) {                                /* (every refusal before anything is kept or changed) */
-            if (!(pv == pv))
+            if (!isfinite(pv))
                 return refuse(r, "That is not a number");
             if (lane < 0 && tr->nal >= FD_NAL)
                 return refuse(r, NO_LANE_ROOM);
@@ -6232,7 +6262,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (!has)
                 return refuse(r, "The lane has no value there: give the ramp its start");
         }
-        if (!(s == s) || !(e == e))
+        if (!isfinite(s) || !isfinite(e))
             return refuse(r, "That is not a number");
         for (i2 = 0; i2 < tr->napt; i2++)               /* (the points it replaces, for the room) */
             n += tr->apt[i2].lane == lane && tr->apt[i2].pos >= a && tr->apt[i2].pos <= d;

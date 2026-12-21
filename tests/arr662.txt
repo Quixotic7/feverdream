@@ -1,0 +1,135 @@
+# All of a hold is one step of undo, and its ends are measured from where it is shown (decided 19) (docs/M0-AUDIT.md 662)
+speech 1
+include tests/arrsong.inc
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 340
+pad 19 100              # SUB 1, bars 5 to 12, held and moved two bars on
+wait 350
+cc 14 2
+said Sub 1, bar 7
+pad 22 100              # the pad of bars 11 and 12: it ends there, six bars
+pad 22 0
+said Sub 1, 6 bars
+itemlen 2 64 128        # (nothing sent yet)
+led note 87 120         # lit where it would be: bars 7 to 12
+led note 86 0
+led note 90 0
+led note 23 38          # .. and the places it can be cut inside that
+led note 22 0
+pad 19 0
+wait 20
+itemlen 2 96 96
+itemlen 2 64 0
+tap 56                  # one step
+itemlen 2 64 128
+itemlen 2 96 0
+wait 1100
+pad 19 100              # moved on, a pad before it: it starts there and still ends where it was shown to
+wait 350
+cc 14 4
+said Sub 1, bar 9
+pad 18 100
+pad 18 0
+said Sub 1 starts at bar 3
+pad 23 100              # .. and its other end in the same hold
+pad 23 0
+said Sub 1, 12 bars
+pad 19 0
+wait 20
+itemlen 2 32 192
+tap 56
+itemlen 2 64 128
+wait 1100
+pad 19 100              # Back calls off all of it
+wait 350
+cc 14 2
+pad 22 100
+pad 22 0
+tap 51
+said Not moved
+pad 19 0
+wait 20
+itemlen 2 64 128
+pad 19 100              # .. and an end alone
+wait 350
+pad 24 100
+pad 24 0
+said Sub 1, 12 bars
+itemlen 2 64 128
+tap 51
+said Not changed
+pad 19 0
+wait 20
+itemlen 2 64 128
+wait 340
+pad 19 100              # moved, then cut at a step: cut where it is shown
+wait 350
+cc 14 2
+note 24 100             # (bar 9)
+note 24 0
+said Split at bar 9
+pad 19 0
+itemlen 2 96 32
+itemlen 2 128 96
+tap 56
+tap 56
+itemlen 2 64 128
+wait 1100
+pad 1 100               # (nothing chosen)
+pad 1 0
+wait 340
+cc 50 127               # two chosen: both move, the held one gets its new end, one step
+pad 19 100
+pad 19 0
+pad 13 100
+pad 13 0
+cc 50 0
+said 2 items
+wait 400
+pad 19 100
+wait 350
+cc 14 1
+said Sub 1, bar 6
+pad 24 100
+pad 24 0
+said Sub 1, 11 bars
+pad 19 0
+wait 20
+itemlen 2 80 176
+itemlen 3 144 96
+note 9 127
+wait 20
+said 2 items chosen
+note 9 0
+tap 56
+itemlen 2 64 128
+itemlen 3 128 96
+wait 1100
+pad 1 100               # (nothing chosen)
+pad 1 0
+wait 340
+cc 50 127               # it would lie over the other chosen one: refused in the engine's words, and everything where it was
+pad 25 100
+pad 25 0
+pad 27 100
+pad 27 0
+cc 50 0
+said 2 items
+wait 400
+pad 25 100
+wait 350
+cc 14 1
+pad 29 100
+pad 29 0
+pad 25 0
+wait 20
+said Those clips would lie over each other
+itemlen 1 0 64
+itemlen 1 64 128

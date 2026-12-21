@@ -1,0 +1,21 @@
+# A clip that grew on the timeline and ends with nothing in it is told (docs/M0-AUDIT.md 669)
+speech 1
+include tests/arrsong.inc
+page seek 192
+page track 2
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 340
+tap 86
+tap 85
+said Recording onto the timeline, bar 13
+wait 300
+tap 86
+said Recording ends at the bar.
+wait 2200
+said Clip 17, 1 bar, nothing recorded in it

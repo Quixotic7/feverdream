@@ -1,0 +1,48 @@
+# A row's button: held, it says the row it names; let go, it acts on the row it named when it was pressed (docs/M0-AUDIT.md 666)
+speech 1
+include tests/arrsong.inc
+page track 1
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+tap 54                  # tracks 5 to 8
+cc 43 127
+wait 340
+said Track 5
+nosaid Track 1
+cc 43 0
+tap 54                  # the returns and the master
+cc 43 127
+wait 340
+said Return A
+nosaid Track
+cc 43 0
+cc 41 127
+wait 340
+said Master
+cc 41 0
+tap 55
+tap 55
+wait 340
+cc 42 127               # track 2's, the bank changed under it
+tap 54
+cc 42 0
+wait 20
+expect trk=2
+tap 55
+wait 340
+cc 41 127               # one held as the arranger is left, and one pressed in the track's pads: neither is the arranger's afterwards
+tap 50
+expect mode=note
+cc 41 0
+wait 340
+cc 41 127
+tap 50
+expect mode=session
+page track 1
+wait 340
+cc 41 0
+wait 20
+expect trk=1

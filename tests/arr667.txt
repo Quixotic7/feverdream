@@ -1,0 +1,26 @@
+# Delete held + a pad in a lane speaks as Delete held + a step does (docs/M0-AUDIT.md 667)
+speech 1
+include tests/arrsong.inc
+page point 2 0 32 0.8
+page point 2 0 96 0.35
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 340
+cc 3 127
+cc 3 0
+wait 40
+said Level, track 2, 2 points
+cc 119 127
+pad 2 100               # bars 3 and 4
+pad 2 0
+said Point taken out, bar 3
+points 2 1
+pad 1 100
+pad 1 0
+said No point there, bar 1
+cc 119 0

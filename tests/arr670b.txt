@@ -1,0 +1,31 @@
+# A stretch in minutes and seconds too long for the screen's large face: where it starts, never smaller; the spoken words whole (docs/M0-AUDIT.md 670)
+speech 1
+page arr 2 1 305 16 FAR
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 49 127               # TIME, the last row of the song's list: seconds
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 5
+cc 3 127
+cc 3 0
+said Time, seconds
+tap 51
+wait 400
+cc 58 127
+wait 350
+drewbig 0:00-0:32
+cc 58 0
+wait 20
+cc 49 127
+tap 63
+cc 49 0
+cc 58 127
+wait 350
+said 10 minutes 8 seconds to 10 minutes 40 seconds
+drewbig 10:08
+cc 58 0
