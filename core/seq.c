@@ -2037,6 +2037,10 @@ static void rn_end_at(int t, int64_t at)                /* ended at once (by tic
 int q_rtl_track(void) { return RT.st ? RT.t : -1; }
 void q_rtl_end(void) { rt_end_now(); }
 int q_rtl_clip(void) { return RT.st == 2 ? RT.cl : -1; }
+void q_rtl_now(float *o)                                /* .. as a page is told it (721): the track or -1, where it begins, the bars begun, 1 waiting 2 recording */
+{
+    o[0] = RT.st ? (float)RT.t : -1.0f, o[1] = RT.st ? (float)RT.at : 0, o[2] = RT.st == 2 ? (float)RT.len : 0, o[3] = (float)RT.st;
+}
 static void rt_finish(int off)                         /* ended by itself (its line, the loop's end, full): Record goes off with it */
 {
     RT.st = 0;

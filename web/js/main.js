@@ -3229,11 +3229,12 @@ const lackWords = (lost) => lost.length ? " " + lost.length + (lost.length === 1
 // The loop's bars as sound (docs/M0-AUDIT.md 732): played from bar 1 by a second engine, so what rings into them is in them, and only their own frames kept: no tail. To a file:
 // the way out, stereo, at full level. To an audio track: what every track and return gives the master, before the master's effects, in the one channel such a track plays, as loud as
 // the two were. What was asked for is held here as it was asked (q), so a loop moved or another project opened meanwhile changes nothing of it
-const OUTLATE = 64, RENDER_WS = 23 * 1048576;           // the way out is that many frames late (core/core.h FD_OUT_LATE); the longest message a host takes is 24 megabytes (plat/net/net.c)
+const OUTLATE = 64, HOST_TAKES = 24 * 1048576 - 4096;    // the way out is that many frames late (core/core.h FD_OUT_LATE); the longest message a host takes (plat/net/net.c MSG_MAX), less what goes before the sound: the one place this page holds it
 let renderQ = null;                                     // asked for, its project's text not here yet: { to, a, n, t, fresh, proj, name, since }
+const tooMuch = (n, host = engine) => !!host && Math.round(secOf(n) * 44100) * 4 > HOST_TAKES;      // n sixteenths of one channel: more than the engine's host takes at once
 function renderAsk(q) {
   if (rendering || (renderQ && performance.now() - renderQ.since < 10000)) return say("A RENDER IS ALREADY BEING MADE. ESC, OR THE FILE MENU, CALLS IT OFF.");
-  if (engine && q.to === "track" && secOf(q.n) * 44100 * 4 > RENDER_WS) return say("THAT IS MORE SOUND THAN " + engineName() + " TAKES IN ONE PIECE: UP TO " + Math.floor(RENDER_WS / 176400) + " SECONDS. MAKE THE LOOP SHORTER, OR RENDER IT TO A WAV FILE.");
+  if (q.to === "track" && tooMuch(q.n)) return say("THAT IS MORE SOUND THAN " + engineName() + " TAKES IN ONE PIECE: UP TO " + Math.floor(HOST_TAKES / 176400) + " SECONDS. MAKE THE LOOP SHORTER, OR RENDER IT TO A WAV FILE.");
   renderQ = { ...q, proj, name: stretchName(q.a, q.n), since: performance.now() };
   say("RENDERING " + renderQ.name + "...");
   node.port.postMessage({ save: "render" });
@@ -3260,10 +3261,10 @@ async function renderFrames({ x, run, song }, q, words, sink = null) {
   }
   return { L, R, peak, all, n };
 }
-function oneChannel({ L, R, all }) {                    // the two as one, as loud as they were: a sound far to one side loses half its loudness in the sum, and gets it back (at most twice as high)
+function oneChannel({ L, R, all }) {                    // the two as one, as loud as they were: a sound far to one side loses half its loudness in the sum, and gets it back; at most four times as high, so what all but cancels is not blown up
   const M = new Float32Array(L.length); let one = 0;
   for (let i = 0; i < M.length; i++) { M[i] = (L[i] + R[i]) / 2; one += 2 * M[i] * M[i]; }
-  const g = one > 0 ? Math.min(2, Math.sqrt(all / one)) : 1;
+  const g = one > 0 ? Math.min(4, Math.sqrt(all / one)) : 1;
   for (let i = 0; i < M.length; i++) M[i] *= g;
   return M;
 }
@@ -3300,10 +3301,10 @@ function renderLand(q, M, bpm, many, lack) {            // the sound onto its tr
   if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ". NOTHING WAS PUT ON THE TRACK.");
   if (Math.abs(S.state[1] - bpm) > 0.01) return say("THE TEMPO WAS CHANGED WHILE " + q.name + (many ? " WERE" : " WAS") + " RENDERED: THE SOUND NO LONGER FITS. RENDER AGAIN.");
   if (q.fresh ? tr(t).type !== 4 : tr(t).type !== 3) return no(q.fresh ? "TRACK " + (t + 1) + " IS NOT EMPTY ANY MORE." : trackName(t) + " IS NOT AN AUDIO TRACK ANY MORE.");
-  const lay = () => audioInto(t, { c: -1, why: "line", at: q.a }, q.name, (place) => putSound(t, place, M, q.name), "") && Object.assign(proj.layWaits[proj.layWaits.length - 1], { then: (w) => {
+  const lay = () => audioInto(t, { c: -1, why: "line", at: q.a, join: q.fresh ? 1 : 0 }, q.name, (place) => putSound(t, place, M, q.name), "") && Object.assign(proj.layWaits[proj.layWaits.length - 1], { then: (w) => {
     const k = arrParse()[t].filter((i) => i.at >= q.a && i.own).sort((a, b) => a.at - b.at).slice(0, w.ans.result);
-    itemsLetGo(); if (k[0]) { arrShow(t, k[0]); auUsed(t, k[0].clip); ui.tab = 1; }
-    say(q.name + (many ? " ARE" : " IS") + " ONE SOUND ON " + trackName(t) + (k.length > 1 ? ", IN " + k.length + " CLIPS" : "") + ". MUTE OR CUT THE CLIPS IT WAS MADE FROM, OR YOU HEAR THEM TWICE." + lack);
+    manySet(k.map((i) => ({ t, at: i.at }))); if (k[0]) { auUsed(t, k[0].clip); ui.tab = 1; }
+    say(q.name + (many ? " ARE" : " IS") + " ONE SOUND ON " + trackName(t) + (k.length > 1 ? ", IN " + k.length + " CLIPS" : "") + ", IN ONE CHANNEL. MUTE OR CUT THE CLIPS IT WAS MADE FROM, OR YOU HEAR THEM TWICE." + lack);
   } });
   gest.begin();
   if (!q.fresh) return void lay();
@@ -4686,7 +4687,7 @@ function audioInto(t, spot, name, put, path = "") {
   proj.layWaits.push(q); layAsk(q);
   return true;
 }
-function layAsk(q) { const s0 = sentId; q.again = 0; send("w_audiolay", q.t, q.spot.c, q.spot.at | 0, q.place); if (sentId !== s0) q.id = sentId; }
+function layAsk(q) { const s0 = sentId; q.again = 0; send("w_audiolay", q.t, q.spot.c, q.spot.at | 0, q.place, q.spot.join); if (sentId !== s0) q.id = sentId; }
 function layAnswer(a) {                                 // the engine's answer to one of them: done, how many clips play it; 0: not read yet; refused: its words are said as any refusal's
   const i = proj.layWaits.findIndex((q) => q.id && q.id === a.id); if (i < 0) return;
   const q = proj.layWaits[i]; q.id = 0;
@@ -11799,23 +11800,28 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       mixTo(0, 0, 1); mixTo(1, 0, 1); mixTo(0, 1, 0); mixTo(1, 1, 0); await wait(300); const src = await frames({ to: "track", a: 0, n: 64 }); out.over = src.peak > 1; out.peak = src.peak;
       const shape = () => JSON.stringify([arrParse(), model.tracks.map((k) => k.type)]), sh = shape(), land = async (q) => { renderAsk({ to: "track", ...q }); await till(() => rendering, 30); await done(); await wait(300); };
       send("w_arrloop16", 0, 64); await wait(200); renderAsk({ to: "track", a: 0, n: 64, t: 6 }); await till(() => rendering, 30); send("w_arrloop16", 128, 16); await done(); await wait(400);
-      { const it = items(6)[0]; out.laid = items(6).length === 1 && it.at === 0 && it.len === 64 && it.own && rowClip(6, it.clip) === "BARS 1-4" && sel.t === 6 && sel.c === it.clip && ui.tab === 1 && !!proj.selArr && proj.selArr.t === 6; out.words = heard() === "BARS 1-4 ARE ONE SOUND ON " + trackName(6) + ". MUTE OR CUT THE CLIPS IT WAS MADE FROM, OR YOU HEAR THEM TWICE."; out.laidSaid = heard(); }
+      { const it = items(6)[0]; out.laid = items(6).length === 1 && it.at === 0 && it.len === 64 && it.own && rowClip(6, it.clip) === "BARS 1-4" && sel.t === 6 && sel.c === it.clip && ui.tab === 1 && !!proj.selArr && proj.selArr.t === 6; out.words = heard() === "BARS 1-4 ARE ONE SOUND ON " + trackName(6) + ", IN ONE CHANNEL. MUTE OR CUT THE CLIPS IT WAS MADE FROM, OR YOU HEAR THEM TWICE."; out.laidSaid = heard(); }
       send("w_mute", 0, 1); send("w_mute", 1, 1); await wait(300); { const b = await frames({ to: "track", a: 0, n: 64 }); out.db = db(b.all, src.all); out.loud = Math.abs(out.db) < 0.5; out.uncut = b.peak > 1; out.peak2 = b.peak; } send("w_mute", 0, 0); send("w_mute", 1, 0); await wait(200);
       gest.begin(); send("w_undo", 0); out.undo = await till(() => shape() === sh, 30);
+      // wide: a kit at the left with a bass at the right, then a WIDE kit: made one channel they are as loud, low, middle and high alike
+      { const bands = (L, R) => { const e = [0, 0, 0]; for (const x of R ? [L, R] : [L, L]) { let a = 0, b = 0; for (let i = 0; i < x.length; i++) { a += (x[i] - a) * 0.035; b += (x[i] - b) * 0.35; e[0] += a * a; e[1] += (b - a) ** 2; e[2] += (x[i] - b) ** 2; } } return e; };
+        const fold = async (w) => { const f = await frames({ to: "track", a: 0, n: 64 }), M = oneChannel(f), a = bands(f.L, f.R), b = bands(M); let one = 0, x = 0; for (let i = 0; i < M.length; i++) { one += 2 * M[i] * M[i]; x += f.L[i] * f.R[i]; } out[w + "Bands"] = a.map((q, i) => db(b[i], q).toFixed(2)).join(); out[w + "Alike"] = (2 * x / f.all).toFixed(2); out[w + "Db"] = db(one, f.all); return Math.abs(out[w + "Db"]) < 0.5 && a.every((q, i) => q < f.all / 1000 || db(b[i], q) > -3); };
+        mixTo(1, 1, 1); await wait(200); out.apart = await fold("apart"); mixTo(0, 1, 0.5); mixTo(1, 1, 0.5); send("w_insadd", 0, -1, INSERTS.indexOf("WIDTH")); await wait(400); { const d = model.tracks[0].devices.find((q) => q.role === "ins"); send("w_setinst", 0, d.id, 0, 1); send("w_setinst", 0, d.id, 2, 1); await wait(200); } out.wideOn = model.tracks[0].devices.filter((d) => d.role === "ins").map((d) => d.type).join(); out.wide = await fold("wide"); }
       await land({ a: 16, n: 32, t: 5, fresh: true }); out.fresh = tr(5).type === 3 && items(5).length === 1 && items(5)[0].at === 16 && rowClip(5, items(5)[0].clip) === "BARS 2-3"; gest.begin(); send("w_undo", 0); out.undoFresh = await till(() => shape() === sh, 30); if (!out.undoFresh) { gest.begin(); send("w_undo", 0); await till(() => shape() === sh, 30); }
       // over sixteen bars: end to end, and off the bar
-      await land({ a: 8, n: 264, t: 6 }); out.long = items(6).length === 2 && items(6)[0].at === 8 && items(6)[0].len === 256 && items(6)[1].len === 8 && / IN 2 CLIPS\./.test(heard()); out.longSaid = heard(); gest.begin(); send("w_undo", 0); await till(() => shape() === sh, 30);
+      await land({ a: 8, n: 264, t: 6 }); out.long = items(6).length === 2 && items(6)[0].at === 8 && items(6)[0].len === 256 && items(6)[1].len === 8 && / IN 2 CLIPS, IN ONE CHANNEL\./.test(heard()) && manyItems().length === 2; out.longSaid = heard(); gest.begin(); send("w_undo", 0); await till(() => shape() === sh, 30);
       // called off; asked twice; silence; the tempo changed; too long
       renderAsk({ to: "track", a: 0, n: 1600, t: 6 }); await till(() => rendering && /PERCENT$/.test(heard()), 100); renderAsk({ to: "wav", a: 0, n: 16 }); out.twice = /^A RENDER IS ALREADY/.test(heard()); renderCallOff(); await done(); out.off = heard() === "THE RENDER IS CALLED OFF. NOTHING WAS PUT ON A TRACK." && shape() === sh;
       sent(0); await wait(200); await land({ a: 1024, n: 16, t: 6 }); out.silent = heard() === "NOTHING SOUNDS IN BAR 65: NOTHING WAS RENDERED." && shape() === sh; out.silentSaid = heard();
       renderAsk({ to: "track", a: 0, n: 64, t: 6 }); await till(() => rendering, 30); send("w_bpm", 140); await done(); await wait(200); out.tempoSaid = heard() + S.state[1] + arrParse()[6].length; out.tempo = /^THE TEMPO WAS CHANGED WHILE BARS 1-4 WERE RENDERED/.test(heard()) && shape() === sh; send("w_bpm", 97); await wait(300);
+      { const most = Math.floor(HOST_TAKES / 176400 / secOf(1)); out.host = tooMuch(most + 1, {}) && !tooMuch(most, {}) && !tooMuch(most + 1, null); }
       menu = null; renderToList(0, 16 * 100, { x: 10, y: 30 }); out.tooLong = !menu && /HOLDS FOUR MINUTES/.test(heard()); renderToList(0, 64, { x: 10, y: 30 }); out.list = !!menu && menu.title === "RENDER 4 BARS TO" && menu.items.map((i) => i.label).join() === [...Array(8).keys()].filter((t) => tr(t).type === 3).map((t) => (t + 1) + " " + trackName(t)).join() + ",NEW AUDIO TRACK"; menu = null;
       // another project meanwhile: nothing lands in it, and a file is still saved
       renderAsk({ to: "track", a: 0, n: 1600, t: 6 }); await till(() => rendering && /PERCENT$/.test(heard()), 100); projectGone(); await till(() => !rendering, 300); out.other = /^ANOTHER PROJECT WAS OPENED MEANWHILE\. NOTHING WAS PUT IN IT/.test(heard()) && shape() === sh; out.otherSaid = heard();
       got = null; renderAsk({ to: "wav", a: 0, n: 1600 }); await till(() => rendering && /PERCENT$/.test(heard()), 100); projectGone(); await till(() => !rendering, 300); out.otherFile = !!got;
     } finally { URL.createObjectURL = mk; HTMLAnchorElement.prototype.click = ck; }
     for (const t of [0, 1]) { mixTo(t, 0, 0.8); mixTo(t, 1, 0.5); } send("w_arrloop16", 0, 0); send("w_bpm", bpm0); send("w_master", vol); ui.tab = 0; await wait(200);
-    const want = ["wav", "file", "same", "begins", "rings", "mute", "over", "laid", "words", "loud", "uncut", "undo", "fresh", "undoFresh", "long", "twice", "off", "silent", "tempo", "tooLong", "list", "other", "otherFile"];
+    const want = ["wav", "file", "same", "begins", "rings", "mute", "over", "laid", "words", "loud", "uncut", "undo", "apart", "wide", "fresh", "undoFresh", "long", "twice", "off", "silent", "tempo", "host", "tooLong", "list", "other", "otherFile"];
     out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
     window.fdSelfTest.render732Result = out; console.log("THE LOOP AS SOUND page check", JSON.stringify(out));
     return out;

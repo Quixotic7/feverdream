@@ -761,9 +761,10 @@ const lackWords = (lost) => lost.length ? " " + lost.length + (lost.length === 1
 // the two were. What was asked for is held here as it was asked (q), so a loop moved or another project opened meanwhile changes nothing of it
 const OUTLATE = 64, HOST_TAKES = 24 * 1048576 - 4096;    // the way out is that many frames late (core/core.h FD_OUT_LATE); the longest message a host takes (plat/net/net.c MSG_MAX), less what goes before the sound: the one place this page holds it
 let renderQ = null;                                     // asked for, its project's text not here yet: { to, a, n, t, fresh, proj, name, since }
+const tooMuch = (n, host = engine) => !!host && Math.round(secOf(n) * 44100) * 4 > HOST_TAKES;      // n sixteenths of one channel: more than the engine's host takes at once
 function renderAsk(q) {
   if (rendering || (renderQ && performance.now() - renderQ.since < 10000)) return say("A RENDER IS ALREADY BEING MADE. ESC, OR THE FILE MENU, CALLS IT OFF.");
-  if (engine && q.to === "track" && secOf(q.n) * 44100 * 4 > HOST_TAKES) return say("THAT IS MORE SOUND THAN " + engineName() + " TAKES IN ONE PIECE: UP TO " + Math.floor(HOST_TAKES / 176400) + " SECONDS. MAKE THE LOOP SHORTER, OR RENDER IT TO A WAV FILE.");
+  if (q.to === "track" && tooMuch(q.n)) return say("THAT IS MORE SOUND THAN " + engineName() + " TAKES IN ONE PIECE: UP TO " + Math.floor(HOST_TAKES / 176400) + " SECONDS. MAKE THE LOOP SHORTER, OR RENDER IT TO A WAV FILE.");
   renderQ = { ...q, proj, name: stretchName(q.a, q.n), since: performance.now() };
   say("RENDERING " + renderQ.name + "...");
   node.port.postMessage({ save: "render" });
