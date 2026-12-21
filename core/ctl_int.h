@@ -35,7 +35,7 @@ enum { RT = 40, RT_OUT = RT, RT_NOTES, RT_MOUT, RT_MIN, RT_IN, RT_FROM, RT_MON, 
 enum { BR_BACK, BR_DIR, BR_SOUND };                     /* a row of the sound browser (below) */
 
 /* ctl_steps.c */
-enum { RM_KNOBS, RM_QUANT, RM_COUNT, RM_TRACKS, RM_N };      /* (TRACKS: who plays the arrangement, and all of them back to it: 599) */       /* RECORD, Shift + Record (docs/BETA19-SPEC.md 6): where knob moves go, and two of the settings' own rows */
+enum { RM_KNOBS, RM_SONG, RM_QUANT, RM_COUNT, RM_TRACKS, RM_N };      /* (TRACKS: who plays the arrangement, and all of them back to it: 599) */       /* RECORD, Shift + Record (docs/BETA19-SPEC.md 6): where knob moves go, and two of the settings' own rows */
 int recm_row(int row);                                  /* .. a row's place among the settings' rows, -1 KNOBS INTO */
 int recm_get(int row);
 int recm_n(int row);
@@ -44,6 +44,7 @@ void recm_say(int row);
 enum { ST_SPEECH, ST_SOUND, ST_METRO, ST_RECQ, ST_GRAB, ST_COUNT, ST_CLOCK, ST_FM1, ST_WHEEL, ST_PAGE, ST_REPORT, ST_ABOUT, ST_BETA, ST_EXIT, ST_N };
 enum { TR_NAME, TR_COPY, TR_WIPE, TR_REMOVE, TR_ADD, TR_PRESETS, TR_LOADR, TR_SAVER, TR_SAVEFX, TR_COLOUR, TR_N };
 #define NM_MACRO 101                                    /* .. and the kit's macro turned last (docs/M0-AUDIT.md 100) */
+#define NM_CLIP 102                                     /* .. an arranger item's clip (622) */
 #define NM_TRACK 100                                    /* what a name being written is for, beside the PROJ_*: the chosen track */
 
 /* ctl_lists.c */
@@ -334,5 +335,48 @@ void arr_pad(int pad, int vel);
 void arr_pad_up(int pad);
 void arr_step(int i);
 void arr_step_up(int i);
+/* ctl_arri.c: the arranger's items (622) */
+void arri_pad(int pad);
+void arri_pad_up(int pad);
+void arri_tick(void);
+int arri_wheel(int d);
+int arri_rows(int d);
+int arri_arrows(int d);
+int arri_step(int i);
+int arri_press(void);
+int arri_back(void);
+void arri_copy_up(void);
+int arri_knob_touch(int i, int on);
+int arri_knob(int i, int d);
+void arri_notes(int row, int at);
+int arri_list_n(void);
+void arri_list_item(int i, char *out, int cap);
+void arri_list_press(void);
+int arri_shift_step(int i);
+/* ctl_arrl.c: the arranger's lanes (623) */
+void arr_place_card(int p16, char *out, int cap);       /* (ctl_arr.c: places and lengths, in bars and beats or in seconds) */
+void arr_place_say(int p16, char *out, int cap);
+void arr_bar_say(int p16, char *out, int cap);
+void arr_len_card(int n16, char *out, int cap);
+void arr_len_say(int n16, char *out, int cap);
+void arr_name_say(const char *nm, char *out, int cap);   /* SUB 1 -> Sub 1 */
+int arrr_record(void);                                  /* ctl_arrr.c: Record from the arranger (624) */
+int arrr_play(void);
+void arrr_tick(void);
+void arrr_sound_begun(void);
+int rec_track_in(int t);
+int arri_list_time(int i);
+void arri_list_say(void);
+void arrl_words(char *out, int cap);
+void arrl_open(void);
+int arrl_back(void);
+void arrl_wheel(int d);
+int arrl_press(void);
+int arrl_step(int i);
+void arrl_step_up(int i);
+void arrl_pad(int pad, int vel);
+void arrl_pad_up(int pad);
+void arrl_knob_touch(int i, int on);
+void arrl_knob(int i, int d);
 
 #endif

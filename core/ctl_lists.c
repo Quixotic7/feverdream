@@ -173,6 +173,10 @@ void pt_say_cable(int k)
 void c_ov_item(int i, char *out, int cap)
 {
     const char *b;
+    if (C.ov == OV_ARRI) {                              /* an arranger item's list (622) */
+        arri_list_item(i, out, cap);
+        return;
+    }
     switch (C.ov) {
     case OV_SETUP:
         if (i == ST_SPEECH) snprintf(out, (size_t)cap, "SPEECH %s", SPEECH_NAME[P.speech % 3]);
@@ -196,6 +200,7 @@ void c_ov_item(int i, char *out, int cap)
         break;
     case OV_RECM:
         if (i == RM_KNOBS) snprintf(out, (size_t)cap, "KNOBS %s", P.rlanes ? "LANES" : "CLIPS");
+        else if (i == RM_SONG) snprintf(out, (size_t)cap, "SONG %s", C.set_song ? "WRITE" : "OFF");
         else if (i == RM_QUANT) snprintf(out, (size_t)cap, "REC QUANT %s", C.set_recq ? "ON" : "OFF");
         else if (i == RM_TRACKS) {
             if (c_on_session()) snprintf(out, (size_t)cap, "TRACKS %d SESSION", c_on_session());
@@ -327,13 +332,17 @@ int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
         else snprintf(val, (size_t)vcap, "%s", PF_SENS[C.pf_sens % 3]);
         return 1;
     }
+    if (C.ov == OV_ARRI && arri_list_time(i)) {         /* the arranger's TIME (623) */
+        snprintf(lab, (size_t)lcap, "TIME"), snprintf(val, (size_t)vcap, "%s", P.tsec ? "SEC" : "BEATS");
+        return 1;
+    }
     if (C.ov == OV_RECM) {                              /* as the settings' rows: the name small, the value large (docs/BETA19-SPEC.md 6) */
-        static const char *const L[RM_N] = { "KNOBS", "REC QUANT", "COUNT IN", "TRACKS" };     /* (KNOBS, so its value is large: answer 13) */
+        static const char *const L[RM_N] = { "KNOBS", "SONG", "REC QUANT", "COUNT IN", "TRACKS" };     /* (KNOBS, so its value is large: answer 13) */
         snprintf(lab, (size_t)lcap, "%s", L[i >= 0 && i < RM_N ? i : 0]);
         if (i == RM_TRACKS && c_on_session())
             snprintf(val, (size_t)vcap, "%d SESSION", c_on_session());
         else
-            snprintf(val, (size_t)vcap, "%s", i == RM_TRACKS ? "ARRANGE" : i == RM_KNOBS ? (P.rlanes ? "LANES" : "CLIPS") : i == RM_QUANT ? (C.set_recq ? "ON" : "OFF") : COUNT_NAME[C.set_count % 3]);
+            snprintf(val, (size_t)vcap, "%s", i == RM_TRACKS ? "ARRANGE" : i == RM_SONG ? (C.set_song ? "WRITE" : "OFF") : i == RM_KNOBS ? (P.rlanes ? "LANES" : "CLIPS") : i == RM_QUANT ? (C.set_recq ? "ON" : "OFF") : COUNT_NAME[C.set_count % 3]);
         return 1;
     }
     if (C.ov == OV_SETUP && !setup_do(i)) {
@@ -434,6 +443,10 @@ const char *c_ov_title(void)
         return "PAGES";
     if (C.ov == OV_RECM)
         return "RECORD";
+    if (C.ov == OV_ARRI)
+        return C.arr_nsel ? "ITEM" : "ARRANGER";
+    if (C.ov == OV_NAME && C.nm_for == NM_CLIP)
+        return "CLIP NAME";
     static const char *const N[] = { "", "SETTINGS", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "CLIP TOOLS", "PAD SOUND", "", "", "PROJECTS", "PAD LAYOUT", "INSTRUMENT", "TOOLS", "PAD FUNCTIONS", "PROJECT", "NAME", "ADD DEVICE", "TRACK", "COPY TO" };
     static char tb[20];
     if (C.ov == OV_TRACK) {
@@ -539,6 +552,7 @@ int c_ov_cur(int row)
     case OV_PADFN: return row == 1 ? CUR_VALUE : CUR_CHOICE;
     case OV_ROUTE: return CUR_CHOICE;
     case OV_RECM: return CUR_CHOICE;
+    case OV_ARRI: return arri_list_time(row) ? CUR_CHOICE : CUR_DO;
     default: return CUR_DO;
     }
 }
@@ -570,6 +584,8 @@ void ov_say(void)
         setup_say(C.ov_sel);
     else if (C.ov == OV_RECM)
         recm_say(C.ov_sel);
+    else if (C.ov == OV_ARRI)
+        arri_list_say();
     else if (C.ov == OV_PATCH && C.ov_edit == 1)
         say("%s", C.ov_sel ? QT_OUT_SAY[C.ov_sel % QO_N] : "Pull the cable out");
     else if (C.ov == OV_PATCH && C.ov_edit == 2)
@@ -929,6 +945,7 @@ void ov_open(int ov)
     C.col_run = 0;
     C.br.moved = C.now, C.br.dir = 0;                   /* (every list is drawn as the sound browser is, and slides as it does) */
     switch (ov) {
+    case OV_ARRI: C.ov_n = arri_list_n(); break;
     case OV_SETUP: C.ov_n = ST_N; break;
     case OV_RECM:                                       /* its own name aloud, as the settings say theirs (docs/BETA19-SPEC.md 6) */
         C.ov_n = RM_N;

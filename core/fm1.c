@@ -902,7 +902,7 @@ static void step_fill(int s)            /* a step held with no note: one put on 
     const fd_trig *g = &c->t[s];
     const int pitch = P.t[t].type == TY_KIT ? 36 + (P.t[t].pad_sel & (FD_NPAD - 1)) : 12 * (F.oct + 2) + m_t_root(&P.t[t]);
     const int vel = g->gvel ? g->gvel : 100, len = g->glen ? g->glen : P.t[t].deflen ? P.t[t].deflen : FD_SUB;
-    c_fm1_cmd(FC_NOTE_PUT, t, P.t[t].clip_sel, s, pitch, vel, (float)len);
+    c_fm1_cmd(FC_NOTE_PUT, t, c_lo_sel(t), s, pitch, vel, (float)len);
 }
 static int chord_of(const fd_clip *c, int s, int p[FD_CHORD], int *vel, int *len)
 {
@@ -1530,7 +1530,7 @@ static void key_event(int k, int down, int vel)
                 const int nh = c_held_steps(hs);
                 if (nh) {
                     for (int i = 0; i < nh && !c_fm1_hush(); i++)       /* (stopped at a REC_BUSY refusal: 477) */
-                        c_fm1_cmd(FC_NOTE_TOGGLE, t, P.t[t].clip_sel, hs[i], p, 0, 0);
+                        c_fm1_cmd(FC_NOTE_TOGGLE, t, c_lo_sel(t), hs[i], p, 0, 0);
                     say("%s%d on step %d", FD_NOTE_NAME[p % 12], p / 12 - 2, hs[0] % 16 + 1);
                 } else
                     pad_on(k, p, 100);

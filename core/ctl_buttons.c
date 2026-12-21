@@ -99,11 +99,12 @@ static void track_btn(int row, int down)
 static void capture_now(void)                          /* what was just played, into the chosen clip */
 {
     keep("CAPTURE");
-    if (cmdq(FC_CAPTURE, C.trk, T()->clip_sel, -1, 0, 0, 0, 0, 0, 0)) {
+    if (cmdq(FC_CAPTURE, C.trk, c_lo_sel(C.trk), -1, 0, 0, 0, 0, 0, 0)) {
         char b[16];
         snprintf(b, sizeof b, "%d NOTE%s", (int)R.result, R.result == 1 ? "" : "S");
         toast("CAPTURED", b);
-        say("Captured %d note%s into clip %d", (int)R.result, R.result == 1 ? "" : "s", T()->clip_sel + 1);
+        if (c_lo_sel(C.trk) >= FD_NC) say("Captured %d note%s into its own clip", (int)R.result, R.result == 1 ? "" : "s");
+        else say("Captured %d note%s into clip %d", (int)R.result, R.result == 1 ? "" : "s", T()->clip_sel + 1);
         if (C.spage[C.trk] >= c_clip()->pages)
             C.spage[C.trk] = c_clip()->la;
     } else if (R.code == FD_E_NOTHING_CAPTURED) {
@@ -316,6 +317,8 @@ static void on_cc(int cc, int v)
                 C.mixbank = 0;
                 view_reset();
                 C.mode = C.mode == MODE_NOTE ? MODE_SESSION : MODE_NOTE;
+                if (C.mode == MODE_SESSION && C.arr)    /* back to the arranger from where its Session button went, a return's too (620; answer 2) */
+                    C.sview = 0;
                 C.mixer = 0, C.mix_from = 0;            /* (a mixer left by the mode's click forgets where it was opened from, as Back's closing does: G, 381) */
                 say_view();
             }
@@ -350,6 +353,8 @@ static void on_cc(int cc, int v)
             else
                 toast("PLAY FROM", "START"), say("From the start");
         } else {
+            if (arrr_play())                            /* Record on, come from the arranger, nothing under the playhead: a new clip grows there (624) */
+                break;
             /* With nothing on any timeline (563), and in Note Mode: the track in hand is heard, even if its clip was stopped in Session Mode */
             /* .. and with record on, an empty clip too: it is about to be played into (docs/M0-AUDIT.md 51) */
             if (c_lo() >= FD_NT) {                      /* .. among the returns, the chosen one's clip, not the track's behind (34 E; 259) */
@@ -381,7 +386,7 @@ static void on_cc(int cc, int v)
                 move_launch_empty(2);
             cmd(FC_PLAY, -1, -1, !Q.playing, 0, 0, 0);
             if (q_counting()) say("Count in, %d bar%s", C.set_count, C.set_count == 1 ? "" : "s");
-            else if (c_arr() && Q.playing) say("Playing, bar %d", Q.apos / 16 + 1);     /* the arranger: where (M0-AUDIT 620) */
+            else if (c_arr() && Q.playing) { char w[48]; arr_bar_say(Q.apos, w, sizeof w); say("Playing, %s", w); }     /* the arranger: where (M0-AUDIT 620) */
             else say(Q.playing ? "Playing" : "Stopped");
         }
         break;
@@ -396,6 +401,8 @@ static void on_cc(int cc, int v)
             }
             break;
         }
+        if (down && arrr_record())                      /* onto the timeline, come from the arranger; the session written down (624) */
+            break;
         if (down && rec_new_any() && Q.playing) {      /* a new clip grows: Record ends it at its bar line; pressed again while it waits, at once (docs/BETA19-SPEC.md 1) */
             if (q_rec_ending()) {
                 cmd(FC_RECORD, -1, -1, 0, 0, 0, 0);
@@ -510,6 +517,8 @@ static void on_cc(int cc, int v)
         } else {
             if (C.cb_hold && (C.mode == MODE_NOTE || c_sx_strip() >= 0))     /* (a return's page in Session Mode shows its clip's steps too: BETA-18-REVIEW C13, 303) */
                 C.cb_armed = 1;
+            if (c_arr())                                /* the arranger: an item copied, its paste waits for an empty pad (622) */
+                arri_copy_up();
             if (C.ccb_hold)                             /* a clip copied in this hold: the paste waits for the next plain press on an empty slot (docs/BETA19-SPEC.md 2) */
                 C.ccb_wait = 1;
             C.ccb_hold = 0;
@@ -522,7 +531,7 @@ static void on_cc(int cc, int v)
         else if (down && C.ov == OV_PAGES && C.pl_pin)  /* the list pinned: closed, and nothing captured */
             pl_close();
         else if (down && !C.ov && c_shift()) {
-            cmd(FC_CAPTURE, C.trk, T()->clip_sel, 1, 0, 0, 0);
+            cmd(FC_CAPTURE, C.trk, c_lo_sel(C.trk), 1, 0, 0, 0);
             toast("CAPTURE", "CLEARED");
             say("What was played is forgotten");
         } else if (down && !C.ov) {
@@ -579,7 +588,7 @@ static void on_note(int n, int vel)
     if (C.shift.down)
         C.shift.used = 1;
     if (n >= N_PAD0 && n < N_PAD0 + 32) {
-        if (c_arr() && !C.ov) {                         /* the arranger: the map (M0-AUDIT 620) */
+        if (c_arr() && (!C.ov || !vel)) {               /* the arranger: the map (M0-AUDIT 620); a pad let go under a list too */
             if (vel) arr_pad(n - N_PAD0, vel);
             else arr_pad_up(n - N_PAD0);
             return;
@@ -913,6 +922,7 @@ void c_tick(uint32_t now)
     rnew_watch();
     afol_watch();
     arr_tick();
+    arrr_tick();
     if (C.sm_wait && now - C.sm_up > FD_DOUBLE_MS) {    /* Shift + a single click of Session, the window passed with no second press: what it did before (clash 6) */
         C.sm_wait = 0;
         if (((C.mode == MODE_NOTE && C.mixer) || C.mode == MODE_SESSION) && C.spg >= SP_TRACK && C.spg <= SP_SB && !C.ov && !C.sampling) {
@@ -981,7 +991,7 @@ void c_tick(uint32_t now)
                 const fd_clip *c = c_clip();
                 const int s = C.spage[C.trk] * 16 + i;
                 if (!Q.playing && m_step_notes(c, s, 0))
-                    cmd(FC_AUDITION, C.trk, T()->clip_sel, s, T()->type == TY_KIT ? kit_pitch() : 0, 0, 0);     /* a kit's steps are the chosen pad's: that pad alone */
+                    cmd(FC_AUDITION, C.trk, c_lo_sel(C.trk), s, T()->type == TY_KIT ? kit_pitch() : 0, 0, 0);     /* a kit's steps are the chosen pad's: that pad alone */
                 if (m_step_notes(c, s, 0))
                     set_last(c, s);
                 say_view();
@@ -1058,7 +1068,7 @@ void c_init(void)
     C.load_all = -1;
     C.rec_pad = -1;
     C.ov_step = -1;
-    C.arr_zoom = AZ_2, C.arr_fol = 1;                   /* the arranger: 2 bars a pad, a bar a step, following the playhead (620) */
+    C.arr_zoom = AZ_2, C.arr_fol = 1, C.acb_mrow = -1, C.ln_hs = C.ln_hp = -1;                   /* the arranger: 2 bars a pad, a bar a step, following the playhead (620) */
     c_padfn_set(100 << 1 | 1 << 8 | 1 << 10);           /* played, 100 when fixed, linear, medium: until the settings file says otherwise */
 }
 

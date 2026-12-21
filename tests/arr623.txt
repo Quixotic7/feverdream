@@ -1,0 +1,222 @@
+# The arranger on the Move, stage 4: the chosen row's lanes (docs/mockups/arranger-move "Automation lanes", M0-AUDIT 623). Track 2's LEVEL
+# has points on bars 3, 7 and 13, as the mockup's
+speech 1
+include tests/arrsong.inc
+page point 2 0 32 0.8
+page point 2 0 96 0.35
+page point 2 0 192 0.7
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+cc 42 127
+cc 42 0
+wait 1100
+cc 3 127                # the wheel pressed with nothing chosen: the row's lanes
+cc 3 0
+wait 40
+said Level, track 2, 3 points
+shot arr-lane
+rgb note 18 FFAA00      # a step with a point: the track's colour
+rgb note 22 FFAA00
+rgb note 28 FFAA00
+led note 20 126         # .. the ruler and the playhead as they were
+led note 17 124
+rgb note 92 FFAA00      # the pads: a column a pad's time, lit up to its height, the top one bright
+rgb note 84 563900
+led cc 72 0             # knob 2 has no job yet
+cc 14 1                 # the wheel walks the lanes, with points or without
+said Pan, track 2, no points
+cc 14 3
+said Mute, track 2, no points
+cc 14 124
+said Level, track 2, 3 points
+note 22 100             # step 7 held, knob 1: the point there
+wait 350
+note 0 127
+wait 20
+said Level, bar 7, 
+cc 71 10
+wait 20
+said decibels
+shot arr-lane-card
+note 0 0
+wait 1100
+shot arr-lane-held
+note 22 0
+wait 20
+expect apos=64          # (its let go is no click)
+tap 56                  # all of the hold is one step of undo
+said UNDO
+wait 1100
+rgb note 22 FFAA00
+note 18 100             # step 3 held, step 13 pressed: a ramp; knob 2 bends it
+wait 350
+note 28 100
+wait 20
+said Ramp, bars 3 to 13
+led note 18 120
+led note 28 120
+rgb note 23 563900
+note 1 127
+cc 72 50
+wait 20
+said Ramp, bars 3 to 13, bend plus 50
+shot arr-bend
+note 1 0
+wait 1100
+note 28 0
+note 18 0
+wait 20
+expect apos=64
+shot arr-ramp
+tap 56                  # .. the ramp and its bend one step of undo
+said UNDO
+wait 1100
+shot arr-lane-again
+cc 119 127              # Delete held + a step: its point out
+note 22 100
+note 22 0
+said Point taken out, bar 7
+cc 3 127                # Delete held + a press: the lane cleared
+cc 3 0
+cc 119 0
+said Level cleared
+wait 1100
+led note 92 0
+pad 25 94               # the pads draw: the top row, bars 1 and 2
+pad 25 0
+said Level, bar 1, 
+pad 18 94
+pad 18 0
+pad 19 94
+pad 19 0
+pad 12 94
+pad 12 0
+pad 5 94
+pad 5 0
+pad 14 94
+pad 14 0
+pad 23 94
+pad 23 0
+pad 32 94
+pad 32 0
+wait 40
+led note 93 0
+rgb note 85 FFAA00
+rgb note 77 563900
+rgb note 72 FFAA00
+note 9 127
+wait 20
+note 9 0
+said Level, track 2, 8 points
+pad 25 100              # one held, another pressed: a ramp between them
+wait 50
+pad 8 64
+wait 20
+said Ramp, bars 1 to 15
+pad 8 0
+pad 25 0
+wait 1100
+note 9 127
+wait 20
+note 9 0
+said Level, track 2, 2 points
+tap 56
+wait 1100
+note 9 127
+wait 20
+note 9 0
+said 8 points
+note 0 127              # nothing held, knob 1: the value itself, recorded while Record is on with KNOBS on LANES
+wait 20
+said Level, 
+note 0 0
+tap 51                  # Back: the lanes closed, the arranger there
+said Arranger, tracks 1 to 4
+wait 1100
+page loop 5 8           # Shift + a press, nothing chosen: the song's list
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+said Lanes
+cc 14 1
+said Take loop
+cc 3 127
+cc 3 0
+said 7 items            # every item that starts in bars 5 to 12, on all eleven rows
+tap 51
+said Nothing chosen
+cc 60 127               # Copy held with nothing copied: nothing blinks
+wait 40
+rgb note 92 FF6E14
+cc 60 0
+wait 1100
+page dlane 2 1          # a lane of the instrument's own value: after the mixer's five, by its name
+cc 3 127
+cc 3 0
+cc 14 5
+wait 40
+said track 2, no points
+shot arr-lane-dev
+pad 25 127
+pad 25 0
+said Oscillator 2 Wave, bar 1, SINE
+rgb note 92 FFAA00
+tap 51
+tap 54                  # the returns: their lanes are the level, the pan and the mute
+tap 54
+cc 43 127
+cc 43 0
+wait 20
+cc 3 127
+cc 3 0
+wait 20
+said Level, return A, no points
+cc 14 5
+said Mute, return A, no points
+tap 51
+tap 51
+said Session
+wait 1100
+page back
+cc 14 127               # TIME: the readings in minutes and seconds, the last row of the song's list
+cc 3 127
+cc 3 0
+tap 55
+tap 55
+cc 42 127
+cc 42 0
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 7
+said Time, beats
+cc 3 127
+cc 3 0
+said Time, seconds
+shot arr-time
+tap 51
+wait 1100
+page seek 88
+wait 40
+shot arr-rest-sec
+said Arranger, tracks 1 to 4, 0 seconds to 32 seconds
+cc 14 4
+pad 21 100              # SUB 2, bars 17 to 24
+pad 21 0
+said Sub 2, linked, 32 seconds to 48 seconds
+wait 1100
+note 0 127
+wait 20
+said Start, 32 seconds
+shot arr-start-sec
+note 0 0
+note 1 127
+wait 20
+said Length, 16 seconds
+shot arr-len-sec
+note 1 0
