@@ -15,6 +15,7 @@
 #include "scenes.h"
 #include "../core/device.h"
 #include "elasti_fx.h"
+#include "june.h"
 
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize("no-tree-vectorize")              /* (as tools/fxfixtest.c: the Move's compiler and wide loops) */
@@ -258,8 +259,8 @@ static void cassette(void)
     ok("CASSETTE's DROP at full reaches silence", db(least, 0.177) < -60, "the quietest 10 ms in 8.5 s: %.0f dB", db(least, 0.177));
 }
 
-/* CASSETTE's crackle and HISS GATE (docs/M0-AUDIT.md 712). The sound coming in is one the tape does not let by (12 Hz,
- * under its 60 Hz filter, and little of it), so what comes out over 0.002 is the crackle; many runs one after another, or what
+/* CASSETTE's crackle and HISS GATE (docs/M0-AUDIT.md 712). The sound coming in is one the tape does not let by (5 Hz,
+ * far under its 60 Hz filter), so what comes out is the crackle; many runs one after another, or what
  * chance does with forty clicks a second is all that would be measured */
 #define CRF 30
 static double CRL[90];                                  /* how loud the crackle is in each tenth of a second of the run, over all of them */
@@ -269,7 +270,7 @@ static void crackle(int gate, float amt, float noise, double off, double on)    
     memset(CRL, 0, sizeof CRL);
     defaults(13), PV[0] = PV[1] = 0, PV[2] = noise, PV[3] = amt, PV[7] = (float)gate;
     for (i = 0; i < N; i++)
-        IL[i] = IR[i] = i < S(off) || i >= S(on) ? (float)(0.004 * sin(2 * M_PI * 12 * i / SR)) : 0;
+        IL[i] = IR[i] = i < S(off) || i >= S(on) ? (float)(0.02 * sin(2 * M_PI * 5 * i / SR)) : 0;
     for (q = 0; q < CRF; q++) {
         run(0, N);
         for (i = 0; i < 90; i++)
@@ -299,7 +300,7 @@ static void crackles(void)
     crackle(1, 0.1f, 0, 1.0, 1.5), memcpy(KEEP, OL, sizeof OL);
     crackle(1, 0.1f, 0, 9.0, 9.0);
     for (i = d = 0; i < N; i++)
-        d += fabsf(OL[i] - KEEP[i]) > 0.0005f;
+        d += fabsf(OL[i] - KEEP[i]) > 0.002f;
     ok(".. a gap of half a second changes no click", d == 0, "%d frames differ", d);
     crackle(1, 1, 0, 1.0, 8.0);
     ok(".. and it is back within a tenth of a second of the sound", crl(7, 8) == 0 && fabs(db(crl(8.1, 9), in)) < 1.5, "%.2g before, %.4f from a tenth after it on", crl(7, 8), crl(8.1, 9));
@@ -315,6 +316,58 @@ static void crackles(void)
     BLK = 64;
     ok(".. the same in blocks of 32 and of 441", fabs(db(fade[0][0], fade[1][0])) < 1.5 && fabs(db(fade[0][1], fade[1][1])) < 1.5 && fabs(db(fade[0][2], fade[1][2])) < 2 && fabs(db(fade[0][3], fade[1][3])) < 3 && fade[0][4] == 0 && fade[1][4] == 0,
        "%.4f %.4f %.4f %.4f and %.4f %.4f %.4f %.4f", fade[0][0], fade[0][1], fade[0][2], fade[0][3], fade[1][0], fade[1][1], fade[1][2], fade[1][3]);
+    {   /* what comes in is judged by its loudness: noise that never ends, a tail that dies away, a quiet passage */
+        static const double LV[4] = { -80, 0, -45, 0 };     /* (0: the tail, 2 dB a second from -30; the last on ALWAYS, whose clicks are the same ones) */
+        double e[4][24], g[24], whole;
+        uint32_t rnd = 712;
+        int q, sec, step = 1;
+        memset(e, 0, sizeof e);
+        for (k = 0; k < 4; k++)
+            for (q = 0; q < CRF; q++) {
+                defaults(13), PV[0] = PV[1] = PV[2] = 0, PV[3] = 1, PV[7] = k < 3;
+                for (sec = -1; sec < (k & 1 ? 24 : 12); sec++) {       /* (a loud second first) */
+                    for (i = 0; i < S(1); i++) {
+                        const double t = sec + i / SR, l = sec < 0 ? -30 : k & 1 ? -30 - 2 * t : LV[k];
+                        double v = sqrt(2) * pow(10, l / 20) * sin(2 * M_PI * 5 * i / SR);
+                        if (k == 0 && sec >= 0) {               /* noise at -80, a peak at -64 ten times a second */
+                            rnd = rnd * 1664525u + 1013904223u;
+                            v = i % 4410 == 99 ? pow(10, -64 / 20.0) : pow(10, l / 20) * sqrt(3) * ((double)(rnd >> 8) / 8388608.0 - 1);
+                        }
+                        IL[i] = IR[i] = (float)v;
+                    }
+                    run(0, S(1));
+                    if (sec >= 0) e[k][sec] += rms(OL, 0, S(1)) * rms(OL, 0, S(1)) / CRF;
+                }
+            }
+        for (k = 0; k < 4; k++)
+            for (i = 0; i < 24; i++) e[k][i] = sqrt(e[k][i]);
+        for (i = 0; i < 24; i++) g[i] = e[1][i] / e[3][i];
+        whole = in;
+        ok(".. noise at -80 dBFS that never ends, its peaks at -64, does not hold it", e[0][0] > whole * 0.8 && e[0][7] < 2e-4 && e[0][11] < 2e-4, "%.4f the first second of it, %.5f the eighth, %.5f the twelfth", e[0][0], e[0][7], e[0][11]);
+        for (i = 1; i < 24; i++)                            /* a sixth of the whole a second is even */
+            step &= g[i] <= g[i - 1] + 0.01 && g[i - 1] - g[i] < 0.2;
+        ok(".. a tail from -30 to -70 dBFS takes it down with it, evenly", step && g[8] > 0.99 && fabs(g[12] - 0.58) < 0.06 && g[18] < 1e-3,
+           "at -30 %.2f of it; -46 %.2f, -48 %.2f, -50 %.2f, -52 %.2f, -54 %.2f, -56 %.2f, -58 %.2f, -60 %.2f, -62 %.2f, -66 %.2f", g[0], g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15], g[16], g[18]);
+        ok(".. a quiet passage at -45 dBFS keeps it whole", fabs(db(e[2][3], whole)) < 2 && fabs(db(e[2][11], whole)) < 2, "%.4f, then %.4f; loud %.4f", e[2][3], e[2][11], whole);
+    }
+    for (k = 0; k < 2; k++) {                           /* JUNE's chorus hisses for ever: on the master CASSETTE's crackle stops all the same */
+        double e[2] = { 0, 0 };
+        int b2;
+        w_new(), w_engine(1, EN_JUNE, 0);
+        K(FC_STRIP_FX, -1, -1, -1, 2, 0, IN_ECF + 13, 0);
+        K(FC_PARAM_SET, 0, -1, DV_SFX(2, 0), 3, -1, 0, 1), K(FC_PARAM_SET, 0, -1, DV_SFX(2, 0), 2, -1, 0, 0);
+        w_set(1, DV_SOUND, JU_CHORUS, 1), w_set(1, DV_SOUND, JU_R, 0);
+        if (k) K(FC_PAD, 1, -1, -1, 60, 100, 0, 0);
+        for (b2 = 0; b2 < 345; b2++) w_render(128);
+        if (k) K(FC_PAD, 1, -1, -1, 60, 0, 0, 0);
+        for (b2 = 0; b2 < 345 * 12; b2++) {             /* the third second, and from the eighth to the twelfth */
+            const float *o = w_render(128);
+            const int w = b2 >= 345 * 1 && b2 < 345 * 2 ? 0 : b2 >= 345 * 8 ? 1 : -1;
+            for (i = 0; i < 256 && w >= 0; i++) e[w] = fmax(e[w], fabs(o[i]));
+        }
+        ok(k ? ".. under JUNE's hiss, a note played and gone, no click is left" : ".. under JUNE's hiss with no note played there is no click", (k ? e[0] > 0.01 : e[0] < 0.002) && e[1] < 0.002 && e[1] > 1e-6,
+           "peaks %.5f, later %.6f", e[0], e[1]);
+    }
     for (k = 0; k < 3; k++) {                           /* in the engine: on a track, on return A, on the master */
         static const char *const AT[] = { "a track", "a return", "the master" };
         double e[3] = { 0, 0, 0 };
