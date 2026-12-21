@@ -22,8 +22,21 @@ pad 9 0
 wait 3000
 expect voices=0
 expect xp=0             # (its pressure with it)
-tap 50                  # a STUTTER held: off as its pad is let go there
-cc 14 1
+tap 50                  # pressed and let go again in Note Mode: nothing sounds on after that either
+expect mode=note
+pad 9 100
+wait 100
+pad 9 0
+wait 3000
+expect voices=0
+pad 9 100               # a let go that never came at all: the next press ends the note it left
+wait 100
+pad 9 100
+wait 100
+pad 9 0
+wait 3000
+expect voices=0
+cc 14 1                 # a STUTTER held: off as its pad is let go there
 tap 3
 cc 14 29
 said STUTTER

@@ -144,6 +144,8 @@ void pad_down(int pad, int vel)
     const int t = C.trk;
     const fd_track *k = T();
     int pitch, hs[16], nh, i;
+    if (C.padpitch[pad] >= 0 || C.padlay[pad])          /* its let go never came: what it still holds ends first, or the engine, which counts how often a pitch is held, would wait for two (660) */
+        pad_up(pad);
     C.pad_at = C.now ? C.now : 1;                       /* (a ZONES track's chosen zone follows what the hand plays: zones_tick) */
     if (C.ov == OV_NAME) {                              /* a name being written has the pads: each types its character */
         const char ch = c_name_key(pad, C.shift.down || C.shift_latch);

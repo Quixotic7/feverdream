@@ -19437,7 +19437,9 @@ From a review of the build at beta 25 and the owner's decisions 18 to 24 (`docs/
 
 Its note went on for ever: the arranger took the release and did nothing with it. A pad let go there now ends whatever it held, as anywhere: its note and its pressure, a layer or a pitch played alone, a STUTTER, a clip's
 GATE, a fader.
-Test: `tests/arr660.txt` (a note, its pressure, a STUTTER).
+Pressed and let go again in Note Mode it went on sounding: the engine counts how often each pitch is held, so a chord's shared note lasts until both are let go, and the second press wrote over the pad's record of the note it still
+held. A press now ends first whatever its pad still holds.
+Test: `tests/arr660.txt` (a note, its pressure, the pad pressed again, a let go that never came, a STUTTER).
 
 ## 661. Record on an audio track's row while Record is on switches it off
 
