@@ -499,7 +499,7 @@ function answered(a) {
   if (!p) { if (!a.ok && a.words) say(String(a.words).toUpperCase() + "."); return; }
   const i = proj.landWaits.findIndex((q) => q.id === a.id);
   if (p.f === "w_audiolay") layAnswer(a);
-  if (p.f === "w_arrlay" || p.f === "w_arredit") arrPickAnswer(a);
+  if (p.f === "w_arrlay" || p.f === "w_arredit" || p.f === "w_arrnew") arrPickAnswer(a);
   doneAnswer(a);
   pending.delete(a.id);
   const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
@@ -543,6 +543,8 @@ const freshProj = () => ({
   arrCopy: null,                                        // what is copied of the timeline
   arrY: 0,                                              // how far the arranger's rows are scrolled down, in dots (528)
   arrClip: new Array(ANR).fill(-1),                     // each row's clip chosen for laying down
+  arrNew: {},                                           // the rows NEW CLIP is picked on for laying down (740)
+  tlRec: null,                                          // notes being recorded onto the timeline { t, at, len, seen, begun, ending, since, over } (742)
   auLast: {},                                           // an audio track's last clip that held a sound { clip, place }
   // 16: a kit's pad
   padRecAsk: null,                                      // { t, pad, at }: the recording asked for, until the engine says it has begun
@@ -1355,9 +1357,9 @@ function drawTop() {
   dith(167, 5, 1, 13, "hl");
   button(172, 5, 18, 13, (cc) => tri(179, 9, cc), playing, { tip: "Play. Space. With Shift, from the start, or from the loop's start while the loop is on", click: () => (mods.shift ? playFromTop() : send("w_play", 1)) }, ACC.ok);
   button(192, 5, 18, 13, (cc) => rect(198, 9, 5, 5, cc), false, { tip: stopTip(), click: stopPress });
-  const ar = tr(sel.t).type === 3, lit = ar ? recOn() && (recState() !== 2 || Math.floor(now / 300) % 2 === 0) : rec;       // on an audio track it records sound
+  const ar = tr(sel.t).type === 3, ntip = recNotesTip(), lit = recNotes() ? true : ar ? recOn() && (recState() !== 2 || Math.floor(now / 300) % 2 === 0) : rec;       // on an audio track it records sound
   button(212, 5, 18, 13, (cc) => { rect(219, 9, 3, 5, lit ? PAPER : REC); rect(218, 10, 5, 3, lit ? PAPER : REC); }, lit,
-    { tip: ar ? recTip() : (rec ? "Recording: what you play on the keys is written into the chosen track's playing clip, and what reaches a track armed as well from another track into its playing clip" : "Record: write what you play on the keys into the chosen track's playing clip, and what reaches a track armed as well from another track (ROUTES) into its playing clip") + (ui.arm !== false ? ", and a knob turned while its clip plays is written there too, a lock on every step it passes" : ". Knob moves are not written") + (rec ? ". Click to stop recording" : ""), click: recPress }, REC);
+    { tip: ntip ? ntip : ar ? recTip() : (rec ? "Recording: what you play on the keys is written into the chosen track's playing clip, and what reaches a track armed as well from another track into its playing clip" : "Record: write what you play on the keys into the chosen track's playing clip, and what reaches a track armed as well from another track (ROUTES) into its playing clip") + (ui.arm !== false ? ", and a knob turned while its clip plays is written there too, a lock on every step it passes" : ". Knob moves are not written") + (rec ? ". Click to stop recording" : ""), click: recPress }, REC);
   {   // The record buttons (docs/mockups/33-seq-record-buttons.png): beside Record, recording the session to the
       // arrangement (what the Edit menu's row does, which stays), and whether knob moves are written as well as notes
     const arw = (s[8] & 8) > 0, arm = ui.arm !== false, a1 = arw ? PAPER : REC, a2 = arw ? PAPER : INK;

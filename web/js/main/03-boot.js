@@ -274,6 +274,7 @@ async function run() {
       doneWatch(); arrPickWatch();                                   // an item just laid or copied: its clip shown below (582)
       soundLandWatch();                                 // a sound let go on an audio track: its clip made, or asked for again (565)
       bakeWatch(); padBakeWatch(); grabWatch(); kitTryWatch();
+      recNotesWatch();                                  // notes recorded onto the timeline (742)
       recWatch();                                       // a recording that began or ended since the last look
       kitSoundsDue(); projDue();
       if (proj.pendingFit) {                                 // a built-in sound just put in an audio clip: now that its length is known, the clip is made to fit it
@@ -553,6 +554,7 @@ function recNoClip() {
   return "RECORD IS ON. " + list + (none.length === 1 ? " PLAYS NO CLIP, SO IT WRITES NOTHING." : " PLAY NO CLIP, SO THEY WRITE NOTHING.");
 }
 function recPress() {                                   // the record button: sound on an audio track, the keys' notes on any other
+  if (S && !recOn() && recNotesPress()) return;        // notes onto the timeline, in the arranger (742)
   if (S && tr(sel.t).type === 3 || recOn()) audioRec();
   else {
     const on = !((S.state[8] & 2) > 0);

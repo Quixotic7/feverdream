@@ -1080,16 +1080,19 @@ function arrLane(t, id, y, h, gx, gw, x0, pw, from = 0, to = 1e9, writing = null
   const yv = (v) => y + ih - 2 - Math.round(N(v) * (ih - 4));
   const vOf = (py) => V(Math.max(0, Math.min(1, (y + ih - 2 - py) / Math.max(1, ih - 4))));
   const pOf = (px) => asnap((px - x0) / pw);
+  const BL = { t, id, pts, x0, pw, yv, jump: jump || !!writing }, inside = mouse.x - OX >= gx && mouse.x - OX < gx + gw && mouse.y >= y && mouse.y < y + ih && (!clip || (mouse.y >= clip.y && mouse.y < clip.y + clip.h)), bend = bendLook(BL, inside);      // the line about to be bent, or being bent (741)
+  if (bend) bendDraw(bend, BL, y, ih, gx, gw);
   let k = 0;                                            // the last point at or before the column being drawn
   for (let x = Math.max(gx, x0 + from * pw); x < Math.min(gx + gw, x0 + to * pw); x += 2) {
     if (!pts.length) break;
     const p = (x - x0) / pw;
     while (k + 1 < pts.length && pts[k + 1][0] <= p) k++;
     const a0 = pts[k], a1 = pts[k + 1];
-    const v = jump ? (a0[0] <= p || !flip ? a0[1] : 0) : a0[0] > p ? a0[1] : !a1 ? a0[1] : a0[1] + (a1[1] - a0[1]) * (p - a0[0]) / (a1[0] - a0[0]);
+    const bent = bend && p >= bend.p0 && p <= bend.p1;
+    const v = bent ? bendAt(bend, p) : jump ? (a0[0] <= p || !flip ? a0[1] : 0) : a0[0] > p ? a0[1] : !a1 ? a0[1] : a0[1] + (a1[1] - a0[1]) * (p - a0[0]) / (a1[0] - a0[0]);
     const py = yv(v);
     if (py < y + ih - 1) dith(x, py, 2, y + ih - 1 - py, "d25", c);
-    rect(x, py, 2, 2, c);
+    rect(x, py, 2, 2, bent ? INK : c);
   }
   const stroke = (x1) => {                              // the pencil: each grid step from the last passed to the one under x1
     const g = agrid(), s1 = Math.max(from, Math.floor(Math.max(0, (x1 - x0) / pw) / g) * g), s0 = arrPen.last < 0 ? s1 : arrPen.last, dir = s1 >= s0 ? g : -g, v = vOf(mouse.y);
@@ -1097,11 +1100,12 @@ function arrLane(t, id, y, h, gx, gw, x0, pw, from = 0, to = 1e9, writing = null
     arrPen.last = s1;
   };
   const keys = MAC ? "Cmd or Ctrl" : "Ctrl";
-  hit(gx, y, gw, ih, { tip: writing ? writing : nm + " of " + name + " on the timeline: " + pts.length + (pts.length === 1 ? " point" : " points") + ". Click an empty place to put a point there; drag a point to move it; double-click it to take it out" + (flip ? ": low is muted" : ", in a line from point to point") + ". " + keys + " and a drag draws; a drag on an empty place chooses points; Delete takes out the chosen",
-    cursor: cmdHeld && !writing && id >= 0 ? PENCIL : undefined,
-    start: (p) => { if (writing || id < 0) return null; if (cmdHeld) { arrPen = { t, id, last: -1 }; stroke(p.x - OX); return null; } return { x0: p.x - OX, y0: p.y, add: mods.shift }; },
-    drag: (d, b0) => { if (arrPen && arrPen.t === t && arrPen.id === id) return stroke(mouse.x - OX); if (b0) arrBox = { t, id, x0: b0.x0, y0: b0.y0, x1: mouse.x - OX, y1: mouse.y, add: b0.add }; },
-    end: () => {
+  hit(gx, y, gw, ih, { tip: writing ? writing : bend ? bendTip(bend, nm + " of " + name) : bendFlat(BL, inside) ? BEND_FLAT : nm + " of " + name + " on the timeline: " + pts.length + (pts.length === 1 ? " point" : " points") + ". Click an empty place to put a point there; drag a point to move it; double-click it to take it out" + (flip ? ": low is muted" : ", in a line from point to point") + (jump ? "" : ". " + (MAC ? "Option" : "Alt") + " and a drag up or down on a line bends it; to bend it again, undo first or draw a new line over it") + ". " + keys + " and a drag draws; a drag on an empty place chooses points; Delete takes out the chosen",
+    cursor: cmdHeld && !writing && id >= 0 ? PENCIL : bend ? "ns-resize" : undefined,
+    start: (p) => { bendTake(null); if (writing || id < 0) return null; if (altHeld && !cmdHeld) { const q = bendSeg(BL, p.x - OX, p.y, 6); if (q) { bendTake(q); return null; } } if (cmdHeld) { arrPen = { t, id, last: -1 }; stroke(p.x - OX); return null; } return { x0: p.x - OX, y0: p.y, add: mods.shift }; },
+    drag: (d, b0) => { if (arrBend) return bendDrag(d); if (arrPen && arrPen.t === t && arrPen.id === id) return stroke(mouse.x - OX); if (b0) arrBox = { t, id, x0: b0.x0, y0: b0.y0, x1: mouse.x - OX, y1: mouse.y, add: b0.add }; },
+    end: (cancelled) => {
+      if (arrBend) return bendEnd(cancelled);
       if (arrPen) { arrPen = null; proj.selPts = null; return; }
       const b = arrBox; arrBox = null;
       if (!b || b.t !== t || b.id !== id) return;
@@ -1110,8 +1114,8 @@ function arrLane(t, id, y, h, gx, gw, x0, pw, from = 0, to = 1e9, writing = null
       const pos = b.add && proj.selPts && proj.selPts.t === t && proj.selPts.id === id ? new Set([...proj.selPts.pos, ...inside]) : new Set(inside);
       proj.selPts = pos.size ? { t, id, pos } : null; proj.selPt = null; lastPick = proj.selPts ? "points" : lastPick;
     },
-    click: (p) => { if (writing) return say(writing.toUpperCase() + "."); const at = pOf(p.x - OX), v = vOf(p.y); if (at < from || at >= to) return; proj.selPts = null; put(at, v); (lastPick = "point", proj.selPt = { t, id, pos: at }); say(nm + " " + laneVal(t, id, v) + " AT " + posWords(at).toUpperCase() + "."); },
-    menu: () => arrLaneMenu(t, id) });
+    click: (p) => { if (writing) return say(writing.toUpperCase() + "."); if (arrBend) return; const at = pOf(p.x - OX), v = vOf(p.y); if (at < from || at >= to) return; proj.selPts = null; put(at, v); (lastPick = "point", proj.selPt = { t, id, pos: at }); say(nm + " " + laneVal(t, id, v) + " AT " + posWords(at).toUpperCase() + "."); },
+    menu: () => arrLaneMenu(t, id, bendRows(BL)) });
   if (arrBox && arrBox.t === t && arrBox.id === id) { const xa = Math.min(arrBox.x0, arrBox.x1), ya = Math.max(y, Math.min(arrBox.y0, arrBox.y1)); box(xa, ya, Math.abs(arrBox.x1 - arrBox.x0) + 1, Math.min(y + ih, Math.max(arrBox.y0, arrBox.y1)) - ya + 1, INK); }      // the box being drawn
   pts.forEach(([p, v], i) => {
     const dx = Math.round(x0 + p * pw) - 2, dy = yv(v) - 1;
@@ -1123,8 +1127,10 @@ function arrLane(t, id, y, h, gx, gw, x0, pw, from = 0, to = 1e9, writing = null
       drag: (d) => { if (writing) return; const np = Math.max(lo, Math.min(hi, asnap(p + d.dx / pw))), nv = vOf(dy + 1 + d.dy); if (np !== cur) send("w_arrlane", t, 1, L.param, cur, 0, id); put(np, nv); cur = np; (lastPick = "point", proj.selPt = { t, id, pos: np }); },
       dbl: () => { if (writing) return say(writing.toUpperCase() + "."); arrPointDel(t, id, p); }, menu: () => arrPointMenu(t, id, p) });
     if (ov || me) box(dx - 2, dy - 2, 9, 9, INK);         // the point under the pointer, in a white box
+    if (!ov && !me && ptHidden(pts, i, pw)) return;       // (close to others on both sides: 741)
     rect(dx + 2, dy, 1, 5, INK); rect(dx + 1, dy + 1, 3, 3, INK); rect(dx, dy + 2, 5, 1, INK);
   });
+  if (bend) bendLabel(bend, y, ih, gx, gw);
 }
 // The timeline's item and point chosen, after any change of the project (an undo among them): a mark whose thing is no longer there, at that
 // very place, is dropped, so Delete never takes an item or point that is not drawn as chosen (BETA-18-REVIEW-6 S4). lastPick stays: the
@@ -1187,7 +1193,7 @@ function arrAddMenu(t, x, y) {
   if (!items.length) return say("EVERY VALUE THAT A STEP CAN LOCK HAS ITS LANE.");
   openMenu(x, y, "ADD A LANE", items);
 }
-function arrLaneMenu(t, id) { openMenu(mouse.x, mouse.y, laneName(t, id) + " OF " + rowName(t).toUpperCase(), arrLaneRows(t, id)); }
+function arrLaneMenu(t, id, first = []) { openMenu(mouse.x, mouse.y, laneName(t, id) + " OF " + rowName(t).toUpperCase(), [...first, ...arrLaneRows(t, id)]); }
 // the lanes button's right-click: the five lanes, each marked when it is shown
 function arrLanesList(t, x, y) {
   const fold = rowFold(t), name = rowName(t).toUpperCase(), shownOf = (id) => { const n = laneOf(t, 0, id); return n >= 0 && alaneAt(t, n).show; };
@@ -1631,8 +1637,9 @@ function drawArrange() {
       ntext(16, y + ty, name, !follows(t) ? DIM : isSel ? PAPER : INK, 36);      // (DIM: it plays its session, 527)
     }
     const by = y + ((ARH - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); }, used3 = isStrip ? st3.used : T.used;
-    put(56, 22, bc < 16 ? "C" + (bc + 1) : (cc) => icon(63, by + 2, "audio", cc), false, { tip: name + " lays down " + (bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc) + ", the sound last used on it,") + " when you drag along its row. Click to choose another",
-      click: () => openMenu(ox + 56, by + 12, "LAY DOWN", Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (used3 >> k & 1 ? "" : "  EMPTY"), on: k === bc, pick: () => { if (!isStrip && T.type === 3 && clipOf(model, t, k).au) auUsed(t, k); else { proj.arrClip[t] = k; delete proj.auLast[t]; } } }))) });
+    const isNew = newPicked(t);                            // (NEW CLIP is what this row lays down: 740)
+    put(56, 22, isNew ? "NEW" : bc < 16 ? "C" + (bc + 1) : (cc) => icon(63, by + 2, "audio", cc), false, { tip: name + " lays down " + (isNew ? "a new empty clip" : bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc) + ", the sound last used on it,") + " when you drag along its row. Click to choose another",
+      click: () => openMenu(ox + 56, by + 12, "LAY DOWN", layDownRows(t).concat(Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (used3 >> k & 1 ? "" : "  EMPTY"), on: k === bc && !isNew, pick: () => { newPick(t, false); if (!isStrip && T.type === 3 && clipOf(model, t, k).au) auUsed(t, k); else { proj.arrClip[t] = k; delete proj.auLast[t]; } } })))) });
     if (isStrip) {                                      // a strip has no solo and no arm; a return has its mute, the master none (526)
       if (sx3 < 2) put(80, 12, "M", st3.mute, { tip: name + (st3.mute ? " is muted. Click to unmute" : ". Click to mute"), click: () => send("w_stripfx", sx3, 4, 0, st3.mute ? 0 : 1) });
     } else {
@@ -1719,17 +1726,17 @@ function drawArrange() {
   for (let t = 0; t < ANR; t++) {                      // the rows of items (the strips' too: 526)
     const y = ARY[t], c = rowCol(t), name = rowName(t), bc = brush(t), AR = rh[t], two = AR >= 22;
     { let ly = y + AR; lanes[t].forEach(({ id, h }) => { arrLane(t, id, ly, h, gx, gw, x16(0), pw, 0, 1e9, writing ? WRITING_WHY : null); ly += h; }); }
-    const paint = (p0) => { const e = afloor(posAt(mouse)), a = Math.min(p0, e), b = Math.max(p0, e) + agrid(); ghost = { t, at: a, len: b - a, clip: bc, off: 0 }; };
+    const paint = (p0) => { const e = afloor(posAt(mouse)), a = Math.min(p0, e), b = Math.max(p0, e) + agrid(); ghost = { t, at: a, len: b - a, clip: bc, off: 0, fresh: newPicked(t) }; };
     const boxOn = (p) => boxStart(p, boxPos), boxHit = { start: boxOn, drag: () => boxTake(boxPos), end: () => boxEnd(false), drop: () => boxEnd(true) };
     hit(gx, y, gw, AR - 1, boxing() && !writing ? { tip: "Draw a box: the clips it covers are chosen. Drag one of them and they all move", cursor: "crosshair", ...boxHit,
       click: () => { if (proj.arrMany.length || proj.selArr) { proj.arrMany = []; proj.selArr = null; say("NO CLIP IS CHOSEN."); } },
-      menu: () => { const at = afloor(mp); openMenu(mouse.x, mouse.y, (name + ", " + posWords(at)).toUpperCase(), [...pasteRows(t, at), { sep: true }, ...loopRows]); } }
-      : { tip: writing ? WRITING_WHY : mp >= 0 ? name + ", " + posWords(afloor(mp)) + ", empty. Drag along to lay " + (bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc)) + " here; double-click for " + (rowAudio(t) ? "the whole of it" : "four bars of it") + (proj.arrCopy ? "; right-click to paste the copied item" : "") : "",
+      menu: () => { const at = afloor(mp); openMenu(mouse.x, mouse.y, (name + ", " + posWords(at)).toUpperCase(), [...newHereRow(t, at), ...pasteRows(t, at), ...(loopRows.length ? [{ sep: true }] : []), ...loopRows]); } }
+      : { tip: writing ? WRITING_WHY : mp >= 0 ? name + ", " + posWords(afloor(mp)) + ", empty. Drag along to lay " + (newPicked(t) ? "a new empty clip" : bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc)) + " here; double-click for " + (newPicked(t) ? "one bar" : rowAudio(t) ? "the whole of it" : "four bars of it") + (proj.arrCopy ? "; right-click to paste the copied item" : "") + (rowAudio(t) ? "" : (proj.arrCopy ? ", or for" : "; right-click for") + " a new clip") : "",
       start: (p) => afloor(posAt(p)), drag: (d, p0) => { if (!writing) paint(p0); }, end: () => { ghost = null; },
-      drop: () => { if (ghost && !writing) { send("w_arrlay", t, ghost.at, ghost.len, ghost.clip, 0); arrPick(t, ghost.at); } },
+      drop: () => { if (ghost && ghost.fresh) return newClipLay(t, ghost.at, ghost.len); if (ghost && !writing) { send("w_arrlay", t, ghost.at, ghost.len, ghost.clip, 0); arrPick(t, ghost.at); } },
       click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); proj.selArr = null; if (t >= 8) { if (!showMaster || strip !== t - 8) selectStrip(t - 8); } else if (t !== sel.t || showMaster) select(t, bc < 16 ? bc : Math.max(0, Math.min(15, tr(t).clip))); },
-      dbl: (p) => { if (writing) return; const b = afloor(posAt(p)), bq = rowAudio(t) ? clipOf(model, t, bc) : null, nx = Math.min(...items[t].filter((i) => i.at > b).map((i) => i.at), b + (bq && bq.len ? Math.max(1, Math.round(bq.len * stepLen16(bq.speed & 7))) : 64)); send("w_arrlay", t, b, nx - b, bc, 0); arrPick(t, b); },
-      menu: () => { const at = afloor(mp); openMenu(mouse.x, mouse.y, (name + ", " + posWords(at)).toUpperCase(), [...pasteRows(t, at), { sep: true }, ...loopRows]); } });
+      dbl: (p) => { if (writing) return; const b = afloor(posAt(p)), bq = rowAudio(t) ? clipOf(model, t, bc) : null, nx = Math.min(...items[t].filter((i) => i.at > b).map((i) => i.at), b + (bq && bq.len ? Math.max(1, Math.round(bq.len * stepLen16(bq.speed & 7))) : newPicked(t) ? 16 : 64)); if (newPicked(t)) return newClipLay(t, b, nx - b); send("w_arrlay", t, b, nx - b, bc, 0); arrPick(t, b); },
+      menu: () => { const at = afloor(mp); openMenu(mouse.x, mouse.y, (name + ", " + posWords(at)).toUpperCase(), [...newHereRow(t, at), ...pasteRows(t, at), ...(loopRows.length ? [{ sep: true }] : []), ...loopRows]); } });
     for (const it of items[t]) {
       const x = x16(it.at), w = Math.max(2, Math.round(it.len * pw) - 1);
       if (x + w < gx || x > W) continue;
@@ -1772,7 +1779,7 @@ function drawArrange() {
       if (two) { rect(x + 1, y + 11, w - 2, 1, over || me ? c : fade(c, 0.6)); if (AR < ARTALL || !arrMini(t, it, x, w, y + 13, AR - 17, x16, gx, W, c)) dith(x + 2, y + 13, w - 4, AR - 17, APAT[t % 8], c); }
       else if (w - lw > 6) dith(x + lw + 2, y + 3, w - lw - 4, AR - 7, APAT[t % 8], c);
     }
-    { const q = recTl();                                // sound being recorded onto this row (593): where it waits to begin, then as long as it has got
+    { const q = recShown();                             // sound, or notes (742), being recorded onto this row (593): where it waits to begin, then as long as it has got
       if (q && q.t === t && q.st <= 3) {
         const x = x16(q.at), w = Math.max(2, Math.round((q.st === 1 ? 16 : Math.max(0.5, q.len)) * pw) - 1), on = Math.floor(now / 300) % 2 === 0;
         if (q.st === 1) { if (on) box(x, y + 1, w, AR - 3, REC); }
@@ -1780,7 +1787,7 @@ function drawArrange() {
           rect(x, y + 1, w, AR - 3, q.st === 3 && !on ? fade(REC, 0.6) : REC);
           if (w > 8) { rect(x + 3, y + 5, 3, 5, PAPER); rect(x + 2, y + 6, 5, 3, PAPER); }
           if (w > 34) text(x + 11, y + (two ? 4 : (AR - 8) >> 1), "REC", PAPER);
-          if (w > 74) text(x + 33, y + (two ? 4 : (AR - 8) >> 1), (q.len / 16).toFixed(1), PAPER);
+          if (w > 74) text(x + 33, y + (two ? 4 : (AR - 8) >> 1), (q.len / 16).toFixed(q.notes ? 0 : 1), PAPER);
         }
       } }
     if (proj.manyGhost) for (const it of manyItems()) if (it.t + proj.manyGhost.dr === t) {      // .. and where several would (586)
@@ -1790,7 +1797,7 @@ function drawArrange() {
     if (ghost && ghost.t === t) {                       // where a dragged or new item would lie
       const x = x16(ghost.at), w = Math.max(2, Math.round(ghost.len * pw) - 1);
       dith(x, y + 1, w, AR - 3, "d50", c); box(x, y + 1, w, AR - 3, c);
-      const gl = (ghost.copy ? "+ " : "") + "CLIP " + (ghost.clip + 1);      // (a copy's: "+ " before it, as the session's Alt and a drag shows, 524)
+      const gl = ghost.fresh ? "NEW" : (ghost.copy ? "+ " : "") + "CLIP " + (ghost.clip + 1);      // (a copy's: "+ " before it, as the session's Alt and a drag shows, 524)
       rect(x + 2, y + 3, tw(gl) + 4, 9, PAPER); text(x + 4, y + 4, gl, c);
     }
   }

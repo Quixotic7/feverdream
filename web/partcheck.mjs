@@ -26,7 +26,7 @@ const SELFTEST = /selftest/;
 // whose each field of proj is, by the part's number
 const PROJ = process.env.PARTPROJ ? JSON.parse(process.env.PARTPROJ) : {
   "01": "ownTo", "03": "recSeen recNews recLand pendingFit missTold", "04": "landWaits pendingKit kitTry kitBack kitOff",
-  "05": "layWaits doneWaits selArr arrMany selPt selPts itemBox manyGhost arrWait arrCopy arrY arrClip auLast", "16": "padRecAsk", "17": "selNote noteMany noteBox noteCopy rollKey" };
+  "05": "layWaits doneWaits selArr arrMany selPt selPts itemBox manyGhost arrWait arrCopy arrY arrClip auLast", "16": "padRecAsk", "17": "selNote noteMany noteBox noteCopy rollKey", "19": "arrNew tlRec" };
 // what the browser gives, as far as the page uses it
 const GIVEN = new Set(`undefined NaN Infinity globalThis window document location navigator localStorage performance console crypto
   Object Array String Number Boolean Symbol Math JSON Date RegExp Map Set WeakMap WeakSet Promise Error TypeError Proxy Reflect Intl BigInt parseInt parseFloat isNaN isFinite
