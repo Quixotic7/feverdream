@@ -1937,14 +1937,14 @@ async function run() {
         if (e.data.link === "old") { link = "old"; say("THIS PAGE IS OLDER THAN THE ENGINE IT FOUND. RELOAD THE PAGE."); }      // a host of another protocol: nothing is sent to it (js/remote.js)
         else if (e.data.link) {                         // the engine over the socket: found, or out of reach (it plays on by itself)
           link = e.data.link;
-          if (link === "up") { epochOwn = 0; if (runSeen && e.data.run !== runSeen) { projectGone(); epochSeen = null; } runSeen = e.data.run; }      // (launched again since: its projects are numbered from one again, so the number says nothing, 599)
+          if (link === "up") { epochOwn = 0; if (runSeen && e.data.run !== runSeen) { bundlesLetGo(); projectGone(); epochSeen = null; } runSeen = e.data.run; }      // (launched again since: its projects are numbered from one again, so the number says nothing, 599)
           let anew = false;                             // found again: it is told again that this page listens, unless it was launched again since: then it has its own sound, until LISTEN is clicked (docs/M0-AUDIT.md 213)
           if (link === "up") { anew = lis.want && lis.run !== e.data.run; lis.host = e.data.run; if (anew) listenStop("quiet"); else if (lis.want) listenTell(); }
           say(link === "up" ? "CONNECTED TO THE ENGINE ON " + engineName() + ". THIS PAGE CONTROLS IT." + (anew ? " IT WAS STARTED AGAIN AND HAS ITS OWN SOUND. CLICK LISTEN TO HEAR IT HERE." : "") : "LOST THE ENGINE ON " + engineName() + ". IT PLAYS ON BY ITSELF. LOOKING FOR IT.");
         }
         // the project: whole, as its file's text, then the pieces that change. The page changes it only by sending commands
         if (e.data.snapshot) {                          // the project whole; another epoch is another project (opened, made new, the demo, a file loaded, wherever): what waited on the one before is forgotten (449)
-          if (e.data.epoch !== undefined) { if (e.data.epoch !== epochSeen) { if (epochSeen != null && performance.now() >= epochOwn && projectGone()) say("ANOTHER PROJECT WAS OPENED: WHAT WAS OPEN HERE WAS OF THE ONE BEFORE, AND IS SHUT."); epochOwn = 0; } epochSeen = e.data.epoch; }      // (one this page opened or made: forgotten as it did, 600)
+          if (e.data.epoch !== undefined) { if (e.data.epoch !== epochSeen) { if (epochSeen != null && performance.now() >= epochOwn) { bundlesLetGo(); if (projectGone()) say("ANOTHER PROJECT WAS OPENED: WHAT WAS OPEN HERE WAS OF THE ONE BEFORE, AND IS SHUT."); } epochOwn = 0; } epochSeen = e.data.epoch; }      // (one this page opened or made: forgotten as it did, 600)
           model = fromSnapshot(utf8.decode(e.data.snapshot));
           if (e.data.rev !== undefined) model.rev = e.data.rev;     // (the revision it stands at: a command's answer is shown once the copy reaches its own)
         }
@@ -1967,12 +1967,12 @@ async function run() {
         if (e.data.project) gotProject(e.data.project, e.data.why);
         if (e.data.loaded !== undefined) {
           clipForgotten();      // (the engine forgets the clip it held with the project: 366)
-          const back = e.data.why === "restore";
+          const back = e.data.why === "restore", b = bundleTake(e.data.why);      // (its own sounds, if it came with any: refused, they are let go, 634)
           if (e.data.loaded) {
             projectGone(); openedHere(Infinity);
             trackOneFirst();
             if (!back) dropSamples();                   // another project: the sound files loaded into the last one do not belong to it
-            if (!back && bundleIn) feedBundle(bundleTake());       // one opened with its sounds: they go in now
+            if (b) feedBundle(b);       // one opened with its sounds: they go in now
             const nb = e.data.notes | 0;                // what could not be brought across as it was
             say(nb & 16 ? "OPENED. IT IS MORE THAN " + (engine ? engineName() : "THIS ENGINE") + " CAN PLAY AT ONCE, SO SOME OF ITS EFFECTS ARE SWITCHED OFF. THEY ARE STILL IN IT: TAKE SOMETHING OUT AND SWITCH THEM ON AGAIN."
               : nb & 2 ? "OPENED, BUT IT HOLDS DEVICES THIS VERSION DOES NOT KNOW, AND NOT ALL COULD BE KEPT. SAVE IT UNDER ANOTHER NAME."
@@ -2978,7 +2978,7 @@ function answered(a) {
   landWatch();
 }
 // FILE > NEW PROJECT and THE DEMO: the project replaced, and everything this page kept of the one before forgotten (449)
-function projectReplaced(cmd, words) { send(cmd); node.port.postMessage({ fresh: true }); projectGone(); openedHere(performance.now() + 1000); dropSamples(); trackOneFirst(); say(words); }
+function projectReplaced(cmd, words) { send(cmd); node.port.postMessage({ fresh: true }); bundlesLetGo(); projectGone(); openedHere(performance.now() + 1000); dropSamples(); trackOneFirst(); say(words); }
 // a refusal as an engine answers it, for the self-tests that stand in for one: the command posted, its code, its words
 const fakeNo = (m, code, words) => ({ data: { answer: { id: (m && m.id) >>> 0, ok: false, code, result: -1, rev: 0, words } } });
 // What this page keeps of the open project, beside the project itself: what is chosen in it, what waits for it, what is copied of it. Another project gets
@@ -3820,21 +3820,26 @@ function drawTop() {
 const projPicker = document.createElement("input");
 projPicker.type = "file"; projPicker.accept = ".json,.zip,application/json,application/zip"; projPicker.style.display = "none";
 document.body.appendChild(projPicker);
-let bundleIn = null;                                    // the project just read from a zip, with its sounds: they go in once the engine has opened it (feedBundle)
-function bundleTake() { const b = bundleIn; bundleIn = null; return b; }
+// The projects read from zips, with their sounds, each by the word its load was sent with, which comes back with the answer: the sounds go in once the
+// engine has opened that very project (feedBundle), and a refused one's are let go. Two files can be on their way at once, since the Move takes its time
+// to open one (docs/M0-AUDIT.md 634). Another project made, or opened somewhere else, lets them all go
+const bundlesIn = new Map();
+let loadsSent = 0;
+function bundleTake(why) { const b = bundlesIn.get(why); bundlesIn.delete(why); return b || null; }
+function bundlesLetGo() { bundlesIn.clear(); }
 function saveProject() { if (node) node.port.postMessage({ save: "file" }); }
 projPicker.addEventListener("change", async () => {
   const f = projPicker.files[0];
   projPicker.value = "";
   if (!f || !node) return;
   let data = new Uint8Array(await f.arrayBuffer());
-  bundleIn = null;
+  const why = "file" + ++loadsSent; let b = null;
   if (isZip(data)) {                                    // a project exported with its sounds: the folder, zipped
-    try { bundleIn = await unbundle(data); } catch { bundleIn = null; }
-    if (!bundleIn) { if (!(await importLibrary(data))) say("THAT ZIP HOLDS NO FEVERDREAM PROJECT. NOTHING WAS CHANGED."); return; }      // a library of presets and kits is taken in as one
-    data = bundleIn.text.slice();
+    try { b = await unbundle(data); } catch {}
+    if (!b) { if (!(await importLibrary(data))) say("THAT ZIP HOLDS NO FEVERDREAM PROJECT. NOTHING WAS CHANGED."); return; }      // a library of presets and kits is taken in as one
+    bundlesIn.set(why, b); data = b.text.slice();
   } else if (presetInfo(utf8.decode(data))) { await importLibrary(data); return; }       // one preset's own file
-  node.port.postMessage({ load: data, name: f.name, why: "file" }, [data.buffer]);
+  node.port.postMessage({ load: data, name: f.name, why }, [data.buffer]);
 });
 const findPicker = document.createElement("input");
 findPicker.type = "file"; findPicker.multiple = true; findPicker.accept = "audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg"; findPicker.style.display = "none";
@@ -6460,6 +6465,7 @@ function drawBrowser() {                                // returns its width
 
 // ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
 let helpDev = "";
+function deviceLeft() { helpDev = ""; paintBox = null; }      // a device whose picture broke off: what is drawn next is not its own
 let devHeadAt = null;      // where the chosen device's header was drawn last: a name asked for from a menu at the top is typed there
 // ---------------------------------------------------------------- the device bar: the chosen track's chain
 const DH = 12, DEVH = 156;                              // a device's header; the height every device is made for
@@ -11169,7 +11175,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       // a project opened here with its own sounds, read slower than its epoch comes
       select(t, 0); slow(60); await loadFile(file("STAYS600.wav")); await till(() => holds("STAYS600")); await wait(200);
       const text = new TextDecoder().decode(await stProject()), ref = /"((?:page|proj)[^"]*STAYS600[^"]*)"/.exec(text), next = text.split(ref ? ref[1] : "?").join("proj:OWN600.wav"), data = new TextEncoder().encode(next);
-      slow(600); bundleIn = { model: fromSnapshot(next), sounds: new Map([["OWN600.wav", new Uint8Array(wav)]]) }; node.port.postMessage({ load: data, name: "OWN600", why: "file" }, [data.buffer]);
+      slow(600); bundlesIn.set("file", { model: fromSnapshot(next), sounds: new Map([["OWN600.wav", new Uint8Array(wav)]]) }); node.port.postMessage({ load: data, name: "OWN600", why: "file" }, [data.buffer]);
       out.ownSounds = !!ref && await till(() => /^OPENED WITH 1 SOUND FROM ITS OWN FOLDER\.$/.test(heard())) && [...userSamples.values()].some((q) => q.name === "OWN600");
     } finally { if (own) Object.defineProperty(ac, "decodeAudioData", own); else delete ac.decodeAudioData; micOpen = mic0; putSound = put0; mic = null; }
     out.ok = ["lands", "came", "file", "fileSaid", "kit", "mic", "letGo", "ownSounds"].every((k) => out[k] === true);
@@ -11326,6 +11332,55 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     st[8] = was; recLostSeen.of = undefined; recLostWatch();
     out.ok = ["quiet", "said", "once", "again", "other", "rest"].every((q) => out[q]);
     window.fdSelfTest.lost617Result = out; console.log("NOTES THAT FOUND NO ROOM page check", JSON.stringify(out));
+    return out;
+  },
+  // A zip's sounds go into the project they came with and no other (docs/M0-AUDIT.md 634), by the picker itself: two zips asked for before the first has opened
+  // and the second refused; a refused zip, then another file and another project; a project made while a zip waits. -> fdSelfTest.zip634Result
+  zip634: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, till = async (f, ms = 6000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await wait(30); return !!f(); };
+    const snd = new Float32Array(4410).map((_, i) => Math.sin(i / 9) * 0.5), wav = new Uint8Array(wavFloat(snd)), holds = (n) => [...userSamples.values()].some((q) => q.name === n), none = () => !bundlesIn.size;
+    const pick = (data, name) => { const d = new DataTransfer(); d.items.add(new File([data], name)); projPicker.files = d.files; projPicker.dispatchEvent(new Event("change")); };
+    const port = node.port, post = port.postMessage, held = [], got = [], on = (e) => { if (e.data.loaded !== undefined) got.push(e.data.loaded); }; port.addEventListener("message", on);
+    const hold = () => { held.length = 0; port.postMessage = (m, x) => (m.load ? held.push([m, x]) : post.call(port, m, x)); }, free = () => { port.postMessage = post; held.splice(0).forEach((q) => post.apply(port, q)); };
+    const answered = async (n) => { await till(() => got.length >= n); await wait(500); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    try {
+      projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(500);
+      const t = model.tracks.findIndex((q) => q.type === 2); select(t, 0); await wait(200);
+      await loadFile({ name: "BASE634.wav", arrayBuffer: async () => wav.buffer.slice(0) }); await till(() => holds("BASE634")); await wait(200);
+      const text = new TextDecoder().decode(await stProject()), ref = /"((?:page|proj)[^"]*BASE634[^"]*)"/.exec(text), named = (n) => text.split(ref ? ref[1] : "?").join("proj:" + n + ".wav"), bytes = (s) => new TextEncoder().encode(s);
+      const zip = (n, s) => new Blob(zipParts([{ name: "p/project.json", data: bytes(s) }, { name: "p/sounds/" + n + ".wav", data: wav }])), good = zip("OWN634", named("OWN634")), bad = zip("WRONG634", named("WRONG634").replace('"feverdream":', '"nodream":'));
+      hold(); pick(good, "own.zip"); await till(() => held.length === 1); pick(bad, "wrong.zip"); await till(() => held.length === 2); await wait(60); free(); await answered(2);
+      out.answers = !!ref && JSON.stringify(got) === "[true,false]"; out.own = holds("OWN634"); out.wrong = !holds("WRONG634"); out.none = none();
+      pick(bad, "wrong.zip"); await answered(3); out.refused = got[2] === false && none() && !holds("WRONG634");
+      pick(bytes(named("PLAIN634")), "plain.json"); await answered(4); out.next = got[3] === true && !holds("WRONG634") && !holds("OWN634");
+      pick(bad, "wrong.zip"); await answered(5); projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(700); out.demo = !holds("WRONG634");
+      hold(); pick(good, "own.zip"); await till(() => held.length === 1); projectReplaced("w_demo", "THE DEMO PROJECT"); out.made = none(); await wait(1100);
+      pick(good, "own.zip"); await till(() => held.length === 2); { const e = epochSeen; send("w_demo"); await till(() => epochSeen !== e); await wait(60); } out.elsewhere = none();
+    } finally { port.postMessage = post; port.removeEventListener("message", on); }
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["answers", "own", "wrong", "none", "refused", "next", "demo", "made", "elsewhere"]; out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.zip634Result = out; console.log("A ZIP'S SOUNDS page check", JSON.stringify(out));
+    return out;
+  },
+  // A part of the frame that breaks off leaves nothing of its own behind (docs/M0-AUDIT.md 635): a knob in a device's picture made to throw, faint and in the
+  // device's ink; after that frame the ink, the clip, the origin, the width, the faintness and the help are the page's own, and a shape in no colour is drawn so.
+  // -> fdSelfTest.fault635Result
+  fault635: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, tab0 = ui.tab, knob0 = knobCell, t = model.tracks.findIndex((q) => q.type === 0);
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); select(t, 0); ui.tab = 0; bigKey = ""; await wait(300);
+    let was = null; const n0 = drawFaults.length;
+    try {
+      knobCell = () => { was = { ink: FG, x: OX, w: W, help: helpDev, box: !!paintBox, clip: !!clip }; g.globalAlpha = 0.3; throw new Error("FAULT635"); };
+      draw(performance.now());
+      out.broke = drawFault === "FAULT635" && !!was; out.inside = !!was && was.ink !== INK && was.x > 0 && was.w < FW && !!was.help && was.box && was.clip;      // (there was something to put back)
+      out.ink = FG === INK; out.clip = clip === null; out.origin = OX === 0 && W === FW; out.help = helpDev === "" && paintBox === null; out.alpha = g.globalAlpha === 1;
+      rect(0, 0, 4, 4); const d = g.getImageData(1, 1, 1, 1).data; out.shape = "#" + [...d.slice(0, 3)].map((q) => q.toString(16).padStart(2, "0")).join("") === INK.toLowerCase();
+    } finally { knobCell = knob0; }
+    draw(performance.now()); out.again = drawFault === "" && FG === INK && OX === 0; drawFaults.length = n0; ui.tab = tab0;
+    const want = ["broke", "inside", "ink", "clip", "origin", "help", "alpha", "shape", "again"]; out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join(); out.was = was;
+    window.fdSelfTest.fault635Result = out; console.log("A PART THAT BREAKS OFF page check", JSON.stringify(out));
     return out;
   },
   // Cmd+E and Cmd+D (docs/M0-AUDIT.md 608): Cmd+E splits the chosen item at the playhead, only inside it; several at once in one step of undo, those it is not inside left;
@@ -12893,7 +12948,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -20833,7 +20888,8 @@ function draw(ts) {
   catch (e) {
     const m = String((e && e.message) || e);
     for (let i = 0; i < 16; i++) g.restore();           // (the clip of whatever part broke: with nothing left to restore this does nothing)
-    clipTo(null);
+    // .. and what a part of the frame had set for itself is put back: the ink, the origin and the width (what a press is measured by, too), the faintness, whose help it is (635)
+    clipTo(null); inkTo(INK); originTo(0); W = FW; g.globalAlpha = 1; deviceLeft();
     if (m !== drawFault) { drawFault = m; drawFaults.push(m + " | " + String((e && e.stack) || "").split("\n").slice(1, 4).map((q) => q.trim()).join(" < ")); if (drawFaults.length > 20) drawFaults.shift(); pageLog("ERROR in the frame: " + ((e && e.stack) || m)); tellWords("PART OF THE SCREEN COULD NOT BE DRAWN. CMD+S STILL SAVES THE PROJECT: SAVE IT, THEN LOAD THE PAGE AGAIN."); }
     try {
       g.setTransform(SS, 0, 0, SS, 0, 0);

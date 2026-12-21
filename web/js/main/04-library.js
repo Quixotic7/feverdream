@@ -513,7 +513,7 @@ function answered(a) {
   landWatch();
 }
 // FILE > NEW PROJECT and THE DEMO: the project replaced, and everything this page kept of the one before forgotten (449)
-function projectReplaced(cmd, words) { send(cmd); node.port.postMessage({ fresh: true }); projectGone(); openedHere(performance.now() + 1000); dropSamples(); trackOneFirst(); say(words); }
+function projectReplaced(cmd, words) { send(cmd); node.port.postMessage({ fresh: true }); bundlesLetGo(); projectGone(); openedHere(performance.now() + 1000); dropSamples(); trackOneFirst(); say(words); }
 // a refusal as an engine answers it, for the self-tests that stand in for one: the command posted, its code, its words
 const fakeNo = (m, code, words) => ({ data: { answer: { id: (m && m.id) >>> 0, ok: false, code, result: -1, rev: 0, words } } });
 // What this page keeps of the open project, beside the project itself: what is chosen in it, what waits for it, what is copied of it. Another project gets
@@ -1355,21 +1355,26 @@ function drawTop() {
 const projPicker = document.createElement("input");
 projPicker.type = "file"; projPicker.accept = ".json,.zip,application/json,application/zip"; projPicker.style.display = "none";
 document.body.appendChild(projPicker);
-let bundleIn = null;                                    // the project just read from a zip, with its sounds: they go in once the engine has opened it (feedBundle)
-function bundleTake() { const b = bundleIn; bundleIn = null; return b; }
+// The projects read from zips, with their sounds, each by the word its load was sent with, which comes back with the answer: the sounds go in once the
+// engine has opened that very project (feedBundle), and a refused one's are let go. Two files can be on their way at once, since the Move takes its time
+// to open one (docs/M0-AUDIT.md 634). Another project made, or opened somewhere else, lets them all go
+const bundlesIn = new Map();
+let loadsSent = 0;
+function bundleTake(why) { const b = bundlesIn.get(why); bundlesIn.delete(why); return b || null; }
+function bundlesLetGo() { bundlesIn.clear(); }
 function saveProject() { if (node) node.port.postMessage({ save: "file" }); }
 projPicker.addEventListener("change", async () => {
   const f = projPicker.files[0];
   projPicker.value = "";
   if (!f || !node) return;
   let data = new Uint8Array(await f.arrayBuffer());
-  bundleIn = null;
+  const why = "file" + ++loadsSent; let b = null;
   if (isZip(data)) {                                    // a project exported with its sounds: the folder, zipped
-    try { bundleIn = await unbundle(data); } catch { bundleIn = null; }
-    if (!bundleIn) { if (!(await importLibrary(data))) say("THAT ZIP HOLDS NO FEVERDREAM PROJECT. NOTHING WAS CHANGED."); return; }      // a library of presets and kits is taken in as one
-    data = bundleIn.text.slice();
+    try { b = await unbundle(data); } catch {}
+    if (!b) { if (!(await importLibrary(data))) say("THAT ZIP HOLDS NO FEVERDREAM PROJECT. NOTHING WAS CHANGED."); return; }      // a library of presets and kits is taken in as one
+    bundlesIn.set(why, b); data = b.text.slice();
   } else if (presetInfo(utf8.decode(data))) { await importLibrary(data); return; }       // one preset's own file
-  node.port.postMessage({ load: data, name: f.name, why: "file" }, [data.buffer]);
+  node.port.postMessage({ load: data, name: f.name, why }, [data.buffer]);
 });
 const findPicker = document.createElement("input");
 findPicker.type = "file"; findPicker.multiple = true; findPicker.accept = "audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg"; findPicker.style.display = "none";

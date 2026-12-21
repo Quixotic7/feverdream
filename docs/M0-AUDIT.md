@@ -19299,6 +19299,26 @@ The baseline is empty, from 43 variables and 147 places: `part-check` allows no 
 No self-test changed. Twelve pictures as in 603: eleven are the same to the dot; the large view, whose LFO and cables move, is not the same in two runs of the page before either. The page has the same 358 variables as before group 2; 85 of them the self-tests still change, in 731 places, on purpose.
 Its limit is 601's: a change inside a variable (`ui.tab = 1`, `drag.dead = true`, `bpath[1] = folder`) is not seen.
 
+## 634. A zip's sounds go into the project they came with, and no other (beta 25)
+
+Found by reading, in 633's work. A project's zip was read, its sounds put into one variable, and given to whichever file next answered that it had opened. The Move takes its time to open one: a second zip chosen meanwhile, and
+the first project got the second one's sounds, in the places they were named for, and not its own. It took no more than that the second was refused, which the Move does while it is busy with the first. (A zip refused by
+itself, then another project, was right already: a file chosen forgot the zip before it.)
+
+- Each file is sent with a word of its own (`file1`, `file2` ..), which every host gives back with its answer, and its sounds are kept by it (`bundlesIn`): opened, they go in; refused, they are let go.
+- NEW PROJECT, the demo, a project opened at the Move and a Move started again let go the sounds of every zip not answered for yet. One that opens after all that has its sounds missing, as any project whose sounds are not there.
+- No word of the page is new, and the engine and the hosts are as they were.
+Test: self-test `zip634`, by the file picker itself: the first zip has its own sounds and none of the refused second's; a refused zip, then a file and then the demo have none of them; NEW and a project opened elsewhere let go what waits.
+On the page before, the first project has the second's sounds. `other600`, which puts a zip's sounds there by hand, does it by that word.
+
+## 635. A part of the frame that breaks off leaves nothing of its own behind (beta 25)
+
+Found by reading, in 632's work. Where a part of the screen cannot be drawn, the frame stops there, and only the clip was put back. The ink stayed the device's own, so until a later picture set it again every shape that names no
+colour was drawn in it; the origin and the width stayed the rack's, and between two frames a press is measured by them; the help stayed the device's, whose words other controls were then looked up under.
+The fault's own path puts back what the frame's end does, and what a device sets round its picture: `inkTo(INK)`, `originTo(0)`, `W`, the faintness, and `deviceLeft()` (07: whose help it is, and the box that measures what a device paints).
+Where the lower part and the browser stand (`TABY`, `BARY`, `BWID`) is laid out anew by every frame, and the letters' face and case put themselves back: nothing to do for them.
+Test: self-test `fault635`, a knob made to throw in a device's picture. On the page before, the ink, the origin, the width and the help are the device's after it.
+
 ## 640. A copied clip or scene keeps its sound through an undo (`clip-fuzz` seeds 1564, 2529, 2669; the owner, 20 December: fix it for beta 25)
 
 A clip was moved or copied to another audio track, copied there (CLIP_HOLD, a scene, items of the timeline), and the move undone. Pasted then, it played nothing, or another sound. Beta 24 has it.

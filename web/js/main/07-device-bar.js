@@ -3,6 +3,7 @@
 // distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
 let helpDev = "";
+function deviceLeft() { helpDev = ""; paintBox = null; }      // a device whose picture broke off: what is drawn next is not its own
 let devHeadAt = null;      // where the chosen device's header was drawn last: a name asked for from a menu at the top is typed there
 // ---------------------------------------------------------------- the device bar: the chosen track's chain
 const DH = 12, DEVH = 156;                              // a device's header; the height every device is made for
