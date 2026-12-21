@@ -207,7 +207,7 @@ function stepMenu(s, kind = 0) {                          // a step's right-clic
   openMenu(mouse.x, mouse.y, nm, [
     ...(kind >= 1 && kind <= 7 ? [{ label: "CLEAR " + SEQK[kind], tip: SEQKN[kind] + " let go on " + who.toLowerCase() + ": the track's own again\n- A double-click on it does the same", pick: () => { send("w_mark", t, c); for (const st of mine) seqClear({ t, c }, kind, st); say(SEQKN[kind].toUpperCase() + " OF " + stepsWords(mine) + " CLEARED: THE TRACK'S OWN AGAIN."); } }, { sep: true }] : []),
     ...(kitT ? [] : [{ label: "TAKE ITS NOTES", tip: has.length ? "Its notes become the notes in hand: a click on another step then puts them there" : "The step is empty: there is nothing to take",
-      pick: () => { if (!has.length) return say(nm + " IS EMPTY."); hands.set(t, { n: has.map((n) => n[2]), v: has.map((n) => n[3]), down: new Set() }); lastPitch = has[0][2]; say("IN HAND: " + namesOf(has.map((n) => n[2])) + ". A CLICK ON A STEP PUTS THEM THERE."); } },
+      pick: () => { if (!has.length) return say(nm + " IS EMPTY."); hands.set(t, { n: has.map((n) => n[2]), v: has.map((n) => n[3]), down: new Set() }); noteIs(has[0][2]); say("IN HAND: " + namesOf(has.map((n) => n[2])) + ". A CLICK ON A STEP PUTS THEM THERE."); } },
     { label: "PUT THE LAST NOTES", tip: "The step becomes the notes in hand: " + namesOf(hand.map((q) => q[0])),
       pick: () => { if (has.length) send("w_notedel", t, c, s, -1); stepFill(t, c, s, hand); say(nm + " IS NOW " + namesOf(hand.map((q) => q[0])) + "."); } }]),
     { label: "CLEAR NOTES", tip: "Every note comes off the step. Its values and its locks stay", pick: () => { if (!has.length) return say(nm + " HAS NO NOTE."); send("w_notedel", t, c, s, kitT ? lastPitch : -1); say(nm + " OFF. ITS VALUES STAY."); } },
@@ -237,6 +237,7 @@ let seqXp = null;
 // What a drag is changing, shown large while the hand is on it (the owner's): the step, what of it, and its value now.
 // In the rack it is in the notes' box at the right of the steps; in the large view on the card's title. Gone at release
 let seqLive = null;
+function seqLiveNone() { seqLive = null; }
 const seqLiveSet = (s, label, val) => { seqLive = { s, label, val: String(val) }; };
 const seqShort = (kind, v) => kind === 2 ? String(+(v / 24).toFixed(2)) : kind === 3 ? (v > 0 ? "+" : "") + Math.round(v * 100 / 24) + "%" : kind === 8 ? String(v) : seqWord(kind, v);
 const seqScaleOf = (t) => { const T = model.tracks[t], src = T.ssrc | 0; return { root: src === 2 ? T.sroot | 0 : S.state[13] | 0, sc: src === 2 ? T.sscale | 0 : S.state[14] | 0, chrom: src === 1 }; };
@@ -494,7 +495,7 @@ function seqPages(x, y, cw, G) {
         if (a2 === l0 && e2 === l1) return say("PAGE " + (k + 1) + " IS IN THE LOOP ALREADY: PAGES " + (l0 + 1) + " TO " + (l1 + 1) + ".");
         span(a2, e2); return say("PAGES " + (a2 + 1) + " TO " + (e2 + 1) + " LOOP" + (tail < 16 ? ", THE LAST FOR " + tail + (tail > 1 ? " STEPS." : " STEP.") : "."));
       }
-      stepPg = k; pgFollow = false; say("PAGE " + (k + 1) + " OF " + pages + ": STEPS " + (k * 16 + 1) + " TO " + Math.min(len, k * 16 + 16) + "."); },
+      pageTo(k); say("PAGE " + (k + 1) + " OF " + pages + ": STEPS " + (k * 16 + 1) + " TO " + Math.min(len, k * 16 + 16) + "."); },
     dbl: (p) => { const k = kAt(p.x); if (pages < 2) return say("THE CLIP HAS ONE PAGE: IT LOOPS.");
       const of = tail < 16 ? ", " + tail + (tail > 1 ? " STEPS OF IT" : " STEP OF IT") : "";
       if (l0 === k && l1 === k) { span(0, pages - 1); say("THE WHOLE CLIP LOOPS AGAIN: " + pages + " PAGES" + (tail < 16 ? ", THE LAST OF " + tail + (tail > 1 ? " STEPS." : " STEP.") : ".")); } else { span(k, k); say("PAGE " + (k + 1) + " LOOPS ALONE" + of + ". DOUBLE-CLICK IT AGAIN FOR THE WHOLE CLIP."); } },
@@ -535,10 +536,10 @@ function seqWell(x, y, h, G) {
       return { tip: noteName(p) + (inHand ? ", in hand" : "") + "\n- Click: play it. It is the note in hand\n- Shift and a click: into the chord in hand, or out of it" + (lockSet.size ? "\n- A step is chosen: it goes into it, or comes out" : ""),
         start: () => {
           const h = hands.get(t), add = more() && h && h.n.includes(lastPitch);
-          if (add && h.n.includes(p)) { if (h.n.length > 1) { const i = h.n.indexOf(p); h.n.splice(i, 1); h.v.splice(i, 1); lastPitch = h.n[h.n.length - 1]; say(noteName(p) + " OUT OF THE HAND: " + namesOf(handOf(t).map((q) => q[0])) + "."); } return { p: -1 }; }
+          if (add && h.n.includes(p)) { if (h.n.length > 1) { const i = h.n.indexOf(p); h.n.splice(i, 1); h.v.splice(i, 1); noteIs(h.n[h.n.length - 1]); say(noteName(p) + " OUT OF THE HAND: " + namesOf(handOf(t).map((q) => q[0])) + "."); } return { p: -1 }; }
           if (add) { h.down.add(-1); handDown(t, p); h.down.delete(-1); }      // (-1: a key that stays down, so the chord in hand is added to and not begun again)
           else handDown(t, p);
-          lastPitch = p; keyNow.add(p); send("w_pad", t, p, 100);
+          noteIs(p); keyNow.add(p); send("w_pad", t, p, 100);
           say(add ? noteName(p) + " INTO THE HAND: " + namesOf(handOf(t).map((q) => q[0])) + "." : "IN HAND: " + noteName(p) + ".");
           return { p };
         },
@@ -579,7 +580,7 @@ const SEQBARW = 13;
 function seqCardBar(x, y, h, col) {
   const open = !!ui.seqCard, w = SEQBARW, cy = y + (h >> 1) - 4, cx = x + 4;
   const ov = hit(x, y, w, h, { tip: (open ? "The step's card is open" : "The step's card is shut") + ": the chosen step's values as eight pictures: velocity, length, nudge, chance, ratchet, condition, function, slide and mute\n- Click: " + (open ? "shut it. The device is narrow again" : "open it, at the right. The notes in hand stay"),
-    click: () => { ui.seqCard = !open; if (!open) seqShow = true; keep(); say(open ? "THE STEP'S CARD IS SHUT." : "THE STEP'S CARD IS OPEN: VELOCITY, LENGTH, NUDGE, CHANCE, RATCHET, CONDITION, FUNCTION, SLIDE AND MUTE."); } });
+    click: () => { ui.seqCard = !open; if (!open) seqCardOpened(); keep(); say(open ? "THE STEP'S CARD IS SHUT." : "THE STEP'S CARD IS OPEN: VELOCITY, LENGTH, NUDGE, CHANCE, RATCHET, CONDITION, FUNCTION, SLIDE AND MUTE."); } });
   const ink = open ? PAPER : ov ? INK : DIM;
   fillr(x, y, w, h, open ? (ov ? INK : col) : ov ? GREY : OFF);
   for (let i = 0; i < 8; i++) rect(x + 1 + (i % 4) * 3, y + 5 + (i >> 2) * 3, 2, 2, ink);

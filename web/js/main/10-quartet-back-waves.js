@@ -44,7 +44,7 @@ function drawQuartetBack(x0, y0) {
     for (const [o, i] of qtJoins(val(P(22)), val(P(33)) === 1)) { const A = at.get("o" + o), B = at.get("i" + i); if (!A || !B) continue;
       const n = Math.max(2, Math.floor(Math.max(Math.abs(B.x - A.x), Math.abs(B.y - A.y)) / 3)); for (let k = 1; k < n; k++) rect(Math.round(A.x + (B.x - A.x) * k / n), Math.round(A.y + (B.y - A.y) * k / n), 1, 1, GREY); } }
   qtPatch("back", pts, clip, y0 + hh - 4);
-  for (const [id, kx, ky, col] of knobs) { FG = col; rect(kx - 7, ky - 7, 15, 15, PAPER); const p = P(id); if (p) { turn(2, p, kx - 7, ky - 7, 15, 15, p.label); knob(kx - 6, ky - 6, p.v, col, 13); } }
+  for (const [id, kx, ky, col] of knobs) { inkTo(col); rect(kx - 7, ky - 7, 15, 15, PAPER); const p = P(id); if (p) { turn(2, p, kx - 7, ky - 7, 15, 15, p.label); knob(kx - 6, ky - 6, p.v, col, 13); } }
   return y0 + hh;
 }
 // ---- QUARTET expanded (docs/DEVICES-PLAN.md 9.10 to 9.17; picture docs/mockups/20-quartet-panel.png): the whole
@@ -154,7 +154,7 @@ function qtPanel(x0, y0, pts) {
   const X = (i) => x0 + QMOD[i][2];
   { // KEYS: GLIDE; PLAY, HOLD and TAP (ARP / SEQ's keys); the track's PITCH and MOD wheels
     const bx = X(0), col = QMOD[0][1];
-    FG = col; { const gp = P(45); if (gp) knobCell(2, gp.v > 0 ? gp : { ...gp, text: "OFF" }, bx + 2, y0 + 19, "GLIDE", 34, "", 11); }      // (at nothing, OFF: as the picture words it)
+    inkTo(col); { const gp = P(45); if (gp) knobCell(2, gp.v > 0 ? gp : { ...gp, text: "OFF" }, bx + 2, y0 + 19, "GLIDE", 34, "", 11); }      // (at nothing, OFF: as the picture words it)
     { const sw = (id, cx, l, words) => { const p = P(id); if (!p) return; const on = !!val(p);      // PLAY and HOLD: each a square key that stays lit while on
         sq(bx, cx, 24, l, on, { tip: p.label + (on ? ": on. Click for off" : ": off. Click for on") + helpOf(p), click: () => { setPar(2, p, on ? 0 : 1); say(words + (on ? " OFF." : " ON.")); }, menu: pmenu(2, p) }, "#9b7bff"); };
       sw(104, 46, "PLAY", "ARP / SEQ PLAY"); sw(105, 72, "HOLD", "HOLD");
@@ -162,7 +162,7 @@ function qtPanel(x0, y0, pts) {
     qtWheelBar(bx + 36, y0 + 72, 149, "PITCH", "bend", 1, true); qtWheelBar(bx + 76, y0 + 72, 149, "MOD", "mod", 2, false);
   }
   { // ARP / SEQ (9.12): its points, RATE / DIV and its light, MODE, DIRECTION, OCT / BANK, SEQUENCE, and REST, TIE, RATCHET
-    const bx = X(1), col = QMOD[1][1]; FG = col;
+    const bx = X(1), col = QMOD[1][1]; inkTo(col);
     pt(bx, false, 47, 22.5, 29.5, "RATE IN", "ARP / SEQ"); pt(bx, true, 30, 90, 29.5, "CV", "ARP / SEQ");
     pt(bx, true, 31, 39, 57.5, "VEL", "ARP / SEQ"); pt(bx, true, 32, 74, 57.5, "GATE", "ARP / SEQ");
     K(bx, 106, 56.5, 86, "RATE / DIV", 23, 64);
@@ -180,7 +180,7 @@ function qtPanel(x0, y0, pts) {
   }
   { // LFO 1, laid out as the instrument's own MODULATION section (the owner, 7 December 2026): RATE IN and NOISE; SYNC,
     // S&H and WAVE; RATE large with its light; its wave moving; WAVE and PITCH; PITCH MOD ASSIGN; CUTOFF and PULSE W
-    const bx = X(2), col = QMOD[2][1]; FG = col;
+    const bx = X(2), col = QMOD[2][1]; inkTo(col);
     pt(bx, false, 1, 30, 27.5, "RATE", "LFO 1"); pt(bx, true, 7, 80, 27.5, "NOISE", "LFO 1");
     pt(bx, false, 2, 19.5, 54, "SYNC", "LFO 1"); pt(bx, true, 6, 54.5, 54, "S&H", "LFO 1"); pt(bx, true, 5, 89.5, 54, "WAVE", "LFO 1");
     const lw = val(P(35)), ph = L && L.length > 34 && L[34] >= 0 ? L[34] : lfoPh(0, 0.05 * Math.pow(2000, P(34).v)) % 1;
@@ -193,9 +193,9 @@ function qtPanel(x0, y0, pts) {
     text(bx + 5, y0 + 206, "PITCH TO", DIM); if (P(111)) qtKeys(2, P(111), bx + 5, y0 + 216, 99, ["1&3", "ALL", "2&4"], col);
     K(bx, 37, 30, 242, "CUTOFF"); K(bx, 102, 80, 242, "PULSE W");
   }
-  { const bx = X(3); FG = QMOD[3][1]; mult(bx, 0, "MULT 1"); atten(bx, 0, 82); atten(bx, 1, 186); }
+  { const bx = X(3); inkTo(QMOD[3][1]); mult(bx, 0, "MULT 1"); atten(bx, 0, 82); atten(bx, 1, 186); }
   { // OSCILLATORS: four columns, each its points, its wave, OCTAVE, FREQ and SYNC (2 to 4) or SYNC ENABLE (1), and WAVE
-    const bx = X(4), col = QMOD[4][1]; FG = col;
+    const bx = X(4), col = QMOD[4][1]; inkTo(col);
     for (let k = 1; k < 4; k++) rect(bx + 3 + 64 * k, y0 + 14, 1, 282, fade(col, 0.3));
     for (let k = 0; k < 4; k++) {
       const cx = 64 * k, m = "OSCILLATOR " + (k + 1);
@@ -217,7 +217,7 @@ function qtPanel(x0, y0, pts) {
     }
   }
   { // MIXER: its points, its five levels as bars, NOISE and the four oscillators
-    const bx = X(5), col = QMOD[5][1]; FG = col;
+    const bx = X(5), col = QMOD[5][1]; inkTo(col);
     pt(bx, false, 19, 17, 41, "NOISE", "MIXER"); pt(bx, false, 15, 45.5, 27.5, "1", "MIXER"); pt(bx, false, 16, 75.5, 27.5, "2", "MIXER");
     pt(bx, false, 17, 45.5, 54, "3", "MIXER"); pt(bx, false, 18, 75.5, 54, "4", "MIXER"); pt(bx, true, 12, 103, 41, "OUT", "MIXER");
     qtWell(bx + 3, y0 + 106, 115, 25, col);
@@ -225,7 +225,7 @@ function qtPanel(x0, y0, pts) {
     K(bx, 18, 59.5, 145, "NOISE"); K(bx, 14, 33.5, 195, "OSC 1"); K(bx, 15, 85.5, 195, "OSC 2"); K(bx, 16, 33.5, 255.5, "OSC 3"); K(bx, 17, 85.5, 255.5, "OSC 4");
   }
   { // FILTERS: its points, the two filters' curves as MODE joins them (9.17 #1), CUTOFF, RES 1 and RES 2, MODE, SPACING, KEY TRK, ENV AMT
-    const bx = X(6), col = QMOD[6][1]; FG = col;
+    const bx = X(6), col = QMOD[6][1]; inkTo(col);
     pt(bx, false, 20, 20, 27.5, "IN 1", "FILTERS"); pt(bx, false, 21, 57.5, 27.5, "IN 2", "FILTERS"); pt(bx, true, 13, 94, 27.5, "OUT 1", "FILTERS"); pt(bx, true, 14, 126.5, 27.5, "OUT 2", "FILTERS");
     pt(bx, false, 22, 38.5, 54, "CUT 1", "FILTERS"); pt(bx, false, 23, 76, 54, "CUT 2", "FILTERS"); pt(bx, false, 24, 112.5, 54, "ENV AMT", "FILTERS");
     const cut = P(19), mode = val(P(22)), c2 = L && L.length > 33 && L[32] >= 0 ? L[32] : L && L.length > 33 && L[33] >= 0 ? L[33] : cut.v, sp = (P(21).v * 2 - 1) * 3 / 10, c1 = c2 + sp, r1 = P(20).v, r2 = P(98) ? P(98).v : r1;
@@ -237,11 +237,11 @@ function qtPanel(x0, y0, pts) {
     lab(bx, 75, 205, "MODE"); qtPop(2, P(22), bx + 26, y0 + 213, 100, ["SERIES HP/LP", "PARALLEL HP/LP", "STEREO LP/LP"], col, "FILTER MODE");
     K(bx, 21, 23.5, 239.5, "SPACING"); K(bx, 24, 75, 261.5, "KEY TRK"); K(bx, 23, 125, 239.5, "ENV AMT");
   }
-  { const bx = X(7); FG = QMOD[7][1]; mult(bx, 1, "MULT 2"); atten(bx, 2, 82);       // the second UTILITIES: MULT 2, ATTEN 3, LFO 2
+  { const bx = X(7); inkTo(QMOD[7][1]); mult(bx, 1, "MULT 2"); atten(bx, 2, 82);       // the second UTILITIES: MULT 2, ATTEN 3, LFO 2
     K(bx, 38, 40.5, 186, "LFO 2 RATE", 17, 70);
     pt(bx, false, 44, 19, 233.5, "RATE", "LFO 2"); pt(bx, true, 23, 65.5, 233.5, "SQR", "LFO 2"); pt(bx, true, 22, 43.5, 260, "TRI", "LFO 2"); }
   { // ENVELOPES: FILTER and AMPLITUDE, each its points, its shape (its points dragged), ATTACK, DECAY, RELEASE and a SUSTAIN slider
-    const bx = X(8), col = QMOD[8][1]; FG = col;
+    const bx = X(8), col = QMOD[8][1]; inkTo(col);
     rect(bx + 105, y0 + 14, 1, 282, fade(col, 0.3));
     [["FILTER", 25, 15, 16, 25, 0, [L && L[1], L && L[2]]], ["AMPLITUDE", 26, 17, 18, 29, 106, [L && L[3], L && L[4]]]].forEach(([nm, trg, eo, end, b0, ox, lv]) => {
       const m = nm + " ENVELOPE";
@@ -254,7 +254,7 @@ function qtPanel(x0, y0, pts) {
     });
   }
   { // DELAY: its points, its taps, TIME (a division with SYNC) and its light, SPACING, FEEDBACK, MIX, SYNC / TAP and PING PONG
-    const bx = X(9), col = QMOD[9][1]; FG = col;
+    const bx = X(9), col = QMOD[9][1]; inkTo(col);
     pt(bx, false, 35, 10.5, 41, "FB", "DELAY"); pt(bx, false, 31, 38.5, 27.5, "IN 1", "DELAY"); pt(bx, false, 32, 74.5, 27.5, "IN 2", "DELAY"); pt(bx, false, 37, 102.5, 41, "MIX", "DELAY");
     pt(bx, false, 33, 38.5, 54, "TIME 1", "DELAY"); pt(bx, false, 34, 74.5, 54, "TIME 2", "DELAY");
     const w = 107, t1 = P(39).v, sp = P(40).v * 2 - 1, fb = P(41).v, mix = P(42).v, sy = !!val(P(43));
@@ -279,7 +279,7 @@ function qtPanel(x0, y0, pts) {
     }
   }
   { // OUTPUT: its points, the level, VOLUME, VCA MODE, VOICES and MULTI TRIG
-    const bx = X(10), col = QMOD[10][1]; FG = col;
+    const bx = X(10), col = QMOD[10][1]; inkTo(col);
     pt(bx, false, 27, 18.5, 27.5, "IN 1", "OUTPUT"); pt(bx, false, 28, 52, 27.5, "IN 2", "OUTPUT"); pt(bx, false, 29, 18.5, 54, "CV 1", "OUTPUT"); pt(bx, false, 30, 52, 54, "CV 2", "OUTPUT");
     qtWell(bx + 3, y0 + 79, 65, 21, col);
     { const lv = level(), n = 12; for (let r = 0; r < 2; r++) for (let i = 0; i < n; i++) rect(bx + 6 + i * 5, y0 + 83 + r * 7, 4, 5, i / n < lv ? (i >= n - 2 ? "#ef4b3f" : col) : OFF); }
@@ -293,7 +293,7 @@ function qtPanel(x0, y0, pts) {
     text(x0 + 2, sy + 22, "BACK", DIM);
     QBK.forEach(([name, col, rx, w]) => section(x0 + rx + 3, sy + 3, w - 6, name, col, 47));
     const B = (i) => x0 + QBK[i][2], bp = (i, out, id, rx, label, mod) => pts.push({ key: (out ? "o" : "i") + id, out, id, x: Math.round(B(i) + rx), y: sy + py, label, mod });
-    FG = QBK[0][1]; knobCell(2, P(103), B(0) + 12, sy + 13, " ", 44, "", 11, "FINE TUNE");
+    inkTo(QBK[0][1]); knobCell(2, P(103), B(0) + 12, sy + 13, " ", 44, "", 11, "FINE TUNE");
     bp(1, false, 46, 28, "INST IN", "AUDIO"); bp(1, true, 25, 74.5, "OUT L", "AUDIO"); bp(1, true, 26, 120.5, "OUT R", "AUDIO");
     bp(2, true, 27, 28, "OUT L", "DELAY"); bp(2, true, 28, 74, "OUT R", "DELAY"); bp(2, false, 45, 120, "SYNC", "DELAY"); bp(2, false, 36, 166, "FB 2", "DELAY");
     [[29, "EXP"], [24, "MOD WHL"], [1, "KB CV"], [3, "KB VEL"], [4, "PRESS"], [2, "KB GATE"]].forEach(([id, l], i) => bp(3, true, id, 29 + 46 * i, l, "KEYBOARD"));
@@ -310,7 +310,7 @@ function drawQuartetBig(x, top, Wd, h) {
   const P = (i) => par.get(i);
   if (!P(110)) return;
   const need = QMOD[QMOD.length - 1][2] + QMOD[QMOD.length - 1][3] + 4, cs = qtCables(), view = { x, y: top, w: Wd, h };
-  const was = clip; clip = view;
+  const was = clipTo(view);
   g.save(); g.beginPath(); g.rect(x, top, Wd, h); g.clip();
   const pts = [], x0 = panelScroll("quartet", x, top, Wd, h, need, QCHIP + 30, QT_PANEL_HELP), y0 = top + 2 - panelY.quartet;
   qtPanel(x0, y0 + QTOP, pts);      // (the modules under the BACK strip)
@@ -331,7 +331,7 @@ function drawQuartetBig(x, top, Wd, h) {
     }
   }
   qtPatch("big", pts, view, y0 + QTOP + QMH - 4);      // (the floor under the modules, the lowest panel: a cable to the BACK strip hangs free)
-  g.restore(); clip = was;
+  g.restore(); clipTo(was);
 }
 // ---- WAVES, two wavetable oscillators, a sub and two filters (docs/DEVICES-PLAN.md 5.3). Ids are core/waves.h's:
 // oscillator A's twelve from 0, B's from 12 (TABLE, POSITION, WARP, AMOUNT, OCT, SEMI, FINE, UNISON, DETUNE, SPREAD,
@@ -347,6 +347,7 @@ const WVTAB = ["BASIC", "SINE TO SAW", "PWM", "SAW SYNC", "SQUARE SYNC", "SINE S
 const WVBUILT = 40, WVOFF = (o) => 1 + o * (5 + 128 + 12 * 64), WV_TABS = ["FILTERS", "ENVS", "LFOS", "MATRIX", "PLAY"];
 const WV_SRCW = ["NONE", "ENV 1", "ENV 2", "ENV 3", "LFO 1", "LFO 2", "VELOCITY", "KEY", "MOD WHEEL", "PRESSURE", "RANDOM"];
 const WV_DSTW = ["NONE", "A POS", "A AMOUNT", "A PITCH", "A LEVEL", "B POS", "B AMOUNT", "B PITCH", "B LEVEL", "PITCH", "SUB LEVEL", "CUTOFF 1", "RES 1", "CUTOFF 2", "RES 2", "PAN", "LEVEL", "LFO 1 RATE", "LFO 2 RATE"];
+function wvOscTo(o) { wvOsc = o; }
 let wvTab = 0, wvOsc = 0, wvDropAt = null, wvRow = 0, wvAcc = 0;              // the tab shown; the oscillator a file loaded goes to (the one last touched); where a file let go on the large view lands
 const isWaves = (t) => { const d = model && CAT && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "waves"; };
 const wavesLike = (T) => !!T && T.type === 0 && !!T.devices && T.devices.some((d) => d.role === "src" && d.type === 31);     // a synth track whose instrument is WAVES (device type 31): its sixteen sounds are tables
@@ -425,15 +426,15 @@ function drawWaves(x, y) {
     { const k = val(P(b)), over = hit(x + ox, y + 52, 98, 10, { tip: "Oscillator " + "AB"[o] + "'s table, " + wvTabName(k) + ". Click to choose among all " + WVTAB.length + " in the large view; a sound file dropped on the picture becomes its table", click: () => { wvOsc = o; if (bigKey !== "src") bigToggle("src"); } });
       fillr(x + ox, y + 52, 98, 10, over ? GREY : OFF); text(x + ox + 3, y + 54, fitw(wvTabName(k), 86), col); for (let i = 0; i < 3; i++) rect(x + ox + 90 + i, y + 56 + i, 5 - 2 * i, 1, col); }
     wvList(P(b + 2), x + ox + 102, y + 52, 47, WV_WARPW, col, "OSCILLATOR " + "AB"[o] + " WARP");
-    FG = col;
+    inkTo(col);
     [[1, "POS", 8], [3, "WARP", 40], [7, "UNISON", 72], [8, "DETUNE", 110]].forEach(([id, l, cx]) => K(b + id, ox + cx, 65, l, id === 7 || id === 8 ? 38 : 32));      // (cells side by side: UNISON and DETUNE ran into each other)
     [[4, "OCT", 0, 24], [5, "SEMI", 25, 30], [6, "FINE", 56, 29], [9, "SPREAD", 86, 40], [11, "PAN", 128, 22]].forEach(([id, l, nx, nw]) => numCell(2, P(b + id), x + ox + nx, y + 108, nw, l, col));
   });
-  { const mx = x + 318; section(mx, y, 93, "MIX", GN, 128); FG = GN;      // MIX: A, B, SUB; SUB WAVE and SUB OCT as lists
+  { const mx = x + 318; section(mx, y, 93, "MIX", GN, 128); inkTo(GN);      // MIX: A, B, SUB; SUB WAVE and SUB OCT as lists
     knobCell(2, P(10), mx, y + 13, "A", 36); knobCell(2, P(22), mx, y + 50, "B", 36); knobCell(2, P(26), mx, y + 87, "SUB", 36);     // (the picture's spacing, 13 50 87: B's value clear of SUB's name)
     text(mx + 44, y + 61, "SUB WAVE", DIM); wvList(P(24), mx + 44, y + 70, 47, ["SINE", "TRI", "SQR"], GN, "SUB WAVE");
     text(mx + 44, y + 87, "SUB OCT", DIM); wvList(P(25), mx + 44, y + 96, 47, ["-1 OCT", "-2 OCT"], GN, "SUB OCT"); }
-  { const fx = x + 420; section(fx, y, 225, "FILTERS", O, 128); FG = O;      // FILTERS: two curves, each its type, 12 / 24, CUTOFF RES DRIVE
+  { const fx = x + 420; section(fx, y, 225, "FILTERS", O, 128); inkTo(O);      // FILTERS: two curves, each its type, 12 / 24, CUTOFF RES DRIVE
     [[27, 0, 1], [32, 116, 2]].forEach(([bb, ox, n]) => {
       const ty = val(P(bb)), cut = P(bb + 2), res = P(bb + 3);
       well(fx + ox, y + 9, 108, 39, O);
@@ -447,12 +448,12 @@ function drawWaves(x, y) {
     });
     wvKeys(P(37), fx, y + 109, ["SERIES", "PARALLEL"], O);
     [[41, "KEY", 99], [38, "A>2", 129], [39, "B>2", 159], [40, "SUB>2", 189]].forEach(([id, l, nx]) => numCell(2, P(id), fx + nx, y + 108, 30, l, O)); }
-  { const ex = x + 654, b = 42 + 4 * wvEnv; section(ex, y, 104, "ENVELOPES", Yc, 128); FG = Yc;      // ENVELOPES: AMP / ENV 2 / ENV 3, one picture, A D S R
+  { const ex = x + 654, b = 42 + 4 * wvEnv; section(ex, y, 104, "ENVELOPES", Yc, 128); inkTo(Yc);      // ENVELOPES: AMP / ENV 2 / ENV 3, one picture, A D S R
     ["AMP", "ENV 2", "ENV 3"].forEach((l, i) => button(ex + [0, 27, 63][i], y + 10, i ? 33 : 24, 10, l, wvEnv === i, { tip: (i ? "Envelope " + (i + 1) : "The amp envelope") + (wvEnv === i ? ", shown" : ". Click to show it"), click: () => { wvEnv = i; } }, Yc));
     const ps = [b, b + 1, b + 2, b + 3].map(P);
     well(ex, y + 22, 104, 36, Yc); envPic(ex + 1, y + 23, 102, 34, ps[0].v, ps[1].v, ps[2].v, ps[3].v, wvEnv === 0 && L ? [L[3], L[4]] : null, 2, ps);
     ["A", "D", "S", "R"].forEach((l, i) => knobCell(2, ps[i], ex + i * 26, y + 62, l, 26)); }
-  { const lx = x + 767; section(lx, y, 92, "LFOS", GN, 128); FG = GN;      // LFOS: two, each its picture with its phase line, a wave list, FREE / KEY, RATE
+  { const lx = x + 767; section(lx, y, 92, "LFOS", GN, 128); inkTo(GN);      // LFOS: two, each its picture with its phase line, a wave list, FREE / KEY, RATE
     const lw = (w, u) => { const t = fr(u); return w === 0 ? Math.sin(TAU * t) : w === 1 ? 4 * Math.abs(t - 0.5) - 1 : w === 2 ? 1 - 2 * t : w === 3 ? (t < 0.5 ? 1 : -1) : 2 * scene.hash(Math.floor(u * 8), 3, 7) - 1; };
     [[54, 0], [57, 56]].forEach(([bb, oy], k) => {
       const w = val(P(bb)), hz = Math.max(0.05, parseFloat(P(bb + 1).text) || 1), ph = fr(lfoPh(k, hz) / 2);
@@ -464,7 +465,7 @@ function drawWaves(x, y) {
   { const mx = x + 868, rows = [];      // MATRIX: eight rows, source > target, depth
     for (let k = 0; k < 8; k++) rows.push(k);
     const used = rows.filter((k) => val(P(65 + 3 * k)) > 0 && val(P(66 + 3 * k)) > 0).length, SRCC = [GREY, Yc, Yc, Yc, GN, GN, VI, VI, VI, VI, VI];
-    section(mx, y, 168, "MATRIX  " + used + " OF 8", VI, 128); FG = VI;
+    section(mx, y, 168, "MATRIX  " + used + " OF 8", VI, 128); inkTo(VI);
     rows.forEach((k) => {
       const ry = y + 10 + k * 14, s = P(65 + 3 * k), d = P(66 + 3 * k), dp = P(67 + 3 * k), sv = val(s), dvv = val(d), on = sv > 0 && dvv > 0, sc = SRCC[sv] || VI;
       fillr(mx, ry, 168, 11, OFF); if (on) rect(mx, ry, 2, 11, sc);
@@ -474,7 +475,7 @@ function drawWaves(x, y) {
       text(mx + 4, ry + 2, sv ? fitw(WV_SRCW[sv], 40) : "--", o1 ? INK : sv ? sc : DIM); text(mx + 44, ry + 2, ">", DIM); text(mx + 52, ry + 2, dvv ? fitw(WV_DSTW[dvv], 78) : "--", o2 ? INK : dvv ? INK : DIM);
       if (on) { const dt = dp.text.replace(" %", ""), dw = (dt.startsWith("-") || dt === "0" ? dt : "+" + dt), ov = turn(2, dp, mx + 136, ry, 32, 11, "Row " + (k + 1) + "'s depth, " + dp.text + ". Drag up or down"); text(mx + 166 - tw(dw), ry + 2, dw, ov ? INK : sc); }
     }); }
-  { const px = x + 1045; section(px, y, 77, "PLAY", VI, 128); FG = VI;      // PLAY: MODE, GLIDE, VEL, LEVEL
+  { const px = x + 1045; section(px, y, 77, "PLAY", VI, 128); inkTo(VI);      // PLAY: MODE, GLIDE, VEL, LEVEL
     text(px, y + 10, "MODE", DIM); wvList(P(60), px, y + 19, 77, ["POLY", "MONO", "LEGATO"], VI, "MODE");
     knobCell(2, P(61), px, y + 36, "GLIDE", 36); knobCell(2, P(63), px + 40, y + 36, "VEL", 36); knobCell(2, P(62), px + 20, y + 78, "LEVEL", 36); }
 }
@@ -487,7 +488,7 @@ function drawWavesBig(x, top, Wd, h) {
   const P = (i) => par.get(i), c = tcol(sel.t), DEVC = ACC.dev;
   if (!P(88)) return;
   const o = wvOsc, b = o * 12, V = S.wview, off = WVOFF(o), col = o ? "#9b7bff" : DEVC, sw = Math.min(600, Math.floor(Wd * 0.5)), sh = Math.max(80, Math.min(175, h - 40));
-  FG = col;
+  inkTo(col);
   wvStack(x, top, sw, sh, o, true);
   const vy = top + sh + 8, ww = WV_WARPW[val(P(b + 2))] || "";
   [["POSITION", P(b + 1)], ["WARP", P(b + 3), ww + " "], ["UNISON", P(b + 7)], ["DETUNE", P(b + 8)]].forEach(([l, p, pre], i) => {
@@ -501,7 +502,7 @@ function drawWavesBig(x, top, Wd, h) {
   text(rx, top + 7, "THE CYCLE BEING READ", DIM);
   well(rx, top + 14, 149, 49, col);
   if (V && V[off + 3]) plot(rx + 1, top + 15, 147, 47, (u) => V[off + 5 + Math.min(127, Math.floor(u * 128))] / wvPeak(V, off + 5, 128) * 0.9, col);
-  { const dx = rx + 161, over = hit(dx, top + 14, 15, 49, { tip: "Drop a sound file here, or click to choose one; or right-click a sample in the browser: it goes into sound " + (wvPlace(sel.t, o) + 1) + " of the track's sixteen and becomes oscillator " + "AB"[o] + "'s table, cut as TABLE CUT says", click: () => { wvOsc = o; pickNew = false; picker.click(); } });
+  { const dx = rx + 161, over = hit(dx, top + 14, 15, 49, { tip: "Drop a sound file here, or click to choose one; or right-click a sample in the browser: it goes into sound " + (wvPlace(sel.t, o) + 1) + " of the track's sixteen and becomes oscillator " + "AB"[o] + "'s table, cut as TABLE CUT says", click: () => { wvOsc = o; pickSound(); } });
     for (let k = 0; k < 49; k += 2) { rect(dx, top + 14 + k, 1, 1, over ? INK : col); rect(dx + 14, top + 14 + k, 1, 1, over ? INK : col); }
     for (let k = 0; k < 15; k += 2) { rect(dx + k, top + 14, 1, 1, over ? INK : col); rect(dx + k, top + 62, 1, 1, over ? INK : col); }
     text(dx + 5, top + 18, "+", over ? INK : col);
@@ -549,7 +550,7 @@ function strumMissed() {
 const isStrum = (t) => { const d = model && CAT && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "strum"; };
 let stRoot = 0, stLast = -1, stAt = 0;
 const stOff = (s) => 1 + 6 + s * 28;                    // string s's numbers in the picture
-function stPluck(s, vel, at = 0) { trig = now; send("w_pad", sel.t, s, Math.max(1, Math.min(127, vel | 0)), at); send("w_pad", sel.t, s, 0); }      // at: where it is picked, 1..100 (a click's place on the string)
+function stPluck(s, vel, at = 0) { noteFlash(); send("w_pad", sel.t, s, Math.max(1, Math.min(127, vel | 0)), at); send("w_pad", sel.t, s, 0); }      // at: where it is picked, 1..100 (a click's place on the string)
 // the strings, low at the bottom, as the engine has them moving; a string the chord leaves out dashed
 function stStrings(x, y, w, h) {
   const P = (i) => par.get(i), c = tcol(sel.t), V = S.sview, tu = val(P(0)), ns = tu === 6 ? 4 : 6, sp = h / 6, capo = val(P(1));
@@ -668,7 +669,7 @@ function drawStrum(x, y) {
   { let kx = x + 214;                                    // MUTE ALL and STRUM ALL at the right end of the TUNING line (the lead), just under it: beside SHAPE's words they do not fit in 214
     [["STRUM ALL", 7, "Strums the chord across all six, as STRUM TIME and DIRECTION say"], ["MUTE ALL", 6, "Hold: a hand across all six, they stop"]].forEach(([l, pitch, tip]) => {
       const bw = tw(l) + 8, by = y + 115; kx -= bw;
-      const over = hit(kx, by, bw, 10, { tip, start: () => { trig = now; send("w_pad", sel.t, pitch, 110); return 0; }, end: () => send("w_pad", sel.t, pitch, 0) });
+      const over = hit(kx, by, bw, 10, { tip, start: () => { noteFlash(); send("w_pad", sel.t, pitch, 110); return 0; }, end: () => send("w_pad", sel.t, pitch, 0) });
       fillr(kx, by, bw, 10, over && drag ? DEVC : OFF); if (over) box(kx, by, bw, 10, INK);
       text(kx + 4, by + 2, l, over && drag ? PAPER : pitch === 6 ? Y : DEVC);
       kx -= 1;
@@ -765,7 +766,7 @@ function stMore(x, y) {                                  // MORE (11.14): its va
 function drawStrumBig(x, top, Wd, h) {
   const P = (i) => par.get(i), c = tcol(sel.t), V = S.sview, SH = S.sshapes, DEVC = ACC.dev, O = "#f07a28";
   if (!P(27)) return;
-  FG = DEVC;
+  inkTo(DEVC);
   const Y0 = top - 16, tu = val(P(0)), ns = tu === 6 ? 4 : 6, ch = val(P(16)), capo = val(P(1));
   const nx = x + 60, ny = Y0 + 30, nw = 560, nh = 130, fx = (f) => nx + Math.round(nw * (1 - Math.pow(0.5, f / 12)) * 2 * 0.98);
   const fret = SH && ch ? Array.from(SH.subarray(ch * 6, ch * 6 + ns)) : [], edited = SH && ch ? SH[121 * 6 + ch] > 0 : false;

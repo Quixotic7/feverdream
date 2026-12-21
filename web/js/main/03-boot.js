@@ -216,13 +216,13 @@ async function run() {
         if (e.data.answer) answered(e.data.answer);
         if (e.data.project) gotProject(e.data.project, e.data.why);
         if (e.data.loaded !== undefined) {
-          if (clipboard && clipboard.kind === "clip") clipboard = null;      // (the engine forgets the clip it held with the project: 366)
+          clipForgotten();      // (the engine forgets the clip it held with the project: 366)
           const back = e.data.why === "restore";
           if (e.data.loaded) {
-            projectGone(); epochOwn = Infinity;
-            select(0, 0); fixPitch = true;
+            projectGone(); openedHere(Infinity);
+            trackOneFirst();
             if (!back) dropSamples();                   // another project: the sound files loaded into the last one do not belong to it
-            if (!back && bundleIn) { const b = bundleIn; bundleIn = null; feedBundle(b); }       // one opened with its sounds: they go in now
+            if (!back && bundleIn) feedBundle(bundleTake());       // one opened with its sounds: they go in now
             const nb = e.data.notes | 0;                // what could not be brought across as it was
             say(nb & 16 ? "OPENED. IT IS MORE THAN " + (engine ? engineName() : "THIS ENGINE") + " CAN PLAY AT ONCE, SO SOME OF ITS EFFECTS ARE SWITCHED OFF. THEY ARE STILL IN IT: TAKE SOMETHING OUT AND SWITCH THEM ON AGAIN."
               : nb & 2 ? "OPENED, BUT IT HOLDS DEVICES THIS VERSION DOES NOT KNOW, AND NOT ALL COULD BE KEPT. SAVE IT UNDER ANOTHER NAME."
@@ -243,7 +243,7 @@ async function run() {
       ownFollow(); samplesFollow(); pickFollow(); afolWatch();
       S.state = stateOf(e.data.state, model, CAT);
       S.seq = Uint8Array.from(model.tracks, (k) => { const d = find(k.devices, "seq"), y = d && CAT.byType.get(d.type); return y ? y.kind : 0; });     // which sequencer plays each track: the project's
-      if (fixPitch) { fixPitch = false; lastPitch = tr(sel.t).type === 2 ? 36 + (model.tracks[sel.t].pad | 0) : 48; }     // a project just arrived: the note a new step gets
+      if (fixPitch) { fixPitch = false; noteIs(tr(sel.t).type === 2 ? 36 + (model.tracks[sel.t].pad | 0) : 48); }     // a project just arrived: the note a new step gets
       if (S.cnames && !edit) { const q = S.cnames.split("\n").map((l) => l.split("|")); cnames = q.slice(0, 8); snames = q[8] || []; }
       const nm = (S.names || "").split("\n");
       if (nm.length >= 8 && !edit) names = nm.slice(0, 8);
@@ -258,7 +258,7 @@ async function run() {
         else q.v = h.v;
       }
       if (drag && recTurn && recArmed() && tr(sel.t).step !== recStep) {      // held still while Record is on: its lock goes on each step that plays (docs/M0-AUDIT.md 111)
-        recStep = tr(sel.t).step;
+        recStepNow();
         for (const h of inHand.values()) { const m = mapOfDv(h.dv), q = m && m.get(h.id); if (q && q.lock && LOCKDV.has(h.dv)) send("w_set", sel.t, h.dv, h.id, q.kind === 0 ? h.v : Math.round(q.min + h.v * (q.max - q.min))); }
       }
       if (now > 3000 && !drag) {                        // sounds the engine could not find: said once each time their number changes
@@ -285,7 +285,7 @@ async function run() {
       if (T0.clip === sel.c && T0.step !== lastStep) {
         lastStep = T0.step;
         const row = Math.max(0, Math.min(NPAD - 1, lastPitch - 36));
-        if (T0.step >= 0 && (T0.type === 2 ? padAt16(row, T0.step) : S.steps[4 + T0.step * 4])) trig = performance.now();
+        if (T0.step >= 0 && (T0.type === 2 ? padAt16(row, T0.step) : S.steps[4 + T0.step * 4])) noteFlash(performance.now());
       }
     };
     if (ac) { node.connect(ac.destination); await ac.resume(); }
@@ -310,7 +310,7 @@ async function run() {
     const vol = new URLSearchParams(location.search).get("vol");     // ?vol=0: start silent, for a quiet look
     if (vol !== null && !engine) send("w_master", Math.max(0, Math.min(100, +vol || 0)) / 100);
     select(0, 0);
-    lastPitch = 36;                                     // track 1 is a kit
+    noteIs(36);                                     // track 1 is a kit
     view = "main";
   } catch (err) {
     failed = "COULD NOT START: " + String(err.message || err).slice(0, 60);
@@ -332,6 +332,10 @@ function missingList() { return model ? refsOf(model).filter((r) => missing(r.t,
 // where it was. ?fresh in the address starts from the demo and keeps nothing.
 let KEEP = !new URLSearchParams(location.search).has("fresh");
 let dbp = null, dirty = false, fixPitch = false;
+let epochOwn = 0;                                       // (04-library.js, over projectGone)
+function openedHere(until) { epochOwn = until; }
+function trackOneFirst() { select(0, 0); fixPitch = true; }      // only where this page opens or makes a project: one opened at the Move leaves the page where it is
+function keepSoon() { dirty = true; }                   // something that is kept here has changed: written a moment later
 function db() {
   return dbp || (dbp = new Promise((ok, no) => {
     try { const r = indexedDB.open("feverdream", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); } catch (e) { no(e); }
@@ -453,7 +457,6 @@ async function exportBundle(bytes) {
   } catch (err) { say("COULD NOT EXPORT: " + String(err.message || err).toUpperCase().slice(0, 60)); }
 }
 // the sounds of a bundle just opened, each into the places the project names it at
-let bundleIn = null;
 async function feedBundle(b) {
   const forProj = proj;
   let n = 0, bad = 0;
@@ -696,7 +699,7 @@ function recWatch() {
   proj.recSeen = null;
   if (rpad >= 0) {                                      // into a kit's pad: the pad holds it now, and with the engine in this page its sound is fetched
     say("RECORDED INTO PAD " + (rpad + 1) + " OF " + trackName(t) + (engine ? ". IT IS STORED IN THE PROJECT'S FOLDER ON " + engineName() + "." : ". EDIT > UNDO BRINGS BACK WHAT THE PAD HELD."));
-    dirty = true; resyncAt = performance.now() + 300;
+    dirty = true; resyncSoon();
     if (!engine) node.port.postMessage({ sound: { t, slot: rpad } });
     return;
   }

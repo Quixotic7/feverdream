@@ -15,6 +15,8 @@ function hbtn(x, y, w, label, o) {                  // a button on a device's he
 // then on the right what is its own (presets, load), a swap button that lists what could stand in its place, and its
 // power. Clicking the header chooses the device; an effect's header can be dragged to another place in the chain.
 let seldev = "", menu = null;
+function chooseDevice(key) { seldev = key; }            // a device, a layer of the rack or the rack whole; what is chosen beside it is let go by who asks
+function deviceLetGo() { seldev = ""; }
 function powerIcon(x, y, c) { box(x, y + 2, 6, 6, c); rect(x + 2, y + 2, 2, 1, PAPER); rect(x + 2, y, 2, 5, c); }
 function swapIcon(x, y, c) { rect(x, y + 1, 7, 1, c); rect(x + 5, y, 1, 3, c); rect(x + 1, y + 5, 7, 1, c); rect(x + 2, y + 4, 1, 3, c); }
 // the effects there are, each with its number. The numbers have gaps where an outside device that is not an effect
@@ -103,10 +105,10 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   // the kit, an effect, a MIDI effect
   const savePlace = o.slot != null ? o.slot : o.mslot != null ? 64 + o.mslot : key === "sound" && tr(sel.t).type !== 3 && tr(sel.t).type !== 4 ? -1 : key === "rack" ? "kit" : null;
   const toBrowser = () => { if (savePlace === "kit") saveKitAsk(); else savePresetAsk(savePlace); };
-  const grab = o.sslot != null ? { drag: () => { seldev = key; carry = { label: title, smove: o.sslot }; }, end: () => { carry = null; }, drop: () => stripMove(o.sslot) }
-    : o.slot != null ? { drag: () => { seldev = key; carry = { label: title, move: o.slot }; }, end: () => { carry = null; }, drop: () => mouse.x < BWID ? toBrowser() : moveDevice(o.slot) }
-    : o.mslot != null ? { drag: () => { seldev = key; carry = { label: title, mmove: o.mslot }; }, end: () => { carry = null; }, drop: () => mouse.x < BWID ? toBrowser() : mfxMove(o.mslot) }      // a MIDI effect: along the MIDI effects
-    : savePlace !== null ? { drag: () => { seldev = key; carry = { label: title, save: true }; }, end: () => { carry = null; }, drop: () => mouse.x < BWID ? toBrowser() : say("LET " + title.split("  ")[0] + " GO OVER THE BROWSER TO SAVE IT AS A PRESET OF YOURS.") } : {};
+  const grab = o.sslot != null ? { drag: () => { seldev = key; carryUp({ label: title, smove: o.sslot }); }, end: () => { carryLetGo(); }, drop: () => stripMove(o.sslot) }
+    : o.slot != null ? { drag: () => { seldev = key; carryUp({ label: title, move: o.slot }); }, end: () => { carryLetGo(); }, drop: () => mouse.x < BWID ? toBrowser() : moveDevice(o.slot) }
+    : o.mslot != null ? { drag: () => { seldev = key; carryUp({ label: title, mmove: o.mslot }); }, end: () => { carryLetGo(); }, drop: () => mouse.x < BWID ? toBrowser() : mfxMove(o.mslot) }      // a MIDI effect: along the MIDI effects
+    : savePlace !== null ? { drag: () => { seldev = key; carryUp({ label: title, save: true }); }, end: () => { carryLetGo(); }, drop: () => mouse.x < BWID ? toBrowser() : say("LET " + title.split("  ")[0] + " GO OVER THE BROWSER TO SAVE IT AS A PRESET OF YOURS.") } : {};
   const saves = key === "rack" || o.slot != null || o.mslot != null || o.sslot != null || (key === "sound" && tr(sel.t).type !== 3);      // (a strip's effect: its list, review 13)       // it can be saved as yours: a right-click says how
   // One help a device: its title bar and its panel's empty ground show the same words (web/js/help.js), and the
   // title bar adds what a press, a drag and a right-click on the bar itself do
@@ -114,7 +116,7 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   const barTip = (o.preview ? o.preview + ". " : "") + name + (on ? "" : ", switched off") + "\n" + dhelp + "# THE TITLE BAR\n- Click to choose" + (saves ? "; right-click: menu" : "")
     + (o.slot != null || o.mslot != null ? "\n- Drag to move it or save it" : savePlace !== null ? "\n- Drag to the browser to save it" : "");
   hit(x + 14, y, w - 14, DH, { tip: barTip,
-    click: () => { seldev = key; itemLetGo(); stepsHeld = false; }, ...(saves ? { menu: () => deviceMenu(key, title) } : {}), ...grab });
+    click: () => { seldev = key; itemLetGo(); stepsLetGo(); }, ...(saves ? { menu: () => deviceMenu(key, title) } : {}), ...grab });
   const of = hit(x + 2, y + 1, 11, 10, { tip: "Fold " + title + " away", click: () => { shut[fkey(key)] = true; } });
   fillr(x + 3, y + 2, 10, 9, of ? GREY : OFF); rect(x + 5, y + 6, 6, 1, INK);
   icon(x + 17, y + 3, o.mslot != null ? "note" : key === "seq" ? "steps" : key === "rack" ? "grid" : key === "mix" ? "bars" : key === "sound" ? (title.startsWith("PAD") || title.startsWith("LAYER") ? "drum" : title.startsWith("SAMPLER") ? "bars" : title.startsWith("FM") ? "keys" : "wave") : "fx", on ? acc : GREY);
@@ -141,9 +143,9 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   if (o.tools) o.tools(xr, y + 2);
   // (its help is its title bar's alone: the panel's empty ground between its controls says nothing, so the Info box is not
   // changed by the pointer crossing it on the way from one control to the next)
-  FG = DACC = acc;                                      // its picture is drawn in its own colour
+  inkTo(DACC = acc);                                      // its picture is drawn in its own colour
   paintBox = { l: 1e9, r: -1e9, t: 1e9, b: -1e9 };
-  hit(x + 1, y + DH, w - 2, h - DH - 1, { click: () => { if (seldev !== key) { seldev = key; itemLetGo(); stepsHeld = false; } } });      // a click on its body chooses it, as in Live (so Delete takes it out); its controls, drawn over, keep their own
+  hit(x + 1, y + DH, w - 2, h - DH - 1, { click: () => { if (seldev !== key) { seldev = key; itemLetGo(); stepsLetGo(); } } });      // a click on its body chooses it, as in Live (so Delete takes it out); its controls, drawn over, keep their own
   helpDev = title.split("  ")[0].replace(/\s+\d+$/, ""); body(x + 4, y + DH + 4); helpDev = "";      // (helpDev: whose controls these are, for their words in web/js/help.js)
   { // what it painted reaches past its frame (a picture, a row of buttons): it is made that much wider from the next frame on
     const b = paintBox; paintBox = null;
@@ -151,7 +153,7 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
     if (over > 0) devWiden.set(wk, Math.min(24, (devWiden.get(wk) || 0) + over));
     if (devCheck) devCheck.end(title, b, x + OX, y, w - 3, h);
   }
-  FG = INK;
+  inkTo(INK);
   if (!on) dith(x + 1, y + DH + 1, w - 2, h - DH - 2, "d75", PAPER);      // switched off: its picture fades
   return w;
 }
@@ -203,7 +205,7 @@ function mfxMove(from) {
   if (from < to) for (let i = from; i < to; i++) shut[k(i)] = shut[k(i + 1)]; else for (let i = from; i > to; i--) shut[k(i)] = shut[k(i - 1)];
   shut[k(to)] = was;
   send("w_mfx", sel.t, 2, from, to);
-  seldev = "mfx" + to; if (bigKey === "mfx" + from) bigKey = "mfx" + to;
+  seldev = "mfx" + to; if (bigKey === "mfx" + from) bigMoved("mfx" + to);
   say(y.name + " IS NOW MIDI EFFECT " + (to + 1) + " OF " + trackName(sel.t) + ".");
 }
 let mfxGuess = { t: -1, rev: -1, n: 0 };                // adds sent that the page's copy of the project has not caught up with yet: two quick ones count as two
@@ -218,14 +220,14 @@ function mfxAdd(t, kind, name, at = -1) {
 }
 function fxRemove(t, at, title) {                      // an effect taken out of the chain; the sound passes on without it (undo brings it back)
   send("w_insert", t, at, 0);
-  if (t === sel.t) { if (seldev === "ins" + at) seldev = ""; if (bigKey === "ins" + at) bigKey = ""; }
+  if (t === sel.t) { if (seldev === "ins" + at) seldev = ""; if (bigKey === "ins" + at) bigShut(); }
   say((title || "THE EFFECT") + " TAKEN OUT. UNDO BRINGS IT BACK.");
 }
 function mfxRemove(t, at) {
   const d = find(model.tracks[t].devices, "midi", at), y = d && CAT.byType.get(d.type);
   if (!y) return;
   send("w_mfx", t, 0, at, 0);
-  if (t === sel.t) { if (seldev === "mfx" + at) seldev = ""; if (bigKey.startsWith("mfx")) bigKey = ""; }
+  if (t === sel.t) { if (seldev === "mfx" + at) seldev = ""; if (bigKey.startsWith("mfx")) bigShut(); }
   say("TOOK " + y.name + " OUT OF " + trackName(t) + ". UNDO BRINGS IT BACK.");
 }
 const mfxAddMenu = (t, x, y) => openMenu(x, y, "ADD A MIDI EFFECT", mfxKinds().map((k) => ({ label: k.name, tip: helpSummary("mfx:" + k.panel) || k.name, pick: () => mfxAdd(t, k.kind, k.name) })));
@@ -279,7 +281,6 @@ function fader(dv, p, x, y, label) {
 // A panel's main values are set by dragging on its picture, which moves as the sound does; a choice is a row of
 // words; what is left is a few knobs or faders beside it. The pictures read the track's own signal (S.scope), the
 // sub synth's newest voice (S.live) and a sample's outline (S.wave).
-let trig = 0;
 const WV = ["SAW", "SQR", "TRI", "SIN"], RATIOS = [0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14], TAU = Math.PI * 2;   // grey for lines; a lighter one for words
 const fr = (t) => t - Math.floor(t), val = (p) => Math.round(p.min + p.v * (p.max - p.min));
 const OSC = (w, t, pw) => w === 0 ? 2 * t - 1 : w === 1 ? (t < pw ? 1 : -1) : w === 2 ? 4 * Math.abs(t - 0.5) - 1 : Math.sin(2 * Math.PI * t);
@@ -385,7 +386,7 @@ function envPic(x, y, w, h, a, d, s, r, lv, dv, ps, secs) {      // secs: its fo
 // A part of a device: its own box, name and colour. What is drawn after it takes that colour, until the next part.
 let DACC = INK;
 function section(x, y, w, title, col, h = 132) {
-  FG = col || DACC;
+  inkTo(col || DACC);
   fillr(x - 3, y - 3, w + 6, h + 4, fade(PAPER, 0.55)); box(x - 3, y - 3, w + 6, h + 4, fade(FG, 0.45));
   text(x, y, title, FG);
 }
@@ -626,7 +627,7 @@ function drawJuneBig(x, top, Wd, h) {
   const P = (i) => par.get(i);
   if (!P(30)) return;
   const mods = juneModules(), gap = 6, MH = 210, need = mods.reduce((a, m) => a + m[2] + gap, -gap);
-  const was = clip; clip = { x, y: top, w: Wd, h };
+  const was = clipTo({ x, y: top, w: Wd, h });
   g.save(); g.beginPath(); g.rect(x, top, Wd, h); g.clip();
   let mx = panelScroll("june", x, top, Wd, h, need);
   mods.forEach(([name, col, w, draw]) => {
@@ -634,7 +635,7 @@ function drawJuneBig(x, top, Wd, h) {
     draw(mx, top + 18);
     mx += w + gap;
   });
-  g.restore(); clip = was;
+  g.restore(); clipTo(was);
 }
 function drawFM(x, y) {
   const P = (i) => par.get(i), c = tcol(sel.t);
@@ -704,7 +705,7 @@ function drawPluck(x, y) {
   plot(x, y + 14, 100, 109, (u) => Math.exp(-u / tr2), c);
   rect(x, y + 68, 100, 1, fade(FG, 0.5));
   pad2(x, y + 12, 100, 56, 2, P(2), P(1), "Decay. Drag across for how long it rings, up and down for how bright it stays. The line is the release");
-  x -= SW + 8; FG = DACC;
+  x -= SW + 8; inkTo(DACC);
   [[4, "UNISON"], [5, "DETUNE"], [10, "WIDTH"], [6, "RELEASE"], [7, "DRIVE"], [8, "VEL"], [11, "V>TONE"], [9, "LEVEL"]].forEach(([id, l], i) => {
     if (P(id)) knobCell(2, P(id), x + i * 46, y + 80, l, 46, id === 10 && uni <= 0.01 ? "WIDTH does nothing while UNISON is 0" : "");      // (WIDTH dim while there is no second string)
   });
@@ -809,7 +810,7 @@ function drawSmpControls(M, x, y, w) {
 // be, carried onto an audio track's clip, and carried into a folder of your own samples to be kept there as a file.
 // A sound changed is the project's own from then on: the file it came from is never touched.
 const soundAsks = new Map();                            // answers awaited from the engine in this page: a number -> what to do with the sound
-let soundAskN = 0, bseek = "";
+let soundAskN = 0;
 function curSound(t = sel.t) {                          // { t, slot, path, name } of the chosen sampler's sound, or null
   const T = model && model.tracks[t];
   if (!T || !T.devices || (!smpLike(T) && T.type !== 2)) return null;
@@ -827,7 +828,7 @@ async function soundWav(q) {                            // the sound as a WAV fi
 }
 const ownSounds = () => { const seen = new Set(), out = []; if (model) for (const r of refsOf(model)) if (/^(page|proj):/.test(r.ref) && !seen.has(r.ref)) { seen.add(r.ref); out.push(r); } return out; };      // the sounds the open project keeps itself, each once
 function soundFind(q) {                                 // the browser opened where the sound lies, with it chosen
-  const show = (place, folder, label) => { ui.bopen = true; browseTo("SAMPLES"); bplace = place; if (place) bpath[place] = folder; bfind = ""; bfilt.SAMPLES = { dev: "", tag: "", stars: 0 }; bsel = bseek = "sample" + label; keep();
+  const show = (place, folder, label) => { ui.bopen = true; browseTo("SAMPLES"); browPlace(place); if (place) bpath[place] = folder; browFindNone(); bfilt.SAMPLES = { dev: "", tag: "", stars: 0 }; browSeek("sample" + label); keep();
     say(label + " IS IN " + LIBS[place].name + (folder ? ", IN " + folder.toUpperCase() : "") + "."); };
   if (q.path.startsWith("builtin:")) return show(0, "", q.name);
   for (const p of [0, 1]) {
@@ -838,7 +839,7 @@ function soundFind(q) {                                 // the browser opened wh
   say(q.name + " IS NOT IN A LIBRARY THE BROWSER SHOWS.");
 }
 function soundEdit(q, what) {
-  send("w_sedit", q.t, q.slot, what); resyncAt = performance.now() + 300;
+  send("w_sedit", q.t, q.slot, what); resyncSoon();
   say(what ? "MAKING " + q.name + " AS LOUD AS IT CAN BE. THE NEW SOUND IS THE PROJECT'S OWN; UNDO BRINGS BACK THE OLD." : "TRIMMING " + q.name + (tr(q.t).type === 0 ? " TO ITS RANGE" : " TO ITS START AND END") + ". THE NEW SOUND IS THE PROJECT'S OWN; UNDO BRINGS BACK THE OLD.");
 }
 function soundMenu(q) {
@@ -867,7 +868,7 @@ async function soundDrop(q, t) {
     if (forProj !== proj) return otherSaid();
     audioInto(t, spot, q.name, (at) => {
       keepFile(t, at, { t, slot: at, name: q.name, data: buf.data.slice(), ch: buf.ch });
-      keepSamples(); dirty = true;
+      keepSamples(); keepSoon();
       send("w_sample", t, at, buf.data, q.name, buf.ch);
     });
   } catch { say("COULD NOT READ " + q.name + "."); }
@@ -889,7 +890,7 @@ async function libSave(q, folder) {
     const file = base + (n > 1 ? " " + n : "") + ".wav", st = await libPost("put", (folder ? folder + "/" : "") + file, wav);
     if (st === 409) continue;
     if (st !== 200) return say("COULD NOT KEEP " + q.name + ": " + libWhy(st));
-    libFresh(); ui.bopen = true; bpath[1] = folder; bsel = bseek = "sample" + file.replace(/\.wav$/, "").toUpperCase();
+    libFresh(); ui.bopen = true; bpath[1] = folder; browSeek("sample" + file.replace(/\.wav$/, "").toUpperCase());
     return say("KEPT AS " + file.toUpperCase() + " IN MY SAMPLES" + (folder ? ", IN " + folder.toUpperCase() : "") + ". THE SAMPLER STILL PLAYS ITS OWN COPY.");
   }
   say("COULD NOT KEEP " + q.name + ": TWENTY OF THAT NAME ARE THERE ALREADY.");
@@ -911,7 +912,7 @@ function libRenameAsk(rel, isFolder) {
     const st = await libPost("mv", rel, name + ext);
     if (st !== 200) return say("COULD NOT RENAME " + stem.toUpperCase() + ": " + libWhy(st));
     libFresh();
-    if (!isFolder) { const from = "lib:0:" + rel, to = "lib:0:" + rel.slice(0, cut + 1) + name + ext, M = marks(); if (M[from]) { M[to] = M[from]; delete M[from]; keepLibrary(); } bsel = bseek = "sample" + name.toUpperCase(); }
+    if (!isFolder) { const from = "lib:0:" + rel, to = "lib:0:" + rel.slice(0, cut + 1) + name + ext, M = marks(); if (M[from]) { M[to] = M[from]; delete M[from]; keepLibrary(); } browSeek("sample" + name.toUpperCase()); }
     say((isFolder ? "THE FOLDER " : "") + stem.toUpperCase() + " IS NOW " + name.toUpperCase() + ". A PROJECT THAT PLAYED IT UNDER ITS OLD NAME WILL NOT FIND IT.");
   } });
 }
@@ -965,13 +966,13 @@ function drawSampler(x, y) {
     [["SAMPLE", "The sound itself: its start, its end and its loop"], ["CONTROLS", "The filter's shape, the LFO and the pitch envelope"]].forEach(([wd, tip], i) =>
       button(wx + i * 64, y - 1, 62, 11, wd, smpTab === i, { tip: tip + (smpTab === i ? ". Shown" : ". Click to show it"), click: () => { smpTab = i; say("SAMPLER " + wd + "."); } }, ACC.dev));
     drawSmpFx(M, x + 376, y);
-    FG = ACC.dev;
+    inkTo(ACC.dev);
   }
   const snd = curSound();
   if (snd) {                                            // the sound itself, by name: carried from here, and its list on a right-click
     const cx0 = wx + (more ? 132 : 50), nm = fitw(snd.name, w - (more ? 132 : 50) - 14), cw2 = tw(nm) + 14;
     const ov = hit(cx0, y - 1, cw2, 11, { tip: "The sound, " + snd.name + ". Drag it onto an audio track's clip to play it there, or into MY SAMPLES in the browser to keep it as a file in the folder shown. Right-click to find it in the browser, trim it to its start and end, or normalize it",
-      cursor: "grab", drag: () => { carry = { label: snd.name, sound: snd }; }, end: () => { carry = null; }, drop: (t) => soundDrop(snd, t), menu: () => soundMenu(snd) });
+      cursor: "grab", drag: () => { carryUp({ label: snd.name, sound: snd }); }, end: () => { carryLetGo(); }, drop: (t) => soundDrop(snd, t), menu: () => soundMenu(snd) });
     fillr(cx0, y - 1, cw2, 11, ov ? GREY : OFF); icon(cx0 + 2, y + 1, "bars", ov ? INK : c); text(cx0 + 12, y + 1, nm, ov ? INK : DIM);
   }
   if (ctl) drawSmpControls(M, wx, y, w);

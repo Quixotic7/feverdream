@@ -91,7 +91,7 @@ function engine() {
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "js/main.js"), "utf8");
   const body = (/const devCode = [\s\S]*?\nfunction selSync\(\) \{[\s\S]*?\n\}/.exec(src) || [""])[0];
   const sent = [], model = { trk: 0, tracks: [{ type: 0, clip: 0, dev: 1, devices: [{ role: "ins", at: 0 }] }] };
-  const sync = new Function("model", "S", "send", "performance", "let seldev = 'sound', syn = null, sel = { t: 0, c: 0 }, showMaster = false, layFor = { slot: -1 }; const select = () => {}, curPad = () => 0;" + body + "; return { run: selSync, pick: (k) => { seldev = k; }, at: () => seldev };");
+  const sync = new Function("model", "S", "send", "performance", "let seldev = 'sound', syn = null, sel = { t: 0, c: 0 }, showMaster = false, layFor = { slot: -1 }; const select = () => {}, curPad = () => 0, chooseDevice = (k) => { seldev = k; };" + body + "; return { run: selSync, pick: (k) => { seldev = k; }, at: () => seldev };");
   let now = 0;
   const p = sync(model, {}, (...a) => sent.push(a), { now: () => (now += 100) }), T = model.tracks[0], dev = () => sent.filter((a) => a[0] === "w_devsel").map((a) => a[2]);
   p.run(); p.run();

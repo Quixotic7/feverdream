@@ -171,7 +171,7 @@ function drawRoutes() {
 // Its top row holds the two tabs and is the handle that sizes it.
 function drawBottom() {
   const c = showMaster ? SCOL[strip] : tcol(sel.t), what = showMaster ? SNAME[strip] + "  " + sclipName(strip, sselOf(strip)) : (names[sel.t] || "") + "  " + clipName(sel.t, sel.c);
-  kitPads = kit;
+  stepsPads(kit);
   rect(0, TABY, W, 1, LINE);
   dith(0, TABY + 1, W, TABH - 1, "d25");
   // Its handle is the line along its top, four dots tall, and no more (docs/M0-AUDIT.md 60): it was the whole row of
@@ -188,7 +188,7 @@ function drawBottom() {
   if (itw) cased(() => { rect(W - tw(itw) - 10, TABY + 1, tw(itw) + 8, TABH - 1, c); text(W - tw(itw) - 6, TABY + 3, itw, PAPER); });
   else cased(() => { rect(W - tw(what) - 10, TABY + 1, tw(what) + 8, TABH - 1, PAPER); text(W - tw(what) - 6, TABY + 3, what, c); });
   if (ui.tab === 0) { drawBar(); drawStrip(); } else if (ui.tab === 2) { if (showMaster) text(6, BARY + 8, "A RETURN AND THE MASTER HAVE NO ROUTES OF THEIR OWN: THE TRACKS' SENDS COME TO THE RETURNS, AND EVERYTHING TO THE MASTER.", DIM); else drawRoutes(); }
-  else { FG = GREY; drawClip(); FG = INK; }      // the editor's own lines are quiet; its notes carry the colour
+  else { inkTo(GREY); drawClip(); inkTo(INK); }      // the editor's own lines are quiet; its notes carry the colour
 }
 // A clip's live functions, in the clip editor's left column: a chain that changes the notes as they play, top to
 // bottom, while the notes stay as written. A row is a function: its power, its name (click for a list: move it, swap
@@ -232,7 +232,7 @@ const ORDW = ["root", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "1
 // An audio track's clip: its sound large, the stretch of it that plays, and how long that stretch lasts.
 // What can be done to an audio clip's sound (docs/M0-AUDIT.md 121): the list a right-click on its picture opens, and SOUND at the left
 function audioSoundEdit(t, c, what) {
-  send("w_aedit", t, c, what); resyncAt = performance.now() + 300;
+  send("w_aedit", t, c, what); resyncSoon();
   say(what ? "MAKING CLIP " + (c + 1) + "'S SOUND AS LOUD AS IT CAN BE. THE NEW SOUND IS THE PROJECT'S OWN; THE OLD ONE IS NOT TOUCHED, AND UNDO GOES BACK TO IT." : "TRIMMING CLIP " + (c + 1) + "'S SOUND TO THE STRETCH IT PLAYS. THE NEW SOUND IS THE PROJECT'S OWN; THE OLD ONE IS NOT TOUCHED, AND UNDO GOES BACK TO IT.");
 }
 function audioMenu(t, c) {
@@ -270,12 +270,12 @@ function sliceToKit(t, c, n, to) {
   for (let i = 0; i < n; i++) send("w_aslice", t, c, to, i, i, n);
   send("w_mark", to, c2); send("w_cliplen", to, c2, q.len);
   for (let i = 0; i < n; i++) { send("w_toggle", to, c2, i * q.len / n, 36 + i); send("w_note", to, c2, i * q.len / n, 36 + i, 100, q.len / n); }      // (a note made, then given its slice's length)
-  resyncAt = performance.now() + 400;
+  resyncSoon(400);
   say("CLIP " + (c + 1) + " OF " + trackName(t) + " IS " + n + " SLICES ON THE FIRST " + n + " PADS OF " + trackName(to) + ", AND CLIP " + (c2 + 1) + " THERE PLAYS THEM IN ORDER.");
 }
 function drawAudioClip() {
   const t = sel.t, c = sel.c, T = tr(t), col = tcol(t), y0 = BARY, y1 = BOT, name = names[t] || "", q = clipOf(model, t, c), len = q.len, on = T.clip === c, IW = 88;
-  FG = INK;
+  inkTo(INK);
   rect(IW - 1, y0, 1, y1 - y0, LINE);
   rect(3, y0 + 4, IW - 8, 11, col); ntext(6, y0 + 6, clipName(t, c) + " " + name, PAPER, IW - 13);
   hit(3, y0 + 4, IW - 8, 11, { tip: clipName(t, c) + " of " + name + ". Double-click to name it", dbl: () => rename(t, 0, y0 + 3, { clip: c }) });
@@ -329,7 +329,7 @@ function manyNotes(t = sel.t, c = sel.c) {              // the chosen notes of t
 function notesSet(t, c, keys) {
   proj.noteMany = keys.length > 1 ? { t, c, set: new Set(keys) } : null;
   if (keys.length) { const [s, p] = keys[0].split(":").map(Number); proj.selNote = { t, c, s, p }; } else proj.selNote = null;
-  lastPick = "notes";
+  pickIs("notes");
 }
 const notesSay = () => say(proj.noteMany ? proj.noteMany.set.size + " NOTES ARE CHOSEN. DRAG ONE: THEY ALL MOVE." : proj.selNote ? "ONE NOTE IS CHOSEN." : "NO NOTE IS CHOSEN.");
 const noteClipNo = (t, c) => (proj.ownTo && proj.ownTo.t === t && proj.ownTo.from === c ? proj.ownTo.to : c);      // (the first change under a linked item makes the item's clip its own, 362)
@@ -428,6 +428,7 @@ function drawLaunch(t, c, y0, bottom, col, ox, name) {
 let noteZ0 = null, noteWheel = null;
 function noteZoomAt(c, at, ax) { const nc = Math.max(2, Math.min(48, Math.round(c))); ui.cw = nc; rollX = at - ax / nc; return nc; }
 function noteZoomEnd(c0, c1) { keep(); if (c1 !== c0) say("A STEP IS " + c1 + " DOTS WIDE."); }
+function loopLetGo() { loopDrag = null; }
 let lenSaid = 0, loopDrag = null, loopGeo = null;     // loopGeo: the note grid as last drawn, which a held loop mark reads (368)     // (what a drag of LENGTH or of a loop's mark has reached, for the words at its let-go)
 const clipStart = (Q) => (Q.la | 0) * 16 + (Q.lo | 0);     // the loop's first step: la pages and lo steps in (beta 19, 541)
 const clipLoopsToEnd = (Q, end) => clipStart(Q) + Math.max(1, Q.len | 0) >= end;
@@ -543,7 +544,7 @@ function drawClip() {
     const r = top + i, p = pitchOf(r), y = gy + i * RH, pc = p % 12, black = pc === 1 || pc === 3 || pc === 6 || pc === 8 || pc === 10;
     const label = isKit ? padLabel(r) : noteName(p);
     const dg = sivs ? sivs.indexOf((pc - sroot + 12) % 12) : -1;
-    const overK = hit(IW, y, KW, RH, { tip: label + (isKit || !sivs ? "" : dg === 0 ? ", the root of " + scName : dg > 0 ? ", the " + ORDW[dg] + " of " + scName : ", outside " + scName) + ". Press to hear it", start: () => { lastPitch = p; if (isKit) send("w_padsel", t, r); else handDown(t, p); trig = now; send("w_pad", t, p, 100); return 0; }, drag: () => {}, end: () => { handUp(t, p); send("w_pad", t, p, 0); } });
+    const overK = hit(IW, y, KW, RH, { tip: label + (isKit || !sivs ? "" : dg === 0 ? ", the root of " + scName : dg > 0 ? ", the " + ORDW[dg] + " of " + scName : ", outside " + scName) + ". Press to hear it", start: () => { notePlayed(p); if (isKit) send("w_padsel", t, r); else handDown(t, p); send("w_pad", t, p, 100); return 0; }, drag: () => {}, end: () => { handUp(t, p); send("w_pad", t, p, 0); } });
     if (isKit) {
       text(IW + 3, y + 1, label.slice(0, 9), overK || lastPitch === p ? col : INK);
       if (r % 4 === 0 && i) rect(gx, y, gwid, 1, GREY);
@@ -703,7 +704,7 @@ function drawClip() {
     const u = Math.floor(unitAt(p.x) / SNAP) * SNAP, st = Math.floor(u / 24), m = u - st * 24, pitch = pitchAt(p.y), there = notes.find((n) => n.s === st && n.p === pitch);
     if (st >= len) return;
     proj.noteMany = null;
-    lastPitch = pitch; if (isKit) send("w_padsel", t, pitch - 36);
+    noteIs(pitch); if (isKit) send("w_padsel", t, pitch - 36);
     if (there) { proj.selNote = { t, c, s: st, p: pitch }; return say("THAT STEP HAS A NOTE OF THAT PITCH ALREADY: IT IS CHOSEN."); }
     if (SNAP === 24) send("w_toggle", t, c, st, pitch);
     else { send("w_noteput", t, c, st, pitch, 100, SNAP === 12 ? 12 : 0); if (m) send("w_noteedit", t, c, st, pitch, 3, m); }
@@ -737,11 +738,11 @@ function drawClip() {
       : qn + ", step " + (qs + 1) + ", empty. Click to put a note here; drag to draw a box and choose the notes it covers",
     start: (p) => {
       const h = noteAt(p.x, p.y), more = mods.shift || shiftHeld;
-      lastPick = "notes";
+      pickIs("notes");
       if (!h || more) return { box: { u0: noteU(p.x), r0: noteR(p.y), base: more ? (many ? [...many] : chosen ? [nKey(chosen.s, chosen.p)] : []) : [] } };      // an empty place, or Shift: a box if it is dragged (587)
       if (isMany(h.n) && !zoneOf(h, p.x - ox)) return { many: manyNotes(t, c), n: h.n, alt: altHeld };
       proj.noteMany = null;
-      proj.selNote = { t, c, s: h.n.s, p: h.n.p }; lastPitch = h.n.p; if (isKit) send("w_padsel", t, h.n.p - 36);
+      proj.selNote = { t, c, s: h.n.s, p: h.n.p }; noteIs(h.n.p); if (isKit) send("w_padsel", t, h.n.p - 36);
       return { n: h.n, zone: zoneOf(h, p.x - ox), u0: posOf(h.n), row0: rowOf(h.n.p) };
     },
     drag: (d, k) => {
@@ -766,7 +767,7 @@ function drawClip() {
       if (!h || h.t !== t || h.c !== c) return;
       if (h.zone === 2) { if (h.lu !== h.lu0) send("w_noteedit", t, c, h.s, h.p, 1, h.lu); }
       else if (h.zone === 1) { if (h.u !== h.u0 && send("w_noteedit", t, c, h.s, h.p, 4, h.u) !== false) proj.selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.p }; }      // (not sent: the note chosen stays the one there, 474)
-      else if ((h.u !== h.u0 || h.pitch !== h.p) && send("w_notemove", t, c, h.s, h.p, h.u, h.pitch) !== false) { proj.selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.pitch }; lastPitch = h.pitch; if (isKit) send("w_padsel", t, h.pitch - 36); }
+      else if ((h.u !== h.u0 || h.pitch !== h.p) && send("w_notemove", t, c, h.s, h.p, h.u, h.pitch) !== false) { proj.selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.pitch }; noteIs(h.pitch); if (isKit) send("w_padsel", t, h.pitch - 36); }
     },
     end: () => { noteHand = null; proj.noteBox = null; },
     menu: () => notesMenu(mouse),
@@ -831,19 +832,19 @@ function drawStepLanes(G) {
     if (tl >= 0) {                                      // the timeline's lane over the item's bars: bar numbers along its top, worked on as in the arrange view
       const pw = cw / stepLen16(S.steps[2] & 7), xs = x0 - item.at * pw;
       if (LH >= 40) text(3, ly + 23, "THE TIMELINE'S", DIM), text(3, ly + 32, fitw("BARS " + (Math.floor(item.at / 16) + 1) + " TO " + Math.ceil((item.at + item.len) / 16), IW - 6), DIM);
-      clip = { x: left, y: ly, w: right - left, h: LH };
+      clipTo({ x: left, y: ly, w: right - left, h: LH });
       g.save(); g.beginPath(); g.rect(left, ly, right - left, LH); g.clip();
       for (let b = Math.ceil(item.at / 16); b * 16 < item.at + item.len; b++) { const bx2 = Math.round(xs + b * 16 * pw); rect(bx2, ly + 1, 1, LH - 2, OFF); text(bx2 + 3, ly + 3, b + 1, DIM); }
       const ln = laneOf(t, 0, tl);                     // (the mixer's value tl: its lane by number, or none yet, 525)
       arrLane(t, ln >= 0 ? ln : -1 - tl, ly + 10, LH - 10, left, right - left, xs, pw, item.at, item.at + item.len, arrWriting() ? WRITING_WHY : null);
-      g.restore(); clip = null;
+      g.restore(); clipTo(null);
       continue;
     }
     const own = G.padv && kind >= 1 && kind <= 3, pv = (i) => G.padv(i);      // a kit under LANES: the chosen pad's own on its note there
     const val = (i) => { const o = G.step(i) * 6; if (own && pv(i)) { const n = pv(i); return kind === 1 ? n.ch : kind === 2 ? n.cd : n.rt; } return kind === 0 ? G.vel(i) : kind === 1 ? tg[o] : kind === 2 ? tg[o + 1] : kind === 3 ? tg[o + 2] : kind === 4 ? tg[o + 3] : tg[o + 4] - 128; };
     if (own && G.padName) text(IW + 3, ly + 8, fitw("OF " + G.padName, Math.max(8, left - IW - 6)), DIM);
     const word = (v) => kind === 2 ? (v ? CONDS[v] || String(v) : "") : kind === 3 ? (v > 1 ? "X" + v : "") : kind === 4 ? (v ? (FUNCS[v] || String(v)).slice(0, 6) : "") : String(v);
-    clip = { x: left, y: ly, w: right - left, h: LH };
+    clipTo({ x: left, y: ly, w: right - left, h: LH });
     g.save(); g.beginPath(); g.rect(left, ly, right - left, LH); g.clip();
     for (let i = 0; i < n; i++) {
       const x = x0 + i * cw, v = val(i), lit = i === play, hv = G.vel(i);
@@ -871,7 +872,7 @@ function drawStepLanes(G) {
         drag: (d, k) => send("w_trig", t, c, k.s, field, k.v + Math.round(upOf(d) / 4)),
         click: (p) => { const i = at(p), v = val(i); send("w_trig", t, c, G.step(i), field, v === rest ? rest + 1 : rest); } });
     }
-    g.restore(); clip = null;
+    g.restore(); clipTo(null);
   }
 }
 // The lane editor: a kit's clip under the LANES sequencer. Each pad is a lane with its own row of steps, and beside
@@ -884,7 +885,7 @@ let laneX = 0;                                          // how far along the vie
 // A lane's right-click list (docs/M0-AUDIT.md 55): its notes out, or its length, rate and direction the clip's again.
 function laneMenu(t, c, l) {
   const label = padLabel(l), q = S.lanes ? S.lanes[l * 8 + 3] : 0, n = clipOf(model, t, c).notes.filter((k) => k[2] === 36 + l).length;
-  lastPitch = 36 + l; send("w_padsel", t, l);
+  noteIs(36 + l); send("w_padsel", t, l);
   openMenu(mouse.x, mouse.y, "LANE " + (l + 1) + "  " + label, [
     { label: "CLEAR THE LANE", tip: n ? "Take " + label + "'s " + n + (n === 1 ? " note" : " notes") + " out of this clip. Its length, rate and direction stay" : label + " has no notes in this clip",
       pick: () => { if (!n) return say(label + " HAS NO NOTES IN THIS CLIP."); send("w_notedel", t, c, -1, 36 + l); say("CLEARED " + label + ": " + n + (n === 1 ? " NOTE" : " NOTES") + " OUT OF CLIP " + (c + 1) + "."); } },
@@ -907,7 +908,7 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
   rect(gx - 1, y0, 1, vy - y0, LINE);
   for (let i = 0; i < vis; i++) {                       // each lane's own things, beside its name
     const l = top + i, q = lane(l), y = gy + i * RH, label = padLabel(l), me = l === cur, cnt = notes.filter((n) => n.p === 36 + l && n.s < q.len).length;
-    const overN = hit(IW, y, 50, RH, { tip: label + ", pad " + noteName(36 + l) + ". Press to hear it and choose its lane", start: () => { lastPitch = 36 + l; send("w_padsel", t, l); trig = now; send("w_pad", t, 36 + l, 100); return 0; }, drag: () => {}, end: () => send("w_pad", t, 36 + l, 0), menu: () => laneMenu(t, c, l) });
+    const overN = hit(IW, y, 50, RH, { tip: label + ", pad " + noteName(36 + l) + ". Press to hear it and choose its lane", start: () => { notePlayed(36 + l); send("w_padsel", t, l); send("w_pad", t, 36 + l, 100); return 0; }, drag: () => {}, end: () => send("w_pad", t, 36 + l, 0), menu: () => laneMenu(t, c, l) });
     if (me) rect(IW, y, 2, RH - 1, col);
     text(IW + 4, y + 2, label.slice(0, 7), overN || me ? col : INK);
     const cell = (x, w, word, on, o) => button(IW + x, y, w, RH - 1, word, on, { ...o, menu: () => laneMenu(t, c, l) }, col);
@@ -921,7 +922,7 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
       start: () => cnt, drag: (d, v0) => send("w_lane", t, c, l, 3, Math.max(0, Math.min(q.len, v0 + Math.round(upOf(d) / 4)))) });
   }
   // the steps: clipped to their part of the screen
-  clip = { x: gx, y: y0, w: gw + 2, h: vy - y0 };
+  clipTo({ x: gx, y: y0, w: gw + 2, h: vy - y0 });
   g.save(); g.beginPath(); g.rect(gx, y0, gw + 2, vy - y0); g.clip();
   for (let b = Math.floor(laneX / 4); gx + b * 4 * W16 - sx < gx + gw; b++) {      // the ruler: bars and beats
     const x = gx + b * 4 * W16 - sx;
@@ -944,7 +945,7 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
       else box(x + 1, y + 1, cw - 1, RH - 3, k === hk ? col : lit ? INK : st % 4 ? LINE : GREY);
     }
     hit(gx, y, gw, RH, { menu: () => laneMenu(t, c, l), tip: hk < 0 ? "" : label + ", step " + (hk % q.len + 1) + " of " + q.len + (has(l, hk % q.len) ? ", on" : ", off") + (hk >= q.len ? ". This is the lane coming round again" : "") + ". Click to turn it " + (has(l, hk % q.len) ? "off, its locks with it" : "on"),
-      click: (p) => { const k = kAt(p.x); if (k < 0) return; lastPitch = 36 + l; send("w_padsel", t, l); send("w_toggle", t, c, k % q.len, 36 + l); } });
+      click: (p) => { const k = kAt(p.x); if (k < 0) return; noteIs(36 + l); send("w_padsel", t, l); send("w_toggle", t, c, k % q.len, 36 + l); } });
     {   // where the lane's own steps end: a handle, dragged along to make the lane longer or shorter
       const ex = gx + q.len * cw - sx, grab = drag && drag.r.lane === l;
       const oe = ex >= gx - 3 && hit(ex - 3, y, 7, RH, { lane: l, cursor: "ew-resize", menu: () => laneMenu(t, c, l),
@@ -954,7 +955,7 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
       if (oe || grab) rect(ex - 1, y, 3, RH - 1, INK);
     }
   }
-  g.restore(); clip = null;
+  g.restore(); clipTo(null);
   if (vis < 16) { const th = Math.max(6, Math.round(vis * RH * vis / 16)); rect(W - 5, gy + Math.round(top / (16 - vis) * (vis * RH - th)), 3, th, GREY);
     hit(W - 7, gy, 7, vis * RH, { tip: "Scroll the lanes up and down", start: () => rollTop, drag: (d, v0) => { rollTop = v0 + d.dy * NPAD / (vis * RH); } }); }
   // under them, the chosen lane's steps one by one
@@ -1009,6 +1010,9 @@ function infoRows(words, cols, c = ACC.browser) {
 // moving slowly the while; crossing other things on the way does not change it. A press, a drag and a finger change it
 // at once, and once it has settled on a thing it follows that thing's words as they change (a value turned)
 const INFO_REST = 150, INFO_FAST = 0.25;                // ms; points a millisecond: faster than this is passing over
+let said = "";                                          // the words last handed to a screen reader
+function tellWords(w) { said = w; words.textContent = w; }
+function infoAtOnce() { infoNow = true; }               // a press: what is under it is shown without waiting for the pointer to rest
 let infoWho = "", infoWhoAt = 0, infoSettled = "", infoNow = false, infoFastAt = 0, infoLast = null;
 function infoPointer(e) {                               // a pointer's move: how fast it goes
   const t = performance.now(), l = infoLast;
@@ -1092,7 +1096,7 @@ function drawKeys() {
   else {
     button(4, y + sy[0], 54, 13, lay === 4 ? "STRUM" : KEYLAY[li], false, { tip: "Layout: " + KEYLAY[li].toLowerCase() + ", " + KEYLAYW[li] + ". It is the track's pad layout, the one the Move's pads have. Click to choose",
       click: () => openMenu(ox + 4, y - 30, "LAYOUT", KEYLAY.map((nm, i) => ({ label: nm, on: i === li, tip: nm + ": " + KEYLAYW[i], pick: () => { send("w_set", t, 0, 0, i); say("LAYOUT " + nm + ": " + KEYLAYW[i].toUpperCase() + "."); } }))) }, c);
-    const low = (li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct, oct = (d) => { kbOct = Math.max(-2, Math.min(3, kbOct + d)); say("THE KEYS NOW START AT " + noteName((li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct) + "."); };
+    const low = (li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct, oct = (d) => { octBy(d); say("THE KEYS NOW START AT " + noteName((li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct) + "."); };
     button(4, y + sy[1], 13, 13, "-", false, { tip: "The keys an octave down. Z does the same", click: () => oct(-1) });
     button(19, y + sy[1], 24, 13, NOTEN[low % 12] + (Math.floor(low / 12) - 1), false, { tip: "The lowest key: " + noteName(low) + ". - and + move the keys an octave, as Z and X do" });
     button(45, y + sy[1], 13, 13, "+", false, { tip: "The keys an octave up. X does the same", click: () => oct(1) });
@@ -1102,7 +1106,7 @@ function drawKeys() {
   // a key: what a press does, and how it is drawn
   const press = (p) => ({
     start: () => {
-      trig = now; lastPitch = p;
+      notePlayed(p);
       if (kit) { send("w_padsel", t, p - 36); if (chosen) stepKey(t, p, 100); }
       if (hold && !chosen && !tum) {
         if (keyHeld.has(p)) { keyHeld.delete(p); if (!kit) handUp(t, p); send("w_pad", t, p, 0); return 0; }
@@ -1183,7 +1187,7 @@ function drawStatus() {
   }
   text(PHONE ? 4 : 36, H - 10, fitw(status, W - (PHONE ? 8 : 40)));
   const heard = flashing ? flash.text : helpFlat(pointed) || "READY.";
-  if (heard !== said) { said = heard; words.textContent = heard; }
+  if (heard !== said) tellWords(heard);
   drawInfo(prompt || (over && !(drag && carry) ? over.tip : null), prompt ? "!" + prompt.slice(0, 24) : over ? over.x + "," + over.y + "," + over.w + "," + over.h : "");
   if (menu && infoOn()) drawMenu(true);                 // a list that reaches down over the Info box stays whole
   const cur = drag && drag.r.cursor ? drag.r.cursor : !drag && topHit && topHit.cursor ? topHit.cursor : "default";

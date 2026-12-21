@@ -48,6 +48,7 @@ const ownCol = (t) => (model && model.tracks && model.tracks[t] ? model.tracks[t
 const ZPAL = ["#f07a28", "#f2d22e", "#4bd26b", "#2cc6d2", "#4c8df6", "#9b7bff", "#f25fa7", "#a8d24b"];      // the ZONES panel's groups and its frames: no track's colour
 const ACC = { top: "#f07a28", browser: "#2cc6d2", dev: "#2cc6d2", clip: "#f2d22e", fx: "#f07a28", mix: "#4bd26b", ok: "#4bd26b", warn: "#f2d22e" };
 let FG = INK;                                           // what a shape is drawn in when it names no colour: a device's own colour while its picture is drawn
+function inkTo(c) { const was = FG; FG = c; return was; }      // const was = inkTo(c) ... inkTo(was): it answers what it was, to put back
 const fades = new Map();
 function tint(c, a) {                                   // a colour lifted towards the ink: a of the ink, the rest it
   const n = parseInt(c.slice(1), 16), q = parseInt(INK.slice(1), 16), m = (sh) => Math.round(((q >> sh) & 255) * a + ((n >> sh) & 255) * (1 - a));
@@ -73,8 +74,21 @@ g.imageSmoothingEnabled = false;
 let t0 = performance.now();
 let zHandAt = -1e9;
 let lastSet = null;      // the last value turned: { t, dv, id }
-let sel = { t: 0, c: 0 }, clip = null, drag = null, said = "";
-let scrollX = 0, shut = {}, lastPitch = 48, lockStep = -1, showMaster = false;
+let sel = { t: 0, c: 0 };
+let clip = null;                                        // the part of the screen being drawn in, a list that scrolls or a rack: what is outside it cannot be pressed. null: the whole of it
+function clipTo(r) { const was = clip; clip = r; return was; }      // as inkTo
+
+let shut = {}, lastPitch = 48, lockStep = -1, showMaster = false;
+let trig = 0;                                           // when a note was last heard: the pictures' playheads start from it
+function noteIs(p) { lastPitch = p; }                   // the note the next step gets, and a kit's lane: chosen, not heard
+function noteFlash(at = now) { trig = at; }
+function notePlayed(p) { noteIs(p); noteFlash(); }      // chosen and heard
+function lockLast(s) { lockStep = s; }                  // one of the chosen steps made the one whose locks the knobs show
+function originTo(x) { OX = x; }                        // where the part being drawn starts, from the left
+let strip = -1;                                         // the strip the lower part is (showMaster then), else -1
+let SQS = -1;                                           // the strip whose steps and SEQ are shown, else -1 (05-session.js, "A strip sequences as a track does")
+function stripShown(s) { strip = s; showMaster = true; SQS = s; }      // (its steps with it, as select: T4, 318)
+function stepsOwner() { SQS = showMaster && strip >= 0 ? strip : -1; }
 // The lists of devices and their presets. These are what the page shows before the engine's catalog arrives; the
 // catalog (js/devices.js) then replaces them, so a device added to the engine is listed here without a line of this file.
 let FXNAME = ["DELAY", "REVERB", "CHORUS", "MASTER"];
@@ -406,6 +420,7 @@ function lockNone() { lockSet.clear(); lockStep = -1; }
 // Steps were what was last chosen, not a device: Cmd+C, Cmd+X and Delete mean them (docs/M0-AUDIT.md 164). A device's
 // header or body pressed after takes it back; so does Escape, which lets the steps go
 let stepsHeld = false;
+function stepsLetGo() { stepsHeld = false; }
 const stepsOn = () => stepsHeld && lockSet.size > 0 && ui.tab === 0 && (focusKind === "device" || bigOver());     // (the large view lies over the session: steps chosen in it are still the steps)
 const lockWords = () => { const a = [...lockSet].sort((p, q) => p - q).map((s) => s + 1); return a.length > 1 ? "STEPS " + a.slice(0, -1).join(", ") + " AND " + a[a.length - 1] : "STEP " + (a[0] || 0); };
 const send = (f, ...a) => {
@@ -472,7 +487,7 @@ const send1 = (f, ...a) => {
   node.port.postMessage({ id, name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: flags ?? gest.flags(m.name, m.k) }, m.blob ? [m.blob.buffer] : []);
   if (QUIET.has(f)) return;
   if (proj.kitTry && t === proj.kitTry.t && !(KIT_HEAR_OK.has(f) && !(f === "w_kitload" && a[4])) && !(m.name === "PARAM_SET" && [0, 1, 2].some((q) => sxDv(q, dv)))) { const k = proj.kitTry; kitTryEnd(true); say("KIT " + k.name + " KEPT ON " + trackName(t) + ": IT WAS CHANGED. UNDO BRINGS BACK THE PADS IT HAD."); }      // a kit being heard, changed: it is kept (docs/M0-AUDIT.md 134); a return's or the master's value, sent on the chosen track's address, is not the kit track's (305)
-  dirty = true;                                         // kept in this browser a moment later
+  keepSoon();                                         // kept in this browser a moment later
   if (f === "w_builtin" || f === "w_padsrc" || f === "w_padclear" || f === "w_padfile") dropSample(a[0], a[1]);     // the pad holds something else now: its sound file is let go
   if (f === "w_padswap" || f === "w_padcopy") {         // a pad moved or copied: the sound file this page keeps for it goes too
     const ka = a[0] + ":" + a[1], kb = a[0] + ":" + a[2], qa = userSamples.get(ka), qb = userSamples.get(kb);
@@ -513,7 +528,7 @@ function select(t, c) {
   const kit = S && tr(t).type === 2;
   if (t !== sel.t || !S) lastPitch = kit ? 36 + (model && model.tracks[t] ? model.tracks[t].pad | 0 : 0) : 48;      // the note a new step gets: the kit's chosen pad, or C3
   if (t !== sel.t || c !== sel.c || showMaster) { lockNone(); send("w_lockstep", c, -1); }     // (and from a strip to a track: its chosen steps are the strip's, as a track's are its own, 269)
-  if (t !== sel.t || showMaster) seldev = "";          // (a return's device chosen is not the track's: 297)
+  if (t !== sel.t || showMaster) deviceLetGo();          // (a return's device chosen is not the track's: 297)
   showMaster = false; strip = -1; SQS = -1;            // (the steps' and modulators' owner with it, not a frame later: BETA-18-REVIEW-2 T4, 318)
   if (t !== sel.t && kit && model && model.tracks[t]) layChoose(t, model.tracks[t].pad | 0, model.tracks[t].laysel | 0);      // the layer that track's pad shows
   if (model && S && t < 8 && tr(t).type === 3) auUsed(t, c);
@@ -578,7 +593,7 @@ function selSync() {
     // is not sent as a choice until it is another: it took the Move's wheel off that box, docs/M0-AUDIT.md 203)
     if (code >= 0 && code !== syn.dev[t] && code !== syn.own[t]) { send("w_devsel", t, code); syn.dev[t] = code; syn.dw[t] = at + 1500; delete syn.own[t]; }
     else if (md === syn.dev[t]) syn.dw[t] = 0;
-    else if (!mine(syn.dw[t] || 0)) { syn.dev[t] = md; const key = devKey(t, md); if (key) delete syn.own[t]; else syn.own[t] = code; if (key && devCode(seldev) !== md) seldev = key; }
+    else if (!mine(syn.dw[t] || 0)) { syn.dev[t] = md; const key = devKey(t, md); if (key) delete syn.own[t]; else syn.own[t] = code; if (key && devCode(seldev) !== md) chooseDevice(key); }
   }
   if (T.type === 2) {
     const mp = T.pad | 0, lp = curPad(), ml = T.laysel | 0;

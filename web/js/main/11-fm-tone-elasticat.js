@@ -231,7 +231,7 @@ function drawTone(x, y) {
     K(77, x, y + 76, "TIME", 42); N(78, x + 48, y + 80, 48, "SLOPE");
     x += 96;
   }
-  FG = DACC;
+  inkTo(DACC);
 }
 
 // ---- ELASTICAT, Elasticat's engine (docs/M0-AUDIT.md 103). At the left the sound it reads, always in view: the stretch
@@ -332,6 +332,7 @@ function elWave(x, py, W, wh, snd, big) {
 // the mixer, as Live's Wavetable opens upward. The same picture, as wide as the page; under each slice the key that
 // plays it, or under the loop its loop keys; and what is set most while cutting a sound up
 let elBig = false;
+function elOpen() { elBig = true; }
 const elHeld = new Map();                               // the keys of the large view held down by Shift or Cmd: pitch to the track they play
 let elPress = null;                                     // the press that is in the picture now
 const bigWin = { a: 0, b: 0 };                          // the stretch the large view shows, told to the engine, which sends its outline (S.wave2)
@@ -355,7 +356,7 @@ function drawElastiBig() {
   for (const [, ht] of elHeld) if (ht !== t) { elUnlatch(); break; }
   const shown = P(115) ? Math.round(P(115).v * 15) : 0, spath = poolOf(model.tracks[t])[shown], snd = spath ? { t, slot: shown, path: spath, name: soundName(CAT, spath) } : null;
   const x = 8, Wd = W - 16, py = top + 20, wh = Math.max(30, h - 20 - (Wd >= 700 ? 52 : 78));
-  FG = c;                                               // its picture in the track's colour
+  inkTo(c);                                               // its picture in the track's colour
   icon(x, top + 6, "bars", c); ntext(x + 12, top + 6, "ELASTICAT  " + (snd ? snd.name : "NO SOUND"), INK, Wd - 120);
   button(x + Wd - 44, top + 4, 44, 11, "CLOSE", false, { tip: "Close the large view: the clips and the mixer come back", click: () => { elClose(); say("LARGE VIEW CLOSED."); } }, c);
   // The picture is the keys (docs/M0-AUDIT.md 124), as Samplr's is: each slice, or each division the loop keys hold,
@@ -365,7 +366,7 @@ function drawElastiBig() {
     const U = (i) => G.slices ? G.lo + (G.hi - G.lo) * G.cutAt(i) : G.rs + (G.re - G.rs) * i / n, kx = (i) => x + G.X(U(i));
     const keyAt = (mx, near) => { for (let i = 0; i < n; i++) if (mx >= kx(i) && mx < kx(i + 1) + (i === n - 1 ? 1 : 0)) return i; return near ? (mx < kx(0) ? 0 : n - 1) : -1; };
     const what = loopKeys ? "Loop key " : "Slice ", WHAT = loopKeys ? "LOOP KEY " : "SLICE ";
-    const down = (k) => { trig = now; lastPitch = 36 + k; send("w_pad", t, 36 + k, 100); }, up = (k) => send("w_pad", t, 36 + k, 0);
+    const down = (k) => { notePlayed(36 + k); send("w_pad", t, 36 + k, 100); }, up = (k) => send("w_pad", t, 36 + k, 0);
     const lockTo = (a, b, again) => {                   // a step is chosen: the key is put on it (again: the press is being dragged on)
       if (loopKeys) {
         // the same key again, as on Elasticat: the lock stays on the start alone, and the loop ends where it does on the other steps
@@ -408,7 +409,7 @@ function drawElastiBig() {
   };
   const G = elWave(x, py, Wd, wh, snd, keys);
   // what is set while cutting it up: laid along a row, and on a second where the page is narrow
-  FG = INK;
+  inkTo(INK);
   let nx = x, cy = py + wh + 6;
   const room = (w) => { if (nx + w > x + Wd && nx > x) { nx = x; cy += 26; } const at = nx; nx += w + 4; return at; };
   const N = (id, l, w = 44) => numCell(2, P(id), room(w), cy + 2, w, l, c), B = (w, label, on, o) => button(room(w), cy + 4, w, 13, label, on, o, c);
@@ -456,7 +457,7 @@ function drawElasti(x, y) {
         menu: () => openMenu(mouse.x, mouse.y, "SOUND " + (i + 1) + (has ? "  " + nm : ""), [
           ...(has ? [{ label: "FIND IN BROWSER", tip: "Open the browser at the folder this sound's file lies in, with it chosen", pick: () => soundFind({ t: sel.t, slot: i, path: pool[i], name: nm }) }] : []),
           ...(has && i > 0 ? [{ label: "EMPTY THIS PLACE", tip: "The place holds nothing again. A step locked to it then plays the sound that was playing", pick: () => { send("w_builtin", sel.t, i, 16); say("SOUND " + (i + 1) + " HOLDS NOTHING NOW."); } }] : []),
-          { label: "LOAD A FILE HERE", tip: "Choose a sound file from this computer for this place. It becomes the one ELASTICAT reads", pick: () => { send("w_setinst", sel.t, instOf(sel.t, 2), 115, i + 1); pickNew = false; picker.click(); } }]) });
+          { label: "LOAD A FILE HERE", tip: "Choose a sound file from this computer for this place. It becomes the one ELASTICAT reads", pick: () => { send("w_setinst", sel.t, instOf(sel.t, 2), 115, i + 1); pickSound(); } }]) });
       fillr(cx, cy, 13, 15, on ? INK : ov ? GREY : has ? fade(c, 0.45) : OFF);
       if (i === own && !on) { rect(cx, cy, 13, 1, c); rect(cx, cy + 14, 13, 1, c); }      // the track's own, while a step's lock shows another
       text(cx + (i < 9 ? 4 : 1), cy + 5, String(i + 1), on ? PAPER : has ? INK : DIM);
@@ -558,7 +559,7 @@ function drawElasti(x, y) {
     }
     x += 340;
   }
-  FG = DACC;
+  inkTo(DACC);
 }
 
 // ---- Elasticat's effect machines (docs/M0-AUDIT.md 103, core/elasti_fx.c): seventeen effects, each a picture of

@@ -9,6 +9,8 @@ let flash = { text: "", until: 0 };
 let grips = [];
 let bootS = 2;
 let keyRep = false;      // the key in hand is a held key's repeat
+let drag = null;      // the press in hand: what it is on, where it began, whether it has moved; null when nothing is pressed
+function dragLetGo() { drag = null; }
 let gridFocus = false;      // the session's slots were what was last pressed, so Delete means the chosen clip
 let SY = 24;      // where the tracks begin under the top bar
 let nameSpot = null;
@@ -40,7 +42,7 @@ function drawPhone() {
     click: () => openMenu(W - 132, 20, "MENU", [{ label: "FILE", pick: () => fileMenu(W - 150) }, { label: "EDIT", pick: () => editMenu(W - 150) },
       { label: "METRONOME", on: metro, pick: () => send("w_metro", metro ? 0 : 1) }, { label: "MIDI", on: midiN > 0, pick: () => setTimeout(() => midiMenu(W - 150, 20), 0) },
       ...(engine && engine.host === "move" ? [fm1Item(s), fm1HereItem()] : []),
-      { label: "RETURNS AND MASTER", on: showMaster, pick: () => { if (showMaster) select(sel.t, sel.c); else selectStrip(2); ui.ptab = 2; scrollX = 0; if (arrange) setArrange(false); } },
+      { label: "RETURNS AND MASTER", on: showMaster, pick: () => { if (showMaster) select(sel.t, sel.c); else selectStrip(2); ui.ptab = 2; rackToStart(); if (arrange) setArrange(false); } },
       { label: "HELP", pick: () => helpMenu(W - 150) }]) });
   rect(0, 19, W, 1, LINE);
   const bank = showMaster && strip >= 0, LO = bank ? sxT(strip) : t, LC = bank ? sselOf(strip) : sel.c, LT = tr(LO), lc = bank ? SCOL[strip] : c;     // (RETURNS AND MASTER on: every view's columns are A, B, MASTER, then five empty, as the Move's second bank: 279)
@@ -71,15 +73,15 @@ function drawPhone() {
     else text(x + (cw >> 1) - 2, 44, "+", GREY);
   }
   rect(0, top - 2, W, 1, LINE);
-  BOT = tabsY; kitPads = kit;
-  if (ptab === 0) { TABY = H; phoneClips(top, tabsY); }
-  else if (ptab === 1) { TABY = tabsY; drawArrange(); }
+  footAt(tabsY); stepsPads(kit);
+  if (ptab === 0) { lowerAt(H); phoneClips(top, tabsY); }
+  else if (ptab === 1) { lowerAt(tabsY); drawArrange(); }
   else if (ptab === 2) {
-    TABY = top - 2; BARY = top; STRIPY = top + 170;
+    lowerAt(top - 2, top, top + 170);
     drawBar();
     if (!showMaster) { phoneSteps(STRIPY + 3); phoneKeys(STRIPY + 46, tabsY - STRIPY - 48); }
     else if (bank) phoneSteps(STRIPY + 3);              // (a return's steps, by the track's step code on its address; no keys: it plays no notes, 279)
-  } else { TABY = top - 2; BARY = top; FG = GREY; drawClip(); FG = INK; }
+  } else { lowerAt(top - 2, top); inkTo(GREY); drawClip(); inkTo(INK); }
   drawEdit();
   rect(0, tabsY, W, 1, LINE);
   ["CLIPS", "ARRANGE", "SOUND", "NOTES"].forEach((nm, i) => button(i * (W >> 2) + 1, tabsY + 2, (W >> 2) - 2, 18, nm, ptab === i, {
@@ -154,7 +156,7 @@ function phoneKeys(y, h) {                              // something to play the
     const i = r * cols + k, p = isKit ? 36 + (curPad() & 16) + i : notes[i], x = k * cw, yy = y0 + (rows - 1 - r) * ch;
     if (p === undefined) continue;
     const label = isKit ? padLabel(p - 36) : noteName(p), down = lastPitch === p && now - trig < 120, home = !isKit && (p - (S.state[13] | 0)) % 12 === 0;
-    hit(x, yy, cw, ch, { tip: label + ". Press to play it", start: () => { lastPitch = p; trig = now; if (isKit) send("w_padsel", t, p - 36); else handDown(t, p); if (S.seq[t] === 2) dropNote(t, p); else send("w_pad", t, p, 100); return 0; },
+    hit(x, yy, cw, ch, { tip: label + ". Press to play it", start: () => { notePlayed(p); if (isKit) send("w_padsel", t, p - 36); else handDown(t, p); if (S.seq[t] === 2) dropNote(t, p); else send("w_pad", t, p, 100); return 0; },
       drag: () => {}, end: () => { handUp(t, p); if (S.seq[t] !== 2) send("w_pad", t, p, 0); } });
     if (down) fillr(x + 1, yy + 1, cw - 2, ch - 2, c); else { if (home) dith(x + 2, yy + 2, cw - 4, ch - 4, "d25", c); box(x + 1, yy + 1, cw - 2, ch - 2, lastPitch === p ? c : fade(c, 0.6)); }
     text(x + 4, yy + ((ch - 7) >> 1), fitw(label, cw - 6), down ? PAPER : INK);
@@ -181,8 +183,8 @@ function draw(ts) {
   catch (e) {
     const m = String((e && e.message) || e);
     for (let i = 0; i < 16; i++) g.restore();           // (the clip of whatever part broke: with nothing left to restore this does nothing)
-    clip = null;
-    if (m !== drawFault) { drawFault = m; drawFaults.push(m + " | " + String((e && e.stack) || "").split("\n").slice(1, 4).map((q) => q.trim()).join(" < ")); if (drawFaults.length > 20) drawFaults.shift(); pageLog("ERROR in the frame: " + ((e && e.stack) || m)); words.textContent = said = "PART OF THE SCREEN COULD NOT BE DRAWN. CMD+S STILL SAVES THE PROJECT: SAVE IT, THEN LOAD THE PAGE AGAIN."; }
+    clipTo(null);
+    if (m !== drawFault) { drawFault = m; drawFaults.push(m + " | " + String((e && e.stack) || "").split("\n").slice(1, 4).map((q) => q.trim()).join(" < ")); if (drawFaults.length > 20) drawFaults.shift(); pageLog("ERROR in the frame: " + ((e && e.stack) || m)); tellWords("PART OF THE SCREEN COULD NOT BE DRAWN. CMD+S STILL SAVES THE PROJECT: SAVE IT, THEN LOAD THE PAGE AGAIN."); }
     try {
       g.setTransform(SS, 0, 0, SS, 0, 0);
       rect(0, H - STAT, FW, STAT, REC);
@@ -192,14 +194,13 @@ function draw(ts) {
 }
 function drawAll(ts) {
   now = ts;
-  { const was = SQS;
-    SQS = showMaster && strip >= 0 ? strip : -1;        // a strip's steps and SEQ shown: the track's step code reads its clip (244)
-    void was; }                                          // (a strip's SEQ row is its own, ui.sxKind; the track's ui.seqKind is never swapped for it, so a save keeps the track's: BETA-18-REVIEW C11, 297)
+  stepsOwner();                                         // a strip's steps and SEQ shown: the track's step code reads its clip (244).
+                                                         // (A strip's SEQ row is its own, ui.sxKind; the track's ui.seqKind is never swapped for it, so a save keeps the track's: BETA-18-REVIEW C11, 297)
   holdWatch();
-  hits = []; grips = []; padRects = []; layRects = [];     // (a pad or a layer is a drop target only if it was drawn in this frame: P7, 360)
+  hits = []; grips = []; padRectsNone(); layRectsNone();     // (a pad or a layer is a drop target only if it was drawn in this frame: P7, 360)
   const boot = view === "boot" || !S;
   if (boot !== wasBoot) { wasBoot = boot; fit(); mouse = { x: -1, y: -1 }; }      // the screen's dots change size: where the mouse was means nothing now
-  W = FW; OX = 0;
+  W = FW; originTo(0);
   g.setTransform(SS, 0, 0, SS, 0, 0);                   // everything below is drawn in dots
   rect(0, 0, FW, H, PAPER);
   if (boot) inFace(MONO, drawBoot);
@@ -210,7 +211,7 @@ function drawAll(ts) {
     const bw0 = BWID = drawBrowser();
     if (infoOn()) BWID = Math.max(BWID, 150);           // the Info box needs its width though the browser is folded
     TOPX = Math.min(bw0, BWID);                         // (the upper part needs no room for the Info box: it is below)
-    OX = BWID; W = FW - BWID;                           // the rest is drawn from the browser's edge
+    originTo(BWID); W = FW - BWID;                           // the rest is drawn from the browser's edge
     layout();
     let covered = false;
     { // an expanded panel gets its whole height (the lead's Phase 1 ruling): the lower part gives way, pushed down, and
@@ -219,15 +220,15 @@ function drawAll(ts) {
       const b = !elOn() && bigDev();
       if (b && b.big.tall) {
         const want = SY + 16 + b.big.tall();
-        if (want > TABY) { TABY = Math.min(want, BOT); BARY = TABY + TABH; covered = TABY > BOT - TABH - 24; if (covered) TABY = BOT; }
+        if (want > TABY) { const y = Math.min(want, BOT); lowerAt(y, y + TABH); covered = y > BOT - TABH - 24; if (covered) lowerAt(BOT); }
       }
     }
     g.save(); g.translate(OX, 0);
     const wide = (fn) => {                              // a large view, the browser folded and the Info box open: from the folded browser's edge,
       if (bw0 >= BWID) return fn();                     // over the empty room above the Info box (the owner, 7 December 2026); the lower part stays beside the box
-      g.restore(); OX = bw0; W = FW - bw0; g.save(); g.translate(OX, 0);
+      g.restore(); originTo(bw0); W = FW - bw0; g.save(); g.translate(OX, 0);
       fn();
-      g.restore(); OX = BWID; W = FW - BWID; g.save(); g.translate(OX, 0);
+      g.restore(); originTo(BWID); W = FW - BWID; g.save(); g.translate(OX, 0);
     };
     if (bigOver()) wide(elOn() ? drawElastiBig : drawBig); else if (arrange) wide(drawArrange); else wide(drawSession);
     if (!covered) drawBottom();
@@ -236,7 +237,7 @@ function drawAll(ts) {
     feverTick(); lightTick(); zoeTick();                                        // (and FEVER DREAM moves one step a frame, however many pictures of it there were)
     drawEdit();                                         // a name being typed lies over whatever it names, the lower part too
     g.restore();
-    OX = 0; W = FW;
+    originTo(0); W = FW;
     drawRes();
     hits.push(...grips);                                // the handles, over all of it; a list that is open, over them
     drawMenu();
@@ -360,7 +361,7 @@ function touchUp(e, cancelled) {                        // true: this lift ends 
   if (!fingers.size) {
     const t = performance.now();
     if (!two.moved && !cancelled && t - two.t0 < 400) {
-      if (zoom.z > 1 && t - lastTwoTap < 450) { setZoom(1, 0, 0); menu = null; lastTwoTap = 0; }
+      if (zoom.z > 1 && t - lastTwoTap < 450) { setZoom(1, 0, 0); listLetGo(); lastTwoTap = 0; }
       else { lastTwoTap = t; if (S && view === "main" && !edit) { mouse = two.p0; openListAt(two.p0); } }
     }
     two = null;
@@ -373,7 +374,7 @@ cv.addEventListener("pointerdown", (e) => {
   cv.focus();
   if (!drag) gest.begin();                              // (another pointer while one is held: the same press, S3)
   lastPtr = e.pointerType || "mouse";
-  infoNow = true;                                       // (a press: the Info box takes what is under it at once)
+  infoAtOnce();                                       // (a press: the Info box takes what is under it at once)
   if (touchDown(e)) return;                             // a second finger: Cmd held, or the start of a two-finger gesture
   const p = at(e);
   mouse = p; shiftHeld = e.shiftKey;                    // (Shift held before this window had the keys: known by the press itself, 586)
@@ -395,10 +396,10 @@ cv.addEventListener("pointerdown", (e) => {
   const lst = finger ? under(p, (q) => q.list && q.pan) : null;     // a list a finger can scroll: the browser's, the Info box
   if (!r && finger) r = under(p, (q) => q.menu) || (lst && { x: lst.x, y: lst.y, w: lst.w, h: lst.h });     // a finger's press on something with only a list, or on a list's empty part: its hold opens the list, its drag scrolls
   if (!r) return;
-  lastPick = "";                                        // (a press chooses afresh: a point or an item pressed now, or a list's row that chooses one, sets it again)
+  pickIs("");                                        // (a press chooses afresh: a point or an item pressed now, or a list's row that chooses one, sets it again)
   if (!menu) nameSpot = r;                              // (a list's own rows are not what is named: the thing the list was opened on is)
   const onBig = !!S && view === "main" && p.y >= SY && p.y < TABY && bigOver();     // (a large view lies over the session: a press in it is on the device lane, X1)
-  if (!menu && S && view === "main" && p.x >= (p.y < TABY ? TOPX : BWID) && p.y >= SY) focusKind = p.y >= TABY || onBig ? (ui.tab === 0 || onBig ? "device" : "clip") : arrange ? "track" : p.y < SY + HEAD ? "track" : p.y < MIXY ? "clip" : "track";      // what Cmd+C means now
+  if (!menu && S && view === "main" && p.x >= (p.y < TABY ? TOPX : BWID) && p.y >= SY) focusOn(p.y >= TABY || onBig ? (ui.tab === 0 || onBig ? "device" : "clip") : arrange ? "track" : p.y < SY + HEAD ? "track" : p.y < MIXY ? "clip" : "track");      // what Cmd+C means now
   gridFocus = !menu && !!S && view === "main" && p.x >= TOPX && p.y >= SY + HEAD && p.y < MIXY && !arrange && !onBig;
   try { cv.setPointerCapture(e.pointerId); } catch {}
   mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey; altHeld = e.altKey;
@@ -432,7 +433,7 @@ cv.addEventListener("pointermove", (e) => {
 });
 function release(cancelled) {                           // a click, a second click soon after on the same thing, or the end of a drag
   const d = drag;
-  drag = null; seqLive = null;
+  drag = null; seqLiveNone();
   if (!d) return;
   if (d.busy) { cancelled = true; busyHush(); }         // (a drag that met a clip being recorded into: no drop, no click, and its end says nothing, 474)
   const r = d.r, t = performance.now(), key = r.x + "," + r.y + "," + r.w + "," + r.h;
@@ -445,11 +446,11 @@ function release(cancelled) {                           // a click, a second cli
   laneTouch(r, 0);                                      // .. and let go (529)
   if (recTurn) {                                        // values turned while Record was on: their locks are on the steps that played, and each device's own value comes back
     const pc = S ? tr(sel.t).clip : -1;
-    recTurn = false; send("w_lockrecend");
+    recTurnDone(); send("w_lockrecend");
     if (pc >= 0 && pc !== sel.c) select(sel.t, pc);      // the clip that was recorded into is the one shown, so its locks are seen
     say("RECORDED AS LOCKS IN CLIP " + (pc + 1) + " OF " + trackName(sel.t) + ", ON THE STEPS THAT PLAYED: THE DIAMONDS UNDER THE STEPS. UNDO TAKES THEM OFF.");
   }
-  recWhy = "";
+  recWhyNone();
   keep();
 }
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
@@ -462,12 +463,14 @@ cv.addEventListener("contextmenu", (e) => {             // a right-click: the li
 function openListAt(p) {                                // the right-click list of the thing at p, if it has one; a finger's hold and two-finger tap open it too
   draw(now);
   const r = under(p, (r) => r.menu || r.click || r.dbl);     // the thing on top there: something lying over a header keeps its list from opening through it
-  if (r && r.menu) { menu = null; nameSpot = r; r.menu(p); return true; }
+  if (r && r.menu) { listLetGo(); nameSpot = r; r.menu(p); return true; }
   return false;
 }
 cv.addEventListener("pointerup", (e) => { if (touchUp(e)) return; altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey || touchCmd(); release(false); touchEnd(e); });     // (what is held as the thing is let go decides: a copy, or more layers)
 cv.addEventListener("pointercancel", (e) => { if (touchUp(e, true)) return; release(true); touchEnd(e); });
 cv.addEventListener("pointerleave", (e) => { if (!drag && e.pointerType === "mouse") mouse = { x: -1, y: -1 }; });     // (a finger lifted leaves the Info box on what it touched last)
+let lastHalf = "lower";                                 // where Tab works: "upper" or "lower"
+function halfIs(h) { lastHalf = h; }
 // the half a press or a wheel turn at p acts in, made the one Tab works in (510): the browser, the Info box, the top
 // bar and a list open change nothing (the top bar's SESSION / ARRANGE / MIX make it the upper half in their own click)
 function halfAt(p) {
@@ -523,7 +526,7 @@ async function decodeSound(arrayBuffer, own = false, secs = 60) {
 // found (a project's own folder, a kit's sounds, a missing one found), which is no step of undo (docs/M0-AUDIT.md 132)
 function putSound(t, slot, data, name, ch = 1, back = false) {
   keepFile(t, slot, { t, slot, name, data: data.slice(), ch });      // (the file it had set aside, so an undo finds it: 429, 448)
-  keepSamples(); dirty = true;
+  keepSamples(); keepSoon();
   (back ? sendBack : send)("w_sample", t, slot, data, name, ch);
 }
 async function loadFile(file, asNew = false, spot = null) {      // asNew: on a kit, as one more layer of the chosen pad. spot: where on the audio track chosen (audioSpot; none: its chosen clip)
@@ -545,7 +548,7 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
       const nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
       audioInto(t, spot || ownSpot(t), nm2 + (buf.length > n ? " (ITS FIRST FOUR MINUTES)" : ""), (at) => {
         keepFile(t, at, { t, slot: at, name: nm2, data: data.slice(), ch });
-        keepSamples(); dirty = true;
+        keepSamples(); keepSoon();
         send("w_sample", t, at, data, nm2, ch);
       });
       return;                                           // (said as it lands: soundLandWatch. The words here named a clip this function no longer knew, and so said the file could not be read: 591)
@@ -554,7 +557,7 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
     if (wavesLike(model.tracks[t])) {             // WAVES: into one of its sixteen, which the oscillator last touched then reads as its table (docs/DEVICES-PLAN.md 5.3)
       const o = wvOsc, place = wvPlace(t, o);
       keepFile(t, place, { t: t, slot: place, name, data: data.slice(), ch, rate: buf.rate || 0 });
-      keepSamples(); dirty = true;
+      keepSamples(); keepSoon();
       send("w_sample", t, place, data, name, ch, buf.rate || 0);
       wvSetTab(o, WVBUILT + place);
       say("LOADED " + name + " INTO SOUND " + (place + 1) + ": OSCILLATOR " + "AB"[o] + "'S TABLE, CUT INTO " + (par.get(64) && val(par.get(64)) ? "64 CYCLES AT ITS PITCH." : "FRAMES OF 2048 SAMPLES."));
@@ -563,7 +566,7 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
     const slot = T.type !== 2 ? poolSlot(t) : asNew ? layNew(t, curPad()) : curSlot(t);       // a kit: the chosen pad's chosen layer, or one more layer on that pad
     if (slot < 0) return;
     keepFile(t, slot, { t: t, slot, name, data: data.slice(), ch });
-    keepSamples(); dirty = true;
+    keepSamples(); keepSoon();
     send("w_sample", t, slot, data, name, ch);
     say("LOADED " + name + (T.type === 2 ? " INTO " + slotWords(t, slot) : "") + (ch === 2 ? ", IN STEREO" : ""));
   } catch (err) { say("COULD NOT READ " + file.name.toUpperCase().slice(0, 40)); }
@@ -573,6 +576,7 @@ async function loadFile(file, asNew = false, spot = null) {      // asNew: on a 
 // sounds as always
 const fileOnStrip = (file, s = strip) => say(SNAME[s] + " HOLDS EFFECTS AND MODULATORS ONLY: " + String(file.name).toUpperCase().slice(0, 40) + " IS NEITHER.");
 let pickNew = false;                                    // the picker was opened for one more layer
+function pickSound(more = false) { pickNew = more; picker.click(); }
 picker.addEventListener("change", () => { loadFile(picker.files[0], pickNew); pickNew = false; picker.value = ""; });
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("dragover", (e) => { if (S && view === "main") { const p = at(e); if (p.x !== mouse.x || p.y !== mouse.y) mouse = p; } });      // (so the folder a file is held over shows, as it does for a sound carried from a sampler)
@@ -596,7 +600,7 @@ addEventListener("drop", (e) => {
   }
   if (S && model && showMaster && strip >= 0 && files[0] && !/\.(fizzsnd|fizzlib)$/i.test(files[0].name)) return fileOnStrip(files[0]);     // (a return or the master shown: X3, 352)
   if (S && model && isZones(sel.t) && !/\.(fizzsnd|fizzlib)$/i.test(files[0] ? files[0].name : "")) return zonesLoadFiles(sel.t, files);
-  if (S && model && isWaves(sel.t) && wvDropAt) for (const [dx, dy, dw, dh, o] of wvDropAt) if (mouse.x >= dx && mouse.x < dx + dw && mouse.y >= dy && mouse.y < dy + dh) wvOsc = o;      // let go on an oscillator: its table
+  if (S && model && isWaves(sel.t) && wvDropAt) for (const [dx, dy, dw, dh, o] of wvDropAt) if (mouse.x >= dx && mouse.x < dx + dw && mouse.y >= dy && mouse.y < dy + dh) wvOscTo(o);      // let go on an oscillator: its table
   const t = S && model && view === "main" && files[0] && !/\.(fizzsnd|fizzlib)$/i.test(files[0].name) && !isInstrument(files[0].name) ? dropTrack() : -1, spot = t >= 0 && tr(t).type === 3 ? audioSpot(t) : null;      // let go over an audio track: there, as a sound from the browser is (565)
   if (spot && (t !== sel.t || showMaster)) select(t, Math.max(0, Math.min(15, tr(t).clip)));
   loadFile(files[0], false, spot);
@@ -621,7 +625,7 @@ async function filesToLib(files) {
     } catch { why = "IT COULD NOT BE READ."; }
   }
   libFresh();
-  if (done) { ui.bopen = true; bplace = 1; bpath[1] = folder; bsel = bseek = "sample" + last.replace(/\.wav$/, "").toUpperCase(); keep(); }
+  if (done) { ui.bopen = true; browPlace(1); bpath[1] = folder; browSeek("sample" + last.replace(/\.wav$/, "").toUpperCase()); keep(); }
   say((done ? "COPIED " + done + (done > 1 ? " SOUNDS" : " SOUND") + " TO MY SAMPLES ON " + libWhere().toUpperCase() + (folder ? ", IN " + folder.toUpperCase() : "") + "." : "NOTHING WAS COPIED.") + (done < sounds.length ? " " + (sounds.length - done) + " COULD NOT BE: " + why : ""));
 }
 // Cmd+E (608): the chosen items, one or several (as Delete takes them), split where the playhead is, as SPLIT HERE splits one; several are one step of undo
@@ -646,16 +650,17 @@ function keyDup(many, one) {
   say("CHOOSE A CLIP OR AN ITEM TO DUPLICATE IT.");
 }
 const KEYS = "awsedftgyhujk";
+function octBy(d) { kbOct = Math.max(-2, Math.min(3, kbOct + d)); }
 let kbOct = 0;                                          // how many octaves off C3 the computer's keys play
 addEventListener("keydown", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; shiftHeld = e.shiftKey; keyRep = !!e.repeat; }, true);
 addEventListener("pointerdown", () => { keyRep = false; }, true);
 addEventListener("keyup", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; shiftHeld = e.shiftKey; }, true);
 addEventListener("keydown", (e) => {
   if (!drag) gest.begin();                              // (a key while a press is held goes on with the press's step of undo: one press to let-go is one step, BETA-18-REVIEW-6 S3)
-  if (e.key === "Escape" && drag && carry && carry.clip) { const q = carry.clip; carry = null; drag.dead = true; say(clipName(q.t, q.k) + " OF " + trackName(q.t) + " STAYS WHERE IT WAS."); return; }      // (a clip carried: nothing moved, 369; the press dead, S1; whatever keys are held, an Alt copy-drag's too, 433)
+  if (e.key === "Escape" && drag && carry && carry.clip) { const q = carry.clip; carryLetGo(); drag.dead = true; say(clipName(q.t, q.k) + " OF " + trackName(q.t) + " STAYS WHERE IT WAS."); return; }      // (a clip carried: nothing moved, 369; the press dead, S1; whatever keys are held, an Alt copy-drag's too, 433)
   if ((e.metaKey || e.ctrlKey) && S && view === "main") {       // Command or Control: undo, redo, save
     const k = e.key.toLowerCase();
-    if (k === "z") { e.preventDefault(); gest.begin(); send("w_undo", e.shiftKey ? 1 : 0); resyncAt = performance.now() + 300; say(e.shiftKey ? "REDO" : "UNDO"); }
+    if (k === "z") { e.preventDefault(); gest.begin(); send("w_undo", e.shiftKey ? 1 : 0); resyncSoon(); say(e.shiftKey ? "REDO" : "UNDO"); }
     else if (k === "s") { e.preventDefault(); saveProject(); }
     else if (k === "c" && !edit) { e.preventDefault(); copyChosen(); }
     else if (k === "x" && !edit) {                     // the chosen steps, or the chosen clip when the slots were what was last pressed (as Delete's rule: 366)
@@ -693,9 +698,9 @@ addEventListener("keydown", (e) => {
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && ((!sxOn && tr(sel.t).type === 3) || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip
   if (focusKind === "browser" && !menu && ui.bopen && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); browKey(e.key); return; }
   if (e.key === "Escape" && focusKind === "browser" && !menu && (kitHear || hearSrc)) { if (!kitTryCancel()) { hearStop(); say("STOPPED."); } return; }
-  if (e.key === "Escape" && !menu && !askBox && rendering) { renderStop = true; return; }      // an export called off (599)
+  if (e.key === "Escape" && !menu && !askBox && rendering) { renderCallOff(); return; }      // an export called off (599)
   if (e.key === "Escape" && !menu && !askBox && !bakeWin && !mapping && (proj.arrMany.length || proj.noteMany)) { itemsLetGo(); notesLetGo(); say("NONE OF THEM IS CHOSEN NOW."); return; }
-  if (e.key === "Escape") { if (menu) menu = null; else if (askBox) { askBox = null; say("NOT DONE."); } else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockNone(); send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
+  if (e.key === "Escape") { if (menu) listLetGo(); else if (askBox) { askLetGo(); say("NOT DONE."); } else if (bakeWin) { bakeLetGo(); say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockNone(); send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
   if ((e.key === "Delete" || e.key === "Backspace") && !arrange && gridFocus && focusKind === "clip") { e.preventDefault(); if (sxOn) deleteClip(sxT(strip), sselOf(strip)); else deleteClip(sel.t, sel.c); return; }      // the chosen clip, when the slots were what was last pressed: a return's or the master's too (BETA-18-REVIEW-3 U2, 325)
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && lastPick === "points" && proj.selPts && proj.selPts.pos.size) { e.preventDefault(); if (arrWriting()) return say(WRITING_WHY.toUpperCase() + "."); arrPointsDel(); return; }      // the chosen points (530)
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && ((lastPick === "point" && !(proj.selPt && lanePts(proj.selPt.t, proj.selPt.id).some((q) => q[0] === proj.selPt.pos))) || (lastPick === "item" && !arrChosen()))) {      // the timeline last pressed, its chosen thing gone since (an undo): nothing taken, neither on the timeline nor elsewhere (BETA-18-REVIEW-6 S4)
@@ -736,8 +741,8 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     const len = sxOn ? stepTop(loT(), loC()) : S.steps[0] | S.steps[1] << 8, s2 = lockStep + (e.key === "ArrowRight" ? 1 : -1);     // (a strip's: its own clip's steps, 267)
     if (s2 < 0 || s2 >= len) { say("STEP " + (lockStep + 1) + " IS THE " + (s2 < 0 ? "FIRST" : "LAST") + " OF THE CLIP."); return; }
-    if (e.shiftKey) { if (!lockSet.has(s2)) lockPick(s2, true); else lockStep = s2; } else { lockNone(); lockPick(s2, false); }
-    stepPg = s2 >> 4; pgFollow = false;
+    if (e.shiftKey) { if (!lockSet.has(s2)) lockPick(s2, true); else lockLast(s2); } else { lockNone(); lockPick(s2, false); }
+    pageTo(s2 >> 4);
     send("w_lockstep", sel.c, lockStep);
     const nl = sxOn ? (clipOf(model, loT(), loC()).locks || []).filter((l) => l[0] === s2).length : S.steps[4 + s2 * 4 + 3] | 0;
     say(lockSet.size > 1 ? lockWords() + " CHOSEN: A VALUE TURNED IS LOCKED ON EACH." : "STEP " + (s2 + 1) + " CHOSEN FOR LOCKS" + (nl ? ": IT HAS " + nl + (nl > 1 ? " LOCKS." : " LOCK.") : "."));
@@ -748,22 +753,22 @@ addEventListener("keydown", (e) => {
     const s = strip, k = sselOf(s);
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       const right = e.key === "ArrowRight";
-      if (!right && s === 0) { select(7, k); focusKind = "clip"; gridFocus = true; return arrowSaid(7, k); }
+      if (!right && s === 0) { select(7, k); focusOn("clip"); gridFocus = true; return arrowSaid(7, k); }
       const s2 = s + (right ? 1 : -1);
       if (s2 < 0 || s2 >= nStrips()) return say(SNAME[s] + " IS THE LAST COLUMN.");
-      selectStrip(s2, k); focusKind = "clip"; gridFocus = true; return stripArrowSaid(s2, k);
+      selectStrip(s2, k); focusOn("clip"); gridFocus = true; return stripArrowSaid(s2, k);
     }
     const k2 = Math.max(0, Math.min(7, k + (e.key === "ArrowDown" ? 1 : -1)));
     if (k2 === k) return;
-    selectStrip(s, k2); focusKind = "clip"; gridFocus = true;
+    selectStrip(s, k2); focusOn("clip"); gridFocus = true;
     return stripArrowSaid(s, k2);
   }
   if (e.key.startsWith("Arrow") && !arrange && !menu && (focusKind === "clip" || focusKind === "track")) {
     e.preventDefault();
-    if (e.key === "ArrowRight" && sel.t === 7 && nStrips() > 0) { selectStrip(0, sel.c); focusKind = "clip"; gridFocus = true; return stripArrowSaid(0, sel.c); }      // (from track 8 to return A, when the returns are shown: P8)
+    if (e.key === "ArrowRight" && sel.t === 7 && nStrips() > 0) { selectStrip(0, sel.c); focusOn("clip"); gridFocus = true; return stripArrowSaid(0, sel.c); }      // (from track 8 to return A, when the returns are shown: P8)
     const t2 = Math.max(0, Math.min(7, sel.t + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0))), c2 = Math.max(0, Math.min(7, sel.c + (e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0)));
     if (t2 === sel.t && c2 === sel.c) return;
-    select(t2, c2); focusKind = "clip"; gridFocus = true;
+    select(t2, c2); focusOn("clip"); gridFocus = true;
     return arrowSaid(t2, c2);
   }
   if (e.key === "Enter" && !arrange && !menu && focusKind === "clip" && lockStep < 0 && sxOn) {     // a strip's chosen clip: launched, or stopped if it plays (267)
@@ -788,7 +793,7 @@ addEventListener("keydown", (e) => {
     return;
   }
   if ((e.key === "z" || e.key === "x") && !e.repeat) {   // Z and X: the computer's keys an octave down or up, as in Live
-    kbOct = Math.max(-2, Math.min(3, kbOct + (e.key === "x" ? 1 : -1)));
+    octBy(e.key === "x" ? 1 : -1);
     say("THE KEYS A TO K NOW PLAY FROM " + noteName(kbBase() + 12 * kbOct) + ". Z IS AN OCTAVE DOWN, X AN OCTAVE UP.");
     return;
   }
@@ -802,12 +807,12 @@ addEventListener("keydown", (e) => {
   const code = e.code || e.key;
   if (i < 0 || e.repeat || held.has(code)) return;
   const kit = tr(sel.t).type === 2, pitch = (kit ? 36 + rackBank * 16 : kbBase() + 12 * kbOct) + i;      // a kit: the pads of the bank shown
-  lastPitch = pitch;
+  noteIs(pitch);
   if (kit) send("w_padsel", sel.t, pitch - 36);
   held.set(code, [sel.t, pitch]);
   handDown(sel.t, pitch);
   if (S.seq[sel.t] === 2) { dropNote(sel.t, pitch); return; }     // into the polygon
-  trig = now;
+  noteFlash();
   send("w_pad", sel.t, pitch, 100);
 });
 addEventListener("keyup", (e) => { const h = held.get(e.code || e.key); if (h) { held.delete(e.code || e.key); handUp(h[0], h[1]); send("w_pad", h[0], h[1], 0); } });

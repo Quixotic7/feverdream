@@ -156,6 +156,9 @@ const mapOfDv = (dv) => dv === 1 ? seqPar : dv === 2 ? par : dv === 3 ? mix : dv
 // while it is held (recTurn: so the release can tell the engine the hand has let go).
 const LOCKDV = new Set([2, 4, 5, 10, 11, 12, 18, 19, 20, 21]), recArmed = () => !!S && (S.state[8] & 2) > 0;
 let recTurn = false, recStep = -1, recWhy = "";
+function recStepNow() { recStep = tr(sel.t).step; }     // the step the hand has been recorded on
+function recTurnDone() { recTurn = false; }
+function recWhyNone() { recWhy = ""; }                  // the next drag says again why it records nothing
 // Record is on and a value is turned: is it being recorded? Said either way, once a drag, so a turn that records
 // nothing says why (docs/M0-AUDIT.md 111)
 function recCheck(dv, p) {
@@ -214,7 +217,7 @@ function setPar(dv, p, v) {
   p.v = v;
   if (drag) inHand.set(dv + ":" + p.id, { dv, id: p.id, v });
   else clickHand.set(dv + ":" + p.id, { dv, id: p.id, v, until: performance.now() + 500 });
-  if (recCheck(dv, p)) { recTurn = true; recStep = tr(sel.t).step; }
+  if (recCheck(dv, p)) { recTurn = true; recStepNow(); }
   const nv = p.kind === 0 ? v : Math.round(p.min + v * (p.max - p.min));
   if (dv === 2 && isEvil(sel.t) && p.id >= 1 && p.id < 22 && (p.id - 1) % 7 === 0 && nv === 7) {     // EVIL's OWN chosen, never drawn: the shape is drawn in and DEPTH goes to 100 % (core/cmd.c): said (review F7)
     const k = (p.id - 1) / 7, B = (find(model.tracks[sel.t].devices, "src") || {}).blob || [], d = par.get(EV.PAL(k, 3));
@@ -690,7 +693,7 @@ function modStrip(x, y, h, glue) {                      // glued to the bar: the
     if (j < n) {
       const over = hit(lx, ly, lw, 11, { tip: modName(j) + (onj ? "" : ", switched off") + (me ? ", shown. Right-click for its list: MAP, SAVE AS A PRESET, SWITCH OFF, REPLACE, MOVE, REMOVE" : ". Click to show it; right-click for its list") + "; drag it into the browser to save it as a preset of yours",
         click: () => { ui.modSel = j; keep(); say(modName(j) + (onj ? "." : ", SWITCHED OFF.") + " IT MOVES " + mapRows(ML_MOD, j).length + "."); }, menu: (pt) => modSlotMenu(j, pt.x, pt.y),
-        drag: () => { carry = { label: modName(j), save: true }; }, end: () => { carry = null; }, drop: () => mouse.x < BWID ? savePresetAsk(96 + j) : say("LET " + modName(j) + " GO OVER THE BROWSER TO SAVE IT AS A PRESET OF YOURS.") });      // (dragged into the browser: a preset, 9.3)
+        drag: () => { carryUp({ label: modName(j), save: true }); }, end: () => { carryLetGo(); }, drop: () => mouse.x < BWID ? savePresetAsk(96 + j) : say("LET " + modName(j) + " GO OVER THE BROWSER TO SAVE IT AS A PRESET OF YOURS.") });      // (dragged into the browser: a preset, 9.3)
       fillr(lx, ly, lw, 11, me ? (onj ? cj : GREY) : OFF);
       if (over) box(lx, ly, lw, 11, INK);
       text(lx + 4, ly + 2, (j + 1) + " " + MOSH[kj], me ? PAPER : onj ? cj : GREY);
@@ -793,8 +796,8 @@ function rackLoads(t) {                                 // every rack of yours, 
     ...fxRackRows(t).map((r) => ({ ...r, label: "EFFECTS RACK  " + r.label.replace(/  EFFECTS$/, "") }))];      // (281)
 }
 function rackBarMenu(t) {
-  seldev = "track";
-  devMenuAt = { x: mouse.x, y: mouse.y };
+  chooseDevice("track");
+  devMenuHere();
   const loads = rackLoads(t), ty = tr(t).type;
   openMenu(mouse.x, mouse.y, trackName(t) + " > RACK", [
     { label: "SAVE RACK", tip: "The whole track, its instrument or kit with its effects, MIDI effects, modulators and macros, kept under a name as yours: in the browser for any project", pick: () => rackSave(t) },
@@ -806,8 +809,8 @@ function rackBarMenu(t) {
 // into the browser saves it as a rack; a rack of yours dropped on it loads; a right-click lists the rest
 function rackHit(x, y, w, h, t) {
   hit(x, y, w, h, { tip: "The track " + trackName(t) + " as a rack. Click to choose it whole; drag it into the browser to save it as a rack of yours; drop a rack of yours on it to load it; right-click to save, load or name it",
-    click: () => { seldev = "track"; say(trackName(t) + " IS CHOSEN WHOLE, AS A RACK. DRAG IT INTO THE BROWSER TO SAVE IT; RIGHT-CLICK FOR MORE."); },
-    drag: () => { seldev = "track"; carry = { label: trackName(t) + " RACK", rack: t }; }, end: () => { carry = null; },
+    click: () => { chooseDevice("track"); say(trackName(t) + " IS CHOSEN WHOLE, AS A RACK. DRAG IT INTO THE BROWSER TO SAVE IT; RIGHT-CLICK FOR MORE."); },
+    drag: () => { chooseDevice("track"); carryUp({ label: trackName(t) + " RACK", rack: t }); }, end: () => { carryLetGo(); },
     drop: () => { if (mouse.x < BWID) rackSave(t); else say("LET IT GO OVER THE BROWSER TO SAVE IT AS A RACK."); },
     menu: () => rackBarMenu(t) });
 }
@@ -847,7 +850,7 @@ function macStrip(x, y, h, glue) {
   };
   button(x + MW - 30, y + 2, 24, 10, "+ 8", false, { tip: n < 16 ? "Eight more macros: " + Math.min(16, n + 8) + " of 16" : "A track has at most sixteen macros", click: () => count(n + 8) }, n < 16 ? TOPC : DIM);
   button(x + MW - 44, y + 2, 12, 10, "-", false, { tip: n > 2 ? "Two fewer macros: " + (n - 2) + " of 16. The two taken away let go of what they hold" : "A track has at least two macros", click: () => count(n - 2) }, n > 2 ? TOPC : DIM);
-  FG = TOPC;
+  inkTo(TOPC);
   for (let i = 0; i < n; i++) {
     const cx = x + 5 + (i % cols) * MCW, cy = top + Math.floor(i / cols) * ch, w = MCW - 2, me = on && mapping.src === i, v = (T.mac || [])[i] || 0, name = macName(i);
     const reach = mapsOf().filter((m) => m[2] === ML_MAC && m[3] === i).length, lab = fitw(name, w - 2);
@@ -875,6 +878,7 @@ const LYW = 184, LYOWN = 52, LAYDEF = [LAY_UNITY, 0, 1, 1, 0, 0, 0], LAY_AFTER_M
 const PMTIP = ["Stack: every layer sounds on every hit", "Velocity: a layer sounds for hits inside its own range of how hard; FADE crosses one into the next where two ranges meet", "Cycle: one layer a hit, each in its turn; the turn begins again when the transport starts",
   "Random: one layer a hit, drawn by the layers' chances; NO REPEAT never draws the same one twice running", "Morph: the MORPH knob moves through the layers in their order, crossing each into the next. It can be held by a macro, and locked on a step",
   "Sequence: every layer sounds, each as long after the hit as its own bar says, up to five seconds: one, then the next"];
+function layRectsNone() { layRects = []; }
 let layRects = [], laySeen = { key: "", n: new Uint8Array(NLAY) };
 const layLit = new Float64Array(NLAY), layHand = new Map();
 // a pad's device that is an instrument from outside (core/device.h, FD_DEV_PAD): it holds a sound of its own, and goes by its name
@@ -953,8 +957,8 @@ function layStrip(x, y, h, glue, t, pad) {              // returns its width
       const aim = carrying && mouse.x - OX >= x0 - 2 && mouse.x - OX < x0 + 174 && mouse.y >= ry - 2 && mouse.y < ry - 2 + rp;
       const over = hit(x0 - 2, ry - 2, 176, rp, { tip: hollow ? "Pad " + (pad + 1) + " holds nothing. Drop a sound on it from the browser, or click for a drum synth or a sound file" : "One more layer on pad " + (pad + 1) + ", " + (n + 1) + " of " + NLAY + ". Drop a sound here from the browser, or click for a drum synth or a sound file",
         click: () => openMenu(gx + x0 + 12, ry + 9, hollow ? "PAD " + (pad + 1) : "LAYER " + (n + 1), [
-          { label: "DRUM SYNTH", tip: "A drum synth" + (hollow ? " on this pad" : " as one more layer"), pick: () => { const s2 = hollow ? pad : layNew(t, pad); if (s2 < 0) return; seldev = "sound"; send("w_padsrc", t, s2, 1, (pad + n) % 8); say(hollow ? "PAD " + (pad + 1) + " HOLDS A DRUM SYNTH." : "LAYER " + (n + 1) + " OF PAD " + (pad + 1) + " IS A DRUM SYNTH."); } },
-          { label: "A SOUND FILE", tip: "Choose a sound file from this computer" + (hollow ? " for this pad" : " as one more layer"), pick: () => { seldev = "sound"; pickNew = !hollow; picker.click(); } }]) });
+          { label: "DRUM SYNTH", tip: "A drum synth" + (hollow ? " on this pad" : " as one more layer"), pick: () => { const s2 = hollow ? pad : layNew(t, pad); if (s2 < 0) return; chooseDevice("sound"); send("w_padsrc", t, s2, 1, (pad + n) % 8); say(hollow ? "PAD " + (pad + 1) + " HOLDS A DRUM SYNTH." : "LAYER " + (n + 1) + " OF PAD " + (pad + 1) + " IS A DRUM SYNTH."); } },
+          { label: "A SOUND FILE", tip: "Choose a sound file from this computer" + (hollow ? " for this pad" : " as one more layer"), pick: () => { chooseDevice("sound"); pickSound(!hollow); } }]) });
       layRects.push({ pad, i: hollow ? 0 : -1, x: OX + x0 - 2, y: ry - 2, w: 176, h: rp });
       if (isAdd) { fillr(x0, ry - 1, 10, 9, OFF); mid(x0, 10, ry, "+", over || aim ? INK : DIM); text(x0 + 13, ry, "DROP A SOUND HERE", over || aim ? INK : DIM); }
       else { mid(x0, 10, ry, i + 1, over || aim ? INK : GREY); if (over && !carrying) text(x0 + 13, ry, "+", DIM); }     // every empty row takes a drop or a click: the sound becomes the next layer, whichever row it was
@@ -970,10 +974,10 @@ function layStrip(x, y, h, glue, t, pad) {              // returns its width
       { label: mute ? "LET IT SOUND" : "MUTE", pick: () => { laySet(t, pad, i, d, 4, mute ? 0 : 1); say(nm + (mute ? " SOUNDS AGAIN." : " MUTED.")); } },
       { label: n > 1 ? "TAKE THE LAYER AWAY" : "EMPTY THE PAD", tip: n > 1 ? "Layer " + (i + 1) + " goes, and those after it move up. This cannot be undone" : "The pad's only layer: the pad is emptied, and keeps its routing. This cannot be undone", pick: () => layRemove(t, pad, i) }]);
     hit(x0 - 2, ry - 2, 176, rp, { tip: what + (full ? ", a drum " + (d.type === 22 ? "synth" : "sampler") : ": it holds nothing; drop a sound on it") + (on ? ". Its device is the one shown" : ". Click to show its device") + ". Right-click to hear it alone, mute it or take it away",
-      start: () => { layChoose(t, pad, i); seldev = "sound"; itemLetGo(); say("LAYER " + (i + 1) + ", " + nm + "."); return 0; }, menu });
+      start: () => { layChoose(t, pad, i); chooseDevice("sound"); itemLetGo(); say("LAYER " + (i + 1) + ", " + nm + "."); return 0; }, menu });
     layRects.push({ pad, i, x: OX + x0 - 2, y: ry - 2, w: 176, h: rp });
     const o0 = hit(x0, ry - 1, 10, 9, { tip: what + ". Press to hear it alone, whatever the mode, and show its device",
-      start: () => { layChoose(t, pad, i); seldev = "sound"; itemLetGo(); hear(); say(full ? nm + ", ALONE." : "LAYER " + (i + 1) + ": EMPTY."); return 0; }, end: quiet, menu });
+      start: () => { layChoose(t, pad, i); chooseDevice("sound"); itemLetGo(); hear(); say(full ? nm + ", ALONE." : "LAYER " + (i + 1) + ": EMPTY."); return 0; }, end: quiet, menu });
     fillr(x0, ry - 1, 10, 9, lit ? INK : on ? c : OFF); mid(x0, 10, ry, i + 1, lit || on ? PAPER : o0 ? INK : DIM);
     text(x0 + 13, ry, fitw(nm, 58), mute || !full ? GREY : on ? INK : DIM);
     if (d && d.type === 22) { rect(x0 + 74, ry + 1, 5, 1, DIM); rect(x0 + 74, ry + 5, 5, 1, DIM); rect(x0 + 73, ry + 2, 1, 3, DIM); rect(x0 + 79, ry + 2, 1, 3, DIM); }     // a drum synth, not a sample: a small ring
@@ -1062,9 +1066,9 @@ function drawMapList(top, bot, w, max) {                // in the browser's plac
     const o2 = hit(13, y - 2, X2 - 15, RH, { tip: sn + (mine ? ", the source being mapped" : ". Click to map this one instead"), click: () => { if (!mine) { mapping = { layer, src: m[3], t }; say("MAPPING " + sn + "."); } } });
     text(X1, y, fitw(sn, X2 - X1 - 2), o2 && !mine ? INK : c);
     const o3 = hit(X2 - 2, y - 2, X4 - X2 - 2, RH, { tip: row.value + " of " + row.where + ". Click to show it among the devices", click: () => {
-      if (row.pad >= 0) { lastPitch = 36 + row.pad; send("w_padsel", t, row.pad); }
+      if (row.pad >= 0) { noteIs(36 + row.pad); send("w_padsel", t, row.pad); }
       if (d.role === "layer" || d.role === "pad") layChoose(t, row.pad, Math.max(0, laysOf(t, row.pad).indexOf(d)));
-      seldev = d.role === "strip" ? "strip" : d.role === "ins" ? "ins" + d.at : d.role === "mix" ? "mix" : "sound";
+      chooseDevice(d.role === "strip" ? "strip" : d.role === "ins" ? "ins" + d.at : d.role === "mix" ? "mix" : "sound");
       say(row.value + " OF " + row.where + ".");
     } });
     text(X2, y, fitw(row.where, X3 - X2 - 2), off ? GREY : o3 ? INK : DIM); text(X3, y, fitw(row.value, X4 - X3 - 2), off ? GREY : o3 ? INK : DIM);

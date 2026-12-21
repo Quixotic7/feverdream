@@ -6,7 +6,17 @@ let bfolderOver = null;
 // ---------------------------------------------------------------- the browser: what can be loaded, down the left
 // Double-click a thing to load it on the chosen track, or drag it to a track. It folds to a rail, and its right edge
 // is a handle.
-let bscroll = 0, bsel = "", carry = null, bseen = false;
+let bscroll = 0, bsel = "", bseek = "", carry = null, bseen = false;
+// A row of the list is chosen by its key, its kind and its name. Chosen by its name from elsewhere it is brought into view too, once its folder
+// has been read; chosen by the arrow keys, as little as will do
+function browChoose(key) { bsel = key; }
+function browSeek(key) { bsel = bseek = key; }
+function browPlace(n) { bplace = n; }                   // which of the places samples are in
+function browFindNone() { bfind = ""; }
+function browTop() { bscroll = 0; }
+function browStep(key) { bsel = bkeep = key; }
+function carryUp(what) { carry = what; }               // something is carried: its label, and what it is
+function carryLetGo() { carry = null; }
 // the box that finds a thing by name: a field of the page's own, out of sight, that takes the typing
 const findIn = document.createElement("input");
 findIn.type = "text"; findIn.maxLength = 20; findIn.spellcheck = false; findIn.autocapitalize = "characters";
@@ -271,7 +281,7 @@ async function fetchMoveKit(rel, label) {
 }
 async function loadMoveKit(rel, label, t) {
   if (tr(t).type !== 2) return say(trackName(t) + " IS NOT A KIT. A KIT GOES ON A KIT TRACK.");
-  const seq = ++kitSeq, k = await fetchMoveKit(rel, label);
+  const seq = kitSeqNext(), k = await fetchMoveKit(rel, label);
   if (k && seq === kitSeq) loadKit(k, t);
 }
 async function loadFar(t, url, file, label) {           // a file of the Move's, from a page whose engine is here: fetched, then loaded as this computer's own would be
@@ -354,7 +364,7 @@ const bunf = new Set();                                // the instruments unfold
 // A device's sounds shown in the browser (docs/M0-AUDIT.md 105): the instruments, that one unfolded, the sound in use chosen and in view
 function showPresets(t) {
   const T = tr(t), e = ENGINES[T.engine], own = devName(t), key = own && library.presets.some((q) => q.name === own) ? e + " preset" + own : e + " sound" + PRESETS[T.engine][T.preset || 0];
-  ui.bopen = true; browseTo("INSTRUMENTS"); bfind = ""; findIn.value = ""; bunf.add(e); bsel = bseek = key; keep();
+  ui.bopen = true; browseTo("INSTRUMENTS"); bfind = ""; findIn.value = ""; bunf.add(e); browSeek(key); keep();
   say(e + "'S SOUNDS ARE IN THE BROWSER: " + (PRESETS[T.engine].length) + " OF ITS OWN" + (own ? ", AND YOURS." : "."));
 }
 function browseTo(cat) { if (bcat !== cat) { bcat = cat; bscroll = 0; } ui.bcat = cat; }
@@ -586,14 +596,14 @@ function drawHear(x, y, w, h, c, it) {                  // the player: the thing
 function browserDrop(it, t, s) {
   if (s >= 0) { selectStrip(s); return loadOn(it, sxT(s)); }     // a return's or the master's column, or its lane shown: onto it, as its menu's LOAD; what it cannot hold refused in words (BETA-18-REVIEW C12, B12, 297)
   if (t < 0) return; const at = t === sel.t ? (it.kind === "midi effect" ? mfxAt() : insertAt()) : -1, pr = t === sel.t && padRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
-  if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); layChoose(t, pr.l, 0); }       /* let go over a pad of the drum rack: that pad takes it, as its first layer */
+  if (pr) { noteIs(36 + pr.l); send("w_padsel", t, pr.l); layChoose(t, pr.l, 0); }       /* let go over a pad of the drum rack: that pad takes it, as its first layer */
   const padish = it.kind === "sample" || it.kind === "drum synth" || (it.tag === "PAD" && String(it.kind).endsWith(" preset"));
   const lr = t === sel.t && !pr && padish && layRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
-  if (lr) { seldev = "sound"; if (lr.i < 0) { if (layNew(t, lr.pad) < 0) return; } else layChoose(t, lr.pad, lr.i); }       /* let go over a layer of the chosen pad: that layer takes it; over the row past the last, it is one more layer */
+  if (lr) { chooseDevice("sound"); if (lr.i < 0) { if (layNew(t, lr.pad) < 0) return; } else layChoose(t, lr.pad, lr.i); }       /* let go over a layer of the chosen pad: that layer takes it; over the row past the last, it is one more layer */
   if (it.kind === "sample" && tr(t).type === 3) {       // onto an audio track: where it is let go, a slot, an item or a place on the timeline (565)
     const q = audioSpot(t);
     if (!q) return say(arrange ? WRITING_WHY.toUpperCase() + "." : "THAT SLOT OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PUT IN IT.");
-    spotNow = q; loadOn(it, t, at); spotNow = null; return;
+    atSpot(q, () => loadOn(it, t, at)); return;
   }
   if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); loadOn(it, t, at);
 }
@@ -729,7 +739,7 @@ function drawBrowser() {                                // returns its width
   const chosen = items.find((it) => !it.head && it.kind + it.label === bsel), ph = chosen && chosen.hear ? (chosen.mk ? 62 : 50) : 0;
   const ly = y + 1, lh = bot - ly - 2 - ph, total = items.length * RH;
   bscroll = Math.max(0, Math.min(Math.max(0, total - lh), bscroll));
-  clip = { x: rx, y: ly, w: rw + 2, h: lh };
+  clipTo({ x: rx, y: ly, w: rw + 2, h: lh });
   bfolderOver = null;
   if (bseek) {                                          // a row asked for by name is brought into view, once its folder has been read
     const i = items.findIndex((it) => !it.head && it.kind + it.label === bseek);
@@ -758,7 +768,7 @@ function drawBrowser() {                                // returns its width
       : it.act ? hit(rx, iy, rw - 2, RH, { tip: it.tip || it.label, click: () => { bsel = key; it.act(); }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}) })
       : hit(rx, iy, rw - 2, RH, { tip: it.label + ", " + it.kind + (it.tag ? ", " + it.tag.toLowerCase() : "") + (mk && mk.r ? ", " + mk.r + (mk.r > 1 ? " stars" : " star") : "") + (mk && mk.t.length ? ", tagged " + mk.t.join(", ") : "") + (it.utags && it.utags.length ? ", tagged " + it.utags.join(", ") : "")
         + (it.fold != null ? ". The triangle " + (it.fold ? "folds its sounds away" : "unfolds its sounds") : "") + (it.kit && shownT() < 0 ? ". A kit is heard on a kit track: choose one to hear it there. A double-click or a drag onto a kit track loads it" : it.kit ? ". A click hears it on " + (names[sel.t] || "") + " playing its clip" + (ui.hear === false ? ", while PREVIEW is on" : "") + "; a click again or Escape gives back the track's own pads; a double-click, Enter or a drag keeps it" : ". Double-click or Enter to load it on " + (SQS >= 0 ? SNAME[SQS] : names[sel.t] || "") + ", or drag it to a track") + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : "") + ". Up and down go through the list" + (it.menu ? ". Right-click for more" : ""),
-      click: () => { clearTimeout(renameWait); focusKind = "browser";      // the arrow keys go through the list from here (docs/M0-AUDIT.md 134)
+      click: () => { clearTimeout(renameWait); focusOn("browser");      // the arrow keys go through the list from here (docs/M0-AUDIT.md 134)
         if (me && it.kit && kitHear && kitHear.key === key) { renameWait = setTimeout(() => { if (bsel === key && !drag) kitTryCancel(); }, 300); return; }      // the kit being heard clicked again: the track as it was, unless the click is half a double-click
         if (me && it.rename && !(it.kit && ui.hear !== false)) renameWait = setTimeout(() => { if (bsel === key && !drag) it.rename(); }, 430);      // a second click on the one chosen: its name is typed over, unless a third makes it a double-click; a kit's click that starts a hearing does only that (its name from the right-click list, or with PREVIEW off: 355)
         bsel = key; hearChoose(it, ui.hear !== false); if (it.fold != null && mouse.x < rx + 11) it.toggle(); }, dbl: () => { clearTimeout(renameWait); bsel = key; loadOn(it, shownT()); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}),
@@ -776,7 +786,7 @@ function drawBrowser() {                                // returns its width
     if (mk && mk.r) for (let k = 0; k < mk.r; k++) star(rx + rw - 9 - k * 6, iy + 2, me ? PAPER : STARC);      // .. or the stars it was given
     if (mk && mk.t.length) rect(rx + 1, iy + 3, 1, 3, me ? PAPER : TAGC);      // a mark at its left: it carries a tag of yours
   });
-  g.restore(); clip = null;
+  g.restore(); clipTo(null);
   if (!items.some((it) => !it.head && !it.pin) && pool.some((it) => !it.head && !it.pin)) text(rx + 3, ly + (items.length ? RH + 2 : 2), "NONE LIKE THAT.", DIM);
   else if (yours && items.length < 2) text(rx + 3, ly + RH + 2, "NONE YET.", DIM);
   if (total > lh) { const th = Math.max(8, Math.round(lh * lh / total)); rect(bw - 5, ly + Math.round(bscroll / (total - lh) * (lh - th)), 2, th, fade(c, 0.7)); }

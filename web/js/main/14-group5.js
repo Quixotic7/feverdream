@@ -290,7 +290,7 @@ const CR_ROWS = [["STRUM", 36, [["p", 10, "RATE"], ["p", 12, "DIR"], ["p", 13, "
 function drawChoralRootBig(x, top, Wd, h, d) {
   const slot = d.at, m = mfxp[slot], P = (i) => m.get(i), dv = 18 + slot, z = zView(slot), c = MIDIC, B = blobOf(slot);
   if (!P(15)) return;
-  FG = c;
+  inkTo(c);
   const Y0 = top - 16, gx = x + 8, keys = B(0), n = z ? z[0] : 0, root = z ? z[11] : 60;
   for (let k = 0; k < 8; k++) {                          // the chord keys large: 46 by 44, 48 apart
     const col = k % 4, row = k >> 2, kc = row ? CR_ORA : CR_VIO, on = keys >> k & 1, kx = gx + col * 48, ky = Y0 + 29 + row * 46, nm = (row ? CR_EXTS : CR_TYPES)[col];
@@ -371,7 +371,7 @@ const GR_LAYER = ["BD", "SD", "HH"];
 function drawGriiiBig(x, top, Wd, h, d) {
   const slot = d.at, m = mfxp[slot], P = (i) => m.get(i), dv = 18 + slot, B = blobOf(slot), c = MIDIC;
   if (!P(12)) return;
-  FG = c;
+  inkTo(c);
   const Y0 = top - 16, cw = 150, by = top + h - 22;
   for (let v = 0; v < 4; v++) {
     const vx = x + 6 + v * cw, vb = 8 * v;
@@ -463,6 +463,8 @@ const bigFx = () => {
   const i = +bigKey.slice(3); return ins[i] ? { dv: i < 2 ? 4 + i : 8 + i, P: (k) => ins[i].get(k), slot: i } : null;
 };
 let bigKey = "";                                         // the device whose large view is open ("mfx0".."mfx3"), on the chosen track
+function bigShut() { bigKey = ""; }
+function bigMoved(to) { bigKey = to; }                   // its device moved to another place, and the large view stays its own
 const bigDev = () => { if (bigKey === "sseq" && model && showMaster && strip >= 0) { const y = [...CAT.byType.values()].find((k) => k.panel === "step"); return y ? { d: null, y, big: BIGS.step } : null; }     // a strip's SEQ (244)
   if (bigKey.startsWith("sfx") && model && showMaster) { const [s, i] = bigKey.slice(3).split(":").map(Number), P0 = strip === s ? stripPlaces(s)[i] : null, y = P0 && CAT.byType.get(P0.dev.type); return y && BIGS[y.panel] ? { d: P0.dev, y, big: BIGS[y.panel] } : null; }     // a return's or the master's effect, as a track's (277)
   if (!bigKey || !model || showMaster) return null; const d = bigKey.startsWith("mfx") ? find(model.tracks[sel.t].devices, "midi", +bigKey.slice(3)) : bigKey.startsWith("ins") ? find(model.tracks[sel.t].devices, "ins", +bigKey.slice(3)) : bigKey === "src" ? find(model.tracks[sel.t].devices, "src") : bigKey === "seq" ? devAt(sel.t, 1) : null, y = d && CAT.byType.get(d.type); return y && BIGS[y.panel] ? { d, y, big: BIGS[y.panel] } : null; };
@@ -532,6 +534,8 @@ function editorOf(t) {
 // sixteen bars: while the clip plays they follow its playhead, until a bar is asked for by hand; choosing a clip, or
 // a click on the bar's number, follows again.
 let stepPg = 0, pgKey = -1, pgFollow = true;
+function pageTo(k) { stepPg = k; pgFollow = false; }    // a page asked for by hand
+function followFlip() { pgFollow = !pgFollow; }
 function stepPage(len, play) {
   const pages = Math.max(1, Math.ceil(len / 16));
   if (pgKey !== S.at) { pgKey = S.at; stepPg = 0; pgFollow = true; }
@@ -544,7 +548,7 @@ function drawSteps(x, y0, kit) {
   const T = tr(sel.t), c = tcol(sel.t), len = S.steps[0] | S.steps[1] << 8, play = T.clip === sel.c ? T.step : -1, CS = 13, pg = stepPage(len, play), p0 = pg * 16, pages = Math.ceil(len / 16);
   const pickStep = (s, pitch, add) => {                      // a step chosen for locks: every knob then locks its value on it. The same one again lets go
     const row = pitch >= 0 && lastPitch !== pitch;       // (a kit: another pad's row is another choice, not this one let go)
-    if (row) { lastPitch = pitch; send("w_padsel", sel.t, pitch - 36); if (!add) lockNone(); }
+    if (row) { noteIs(pitch); send("w_padsel", sel.t, pitch - 36); if (!add) lockNone(); }
     const on = lockPick(s, add && !row);
     send("w_lockstep", sel.c, lockStep);
     say(lockSet.size > 1 ? lockWords() + " CHOSEN: A VALUE TURNED IS LOCKED ON EACH. ESCAPE LETS GO." : !on && !lockSet.size ? "STEP " + (s + 1) + " LET GO."
@@ -557,7 +561,7 @@ function drawSteps(x, y0, kit) {
     if (model) for (const l of locksOf(CAT, model.tracks[sel.t], clipOf(model, sel.t, sel.c))) if (l.dev) { const pd = l.dev.role === "layer" ? l.dev.pad : l.dev.role === "pad" || l.dev.role === "strip" ? l.dev.at : -1; if (pd >= 0) lk.add(pd * 256 + l.step); }
     for (let r = r0; r < r0 + 8; r++) {
       const ry = y + (r - r0) * CS, name = fitw(padLabel(r), 48);
-      const over = hit(x, ry, 52, CS - 1, { tip: name + ". Click to hear it and choose it", click: () => { lastPitch = 36 + r; trig = now; send("w_padsel", sel.t, r); send("w_pad", sel.t, 36 + r, 100); } });
+      const over = hit(x, ry, 52, CS - 1, { tip: name + ". Click to hear it and choose it", click: () => { notePlayed(36 + r); send("w_padsel", sel.t, r); send("w_pad", sel.t, 36 + r, 100); } });
       text(x, ry + 3, name, kit[r] && !kit[r].heard ? GREY : over || lastPitch === 36 + r ? c : INK);         // a lane whose pad is muted, or soloed over, is named in grey
       const LL = S.lanes ? S.lanes[r * 8] : len, lp = S.lanes && T.clip === sel.c ? S.lanes[r * 8 + 4] - 1 : play;
       for (let k = 0; k < 16; k++) {
