@@ -19792,3 +19792,9 @@ random to a host built to notice them.
 The other messages (2 to 7, 9, 11 to 13) take short, long and odd ones without harm, as they did.
 Tests: `host-test`, on a host of its own, each of these and three thousand messages of any kind; `lock-test` for the list with no room. By hand, a build that checks every reach into memory took 8000 such messages, and every command there is took 360000 random records with
 the sound still sounding.
+
+## 724. A render onto a new audio track is one step of undo (beta 28, for the page's render: render732)
+
+A render to an audio track while none is there makes the track an audio track, puts the sound in a place of it, and lays it on its timeline: three steps of undo, and one undo took away the clip and left an empty audio track. AUDIO_LAY with `d` 1 joins the step that made
+the track, where it is the one just before the sound's (`u_join_type`), so one undo takes all three away and one redo brings them back. Without `d`, or with another step between, it is as it was. `w_audiolay(t, c, at, place, made)`.
+Test: `clip-test`.

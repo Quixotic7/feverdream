@@ -885,6 +885,7 @@ int u_newest_is(const char *what, int t);                /* 1: the newest step o
 int u_last_place(int t);                                /* the newest step, when it is a place's sound of track t: its number, else -1 */
 int u_place_newest(int t, int slot);                    /* 1: the newest step of undo is what place slot of track t held (docs/M0-AUDIT.md 132) */
 void u_push_arr_on(const char *what, int t);            /* as u_push_arr, one step with a place's sound put just before (565) */
+int u_join_type(int t, const char *what);              /* .. and the track made another kind just before, as AUDIO_LAY d 1 asks (724): 1 if it did */
 int u_join_clip(int c, const char *what);               /* .. and clip c, given that sound, joins it, named what if not 0: 1 if it did */
 void u_pad_swap(int ps);
 void u_pad_drop(int ps);

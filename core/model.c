@@ -2984,6 +2984,20 @@ void u_push_arr_on(const char *what, int t)
     if (on && u_n > 1)
         U[u_n - 1].j = 1;
 }
+/* .. and with d 1 on AUDIO_LAY, the step before those, where it is track t made another kind (an audio track made for a render): all one step, named what (724) */
+int u_join_type(int t, const char *what)
+{
+    int i = u_n - 1;
+    if (u_r || i < 1)
+        return 0;
+    while (i > 0 && U[i].j)                             /* (the first of the newest group) */
+        i--;
+    if (i < 1 || U[i - 1].c != -5 || U[i - 1].t != t)
+        return 0;
+    U[i].j = 1;
+    snprintf(U[i - 1].what, sizeof U[i - 1].what, "%s", what);
+    return 1;
+}
 void u_push_row(const char *what, int rs)               /* -9: a scene's row, kept by cmd.c as rs */
 {
     U[u_room(what, 0, -9)].ps = (int8_t)rs;

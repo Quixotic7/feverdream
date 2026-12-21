@@ -2912,6 +2912,8 @@ static int audio_lay(const fd_cmd *k, fd_reply *r)
     if (room < n || tl->na + n > FD_NARR)
         return refuse(r, "No room on the timeline: a track has 64 items");
     u_push_arr_on(g_name ? g_name : "LAY SOUND", t);
+    if (k->d == 1)                                      /* (a render onto an audio track made for it: one step with that too, 724) */
+        u_join_type(t, g_name ? g_name : "LAY SOUND");
     for (i = 0; i < n; i++) {
         const int cl = m_own_slot(tl, cls), from = i * FD_NS, len = steps - from > FD_NS ? FD_NS : steps - from;
         u_own_keep(t, cl);

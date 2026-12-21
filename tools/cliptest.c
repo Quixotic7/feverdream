@@ -3852,6 +3852,36 @@ static void snd(int t, int place, const char *name, int frames, int seed)      /
         b.f[i] = 0.5f * (float)sin((double)i * (0.02 + 0.003 * seed)) * (1.0f - (float)i / (float)frames);
     fd_cmd_apply(&k, &b, 24 + 4 * frames, &R);
 }
+/* a render onto an audio track made for it (AUDIO_LAY d 1, 724): the track made, the sound put in, the clip laid, one step of undo; without d 1, or with another step between, as before */
+static int plays(int t, int c, const char *name);
+static void test_render_undo(void)
+{
+    char why[600];
+    int w, res[3], steps[3], back[3];
+    for (w = 0; w < 3; w++) {
+        char *before, *after;
+        const fd_cmd lay = { FC_AUDIO_LAY, 0, 0, 5, -1, -1, -1, 32, 0, w == 1 ? 0 : 1, 0 };
+        int d0, k, ty;
+        fresh();
+        before = text(), d0 = u_depth(), ty = P.t[5].type;
+        C(FC_TRACK_TYPE, 5, -1, TY_AUDIO, 0, 0, 0);
+        if (w == 2)
+            C(FC_TRACK_NAME, 5, -1, 0, 0, 0, 0), C(FC_ARR_NEW, 1, -1, 0, 16, 0, 0);     /* (another step between) */
+        snd(5, 0, "RENDER", 20000, 3);
+        res[w] = fd_cmd_apply(&lay, 0, 0, &R) ? R.result : -1000;
+        for (k = 0; u_depth() > d0 && k < 6; k++)
+            UNDO();
+        steps[w] = k;
+        after = text(), back[w] = same(before, after) || (P.t[5].type == ty && !P.t[5].na), free(after);     /* (a track type's undo gives back the track, not every byte of the text) */
+        for (; k > 0; k--)
+            REDO();
+        back[w] = back[w] && P.t[5].type == TY_AUDIO && P.t[5].na == 1 && plays(5, P.t[5].arr[0].clip, "RENDER");
+        free(before);
+    }
+    snprintf(why, sizeof why, "made, put and laid: %d clip, %d undo, back and redone %d; without d 1: %d, %d undos; with a step between: %d, %d undos", res[0], steps[0], back[0], res[1], steps[1], res[2], steps[2]);
+    ok("AUDIO_LAY with d 1 onto a track just made an audio track: the track, the sound and the clip are one step of undo; without it, or with another step between, as before (724)",
+       res[0] == 1 && steps[0] == 1 && back[0] && res[1] == 1 && steps[1] == 2 && back[1] && res[2] == 1 && steps[2] == 3 && back[2], why);
+}
 static void snds(char *out, size_t cap)                 /* every audio track's sounds, as they are: name, length and what they hold */
 {
     int t, s, i;
@@ -4154,6 +4184,7 @@ int main(void)
     test_place();
     test_room();
     test_room_sound();
+    test_render_undo();
     test_shape();
     test_heard();
     test_pins519();
