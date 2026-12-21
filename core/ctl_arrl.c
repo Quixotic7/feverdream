@@ -9,7 +9,7 @@
 #include "ctl_int.h"
 int fd_ctl_cmd(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);
 
-static int hrow(void) { return C.arr_ch < FD_NT ? C.arr_ch : FD_NT + (C.arr_ch - FD_NT) % 3; }
+static int hrow(void) { return c_arr_row() < FD_NT ? c_arr_row() : FD_NT + (c_arr_row() - FD_NT) % 3; }
 static int lanes(arr_lane *o, int max)                          /* the mixer's always, with points or without; then every device value that has one */
 {
     static const char *const N[5] = { "LEVEL", "PAN", "SEND A", "SEND B", "MUTE" }, *const W[5] = { "Level", "Pan", "Send A", "Send B", "Mute" };
@@ -108,8 +108,8 @@ void arrl_words(char *out, int cap)                             /* "Level, track
     char r[16];
     int n;
     c_arr_lane(&l), n = npts(&l);
-    if (C.arr_ch < FD_NT) snprintf(r, sizeof r, "track %d", C.arr_ch + 1);
-    else snprintf(r, sizeof r, "%s", C.arr_ch == FD_NT + 2 ? "master" : C.arr_ch == FD_NT ? "return A" : "return B");
+    if (c_arr_row() < FD_NT) snprintf(r, sizeof r, "track %d", c_arr_row() + 1);
+    else snprintf(r, sizeof r, "%s", c_arr_row() == FD_NT + 2 ? "master" : c_arr_row() == FD_NT ? "return A" : "return B");
     if (n) snprintf(out, (size_t)cap, "%s, %s, %d point%s", l.say, r, n, n == 1 ? "" : "s");
     else snprintf(out, (size_t)cap, "%s, %s, no points", l.say, r);
 }
@@ -331,7 +331,7 @@ void arrl_knob_touch(int i, int on)
         card(l.name, AC_LANE, num);
         say("%s, %s", l.say, sp);
         if (Q.rec && P.rlanes && dv >= 0) {                     /* held for the lanes, Touch (518), as any knob is; its let go is rec_hand_off's */
-            const int tt = C.arr_ch < FD_NT ? C.arr_ch : C.trk;
+            const int tt = c_arr_row() < FD_NT ? c_arr_row() : C.trk;
             cmdq(FC_LANE_TOUCH, tt, -1, dv, 1, l.param, 0, 0, 0, 0);
             C.held[0].on = 1, C.held[0].t = (int16_t)tt, C.held[0].dv = (uint8_t)dv, C.held[0].id = (int16_t)l.param;
         }

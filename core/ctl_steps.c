@@ -26,7 +26,9 @@ void grow(int s)                                 /* a step went in: the clip rea
     const fd_clip *c = c_clip();
     const int page = s / 16, pages = page >= c->pages ? page + 1 : -1, len = page > m_clip_end(c) ? page * 16 + m_clip_tail(c) - m_clip_start(c) : -1;
     const int lo = c_lo();
-    if (lo >= FD_NT) {                                  /* a strip's: its clip plays, as a track's (255) */
+    if (C.arr)                                          /* come from the arranger: a step launches nothing, for a launch takes the track off its arrangement (654) */
+        ;
+    else if (lo >= FD_NT) {                             /* a strip's: its clip plays, as a track's (255) */
         if (Q.sx[lo - FD_NT].clip < 0 && Q.sx[lo - FD_NT].queued < 0)
             cmd(FC_LAUNCH, lo, c_lo_sel(lo), 2, 0, 0, 0);     /* (the track's launch on its address, 275) */
     } else if (Q.tr[C.trk].clip < 0 && Q.tr[C.trk].queued < 0)     /* a step into a stopped track: its clip plays */
@@ -189,10 +191,10 @@ const char *c_idle(const fd_target *g, const char **why)
 }
 static float target_get(const fd_target *g);
 /* a clip's own value (its speed, its length, an audio clip's) is read from the clip the track has chosen: with an item's own clip open
- * (C.oclip, 622) that one stands in for it while it is read */
+ * (c_oclip, 622) that one stands in for it while it is read */
 float c_target_get(const fd_target *g)
 {
-    const int t = g->track, own = t >= 0 && t < FD_NT && C.oclip[t];
+    const int t = g->track, own = t >= 0 && t < FD_NT && c_oclip(t) >= 0;
     const uint8_t was = own ? P.t[t].clip_sel : 0;
     float v;
     if (own) P.t[t].clip_sel = (uint8_t)c_lo_sel(t);

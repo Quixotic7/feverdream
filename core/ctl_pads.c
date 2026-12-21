@@ -283,7 +283,7 @@ void pad_down(int pad, int vel)
         keep("DROP NOTE");
         if (cmdq(FC_TUMBLE, t, c_lo_sel(t), -1, 0, pitch, 0, 0, 0, 0)) {
             g_keep = 0;
-            if (Q.tr[t].clip < 0 && Q.tr[t].queued < 0)        /* into a stopped track: its clip plays, as a step put in does */
+            if (!C.arr && Q.tr[t].clip < 0 && Q.tr[t].queued < 0)        /* into a stopped track: its clip plays, as a step put in does; come from the arranger nothing is launched (654) */
                 cmd(FC_LAUNCH, t, T()->clip_sel, 2, 0, 0, 0);
             say("%s dropped in, %d of 12", nm, c_clip()->tn);
         } else {

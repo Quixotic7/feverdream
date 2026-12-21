@@ -1,0 +1,44 @@
+# The review of the Move's arranger, 7: another row chosen while a lane is held (docs/M0-AUDIT.md 656). Read from the project itself
+speech 1
+include tests/arrsong.inc
+page track 2
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127               # (the bass's row)
+cc 42 0
+wait 1100
+# 7: another row chosen while a lane is held: the hold ends with its row, and what comes next is a step of undo of its own
+cc 3 127
+cc 3 0
+pad 25 100              # a point on track 2, the pad kept down
+points 2 1
+cc 41 127
+cc 41 0
+wait 20
+said Track 3, KEYS
+pad 30 100              # track 3's: a point, not a ramp from the other row's
+points 3 1
+points 2 1
+pad 30 0
+pad 25 0
+tap 56
+points 3 0
+points 2 1
+tap 56
+points 2 0
+wait 1100
+note 22 100             # a step held, the row changed, knob 1: nothing written on the new row
+wait 350
+cc 42 127
+cc 42 0
+wait 20
+cc 71 10
+points 2 0
+points 3 0
+note 22 0
+tap 51
+wait 1100

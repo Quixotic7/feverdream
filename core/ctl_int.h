@@ -318,6 +318,11 @@ void press(btn *b);
 /* ctl_arr.c: the arranger on the Move (M0-AUDIT 620) */
 
 void arr_tick(void);
+void arr_choose(int row);                               /* a row chosen: a track's is the chosen track, everywhere (650) */
+void oc_open(int t, int c);                             /* an item's own clip opened in Note Mode; let go by oc_none, or by oc_watch when it is not what is in hand */
+void oc_none(void);
+void oc_watch(void);
+void arr_from_note(void);
 void arr_enter(void);
 void arr_out(void);
 void arr_shortcut(void);

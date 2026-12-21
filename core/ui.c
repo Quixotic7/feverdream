@@ -4277,6 +4277,15 @@ static void arr_vname(int row, int clip, char *out, int cap)      /* a clip of a
     else if (clip >= FD_NC) snprintf(out, (size_t)cap, "OWN CLIP");
     else snprintf(out, (size_t)cap, "CLIP %d", clip + 1);
 }
+/* a box in dots, one in three, from a to b - 2 across and h down, only as much of it as the screen has (657) */
+static void arr_ghost(gfx *s, int a, int b, int y, int h)
+{
+    int i;
+    for (i = a >= 0 ? a : a + (2 - a) / 3 * 3; i < b - 1 && i < GW; i += 3)
+        g_set(s, i, y, 1), g_set(s, i, y + h - 1, 1);
+    for (i = 0; i < h; i += 3)
+        g_set(s, a, y + i, 1);
+}
 static void arr_grid(gfx *s)
 {
     const int y0 = 11, rh = 12, pitch = 13;
@@ -4288,7 +4297,7 @@ static void arr_grid(gfx *s)
         if (row > FD_NT + 2)
             continue;
         n = c_arr_items(row, v, FD_NARR * 2);
-        if (row == C.arr_ch) g_hl(s, 0, y + rh / 2, 128, 1);       /* the chosen row: a whole line; the others dots */
+        if (row == c_arr_row()) g_hl(s, 0, y + rh / 2, 128, 1);       /* the chosen row: a whole line; the others dots */
         else g_dots(s, 0, y + rh / 2, 128, 8);
         for (i = 0; i < n; i++) {
             const arr_vi *it = &v[i];
@@ -4337,15 +4346,15 @@ static void arr_grid(gfx *s)
         for (i = 0; i < n; i++)
             if (v[i].flags & VI_GHOST) {
                 const int a = (int)arr_x(v[i].at), b = (int)arr_x(v[i].at + v[i].len);
-                g_dots(s, a, y, b - a - 1, 3), g_dots(s, a, y + rh - 1, b - a - 1, 3);
+                arr_ghost(s, a, b, y, rh);
                 for (j = 0; j < rh; j += 3)
-                    g_set(s, a, y + j, 1), g_set(s, b - 2, y + j, 1);
+                    g_set(s, b - 2, y + j, 1);
             }
     }
 }
 static void arr_header(gfx *s)
 {
-    const int x0 = 77, sl = c_arr_songlen(), row = C.arr_ch >= 0 && C.arr_ch <= FD_NT + 2 ? C.arr_ch : C.trk;
+    const int x0 = 77, sl = c_arr_songlen(), row = c_arr_row();
     arr_vi v[FD_NARR * 2];
     const int nv = c_arr_items(row, v, FD_NARR * 2);
     const double f = 50.0 / (double)sl;
@@ -4605,18 +4614,18 @@ static void arr_pic(gfx *s, int pic)
             for (j = 0; j < n; j++) {
                 const int a = (int)arr_x(v[j].at), b = (int)arr_x(v[j].at + v[j].len);
                 if (i == 0 && (v[j].flags & VI_GHOST)) {
-                    int k;
-                    g_dots(s, a, 19, b - a - 1, 3), g_dots(s, a, 36, b - a - 1, 3);
-                    for (k = 0; k < 18; k += 3)
-                        g_set(s, a, 19 + k, 1);
+                    arr_ghost(s, a, b, 19, 18);
                 } else if (i == 1 && !(v[j].flags & VI_GHOST) && v[j].at == C.ah_at + C.ah_dt && v[j].row0 == C.ah_row) {
                     char nm[16];
                     arr_vname(v[j].row0, v[j].clip, nm, sizeof nm);
-                    g_fill(s, a, 19, b - a - 1, 18, 1);
+                    const int x0 = a > 0 ? a : 0, x1 = b - 1 < GW ? b - 1 : GW, tx = a >= 0 ? a + ARR_TABW + 3 : 3;
+                    if (x1 <= x0)
+                        continue;
+                    g_fill(s, x0, 19, x1 - x0, 18, 1);
                     g_set(s, b - 2, 19, 0), g_set(s, b - 2, 36, 0);
                     arr_tab(s, a, 19, 18, kind, 0);
-                    arr_fit(nm, b - a - ARR_TABW - 8);
-                    g_text(s, a + ARR_TABW + 3, 24, nm, 0, 1);
+                    arr_fit(nm, (b - 5 < GW ? b - 5 : GW) - tx);
+                    g_text(s, tx, 24, nm, 0, 1);
                 }
             }
     } else if (pic == AC_LANE) {                        /* a lane's line and a point on it */

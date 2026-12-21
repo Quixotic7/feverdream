@@ -505,9 +505,14 @@ static void arr_pad_led(int i, int blink)
 {
     const int r = 3 - i / 8, col = i % 8, row = C.arr_row + r, st = c_arr_step();
     const int a = C.arr_at + col * 2 * st, b = a + 2 * st, ph = Q.apos * 4;
-    arr_vi v[FD_NARR * 2];
+    static arr_vi rows[4][FD_NARR * 2];                 /* (the four rows, worked out once a pass over the pads: 657) */
+    static int rown[4];
+    const arr_vi *v = rows[r];
     const uint8_t *c;
     int k, n, hit = -1, head = 0, away;
+    if (!i)
+        for (k = 0; k < 4; k++)
+            rown[k] = C.arr_row + k <= FD_NT + 2 && !c_arr_laning() ? c_arr_items(C.arr_row + k, rows[k], FD_NARR * 2) : 0;
     if (C.arr_pdown >> i & 1 && !(C.ah_on == 1 && C.ah_held)) {      /* a press shows as a press */
         led_send(0, N_PAD0 + i, C_WHITE);
         return;
@@ -515,7 +520,7 @@ static void arr_pad_led(int i, int blink)
     if (c_arr_laning()) {                               /* a lane open: a column lit up to the height it holds there, the top one bright (623) */
         arr_lane l;
         int has, up;
-        c_arr_lane(&l), c = arr_rgb(C.arr_ch);
+        c_arr_lane(&l), c = arr_rgb(c_arr_row());
         up = (int)(c_arr_lane_at(&l, (float)a / 4.0f, &has) * 4.0f);
         up = up > 3 ? 3 : up < 0 ? 0 : up;
         if (!has || i / 8 > up) led_send(0, N_PAD0 + i, C_OFF);
@@ -527,7 +532,7 @@ static void arr_pad_led(int i, int blink)
         led_send(0, N_PAD0 + i, C_OFF);
         return;
     }
-    n = c_arr_items(row, v, FD_NARR * 2), c = arr_rgb(row), away = c_arr_away(row);
+    n = rown[r], c = arr_rgb(row), away = c_arr_away(row);
     for (k = 0; k < n; k++) {
         const int i0 = v[k].at * 4, i1 = (v[k].at + v[k].len) * 4;
         if (v[k].flags & VI_GHOST)
@@ -611,7 +616,7 @@ static void arr_step_led(int i)
                 v = C_WHITE;
         }
         if (c_arr_laning()) {                           /* a lane's points in the row's colour; a ramp's ends white, the steps between dim (623) */
-            const uint8_t *c = arr_rgb(C.arr_ch);
+            const uint8_t *c = arr_rgb(c_arr_row());
             const int p0 = a / 4, p1 = (a + st) / 4 > p0 ? (a + st) / 4 : p0 + 1;
             arr_lane l;
             int at[64], n, k, on = 0;
@@ -641,12 +646,12 @@ static void arr_track_led(int i, int blink)             /* a track button: its r
     if (C.trkb[i].down) { led_send(1, CC_TRACK1 - i, C_WHITE); return; }
     if (row < FD_NT && P.t[row].solo) { led_send(1, CC_TRACK1 - i, C_BLUE); return; }      /* (a soloed track's stays blue: rule 3) */
     if (c_arr_away(row)) {                              /* it plays its session: comes and goes */
-        if (row == C.arr_ch) led_send(1, CC_TRACK1 - i, blink ? C_WHITE : C_GREY);
+        if (row == c_arr_row()) led_send(1, CC_TRACK1 - i, blink ? C_WHITE : C_GREY);
         else if (blink) led_send(1, CC_TRACK1 - i, C_GREY);
         else led_rgb(1, CC_TRACK1 - i, c[0], c[1], c[2]);
         return;
     }
-    if (row == C.arr_ch) led_send(1, CC_TRACK1 - i, C_WHITE);
+    if (row == c_arr_row()) led_send(1, CC_TRACK1 - i, C_WHITE);
     else if (c_arr_muted(row)) led_rgb(1, CC_TRACK1 - i, c[0] * 3 / 10, c[1] * 3 / 10, c[2] * 3 / 10);
     else led_rgb(1, CC_TRACK1 - i, c[0], c[1], c[2]);
 }

@@ -1,0 +1,181 @@
+# The review of the Move's arranger, 1 to 4 (docs/M0-AUDIT.md 650 to 653; arr654.txt is the fifth): what an edit or a recording lands on, read from the project itself
+speech 1
+include tests/arrsong.inc
+# 1: one chosen track. Note Mode on track 3, the arranger by the shortcut: its row is track 3's, and Record grows the clip there
+cc 41 127
+cc 41 0
+wait 20
+expect trk=3
+page seek 480           # bar 31: nothing there on track 1 or track 3
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+said Arranger, bar 31
+led cc 41 120           # track 3's button white, track 1's not
+rgb cc 43 FF6E14
+items 1 7
+items 3 4
+tap 85
+wait 100
+tap 86
+wait 2500
+items 3 5               # (the keys' row, where the screen says)
+items 1 7
+tap 86
+wait 2200
+tap 85
+tap 56
+items 3 4
+cc 43 127               # track 1's button is a first click: it chooses the row
+cc 43 0
+wait 20
+said Track 1, KIT
+expect trk=1
+wait 1100
+page track 6            # a track chosen on the page moves the row, and its bank comes with it
+wait 1200
+expect trk=6
+led cc 42 120
+cc 3 127
+cc 3 0
+wait 20
+said Level, track 6, no points
+tap 51
+tap 54                  # a return's row chosen, the Session button and back: the return's row still
+cc 43 127
+cc 43 0
+wait 20
+tap 50
+expect mode=note
+tap 50
+cc 3 127
+cc 3 0
+wait 20
+said Level, return A, no points
+tap 51
+tap 51                  # .. out to the clips and in by the belt: the chosen track's
+cc 14 127
+cc 3 127
+cc 3 0
+wait 40
+cc 3 127
+cc 3 0
+wait 20
+said Level, track 6, no points
+tap 51
+# 2: an own clip open is let go when it is not what is in hand. STABS on bar 21 of track 3 plays clip 17 of its own, made from clip 2
+tap 55
+cc 41 127
+cc 41 0
+wait 1100
+cc 49 127
+tap 62
+cc 49 0
+cc 14 4
+pad 15 100
+pad 15 0
+pad 15 100
+pad 15 0
+wait 20
+said Stabs's notes
+step 1
+notes 3 16 1
+said Step 1
+page link 3 21          # linked again under the hand: the own clip is gone, and said; a step goes into the session clip shown
+wait 20
+said That clip is gone from the timeline
+expect toast=CLIP
+wait 1100
+step 2
+notes 3 0 1
+notes 3 1 0
+tap 56
+wait 1100
+page own 3 21           # its own again: opened, then its track's clip chosen in Session Mode, the one that was chosen already
+tap 50
+pad 15 100
+pad 15 0
+pad 15 100
+pad 15 0
+wait 20
+said Stabs's notes
+tap 50
+tap 51
+tap 51
+expect mode=session
+cc 49 127
+pad 27 100
+pad 27 0
+cc 49 0
+chosen 3 0
+tap 50
+expect mode=note
+step 3
+notes 3 0 1
+notes 3 16 0
+tap 56
+wait 1100
+tap 50                  # opened again, and another row chosen in the arranger and the first again: the session's clip
+cc 14 127
+cc 3 127
+cc 3 0
+pad 15 100
+pad 15 0
+pad 15 100
+pad 15 0
+wait 20
+tap 50
+cc 42 127
+cc 42 0
+wait 20
+cc 41 127
+cc 41 0
+wait 20
+tap 50
+step 4
+notes 3 16 0
+notes 3 0 1
+tap 56
+tap 50
+wait 1100
+# 3: a return's item with a clip of its own: that clip is the one its notes open
+page own 9 9
+tap 54
+tap 54
+cc 49 127
+tap 62
+cc 49 0
+pad 29 100
+pad 29 0
+pad 29 100
+pad 29 0
+wait 20
+chosen 9 16
+expect mode=note
+tap 50
+tap 51
+# 4: a paste that waits ends as the arranger is left; what was copied stays copied
+tap 55
+tap 55
+cc 60 127               # RISE, bars 3 and 4 of track 4
+pad 2 100
+pad 2 0
+cc 60 0
+said Rise copied
+items 4 4
+tap 50
+wait 20
+tap 50
+pad 1 100               # an empty pad: nothing is pasted
+pad 1 0
+wait 20
+items 4 4
+cc 60 127               # Copy held and the pad: it is
+pad 1 100
+pad 1 0
+cc 60 0
+items 4 5
+tap 56
+items 4 4
+wait 1100

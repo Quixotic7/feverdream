@@ -19243,6 +19243,13 @@ others). `recm19`, `open599`: the RECORD list's new row.
 
 Not checked: any of it on the unit; sound recorded with a real input (the simulator's is silent).
 
+## 625. The Move tells of notes that found no room (beta 25)
+
+617 counts the Record passes that had notes with no room for a clip of their own (`q_rec_lost`). The Move reads it each tick, wherever it is, and when it goes up shows `NO ROOM` / `TO RECORD` and says `Not recorded: this
+track has no room for another clip of its own`, once a pass. The count at the start, and another project's, are taken as they are.
+
+Test: `tests/reclost625.txt` (a recording that waits for its bar, its row filled meanwhile, told in Note Mode, once).
+
 ## 640. A copied clip or scene keeps its sound through an undo (`clip-fuzz` seeds 1564, 2529, 2669; the owner, 20 December: fix it for beta 25)
 
 A clip was moved or copied to another audio track, copied there (CLIP_HOLD, a scene, items of the timeline), and the move undone. Pasted then, it played nothing, or another sound. Beta 24 has it.
@@ -19273,3 +19280,70 @@ Why: the slot chosen when its row goes is made an empty clip (a chosen clip is a
 where the slot was still the chosen one.
 - The delete's undo keeps row 16's marks as it finds them, and its redo gives them back (`ulast`, `u_row_swap`), the returns' and the master's too. An empty clip's mark is all there was to lose: no notes, no sound.
 Tests: `cliptest` (the sequence; the project's text the same after undo and redo). Without the change it fails.
+
+## 650. One chosen track in the Move's arranger (beta 25)
+
+650 to 658 are what an independent review of 620 to 624 found, each traced before it was changed.
+
+The arranger kept a chosen row of its own beside the chosen track, and the two drifted: Note Mode on track 3, Shift + a double click of Session, Record: the screen showed track 1 and the clip grew on track 3; track 1's button
+then counted as its second click. There is no second one now. The chosen row is the chosen track (`c_arr_row`), unless a return's or the master's row was chosen, which is kept apart (`C.arr_sx`) and is chosen only in the arranger or
+on coming back from that strip's own page. In by the belt, the shortcut or the Session button, the row is the chosen track's; one chosen on the page while the arranger is open moves the row, its bank with it. The view is as it was
+left when the row is.
+Test: `tests/arr650.txt`, on the project itself (which track grew an item).
+
+## 651. An item's own clip open in Note Mode is let go when it is not what is in hand
+
+It was kept for each track until that track was chosen again, so an edit could land in a clip no longer shown, or in another item's that had taken its slot. One is open at a time now, asked of one function (`c_oclip`), and let go
+(`oc_watch`, before and after each event and every tick) when another track, clip or item is chosen by any way, another project is opened, or no item of its track's timeline plays its slot (undone, deleted, linked again). Gone
+under the player's hands, Note Mode has the track's chosen session clip: `CLIP GONE`, `That clip is gone from the timeline. Clip 1 shown`; a step held is let go with it.
+Left as it is, the design session's answer: the page choosing, on that same track, the session clip that was chosen already. Nothing has changed, so the own clip stays open.
+Test: `tests/arr650.txt` (linked again under the hand; the clip chosen in Session Mode, the same one; another row and back: which clip the next step is in).
+
+## 652. The notes of a strip's item open its own clip
+
+`LAUNCH` refuses a clip of 16 to 79, and the Move went on into the strip's session clip. It is chosen by `SCLIP` 2, which takes them. A command refused, for a track's item too, opens nothing.
+Test: `tests/arr650.txt` (the clip chosen on return A).
+
+## 653. A paste that waits ends as the arranger is left
+
+It went on waiting, and the first empty pad on coming back took it. What was copied stays copied: Copy held and a pad pastes it.
+Test: `tests/arr650.txt`.
+
+## 654. Come from the arranger, a step launches nothing
+
+A step put in on a track that played nothing launched the track's session clip, which takes the track off its arrangement. In Note Mode come to from the arranger no step launches anything, nor a note dropped into TUMBLE; come to any
+other way it is as it was.
+Test: `tests/arr654.txt`.
+
+## 655. A let go ends what its press began, a list open or not
+
+A step, Loop, a knob or a row's button let go while a list was open was not seen by the arranger: the lane's hold went on, the steps stayed the song's pages, the wheel turned a pan, and a turned START was never sent. Each ends now,
+under a list as no click; a knob's change is sent as it is let go, or as the arranger is left.
+Tests: `tests/arr655.txt` (a lane's step), `arr655b.txt` (Loop), `arr655c.txt` (START, a row's button).
+
+## 656. A lane's hold ends with its row
+
+Another row chosen while a step or a pad was held in a lane: what was turned next was written on the new row, joined to the step of undo before. Choosing a row ends the hold (`arr_choose`), so the next change begins its own step.
+Test: `tests/arr656.txt` (points on both rows, and two undos).
+
+## 657. The arranger's slowest frame
+
+The Move's screen is drawn under the lock the sound is made under. A held item's picture was filled over its whole length, however long, past the screen; its ghost the same; and which items are chosen was looked for in the whole
+choice for each item of each row, once for every pad. Boxes are cut to the screen before they are drawn, the chosen of a row are found once, and the lights work each row out once a pass.
+Measured in the simulator on the desk (`cost`, the slowest of 200 frames, the best of three runs), 64 items on every row, 256 chosen, 1/32 a pad, a 64-bar item held:
+
+| | before | after |
+|---|---|---|
+| At rest, nothing chosen | 21 to 23 us | 12 to 18 us |
+| 256 chosen | 141 to 173 us | 27 to 43 us |
+| Held | 370 to 411 us | 15 to 17 us |
+| Held and moved | 340 to 554 us | 12 to 18 us |
+
+Not measured on the Move, which is several times slower: to try on the unit.
+Test: `tests/arrcost.txt` (no such frame takes more than four times the one at rest, and 50 us).
+
+## 658. An item's list closes with its item
+
+Undo with an item's list open took the item away, the list became the song's under the same cursor, and a press ran ADD BARS. The list is an item's or the song's from its opening to its closing (`C.ai_item`), and closes when its item
+goes: `That item is gone from the timeline`. A name being written for it closes too, with nothing kept.
+Test: `tests/arr658.txt` (no bars added).

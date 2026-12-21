@@ -1,0 +1,42 @@
+# The review of the Move's arranger, 5 (docs/M0-AUDIT.md 654): come from the arranger, a step or a note dropped in launches nothing, though the
+# track plays nothing where the playhead is: a launch would take it off its arrangement. Note Mode come to any other way is as it was
+speech 1
+include tests/arrsong.inc
+page track 2
+page seek 208           # bar 14: the bass has nothing there
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+cc 42 127               # (the bass's row)
+cc 42 0
+wait 20
+tap 85
+wait 100
+tap 50
+expect mode=note
+expect pclip=-1
+expect afol=7ff
+step 5
+wait 100
+expect nn=1
+expect afol=7ff
+expect pclip=-1
+page seq 2 2            # under TUMBLE: a pad's note dropped in
+wait 20
+pad 9 100
+pad 9 0
+wait 100
+said dropped in
+expect afol=7ff
+page seq 2 0
+tap 50                  # out to the clips, and Note Mode from there: a step launches the clip, as it did
+tap 51
+tap 50
+page seek 208
+wait 50
+step 7
+wait 100
+said Track 2 plays its session now
+expect afol=7fd
+tap 85
