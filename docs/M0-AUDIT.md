@@ -19730,4 +19730,4 @@ While Fever Dream runs there was no way to see how much battery is left.
   moment before, wrote of it last in the system's log (`battery_noted`). From the surface's first report on, only that counts. A number over 100 is not believed.
 - Not there: whether it is charging. The report's other bits follow the power source, but which means what is not known for certain, and has not been tried with a cable in.
 Found on the way: the power button opens this list on EXIT TO MOVE, as its code says, and had been landing on the second row, SOUND OUT, since rows were added between them. It is on EXIT TO MOVE again.
-Tests: `battery713`, with the surface's own bytes (`power` in the simulator). The rows after SPEECH are one further on in eight others.
+Tests: `battery713`, with the surface's own bytes (`power` in the simulator). The rows after SPEECH are one further on in nine others.
