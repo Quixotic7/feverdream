@@ -19242,3 +19242,34 @@ Tests: `tests/arr624.txt` (a clip grown from a stop with a note in it, ended at 
 others). `recm19`, `open599`: the RECORD list's new row.
 
 Not checked: any of it on the unit; sound recorded with a real input (the simulator's is silent).
+
+## 640. A copied clip or scene keeps its sound through an undo (`clip-fuzz` seeds 1564, 2529, 2669; the owner, 20 December: fix it for beta 25)
+
+A clip was moved or copied to another audio track, copied there (CLIP_HOLD, a scene, items of the timeline), and the move undone. Pasted then, it played nothing, or another sound. Beta 24 has it.
+Why: an audio clip names one of its track's sixteen sounds by its place. The undo puts back what that place held before, and a copy, which is no part of the project, was not told: it went on naming the place.
+- When an undo or a redo changes a place that a copy names, the copy keeps which sound it meant: its name, length, rate and a mark taken of some of its samples (`held_out`, `held_in`, `core/cmd.c`). When a
+  redo puts that sound back, the copy is at home again.
+- A paste of it finds that sound wherever the project has it, its own track first (`held_src`), and takes it along as 604 takes a sound to another track: a place that holds the same one, an empty one, or one no clip
+  plays, in the paste's own step of undo. CLIP_PUT, SCENE_OP 1 and ARR_GROUP 4 alike. The place it is found in counts as in use, so it is not given away before the paste.
+- A sound that is nowhere in the project any more (loaded or recorded, copied, and its loading undone): the paste is refused and nothing is changed, `The copied sound went with the undo. Redo, or copy again`. A
+  scene with one such clip is refused whole. It pasted a clip with no sound, or the wrong one, before.
+Tests: `cliptest` (a scene, a held clip, the same with the other track's sixteen places full, held items: heard as before; undo and redo exact, sounds and all; redone, no second place; refused with nothing changed).
+Without the change they fail.
+
+## 641. A loop asked past step 255 on an audio track's empty clip (`clip-fuzz` seed 2644; the owner, 20 December: fix it for beta 25)
+
+`CLIP_LOOP` from step 256 or later on an audio track's empty clip left its loop on step 16 of its last page, one step long. An audio clip's loop stays on pages (531). A clip with a sound was never touched by it.
+Why: the step was cut to its page before it was kept within 0 to 255, so 256 became 255 afterwards. Beta 24 has it.
+- Its text promises 0 to 255, and a clip of notes takes a later step as 255. So does an audio track's now, first; then its page: the loop begins on page 16, 16 steps long.
+- A project saved with such a clip opens with the loop at the start of that page, a page long (`core/store.c`): that
+  shape alone, so a clip of notes whose track was made an audio track keeps its loop. The clip has no sound, so nothing that was heard changes. The file is written so at the next save. The
+  project's format stays 6.
+Tests: `cliptest` (an empty clip, one with a sound, one of notes; a file that has the broken loop, opened; another loop kept). Without the change it fails.
+
+## 642. A scene's row taken out, another clip launched, then undo and redo (`clip-fuzz` seed 2747; the owner, 20 December: fix it for beta 25)
+
+Scene 16's slot launched on a track, that scene deleted, another clip launched, then undo and redo: the project was not as it was. The track's slot 16 was no clip any more, where it had been an empty one. Beta 24 has it.
+Why: the slot chosen when its row goes is made an empty clip (a chosen clip is always one of the track's). The undo opens the row again and pushes row 16 off the end, that mark with it; the redo gave the mark back only
+where the slot was still the chosen one.
+- The delete's undo keeps row 16's marks as it finds them, and its redo gives them back (`ulast`, `u_row_swap`), the returns' and the master's too. An empty clip's mark is all there was to lose: no notes, no sound.
+Tests: `cliptest` (the sequence; the project's text the same after undo and redo). Without the change it fails.

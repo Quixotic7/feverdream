@@ -240,11 +240,13 @@ int clip_hold(const fd_cmd *k, fd_reply *r)            /* (docs/PAGE-CLIPS-SPEC.
         r_lock_kind(&P, t, g_held.l[i].inst, g_held.l[i].param, &g_held_kl[i]);
     for (i = 0; i < g_held.nlm && i < FD_NLM; i++)
         r_lock_kind(&P, t, g_held.lm[i].inst, g_held.lm[i].param, &g_held_km[i]);
+    cx_held_new(0, 1);
     return 1;
 }
 int clip_put(const fd_cmd *k, fd_reply *r)
 {
     const int t = k->t, c = k->c;
+    int au;
     if (g_held_t < 0)
         return cx_refuse(r, "No clip is copied: copy or cut one first");
     if (c < 0 || c >= FD_NC)
@@ -259,11 +261,14 @@ int clip_put(const fd_cmd *k, fd_reply *r)
         return cx_refuse_code(r, FD_E_REC_BUSY, "Nothing is pasted onto a slot being recorded into");
     if (!cx_au_ready(k, 0, 0, r))
         return 0;
+    au = cx_held_dest(0, t);                            /* (its sound, where an undo has moved it: 640) */
     u_group_begin(cx_name() ? cx_name() : "EDIT");
     cx_au_bring();
     cx_mark(t, c);
     u_group_end();
     r->result = cx_clip_into(&g_held, g_held_t, t, c, g_held_kl, g_held_km);
+    if (au > 0)
+        cx_clip(t, c)->au = (uint8_t)au;
     return 1;
 }
 
