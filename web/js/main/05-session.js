@@ -158,7 +158,7 @@ function drawStripCol(s, x, k0) {
     const y = rowY(k), used = st.used >> k & 1, pl = slotPlays(8 + s, st.clip, k), on = pl === "session", cue = st.queued === k, chosen = me && sselOf(s) === k, lit = on || (cue && blink);
     const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: (used ? sclipName(s, k) + " of " + who + ", its locks" + (pl === "arr" ? ARRTIP : "") : "Empty slot of " + who) + (chosen ? ", chosen" : ". Click to choose it") + ". Double-click for its lanes of locks; right-click for more" + (used ? ". Drag it to another slot to move it; with Alt, to copy it" : ""),
       click: () => selectStrip(s, k), dbl: () => { selectStrip(s, k); if (!used) newClip(sxT(s), k); ui.tab = 1; }, menu: () => clipMenu(sxT(s), k),
-      drag: () => clipCarry(sxT(s), k), drop: clipDrop, end: () => { if (carry && carry.clip) carry = null; } });     // (dragged to another slot: 369)     // (the track's slot menu and new clip, 274)
+      drag: () => clipCarry(sxT(s), k), drop: clipDrop, end: () => { if (carry && carry.clip) carryLetGo(); } });     // (dragged to another slot: 369)     // (the track's slot menu and new clip, 274)
     if (used) {
       const bw = Math.min(ROW + 1, 18);
       fillr(x + 2, y + 1, CW - 5, ROW - 2, lit ? c : fade(c, over ? 0.85 : 0.68));
@@ -321,7 +321,7 @@ function drawSession() {
       // the clip itself chooses it, to edit; its button on the left plays or stops it
       const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: used ? (slotName(t, k) || "Clip " + (k + 1)) + " of " + name + (pl === "arr" ? ARRTIP : "") + (me ? ", chosen. Double-click for its notes" : ". Click to choose it; double-click for its notes") + ". Drag it to another slot to move it; with Alt, to copy it"
         : "Empty slot" + (me ? ", chosen. Double-click for a new clip in it" : ". Click to choose it; double-click for a new clip in it"), click: () => select(t, k), dbl: () => { select(t, k); if (!used) newClip(t, k); ui.tab = 1; },
-        drag: () => clipCarry(t, k), drop: clipDrop, end: () => { if (carry && carry.clip) carry = null; },     // (dragged to another slot: 369)
+        drag: () => clipCarry(t, k), drop: clipDrop, end: () => { if (carry && carry.clip) carryLetGo(); },     // (dragged to another slot: 369)
         menu: () => clipMenu(t, k) });
       if (recSlot(t, k)) {                              // being recorded into: red; blinking, as a queued clip does, while its end waits for the bar line. Its button ends the recording (365)
         const bw = Math.min(ROW + 1, 18), ix = x + 2 + ((bw - 4) >> 1), iy = y + ((ROW - 5) >> 1), note = T.type !== 3, waits = recWaits(t, k), bars = note && T.clip === k && T.step >= 0 ? Math.floor(T.step / 16) + 1 : 0;
@@ -572,7 +572,7 @@ function slotAt() {
   return col < 8 ? { t: col, k } : col - 8 < nStrips() ? { t: -1 - (col - 8), k } : null;
 }
 const slotUsed = (t, k) => !!(((tr(t).used | (t >= 0 ? madeOf(t) : 0)) >> k) & 1);
-const clipCarry = (t, k) => { if (!carry && slotUsed(t, k) && !(t >= 0 && recSlot(t, k))) carry = { label: clipName(t, k), clip: { t, k } }; };      // (an empty slot, or one being recorded into, is not carried: rule 9)
+const clipCarry = (t, k) => { if (!carry && slotUsed(t, k) && !(t >= 0 && recSlot(t, k))) carryUp({ label: clipName(t, k), clip: { t, k } }); };      // (an empty slot, or one being recorded into, is not carried: rule 9)
 // let go: on another slot it moves there (with Alt held, a copy), replacing what is there; on itself, outside the slots, or after Escape nothing.
 // A move or copy onto another track or return as PASTE HERE allows it, in its words; the moved clip, if it was the one chosen, is chosen where it lands
 function clipDrop() {

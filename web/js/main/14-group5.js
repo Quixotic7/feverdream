@@ -463,6 +463,8 @@ const bigFx = () => {
   const i = +bigKey.slice(3); return ins[i] ? { dv: i < 2 ? 4 + i : 8 + i, P: (k) => ins[i].get(k), slot: i } : null;
 };
 let bigKey = "";                                         // the device whose large view is open ("mfx0".."mfx3"), on the chosen track
+function bigShut() { bigKey = ""; }
+function bigMoved(to) { bigKey = to; }                   // its device moved to another place, and the large view stays its own
 const bigDev = () => { if (bigKey === "sseq" && model && showMaster && strip >= 0) { const y = [...CAT.byType.values()].find((k) => k.panel === "step"); return y ? { d: null, y, big: BIGS.step } : null; }     // a strip's SEQ (244)
   if (bigKey.startsWith("sfx") && model && showMaster) { const [s, i] = bigKey.slice(3).split(":").map(Number), P0 = strip === s ? stripPlaces(s)[i] : null, y = P0 && CAT.byType.get(P0.dev.type); return y && BIGS[y.panel] ? { d: P0.dev, y, big: BIGS[y.panel] } : null; }     // a return's or the master's effect, as a track's (277)
   if (!bigKey || !model || showMaster) return null; const d = bigKey.startsWith("mfx") ? find(model.tracks[sel.t].devices, "midi", +bigKey.slice(3)) : bigKey.startsWith("ins") ? find(model.tracks[sel.t].devices, "ins", +bigKey.slice(3)) : bigKey === "src" ? find(model.tracks[sel.t].devices, "src") : bigKey === "seq" ? devAt(sel.t, 1) : null, y = d && CAT.byType.get(d.type); return y && BIGS[y.panel] ? { d, y, big: BIGS[y.panel] } : null; };

@@ -12,6 +12,8 @@ let bscroll = 0, bsel = "", bseek = "", carry = null, bseen = false;
 function browChoose(key) { bsel = key; }
 function browSeek(key) { bsel = bseek = key; }
 function browStep(key) { bsel = bkeep = key; }
+function carryUp(what) { carry = what; }               // something is carried: its label, and what it is
+function carryLetGo() { carry = null; }
 // the box that finds a thing by name: a field of the page's own, out of sight, that takes the typing
 const findIn = document.createElement("input");
 findIn.type = "text"; findIn.maxLength = 20; findIn.spellcheck = false; findIn.autocapitalize = "characters";

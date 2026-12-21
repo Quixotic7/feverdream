@@ -428,6 +428,7 @@ function drawLaunch(t, c, y0, bottom, col, ox, name) {
 let noteZ0 = null, noteWheel = null;
 function noteZoomAt(c, at, ax) { const nc = Math.max(2, Math.min(48, Math.round(c))); ui.cw = nc; rollX = at - ax / nc; return nc; }
 function noteZoomEnd(c0, c1) { keep(); if (c1 !== c0) say("A STEP IS " + c1 + " DOTS WIDE."); }
+function loopLetGo() { loopDrag = null; }
 let lenSaid = 0, loopDrag = null, loopGeo = null;     // loopGeo: the note grid as last drawn, which a held loop mark reads (368)     // (what a drag of LENGTH or of a loop's mark has reached, for the words at its let-go)
 const clipStart = (Q) => (Q.la | 0) * 16 + (Q.lo | 0);     // the loop's first step: la pages and lo steps in (beta 19, 541)
 const clipLoopsToEnd = (Q, end) => clipStart(Q) + Math.max(1, Q.len | 0) >= end;

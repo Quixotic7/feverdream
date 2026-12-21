@@ -690,7 +690,7 @@ function modStrip(x, y, h, glue) {                      // glued to the bar: the
     if (j < n) {
       const over = hit(lx, ly, lw, 11, { tip: modName(j) + (onj ? "" : ", switched off") + (me ? ", shown. Right-click for its list: MAP, SAVE AS A PRESET, SWITCH OFF, REPLACE, MOVE, REMOVE" : ". Click to show it; right-click for its list") + "; drag it into the browser to save it as a preset of yours",
         click: () => { ui.modSel = j; keep(); say(modName(j) + (onj ? "." : ", SWITCHED OFF.") + " IT MOVES " + mapRows(ML_MOD, j).length + "."); }, menu: (pt) => modSlotMenu(j, pt.x, pt.y),
-        drag: () => { carry = { label: modName(j), save: true }; }, end: () => { carry = null; }, drop: () => mouse.x < BWID ? savePresetAsk(96 + j) : say("LET " + modName(j) + " GO OVER THE BROWSER TO SAVE IT AS A PRESET OF YOURS.") });      // (dragged into the browser: a preset, 9.3)
+        drag: () => { carryUp({ label: modName(j), save: true }); }, end: () => { carryLetGo(); }, drop: () => mouse.x < BWID ? savePresetAsk(96 + j) : say("LET " + modName(j) + " GO OVER THE BROWSER TO SAVE IT AS A PRESET OF YOURS.") });      // (dragged into the browser: a preset, 9.3)
       fillr(lx, ly, lw, 11, me ? (onj ? cj : GREY) : OFF);
       if (over) box(lx, ly, lw, 11, INK);
       text(lx + 4, ly + 2, (j + 1) + " " + MOSH[kj], me ? PAPER : onj ? cj : GREY);
@@ -807,7 +807,7 @@ function rackBarMenu(t) {
 function rackHit(x, y, w, h, t) {
   hit(x, y, w, h, { tip: "The track " + trackName(t) + " as a rack. Click to choose it whole; drag it into the browser to save it as a rack of yours; drop a rack of yours on it to load it; right-click to save, load or name it",
     click: () => { chooseDevice("track"); say(trackName(t) + " IS CHOSEN WHOLE, AS A RACK. DRAG IT INTO THE BROWSER TO SAVE IT; RIGHT-CLICK FOR MORE."); },
-    drag: () => { chooseDevice("track"); carry = { label: trackName(t) + " RACK", rack: t }; }, end: () => { carry = null; },
+    drag: () => { chooseDevice("track"); carryUp({ label: trackName(t) + " RACK", rack: t }); }, end: () => { carryLetGo(); },
     drop: () => { if (mouse.x < BWID) rackSave(t); else say("LET IT GO OVER THE BROWSER TO SAVE IT AS A RACK."); },
     menu: () => rackBarMenu(t) });
 }

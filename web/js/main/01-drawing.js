@@ -73,7 +73,7 @@ g.imageSmoothingEnabled = false;
 let t0 = performance.now();
 let zHandAt = -1e9;
 let lastSet = null;      // the last value turned: { t, dv, id }
-let sel = { t: 0, c: 0 }, clip = null, drag = null, said = "";
+let sel = { t: 0, c: 0 }, clip = null, said = "";
 let scrollX = 0, shut = {}, lastPitch = 48, lockStep = -1, showMaster = false;
 let strip = -1;                                         // the strip the lower part is (showMaster then), else -1
 let SQS = -1;                                           // the strip whose steps and SEQ are shown, else -1 (05-session.js, "A strip sequences as a track does")
@@ -410,6 +410,7 @@ function lockNone() { lockSet.clear(); lockStep = -1; }
 // Steps were what was last chosen, not a device: Cmd+C, Cmd+X and Delete mean them (docs/M0-AUDIT.md 164). A device's
 // header or body pressed after takes it back; so does Escape, which lets the steps go
 let stepsHeld = false;
+function stepsLetGo() { stepsHeld = false; }
 const stepsOn = () => stepsHeld && lockSet.size > 0 && ui.tab === 0 && (focusKind === "device" || bigOver());     // (the large view lies over the session: steps chosen in it are still the steps)
 const lockWords = () => { const a = [...lockSet].sort((p, q) => p - q).map((s) => s + 1); return a.length > 1 ? "STEPS " + a.slice(0, -1).join(", ") + " AND " + a[a.length - 1] : "STEP " + (a[0] || 0); };
 const send = (f, ...a) => {

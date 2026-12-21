@@ -9,6 +9,8 @@ let flash = { text: "", until: 0 };
 let grips = [];
 let bootS = 2;
 let keyRep = false;      // the key in hand is a held key's repeat
+let drag = null;      // the press in hand: what it is on, where it began, whether it has moved; null when nothing is pressed
+function dragLetGo() { drag = null; }
 let gridFocus = false;      // the session's slots were what was last pressed, so Delete means the chosen clip
 let SY = 24;      // where the tracks begin under the top bar
 let nameSpot = null;
@@ -651,7 +653,7 @@ addEventListener("pointerdown", () => { keyRep = false; }, true);
 addEventListener("keyup", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; shiftHeld = e.shiftKey; }, true);
 addEventListener("keydown", (e) => {
   if (!drag) gest.begin();                              // (a key while a press is held goes on with the press's step of undo: one press to let-go is one step, BETA-18-REVIEW-6 S3)
-  if (e.key === "Escape" && drag && carry && carry.clip) { const q = carry.clip; carry = null; drag.dead = true; say(clipName(q.t, q.k) + " OF " + trackName(q.t) + " STAYS WHERE IT WAS."); return; }      // (a clip carried: nothing moved, 369; the press dead, S1; whatever keys are held, an Alt copy-drag's too, 433)
+  if (e.key === "Escape" && drag && carry && carry.clip) { const q = carry.clip; carryLetGo(); drag.dead = true; say(clipName(q.t, q.k) + " OF " + trackName(q.t) + " STAYS WHERE IT WAS."); return; }      // (a clip carried: nothing moved, 369; the press dead, S1; whatever keys are held, an Alt copy-drag's too, 433)
   if ((e.metaKey || e.ctrlKey) && S && view === "main") {       // Command or Control: undo, redo, save
     const k = e.key.toLowerCase();
     if (k === "z") { e.preventDefault(); gest.begin(); send("w_undo", e.shiftKey ? 1 : 0); resyncAt = performance.now() + 300; say(e.shiftKey ? "REDO" : "UNDO"); }

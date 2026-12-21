@@ -565,7 +565,7 @@ function projectGone() {
   peaksKept.clear(); delete ui.abwd;                    // (the arranger's zoom is its own step again, 513)
   pending.clear();
   if (back && back.next) back.next(false);              // (its waiter told: not taken off, nothing said)
-  drag = null; loopDrag = null;
+  dragLetGo(); loopLetGo();
   gest.begin();
   return named || listed;
 }

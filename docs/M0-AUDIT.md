@@ -19150,3 +19150,11 @@ The chosen device, the browser's chosen row, what the next copy means, the retur
 `seldev`, `bsel`, `focusKind`, `strip`, `showMaster` and `sel` are out of the baseline, and with them `SQS`, `bseek` and `bkeep`: it is 50 variables and 240 places, from 59 and 299. No self-test changed; `web/test.mjs`, which runs
 `selSync` by itself with stand-ins for what it uses, has one for `chooseDevice` beside its `seldev`.
 Twelve pictures as in 603: ten are the same to the dot. The kit and the large view are not the same in two runs of the page before either.
+
+## 631. What the hand holds is changed by its home alone (refactor phase 3b, step 3, group 3)
+
+- `drag`, the press in hand, was declared in 01 and changed there by nobody: its home is 18, where presses begin and end. `dragLetGo()` is what another project asks (`projectGone`), and `loopLetGo()` (17) beside it.
+- `carryUp(what)` and `carryLetGo()` (06): a device, a pad, a clip, a sound or a modulator taken along by the pointer.
+- `bigShut()` and `bigMoved(to)` (14): the large view shut, or staying with a MIDI effect that is put elsewhere. `stepsLetGo()` (01): a device pressed takes Cmd+C and Delete back from the chosen steps.
+
+`drag`, `carry`, `bigKey`, `stepsHeld` and `loopDrag` are out of the baseline: it is 45 variables and 209 places. No self-test changed. Twelve pictures as in 603: the same ten to the dot.
