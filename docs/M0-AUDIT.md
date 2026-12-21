@@ -19751,3 +19751,27 @@ In the arranger it was hard to get back to where the song begins. Stop, pressed 
 - In SESSION and MIX the playhead goes back too, and the view shown stays.
 Space plays and stops, as it did. The Move has no Stop button: Shift + Play there plays from the same place.
 Test: `stop715`.
+
+## 720. Bars put in at any place, and a paste that makes room for itself (beta 28, the engine's part)
+
+The page's arranger is to add bars at the playhead and to paste with the rest going later (docs/BETA28-SPEC.md, the owner's). ADD BARS knew only the loop, and a paste laid what it held over what was there.
+- **`ARR_BARS`** takes a place and a length: `d` sixteenths of empty bars at sixteenth `b`, on every row, with no loop needed. The loop goes along: later where it begins at `b` or after, longer where it lies across `b`, else as it was; one that is off stays off,
+  and its start goes along the same way. The playhead stays. With `d` 0 it is as it was. Cut with a length is refused. A loop that would pass what a loop can be refuses it all.
+- **`ARR_GROUP` 6** lays what is held (3) with room made for it: the rows it lands on, or with `v` 1 every row and the loop, go later first by the held span in whole bars. All or none, one step of undo. Its answer is 4's, how many were laid: the first is at `b`, and
+  the others as far from it as they were held, so a page follows them as it does after 4.
+- The shifting of a row is in one place (`bars_try`, `bars_change`, `bars_do`), which both use.
+The page's calls are in `web/js/cmds.js`: `w_arrbars`, `w_arrpaste`, `w_rectl`, `w_arrnew`, `w_arrramp`, `w_timeshow`. A ramp sent again and again in one drag is one step of undo.
+Found on the way: TIME turned back to bars and beats did not reach a page's copy, which kept the seconds until it was sent the whole project (`tsec` is written only while it is on: model.js now knows it is gone when it is not there).
+
+## 721. The page is told of notes being recorded onto the timeline (beta 28, the engine's part)
+
+`REC_TL` was the Move's alone, which has the engine beside it. A page has four numbers, `S.rtl`: the track or -1, the sixteenth it begins at, how long it is so far (the bars begun, in sixteenths; 0 while it waits), and 1 waiting or 2 recording (`w_rtl`).
+Over the socket they are the last sixteen bytes of what moves (132), after the effects' pictures and a strip's own. The protocol's number stays 4: a page from before reads the pieces it knows by their places and never looks at the end; a page of now tells by how much
+is left whether they are there, and with a host from before shows nothing being recorded.
+
+## 722. A page's change could be lost to every page when a file was asked for (beta 28)
+
+Found by 720's checks. The project asked for as a file (message 4, FILE > SAVE and what the page keeps by itself) first brings what has changed into the server's copy. The engine says once what has changed, and that bringing told no page: what one had changed in the
+thirtieth of a second before was then missing from every page's copy until that piece changed again. Whoever brings it now tells it (`changes_out`).
+
+Tests of the three: `host-test`, with a page that takes only what changed, its copy held to the host's file after each command and its undo; `web-test` for the browser's own engine.

@@ -12,7 +12,7 @@ export const fromSnapshot = (text) => JSON.parse(text);
 // whole project again. Otherwise true, with model.rev set to the revision the copy now stands at.
 // the project's head keys that core/store.c (write_head) writes only while they hold something: a strip's clips and its chosen
 // clip, a strip's macros and mappings, the returns' mix away from unity, the project's colour
-const HEAD_IF_SET = ["sclips", "ssel", "smm", "strips", "col", "stl"];      // (stl: the strips' timelines, written while any holds something: 515)
+const HEAD_IF_SET = ["sclips", "ssel", "smm", "strips", "col", "stl", "tsec"];      // (tsec: TIME in seconds, 1 or not there, 720; stl: the strips' timelines, written while any holds something: 515)
 // a strip's timeline as the head's "stl" has it (core/store.c write_tl), and whether all three are as a new project's (the head then has none)
 const STL_NEW = (s) => ({ items: [], alanes: [], alfold: 0, apts: [], s });
 const stlBlank = (L) => !L.items.length && !L.alanes.length && !L.alfold && !L.ah && !L.apts.length;

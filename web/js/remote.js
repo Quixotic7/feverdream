@@ -164,7 +164,11 @@ export class RemotePort {
     }
     const snow = at + 1156 <= buf.byteLength ? new Uint8Array(buf, at, 1156).slice() : null;     // a chosen strip's locked values now, after its pictures (view.c, w_tele_fx; 240)
     const smv = at + 1156 + 36 <= buf.byteLength ? new Uint8Array(buf, at + 1156, 36).slice() : null;     // .. and what its modulators are doing (248)
-    return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, res, scope, mscope, lanes, wave, tum, mview, eview, now, mon, zv, mv, evview, sview, sshapes, wview, fxv, snow, smv };
+    // last of all, notes being recorded onto the timeline (view.c, w_rtl; 721): four numbers. How much is left says whether they are there: a host from before sends
+    // none after the pictures, or after a strip's 1192 bytes, and nothing is being recorded as far as this page knows
+    const left = buf.byteLength - at, end = left >= 1192 ? at + 1192 : left >= 1156 ? at + 1156 : at;
+    const rtl = end + 16 <= buf.byteLength ? new Float32Array(buf.slice(end, end + 16)) : new Float32Array([-1, 0, 0, 0]);
+    return { state, rtl, insgr, cpu: cpu < 0 ? 0 : cpu, live, res, scope, mscope, lanes, wave, tum, mview, eview, now, mon, zv, mv, evview, sview, sshapes, wview, fxv, snow, smv };
   }
 }
 

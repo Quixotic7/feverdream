@@ -41,7 +41,9 @@
  *     130  the whole project: its revision (four bytes), its epoch (four bytes: one more each time the project was
  *          replaced, core/cmd.h fd_epoch), then its file's text from byte 8
  *     131  what changed: a delta's text (core/store.c)
- *     132  what moves, about thirty times a second: see w_tele in core/view.c
+ *     132  what moves, about thirty times a second: see w_tele in core/view.c; then w_tele_fx's; then the four numbers of w_rtl, sixteen bytes at the very end
+ *          (docs/M0-AUDIT.md 721). A page reads what is there by its length, so one older or newer than the host goes on without the end it does not know
+ *          (the protocol's number is as it was)
  *     133  (sent by nothing since protocol 4: its number is not used again)
  *     134  the project as a file: a length byte and the word that asked for it, then the text
  *     135  a project was opened or not: 0, or 1 and the bits PROJECT_LOAD gives (core/cmd.def); then the word and the name as they came
@@ -424,6 +426,28 @@ static void file_pump(void)
     if (r != 1 && why[0])                               /* (none: it is no project, which the page says itself) */
         answer(FW.cl, 0, FD_E_REFUSED, -1, g_copyrev, why);
 }
+/* What sync_copy has just brought is told to every page. Whoever brings it tells it: what changed is said once by the engine, so a copy brought for a file asked for (4)
+ * and told to nobody left every page without that change for good (docs/M0-AUDIT.md 722) */
+static void changes_out(void)
+{
+    char *delta = 0;
+    size_t dn = 0;
+    int i, all;
+    file_pump();                                        /* (between the copy and the sending of it) */
+    if (!g_sync.any)
+        return;
+    all = g_sync.dirty.all;
+    if (!all)
+        delta = st_delta_text(&g_copy, &g_sync.dirty, g_sync.rev, &dn);      /* (its text is written here, from the copy) */
+    for (i = 0; i < MAXC; i++)
+        if (K[i].on && !K[i].fresh) {
+            if (all)
+                whole(i);
+            else if (delta)
+                put(i, 131, delta, (int)dn);
+        }
+    free(delta);
+}
 static void on_message(int cl, const uint8_t *d, int n)
 {
     if (cl < 0 || cl >= MAXC || !K[cl].on || n < 1)
@@ -528,7 +552,8 @@ static void on_message(int cl, const uint8_t *d, int n)
         head[1] = (uint8_t)wn;
         memcpy(head + 2, d + 1, (size_t)wn);
         reap(100);                                      /* what this client has just sent is in the file it asks for */
-        sync_copy(300);
+        if (sync_copy(300))
+            changes_out();
         if (g_have && (text = st_to_text(&g_copy, &tn)))
             net_send(cl, head, 2 + wn, (const uint8_t *)text, (int)tn);
         else
@@ -595,9 +620,7 @@ static void tick(void)
 {
     static uint8_t buf[MAXC][65536];                    /* a client's telemetry: about 7 KB each, 10 with four MONITORs, 7 more for WAVES' picture, and the effects' (8) */
     static fd_job tj[MAXC];
-    char *delta = 0;
-    size_t dn = 0;
-    int i, all = 0, last = -1;
+    int i, last = -1;
     reap(0);
     if (H.midi) {                                       /* a track's notes for a device of a page's computer (MIDI To): to every page, at once; each page holds them a moment so the network's wobble does not show */
         uint8_t m[64][4], msg[1 + 64 * 4];
@@ -609,25 +632,16 @@ static void tick(void)
                 if (K[k2].on && !K[k2].fresh)
                     memcpy(msg, m, (size_t)n * 4), put(k2, 138, msg, n * 4);
     }
-    const int synced = sync_copy(g_have ? 20 : 250);
-    file_pump();                                        /* (between the copy and the sending of it) */
-    if (synced && g_sync.any) {   /* what changed is in the copy now: its text is written here, from the copy */
-        all = g_sync.dirty.all;
-        if (!all)
-            delta = st_delta_text(&g_copy, &g_sync.dirty, g_sync.rev, &dn);
-    }
+    if (sync_copy(g_have ? 20 : 250))
+        changes_out();
+    else
+        file_pump();
     for (i = 0; i < MAXC; i++)
         if (K[i].on && K[i].fresh && g_have) {
             K[i].fresh = 0;
             hello(i);
             whole(i);
-        } else if (K[i].on && !K[i].fresh) {
-            if (all)
-                whole(i);
-            else if (delta)
-                put(i, 131, delta, (int)dn);
         }
-    free(delta);
     for (i = 0; i < MAXC; i++)                          /* a job the sound's thread came to too late to be sent, or whose client has gone: its pictures will not be worked out */
         if (tj[i].out && tj[i].done)
             fd_cross_pics_done(&tj[i]);
@@ -656,6 +670,8 @@ static void tick(void)
     if (last >= 0 && tj[last].done)
         for (i = 0; i < MAXC; i++)
             if (K[i].on && tj[i].out && tj[i].done && tj[i].n) {
+                if (tj[i].n + (int)sizeof tj[i].rtl <= tj[i].cap)       /* notes being recorded onto the timeline, last of all (721) */
+                    memcpy(buf[i] + tj[i].n, tj[i].rtl, sizeof tj[i].rtl), tj[i].n += (int)sizeof tj[i].rtl;
                 net_send(i, buf[i], tj[i].n, 0, 0);
                 tj[i].n = 0;
             }

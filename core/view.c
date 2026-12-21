@@ -98,6 +98,14 @@ EXPORT float *w_state(void)
 
 
 
+/* notes being recorded onto the timeline (REC_TL; docs/M0-AUDIT.md 721), four numbers: the track, -1 none; the sixteenth it begins at; how long it is so far in
+ * sixteenths, the bars begun; 1 waiting for its bar, 2 recording. A page in the browser reads it (S.rtl); a page linked to a host is sent it after everything else */
+EXPORT const float *w_rtl(void)
+{
+    static float m[4];
+    q_rtl_now(m);
+    return m;
+}
 /* every kind of device there is, as JSON (registry.c): with it a client words and draws its devices' values itself */
 static char *g_cat;
 static size_t g_ncat;

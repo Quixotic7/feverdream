@@ -58,6 +58,7 @@ typedef struct fd_job {
     int fxt;                    /* a strip the page has chosen (FD_PT_STRIP), else 0: its pictures and its locked values are its (review 9) */
     int nfx, fxs[FD_TELE_FX], fxn[FD_TELE_FX];      /* the effects' pictures on the page's screen: each one's slot and size (core/fx.c x_fx_view) */
     int held;                   /* set by the audio thread: the asker is to work those pictures out itself (w_tele_fx, after out's first n bytes), then say so with fd_cross_pics_done */
+    float rtl[4];               /* notes being recorded onto the timeline (view.c, w_rtl: 721): the asker sends them after all the rest */
     uint8_t *out;
 } fd_job;
 
