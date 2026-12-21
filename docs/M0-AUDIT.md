@@ -19660,3 +19660,25 @@ alone never stands for the key's notes.
 Each `REC_TL` that waited and came to nothing is told, also a second one in the same Record pass; notes that found no room are told once a pass, as before.
 Tests: `seqtest recwait` (the reason in the engine and in the state, the key's bits as they were, a second one in one pass); self-test `lost617` (each reason's words, 3 and 0 the old ones, nothing said until the count moves, the key's
 notes the same).
+
+## 700. Two fingers pinched over the timeline or the notes zoom their time (beta 27)
+
+The owner's report from Safari on an iPad: a pinch zoomed the whole screen, wherever it was made. Now what a pinch zooms goes by where it begins, the middle between the two fingers:
+- the arranger's timeline (its rows, lanes, ruler and loop strip): the song's time, by `arrZoomAt` and `arrZoomEnd`, in the one clamp `arrZClamp`;
+- a clip's notes and their ruler: the notes' time, by `noteZoomAt` and `noteZoomEnd`;
+- anywhere else, the track list, the notes' keys and the lanes under the notes included: the whole screen, as before.
+
+It holds until both fingers are up, wherever they go. The bar or step under the fingers stays under them, and the row too, so moving them while they pinch carries the view along. An area that zooms has a `pinch` on its hit (`start`, `to`, `end`), and
+`touchDown` asks what is under the fingers for one. At the end it is kept and said as the ruler's drag is: `A BAR IS N DOTS WIDE.`, `A STEP IS N DOTS WIDE.`. It sends no step of undo, and works while the session is written to the timeline, as the wheel's does.
+With the screen zoomed larger, a pinch begun over the timeline or the notes still zooms those; two fingers moved there without a pinch move the screen round, now at the size it has. Two fingers moved with nothing zoomed scroll the view, as before.
+One finger lifted and put back goes on from there with no jump. While the notes are pinched they do not turn after the playing step; the arranger's follow waited already (557). A list open: the pinch is the screen's. The phone's layout is as it was.
+Told to a finger only, in the rulers' words in the Info box: `Pinch two fingers anywhere over the timeline to zoom too` (`the notes` in the clip editor), and in `docs/WEB.md`. The page has no other list of gestures.
+Tests: self-test `pinch700`; a run of Chrome's own touches at an iPad's size over the timeline, the notes and the track list.
+
+## 701. The page below the status bar as a Home Screen app on an iPad (beta 27)
+
+The owner's report: opened from the Home Screen, the top bar looked foggy, as iPadOS draws its status bar over the page and blurs what lies near it. The bar cannot be hidden. Now, when the page is opened that way (`navigator.standalone` or `display-mode: standalone`)
+on a screen at least 600 points across its short side, `web/index.html` sets the class `home` and asks for the safe area (`viewport-fit=cover`). The body is padded by the safe area on all four sides, `fit()` takes the room that is left (`homeEdges`), and a fixed,
+opaque strip of the page's own colour, the whole width and as tall as the status bar, takes the touches behind it. That such a strip stops the blur is what other developers report, not Apple's word. `at()` reads the canvas's own place, so a finger finds its dot.
+In a browser's tab, on the desk and on a phone the class is never set: no padding, no strip, and the picture where it was.
+Test: self-test `home701` (a tab's layout by the numbers; a status bar of 24 points stood in for, the strip, the dots under a finger, and all as it was after). Not seen on an iPad: whether the blur is gone.
