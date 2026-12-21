@@ -819,8 +819,10 @@ async function renderLoop(bytes) {
       hand(new Blob([h.buffer, ...parts], { type: "audio/wav" }), name);
       return say("SAVED " + q.name + " AS " + name.toUpperCase() + ": " + (got.n / 44100).toFixed(1) + " SECONDS." + lackWords(e.lost));
     }
+    const M = oneChannel(got);
+    await new Promise((d) => setTimeout(d, 250));       // (what the engine said while this was busy is heard first: a tempo changed, another project opened)
     if (q.proj !== proj) return otherSaid("NOTHING WAS PUT IN IT");
-    renderLand(q, oneChannel(got), e.song.bpm || 120, many, lackWords(e.lost));
+    renderLand(q, M, e.song.bpm || 120, many, lackWords(e.lost));
   } catch (err) { say("COULD NOT RENDER: " + String(err.message || err).toUpperCase().slice(0, 60)); } finally { rendering = false; }
 }
 function renderLand(q, M, bpm, many, lack) {            // the sound onto its track, at the loop's start as it was asked

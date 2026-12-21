@@ -3289,8 +3289,10 @@ async function renderLoop(bytes) {
       hand(new Blob([h.buffer, ...parts], { type: "audio/wav" }), name);
       return say("SAVED " + q.name + " AS " + name.toUpperCase() + ": " + (got.n / 44100).toFixed(1) + " SECONDS." + lackWords(e.lost));
     }
+    const M = oneChannel(got);
+    await new Promise((d) => setTimeout(d, 250));       // (what the engine said while this was busy is heard first: a tempo changed, another project opened)
     if (q.proj !== proj) return otherSaid("NOTHING WAS PUT IN IT");
-    renderLand(q, oneChannel(got), e.song.bpm || 120, many, lackWords(e.lost));
+    renderLand(q, M, e.song.bpm || 120, many, lackWords(e.lost));
   } catch (err) { say("COULD NOT RENDER: " + String(err.message || err).toUpperCase().slice(0, 60)); } finally { rendering = false; }
 }
 function renderLand(q, M, bpm, many, lack) {            // the sound onto its track, at the loop's start as it was asked
@@ -11248,7 +11250,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // a finger: SELECT, the box, then the drag; a tap takes one; a hold opens their list
     frame1(); const sb = hits.find((h) => /^Select: off/.test(h.tip || "")); out.button = !!sb; if (sb) await press(sb.x + 8, sb.y + 4, finger); out.on = selMode; frame1();
     await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, finger); out.fbox = proj.arrMany.length === 3; await pull(X(52), Y(1), X(52 + 16), Y(1), finger); out.fmove = await till(() => where() === "32/64 48 ");
-    await press(X(52), Y(2), finger); out.ftap = proj.arrMany.length === 2 && !manyAt(2, 48); ev("pointermove", X(36), Y(1), finger); frame1(); ev("pointerdown", X(36), Y(1), finger); await wait(700); out.fhold = !!menu && menu.items.map((q) => q.label).join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE"; ev("pointerup", X(36), Y(1), finger); menu = null; frame1();
+    await press(X(52), Y(2), finger); out.ftap = proj.arrMany.length === 2 && !manyAt(2, 48); ev("pointermove", X(36), Y(1), finger); frame1(); ev("pointerdown", X(36), Y(1), finger); await wait(700); out.fhold = !!menu && menu.items.map((q) => q.label || "-").join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE,-,PASTE HERE,PASTE AND SHIFT TRACKS,PASTE AND SHIFT ALL"; ev("pointerup", X(36), Y(1), finger); menu = null; frame1();
     await pull(X(36), Y(1), X(100), Y(1), finger); out.group2 = await till(() => where() === "96/128 48 "); selMode = false; proj.arrMany = []; proj.selArr = null;
     // the notes of a clip: four notes, a box from an empty place, dragged a step later and two rows up; undone; copied, cut, pasted
     setArrange(false); ui.tab = 1; const t = 1, c = 7, N = () => clipOf(model, t, c).notes.map((q) => q[0] + ":" + q[2]).sort().join(" "); select(t, c); ui.grid = 0; send("w_set", t, 0, 4, 1); await wait(200); ui.scRows = ui.scRows || []; ui.scRows[t] = 0;
@@ -11265,7 +11267,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       await pull(o.x, o.y, e.x, e.y); key("c", 1); key("v", 1); out.npaste = await till(() => N() === "12:60 2:60 3:62 4:64 6:60 7:62 8:64"); key("Delete"); out.ndel = await till(() => N() === "12:60 2:60 3:62 4:64");
       await pull(o.x, o.y, e.x, e.y); key("x", 1); out.ncut = await till(() => N() === "12:60"); key("v", 1); out.ncutPaste = await till(() => N() === "12:60 2:60 3:62 4:64");
       await pull(o.x, o.y, e.x, e.y); await press(far.x, far.y, shift); await pull(Math.round(a.x + cw * 9), o.y, Math.round(a.x + cw * 11), Math.round(a.y - rh), shift); out.nmore = manyNotes().length === 4;
-      mouse = { x: a.x, y: a.y }; menu = null; openListAt(mouse); out.nmenu = !!menu && menu.items.map((q) => q.label).join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE"; menu = null;
+      mouse = { x: a.x, y: a.y }; menu = null; openListAt(mouse); out.nmenu = !!menu && menu.items.map((q) => q.label || "-").join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE"; menu = null;
     }
     // notes past the clip's end are not chosen by CHOOSE ALL; with a return shown nothing is pasted into the track behind it; a clip pressed on the timeline is what Delete takes, not notes chosen before
     if (out.spots) {
@@ -11800,13 +11802,13 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       { const it = items(6)[0]; out.laid = items(6).length === 1 && it.at === 0 && it.len === 64 && it.own && rowClip(6, it.clip) === "BARS 1-4" && sel.t === 6 && sel.c === it.clip && ui.tab === 1 && !!proj.selArr && proj.selArr.t === 6; out.words = heard() === "BARS 1-4 ARE ONE SOUND ON " + trackName(6) + ". MUTE OR CUT THE CLIPS IT WAS MADE FROM, OR YOU HEAR THEM TWICE."; out.laidSaid = heard(); }
       send("w_mute", 0, 1); send("w_mute", 1, 1); await wait(300); { const b = await frames({ to: "track", a: 0, n: 64 }); out.db = db(b.all, src.all); out.loud = Math.abs(out.db) < 0.5; out.uncut = b.peak > 1; out.peak2 = b.peak; } send("w_mute", 0, 0); send("w_mute", 1, 0); await wait(200);
       gest.begin(); send("w_undo", 0); out.undo = await till(() => shape() === sh, 30);
-      await land({ a: 16, n: 32, t: 5, fresh: true }); out.fresh = tr(5).type === 3 && items(5).length === 1 && items(5)[0].at === 16 && rowClip(5, items(5)[0].clip) === "BARS 2-3"; gest.begin(); send("w_undo", 0); out.undoFresh = await till(() => shape() === sh, 30);
+      await land({ a: 16, n: 32, t: 5, fresh: true }); out.fresh = tr(5).type === 3 && items(5).length === 1 && items(5)[0].at === 16 && rowClip(5, items(5)[0].clip) === "BARS 2-3"; gest.begin(); send("w_undo", 0); out.undoFresh = await till(() => shape() === sh, 30); if (!out.undoFresh) { gest.begin(); send("w_undo", 0); await till(() => shape() === sh, 30); }
       // over sixteen bars: end to end, and off the bar
       await land({ a: 8, n: 264, t: 6 }); out.long = items(6).length === 2 && items(6)[0].at === 8 && items(6)[0].len === 256 && items(6)[1].len === 8 && / IN 2 CLIPS\./.test(heard()); out.longSaid = heard(); gest.begin(); send("w_undo", 0); await till(() => shape() === sh, 30);
       // called off; asked twice; silence; the tempo changed; too long
       renderAsk({ to: "track", a: 0, n: 1600, t: 6 }); await till(() => rendering && /PERCENT$/.test(heard()), 100); renderAsk({ to: "wav", a: 0, n: 16 }); out.twice = /^A RENDER IS ALREADY/.test(heard()); renderCallOff(); await done(); out.off = heard() === "THE RENDER IS CALLED OFF. NOTHING WAS PUT ON A TRACK." && shape() === sh;
       sent(0); await wait(200); await land({ a: 1024, n: 16, t: 6 }); out.silent = heard() === "NOTHING SOUNDS IN BAR 65: NOTHING WAS RENDERED." && shape() === sh; out.silentSaid = heard();
-      renderAsk({ to: "track", a: 0, n: 64, t: 6 }); await till(() => rendering, 30); send("w_bpm", 140); await done(); await wait(200); out.tempo = /^THE TEMPO WAS CHANGED WHILE BARS 1-4 WERE RENDERED/.test(heard()) && shape() === sh; send("w_bpm", 97); await wait(300);
+      renderAsk({ to: "track", a: 0, n: 64, t: 6 }); await till(() => rendering, 30); send("w_bpm", 140); await done(); await wait(200); out.tempoSaid = heard() + S.state[1] + arrParse()[6].length; out.tempo = /^THE TEMPO WAS CHANGED WHILE BARS 1-4 WERE RENDERED/.test(heard()) && shape() === sh; send("w_bpm", 97); await wait(300);
       menu = null; renderToList(0, 16 * 100, { x: 10, y: 30 }); out.tooLong = !menu && /HOLDS FOUR MINUTES/.test(heard()); renderToList(0, 64, { x: 10, y: 30 }); out.list = !!menu && menu.title === "RENDER 4 BARS TO" && menu.items.map((i) => i.label).join() === [...Array(8).keys()].filter((t) => tr(t).type === 3).map((t) => (t + 1) + " " + trackName(t)).join() + ",NEW AUDIO TRACK"; menu = null;
       // another project meanwhile: nothing lands in it, and a file is still saved
       renderAsk({ to: "track", a: 0, n: 1600, t: 6 }); await till(() => rendering && /PERCENT$/.test(heard()), 100); projectGone(); await till(() => !rendering, 300); out.other = /^ANOTHER PROJECT WAS OPENED MEANWHILE\. NOTHING WAS PUT IN IT/.test(heard()) && shape() === sh; out.otherSaid = heard();
