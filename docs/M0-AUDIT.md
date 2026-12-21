@@ -19428,3 +19428,126 @@ Test: `tests/arrcost.txt` (no such frame takes more than four times the one at r
 Undo with an item's list open took the item away, the list became the song's under the same cursor, and a press ran ADD BARS. The list is an item's or the song's from its opening to its closing (`C.ai_item`), and closes when its item
 goes: `That item is gone from the timeline`. A name being written for it closes too, with nothing kept.
 Test: `tests/arr658.txt` (no bars added).
+
+# The Move's arranger, beta 26 (660 to 679)
+
+From a review of the build at beta 25 and the owner's decisions 18 to 24 (`docs/mockups/arranger-move/NOTES.md`). Each was reproduced first: its script fails on the build before it.
+
+## 660. A pad held in Note Mode and let go in the arranger is let go
+
+Its note went on for ever: the arranger took the release and did nothing with it. A pad let go there now ends whatever it held, as anywhere: its note and its pressure, a layer or a pitch played alone, a STUTTER, a clip's
+GATE, a fader.
+Test: `tests/arr660.txt` (a note, its pressure, a STUTTER).
+
+## 661. Record on an audio track's row while Record is on switches it off
+
+Record on from elsewhere stays on when the row is chosen; one press turns it off, and with it off a press records sound (decided 18). Before, the press began to record sound and Record could not be left there.
+Test: `tests/arr661.txt`.
+
+## 662. All of a hold is one step of undo, measured from where the item is shown
+
+A second pad set the item's end at once, from where the item had been before the wheel moved it, and the move came after it as a step of its own. Now everything done to a held item is only shown (the lights, the screen, the
+card, the steps it can be cut at) until it is let go, and goes as one command: a move alone and an end alone as before, both together as `ARR_GROUP` 0 with the first item's start and length (the engine's part, 680 on).
+Back calls off all of it: `Not moved`, or `Not changed` for an end alone (decided 19). A step pressed after a move in the same hold: the item is put there first, then cut where it is shown.
+Test: `tests/arr662.txt`, on the items themselves.
+
+## 663. A second pad within the hold window shows and says nothing yet
+
+For an item and for an empty pad alike. The length it set is kept when the window has passed, and shown then; the wheel afterwards changes the clip and keeps the length. Both pads let go before the window ends: nothing was
+held, and nothing changes.
+Test: `tests/arr663.txt`.
+
+## 664. The shortcut works everywhere
+
+Shift + a double click of Session goes to the arranger with a list, a question or a name open (closed as Back closes it, a level at a time), on every mixer page and in Sampling, and again back, to Sampling too (decided 20).
+Not while Sampling records: there each click does what it did, at once. Shift + a single click does on each page what it did before, once the double-click window has passed: the mixer's columns, the returns and the master, or on a
+return's page of the mixer the mode.
+Test: `tests/arr664.txt`.
+
+## 665. At rest the wheel's touch says what is chosen
+
+`Arranger, tracks 1 to 4, bars 1 to 16. Sub 1 chosen`, or `3 items chosen` (the notes' rule 5).
+Test: `tests/arr665.txt`.
+
+## 666. A row's button is the row it named when it was pressed
+
+Held, it says that row, a return or the master by its own name; it said the track of Note Mode's bank. Let go, held for its pan or its level, it acts on that row though the bank changed under it.
+Test: `tests/arr666.txt`.
+
+## 667. Delete held + a pad in a lane speaks as a step does
+
+`Point taken out, bar 3`, or `No point there, bar 1`. It said nothing.
+Test: `tests/arr667.txt`.
+
+## 668. A ramp with both ends in one sixteenth says so
+
+At the two finest zooms two steps, or two columns of pads, can be the same sixteenth. `Both ends are in one sixteenth: no room for a ramp`, and nothing else; two such pads put a second point over the first.
+Test: `tests/arr668.txt`.
+
+## 669. A clip that grew and ends with nothing in it is told
+
+`Clip 17, 1 bar, nothing recorded in it`, and `EMPTY` on the screen. It said it was recorded. One taken away by Undo before it ends says nothing more.
+Test: `tests/arr669.txt`.
+
+## 670. Words too long for the screen are made shorter, never smaller
+
+Loop held past bar 96: `113-128` without BARS. A card's name of eleven letters is cut to the ten that fit. The list's row is `RELINK CLIP`. What is said stays whole (decided 15 and 23).
+Test: `tests/arr670.txt`.
+
+## 671. A very narrow clip of its own keeps its fold and its tab inside its box
+
+The fold goes first (under ten dots), then the tab (under five). Both were drawn over what stood beside it.
+Test: `tests/arr671.txt`, by the dots themselves.
+
+## 672. A pad pressed in a lane lights the row it is in
+
+Pressed as hard as can be, a pad's height is the top of its quarter, which lit the row above. A quarter's top is its own row's.
+Test: `tests/arr672.txt`.
+
+## 673. A lane with many points shows its shape from all of them
+
+The lights took the first 64 as stored and the screen the first 256, so a long recorded lane was dark or flat in places. Points are taken in order of time, whatever order they are stored in, and all of them: a step is lit if any
+point is in it, and where several stand in one column of dots the line goes through the lowest and the highest (decided 24).
+Test: `tests/arr673.txt` (a thousand points, the first put in last).
+
+## 674. The lane's cost
+
+The lane was named and all its points gone through again for each of 56 lights, and its points sorted one by one for each step. It is worked out once a frame, for the screen and the lights together. A lane of 256 points is now
+part of the slowest-frame check, and one of 2,048, all a row can hold. On the desk, the slowest of 200 frames, the best of three, over three runs:
+
+| | before | after |
+|---|---|---|
+| 256 points, a pad a 32nd | 32 to 45 us | 8 to 9 us |
+| 256 points, a pad 8 bars | 72 to 88 us | 10 to 14 us |
+| 2,048 points, a pad 8 bars | 137 to 174 us | 30 to 47 us |
+| .. a step held | 131 to 165 us | 41 to 46 us |
+
+Not measured on the Move.
+Test: `tests/arrcost.txt`.
+
+## 675. After the mixer, Session goes back to the arranger
+
+Shift + Step 12 twice in a track's pads left the mixer's page behind, and in the arranger Shift + a click of Session flipped the mixer's columns. The page is put back as the arranger comes.
+Test: `tests/arr675.txt`.
+
+## 676. A lane's hold carried across Undo or Record
+
+What was turned next joined the step of undo before it, so one more Undo took away what was there before the hold. Its next change begins a step of its own.
+Test: `tests/arr676.txt`.
+
+## 677. A paste ends the wait; a new clip lands on a step
+
+Pasting repeats while Copy is held and ends when it is let go; copied and let go before any paste, it waits for one pad, and a refusal there leaves it waiting, as in Session Mode (decided 22). Shift + Step 14 lays the new clip on
+the step the playhead is in (decided 21).
+Test: `tests/arr677.txt`.
+
+## 678. A knob's change goes to the item it was turned for
+
+Another item chosen while a knob was turned and not let go: the change was lost, and so was the first of two knobs turned together. It is sent to its own item before the choice changes.
+Test: `tests/arr678.txt`.
+
+## 679. The shortcut's way back
+
+The mixer's bank is put back with its page, and nothing that was held crosses (Loop held as it went back stayed held). Back out of the arranger, or in again by the wheel, clears the place to go back to: the shortcut used to
+jump to a place left long before.
+Test: `tests/arr679.txt`.

@@ -397,7 +397,10 @@ void c_arr_clock(int p16, int tenths, char *out, int cap);       /* a place in t
 int c_arr_laning(void);                         /* the chosen row's lanes are open */
 int c_arr_lane(arr_lane *o);                    /* the one shown; 0 none */
 float c_arr_lane_at(const arr_lane *l, float p16, int *has);     /* what it holds there, 0..1 of its range */
-int c_arr_lane_pts(const arr_lane *l, int *at, float *v, int max);       /* its points in order: the last before the pads' bars to the first after */
+typedef struct { arr_lane l; int n, at[FD_NAPT]; float v[FD_NAPT]; } arr_lane_view;     /* the one shown and its points in order of time, 0..1 of its range: the last before
+                                                 * the pads' bars to the first after */
+const arr_lane_view *c_arr_lane_now(void);      /* .. worked out once a frame; */
+void c_arr_lane_over(void);                     /* .. the frame is done */
 int c_arr_row(void);                            /* the chosen row: 0..7 the chosen track, 8..10 a strip */
 int c_oclip(int t);                             /* the item's own clip open on track t in Note Mode, 16 to 79; -1 none */
 int c_arr(void);                                /* 1: the arranger has the surface (Session Mode's page, nothing over it) */

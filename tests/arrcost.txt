@@ -747,3 +747,33 @@ cc 14 63
 cost movedfar 4
 tap 51
 pad 25 0
+# a lane of 256 points, its first put in last, open at each end of the zoom; then as many as a row's lanes can hold (674)
+tap 51
+page points 2 0 256
+cc 42 127
+cc 42 0
+wait 1100
+cc 3 127
+cc 3 0
+wait 40
+said Level, track 2, 256 points
+cost lanein 4
+cc 49 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 49 0
+wait 1100
+cost laneout 4
+page points 2 256 1792
+wait 1100
+cost lanefull 4
+note 16 100
+wait 400
+cost lanestep 4
+note 16 0

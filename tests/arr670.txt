@@ -1,0 +1,37 @@
+# Words too long for the screen are made shorter, never smaller; the spoken ones stay whole (decided 23) (docs/M0-AUDIT.md 670)
+speech 1
+page arr 2 1 113 4 ABCDEFGHIJK
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 340
+cc 49 127
+tap 63                  # the song's end: bars 113 to 128
+cc 49 0
+said Bars 113 to 128
+cc 58 127
+wait 350
+said Song, page 8, bars 113 to 128
+drewbig 113-128
+cc 58 0
+page seek 1792
+wait 20
+pad 17 100
+wait 350
+said Abcdefghijk, bar 113
+drewbig ABCDEFGHIJ
+pad 17 0
+page own 2 113
+wait 1100
+cc 49 127               # its list
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 3
+said Link it to its clip again
+wait 200
+drewbig RELINK CLIP

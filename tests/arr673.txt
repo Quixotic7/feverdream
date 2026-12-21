@@ -1,0 +1,28 @@
+# A lane with more points than lights or dots shows its shape from all of them, in time order however they are stored (decided 24) (docs/M0-AUDIT.md 673)
+speech 1
+page points 2 0 1000
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 340
+cc 3 127
+cc 3 0
+wait 40
+said Level, track 2, 1000 points
+rgb note 17 FFAA00      # a step with any point in it
+rgb note 23 FFAA00
+rgb note 31 FFAA00
+cc 49 127               # eight bars a pad: eight points to a dot
+cc 14 126
+cc 49 0
+wait 340
+dot 10 40 1
+dot 10 30 1
+dot 60 50 1
+dot 60 28 1
+dot 110 40 1
+rgb note 31 FFAA00
