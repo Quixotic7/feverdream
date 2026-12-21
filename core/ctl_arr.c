@@ -134,11 +134,16 @@ void c_arr_words(char *out, int cap)
         arrl_words(out, cap);
         return;
     }
+    if (q_rtl_track() >= 0 || (c_rec_busy() && rc_get()->c < 0)) {     /* "Arranger, recording, bar 15" (624) */
+        arr_bar_say(Q.apos, b, sizeof b);
+        snprintf(out, (size_t)cap, "Arranger, recording, %s", b);
+        return;
+    }
     rows_said(r, sizeof r, 0);
     bars_said(C.arr_at, span(), b, sizeof b);
     n = snprintf(out, (size_t)cap, "Arranger, %s, %s", r, b);
     if (on && n < cap)
-        snprintf(out + n, (size_t)(cap - n), ". %d %s their session", on, on == 1 ? "plays" : "play");
+        snprintf(out + n, (size_t)(cap - n), on == 1 ? ". %d plays its session" : ". %d play their session", on);
 }
 static void say_where(void)                                       /* after the view moved: where it is now */
 {

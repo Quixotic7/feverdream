@@ -245,6 +245,8 @@ typedef struct {
     char arr_cname[16];
     /* the chosen row's lanes (623): open, the one shown; a step or a pad held (ln_hs, ln_hp: which, -1 none), whether this hold has changed
      * anything yet (its first change is the step of undo), and the ramp under way: from, to, their values, BEND */
+    int al_new;                         /* the lay list ends with NEW CLIP */
+    int set_song, rtl_t, rtl_c;         /* SONG in the RECORD list at WRITE; the track a clip grows on the timeline of, one more, and its slot (624) */
     int ln_on, ln_sel, ln_hs, ln_hp, ln_did, rp_on, rp_a, rp_d, rp_bend;
     float rp_v0, rp_v1;                 /* the arranger's pads down, a bit a pad: white while pressed */
     char arr_card[3][16];               /* POP_ARR: the card's name, its value, and its picture (AC_*) in [2][0] */
@@ -374,7 +376,8 @@ enum { AC_NONE, AC_TEMPO, AC_ZOOM, AC_LOOP, AC_LOOPOFF, AC_START, AC_LEN, AC_LEF
 extern const char *const AZ_NAME[AZ_N];
 #define ARR_NSEL 256
 typedef struct { int at, len, clip, idx, row0; uint8_t flags; } arr_vi;     /* an item as the arranger shows it now, what is held applied */
-enum { VI_SEL = 1, VI_OWN = 2, VI_GHOST = 4 };
+enum { VI_SEL = 1, VI_OWN = 2, VI_GHOST = 4, VI_REC = 8 };     /* VI_REC: being recorded; clip -1: sound, which has no clip until it ends */
+int c_arr_recording(int row, int clip);
 int c_arr_items(int row, arr_vi *out, int max);  /* a row's items as they would be: moved, trimmed, a ghost where a moved one was */
 int c_arr_copied(int row, int at);              /* that item was copied: it blinks while Copy is held or its paste waits */
 int c_arr_cut_step(int i);                      /* step i is a place the held item can be cut: amber */

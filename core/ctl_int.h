@@ -35,7 +35,7 @@ enum { RT = 40, RT_OUT = RT, RT_NOTES, RT_MOUT, RT_MIN, RT_IN, RT_FROM, RT_MON, 
 enum { BR_BACK, BR_DIR, BR_SOUND };                     /* a row of the sound browser (below) */
 
 /* ctl_steps.c */
-enum { RM_KNOBS, RM_QUANT, RM_COUNT, RM_TRACKS, RM_N };      /* (TRACKS: who plays the arrangement, and all of them back to it: 599) */       /* RECORD, Shift + Record (docs/BETA19-SPEC.md 6): where knob moves go, and two of the settings' own rows */
+enum { RM_KNOBS, RM_SONG, RM_QUANT, RM_COUNT, RM_TRACKS, RM_N };      /* (TRACKS: who plays the arrangement, and all of them back to it: 599) */       /* RECORD, Shift + Record (docs/BETA19-SPEC.md 6): where knob moves go, and two of the settings' own rows */
 int recm_row(int row);                                  /* .. a row's place among the settings' rows, -1 KNOBS INTO */
 int recm_get(int row);
 int recm_n(int row);
@@ -359,7 +359,14 @@ void arr_place_say(int p16, char *out, int cap);
 void arr_bar_say(int p16, char *out, int cap);
 void arr_len_card(int n16, char *out, int cap);
 void arr_len_say(int n16, char *out, int cap);
+void arr_name_say(const char *nm, char *out, int cap);   /* SUB 1 -> Sub 1 */
+int arrr_record(void);                                  /* ctl_arrr.c: Record from the arranger (624) */
+int arrr_play(void);
+void arrr_tick(void);
+void arrr_sound_begun(void);
+int rec_track_in(int t);
 int arri_list_time(int i);
+void arri_list_say(void);
 void arrl_words(char *out, int cap);
 void arrl_open(void);
 int arrl_back(void);

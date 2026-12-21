@@ -17,7 +17,7 @@ int c_shift_live(int i)
 {
     const int ty = T()->type;
     if (c_arr() && i >= 0 && i < 16)                    /* the arranger: 1, 2, 3, 5, 6, 12 as today; 15 the chosen item again after itself (622) */
-        return i == 0 || i == 1 || i == 2 || i == 4 || i == 5 || i == 11 || (i == 14 && C.arr_nsel == 1);
+        return i == 0 || i == 1 || i == 2 || i == 4 || i == 5 || i == 11 || (i == 13 && (C.arr_ch >= FD_NT || P.t[C.arr_ch].type != TY_AUDIO)) || (i == 14 && C.arr_nsel == 1);
     if ((c_sview() || c_ssview()) && i >= 0 && i < 16)  /* among the returns: 3, 4, 7 to 10 and 13 have no job (34 E) */
         return !(i == 3 || i == 6 || i == 7 || i == 8 || i == 9 || i == 12);      /* (3: the return's own list, 281) */
     if (i < 0 || i > 15 || !SHIFT_LIVE[i])

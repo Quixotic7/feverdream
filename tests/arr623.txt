@@ -141,9 +141,9 @@ cc 49 127
 cc 3 127
 cc 3 0
 cc 49 0
-said LANES
+said Lanes
 cc 14 1
-said TAKE LOOP
+said Take loop
 cc 3 127
 cc 3 0
 said 7 items            # every item that starts in bars 5 to 12, on all eleven rows
@@ -193,7 +193,7 @@ cc 49 127
 cc 3 127
 cc 3 0
 cc 49 0
-cc 14 5
+cc 14 7
 said Time, beats
 cc 3 127
 cc 3 0

@@ -4271,8 +4271,9 @@ static void arr_fit(char *t, int w)                     /* a name cut to the let
 }
 static void arr_vname(int row, int clip, char *out, int cap)      /* a clip of a row, by name ("OWN CLIP", "CLIP 3" for one with none) */
 {
-    const fd_clip *k = &m_tclips(&P, row < FD_NT ? row : FD_NT + (row - FD_NT) % 3)[clip % FD_NCA];
-    if (k->name[0]) snprintf(out, (size_t)cap, "%.11s", k->name);
+    const fd_clip *k = &m_tclips(&P, row < FD_NT ? row : FD_NT + (row - FD_NT) % 3)[clip < 0 ? 0 : clip % FD_NCA];
+    if (clip < 0) snprintf(out, (size_t)cap, "NEW");       /* sound arriving: it has its clip when it ends (624) */
+    else if (k->name[0]) snprintf(out, (size_t)cap, "%.11s", k->name);
     else if (clip >= FD_NC) snprintf(out, (size_t)cap, "OWN CLIP");
     else snprintf(out, (size_t)cap, "CLIP %d", clip + 1);
 }
@@ -4293,7 +4294,7 @@ static void arr_grid(gfx *s)
             const arr_vi *it = &v[i];
             const double a = arr_x(it->at), b = arr_x(it->at + it->len);
             const int xa = arr_round(a > -3 ? a : -3), xb = arr_round(b < 131 ? b : 131), away = c_arr_away(row), own = (it->flags & VI_OWN) != 0;
-            const int full = (it->flags & VI_SEL) != 0;
+            const int full = (it->flags & (VI_SEL | VI_REC)) != 0;
             int w, tx, k;
             char nm[16];
             if (xb <= 0 || xa >= 128 || (it->flags & VI_GHOST))
@@ -4541,9 +4542,11 @@ static void arr_arrow(gfx *s, int x0, int len, int tip)     /* a line and a head
 }
 static void arr_notes_box(gfx *s, int row, int c)     /* a clip's notes, small: a dot a note at its step and height, inside the box */
 {
-    const fd_clip *k = &m_tclips(&P, row < FD_NT ? row : FD_NT + (row - FD_NT) % 3)[c % FD_NCA];
+    const fd_clip *k = &m_tclips(&P, row < FD_NT ? row : FD_NT + (row - FD_NT) % 3)[c < 0 ? 0 : c % FD_NCA];
     int i, lo = 127, hi = 0;
     g_rect(s, 4, 29, 120, 17, 1);
+    if (c < 0)                                          /* (NEW CLIP: empty) */
+        return;
     for (i = 0; i < k->nn; i++)
         lo = k->n[i].pitch < lo ? k->n[i].pitch : lo, hi = k->n[i].pitch > hi ? k->n[i].pitch : hi;
     for (i = 0; i < k->nn; i++) {

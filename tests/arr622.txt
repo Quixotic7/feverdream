@@ -211,7 +211,7 @@ pad 21 0
 wait 20
 cc 49 127
 led cc 30 124
-led cc 29 0
+led cc 29 124
 step 15
 cc 49 0
 said Sub 2 duplicated after itself

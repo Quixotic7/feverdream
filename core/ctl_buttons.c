@@ -353,6 +353,8 @@ static void on_cc(int cc, int v)
             else
                 toast("PLAY FROM", "START"), say("From the start");
         } else {
+            if (arrr_play())                            /* Record on, come from the arranger, nothing under the playhead: a new clip grows there (624) */
+                break;
             /* With nothing on any timeline (563), and in Note Mode: the track in hand is heard, even if its clip was stopped in Session Mode */
             /* .. and with record on, an empty clip too: it is about to be played into (docs/M0-AUDIT.md 51) */
             if (c_lo() >= FD_NT) {                      /* .. among the returns, the chosen one's clip, not the track's behind (34 E; 259) */
@@ -399,6 +401,8 @@ static void on_cc(int cc, int v)
             }
             break;
         }
+        if (down && arrr_record())                      /* onto the timeline, come from the arranger; the session written down (624) */
+            break;
         if (down && rec_new_any() && Q.playing) {      /* a new clip grows: Record ends it at its bar line; pressed again while it waits, at once (docs/BETA19-SPEC.md 1) */
             if (q_rec_ending()) {
                 cmd(FC_RECORD, -1, -1, 0, 0, 0, 0);
@@ -918,6 +922,7 @@ void c_tick(uint32_t now)
     rnew_watch();
     afol_watch();
     arr_tick();
+    arrr_tick();
     if (C.sm_wait && now - C.sm_up > FD_DOUBLE_MS) {    /* Shift + a single click of Session, the window passed with no second press: what it did before (clash 6) */
         C.sm_wait = 0;
         if (((C.mode == MODE_NOTE && C.mixer) || C.mode == MODE_SESSION) && C.spg >= SP_TRACK && C.spg <= SP_SB && !C.ov && !C.sampling) {

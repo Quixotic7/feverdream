@@ -18,7 +18,14 @@ drewbig LANES
 cc 71 122                # knob 1 to the left, six clicks: back to CLIPS
 said Knob moves recorded into the clips
 expect rlanes=0
-cc 14 1                 # the wheel: REC QUANT
+cc 14 1                 # the wheel: SONG (624)
+said Song: off
+tap 3
+said Song: write what the session plays
+drewbig WRITE
+tap 3
+said Song: off
+cc 14 1                 # REC QUANT
 said Record quantize: off
 wait 300
 tap 3
@@ -32,7 +39,7 @@ expect count=1
 cc 14 1                 # TRACKS, the last row (599)
 said Every track plays the arrangement
 cc 14 1                 # (the wheel stays)
-expect osel=3
+expect osel=4
 cc 49 127               # Shift + Record again: closed
 tap 86
 cc 49 0
@@ -72,7 +79,7 @@ expect ov=0
 cc 49 127
 tap 86
 cc 49 0
-cc 14 1
+cc 14 2
 tap 3
 expect recq=0
 cc 14 1

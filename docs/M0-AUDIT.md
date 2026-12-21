@@ -19202,3 +19202,25 @@ Built beside the mockup's: the lane and the seconds screens match dot for dot. T
 Tests: `tests/arr623.txt`.
 
 Waits on the engine: ADD BARS and CUT BARS (before TIME in the list), NEW CLIP and Shift + step 14, notes recorded onto the timeline.
+
+## 624. The arranger on the Move, stage 5: Record onto the timeline, NEW CLIP, ADD BARS and CUT BARS (beta 25)
+
+The last stage of 620, on the engine's 613 to 616. New part `core/ctl_arrr.c`.
+
+- **Where a recording lands** is the page's rule: come from the arranger (it, or the pads its Session button went to: `C.arr`) and it lands on the timeline; come from the clips and Record is as it was.
+- **Notes.** With the clock running, Record over nothing grows a new clip from the next bar (`REC_TL`), said `Recording onto the timeline, bar 13`; over an item it goes into the item (`Recording into the item`), which the
+  engine makes its own first (615), the track taken back to the arrangement if it played its session. From a stop Record waits, as ever, and Play begins it at the playhead. Whether there is an item is asked of the
+  place it would begin at. Record again ends a growing clip at its bar line, once more at once; when it ends, by whatever ended it: `Clip 17 recorded, 2 bars`.
+- **Sound.** On an audio track Record records right there (`AUDIO_REC` -1), from what the track takes in, and Record again ends it at the bar. A stopped clock starts with it, as the notes' does.
+- **In the arranger** what is being recorded is red on its row and filled on the screen, sound too, which has no clip until it ends (`NEW`). The wheel touched: `Arranger, recording, bar 14`. A return's or the
+  master's row: Record on or off, for its knobs and lanes.
+- **SONG** in the RECORD list (Shift + Record), OFF or WRITE, the Move's own, kept with its settings. At WRITE, Record in Session Mode writes what is launched onto the timeline (`ARR_REC`), and Record again ends that.
+- **NEW CLIP** ends the row's clips when an empty pad is held (not on an audio track): an empty clip, a bar or up to a later pad (`ARR_NEW`). **Shift + step 14**: the same, a bar, at the playhead on the chosen row.
+- **ADD BARS, CUT BARS** before TIME in the list for nothing chosen, over the loop's bars on every row (`ARR_BARS`): `Add bars, 4`, then `ADDED` / `4 BARS`. With no loop the engine's words. After a cut the loop is off and
+  Loop's click puts it on again over the same bars.
+- The list's rows are said as words (`Take loop`), not as they are written.
+
+Tests: `tests/arr624.txt` (a clip grown from a stop with a note in it, ended at its bar, one undo; into a linked item; sound; NEW CLIP both ways; ADD and CUT BARS and the loop after; SONG writing one row and leaving the
+others). `recm19`, `open599`: the RECORD list's new row.
+
+Not checked: any of it on the unit; sound recorded with a real input (the simulator's is silent).

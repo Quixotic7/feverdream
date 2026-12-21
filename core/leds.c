@@ -532,6 +532,10 @@ static void arr_pad_led(int i, int blink)
         const int i0 = v[k].at * 4, i1 = (v[k].at + v[k].len) * 4;
         if (v[k].flags & VI_GHOST)
             continue;
+        if ((v[k].flags & VI_REC) && i0 < b && a < i1) {     /* being recorded: red (624) */
+            led_send(0, N_PAD0 + i, C_RED);
+            return;
+        }
         if (a <= i0 && i0 < b) {
             hit = k, head = 1;
             break;
@@ -838,11 +842,11 @@ void leds_update(uint32_t now)
         led_send(1, CC_LEFT, (uint8_t)(C.arr_at > 0 ? 16 : 0));
         led_send(1, CC_RIGHT, 16);
         led_send(1, CC_PLAY, (uint8_t)(Q.playing ? C_GREEN : C_GREY));
-        led_send(1, CC_REC, (uint8_t)(Q.rec ? C_RED : C_DRED));
+        led_send(1, CC_REC, (uint8_t)((Q.rec || Q.arec || (c_rec_busy() && rc_get()->c < 0)) ? C_RED : C_DRED));
         return;
     }
     led_send(1, CC_LEFT, (uint8_t)(C.mode == MODE_SESSION ? (t > 0 ? 16 : 0) : C.spage[t] > 0 ? 16 : 0));
     led_send(1, CC_RIGHT, (uint8_t)(C.mode == MODE_SESSION ? (t < FD_NT - 1 ? 16 : 0) : C.spage[t] < FD_NPAGE - 1 ? 16 : 0));
     led_send(1, CC_PLAY, (uint8_t)(Q.playing ? C_GREEN : C_GREY));
-    led_send(1, CC_REC, (uint8_t)(Q.rec ? C_RED : C_DRED));
+    led_send(1, CC_REC, (uint8_t)(Q.rec || Q.arec ? C_RED : C_DRED));
 }

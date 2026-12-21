@@ -1,0 +1,203 @@
+# The arranger on the Move, stage 5: Record onto the timeline, NEW CLIP, ADD BARS and CUT BARS (docs/mockups/arranger-move, M0-AUDIT 624)
+speech 1
+include tests/arrsong.inc
+page seek 192           # bar 13: the bass has nothing there, its next item is on bar 17
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+cc 42 127
+cc 42 0
+wait 1100
+tap 50                  # the bass's own pads, come from the arranger
+said Track 2
+expect mode=note
+tap 86                  # Record, the clock stopped: on, waiting for Play
+said Record on
+tap 85                  # Play: a new clip grows on the timeline
+said Recording onto the timeline, bar 13
+expect rec=1
+expect play=1
+wait 200
+shot arr-rec-note
+pad 9 100               # .. and a note goes into it
+wait 200
+pad 9 0
+wait 1700
+tap 50                  # back in the arranger: red on its row
+said Arranger, recording, bar 14
+wait 1100
+led note 84 0
+led note 90 127
+shot arr-rec
+led cc 86 127
+tap 86                  # Record again: it ends at the bar line
+said Recording ends at the bar.
+wait 2200
+said Clip 17 recorded, 2 bars
+expect rec=0
+tap 85
+wait 1100
+pad 23 100              # an item like any other, of its own, with its note
+pad 23 0
+said Clip 17, its own, bars 13 to 14
+wait 600
+cc 3 127
+cc 3 0
+wait 40
+expect nn=1
+tap 50
+wait 1100
+tap 51
+tap 56                  # one step of undo
+wait 1100
+led note 90 0
+page seek 64            # over an item: into it, and a linked one becomes its own
+cc 42 127
+cc 42 0
+tap 85
+wait 60
+tap 86
+said Recording into the item, bar 5
+tap 50
+pad 9 100
+wait 100
+pad 9 0
+wait 200
+tap 86
+said Record off
+tap 85
+tap 50
+wait 1100
+pad 19 100
+pad 19 0
+said Sub 1, its own, bars 5 to 12
+tap 51
+wait 1100
+tap 54                  # track 6 is an audio track: Record records its sound right here
+cc 42 127
+cc 42 0
+wait 1100
+page seek 192
+tap 86
+wait 60
+said Recording 
+expect play=1
+wait 2300
+led note 90 127
+led cc 86 127
+tap 86
+said The recording ends at the coming bar
+wait 2300
+tap 85
+wait 100
+tap 55
+cc 42 127
+cc 42 0
+wait 1100
+page seek 192
+cc 49 127               # Shift + step 14: a new empty clip, a bar, at the playhead
+led cc 29 124
+step 14
+cc 49 0
+said New clip laid, Clip 17, bar 13
+led note 90 120
+tap 56
+wait 1100
+cc 41 127               # an empty pad held, the wheel past the row's clips: NEW CLIP
+cc 41 0
+pad 9 100
+wait 350
+cc 14 1
+cc 14 1
+said New clip, 1 bar
+shot arr-newclip
+pad 9 0
+said New clip laid, Clip 17, bar 1
+tap 56
+wait 1100
+cc 49 127               # ADD BARS with no loop: refused in the engine's words
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 3
+said Add bars
+cc 3 127
+cc 3 0
+said Set the loop over the bars first
+wait 1100
+page loop 9 4
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 3
+said Add bars, 4
+shot arr-bars-list
+cc 3 127
+cc 3 0
+said Added 4 bars
+shot arr-added
+wait 1100
+shot arr-added-rest
+expect play=0
+cc 49 127               # CUT BARS: they are gone again, the loop off, its bars kept for Loop's click
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 4
+said Cut bars, 4
+cc 3 127
+cc 3 0
+said Cut 4 bars
+wait 1100
+led cc 58 16
+tap 58
+said Loop, bars 9 to 12
+tap 58
+said Loop off
+tap 51                  # SONG: WRITE in the RECORD list, then Record in Session Mode
+cc 49 127
+tap 86
+cc 49 0
+cc 14 1
+said Song: off
+cc 3 127
+cc 3 0
+said Song: write what the session plays
+shot arr-reclist
+tap 51
+page seek 1024          # past the song's end, bar 65
+tap 86
+said What the session plays is written onto the timeline, from bar 65
+tap 85
+pad 27 100              # the keys' first clip launched
+pad 27 0
+wait 4600
+tap 86
+said no longer written
+tap 85
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+note 9 127
+wait 20
+note 9 0
+said 1 plays its session
+cc 49 127               # .. on the keys' row alone, where it was launched; nothing written on the others
+tap 63
+cc 49 0
+said Bars 65 to 80
+wait 40
+led note 76 118
+led note 92 0
+led note 84 0
+led note 68 0
+shot arr-written
+cc 41 127               # a second click of the keys' button takes them back to the arrangement
+cc 41 0
+wait 20
+said Track 3 plays the arrangement
+wait 40
+rgb note 76 FFE61E

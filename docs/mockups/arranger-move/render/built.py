@@ -63,6 +63,9 @@ CASES = [
     ("arr-start-sec", lambda: card("START", p_start, secs_text(17, 1)), "TIME at seconds: START"),
     ("arr-len-sec", lambda: card("LENGTH", p_len, "16.0 SEC"), "TIME at seconds: LENGTH"),
     ("arr-time", lambda: opts_time(1), "TIME in the list for nothing chosen, drawn as every list on the Move is"),
+    ("arr-rec-note", lambda: toast("RECORDING", "BAR 13"), "Record, come from the arranger, over nothing: the house message"),
+    ("arr-added", lambda: toast("ADDED", "4 BARS"), "ADD BARS done: the house message"),
+    ("arr-reclist", lambda: setrows([("KNOBS", "CLIPS"), ("SONG", "WRITE"), ("COUNT IN", "1 BAR")], 1), "SONG in the RECORD list, drawn as that list is; REC QUANT, which it had, is the third row"),
 ]
 
 
