@@ -3051,11 +3051,75 @@ static void test_audio_across(void)
            r1 && r2 && r3 && r4 && r5, why);
     }
 }
+/* what is copied keeps the sound it had, whatever an undo puts in its place (640) */
+static void test_held_undone(void)
+{
+    static char s0[8000], s1[8000], s2[8000], s3[8000];
+    static const char *const W[4] = { "a copied scene", "a held clip", "a held clip, the other track's sixteen places full", "held items" };
+    char why[900], nm[200];
+    int w;
+    for (w = 0; w < 4; w++) {
+        turn o;
+        double a, b;
+        int i, c = 6, au;
+        au_setup();
+        for (i = 0; i < 16 && w == 2; i++)
+            snd(4, i, "OTHER", 9000 + i, 5 + i);
+        a = au_rms(3, 0);
+        if (w == 3) {                                   /* an item of it laid on track 5, held, the laying undone */
+            const uint8_t it[5] = { 4, 32, 0, 0, 0 };
+            const fd_cmd lay = { FC_ARR_LAY, 0, 0, 4, -1, -1, 3, 32, 16, 0, 0 }, hold = { FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 3, 0, 0, 0 };
+            fd_cmd_apply(&lay, 0, 0, &R), fd_cmd_apply(&hold, it, 5, &R);
+        } else {
+            C(w ? FC_CLIP_COPY : FC_CLIP_MOVE, 3, 0, 4, 5, 0, 0);
+            w ? C(FC_CLIP_HOLD, 4, 5, 0, 0, 0, 0) : C(FC_SCENE_OP, -1, -1, 5, 0, 0, 0);
+        }
+        UNDO();
+        snds(s0, sizeof s0), o.before = text();
+        o.res = w == 3 ? C(FC_ARR_GROUP, -1, -1, 4, 64, 0, 0) : w ? C(FC_CLIP_PUT, 4, 6, 0, 0, 0, 0) : C(FC_SCENE_OP, -1, -1, 6, 1, 0, 0);
+        o.after = text(), snds(s1, sizeof s1);
+        UNDO();
+        {
+            char *u = text(), *rd;
+            snds(s2, sizeof s2);
+            REDO();
+            rd = text(), snds(s3, sizeof s3);
+            o.undo_ok = same(u, o.before) && same(s0, s2), o.redo_ok = same(rd, o.after) && same(s1, s3);
+            free(u), free(rd);
+        }
+        if (w == 3)
+            i = m_arr_at(&P.t[4].tl, 64), c = i < 0 ? 0 : P.t[4].arr[i].clip;
+        au = P.t[4].clip[c].au;
+        b = w == 3 ? a : au_rms(4, c);                  /* (an item's own clip is launched from no slot) */
+        snprintf(why, sizeof why, "result %d; clip %d plays place %d (%s); heard %.4f, %.4f before; undo %s, redo %s", o.res, c, au, au ? d_sample_name(4, au - 1) : "", b, a,
+                 o.undo_ok ? "exact" : "DIFFERS", o.redo_ok ? "exact" : "DIFFERS");
+        snprintf(nm, sizeof nm, "640: %s pasted after the undo that emptied its place plays the sound it had; undo and redo are exact, sounds and all", W[w]);
+        ok(nm, o.res >= 0 && plays(4, c, "TWO") && a > 0.001 && fabs(a - b) < a * 0.002 && o.undo_ok && o.redo_ok, why);
+        done(&o);
+    }
+    {   /* redone, it is at home: no second place; a sound that is nowhere any more: refused, nothing changed */
+        char *x, *y;
+        int one, res;
+        au_setup();
+        C(FC_CLIP_COPY, 3, 0, 4, 5, 0, 0), C(FC_CLIP_HOLD, 4, 5, 0, 0, 0, 0);
+        UNDO(), REDO();
+        C(FC_CLIP_PUT, 4, 6, 0, 0, 0, 0);
+        one = plays(4, 6, "TWO") && P.t[4].clip[6].au == P.t[4].clip[5].au;
+        au_setup();
+        snd(4, 2, "NEW", 12000, 9), C(FC_AUDIO_CLIP, 4, 5, 0, 2, 0, 0), C(FC_CLIP_HOLD, 4, 5, 0, 0, 0, 0);
+        UNDO();
+        x = text(), res = C(FC_CLIP_PUT, 4, 6, 0, 0, 0, 0), y = text();
+        snprintf(why, sizeof why, "redone, its place kept %d; nowhere: %d (%s), nothing changed %d", one, res, R.err, same(x, y));
+        ok("640: undone and redone, a held clip plays its place again; one whose sound the project no longer has is refused, nothing changed", one && res == -1000 && same(x, y), why);
+        free(x), free(y);
+    }
+}
 
 int main(void)
 {
     test_within();
     test_audio_across();
+    test_held_undone();
     test_move();
     test_copy();
     test_paste();

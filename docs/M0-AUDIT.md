@@ -19154,3 +19154,16 @@ Tests: `tests/arr621.txt` (a click and its double click, the loop by two steps a
 
 Waits on the engine (`claude/b25-arr-engine`, ARR_SEEK b 1, its audit 611): a step clicked while playing lands on the project's launch quantize, the step blinking until then (decided 12). Until it is merged the
 jump is at once.
+
+## 640. A copied clip or scene keeps its sound through an undo (`clip-fuzz` seeds 1564, 2529, 2669; the owner, 20 December: fix it for beta 25)
+
+A clip was moved or copied to another audio track, copied there (CLIP_HOLD, a scene, items of the timeline), and the move undone. Pasted then, it played nothing, or another sound. Beta 24 has it.
+Why: an audio clip names one of its track's sixteen sounds by its place. The undo puts back what that place held before, and a copy, which is no part of the project, was not told: it went on naming the place.
+- When an undo or a redo changes a place that a copy names, the copy keeps which sound it meant: its name, length, rate and a mark taken of some of its samples (`held_out`, `held_in`, `core/cmd.c`). When a
+  redo puts that sound back, the copy is at home again.
+- A paste of it finds that sound wherever the project has it, its own track first (`held_src`), and takes it along as 604 takes a sound to another track: a place that holds the same one, an empty one, or one no clip
+  plays, in the paste's own step of undo. CLIP_PUT, SCENE_OP 1 and ARR_GROUP 4 alike. The place it is found in counts as in use, so it is not given away before the paste.
+- A sound that is nowhere in the project any more (loaded or recorded, copied, and its loading undone): the paste is refused and nothing is changed, `The copied sound went with the undo. Redo, or copy again`. A
+  scene with one such clip is refused whole. It pasted a clip with no sound, or the wrong one, before.
+Tests: `cliptest` (a scene, a held clip, the same with the other track's sixteen places full, held items: heard as before; undo and redo exact, sounds and all; redone, no second place; refused with nothing changed).
+Without the change they fail.

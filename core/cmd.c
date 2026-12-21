@@ -290,12 +290,77 @@ typedef struct { uint8_t t, clip; int16_t h; fd_arr a; } arr_one;      /* h: whi
 enum { AG_ROWS = FD_NT + 3, AG_HOLD = 64 };
 static struct { int n, nc, base; arr_one g[AG_ROWS * FD_NARR]; struct { uint8_t t, c; } of[AG_HOLD]; } g_ahold;      /* what ARR_GROUP 3 holds */
 static fd_clip g_aholdc[AG_HOLD];
-static int ahold_au(int t)                              /* the sound places the held clips of audio track t play, a bit each: in use, as what CLIP_HOLD holds is (390, 397) */
+/* What is copied and not yet pasted names its sound by its place, as every audio clip does; but an undo or a redo puts another sound in that place, or none, and the
+ * copy, which is no part of the project, was not told: it pasted what the place held by then (640). So a copy whose place is changed under it keeps which sound it
+ * meant, and a paste takes that one from wherever the project has it. Copies by number: 0 CLIP_HOLD's, then the copied scene's a track, then ARR_GROUP 3's */
+typedef struct { uint8_t lost; int frames, rate; uint32_t mark; char path[160]; } held_snd;      /* lost: its place holds another sound now. mark: of some of the sound itself */
+enum { HS_ROW = 1, HS_GRP = HS_ROW + FD_NT, HS_N = HS_GRP + AG_HOLD };
+static held_snd g_hs[HS_N];
+static int held_place(int i, int *t);                   /* the place copy i names, of track *t; -1: no copy, or it plays no sound */
+static void snd_key(int t, int place, held_snd *o)
 {
-    int i, m = 0;
-    for (i = 0; i < g_ahold.nc && g_ahold.n; i++)
-        if (g_ahold.of[i].t == t && g_aholdc[i].au)
-            m |= 1 << ((g_aholdc[i].au - 1) & 15);
+    const float *const x = d_sample_data(t, place);
+    int i;
+    memset(o, 0, sizeof *o);
+    o->frames = d_sample_frames(t, place), o->rate = d_sample_rate(t, place), o->mark = 2166136261u;
+    snprintf(o->path, sizeof o->path, "%s", P.t[t].slot[place].path);
+    for (i = 0; x && i < 256 && o->frames > 0; i++) {   /* (a few of its samples: this is asked where the sound is made) */
+        uint32_t w;
+        memcpy(&w, &x[(int64_t)i * (o->frames - 1) / 255], sizeof w);
+        o->mark = (o->mark ^ w) * 16777619u;
+    }
+}
+static int snd_is(int t, int place, const held_snd *a)
+{
+    held_snd b;
+    if (P.t[t].type != TY_AUDIO || strcmp(P.t[t].slot[place].path, a->path) || d_sample_frames(t, place) != a->frames)
+        return 0;
+    snd_key(t, place, &b);
+    return b.rate == a->rate && b.mark == a->mark;
+}
+static void held_out(int t, int place)                  /* an undo or a redo is about to put another sound in that place */
+{
+    int i, ht;
+    for (i = 0; i < HS_N; i++)
+        if (!g_hs[i].lost && held_place(i, &ht) == place && ht == t && P.t[t].slot[place].path[0])
+            snd_key(t, place, &g_hs[i]), g_hs[i].lost = 1;
+}
+static void held_in(int t, int place)                   /* .. and has: a copy that meant this one is at home again */
+{
+    int i, ht;
+    for (i = 0; i < HS_N; i++)
+        if (g_hs[i].lost && held_place(i, &ht) == place && ht == t && snd_is(t, place, &g_hs[i]))
+            g_hs[i].lost = 0;
+}
+/* where the sound copy i means is: a place of track *t. -1: it plays none; -2: nowhere in the project any more */
+static int held_src(int i, int *t)
+{
+    int p = held_place(i, t), j, k;
+    if (p < 0 || !g_hs[i].lost)
+        return p;
+    for (j = -1; j < FD_NT; j++)                        /* (its own track first) */
+        for (k = 0, p = j < 0 ? *t : j; k < 16; k++)
+            if (snd_is(p, k, &g_hs[i])) {
+                *t = p;
+                return k;
+            }
+    return -2;
+}
+void cx_held_new(int from, int n)                       /* copies `from` on, n of them, are new ones: at home */
+{
+    int i;
+    for (i = from; i < from + n && i < HS_N; i++)
+        g_hs[i].lost = 0;
+}
+static unsigned held_au(int t)                          /* the places of track t whose sounds copies mean, a bit each: in use (390, 397, 604) */
+{
+    unsigned m = 0;
+    int i, ht;
+    for (i = 0; i < HS_N; i++) {
+        const int p = held_src(i, &ht);
+        if (p >= 0 && ht == t)
+            m |= 1u << (p & 15);
+    }
     return m;
 }
 static void edit(const fd_cmd *k, int t, int c)
@@ -890,11 +955,15 @@ void u_pad_swap(int ps)
         if (el)                                         /* an ELASTICAT's range goes with its sound: kept where a sampler keeps its start and end */
             was.p[SM_START] = tr->synth[EL_RSTART], was.p[SM_END] = tr->synth[EL_REND];
         q_hush(o->t);
+        if (tr->type == TY_AUDIO)                       /* (a copy that means this sound keeps which it was: 640) */
+            held_out(o->t, o->pad);
         d_sample_out(o->t, o->pad, &ws);
         tr->slot[o->pad] = o->slot[0];
         if (el)
             tr->synth[EL_RSTART] = o->slot[0].p[SM_START], tr->synth[EL_REND] = o->slot[0].p[SM_END];
         d_sample_in(o->t, o->pad, &o->smp[0]);
+        if (tr->type == TY_AUDIO)
+            held_in(o->t, o->pad);
         o->slot[0] = was, o->smp[0] = ws;
         return;
     }
@@ -1123,17 +1192,14 @@ static int edit_place(const fd_cmd *k)
 
 /* the sound places of audio track t that are in use, a bit each: what a clip of it plays, what a clip held by a copy plays (390, 397) or a
  * copied scene's does (clip-fuzz's seed 1262, 604), and the place being recorded into */
-static unsigned row_au(int t);
 static unsigned au_used(int t)
 {
     const fd_rec *const q = rc_get();
-    unsigned used = (unsigned)ahold_au(t) | row_au(t);
+    unsigned used = held_au(t);
     int c;
     for (c = 0; c < FD_NCA; c++)
         if (P.t[t].clip[c].au)
             used |= 1u << ((P.t[t].clip[c].au - 1) & 15);
-    if (clip_held_au(t))
-        used |= 1u << ((clip_held_au(t) - 1) & 15);
     if (q->state != RC_IDLE && q->t == t)
         used |= 1u << (q->slot & 15);
     return used;
@@ -1179,6 +1245,26 @@ static int au_add(au_need *o, int n, int t, int au, int to)
     o[n].t = (int8_t)t, o[n].place = (int8_t)((au - 1) & 15), o[n].to = (int8_t)to;
     return n + 1;
 }
+static int held_need(au_need *o, int n, int i, int to)  /* .. the sound copy i means, wherever it is (640) */
+{
+    int t;
+    const int p = held_src(i, &t);
+    return p < 0 ? n : au_add(o, n, t, p + 1, to);
+}
+/* does a paste need a sound that is nowhere in the project any more? */
+static int held_gone(const fd_cmd *k)
+{
+    int i, t, gone = 0;
+    if (k->op == FC_CLIP_PUT)
+        gone = held_src(0, &t) == -2;
+    else if (k->op == FC_SCENE_OP && k->b == 1)
+        for (i = 0; i < FD_NT; i++)
+            gone |= held_src(HS_ROW + i, &t) == -2;
+    else if (k->op == FC_ARR_GROUP && k->a == 4)
+        for (i = 0; i < g_ahold.nc; i++)
+            gone |= held_src(HS_GRP + i, &t) == -2;
+    return gone;
+}
 /* how many, -1: more than sixteen */
 static int au_needs(const fd_cmd *k, const uint8_t *b, int nb, au_need *o)
 {
@@ -1188,7 +1274,11 @@ static int au_needs(const fd_cmd *k, const uint8_t *b, int nb, au_need *o)
     case FC_CLIP_MOVE: case FC_CLIP_COPY:
         return trk && k->c >= 0 && k->c < FD_NCA ? au_add(o, 0, t, P.t[t].clip[k->c].au, k->a) : 0;
     case FC_CLIP_PUT:
-        return trk && clip_held_t() >= 0 && clip_held_t() < FD_NT ? au_add(o, 0, clip_held_t(), clip_held_au(clip_held_t()), t) : 0;
+        return trk ? held_need(o, 0, 0, t) : 0;
+    case FC_SCENE_OP:                                   /* (a copied scene pasted: only a sound an undo took from its place is brought, 640) */
+        for (i = 0; k->b == 1 && i < FD_NT; i++)
+            n = held_need(o, n, HS_ROW + i, i);
+        return n;
     case FC_ARR_LAY:
         return trk && k->pad >= 0 && k->pad < FD_NT && k->d >= 0 && k->d < FD_NCA ? au_add(o, 0, k->pad, P.t[k->pad].clip[k->d].au, t) : 0;
     case FC_ARR_EDIT:
@@ -1197,7 +1287,7 @@ static int au_needs(const fd_cmd *k, const uint8_t *b, int nb, au_need *o)
     case FC_ARR_GROUP:
         if (k->a == 4)
             for (i = 0; i < g_ahold.n; i++)
-                n = au_add(o, n, g_ahold.g[i].t, g_ahold.g[i].h >= 0 ? g_aholdc[g_ahold.g[i].h].au : 0, g_ahold.g[i].t + k->d);
+                n = g_ahold.g[i].h >= 0 ? held_need(o, n, HS_GRP + g_ahold.g[i].h, g_ahold.g[i].t + k->d) : n;
         for (i = 0; i < nb / 5 && b && (k->a == 0 || k->a == 1) && k->d; i++, b += 5) {
             const int at = b[0] < FD_NT ? m_arr_at(m_tl(&P, b[0]), (int)((uint32_t)b[1] | (uint32_t)b[2] << 8 | (uint32_t)b[3] << 16 | (uint32_t)b[4] << 24)) : -1;
             if (at >= 0)
@@ -1247,6 +1337,8 @@ static int au_ready(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     const int n = au_needs(k, blob, nblob, q);
     int i, j, m, pass;
     g_nbr = 0;
+    if (held_gone(k))
+        return refuse(r, "The copied sound went with the undo. Redo, or copy again");
     if (n < 0)
         return refuse(r, "That is more than sixteen sounds at once. Move fewer clips");
     for (i = 0; i < n; i++) {
@@ -1280,6 +1372,20 @@ static int au_ready(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     g_nbr = n < 0 ? 0 : n;
     return 1;
+}
+/* the au of a clip pasted from copy i onto track `to`, once au_ready has found the places and before au_bring fills them; -1: as au_land leaves it */
+int cx_held_dest(int i, int to)
+{
+    int t, m;
+    const int p = held_src(i, &t);
+    if (p < 0 || !g_hs[i].lost)
+        return -1;
+    if (t == to)
+        return p + 1;
+    for (m = 0; m < g_nbr; m++)
+        if (g_br[m].q.t == t && g_br[m].q.place == p && g_br[m].q.to == to)
+            return g_br[m].dest + 1;
+    return -1;
 }
 static void au_bring(void)
 {
@@ -1324,7 +1430,7 @@ int fd_cmd_heavy(const fd_cmd *k)
     case FC_PAD_BAKE: case FC_PAD_COPY: case FC_PAD_STACK: case FC_TRACK_COPY: case FC_GRAB: case FC_SOUNDS_CLEAN:
     case FC_PRESET_LOAD: case FC_KIT_LOAD:
         return 1;
-    case FC_CLIP_MOVE: case FC_CLIP_COPY: case FC_CLIP_PUT: case FC_ARR_LAY: case FC_ARR_EDIT: {      /* (an audio clip's to another track: its sound is copied, 604) */
+    case FC_CLIP_MOVE: case FC_CLIP_COPY: case FC_CLIP_PUT: case FC_ARR_LAY: case FC_ARR_EDIT: case FC_SCENE_OP: {      /* (an audio clip's to another track: its sound is copied, 604) */
         au_need q[NBR];
         return au_needs(k, 0, 0, q) != 0;
     }
@@ -1701,7 +1807,17 @@ typedef struct { int used, op, k; fd_clip clip[FD_NT], sclip[3]; char name[12]; 
 static rowsnap RSN[NRSN];
 static struct { int has; fd_clip clip[FD_NT], sclip[3]; char name[12]; } g_rowcb;
 void rows_forget(void) { g_rowcb.has = 0; }             /* a copied scene is forgotten with its project, as a held clip is (the owner's answer 8, 500) */
-static unsigned row_au(int t) { return g_rowcb.has && g_rowcb.clip[t].au ? 1u << ((g_rowcb.clip[t].au - 1) & 15) : 0; }      /* the sound place of track t the copied scene plays, its bit */
+static int held_place(int i, int *t)
+{
+    int au;
+    if (i < HS_ROW)
+        *t = clip_held_t(), au = *t >= 0 && *t < FD_NT ? clip_held_au(*t) : 0;
+    else if (i < HS_GRP)
+        *t = i - HS_ROW, au = g_rowcb.has ? g_rowcb.clip[*t].au : 0;
+    else
+        i -= HS_GRP, *t = g_ahold.of[i].t, au = g_ahold.n && i < g_ahold.nc && *t < FD_NT ? g_aholdc[i].au : 0;
+    return au ? (au - 1) & 15 : -1;
+}
 /* every own clip's session clip (src), every track's: kept before and after a row put in or taken out, which an undo and a redo give back (500) */
 static void row_src_take(uint8_t (*o)[FD_NCO])
 {
@@ -2319,6 +2435,7 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
 {
     const uint8_t *const names = b;
     static arr_one g[AG_ROWS * FD_NARR];
+    static int8_t hd[AG_HOLD];                          /* where a held clip's sound will be, if an undo moved it (640) */
     static fd_tline sim;
     static const char *const WHAT[5] = { "MOVE CLIPS", "COPY CLIPS", "DELETE CLIPS", "", "PASTE CLIPS" };
     const int put = k->a == 4, n = put ? g_ahold.n : nb / 5, lay = k->a < 2 || put, dr = lay ? k->d : 0;
@@ -2428,6 +2545,7 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
             g_ahold.base = (int)g[i].a.at < g_ahold.base ? (int)g[i].a.at : g_ahold.base;
         }
         memcpy(g_ahold.g, g, sizeof g[0] * (size_t)n), g_ahold.n = n, g_ahold.nc = nc;
+        cx_held_new(HS_GRP, nc);
         r->result = n;
         return 1;
     }
@@ -2454,6 +2572,8 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
     }
     if (lay && !au_ready(k, names, nb, r))
         return 0;
+    for (i = 0; put && i < g_ahold.nc; i++)
+        hd[i] = (int8_t)cx_held_dest(HS_GRP + i, g_ahold.of[i].t + dr);
     u_group_begin(g_name ? g_name : WHAT[k->a]);
     au_bring();
     for (t = 0; t < AG_ROWS; t++)
@@ -2463,6 +2583,8 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
     if (put || k->a == 1 || (k->a == 0 && dr))          /* their clips first, while the items they come from still hold them */
         for (i = 0; i < n; i++) {
             const int h = g[i].h, c = h >= 0 ? clip_own(&g_aholdc[h], g[i].t, g[i].t + dr, g_ahold.of[h].c) : put ? g[i].clip : item_clip(g[i].t, g[i].t + dr, g[i].clip);
+            if (c >= 0 && h >= 0 && hd[h] > 0)
+                m_tclips(&P, g[i].t + dr)[c].au = (uint8_t)hd[h];
             if (c >= 0)
                 g[i].clip = (uint8_t)c;
         }
@@ -2675,10 +2797,11 @@ static int audio_lay(const fd_cmd *k, fd_reply *r)
     r->result = n;
     return 1;
 }
-static int scene_op(int k, int op, fd_reply *r)
+static int scene_op(const fd_cmd *cmd, fd_reply *r)
 {
+    const int k = cmd->a, op = cmd->b;
     rowsnap *q;
-    int t, rs;
+    int t, rs, au;
     if (k < 0 || k >= FD_NC || op < 0 || op > 3)
         return refuse(r, "No such scene");
     if (op == 0) {                                      /* COPY */
@@ -2688,22 +2811,27 @@ static int scene_op(int k, int op, fd_reply *r)
             g_rowcb.sclip[t] = P.sclip[t][k];
         memcpy(g_rowcb.name, P.scene[k], sizeof g_rowcb.name);
         g_rowcb.has = 1;
+        cx_held_new(HS_ROW, FD_NT);
         return 1;
     }
     if (op == 1 && !g_rowcb.has)
         return refuse(r, "No scene is copied yet");
     if (op == 2 && (k == FD_NC - 1 || row_holds(FD_NC - 1)))
         return refuse(r, "Scene 16 is not empty: there is no room to put a scene in");
+    if (op == 1 && !au_ready(cmd, 0, 0, r))             /* (its sounds, where an undo has moved them: 640) */
+        return 0;
     if ((rs = row_slot()) < 0)
         return refuse(r, "No room to keep it for undo");
     q = &RSN[rs];
     q->used = 1, q->op = op, q->k = op == 2 ? k + 1 : k, q->ni = 0;
     if (op == 1) {                                      /* PASTE OVER IT: the copied row and this one change places; undo changes them back */
         for (t = 0; t < FD_NT; t++)
-            q->clip[t] = g_rowcb.clip[t];
+            q->clip[t] = g_rowcb.clip[t], au = cx_held_dest(HS_ROW + t, t), q->clip[t].au = (uint8_t)(au > 0 ? au : q->clip[t].au);
         for (t = 0; t < 3; t++)                         /* (292) */
             q->sclip[t] = g_rowcb.sclip[t];
         memcpy(q->name, g_rowcb.name, sizeof q->name);
+        u_group_begin("PASTE SCENE");                   /* (what it brings and the row, one step) */
+        au_bring();
         row_swap_in(q);
         for (t = 0; t < FD_NT + 3; t++)                 /* a slot the paste left empty that items play stays a clip, empty: they play an empty clip (F1, 500; a strip's too, 515) */
             if (!m_tclips(&P, t)[k].used) {
@@ -2728,6 +2856,8 @@ static int scene_op(int k, int op, fd_reply *r)
         row_src_take(q->sa);
     }
     u_push_row(op == 1 ? "PASTE SCENE" : op == 2 ? "INSERT SCENE" : "DELETE SCENE", rs);
+    if (op == 1)
+        u_group_end();
     row_chosen();
     marks_forget();
     touch_all();
@@ -2841,7 +2971,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_SCENE_OP:
-        return scene_op(k->a, k->b, r);
+        return scene_op(k, r);
     case FC_MIDI_IN: {                                  /* a note from outside: to whichever tracks hear it. Named by the device it came from; none: the Move's own socket */
         char src[FD_MIDI_DEV];
         if (blob && nblob > 0)

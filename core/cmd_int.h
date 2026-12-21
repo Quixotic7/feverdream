@@ -24,6 +24,8 @@ int cx_clip_into(const fd_clip *src, int from, int t, int c, const fd_lkind *kl,
 extern const char *const FD_AU_KIND, *const FD_AU_FROM;  /* the refusals of a clip that would cross between sound and notes (604) */
 int cx_au_kind(int from, int to);                       /* 1: one of the two tracks is an audio track and the other is not */
 int cx_au_ready(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);      /* the sounds of the clips this command takes to another audio track: each has a place there (0: refused) */
+void cx_held_new(int from, int n);                      /* CLIP_HOLD's copy (0, 1), the copied scene's or ARR_GROUP 3's are new ones: their sounds are in the places they name (640) */
+int cx_held_dest(int i, int to);                        /* the au a clip pasted from copy i has on track `to`, where an undo moved its sound, between cx_au_ready and cx_au_bring; else -1 */
 void cx_au_bring(void);                                 /* .. and is put in it; within the command's undo group, before its clips */
 void cx_launch_at(int t, int c, int when);
 void cx_rec_end_on(const fd_cmd *k);
