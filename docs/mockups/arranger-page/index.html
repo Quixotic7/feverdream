@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Arranger page additions</title>
-<meta name="claude:search" content="A design mockup for a music groovebox's browser page: six additions to its arranger, shown as pixel screens in the order a person meets them. Add or cut bars on every track, render bars to audio, record notes onto the timeline, new empty clips, bent automation lines, and a ruler in minutes and seconds.">
+<meta name="claude:search" content="A design mockup for a music groovebox's browser page: seven additions to its arranger, shown as pixel screens in the order a person meets them. Add or cut bars on every track, paste clips and shift the rest later, render bars to audio, record notes onto the timeline, new empty clips, bent automation lines, and a ruler in minutes and seconds.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Space+Grotesk:wght@400;500;700&display=swap">
 <style>
@@ -24,8 +24,8 @@ figcaption{padding:10px 4px 2px}figcaption b{display:block;color:var(--c)}
 ul{margin:18px auto 0;padding-left:20px;color:var(--dim)}li{margin-bottom:6px;max-width:80ch}li b{color:var(--ink)}
 @media(max-width:760px){.g{grid-template-columns:minmax(0,1fr)}}
 </style></head><body>
-<header><h1>Six additions to the arranger page</h1>
-<p>The Move already has most of this. Rendering bars to audio, and adding bars at the playhead, are new, from your comments. Each one is drawn on the real page, in the order you would meet it. There are no new buttons: everything is in a list you already open, or a gesture on something already there.</p>
+<header><h1>Seven additions to the arranger page</h1>
+<p>The Move already has most of this. Adding bars at the playhead, pasting that shifts the rest, and rendering bars to audio are new, from your comments. Each one is drawn on the real page, in the order you would meet it. There are no new buttons: everything is in a list you already open, or a gesture on something already there.</p>
 <nav aria-label="Sections" id="n"></nav></header>
 <div id="m"></div>
 <script>{
@@ -41,6 +41,16 @@ const S=[
 "<b>One undo</b> brings it all back.",
 "<b>With the loop off,</b> both of the loop's rows are dim and say to set the loop first. The ruler's row always works.",
 "<b>At the playhead means the start of its bar,</b> so your clips stay on the beat. The loop moves along if it is later in the song."]],
+["paste","Paste and shift","#c88cff","Copy or cut clips as you do today. Then right-click where they should go, on a clip or an empty place.",[
+["7a","Copy or cut","One clip or several, on any tracks."],
+["7b","Choose PASTE AND SHIFT TRACKS","The white line runs down only the tracks that will shift."],
+["7c","Those tracks have shifted","The clips are in at bar 5. BASS and KEYS are two bars later from there. The drums stay where they were."],
+["7d","Or PASTE AND SHIFT ALL","Every track shifts, so the drums stay in time with the bass."]],[
+"<b>How far it shifts:</b> the length of what you copied, in whole bars, so everything stays on the beat.",
+"<b>PASTE HERE is as today:</b> nothing shifts, and it covers what is under it. It is now in a clip's list too.",
+"<b>Automation shifts</b> with its track, and a clip across the line is split there.",
+"<b>At the playhead:</b> both are in the ruler's list as well, and paste onto the tracks you copied from.",
+"<b>One undo</b> takes out the paste and the shift together. With nothing copied, the paste rows are dim."]],
 ["render","Render bars to audio","#8ce626","Set the loop over some bars, then right-click it. It is the same list as adding and cutting bars.",[
 ["6a","Point at RENDER","A frame shows what goes into the sound: these bars, on every track."],
 ["6b","Choose the track","An audio track you have, or a new one. The place it will land lights up."],

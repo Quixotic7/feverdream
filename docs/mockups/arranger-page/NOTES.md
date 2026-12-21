@@ -29,5 +29,11 @@ them today.
    solos count. To a track: the sum before the master's effects, laid as an own audio clip at the loop's start, one step of
    undo; the list names the audio tracks, and NEW AUDIO TRACK while a track is empty. To a file: after the master, named for
    the project and the bars. Over four minutes: refused for a track, not for a file. Loop off: both dim.
+7. **Paste and shift** (the owner's third comment, 21 December 2026): two rows after PASTE HERE, in the list of an empty
+   place and of a clip (which gets all three): PASTE AND SHIFT TRACK (TRACKS for several) and PASTE AND SHIFT ALL. The paste
+   goes in at the pointer's grid line, and from there the pasted rows, or every row with the strips, go later by the copied
+   span rounded up to whole bars, with their lanes; an item across the line is split, as ARR_BARS does. The ruler's list has
+   the two as well, at the playhead's bar, onto the rows copied from. ALL moves a later loop along. One step of undo. Nothing
+   copied: dim. Engine work: ARR_GROUP's paste with a shift, of its rows or of all.
 
 Every picture has its words in the page's status line and Info box, as today.
