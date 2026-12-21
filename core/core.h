@@ -1533,6 +1533,9 @@ void q_sx_home(void);
 const fd_param *m_sx_param(const fd_project *p, int s, uint32_t inst, int param);     /* the value a lock on a strip names, or 0 (review 11) */
 float m_lock_clamp(const fd_param *pr, float v);                                  /* a project opened or made: each strip plays its chosen clip from its start (review 7) */
 void q_launch(int t, int c, int now);                   /* c -1: stop the track */
+int m_arr_fits(const fd_tline *t, int at, int len);     /* whether a timeline has room for one more item there (617) */
+int q_rec_lost(void);                                   /* how many Record passes had notes that could not be recorded, their track having no room for another clip of its
+                                                           own: once a pass (617). It goes up; who shows it keeps the last it saw (the page has its low three bits in w_state 8) */
 int q_rtl_start(int t);                                 /* REC_TL on track t: notes recorded onto its timeline (616); the slot of its clip, -1 none free */
 void q_rtl_end(void);                                   /* .. ended at once where it got to, Record as it is */
 int q_rtl_track(void);                                  /* the track notes are being recorded onto the timeline of (waiting or begun), -1 none */

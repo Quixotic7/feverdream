@@ -19047,7 +19047,7 @@ own first, as an edit from the page makes it, and it is how Live treats a clip o
 - One step of undo with the pass's notes (`u_push_arr_rec`: the timeline before it, joined to the pass's steps as the clips' are, the copy's slot kept with it as 595 keeps one): one undo gives back
   the linked item and the session clip as they were, one redo the item of its own with its notes.
 - A track playing its session, a clip being recorded by `REC_CLIP`, and an item that has a clip of its own already, are as before.
-- With all 64 own clips of the track in use the item cannot become its own, and the note is not written: writing it would change the other items.
+- With no slot free for the copy the item cannot become its own, and the note is not written: writing it would change the other items. It is told, and can hardly come about (617).
 - The page says nothing when an item becomes its own this way; its corner mark shows it (the design session's answer).
 Tests: `seqtest recown` (two items of one clip; two notes recorded into the first: it plays a clip of its own with both, the session clip and the second item untouched; one undo and one redo exact;
 linked again after). `cliptest`, `rectest`, `cmdtest` as before. `clip-fuzz` as in 614.
@@ -19066,7 +19066,7 @@ new clip of the timeline's own there.
   going off with it (the design session's answers). Ended before it began, nothing of it is laid. One at a time.
 - Notes reach it as Record writes them: the chosen track's and the armed tracks' (`q_armed`).
 - One step of undo for it all, joined to the Record pass's notes on every track (`u_push_arr_rec`, `u_push_rec`): one undo takes the timeline and the slot back as they were, one redo gives them again.
-  Ended before it began, its step is still kept and gives back what was there, which is nothing changed.
+  The step is kept as it begins; ended before it began, it leaves none (617).
 - Refused on a strip, an audio track (it records sound: `AUDIO_REC` -1), TUMBLE, while a `RECORD` 2 end waits, while the session is written into the arrangement, and with all 64 own clips in use.
 - For the Move: `q_rtl_track` (the track, waiting or begun) and `q_rtl_clip` (the slot it grows, once begun).
 - The page does not send it; `web/js/cmds.js` is unchanged.
@@ -19080,6 +19080,24 @@ Both pinned in `clip-fuzz` (`46`, `1478`).
 Tests: `seqtest rectl` (while playing from the next bar, a bar at a time, grown over an item, a note in it, one step exact both ways; `RECORD` 2 at its line; the loop's end; the clock stopped; a
 stop; ended before it began; sixteen bars full; refusals), `cmdtest`'s session, `clip-fuzz`'s draw `REC_TL`. A run of 4,000 seeds besides finds only faults of older commands (the sound of 614;
 `CLIP_LOOP` from step 256 on an audio track: seeds 2644, 3454, 3512, 3673).
+
+## 617. Notes that found no room are told; an empty REC_TL leaves no step of undo (the arranger on the Move)
+
+From the design session's review of 613 to 616.
+- A full row lost work in silence. A row holds 64 items. On one that had them all, `REC_TL` said it was done, with Record on, and recorded nothing; `ARR_NEW` said it was done and laid nothing. Both are refused now, before
+  anything changes: `No room on the timeline: a track has 64 items`, unless what they lay covers an item whole, which gives up its place (`m_arr_fits`).
+- 615 said a note into a linked item is not written when all 64 own clips are in use. That cannot come about by itself: 64 own clips are 64 items, so no linked one is left. It stays as a guard, for a slot still marked in
+  use after recording grew over its item.
+- What can still be lost is told: `q_rec_lost` counts the Record passes that had notes with no room for a clip of their own, once a pass. A pass counts when the guard above drops a note, or when a `REC_TL` that waited
+  finds its row filled, or its slot taken, as it comes to begin.
+  The words: `Not recorded: this track has no room for another clip of its own`.
+- The page reads the count's low three bits in the state it is sent already (`w_state` 8, bits 20 to 22, free until now and masked off by every reader: no change of the protocol), and says the words once for each
+  (`recLostWatch`). Another engine's count is taken as it is.
+- The Move: `q_rec_lost()` is there to read, kept beside the last value seen. Its toast and its spoken words are the Move builder's, not in this entry.
+- `REC_TL`'s step of undo is kept as it begins, not when it is asked for (616). Ended before it began, it leaves no step, and what could be redone still can. An edit of the row made while it waits is a step of its own
+  before it.
+Tests: `seqtest reclost` (no step left, the redo kept; a full row refused with nothing changed, taken over an item; the row filled while it waits; two passes of three notes with no slot, counted once each, the session clip
+untouched, the page's bits), self-test `lost617` (said, once, again for the next, not for another engine's; the grid, zoom and colour on the same number as before). `docs/WEB.md`: the ordered run is 91.
 
 ## 620. The arranger on the Move, stage 1: getting there and seeing it (beta 25)
 

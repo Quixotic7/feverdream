@@ -268,6 +268,7 @@ async function run() {
       inputWatch();                                     // the input is let go once no track hears it
       padWatch();                                       // a kit's pads struck since the last look, whatever struck them
       newWatch();                                       // a new clip being recorded: a bar more, or its end
+      recLostWatch();                                   // notes that could not be recorded, their track full (617)
       kitWatch();                                       // a kit heard: its take-off answered, or taken off by an undo (359)
       landWatch();                                      // a clip pasted or moved onto another track: its words, with what did not fit (366)
       doneWatch(); arrPickWatch();                                   // an item just laid or copied: its clip shown below (582)
@@ -642,6 +643,15 @@ function recordEnd(q, why) {                            // one this page began h
   const cl = clipOf(model, q.t, q.c), bars = Math.max(1, Math.floor(Math.max(0, q.step) / 16) + 1), n = cl.notes.length;
   return (!q.seen ? "THE RECORDING IN SLOT " + (q.c + 1) + " OF " + trackName(q.t) + " NEVER BEGAN." : n ? "RECORDED " + bars + (bars === 1 ? " BAR" : " BARS") + ", " + n + (n === 1 ? " NOTE" : " NOTES") + ", INTO CLIP " + (q.c + 1) + " OF " + trackName(q.t) + (why ? ". " + why : ". IT PLAYS ON.")
     : "NOTHING WAS PLAYED: CLIP " + (q.c + 1) + " OF " + trackName(q.t) + " IS KEPT, " + bars + (bars === 1 ? " BAR" : " BARS") + " OF SILENCE" + (why ? ". " + why : ". IT PLAYS ON. DELETE IT IF IT IS NOT WANTED."));
+}
+// notes played while Record was on that found no room for a clip of their track's own (S.state 8's bits 20 to 22 count such takes; 617): said once each. (Another
+// engine's count is its own: taken as it is)
+const recLostSeen = { of: undefined, n: 0 };
+function recLostWatch() {
+  const n = (S.state[8] >> 20) & 7, told = recLostSeen.of === engine && recLostSeen.n === n, same = recLostSeen.of === engine;
+  if (told) return;
+  recLostSeen.of = engine; recLostSeen.n = n;
+  if (same) say("NOT RECORDED: THIS TRACK HAS NO ROOM FOR ANOTHER CLIP OF ITS OWN.");
 }
 function newWatch() {                                   // each look at what the engine is doing: the bars reached, and the end of each this page began
   if (!proj.recNews.length || !model) return;
