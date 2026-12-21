@@ -188,7 +188,7 @@ function drawBottom() {
   if (itw) cased(() => { rect(W - tw(itw) - 10, TABY + 1, tw(itw) + 8, TABH - 1, c); text(W - tw(itw) - 6, TABY + 3, itw, PAPER); });
   else cased(() => { rect(W - tw(what) - 10, TABY + 1, tw(what) + 8, TABH - 1, PAPER); text(W - tw(what) - 6, TABY + 3, what, c); });
   if (ui.tab === 0) { drawBar(); drawStrip(); } else if (ui.tab === 2) { if (showMaster) text(6, BARY + 8, "A RETURN AND THE MASTER HAVE NO ROUTES OF THEIR OWN: THE TRACKS' SENDS COME TO THE RETURNS, AND EVERYTHING TO THE MASTER.", DIM); else drawRoutes(); }
-  else { FG = GREY; drawClip(); FG = INK; }      // the editor's own lines are quiet; its notes carry the colour
+  else { inkTo(GREY); drawClip(); inkTo(INK); }      // the editor's own lines are quiet; its notes carry the colour
 }
 // A clip's live functions, in the clip editor's left column: a chain that changes the notes as they play, top to
 // bottom, while the notes stay as written. A row is a function: its power, its name (click for a list: move it, swap
@@ -275,7 +275,7 @@ function sliceToKit(t, c, n, to) {
 }
 function drawAudioClip() {
   const t = sel.t, c = sel.c, T = tr(t), col = tcol(t), y0 = BARY, y1 = BOT, name = names[t] || "", q = clipOf(model, t, c), len = q.len, on = T.clip === c, IW = 88;
-  FG = INK;
+  inkTo(INK);
   rect(IW - 1, y0, 1, y1 - y0, LINE);
   rect(3, y0 + 4, IW - 8, 11, col); ntext(6, y0 + 6, clipName(t, c) + " " + name, PAPER, IW - 13);
   hit(3, y0 + 4, IW - 8, 11, { tip: clipName(t, c) + " of " + name + ". Double-click to name it", dbl: () => rename(t, 0, y0 + 3, { clip: c }) });
@@ -832,19 +832,19 @@ function drawStepLanes(G) {
     if (tl >= 0) {                                      // the timeline's lane over the item's bars: bar numbers along its top, worked on as in the arrange view
       const pw = cw / stepLen16(S.steps[2] & 7), xs = x0 - item.at * pw;
       if (LH >= 40) text(3, ly + 23, "THE TIMELINE'S", DIM), text(3, ly + 32, fitw("BARS " + (Math.floor(item.at / 16) + 1) + " TO " + Math.ceil((item.at + item.len) / 16), IW - 6), DIM);
-      clip = { x: left, y: ly, w: right - left, h: LH };
+      clipTo({ x: left, y: ly, w: right - left, h: LH });
       g.save(); g.beginPath(); g.rect(left, ly, right - left, LH); g.clip();
       for (let b = Math.ceil(item.at / 16); b * 16 < item.at + item.len; b++) { const bx2 = Math.round(xs + b * 16 * pw); rect(bx2, ly + 1, 1, LH - 2, OFF); text(bx2 + 3, ly + 3, b + 1, DIM); }
       const ln = laneOf(t, 0, tl);                     // (the mixer's value tl: its lane by number, or none yet, 525)
       arrLane(t, ln >= 0 ? ln : -1 - tl, ly + 10, LH - 10, left, right - left, xs, pw, item.at, item.at + item.len, arrWriting() ? WRITING_WHY : null);
-      g.restore(); clip = null;
+      g.restore(); clipTo(null);
       continue;
     }
     const own = G.padv && kind >= 1 && kind <= 3, pv = (i) => G.padv(i);      // a kit under LANES: the chosen pad's own on its note there
     const val = (i) => { const o = G.step(i) * 6; if (own && pv(i)) { const n = pv(i); return kind === 1 ? n.ch : kind === 2 ? n.cd : n.rt; } return kind === 0 ? G.vel(i) : kind === 1 ? tg[o] : kind === 2 ? tg[o + 1] : kind === 3 ? tg[o + 2] : kind === 4 ? tg[o + 3] : tg[o + 4] - 128; };
     if (own && G.padName) text(IW + 3, ly + 8, fitw("OF " + G.padName, Math.max(8, left - IW - 6)), DIM);
     const word = (v) => kind === 2 ? (v ? CONDS[v] || String(v) : "") : kind === 3 ? (v > 1 ? "X" + v : "") : kind === 4 ? (v ? (FUNCS[v] || String(v)).slice(0, 6) : "") : String(v);
-    clip = { x: left, y: ly, w: right - left, h: LH };
+    clipTo({ x: left, y: ly, w: right - left, h: LH });
     g.save(); g.beginPath(); g.rect(left, ly, right - left, LH); g.clip();
     for (let i = 0; i < n; i++) {
       const x = x0 + i * cw, v = val(i), lit = i === play, hv = G.vel(i);
@@ -872,7 +872,7 @@ function drawStepLanes(G) {
         drag: (d, k) => send("w_trig", t, c, k.s, field, k.v + Math.round(upOf(d) / 4)),
         click: (p) => { const i = at(p), v = val(i); send("w_trig", t, c, G.step(i), field, v === rest ? rest + 1 : rest); } });
     }
-    g.restore(); clip = null;
+    g.restore(); clipTo(null);
   }
 }
 // The lane editor: a kit's clip under the LANES sequencer. Each pad is a lane with its own row of steps, and beside
@@ -922,7 +922,7 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
       start: () => cnt, drag: (d, v0) => send("w_lane", t, c, l, 3, Math.max(0, Math.min(q.len, v0 + Math.round(upOf(d) / 4)))) });
   }
   // the steps: clipped to their part of the screen
-  clip = { x: gx, y: y0, w: gw + 2, h: vy - y0 };
+  clipTo({ x: gx, y: y0, w: gw + 2, h: vy - y0 });
   g.save(); g.beginPath(); g.rect(gx, y0, gw + 2, vy - y0); g.clip();
   for (let b = Math.floor(laneX / 4); gx + b * 4 * W16 - sx < gx + gw; b++) {      // the ruler: bars and beats
     const x = gx + b * 4 * W16 - sx;
@@ -955,7 +955,7 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
       if (oe || grab) rect(ex - 1, y, 3, RH - 1, INK);
     }
   }
-  g.restore(); clip = null;
+  g.restore(); clipTo(null);
   if (vis < 16) { const th = Math.max(6, Math.round(vis * RH * vis / 16)); rect(W - 5, gy + Math.round(top / (16 - vis) * (vis * RH - th)), 3, th, GREY);
     hit(W - 7, gy, 7, vis * RH, { tip: "Scroll the lanes up and down", start: () => rollTop, drag: (d, v0) => { rollTop = v0 + d.dy * NPAD / (vis * RH); } }); }
   // under them, the chosen lane's steps one by one

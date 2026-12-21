@@ -48,6 +48,7 @@ const ownCol = (t) => (model && model.tracks && model.tracks[t] ? model.tracks[t
 const ZPAL = ["#f07a28", "#f2d22e", "#4bd26b", "#2cc6d2", "#4c8df6", "#9b7bff", "#f25fa7", "#a8d24b"];      // the ZONES panel's groups and its frames: no track's colour
 const ACC = { top: "#f07a28", browser: "#2cc6d2", dev: "#2cc6d2", clip: "#f2d22e", fx: "#f07a28", mix: "#4bd26b", ok: "#4bd26b", warn: "#f2d22e" };
 let FG = INK;                                           // what a shape is drawn in when it names no colour: a device's own colour while its picture is drawn
+function inkTo(c) { const was = FG; FG = c; return was; }      // const was = inkTo(c) ... inkTo(was): it answers what it was, to put back
 const fades = new Map();
 function tint(c, a) {                                   // a colour lifted towards the ink: a of the ink, the rest it
   const n = parseInt(c.slice(1), 16), q = parseInt(INK.slice(1), 16), m = (sh) => Math.round(((q >> sh) & 255) * a + ((n >> sh) & 255) * (1 - a));
@@ -73,7 +74,10 @@ g.imageSmoothingEnabled = false;
 let t0 = performance.now();
 let zHandAt = -1e9;
 let lastSet = null;      // the last value turned: { t, dv, id }
-let sel = { t: 0, c: 0 }, clip = null, said = "";
+let sel = { t: 0, c: 0 }, said = "";
+let clip = null;                                        // the part of the screen being drawn in, a list that scrolls or a rack: what is outside it cannot be pressed. null: the whole of it
+function clipTo(r) { const was = clip; clip = r; return was; }      // as inkTo
+
 let scrollX = 0, shut = {}, lastPitch = 48, lockStep = -1, showMaster = false;
 let strip = -1;                                         // the strip the lower part is (showMaster then), else -1
 let SQS = -1;                                           // the strip whose steps and SEQ are shown, else -1 (05-session.js, "A strip sequences as a track does")

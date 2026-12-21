@@ -847,7 +847,7 @@ function macStrip(x, y, h, glue) {
   };
   button(x + MW - 30, y + 2, 24, 10, "+ 8", false, { tip: n < 16 ? "Eight more macros: " + Math.min(16, n + 8) + " of 16" : "A track has at most sixteen macros", click: () => count(n + 8) }, n < 16 ? TOPC : DIM);
   button(x + MW - 44, y + 2, 12, 10, "-", false, { tip: n > 2 ? "Two fewer macros: " + (n - 2) + " of 16. The two taken away let go of what they hold" : "A track has at least two macros", click: () => count(n - 2) }, n > 2 ? TOPC : DIM);
-  FG = TOPC;
+  inkTo(TOPC);
   for (let i = 0; i < n; i++) {
     const cx = x + 5 + (i % cols) * MCW, cy = top + Math.floor(i / cols) * ch, w = MCW - 2, me = on && mapping.src === i, v = (T.mac || [])[i] || 0, name = macName(i);
     const reach = mapsOf().filter((m) => m[2] === ML_MAC && m[3] === i).length, lab = fitw(name, w - 2);

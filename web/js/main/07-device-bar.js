@@ -143,7 +143,7 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   if (o.tools) o.tools(xr, y + 2);
   // (its help is its title bar's alone: the panel's empty ground between its controls says nothing, so the Info box is not
   // changed by the pointer crossing it on the way from one control to the next)
-  FG = DACC = acc;                                      // its picture is drawn in its own colour
+  inkTo(DACC = acc);                                      // its picture is drawn in its own colour
   paintBox = { l: 1e9, r: -1e9, t: 1e9, b: -1e9 };
   hit(x + 1, y + DH, w - 2, h - DH - 1, { click: () => { if (seldev !== key) { seldev = key; itemLetGo(); stepsLetGo(); } } });      // a click on its body chooses it, as in Live (so Delete takes it out); its controls, drawn over, keep their own
   helpDev = title.split("  ")[0].replace(/\s+\d+$/, ""); body(x + 4, y + DH + 4); helpDev = "";      // (helpDev: whose controls these are, for their words in web/js/help.js)
@@ -153,7 +153,7 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
     if (over > 0) devWiden.set(wk, Math.min(24, (devWiden.get(wk) || 0) + over));
     if (devCheck) devCheck.end(title, b, x + OX, y, w - 3, h);
   }
-  FG = INK;
+  inkTo(INK);
   if (!on) dith(x + 1, y + DH + 1, w - 2, h - DH - 2, "d75", PAPER);      // switched off: its picture fades
   return w;
 }
@@ -387,7 +387,7 @@ function envPic(x, y, w, h, a, d, s, r, lv, dv, ps, secs) {      // secs: its fo
 // A part of a device: its own box, name and colour. What is drawn after it takes that colour, until the next part.
 let DACC = INK;
 function section(x, y, w, title, col, h = 132) {
-  FG = col || DACC;
+  inkTo(col || DACC);
   fillr(x - 3, y - 3, w + 6, h + 4, fade(PAPER, 0.55)); box(x - 3, y - 3, w + 6, h + 4, fade(FG, 0.45));
   text(x, y, title, FG);
 }
@@ -628,7 +628,7 @@ function drawJuneBig(x, top, Wd, h) {
   const P = (i) => par.get(i);
   if (!P(30)) return;
   const mods = juneModules(), gap = 6, MH = 210, need = mods.reduce((a, m) => a + m[2] + gap, -gap);
-  const was = clip; clip = { x, y: top, w: Wd, h };
+  const was = clipTo({ x, y: top, w: Wd, h });
   g.save(); g.beginPath(); g.rect(x, top, Wd, h); g.clip();
   let mx = panelScroll("june", x, top, Wd, h, need);
   mods.forEach(([name, col, w, draw]) => {
@@ -636,7 +636,7 @@ function drawJuneBig(x, top, Wd, h) {
     draw(mx, top + 18);
     mx += w + gap;
   });
-  g.restore(); clip = was;
+  g.restore(); clipTo(was);
 }
 function drawFM(x, y) {
   const P = (i) => par.get(i), c = tcol(sel.t);
@@ -706,7 +706,7 @@ function drawPluck(x, y) {
   plot(x, y + 14, 100, 109, (u) => Math.exp(-u / tr2), c);
   rect(x, y + 68, 100, 1, fade(FG, 0.5));
   pad2(x, y + 12, 100, 56, 2, P(2), P(1), "Decay. Drag across for how long it rings, up and down for how bright it stays. The line is the release");
-  x -= SW + 8; FG = DACC;
+  x -= SW + 8; inkTo(DACC);
   [[4, "UNISON"], [5, "DETUNE"], [10, "WIDTH"], [6, "RELEASE"], [7, "DRIVE"], [8, "VEL"], [11, "V>TONE"], [9, "LEVEL"]].forEach(([id, l], i) => {
     if (P(id)) knobCell(2, P(id), x + i * 46, y + 80, l, 46, id === 10 && uni <= 0.01 ? "WIDTH does nothing while UNISON is 0" : "");      // (WIDTH dim while there is no second string)
   });
@@ -967,7 +967,7 @@ function drawSampler(x, y) {
     [["SAMPLE", "The sound itself: its start, its end and its loop"], ["CONTROLS", "The filter's shape, the LFO and the pitch envelope"]].forEach(([wd, tip], i) =>
       button(wx + i * 64, y - 1, 62, 11, wd, smpTab === i, { tip: tip + (smpTab === i ? ". Shown" : ". Click to show it"), click: () => { smpTab = i; say("SAMPLER " + wd + "."); } }, ACC.dev));
     drawSmpFx(M, x + 376, y);
-    FG = ACC.dev;
+    inkTo(ACC.dev);
   }
   const snd = curSound();
   if (snd) {                                            // the sound itself, by name: carried from here, and its list on a right-click

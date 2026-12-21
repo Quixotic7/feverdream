@@ -736,7 +736,7 @@ function drawBrowser() {                                // returns its width
   const chosen = items.find((it) => !it.head && it.kind + it.label === bsel), ph = chosen && chosen.hear ? (chosen.mk ? 62 : 50) : 0;
   const ly = y + 1, lh = bot - ly - 2 - ph, total = items.length * RH;
   bscroll = Math.max(0, Math.min(Math.max(0, total - lh), bscroll));
-  clip = { x: rx, y: ly, w: rw + 2, h: lh };
+  clipTo({ x: rx, y: ly, w: rw + 2, h: lh });
   bfolderOver = null;
   if (bseek) {                                          // a row asked for by name is brought into view, once its folder has been read
     const i = items.findIndex((it) => !it.head && it.kind + it.label === bseek);
@@ -783,7 +783,7 @@ function drawBrowser() {                                // returns its width
     if (mk && mk.r) for (let k = 0; k < mk.r; k++) star(rx + rw - 9 - k * 6, iy + 2, me ? PAPER : STARC);      // .. or the stars it was given
     if (mk && mk.t.length) rect(rx + 1, iy + 3, 1, 3, me ? PAPER : TAGC);      // a mark at its left: it carries a tag of yours
   });
-  g.restore(); clip = null;
+  g.restore(); clipTo(null);
   if (!items.some((it) => !it.head && !it.pin) && pool.some((it) => !it.head && !it.pin)) text(rx + 3, ly + (items.length ? RH + 2 : 2), "NONE LIKE THAT.", DIM);
   else if (yours && items.length < 2) text(rx + 3, ly + RH + 2, "NONE YET.", DIM);
   if (total > lh) { const th = Math.max(8, Math.round(lh * lh / total)); rect(bw - 5, ly + Math.round(bscroll / (total - lh) * (lh - th)), 2, th, fade(c, 0.7)); }

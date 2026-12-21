@@ -960,7 +960,7 @@ function drawBarIn() {
   // (docs/M0-AUDIT.md 83). A panel lower than one device squeezes it, as before.
   const t = sel.t, T = tr(t), room = STRIPY - BARY - 14, h = Math.min(room, DEVH), rows = Math.max(1, Math.floor((room + 4) / (DEVH + 4))), name = names[t] || "", ox = OX, c = tcol(t);
   let y = BARY + 3, row = 0, widest = 0;
-  clip = { x: 0, y: BARY, w: W, h: STRIPY - BARY };
+  clipTo({ x: 0, y: BARY, w: W, h: STRIPY - BARY });
   g.save(); g.beginPath(); g.rect(0, BARY, W, STRIPY - BARY); g.clip();
   // The rack's place is kept inside its range before anything is laid out from it, by last frame's width: a drag past
   // an end sets it past the end, and a picture drawn from that stood past the end for one frame, then sprang back on
@@ -1152,7 +1152,7 @@ function drawBarIn() {
       if (at >= 0 && next) rect(next.x - ox - 3, next.y, 2, next.h, c);
     }
   }
-  g.restore(); clip = null;
+  g.restore(); clipTo(null);
   barW = Math.max(widest, x + scrollX);
   const sy = STRIPY - 9, max = Math.max(0, barW - W);
   scrollX = Math.max(0, Math.min(max, scrollX));

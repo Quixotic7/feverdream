@@ -1462,7 +1462,7 @@ function drawArrange() {
   rect(0, RY + HEAD - 1, W, 1, LINE);
   rect(gx - 1, SY, 1, TABY - SY, LINE);
   // the tracks, down the left; then the returns and the master (526); clipped to the rows' room, which scrolls (528)
-  clip = { x: 0, y: top, w: W, h: room };
+  clipTo({ x: 0, y: top, w: W, h: room });
   g.save(); g.beginPath(); g.rect(0, top, W, room); g.clip();
   const edge = (y, w, h, o) => (y + h > top && y < TABY ? grip(0, Math.max(top, y), w, Math.min(TABY, y + h) - Math.max(top, y), o) : false);      // a handle, only where the rows show (560: one scrolled out of the room lay over the ruler)
   for (let t = 0; t < ANR; t++) {
@@ -1523,9 +1523,9 @@ function drawArrange() {
     rect(0, y + AR - 1, W, 1, t === LR && !shown ? INK : GREY); if (he) rect(0, y + AR - 1, TLW - 1, 1, INK);
     if (byFinger && AR >= 30) { const gc = isSel ? PAPER : GREY; rect(28, y + AR - 4, 14, 1, gc); rect(28, y + AR - 2, 14, 1, gc); }      // where a finger may pull: two short lines under the name
   }
-  g.restore(); clip = null;
+  g.restore(); clipTo(null);
   // the timeline: clipped to its own part of the screen
-  clip = { x: gx, y: SY, w: gw, h: TABY - SY };
+  clipTo({ x: gx, y: SY, w: gw, h: TABY - SY });
   g.save(); g.beginPath(); g.rect(gx, SY, gw, TABY - SY); g.clip();
   { // the ruler: a number on every bar it has room for; from 48 dots a bar, its beats marked, and from 32 dots a beat numbered (5.2).
     // Down the rows (556): a line every 4 bars; at every bar from 48 dots a bar, every beat from 24 dots a beat, every sixteenth from 12 dots a sixteenth;
@@ -1578,7 +1578,7 @@ function drawArrange() {
   hit(gx, RY, gw - 132, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" : "",
     start: zStart, drag: zDrag, end: zEnd, click: (p) => send("w_arrseek16", asnap(posAt(p))), ...(loopRows.length ? { menu: () => openMenu(mouse.x, mouse.y, "THE LOOP", loopRows) } : {}) });
   const boxPos = (mx) => Math.max(0, (mx - ox - gx + Math.round(arrX)) / pw);      // (a box's edges: anywhere, off the grid)
-  const clip0 = clip; clip = { x: gx, y: top, w: gw, h: room };      // the rows: clipped to their room, which scrolls (528)
+  const clip0 = clipTo({ x: gx, y: top, w: gw, h: room });      // the rows: clipped to their room, which scrolls (528)
   g.save(); g.beginPath(); g.rect(gx, top, gw, room); g.clip();
   for (let t = 0; t < ANR; t++) {                      // the rows of items (the strips' too: 526)
     const y = ARY[t], c = rowCol(t), name = rowName(t), bc = brush(t), AR = rh[t], two = AR >= 22;
@@ -1664,10 +1664,10 @@ function drawArrange() {
     const a = x16(Math.min(q.p0, q.p1)), b = x16(Math.max(q.p0, q.p1)), ya = Math.min(q.y0, q.y1) - Math.round(proj.arrY), yb = Math.max(q.y0, q.y1) - Math.round(proj.arrY);
     dith(a, ya, Math.max(1, b - a), Math.max(1, yb - ya), "d12", INK); box(a, ya, Math.max(2, b - a), Math.max(2, yb - ya), INK);
   }
-  g.restore(); clip = clip0;
+  g.restore(); clipTo(clip0);
   const px = Math.round(bx(abar) + frac * BWD), pc = writing ? REC : HEADC;      // the playhead: red while the session is written here
   rect(px, RY, 1, gridH + HEAD, pc); rect(px - 3, RY, 7, 4, pc);
-  g.restore(); clip = null;
+  g.restore(); clipTo(null);
   { // GRID and the zoom, over the ruler's right end (answer 3)
     const x = W - 86, gi = gridI(), zi = zoomI();
     rect(x - 46, RY, 132, HEAD - 1, PAPER);

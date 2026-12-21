@@ -231,7 +231,7 @@ function drawTone(x, y) {
     K(77, x, y + 76, "TIME", 42); N(78, x + 48, y + 80, 48, "SLOPE");
     x += 96;
   }
-  FG = DACC;
+  inkTo(DACC);
 }
 
 // ---- ELASTICAT, Elasticat's engine (docs/M0-AUDIT.md 103). At the left the sound it reads, always in view: the stretch
@@ -355,7 +355,7 @@ function drawElastiBig() {
   for (const [, ht] of elHeld) if (ht !== t) { elUnlatch(); break; }
   const shown = P(115) ? Math.round(P(115).v * 15) : 0, spath = poolOf(model.tracks[t])[shown], snd = spath ? { t, slot: shown, path: spath, name: soundName(CAT, spath) } : null;
   const x = 8, Wd = W - 16, py = top + 20, wh = Math.max(30, h - 20 - (Wd >= 700 ? 52 : 78));
-  FG = c;                                               // its picture in the track's colour
+  inkTo(c);                                               // its picture in the track's colour
   icon(x, top + 6, "bars", c); ntext(x + 12, top + 6, "ELASTICAT  " + (snd ? snd.name : "NO SOUND"), INK, Wd - 120);
   button(x + Wd - 44, top + 4, 44, 11, "CLOSE", false, { tip: "Close the large view: the clips and the mixer come back", click: () => { elClose(); say("LARGE VIEW CLOSED."); } }, c);
   // The picture is the keys (docs/M0-AUDIT.md 124), as Samplr's is: each slice, or each division the loop keys hold,
@@ -408,7 +408,7 @@ function drawElastiBig() {
   };
   const G = elWave(x, py, Wd, wh, snd, keys);
   // what is set while cutting it up: laid along a row, and on a second where the page is narrow
-  FG = INK;
+  inkTo(INK);
   let nx = x, cy = py + wh + 6;
   const room = (w) => { if (nx + w > x + Wd && nx > x) { nx = x; cy += 26; } const at = nx; nx += w + 4; return at; };
   const N = (id, l, w = 44) => numCell(2, P(id), room(w), cy + 2, w, l, c), B = (w, label, on, o) => button(room(w), cy + 4, w, 13, label, on, o, c);
@@ -558,7 +558,7 @@ function drawElasti(x, y) {
     }
     x += 340;
   }
-  FG = DACC;
+  inkTo(DACC);
 }
 
 // ---- Elasticat's effect machines (docs/M0-AUDIT.md 103, core/elasti_fx.c): seventeen effects, each a picture of

@@ -81,7 +81,7 @@ function drawPhone() {
     drawBar();
     if (!showMaster) { phoneSteps(STRIPY + 3); phoneKeys(STRIPY + 46, tabsY - STRIPY - 48); }
     else if (bank) phoneSteps(STRIPY + 3);              // (a return's steps, by the track's step code on its address; no keys: it plays no notes, 279)
-  } else { TABY = top - 2; BARY = top; FG = GREY; drawClip(); FG = INK; }
+  } else { TABY = top - 2; BARY = top; inkTo(GREY); drawClip(); inkTo(INK); }
   drawEdit();
   rect(0, tabsY, W, 1, LINE);
   ["CLIPS", "ARRANGE", "SOUND", "NOTES"].forEach((nm, i) => button(i * (W >> 2) + 1, tabsY + 2, (W >> 2) - 2, 18, nm, ptab === i, {
@@ -183,7 +183,7 @@ function draw(ts) {
   catch (e) {
     const m = String((e && e.message) || e);
     for (let i = 0; i < 16; i++) g.restore();           // (the clip of whatever part broke: with nothing left to restore this does nothing)
-    clip = null;
+    clipTo(null);
     if (m !== drawFault) { drawFault = m; drawFaults.push(m + " | " + String((e && e.stack) || "").split("\n").slice(1, 4).map((q) => q.trim()).join(" < ")); if (drawFaults.length > 20) drawFaults.shift(); pageLog("ERROR in the frame: " + ((e && e.stack) || m)); words.textContent = said = "PART OF THE SCREEN COULD NOT BE DRAWN. CMD+S STILL SAVES THE PROJECT: SAVE IT, THEN LOAD THE PAGE AGAIN."; }
     try {
       g.setTransform(SS, 0, 0, SS, 0, 0);

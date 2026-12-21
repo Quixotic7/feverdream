@@ -290,7 +290,7 @@ const CR_ROWS = [["STRUM", 36, [["p", 10, "RATE"], ["p", 12, "DIR"], ["p", 13, "
 function drawChoralRootBig(x, top, Wd, h, d) {
   const slot = d.at, m = mfxp[slot], P = (i) => m.get(i), dv = 18 + slot, z = zView(slot), c = MIDIC, B = blobOf(slot);
   if (!P(15)) return;
-  FG = c;
+  inkTo(c);
   const Y0 = top - 16, gx = x + 8, keys = B(0), n = z ? z[0] : 0, root = z ? z[11] : 60;
   for (let k = 0; k < 8; k++) {                          // the chord keys large: 46 by 44, 48 apart
     const col = k % 4, row = k >> 2, kc = row ? CR_ORA : CR_VIO, on = keys >> k & 1, kx = gx + col * 48, ky = Y0 + 29 + row * 46, nm = (row ? CR_EXTS : CR_TYPES)[col];
@@ -371,7 +371,7 @@ const GR_LAYER = ["BD", "SD", "HH"];
 function drawGriiiBig(x, top, Wd, h, d) {
   const slot = d.at, m = mfxp[slot], P = (i) => m.get(i), dv = 18 + slot, B = blobOf(slot), c = MIDIC;
   if (!P(12)) return;
-  FG = c;
+  inkTo(c);
   const Y0 = top - 16, cw = 150, by = top + h - 22;
   for (let v = 0; v < 4; v++) {
     const vx = x + 6 + v * cw, vb = 8 * v;

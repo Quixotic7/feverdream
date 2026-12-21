@@ -48,6 +48,7 @@ const ownCol = (t) => (model && model.tracks && model.tracks[t] ? model.tracks[t
 const ZPAL = ["#f07a28", "#f2d22e", "#4bd26b", "#2cc6d2", "#4c8df6", "#9b7bff", "#f25fa7", "#a8d24b"];      // the ZONES panel's groups and its frames: no track's colour
 const ACC = { top: "#f07a28", browser: "#2cc6d2", dev: "#2cc6d2", clip: "#f2d22e", fx: "#f07a28", mix: "#4bd26b", ok: "#4bd26b", warn: "#f2d22e" };
 let FG = INK;                                           // what a shape is drawn in when it names no colour: a device's own colour while its picture is drawn
+function inkTo(c) { const was = FG; FG = c; return was; }      // const was = inkTo(c) ... inkTo(was): it answers what it was, to put back
 const fades = new Map();
 function tint(c, a) {                                   // a colour lifted towards the ink: a of the ink, the rest it
   const n = parseInt(c.slice(1), 16), q = parseInt(INK.slice(1), 16), m = (sh) => Math.round(((q >> sh) & 255) * a + ((n >> sh) & 255) * (1 - a));
@@ -73,7 +74,10 @@ g.imageSmoothingEnabled = false;
 let t0 = performance.now();
 let zHandAt = -1e9;
 let lastSet = null;      // the last value turned: { t, dv, id }
-let sel = { t: 0, c: 0 }, clip = null, said = "";
+let sel = { t: 0, c: 0 }, said = "";
+let clip = null;                                        // the part of the screen being drawn in, a list that scrolls or a rack: what is outside it cannot be pressed. null: the whole of it
+function clipTo(r) { const was = clip; clip = r; return was; }      // as inkTo
+
 let scrollX = 0, shut = {}, lastPitch = 48, lockStep = -1, showMaster = false;
 let strip = -1;                                         // the strip the lower part is (showMaster then), else -1
 let SQS = -1;                                           // the strip whose steps and SEQ are shown, else -1 (05-session.js, "A strip sequences as a track does")
@@ -1450,7 +1454,7 @@ function macStrip(x, y, h, glue) {
   };
   button(x + MW - 30, y + 2, 24, 10, "+ 8", false, { tip: n < 16 ? "Eight more macros: " + Math.min(16, n + 8) + " of 16" : "A track has at most sixteen macros", click: () => count(n + 8) }, n < 16 ? TOPC : DIM);
   button(x + MW - 44, y + 2, 12, 10, "-", false, { tip: n > 2 ? "Two fewer macros: " + (n - 2) + " of 16. The two taken away let go of what they hold" : "A track has at least two macros", click: () => count(n - 2) }, n > 2 ? TOPC : DIM);
-  FG = TOPC;
+  inkTo(TOPC);
   for (let i = 0; i < n; i++) {
     const cx = x + 5 + (i % cols) * MCW, cy = top + Math.floor(i / cols) * ch, w = MCW - 2, me = on && mapping.src === i, v = (T.mac || [])[i] || 0, name = macName(i);
     const reach = mapsOf().filter((m) => m[2] === ML_MAC && m[3] === i).length, lab = fitw(name, w - 2);
@@ -5269,7 +5273,7 @@ function drawArrange() {
   rect(0, RY + HEAD - 1, W, 1, LINE);
   rect(gx - 1, SY, 1, TABY - SY, LINE);
   // the tracks, down the left; then the returns and the master (526); clipped to the rows' room, which scrolls (528)
-  clip = { x: 0, y: top, w: W, h: room };
+  clipTo({ x: 0, y: top, w: W, h: room });
   g.save(); g.beginPath(); g.rect(0, top, W, room); g.clip();
   const edge = (y, w, h, o) => (y + h > top && y < TABY ? grip(0, Math.max(top, y), w, Math.min(TABY, y + h) - Math.max(top, y), o) : false);      // a handle, only where the rows show (560: one scrolled out of the room lay over the ruler)
   for (let t = 0; t < ANR; t++) {
@@ -5330,9 +5334,9 @@ function drawArrange() {
     rect(0, y + AR - 1, W, 1, t === LR && !shown ? INK : GREY); if (he) rect(0, y + AR - 1, TLW - 1, 1, INK);
     if (byFinger && AR >= 30) { const gc = isSel ? PAPER : GREY; rect(28, y + AR - 4, 14, 1, gc); rect(28, y + AR - 2, 14, 1, gc); }      // where a finger may pull: two short lines under the name
   }
-  g.restore(); clip = null;
+  g.restore(); clipTo(null);
   // the timeline: clipped to its own part of the screen
-  clip = { x: gx, y: SY, w: gw, h: TABY - SY };
+  clipTo({ x: gx, y: SY, w: gw, h: TABY - SY });
   g.save(); g.beginPath(); g.rect(gx, SY, gw, TABY - SY); g.clip();
   { // the ruler: a number on every bar it has room for; from 48 dots a bar, its beats marked, and from 32 dots a beat numbered (5.2).
     // Down the rows (556): a line every 4 bars; at every bar from 48 dots a bar, every beat from 24 dots a beat, every sixteenth from 12 dots a sixteenth;
@@ -5385,7 +5389,7 @@ function drawArrange() {
   hit(gx, RY, gw - 132, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" : "",
     start: zStart, drag: zDrag, end: zEnd, click: (p) => send("w_arrseek16", asnap(posAt(p))), ...(loopRows.length ? { menu: () => openMenu(mouse.x, mouse.y, "THE LOOP", loopRows) } : {}) });
   const boxPos = (mx) => Math.max(0, (mx - ox - gx + Math.round(arrX)) / pw);      // (a box's edges: anywhere, off the grid)
-  const clip0 = clip; clip = { x: gx, y: top, w: gw, h: room };      // the rows: clipped to their room, which scrolls (528)
+  const clip0 = clipTo({ x: gx, y: top, w: gw, h: room });      // the rows: clipped to their room, which scrolls (528)
   g.save(); g.beginPath(); g.rect(gx, top, gw, room); g.clip();
   for (let t = 0; t < ANR; t++) {                      // the rows of items (the strips' too: 526)
     const y = ARY[t], c = rowCol(t), name = rowName(t), bc = brush(t), AR = rh[t], two = AR >= 22;
@@ -5471,10 +5475,10 @@ function drawArrange() {
     const a = x16(Math.min(q.p0, q.p1)), b = x16(Math.max(q.p0, q.p1)), ya = Math.min(q.y0, q.y1) - Math.round(proj.arrY), yb = Math.max(q.y0, q.y1) - Math.round(proj.arrY);
     dith(a, ya, Math.max(1, b - a), Math.max(1, yb - ya), "d12", INK); box(a, ya, Math.max(2, b - a), Math.max(2, yb - ya), INK);
   }
-  g.restore(); clip = clip0;
+  g.restore(); clipTo(clip0);
   const px = Math.round(bx(abar) + frac * BWD), pc = writing ? REC : HEADC;      // the playhead: red while the session is written here
   rect(px, RY, 1, gridH + HEAD, pc); rect(px - 3, RY, 7, 4, pc);
-  g.restore(); clip = null;
+  g.restore(); clipTo(null);
   { // GRID and the zoom, over the ruler's right end (answer 3)
     const x = W - 86, gi = gridI(), zi = zoomI();
     rect(x - 46, RY, 132, HEAD - 1, PAPER);
@@ -6360,7 +6364,7 @@ function drawBrowser() {                                // returns its width
   const chosen = items.find((it) => !it.head && it.kind + it.label === bsel), ph = chosen && chosen.hear ? (chosen.mk ? 62 : 50) : 0;
   const ly = y + 1, lh = bot - ly - 2 - ph, total = items.length * RH;
   bscroll = Math.max(0, Math.min(Math.max(0, total - lh), bscroll));
-  clip = { x: rx, y: ly, w: rw + 2, h: lh };
+  clipTo({ x: rx, y: ly, w: rw + 2, h: lh });
   bfolderOver = null;
   if (bseek) {                                          // a row asked for by name is brought into view, once its folder has been read
     const i = items.findIndex((it) => !it.head && it.kind + it.label === bseek);
@@ -6407,7 +6411,7 @@ function drawBrowser() {                                // returns its width
     if (mk && mk.r) for (let k = 0; k < mk.r; k++) star(rx + rw - 9 - k * 6, iy + 2, me ? PAPER : STARC);      // .. or the stars it was given
     if (mk && mk.t.length) rect(rx + 1, iy + 3, 1, 3, me ? PAPER : TAGC);      // a mark at its left: it carries a tag of yours
   });
-  g.restore(); clip = null;
+  g.restore(); clipTo(null);
   if (!items.some((it) => !it.head && !it.pin) && pool.some((it) => !it.head && !it.pin)) text(rx + 3, ly + (items.length ? RH + 2 : 2), "NONE LIKE THAT.", DIM);
   else if (yours && items.length < 2) text(rx + 3, ly + RH + 2, "NONE YET.", DIM);
   if (total > lh) { const th = Math.max(8, Math.round(lh * lh / total)); rect(bw - 5, ly + Math.round(bscroll / (total - lh) * (lh - th)), 2, th, fade(c, 0.7)); }
@@ -6561,7 +6565,7 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   if (o.tools) o.tools(xr, y + 2);
   // (its help is its title bar's alone: the panel's empty ground between its controls says nothing, so the Info box is not
   // changed by the pointer crossing it on the way from one control to the next)
-  FG = DACC = acc;                                      // its picture is drawn in its own colour
+  inkTo(DACC = acc);                                      // its picture is drawn in its own colour
   paintBox = { l: 1e9, r: -1e9, t: 1e9, b: -1e9 };
   hit(x + 1, y + DH, w - 2, h - DH - 1, { click: () => { if (seldev !== key) { seldev = key; itemLetGo(); stepsLetGo(); } } });      // a click on its body chooses it, as in Live (so Delete takes it out); its controls, drawn over, keep their own
   helpDev = title.split("  ")[0].replace(/\s+\d+$/, ""); body(x + 4, y + DH + 4); helpDev = "";      // (helpDev: whose controls these are, for their words in web/js/help.js)
@@ -6571,7 +6575,7 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
     if (over > 0) devWiden.set(wk, Math.min(24, (devWiden.get(wk) || 0) + over));
     if (devCheck) devCheck.end(title, b, x + OX, y, w - 3, h);
   }
-  FG = INK;
+  inkTo(INK);
   if (!on) dith(x + 1, y + DH + 1, w - 2, h - DH - 2, "d75", PAPER);      // switched off: its picture fades
   return w;
 }
@@ -6805,7 +6809,7 @@ function envPic(x, y, w, h, a, d, s, r, lv, dv, ps, secs) {      // secs: its fo
 // A part of a device: its own box, name and colour. What is drawn after it takes that colour, until the next part.
 let DACC = INK;
 function section(x, y, w, title, col, h = 132) {
-  FG = col || DACC;
+  inkTo(col || DACC);
   fillr(x - 3, y - 3, w + 6, h + 4, fade(PAPER, 0.55)); box(x - 3, y - 3, w + 6, h + 4, fade(FG, 0.45));
   text(x, y, title, FG);
 }
@@ -7046,7 +7050,7 @@ function drawJuneBig(x, top, Wd, h) {
   const P = (i) => par.get(i);
   if (!P(30)) return;
   const mods = juneModules(), gap = 6, MH = 210, need = mods.reduce((a, m) => a + m[2] + gap, -gap);
-  const was = clip; clip = { x, y: top, w: Wd, h };
+  const was = clipTo({ x, y: top, w: Wd, h });
   g.save(); g.beginPath(); g.rect(x, top, Wd, h); g.clip();
   let mx = panelScroll("june", x, top, Wd, h, need);
   mods.forEach(([name, col, w, draw]) => {
@@ -7054,7 +7058,7 @@ function drawJuneBig(x, top, Wd, h) {
     draw(mx, top + 18);
     mx += w + gap;
   });
-  g.restore(); clip = was;
+  g.restore(); clipTo(was);
 }
 function drawFM(x, y) {
   const P = (i) => par.get(i), c = tcol(sel.t);
@@ -7124,7 +7128,7 @@ function drawPluck(x, y) {
   plot(x, y + 14, 100, 109, (u) => Math.exp(-u / tr2), c);
   rect(x, y + 68, 100, 1, fade(FG, 0.5));
   pad2(x, y + 12, 100, 56, 2, P(2), P(1), "Decay. Drag across for how long it rings, up and down for how bright it stays. The line is the release");
-  x -= SW + 8; FG = DACC;
+  x -= SW + 8; inkTo(DACC);
   [[4, "UNISON"], [5, "DETUNE"], [10, "WIDTH"], [6, "RELEASE"], [7, "DRIVE"], [8, "VEL"], [11, "V>TONE"], [9, "LEVEL"]].forEach(([id, l], i) => {
     if (P(id)) knobCell(2, P(id), x + i * 46, y + 80, l, 46, id === 10 && uni <= 0.01 ? "WIDTH does nothing while UNISON is 0" : "");      // (WIDTH dim while there is no second string)
   });
@@ -7385,7 +7389,7 @@ function drawSampler(x, y) {
     [["SAMPLE", "The sound itself: its start, its end and its loop"], ["CONTROLS", "The filter's shape, the LFO and the pitch envelope"]].forEach(([wd, tip], i) =>
       button(wx + i * 64, y - 1, 62, 11, wd, smpTab === i, { tip: tip + (smpTab === i ? ". Shown" : ". Click to show it"), click: () => { smpTab = i; say("SAMPLER " + wd + "."); } }, ACC.dev));
     drawSmpFx(M, x + 376, y);
-    FG = ACC.dev;
+    inkTo(ACC.dev);
   }
   const snd = curSound();
   if (snd) {                                            // the sound itself, by name: carried from here, and its list on a right-click
@@ -12956,7 +12960,7 @@ function drawQuartetBack(x0, y0) {
     for (const [o, i] of qtJoins(val(P(22)), val(P(33)) === 1)) { const A = at.get("o" + o), B = at.get("i" + i); if (!A || !B) continue;
       const n = Math.max(2, Math.floor(Math.max(Math.abs(B.x - A.x), Math.abs(B.y - A.y)) / 3)); for (let k = 1; k < n; k++) rect(Math.round(A.x + (B.x - A.x) * k / n), Math.round(A.y + (B.y - A.y) * k / n), 1, 1, GREY); } }
   qtPatch("back", pts, clip, y0 + hh - 4);
-  for (const [id, kx, ky, col] of knobs) { FG = col; rect(kx - 7, ky - 7, 15, 15, PAPER); const p = P(id); if (p) { turn(2, p, kx - 7, ky - 7, 15, 15, p.label); knob(kx - 6, ky - 6, p.v, col, 13); } }
+  for (const [id, kx, ky, col] of knobs) { inkTo(col); rect(kx - 7, ky - 7, 15, 15, PAPER); const p = P(id); if (p) { turn(2, p, kx - 7, ky - 7, 15, 15, p.label); knob(kx - 6, ky - 6, p.v, col, 13); } }
   return y0 + hh;
 }
 // ---- QUARTET expanded (docs/DEVICES-PLAN.md 9.10 to 9.17; picture docs/mockups/20-quartet-panel.png): the whole
@@ -13066,7 +13070,7 @@ function qtPanel(x0, y0, pts) {
   const X = (i) => x0 + QMOD[i][2];
   { // KEYS: GLIDE; PLAY, HOLD and TAP (ARP / SEQ's keys); the track's PITCH and MOD wheels
     const bx = X(0), col = QMOD[0][1];
-    FG = col; { const gp = P(45); if (gp) knobCell(2, gp.v > 0 ? gp : { ...gp, text: "OFF" }, bx + 2, y0 + 19, "GLIDE", 34, "", 11); }      // (at nothing, OFF: as the picture words it)
+    inkTo(col); { const gp = P(45); if (gp) knobCell(2, gp.v > 0 ? gp : { ...gp, text: "OFF" }, bx + 2, y0 + 19, "GLIDE", 34, "", 11); }      // (at nothing, OFF: as the picture words it)
     { const sw = (id, cx, l, words) => { const p = P(id); if (!p) return; const on = !!val(p);      // PLAY and HOLD: each a square key that stays lit while on
         sq(bx, cx, 24, l, on, { tip: p.label + (on ? ": on. Click for off" : ": off. Click for on") + helpOf(p), click: () => { setPar(2, p, on ? 0 : 1); say(words + (on ? " OFF." : " ON.")); }, menu: pmenu(2, p) }, "#9b7bff"); };
       sw(104, 46, "PLAY", "ARP / SEQ PLAY"); sw(105, 72, "HOLD", "HOLD");
@@ -13074,7 +13078,7 @@ function qtPanel(x0, y0, pts) {
     qtWheelBar(bx + 36, y0 + 72, 149, "PITCH", "bend", 1, true); qtWheelBar(bx + 76, y0 + 72, 149, "MOD", "mod", 2, false);
   }
   { // ARP / SEQ (9.12): its points, RATE / DIV and its light, MODE, DIRECTION, OCT / BANK, SEQUENCE, and REST, TIE, RATCHET
-    const bx = X(1), col = QMOD[1][1]; FG = col;
+    const bx = X(1), col = QMOD[1][1]; inkTo(col);
     pt(bx, false, 47, 22.5, 29.5, "RATE IN", "ARP / SEQ"); pt(bx, true, 30, 90, 29.5, "CV", "ARP / SEQ");
     pt(bx, true, 31, 39, 57.5, "VEL", "ARP / SEQ"); pt(bx, true, 32, 74, 57.5, "GATE", "ARP / SEQ");
     K(bx, 106, 56.5, 86, "RATE / DIV", 23, 64);
@@ -13092,7 +13096,7 @@ function qtPanel(x0, y0, pts) {
   }
   { // LFO 1, laid out as the instrument's own MODULATION section (the owner, 7 December 2026): RATE IN and NOISE; SYNC,
     // S&H and WAVE; RATE large with its light; its wave moving; WAVE and PITCH; PITCH MOD ASSIGN; CUTOFF and PULSE W
-    const bx = X(2), col = QMOD[2][1]; FG = col;
+    const bx = X(2), col = QMOD[2][1]; inkTo(col);
     pt(bx, false, 1, 30, 27.5, "RATE", "LFO 1"); pt(bx, true, 7, 80, 27.5, "NOISE", "LFO 1");
     pt(bx, false, 2, 19.5, 54, "SYNC", "LFO 1"); pt(bx, true, 6, 54.5, 54, "S&H", "LFO 1"); pt(bx, true, 5, 89.5, 54, "WAVE", "LFO 1");
     const lw = val(P(35)), ph = L && L.length > 34 && L[34] >= 0 ? L[34] : lfoPh(0, 0.05 * Math.pow(2000, P(34).v)) % 1;
@@ -13105,9 +13109,9 @@ function qtPanel(x0, y0, pts) {
     text(bx + 5, y0 + 206, "PITCH TO", DIM); if (P(111)) qtKeys(2, P(111), bx + 5, y0 + 216, 99, ["1&3", "ALL", "2&4"], col);
     K(bx, 37, 30, 242, "CUTOFF"); K(bx, 102, 80, 242, "PULSE W");
   }
-  { const bx = X(3); FG = QMOD[3][1]; mult(bx, 0, "MULT 1"); atten(bx, 0, 82); atten(bx, 1, 186); }
+  { const bx = X(3); inkTo(QMOD[3][1]); mult(bx, 0, "MULT 1"); atten(bx, 0, 82); atten(bx, 1, 186); }
   { // OSCILLATORS: four columns, each its points, its wave, OCTAVE, FREQ and SYNC (2 to 4) or SYNC ENABLE (1), and WAVE
-    const bx = X(4), col = QMOD[4][1]; FG = col;
+    const bx = X(4), col = QMOD[4][1]; inkTo(col);
     for (let k = 1; k < 4; k++) rect(bx + 3 + 64 * k, y0 + 14, 1, 282, fade(col, 0.3));
     for (let k = 0; k < 4; k++) {
       const cx = 64 * k, m = "OSCILLATOR " + (k + 1);
@@ -13129,7 +13133,7 @@ function qtPanel(x0, y0, pts) {
     }
   }
   { // MIXER: its points, its five levels as bars, NOISE and the four oscillators
-    const bx = X(5), col = QMOD[5][1]; FG = col;
+    const bx = X(5), col = QMOD[5][1]; inkTo(col);
     pt(bx, false, 19, 17, 41, "NOISE", "MIXER"); pt(bx, false, 15, 45.5, 27.5, "1", "MIXER"); pt(bx, false, 16, 75.5, 27.5, "2", "MIXER");
     pt(bx, false, 17, 45.5, 54, "3", "MIXER"); pt(bx, false, 18, 75.5, 54, "4", "MIXER"); pt(bx, true, 12, 103, 41, "OUT", "MIXER");
     qtWell(bx + 3, y0 + 106, 115, 25, col);
@@ -13137,7 +13141,7 @@ function qtPanel(x0, y0, pts) {
     K(bx, 18, 59.5, 145, "NOISE"); K(bx, 14, 33.5, 195, "OSC 1"); K(bx, 15, 85.5, 195, "OSC 2"); K(bx, 16, 33.5, 255.5, "OSC 3"); K(bx, 17, 85.5, 255.5, "OSC 4");
   }
   { // FILTERS: its points, the two filters' curves as MODE joins them (9.17 #1), CUTOFF, RES 1 and RES 2, MODE, SPACING, KEY TRK, ENV AMT
-    const bx = X(6), col = QMOD[6][1]; FG = col;
+    const bx = X(6), col = QMOD[6][1]; inkTo(col);
     pt(bx, false, 20, 20, 27.5, "IN 1", "FILTERS"); pt(bx, false, 21, 57.5, 27.5, "IN 2", "FILTERS"); pt(bx, true, 13, 94, 27.5, "OUT 1", "FILTERS"); pt(bx, true, 14, 126.5, 27.5, "OUT 2", "FILTERS");
     pt(bx, false, 22, 38.5, 54, "CUT 1", "FILTERS"); pt(bx, false, 23, 76, 54, "CUT 2", "FILTERS"); pt(bx, false, 24, 112.5, 54, "ENV AMT", "FILTERS");
     const cut = P(19), mode = val(P(22)), c2 = L && L.length > 33 && L[32] >= 0 ? L[32] : L && L.length > 33 && L[33] >= 0 ? L[33] : cut.v, sp = (P(21).v * 2 - 1) * 3 / 10, c1 = c2 + sp, r1 = P(20).v, r2 = P(98) ? P(98).v : r1;
@@ -13149,11 +13153,11 @@ function qtPanel(x0, y0, pts) {
     lab(bx, 75, 205, "MODE"); qtPop(2, P(22), bx + 26, y0 + 213, 100, ["SERIES HP/LP", "PARALLEL HP/LP", "STEREO LP/LP"], col, "FILTER MODE");
     K(bx, 21, 23.5, 239.5, "SPACING"); K(bx, 24, 75, 261.5, "KEY TRK"); K(bx, 23, 125, 239.5, "ENV AMT");
   }
-  { const bx = X(7); FG = QMOD[7][1]; mult(bx, 1, "MULT 2"); atten(bx, 2, 82);       // the second UTILITIES: MULT 2, ATTEN 3, LFO 2
+  { const bx = X(7); inkTo(QMOD[7][1]); mult(bx, 1, "MULT 2"); atten(bx, 2, 82);       // the second UTILITIES: MULT 2, ATTEN 3, LFO 2
     K(bx, 38, 40.5, 186, "LFO 2 RATE", 17, 70);
     pt(bx, false, 44, 19, 233.5, "RATE", "LFO 2"); pt(bx, true, 23, 65.5, 233.5, "SQR", "LFO 2"); pt(bx, true, 22, 43.5, 260, "TRI", "LFO 2"); }
   { // ENVELOPES: FILTER and AMPLITUDE, each its points, its shape (its points dragged), ATTACK, DECAY, RELEASE and a SUSTAIN slider
-    const bx = X(8), col = QMOD[8][1]; FG = col;
+    const bx = X(8), col = QMOD[8][1]; inkTo(col);
     rect(bx + 105, y0 + 14, 1, 282, fade(col, 0.3));
     [["FILTER", 25, 15, 16, 25, 0, [L && L[1], L && L[2]]], ["AMPLITUDE", 26, 17, 18, 29, 106, [L && L[3], L && L[4]]]].forEach(([nm, trg, eo, end, b0, ox, lv]) => {
       const m = nm + " ENVELOPE";
@@ -13166,7 +13170,7 @@ function qtPanel(x0, y0, pts) {
     });
   }
   { // DELAY: its points, its taps, TIME (a division with SYNC) and its light, SPACING, FEEDBACK, MIX, SYNC / TAP and PING PONG
-    const bx = X(9), col = QMOD[9][1]; FG = col;
+    const bx = X(9), col = QMOD[9][1]; inkTo(col);
     pt(bx, false, 35, 10.5, 41, "FB", "DELAY"); pt(bx, false, 31, 38.5, 27.5, "IN 1", "DELAY"); pt(bx, false, 32, 74.5, 27.5, "IN 2", "DELAY"); pt(bx, false, 37, 102.5, 41, "MIX", "DELAY");
     pt(bx, false, 33, 38.5, 54, "TIME 1", "DELAY"); pt(bx, false, 34, 74.5, 54, "TIME 2", "DELAY");
     const w = 107, t1 = P(39).v, sp = P(40).v * 2 - 1, fb = P(41).v, mix = P(42).v, sy = !!val(P(43));
@@ -13191,7 +13195,7 @@ function qtPanel(x0, y0, pts) {
     }
   }
   { // OUTPUT: its points, the level, VOLUME, VCA MODE, VOICES and MULTI TRIG
-    const bx = X(10), col = QMOD[10][1]; FG = col;
+    const bx = X(10), col = QMOD[10][1]; inkTo(col);
     pt(bx, false, 27, 18.5, 27.5, "IN 1", "OUTPUT"); pt(bx, false, 28, 52, 27.5, "IN 2", "OUTPUT"); pt(bx, false, 29, 18.5, 54, "CV 1", "OUTPUT"); pt(bx, false, 30, 52, 54, "CV 2", "OUTPUT");
     qtWell(bx + 3, y0 + 79, 65, 21, col);
     { const lv = level(), n = 12; for (let r = 0; r < 2; r++) for (let i = 0; i < n; i++) rect(bx + 6 + i * 5, y0 + 83 + r * 7, 4, 5, i / n < lv ? (i >= n - 2 ? "#ef4b3f" : col) : OFF); }
@@ -13205,7 +13209,7 @@ function qtPanel(x0, y0, pts) {
     text(x0 + 2, sy + 22, "BACK", DIM);
     QBK.forEach(([name, col, rx, w]) => section(x0 + rx + 3, sy + 3, w - 6, name, col, 47));
     const B = (i) => x0 + QBK[i][2], bp = (i, out, id, rx, label, mod) => pts.push({ key: (out ? "o" : "i") + id, out, id, x: Math.round(B(i) + rx), y: sy + py, label, mod });
-    FG = QBK[0][1]; knobCell(2, P(103), B(0) + 12, sy + 13, " ", 44, "", 11, "FINE TUNE");
+    inkTo(QBK[0][1]); knobCell(2, P(103), B(0) + 12, sy + 13, " ", 44, "", 11, "FINE TUNE");
     bp(1, false, 46, 28, "INST IN", "AUDIO"); bp(1, true, 25, 74.5, "OUT L", "AUDIO"); bp(1, true, 26, 120.5, "OUT R", "AUDIO");
     bp(2, true, 27, 28, "OUT L", "DELAY"); bp(2, true, 28, 74, "OUT R", "DELAY"); bp(2, false, 45, 120, "SYNC", "DELAY"); bp(2, false, 36, 166, "FB 2", "DELAY");
     [[29, "EXP"], [24, "MOD WHL"], [1, "KB CV"], [3, "KB VEL"], [4, "PRESS"], [2, "KB GATE"]].forEach(([id, l], i) => bp(3, true, id, 29 + 46 * i, l, "KEYBOARD"));
@@ -13222,7 +13226,7 @@ function drawQuartetBig(x, top, Wd, h) {
   const P = (i) => par.get(i);
   if (!P(110)) return;
   const need = QMOD[QMOD.length - 1][2] + QMOD[QMOD.length - 1][3] + 4, cs = qtCables(), view = { x, y: top, w: Wd, h };
-  const was = clip; clip = view;
+  const was = clipTo(view);
   g.save(); g.beginPath(); g.rect(x, top, Wd, h); g.clip();
   const pts = [], x0 = panelScroll("quartet", x, top, Wd, h, need, QCHIP + 30, QT_PANEL_HELP), y0 = top + 2 - panelY.quartet;
   qtPanel(x0, y0 + QTOP, pts);      // (the modules under the BACK strip)
@@ -13243,7 +13247,7 @@ function drawQuartetBig(x, top, Wd, h) {
     }
   }
   qtPatch("big", pts, view, y0 + QTOP + QMH - 4);      // (the floor under the modules, the lowest panel: a cable to the BACK strip hangs free)
-  g.restore(); clip = was;
+  g.restore(); clipTo(was);
 }
 // ---- WAVES, two wavetable oscillators, a sub and two filters (docs/DEVICES-PLAN.md 5.3). Ids are core/waves.h's:
 // oscillator A's twelve from 0, B's from 12 (TABLE, POSITION, WARP, AMOUNT, OCT, SEMI, FINE, UNISON, DETUNE, SPREAD,
@@ -13337,15 +13341,15 @@ function drawWaves(x, y) {
     { const k = val(P(b)), over = hit(x + ox, y + 52, 98, 10, { tip: "Oscillator " + "AB"[o] + "'s table, " + wvTabName(k) + ". Click to choose among all " + WVTAB.length + " in the large view; a sound file dropped on the picture becomes its table", click: () => { wvOsc = o; if (bigKey !== "src") bigToggle("src"); } });
       fillr(x + ox, y + 52, 98, 10, over ? GREY : OFF); text(x + ox + 3, y + 54, fitw(wvTabName(k), 86), col); for (let i = 0; i < 3; i++) rect(x + ox + 90 + i, y + 56 + i, 5 - 2 * i, 1, col); }
     wvList(P(b + 2), x + ox + 102, y + 52, 47, WV_WARPW, col, "OSCILLATOR " + "AB"[o] + " WARP");
-    FG = col;
+    inkTo(col);
     [[1, "POS", 8], [3, "WARP", 40], [7, "UNISON", 72], [8, "DETUNE", 110]].forEach(([id, l, cx]) => K(b + id, ox + cx, 65, l, id === 7 || id === 8 ? 38 : 32));      // (cells side by side: UNISON and DETUNE ran into each other)
     [[4, "OCT", 0, 24], [5, "SEMI", 25, 30], [6, "FINE", 56, 29], [9, "SPREAD", 86, 40], [11, "PAN", 128, 22]].forEach(([id, l, nx, nw]) => numCell(2, P(b + id), x + ox + nx, y + 108, nw, l, col));
   });
-  { const mx = x + 318; section(mx, y, 93, "MIX", GN, 128); FG = GN;      // MIX: A, B, SUB; SUB WAVE and SUB OCT as lists
+  { const mx = x + 318; section(mx, y, 93, "MIX", GN, 128); inkTo(GN);      // MIX: A, B, SUB; SUB WAVE and SUB OCT as lists
     knobCell(2, P(10), mx, y + 13, "A", 36); knobCell(2, P(22), mx, y + 50, "B", 36); knobCell(2, P(26), mx, y + 87, "SUB", 36);     // (the picture's spacing, 13 50 87: B's value clear of SUB's name)
     text(mx + 44, y + 61, "SUB WAVE", DIM); wvList(P(24), mx + 44, y + 70, 47, ["SINE", "TRI", "SQR"], GN, "SUB WAVE");
     text(mx + 44, y + 87, "SUB OCT", DIM); wvList(P(25), mx + 44, y + 96, 47, ["-1 OCT", "-2 OCT"], GN, "SUB OCT"); }
-  { const fx = x + 420; section(fx, y, 225, "FILTERS", O, 128); FG = O;      // FILTERS: two curves, each its type, 12 / 24, CUTOFF RES DRIVE
+  { const fx = x + 420; section(fx, y, 225, "FILTERS", O, 128); inkTo(O);      // FILTERS: two curves, each its type, 12 / 24, CUTOFF RES DRIVE
     [[27, 0, 1], [32, 116, 2]].forEach(([bb, ox, n]) => {
       const ty = val(P(bb)), cut = P(bb + 2), res = P(bb + 3);
       well(fx + ox, y + 9, 108, 39, O);
@@ -13359,12 +13363,12 @@ function drawWaves(x, y) {
     });
     wvKeys(P(37), fx, y + 109, ["SERIES", "PARALLEL"], O);
     [[41, "KEY", 99], [38, "A>2", 129], [39, "B>2", 159], [40, "SUB>2", 189]].forEach(([id, l, nx]) => numCell(2, P(id), fx + nx, y + 108, 30, l, O)); }
-  { const ex = x + 654, b = 42 + 4 * wvEnv; section(ex, y, 104, "ENVELOPES", Yc, 128); FG = Yc;      // ENVELOPES: AMP / ENV 2 / ENV 3, one picture, A D S R
+  { const ex = x + 654, b = 42 + 4 * wvEnv; section(ex, y, 104, "ENVELOPES", Yc, 128); inkTo(Yc);      // ENVELOPES: AMP / ENV 2 / ENV 3, one picture, A D S R
     ["AMP", "ENV 2", "ENV 3"].forEach((l, i) => button(ex + [0, 27, 63][i], y + 10, i ? 33 : 24, 10, l, wvEnv === i, { tip: (i ? "Envelope " + (i + 1) : "The amp envelope") + (wvEnv === i ? ", shown" : ". Click to show it"), click: () => { wvEnv = i; } }, Yc));
     const ps = [b, b + 1, b + 2, b + 3].map(P);
     well(ex, y + 22, 104, 36, Yc); envPic(ex + 1, y + 23, 102, 34, ps[0].v, ps[1].v, ps[2].v, ps[3].v, wvEnv === 0 && L ? [L[3], L[4]] : null, 2, ps);
     ["A", "D", "S", "R"].forEach((l, i) => knobCell(2, ps[i], ex + i * 26, y + 62, l, 26)); }
-  { const lx = x + 767; section(lx, y, 92, "LFOS", GN, 128); FG = GN;      // LFOS: two, each its picture with its phase line, a wave list, FREE / KEY, RATE
+  { const lx = x + 767; section(lx, y, 92, "LFOS", GN, 128); inkTo(GN);      // LFOS: two, each its picture with its phase line, a wave list, FREE / KEY, RATE
     const lw = (w, u) => { const t = fr(u); return w === 0 ? Math.sin(TAU * t) : w === 1 ? 4 * Math.abs(t - 0.5) - 1 : w === 2 ? 1 - 2 * t : w === 3 ? (t < 0.5 ? 1 : -1) : 2 * scene.hash(Math.floor(u * 8), 3, 7) - 1; };
     [[54, 0], [57, 56]].forEach(([bb, oy], k) => {
       const w = val(P(bb)), hz = Math.max(0.05, parseFloat(P(bb + 1).text) || 1), ph = fr(lfoPh(k, hz) / 2);
@@ -13376,7 +13380,7 @@ function drawWaves(x, y) {
   { const mx = x + 868, rows = [];      // MATRIX: eight rows, source > target, depth
     for (let k = 0; k < 8; k++) rows.push(k);
     const used = rows.filter((k) => val(P(65 + 3 * k)) > 0 && val(P(66 + 3 * k)) > 0).length, SRCC = [GREY, Yc, Yc, Yc, GN, GN, VI, VI, VI, VI, VI];
-    section(mx, y, 168, "MATRIX  " + used + " OF 8", VI, 128); FG = VI;
+    section(mx, y, 168, "MATRIX  " + used + " OF 8", VI, 128); inkTo(VI);
     rows.forEach((k) => {
       const ry = y + 10 + k * 14, s = P(65 + 3 * k), d = P(66 + 3 * k), dp = P(67 + 3 * k), sv = val(s), dvv = val(d), on = sv > 0 && dvv > 0, sc = SRCC[sv] || VI;
       fillr(mx, ry, 168, 11, OFF); if (on) rect(mx, ry, 2, 11, sc);
@@ -13386,7 +13390,7 @@ function drawWaves(x, y) {
       text(mx + 4, ry + 2, sv ? fitw(WV_SRCW[sv], 40) : "--", o1 ? INK : sv ? sc : DIM); text(mx + 44, ry + 2, ">", DIM); text(mx + 52, ry + 2, dvv ? fitw(WV_DSTW[dvv], 78) : "--", o2 ? INK : dvv ? INK : DIM);
       if (on) { const dt = dp.text.replace(" %", ""), dw = (dt.startsWith("-") || dt === "0" ? dt : "+" + dt), ov = turn(2, dp, mx + 136, ry, 32, 11, "Row " + (k + 1) + "'s depth, " + dp.text + ". Drag up or down"); text(mx + 166 - tw(dw), ry + 2, dw, ov ? INK : sc); }
     }); }
-  { const px = x + 1045; section(px, y, 77, "PLAY", VI, 128); FG = VI;      // PLAY: MODE, GLIDE, VEL, LEVEL
+  { const px = x + 1045; section(px, y, 77, "PLAY", VI, 128); inkTo(VI);      // PLAY: MODE, GLIDE, VEL, LEVEL
     text(px, y + 10, "MODE", DIM); wvList(P(60), px, y + 19, 77, ["POLY", "MONO", "LEGATO"], VI, "MODE");
     knobCell(2, P(61), px, y + 36, "GLIDE", 36); knobCell(2, P(63), px + 40, y + 36, "VEL", 36); knobCell(2, P(62), px + 20, y + 78, "LEVEL", 36); }
 }
@@ -13399,7 +13403,7 @@ function drawWavesBig(x, top, Wd, h) {
   const P = (i) => par.get(i), c = tcol(sel.t), DEVC = ACC.dev;
   if (!P(88)) return;
   const o = wvOsc, b = o * 12, V = S.wview, off = WVOFF(o), col = o ? "#9b7bff" : DEVC, sw = Math.min(600, Math.floor(Wd * 0.5)), sh = Math.max(80, Math.min(175, h - 40));
-  FG = col;
+  inkTo(col);
   wvStack(x, top, sw, sh, o, true);
   const vy = top + sh + 8, ww = WV_WARPW[val(P(b + 2))] || "";
   [["POSITION", P(b + 1)], ["WARP", P(b + 3), ww + " "], ["UNISON", P(b + 7)], ["DETUNE", P(b + 8)]].forEach(([l, p, pre], i) => {
@@ -13677,7 +13681,7 @@ function stMore(x, y) {                                  // MORE (11.14): its va
 function drawStrumBig(x, top, Wd, h) {
   const P = (i) => par.get(i), c = tcol(sel.t), V = S.sview, SH = S.sshapes, DEVC = ACC.dev, O = "#f07a28";
   if (!P(27)) return;
-  FG = DEVC;
+  inkTo(DEVC);
   const Y0 = top - 16, tu = val(P(0)), ns = tu === 6 ? 4 : 6, ch = val(P(16)), capo = val(P(1));
   const nx = x + 60, ny = Y0 + 30, nw = 560, nh = 130, fx = (f) => nx + Math.round(nw * (1 - Math.pow(0.5, f / 12)) * 2 * 0.98);
   const fret = SH && ch ? Array.from(SH.subarray(ch * 6, ch * 6 + ns)) : [], edited = SH && ch ? SH[121 * 6 + ch] > 0 : false;
@@ -14378,7 +14382,7 @@ function drawTone(x, y) {
     K(77, x, y + 76, "TIME", 42); N(78, x + 48, y + 80, 48, "SLOPE");
     x += 96;
   }
-  FG = DACC;
+  inkTo(DACC);
 }
 
 // ---- ELASTICAT, Elasticat's engine (docs/M0-AUDIT.md 103). At the left the sound it reads, always in view: the stretch
@@ -14502,7 +14506,7 @@ function drawElastiBig() {
   for (const [, ht] of elHeld) if (ht !== t) { elUnlatch(); break; }
   const shown = P(115) ? Math.round(P(115).v * 15) : 0, spath = poolOf(model.tracks[t])[shown], snd = spath ? { t, slot: shown, path: spath, name: soundName(CAT, spath) } : null;
   const x = 8, Wd = W - 16, py = top + 20, wh = Math.max(30, h - 20 - (Wd >= 700 ? 52 : 78));
-  FG = c;                                               // its picture in the track's colour
+  inkTo(c);                                               // its picture in the track's colour
   icon(x, top + 6, "bars", c); ntext(x + 12, top + 6, "ELASTICAT  " + (snd ? snd.name : "NO SOUND"), INK, Wd - 120);
   button(x + Wd - 44, top + 4, 44, 11, "CLOSE", false, { tip: "Close the large view: the clips and the mixer come back", click: () => { elClose(); say("LARGE VIEW CLOSED."); } }, c);
   // The picture is the keys (docs/M0-AUDIT.md 124), as Samplr's is: each slice, or each division the loop keys hold,
@@ -14555,7 +14559,7 @@ function drawElastiBig() {
   };
   const G = elWave(x, py, Wd, wh, snd, keys);
   // what is set while cutting it up: laid along a row, and on a second where the page is narrow
-  FG = INK;
+  inkTo(INK);
   let nx = x, cy = py + wh + 6;
   const room = (w) => { if (nx + w > x + Wd && nx > x) { nx = x; cy += 26; } const at = nx; nx += w + 4; return at; };
   const N = (id, l, w = 44) => numCell(2, P(id), room(w), cy + 2, w, l, c), B = (w, label, on, o) => button(room(w), cy + 4, w, 13, label, on, o, c);
@@ -14705,7 +14709,7 @@ function drawElasti(x, y) {
     }
     x += 340;
   }
-  FG = DACC;
+  inkTo(DACC);
 }
 
 // ---- Elasticat's effect machines (docs/M0-AUDIT.md 103, core/elasti_fx.c): seventeen effects, each a picture of
@@ -15282,7 +15286,7 @@ function drawMulti(x, y) {
       ...(engine ? [] : [{ label: "LOAD A FOLDER...", tip: "Choose the folder an instrument lies in, on this computer: its SFZ file or DecentSampler preset, with its recordings", pick: instPick }]),
       ...(path && ready ? [{ label: "OPEN AS ZONES", tip: "This instrument's regions, the first 64, as ZONES' zones to change by hand. Each points at its recording where it is", pick: () => { send("w_zone", t, 6); say("OPENED AS ZONES."); } }] : []),
       ...(!engine && path ? [{ label: "READ IT AGAIN", tip: "Hand " + name + " to the engine again, from what this browser keeps of it", pick: () => { muHave[t] = null; muTold = { t, key: path, label: name, at: now }; } }] : [])]) });
-  FG = DACC;
+  inkTo(DACC);
   [[0, "LEVEL"], [1, "TUNE"], [2, "ATTACK"], [3, "RELEASE"], [4, "CUTOFF"], [5, "RES"], [6, "VEL"], [7, "VOICES"]].forEach(([id, l], i) => knobCell(2, P(id), x + i * GW, y + 80, l, GW));
 }
 
@@ -15564,7 +15568,7 @@ const zHead = () => { const Z = zonesOf(sel.t), n = Z.zones.length, gs = new Set
 function drawZonesBig(x, top, Wd, h) {
   const t = sel.t, Z = zonesOf(t), P = (i) => par.get(i), c = tcol(t), q = Z.zones[Z.sel], ZC = ZPAL[4];
   if (!P(14)) return;
-  FG = ACC.dev;
+  inkTo(ACC.dev);
   const Y0 = top - 16, mw = 600, mh = Math.max(40, h + 16 - 78), g = zCur(Z), G = zGrp(Z, g);
   let ex = x + 4;
   for (const k of zGroupsIn(Z)) { const l = "GROUP " + (k + 1) + (zGroupRel(Z, k) ? " RELEASE" : ""), bw = tw(l) + 8; button(ex, Y0 + 18, bw, 10, l, k === g, { tip: "Group " + (k + 1) + ": chosen by " + ZT_NAME[zGrp(Z, k)[0] | 0] + ". Click to show it", click: () => { zTab = k; } }, zCol(k)); ex += bw + 1; }
@@ -17338,7 +17342,7 @@ const CR_ROWS = [["STRUM", 36, [["p", 10, "RATE"], ["p", 12, "DIR"], ["p", 13, "
 function drawChoralRootBig(x, top, Wd, h, d) {
   const slot = d.at, m = mfxp[slot], P = (i) => m.get(i), dv = 18 + slot, z = zView(slot), c = MIDIC, B = blobOf(slot);
   if (!P(15)) return;
-  FG = c;
+  inkTo(c);
   const Y0 = top - 16, gx = x + 8, keys = B(0), n = z ? z[0] : 0, root = z ? z[11] : 60;
   for (let k = 0; k < 8; k++) {                          // the chord keys large: 46 by 44, 48 apart
     const col = k % 4, row = k >> 2, kc = row ? CR_ORA : CR_VIO, on = keys >> k & 1, kx = gx + col * 48, ky = Y0 + 29 + row * 46, nm = (row ? CR_EXTS : CR_TYPES)[col];
@@ -17419,7 +17423,7 @@ const GR_LAYER = ["BD", "SD", "HH"];
 function drawGriiiBig(x, top, Wd, h, d) {
   const slot = d.at, m = mfxp[slot], P = (i) => m.get(i), dv = 18 + slot, B = blobOf(slot), c = MIDIC;
   if (!P(12)) return;
-  FG = c;
+  inkTo(c);
   const Y0 = top - 16, cw = 150, by = top + h - 22;
   for (let v = 0; v < 4; v++) {
     const vx = x + 6 + v * cw, vb = 8 * v;
@@ -19170,7 +19174,7 @@ function drawBarIn() {
   // (docs/M0-AUDIT.md 83). A panel lower than one device squeezes it, as before.
   const t = sel.t, T = tr(t), room = STRIPY - BARY - 14, h = Math.min(room, DEVH), rows = Math.max(1, Math.floor((room + 4) / (DEVH + 4))), name = names[t] || "", ox = OX, c = tcol(t);
   let y = BARY + 3, row = 0, widest = 0;
-  clip = { x: 0, y: BARY, w: W, h: STRIPY - BARY };
+  clipTo({ x: 0, y: BARY, w: W, h: STRIPY - BARY });
   g.save(); g.beginPath(); g.rect(0, BARY, W, STRIPY - BARY); g.clip();
   // The rack's place is kept inside its range before anything is laid out from it, by last frame's width: a drag past
   // an end sets it past the end, and a picture drawn from that stood past the end for one frame, then sprang back on
@@ -19362,7 +19366,7 @@ function drawBarIn() {
       if (at >= 0 && next) rect(next.x - ox - 3, next.y, 2, next.h, c);
     }
   }
-  g.restore(); clip = null;
+  g.restore(); clipTo(null);
   barW = Math.max(widest, x + scrollX);
   const sy = STRIPY - 9, max = Math.max(0, barW - W);
   scrollX = Math.max(0, Math.min(max, scrollX));
@@ -19563,7 +19567,7 @@ function drawBottom() {
   if (itw) cased(() => { rect(W - tw(itw) - 10, TABY + 1, tw(itw) + 8, TABH - 1, c); text(W - tw(itw) - 6, TABY + 3, itw, PAPER); });
   else cased(() => { rect(W - tw(what) - 10, TABY + 1, tw(what) + 8, TABH - 1, PAPER); text(W - tw(what) - 6, TABY + 3, what, c); });
   if (ui.tab === 0) { drawBar(); drawStrip(); } else if (ui.tab === 2) { if (showMaster) text(6, BARY + 8, "A RETURN AND THE MASTER HAVE NO ROUTES OF THEIR OWN: THE TRACKS' SENDS COME TO THE RETURNS, AND EVERYTHING TO THE MASTER.", DIM); else drawRoutes(); }
-  else { FG = GREY; drawClip(); FG = INK; }      // the editor's own lines are quiet; its notes carry the colour
+  else { inkTo(GREY); drawClip(); inkTo(INK); }      // the editor's own lines are quiet; its notes carry the colour
 }
 // A clip's live functions, in the clip editor's left column: a chain that changes the notes as they play, top to
 // bottom, while the notes stay as written. A row is a function: its power, its name (click for a list: move it, swap
@@ -19650,7 +19654,7 @@ function sliceToKit(t, c, n, to) {
 }
 function drawAudioClip() {
   const t = sel.t, c = sel.c, T = tr(t), col = tcol(t), y0 = BARY, y1 = BOT, name = names[t] || "", q = clipOf(model, t, c), len = q.len, on = T.clip === c, IW = 88;
-  FG = INK;
+  inkTo(INK);
   rect(IW - 1, y0, 1, y1 - y0, LINE);
   rect(3, y0 + 4, IW - 8, 11, col); ntext(6, y0 + 6, clipName(t, c) + " " + name, PAPER, IW - 13);
   hit(3, y0 + 4, IW - 8, 11, { tip: clipName(t, c) + " of " + name + ". Double-click to name it", dbl: () => rename(t, 0, y0 + 3, { clip: c }) });
@@ -20207,19 +20211,19 @@ function drawStepLanes(G) {
     if (tl >= 0) {                                      // the timeline's lane over the item's bars: bar numbers along its top, worked on as in the arrange view
       const pw = cw / stepLen16(S.steps[2] & 7), xs = x0 - item.at * pw;
       if (LH >= 40) text(3, ly + 23, "THE TIMELINE'S", DIM), text(3, ly + 32, fitw("BARS " + (Math.floor(item.at / 16) + 1) + " TO " + Math.ceil((item.at + item.len) / 16), IW - 6), DIM);
-      clip = { x: left, y: ly, w: right - left, h: LH };
+      clipTo({ x: left, y: ly, w: right - left, h: LH });
       g.save(); g.beginPath(); g.rect(left, ly, right - left, LH); g.clip();
       for (let b = Math.ceil(item.at / 16); b * 16 < item.at + item.len; b++) { const bx2 = Math.round(xs + b * 16 * pw); rect(bx2, ly + 1, 1, LH - 2, OFF); text(bx2 + 3, ly + 3, b + 1, DIM); }
       const ln = laneOf(t, 0, tl);                     // (the mixer's value tl: its lane by number, or none yet, 525)
       arrLane(t, ln >= 0 ? ln : -1 - tl, ly + 10, LH - 10, left, right - left, xs, pw, item.at, item.at + item.len, arrWriting() ? WRITING_WHY : null);
-      g.restore(); clip = null;
+      g.restore(); clipTo(null);
       continue;
     }
     const own = G.padv && kind >= 1 && kind <= 3, pv = (i) => G.padv(i);      // a kit under LANES: the chosen pad's own on its note there
     const val = (i) => { const o = G.step(i) * 6; if (own && pv(i)) { const n = pv(i); return kind === 1 ? n.ch : kind === 2 ? n.cd : n.rt; } return kind === 0 ? G.vel(i) : kind === 1 ? tg[o] : kind === 2 ? tg[o + 1] : kind === 3 ? tg[o + 2] : kind === 4 ? tg[o + 3] : tg[o + 4] - 128; };
     if (own && G.padName) text(IW + 3, ly + 8, fitw("OF " + G.padName, Math.max(8, left - IW - 6)), DIM);
     const word = (v) => kind === 2 ? (v ? CONDS[v] || String(v) : "") : kind === 3 ? (v > 1 ? "X" + v : "") : kind === 4 ? (v ? (FUNCS[v] || String(v)).slice(0, 6) : "") : String(v);
-    clip = { x: left, y: ly, w: right - left, h: LH };
+    clipTo({ x: left, y: ly, w: right - left, h: LH });
     g.save(); g.beginPath(); g.rect(left, ly, right - left, LH); g.clip();
     for (let i = 0; i < n; i++) {
       const x = x0 + i * cw, v = val(i), lit = i === play, hv = G.vel(i);
@@ -20247,7 +20251,7 @@ function drawStepLanes(G) {
         drag: (d, k) => send("w_trig", t, c, k.s, field, k.v + Math.round(upOf(d) / 4)),
         click: (p) => { const i = at(p), v = val(i); send("w_trig", t, c, G.step(i), field, v === rest ? rest + 1 : rest); } });
     }
-    g.restore(); clip = null;
+    g.restore(); clipTo(null);
   }
 }
 // The lane editor: a kit's clip under the LANES sequencer. Each pad is a lane with its own row of steps, and beside
@@ -20297,7 +20301,7 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
       start: () => cnt, drag: (d, v0) => send("w_lane", t, c, l, 3, Math.max(0, Math.min(q.len, v0 + Math.round(upOf(d) / 4)))) });
   }
   // the steps: clipped to their part of the screen
-  clip = { x: gx, y: y0, w: gw + 2, h: vy - y0 };
+  clipTo({ x: gx, y: y0, w: gw + 2, h: vy - y0 });
   g.save(); g.beginPath(); g.rect(gx, y0, gw + 2, vy - y0); g.clip();
   for (let b = Math.floor(laneX / 4); gx + b * 4 * W16 - sx < gx + gw; b++) {      // the ruler: bars and beats
     const x = gx + b * 4 * W16 - sx;
@@ -20330,7 +20334,7 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
       if (oe || grab) rect(ex - 1, y, 3, RH - 1, INK);
     }
   }
-  g.restore(); clip = null;
+  g.restore(); clipTo(null);
   if (vis < 16) { const th = Math.max(6, Math.round(vis * RH * vis / 16)); rect(W - 5, gy + Math.round(top / (16 - vis) * (vis * RH - th)), 3, th, GREY);
     hit(W - 7, gy, 7, vis * RH, { tip: "Scroll the lanes up and down", start: () => rollTop, drag: (d, v0) => { rollTop = v0 + d.dy * NPAD / (vis * RH); } }); }
   // under them, the chosen lane's steps one by one
@@ -20662,7 +20666,7 @@ function drawPhone() {
     drawBar();
     if (!showMaster) { phoneSteps(STRIPY + 3); phoneKeys(STRIPY + 46, tabsY - STRIPY - 48); }
     else if (bank) phoneSteps(STRIPY + 3);              // (a return's steps, by the track's step code on its address; no keys: it plays no notes, 279)
-  } else { TABY = top - 2; BARY = top; FG = GREY; drawClip(); FG = INK; }
+  } else { TABY = top - 2; BARY = top; inkTo(GREY); drawClip(); inkTo(INK); }
   drawEdit();
   rect(0, tabsY, W, 1, LINE);
   ["CLIPS", "ARRANGE", "SOUND", "NOTES"].forEach((nm, i) => button(i * (W >> 2) + 1, tabsY + 2, (W >> 2) - 2, 18, nm, ptab === i, {
@@ -20764,7 +20768,7 @@ function draw(ts) {
   catch (e) {
     const m = String((e && e.message) || e);
     for (let i = 0; i < 16; i++) g.restore();           // (the clip of whatever part broke: with nothing left to restore this does nothing)
-    clip = null;
+    clipTo(null);
     if (m !== drawFault) { drawFault = m; drawFaults.push(m + " | " + String((e && e.stack) || "").split("\n").slice(1, 4).map((q) => q.trim()).join(" < ")); if (drawFaults.length > 20) drawFaults.shift(); pageLog("ERROR in the frame: " + ((e && e.stack) || m)); words.textContent = said = "PART OF THE SCREEN COULD NOT BE DRAWN. CMD+S STILL SAVES THE PROJECT: SAVE IT, THEN LOAD THE PAGE AGAIN."; }
     try {
       g.setTransform(SS, 0, 0, SS, 0, 0);

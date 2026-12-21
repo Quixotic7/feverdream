@@ -19158,3 +19158,14 @@ Twelve pictures as in 603: ten are the same to the dot. The kit and the large vi
 - `bigShut()` and `bigMoved(to)` (14): the large view shut, or staying with a MIDI effect that is put elsewhere. `stepsLetGo()` (01): a device pressed takes Cmd+C and Delete back from the chosen steps.
 
 `drag`, `carry`, `bigKey`, `stepsHeld` and `loopDrag` are out of the baseline: it is 45 variables and 209 places. No self-test changed. Twelve pictures as in 603: the same ten to the dot.
+
+## 632. The ink and the clip are changed by their home alone (refactor phase 3b, step 3, group 4)
+
+`FG`, what a shape is drawn in when it names no colour, and `clip`, the part of the screen being drawn in, are set by `inkTo(c)` and `clipTo(r)` in 01. Each answers what it was, to put back: `const was = clipTo(r)` ...
+`clipTo(was)`, and no function is made for it in a frame. All 62 writes are calls now, each with the value it had: a picture that left its ink for the next leaves it still, and one that set INK or no clip at its end sets
+that, not what it found.
+
+`FG` and `clip` are out of the baseline: it is 43 variables and 147 places. No self-test changed. Twelve pictures as in 603: each is to the dot one that the page before drew too, the large view among them.
+The time of a frame, before and after, drawn in turns by the two pages with the processor slowed four times: the middle of 300 times of five frames each, four measures, two of them with
+the pages' places changed. The session 1.00 to 1.08 ms before, 1.02 to 1.06 after; the arranger 1.04 to 1.10 and 1.02 to 1.08; a kit 2.74 to 3.08 and 2.80 to 3.16. The most any view was longer by is 2.6 in 100, the most it
+was shorter by 7.8; the page before measured against itself differs by 2. The limit was 3.
