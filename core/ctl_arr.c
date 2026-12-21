@@ -142,6 +142,11 @@ void c_arr_words(char *out, int cap)
     rows_said(r, sizeof r, 0);
     bars_said(C.arr_at, span(), b, sizeof b);
     n = snprintf(out, (size_t)cap, "Arranger, %s, %s", r, b);
+    if (C.arr_nsel && n < cap) {                                  /* what is chosen (the notes' rule 5, 665) */
+        char nm[40];
+        arri_chosen_say(nm, sizeof nm);
+        n += snprintf(out + n, (size_t)(cap - n), ". %s chosen", nm);
+    }
     if (on && n < cap)
         snprintf(out + n, (size_t)(cap - n), on == 1 ? ". %d plays its session" : ". %d play their session", on);
 }
@@ -194,7 +199,7 @@ void arr_tick(void)
     if (strcmp(proj, st_project_name())) {                        /* another project: its own loop, from its start */
         snprintf(proj, sizeof proj, "%s", st_project_name());
         C.arr_lpa = C.arr_lpn = 0, C.arr_at = 0, C.arr_fol = 1, C.sm_from = 0;
-        C.oc_c = 0, C.arr_nsel = 0;
+        C.oc_c = 0, C.arr_nsel = 0, C.ak_on = 0;
     }
     if (P.loop_n)                                                 /* the loop as it is, wherever it was set: kept for Loop's click while it is off */
         C.arr_lpa = (int)P.loop_a, C.arr_lpn = (int)P.loop_n;
@@ -239,30 +244,41 @@ static void place_said(void)                                      /* "Arranger, 
 void arr_from_note(void) { come_in(C.sview && C.mode == MODE_NOTE ? 1 + C.strk : 0); }     /* the Session button's click in Note Mode, before the mode turns */
 void arr_enter(void)                                              /* a press on ARRANGE (decided 2) */
 {
-    C.sarr = 0, C.arr = 1, C.spg = SP_CLIP, C.sview = 0;
+    C.sarr = 0, C.arr = 1, C.spg = SP_CLIP, C.sview = 0, C.sm_from = 0;
     C.sbelt_until = 0;
     come_in(0);
     say_view();
 }
-void arr_out(void)                                                /* Back, at the end of everything: out to SESSION, the clips */
+void arr_out(void)                                                /* Back, at the end of everything: out to SESSION, the clips. Left so, the shortcut has nowhere to go back to (679) */
 {
+    C.sm_from = 0;
     C.arr = 0, C.sarr = 0, C.spg = SP_CLIP;
     say_view();
 }
 /* Shift + a double click of Session, from anywhere: the arranger; again, back where you were (decided 2 and 7) */
 void arr_shortcut(void)
 {
+    int i;
+    for (i = 0; C.ov && i < 40; i++)                              /* a list, a question or a name open: closed as Back closes it, one level at a time (decided 20, 664) */
+        back_click();
+    C.ov = OV_NONE;
     if (c_arr() && C.sm_from) {
         C.sm_from = 0;
-        C.mode = C.sm_mode, C.arr = C.sm_arr, C.sview = C.sm_sview, C.mixer = C.sm_mixer, C.spg = C.sm_spg, C.sarr = 0;
-        say_view();
+        view_reset();                                             /* (nothing held crosses: a step, Loop, a row's button, an item: 679) */
+        memset(C.trkb, 0, sizeof C.trkb), memset(C.arr_btn, 0, sizeof C.arr_btn);
+        C.mode = C.sm_mode, C.arr = C.sm_arr, C.sview = C.sm_sview, C.mixer = C.sm_mixer, C.mixbank = C.sm_mixbank, C.spg = C.sm_spg, C.sarr = 0;
+        arr_tick();
+        if (C.sm_samp && (T()->type == TY_AUDIO || T()->type == TY_KIT))      /* (Sampling, while the track in hand can be recorded into) */
+            sampling_toggle();
+        else
+            say_view();
         return;
     }
     if (c_arr()) {                                                /* in already, come by the wheel: nowhere to go back to */
         place_said();
         return;
     }
-    C.sm_mode = C.mode, C.sm_arr = C.arr, C.sm_sview = C.sview, C.sm_mixer = C.mixer, C.sm_spg = C.spg, C.sm_from = 1;
+    C.sm_mode = C.mode, C.sm_arr = C.arr, C.sm_sview = C.sview, C.sm_mixer = C.mixer, C.sm_mixbank = C.mixbank, C.sm_samp = C.sampling, C.sm_spg = C.spg, C.sm_from = 1;
     arr_from_note();
     view_reset();
     C.mode = MODE_SESSION, C.arr = 1, C.sarr = 0, C.sview = 0, C.mixer = 0, C.mixbank = 0, C.spg = SP_CLIP;
@@ -355,7 +371,9 @@ void arr_track_btn(int i, int down)
     btn *b = &C.trkb[i];
     int row = C.arr_row + i;
     if (!down) {
-        if (b->down && !b->used && !b->held && row <= FD_NT + 2) {
+        row = C.arr_btn[i] - 1;                                   /* the row it named when it was pressed, whatever the pads show now (666); none: pressed in another view */
+        C.arr_btn[i] = 0;
+        if (b->down && !b->used && !b->held && row >= 0) {
             if (row != c_arr_row())
                 row_choose(row);
             else {                                                /* a second click: that row back to the arrangement, from the playhead (decided 13; ARR_BACK t, 609) */
@@ -392,13 +410,14 @@ void arr_track_btn(int i, int down)
     if (C.copy.down || C.del.down)
         return;
     press(b);
+    C.arr_btn[i] = (int8_t)(row + 1);
 }
 int arr_held_row(void)                                            /* the row whose button is held, or -1 */
 {
     int i;
     for (i = 0; c_arr() && i < 4; i++)
-        if (C.trkb[i].down && C.arr_row + i <= FD_NT + 2)
-            return C.arr_row + i;
+        if (C.trkb[i].down && C.arr_btn[i])
+            return C.arr_btn[i] - 1;
     return -1;
 }
 

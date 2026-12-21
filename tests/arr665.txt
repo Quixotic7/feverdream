@@ -1,0 +1,27 @@
+# At rest the wheel's touch says the chosen item too (the notes' rule 5) (docs/M0-AUDIT.md 665)
+speech 1
+include tests/arrsong.inc
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+pad 19 100
+pad 19 0
+wait 340
+said Sub 1
+note 9 127
+wait 20
+said Arranger, tracks 1 to 4, bars 1 to 16. Sub 1 chosen
+note 9 0
+cc 50 127
+pad 13 100
+pad 13 0
+pad 27 100
+pad 27 0
+cc 50 0
+said 3 items
+note 9 127
+wait 20
+said bars 1 to 16. 3 items chosen
+note 9 0

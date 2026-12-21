@@ -1,0 +1,30 @@
+# After Shift + Step 12 twice in a track's pads, Session goes back to the arranger (docs/M0-AUDIT.md 675)
+speech 1
+include tests/arrsong.inc
+page track 2
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+tap 50
+expect mode=note
+cc 49 127
+step 12
+step 12
+cc 49 0
+expect mixer=0
+wait 400
+tap 50
+said Arranger, tracks 1 to 4
+wait 340
+note 9 127
+wait 20
+said Arranger, tracks 1 to 4
+note 9 0
+cc 49 127
+tap 50
+cc 49 0
+wait 340
+nosaid Returns and master
+expect mode=session

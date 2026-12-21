@@ -1,0 +1,26 @@
+# Record on an audio track's row while Record is on switches it off; off, a press records sound (decided 18) (docs/M0-AUDIT.md 661)
+speech 1
+include tests/arrsong.inc
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+tap 86                  # on from a synth's row, the clock stopped
+expect rec=1
+tap 54
+cc 42 127
+cc 42 0
+wait 340
+expect trk=6
+expect rec=1            # (the row chosen: it stays on)
+tap 86
+wait 60
+said Record off
+expect rec=0
+expect rst=0
+expect play=0
+tap 86                  # off: a press records its sound
+wait 60
+said Recording
+expect play=1

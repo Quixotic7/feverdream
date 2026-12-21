@@ -1,0 +1,49 @@
+# A second pad within the hold window shows and says nothing yet, and the length it set is kept (docs/M0-AUDIT.md 663)
+speech 1
+include tests/arrsong.inc
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 41 127
+cc 41 0
+wait 340
+said Track 3
+pad 9 100               # an empty pad, and one three on within the hold window
+wait 60
+pad 12 100
+pad 12 0
+nosaid
+wait 300
+said Chords, clip 1 of 2, 8 bars
+cc 14 1                 # another clip: the length stays as the pad set it
+said Stabs, clip 2 of 2, 8 bars
+pad 9 0
+wait 20
+itemlen 3 0 128
+tap 56
+wait 1100
+cc 42 127
+cc 42 0
+wait 340
+pad 19 100              # an item: the same
+said Sub 1, linked
+pad 24 100
+pad 24 0
+nosaid
+itemlen 2 64 128
+wait 350
+said Sub 1, 12 bars
+pad 19 0
+wait 20
+itemlen 2 64 192
+tap 56
+wait 1100
+pad 19 100              # let go before the window ends: two pads touched, nothing held, nothing changed
+pad 24 100
+pad 24 0
+pad 19 0
+wait 400
+itemlen 2 64 128

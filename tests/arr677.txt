@@ -1,0 +1,54 @@
+# A paste ends the wait, as in Session Mode (decided 22); Shift + Step 14 lays on a step (decided 21) (docs/M0-AUDIT.md 677)
+speech 1
+include tests/arrsong.inc
+page seek 70
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 41 127
+cc 41 0
+wait 340
+cc 60 127               # CHORDS copied, pasted twice, Copy let go: nothing waits
+pad 13 100
+pad 13 0
+said Chords copied
+pad 9 100
+pad 9 0
+said Pasted, bar 1
+items 3 5
+pad 24 100
+pad 24 0
+cc 60 0
+wait 1100
+items 2 5
+tap 56
+tap 56
+items 3 4
+items 2 4
+pad 9 100
+pad 9 0
+wait 340
+items 3 4
+cc 60 127               # copied and let go before any paste: it waits for one pad; refused there, it waits on
+pad 13 100
+pad 13 0
+cc 60 0
+wait 1100
+tap 54
+pad 17 100              # (an audio track)
+pad 17 0
+wait 1100
+tap 55
+pad 9 100
+pad 9 0
+said Pasted, bar 1
+items 3 5
+tap 56
+wait 1100
+cc 49 127               # the playhead in bar 5, a step a bar: the clip is laid on bar 5
+step 14
+cc 49 0
+said New clip laid
+itemlen 3 64 16

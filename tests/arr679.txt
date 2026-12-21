@@ -1,0 +1,77 @@
+# The shortcut's way back: the mixer's bank as it was, nothing held; Back clears the place to go back to (docs/M0-AUDIT.md 679)
+speech 1
+include tests/arrsong.inc
+page track 2
+tap 50
+tap 50
+expect mode=note
+wait 1100
+cc 49 127
+step 12
+cc 49 0
+cc 49 127
+tap 50
+cc 49 0
+wait 340
+said Returns and master
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+said Arranger
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+expect mixer=1
+wait 400
+cc 49 127
+tap 50
+cc 49 0
+wait 340
+said Tracks
+cc 49 127
+step 12
+cc 49 0
+wait 400
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+said Arranger
+wait 400
+cc 58 127               # Loop held as it goes back
+wait 350
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+expect mode=note
+wait 400
+expect loop=0
+cc 58 0
+expect loop=0
+wait 400
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+said Arranger
+tap 51                  # Back: out to the clips
+wait 20
+cc 14 127               # in again by the wheel
+cc 3 127
+cc 3 0
+wait 400
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+wait 20
+said Arranger, bar 1
+expect mode=session

@@ -1,0 +1,40 @@
+# A pad held in Note Mode and let go in the arranger is let go as any pad is (docs/M0-AUDIT.md 660)
+speech 1
+include tests/arrsong.inc
+page track 2
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127
+cc 42 0
+wait 340
+tap 50                  # its pads
+expect mode=note
+pad 9 100
+press 9 90
+wait 100
+tap 50                  # the arranger, the pad still down
+expect mode=session
+wait 40
+pad 9 0
+wait 3000
+expect voices=0
+expect xp=0             # (its pressure with it)
+tap 50                  # a STUTTER held: off as its pad is let go there
+cc 14 1
+tap 3
+cc 14 29
+said STUTTER
+tap 3
+said STUTTER ADDED
+wait 1300
+tap 3
+expect in=1
+pad 1 100
+said Stutter on
+tap 50
+expect mode=session
+pad 1 0
+said Stutter off

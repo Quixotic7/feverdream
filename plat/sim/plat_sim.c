@@ -223,7 +223,7 @@ int main(int argc, char **argv)
                 fails++;
             }
             said[0] = 0;
-        } else if (!strcmp(cmd, "cost")) {              /* cost NAME [TIMES]: the slowest of 200 frames drawn and of 200 ticks of the controls (with their lights), as things stand, in
+        } else if (!strcmp(cmd, "cost")) {              /* cost NAME [TIMES]: the slowest of 200 frames drawn (with the lights) and of 200 ticks of the controls, as things stand, in
                                                            microseconds of this machine; TIMES: a frame may take that many times the first one measured, and 50 us, or the run fails (657) */
             struct timespec t0, t1;
             static long first;
@@ -246,14 +246,24 @@ int main(int argc, char **argv)
                 printf("FAIL line %d: a frame took %ld us, the first %ld\n", ln, fr, first);
                 fails++;
             }
-        } else if (!strcmp(cmd, "items") || !strcmp(cmd, "notes") || !strcmp(cmd, "chosen") || !strcmp(cmd, "itemat") || !strcmp(cmd, "points")) {
+        } else if (!strcmp(cmd, "items") || !strcmp(cmd, "notes") || !strcmp(cmd, "chosen") || !strcmp(cmd, "itemat") || !strcmp(cmd, "itemlen") || !strcmp(cmd, "points")) {
             /* the project itself (650): items T N: T's timeline holds N items (T 9 to 11 a strip's); notes T C N: clip C of track T, from 0, holds N notes; chosen T C: clip C is
-             * chosen on T; itemat T I POS: its item I, from 0, starts at sixteenth POS; points T N: its lanes hold N points */
+             * chosen on T; itemat T I POS: its item I, from 0, starts at sixteenth POS; itemlen T AT LEN: the item that starts at sixteenth AT is LEN long, 0 none there (662); points T N: its lanes hold N points */
             const int tt = atoi(a) <= 8 ? atoi(a) - 1 : FD_NT + atoi(a) - 9;
-            const int got = !strcmp(cmd, "itemat") ? (int)m_tl(&P, tt)->arr[atoi(b) % FD_NARR].at : !strcmp(cmd, "points") ? m_tl(&P, tt)->napt : !strcmp(cmd, "items") ? m_tl(&P, tt)->na : !strcmp(cmd, "notes") ? P.t[tt & 7].clip[atoi(b) % FD_NCA].nn : tt < FD_NT ? P.t[tt].clip_sel : P.ssel[tt - FD_NT];
-            const int want = atoi(!strcmp(cmd, "notes") || !strcmp(cmd, "itemat") ? c : b);
+            int at = 0;
+            if (!strcmp(cmd, "itemlen"))
+                at = m_arr_at(m_tl(&P, tt), atoi(b)), at = at >= 0 && (int)m_tl(&P, tt)->arr[at].at == atoi(b) ? m_tl(&P, tt)->arr[at].len : 0;
+            const int got = !strcmp(cmd, "itemlen") ? at : !strcmp(cmd, "itemat") ? (int)m_tl(&P, tt)->arr[atoi(b) % FD_NARR].at : !strcmp(cmd, "points") ? m_tl(&P, tt)->napt : !strcmp(cmd, "items") ? m_tl(&P, tt)->na : !strcmp(cmd, "notes") ? P.t[tt & 7].clip[atoi(b) % FD_NCA].nn : tt < FD_NT ? P.t[tt].clip_sel : P.ssel[tt - FD_NT];
+            const int want = atoi(!strcmp(cmd, "notes") || !strcmp(cmd, "itemat") || !strcmp(cmd, "itemlen") ? c : b);
             if (got != want) {
                 printf("FAIL line %d: %s %s %s is %d, expected %d\n", ln, cmd, a, b, got, want);
+                fails++;
+            }
+        } else if (!strcmp(cmd, "dot")) {               /* dot X Y 0|1: that dot of the screen now (671) */
+            const int dx = atoi(a), dy = atoi(b);
+            fd_frame(screen, now);
+            if (((screen[dy / 8 * 128 + dx] >> (dy & 7)) & 1) != atoi(c)) {
+                printf("FAIL line %d: dot %s %s is %d\n", ln, a, b, !atoi(c));
                 fails++;
             }
         } else if (!strcmp(cmd, "changed")) {           /* what a page would be sent again since this was last asked: - (nothing), all, project, track:N, arr:N, clip:N.M, with commas between */
@@ -312,6 +322,12 @@ int main(int argc, char **argv)
                 float pv = 0;
                 sscanf(line, "%*s %*s %*s %*s %d %f", &pos, &pv);
                 fd_test_cmd2(FC_ARR_LANE, atoi(b) - 1, -1, 0, atoi(c), pos, pv, 0);
+            }
+            else if (!strcmp(a, "points")) {             /* page points T FROM N [STEP]: N points of T's level lane, STEP sixteenths apart (1), the last put in first (673) */
+                int pn = 0, ps = 1, pi;
+                sscanf(line, "%*s %*s %*s %*s %d %d", &pn, &ps);
+                for (pi = pn - 1; pi >= 0; pi--)
+                    fd_test_cmd2(FC_ARR_LANE, atoi(b) - 1, -1, 0, 0, atoi(c) + pi * ps, (float)(pi * 37 % 100) / 100.0f, 0), run(1);
             }
             else if (!strcmp(a, "seq")) fd_test_cmd(FC_SEQ_TYPE, atoi(b) - 1, -1, atoi(c), 0);      /* page seq T A: track T's sequencer, 0 STEP, 1 LANES, 2 TUMBLE (654) */
             else if (!strcmp(a, "type")) fd_test_cmd(FC_TRACK_TYPE, atoi(b) - 1, -1, atoi(c), 0);      /* page type T A: track T made a 0 synth, 1 sampler, 2 kit, 3 audio (620) */
