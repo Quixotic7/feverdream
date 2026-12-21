@@ -3882,6 +3882,47 @@ static void test_render_undo(void)
     ok("AUDIO_LAY with d 1 onto a track just made an audio track: the track, the sound and the clip are one step of undo; without it, or with another step between, as before (724)",
        res[0] == 1 && steps[0] == 1 && back[0] && res[1] == 1 && steps[1] == 2 && back[1] && res[2] == 1 && steps[2] == 3 && back[2], why);
 }
+/* a copied item whose session clip was deleted while it was the chosen one (726): its slot stays a clip with nothing in it, and the paste lays the copy */
+static void test_held_gone(void)
+{
+    static uint8_t bl[15];
+    char why[700];
+    int w, x, y, k, n, a, bad = 0;
+    char *det = why;
+    size_t nd = sizeof why;
+    for (w = 0; w < 8; w++) {                           /* cut or copied, then pasted by 4 or by 6; one item, or three */
+        const int six = w & 1, many = w >> 1 & 1, cut = w < 4, at = 128;
+        fresh();
+        notes(1, 0, 3);                                 /* (the track's only clip: deleted while chosen, its slot stays a clip) */
+        CX(FC_ARR_LAY, 1, -1, -1, 0, 16, 0, 0);
+        n = put5(bl, 0, 1, 0);
+        if (many)
+            CX(FC_ARR_LAY, 1, -1, -1, 16, 16, 0, 0), CX(FC_ARR_LAY, 1, -1, -1, 32, 8, 0, 0), n = put5(bl, n, 1, 16), n = put5(bl, n, 1, 32);
+        C(FC_LAUNCH, 1, 0, 4, 0, 0, 0);
+        { const fd_cmd h = { FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 3, 0, 0, 0 }; fd_cmd_apply(&h, bl, n * 5, &R); }
+        if (cut) { const fd_cmd o = { FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 2, 0, 0, 0 }; fd_cmd_apply(&o, bl, n * 5, &R); }      /* cut, or only copied */
+        C(FC_CLIP_OP, 1, 0, 0, 0, 0, 0);                /* then deleted: chosen, its slot stays a clip, empty */
+        a = !cut || (used(1, 0) && P.t[1].clip[0].nn == 0);      /* (copied: the items left play clips of their own now, answer 6) */
+        x = group_round(FC_ARR_GROUP, -1, -1, six ? 6 : 4, at, 0, 0, 0);
+        for (k = 0, y = 1; k < (many ? 3 : 1); k++) {
+            const int i = m_arr_at(&P.t[1].tl, at + 16 * k), c = i < 0 ? -1 : P.t[1].arr[i].clip;
+            y &= c >= FD_NC && P.t[1].clip[c].nn == 3;
+        }
+        if (!(a && x == 1 && y && tl_sound()))
+            bad++, k = snprintf(det, nd, "%s%s, %s: slot kept empty %d, round %d (%s), copies played %d; ", cut ? "cut, " : "copied, ", six ? "6" : "4", many ? "three" : "one", a, x, R.err, y), det += k, nd -= (size_t)k;
+    }
+    ok("726: items cut or copied, their session clip then deleted while chosen, pasted by 4 and by 6, one and several: the copies laid with their notes; one step of undo, exact", !bad, bad ? why : "8 of 8");
+    fresh();                                            /* a session clip only changed is still followed */
+    notes(1, 2, 3);
+    CX(FC_ARR_LAY, 1, -1, -1, 0, 16, 2, 0);
+    n = put5(bl, 0, 1, 0);
+    { const fd_cmd h = { FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 3, 0, 0, 0 }; fd_cmd_apply(&h, bl, n * 5, &R); }
+    C(FC_NOTE_TOGGLE, 1, 2, 9, 70, 0, 0);
+    x = group_round(FC_ARR_GROUP, -1, -1, 6, 64, 0, 0, 0), k = m_arr_at(&P.t[1].tl, 64);
+    y = group_round(FC_ARR_GROUP, -1, -1, 4, 128, 0, 0, 0), a = m_arr_at(&P.t[1].tl, 128);
+    snprintf(why, sizeof why, "by 6: %d, plays clip %d; by 4: %d, plays clip %d; it has %d notes", x, k < 0 ? -1 : P.t[1].arr[k].clip, y, a < 0 ? -1 : P.t[1].arr[a].clip, P.t[1].clip[2].nn);
+    ok("726: .. a session clip only changed is played again, its notes as they are now", x == 1 && y == 1 && k >= 0 && a >= 0 && P.t[1].arr[k].clip == 2 && P.t[1].arr[a].clip == 2 && P.t[1].clip[2].nn == 4, why);
+}
 static void snds(char *out, size_t cap)                 /* every audio track's sounds, as they are: name, length and what they hold */
 {
     int t, s, i;
@@ -4185,6 +4226,7 @@ int main(void)
     test_room();
     test_room_sound();
     test_render_undo();
+    test_held_gone();
     test_shape();
     test_heard();
     test_pins519();
