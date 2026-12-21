@@ -19684,13 +19684,17 @@ five warps; PITCH before a chord and turned under one; the machine turned. The f
 ## 712. CASSETTE's crackle fades out when no sound comes in (beta 27, the owner's)
 
 HISS on GATE shut the hiss and not the crackle: a song left open and stopped, with CRACKLE on its master, clicked on by itself.
-- **GATE**: a second after the last sound over the hiss gate's own level (-66 dBFS) the clicks to come get softer, over 4 seconds, to none. With sound again they are back in 50 ms. A gap shorter than the second changes no click. It is
-  counted by the frame, so a block's length does not matter, and it turns down what sets a click off, so one that has begun rings out. New on a stopped track, it is silent until the first sound.
+- **GATE**: the crackle goes by how loud the sound coming in is: the mean square of the last tenth of a second, the louder side's. At -48 dBFS and over it is whole, at -60 and under there is none, and between them its level is in proportion
+  to the dB. It goes to the most asked for in the last second, no faster than 4 seconds from whole to none, and up in 50 ms. So a gap shorter than the second changes no click, a stop fades it out, and under a sound that dies away it
+  sinks with it, evenly, a second behind. It is counted by the frame, so a block's length does not matter, and it turns down what sets a click off, so one that has begun rings out. New on a stopped track, it is silent until the first sound.
 - **ALWAYS**: hiss and crackle all the time. A project from before GATE was made opens on ALWAYS, and crackles on as it did.
 - The hiss's gate is as it was.
+First it went by the hiss gate's own level, any peak over -66 dBFS. On the song it was asked for it never shut: JUNE's chorus hisses for ever, about -80 dBFS with peaks near -66, and an echo and a long reverb rang over that for most of a
+minute. A hold that began again at each new level would have gone down a reverb in stairs, a second a step: hence the most of the last second.
 Found on the way: the effect was put to sleep after a tenth of a second of silence, and with no hiss the gap between two clicks was enough. With NOISE at 0 the crackle stopped at the first such gap, on ALWAYS too (CRACKLE at 20 %: 0.1 s
 after the sound). And turned to ALWAYS while asleep, it neither hissed nor crackled until sound came. It stays awake now while it has a sound of its own to make (`sounds_alone`), and sleeps as the others do after that; on ALWAYS with
 NOISE or CRACKLE up, never.
 The help of HISS and CRACKLE says it, in the design session's words.
 Tests, in `ecfxtest`: there with sound and for a second after; lower each second and nothing at all after 6; the same with few clicks; no click changed by a gap of half a second; back within a tenth of a second; ALWAYS; blocks of 32 and of
-441; asleep and turned to ALWAYS; and through the engine on a track, a return and the master. All but the first fail without it.
+441; asleep and turned to ALWAYS; and through the engine on a track, a return and the master. All but the first fail without it. By loudness: noise at -80 dBFS
+for ever, its peaks at -64; a tail from -30 to -70 in 20 seconds; a passage at -45; and JUNE's hiss under CASSETTE on the master, with no note and after one. All but the passage fail with the first way of it.
