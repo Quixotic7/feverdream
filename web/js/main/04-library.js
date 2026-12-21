@@ -247,6 +247,7 @@ function loadKit(k, t, chain = false, convert = false) {
 // clicked again, Escape, anything else chosen in the browser, the browser shut or another track chosen; then the clock
 // stops again if it was started for it. Taking a kit off is an undo the engine does only while it is still its newest
 // step (UNDO, b 1), so an edit made meanwhile keeps it on. The rack says PREVIEW while one is heard
+function kitSeqNext() { return ++kitSeq; }              // one more kit asked for: what an earlier one was fetched for is no longer wanted
 let kitHear = null, kitSeq = 0;      // kitHear: { t, key, started, launched, go }, kits being heard
 const kitHearing = (t) => !!proj.kitTry && proj.kitTry.t === t;
 function kitTryUndo(words = false) {                     // the kit on the track taken off, if it is still the newest step; its answer waited for (kitOff: Z2, 349)
@@ -254,7 +255,7 @@ function kitTryUndo(words = false) {                     // the kit on the track
   proj.kitTry = null;
   if (!k) return;
   const off = proj.kitOff = new Promise((res) => { proj.kitBack = { t: k.t, next: res, words, rev: model ? model.rev : -1, at: performance.now(), own: kitHear && kitHear.t === k.t ? kitHear.own : null }; });     // (marked before it is sent: Z3, 344)
-  const kb = proj.kitBack; send("w_kittryback", k.t); if (proj.kitBack === kb && kb) kb.id = sentId; resyncAt = performance.now() + 300;      // (its id: only its own answer is the take-off's; one given inside send is known by its command)
+  const kb = proj.kitBack; send("w_kittryback", k.t); if (proj.kitBack === kb && kb) kb.id = sentId; resyncSoon();      // (its id: only its own answer is the take-off's; one given inside send is known by its command)
   return off;                                           // (the wait itself, answered at once or later: an answer given inside send has already cleared kitOff, P4)
 }
 function kitTryEnd(keep, playOn = false) {               // kits are no longer being heard: kept, or the track put back as it was
@@ -388,6 +389,7 @@ function presetsFor(key) {
 // What a right-click on a device's header opens: save what it holds as yours, and your own that could take its place
 // what a track's instrument holds is called, where it has a name of its own: a kit's, or a preset's
 const devName = (t) => (model && model.tracks[t] && model.tracks[t].dname) || "";
+function devMenuHere() { devMenuAt = { x: mouse.x, y: mouse.y }; }
 let devMenuAt = null;                                   // where a device's menu was opened: its name is written there, on the device, not at the row's left end
 const devNameAt = () => { const at = devMenuAt; devMenuAt = null; return at ? [Math.max(0, Math.min(at.x - BWID - 30, W - 88)), at.y - 5] : devHeadAt ? [Math.min(devHeadAt.x - BWID, W - 88), devHeadAt.y] : [0, TABY + TABH + 2]; };      // (used once: a save asked for from the EDIT menu has no device under the pointer)
 function devRename(t, what) {
@@ -422,7 +424,7 @@ function deviceMenu(key, title) {
       { label: "DELETE", tip: "Take " + title + " out: notes pass on without it. Undo brings it back", pick: () => mfxRemove(sel.t, at) }]);
   }
   if (key === "sound" && ty === 4) return addDeviceMenu(sel.t, mouse.x, mouse.y);
-  devMenuAt = { x: mouse.x, y: mouse.y };
+  devMenuHere();
   if (key === "sound" && ty === 3) return openMenu(mouse.x, mouse.y, title.replace("  ", " > "), [{ label: "DELETE", tip: "Take the audio player out: the track is left empty, for another device. Undo brings it back", pick: () => removeDevice(sel.t) }]);
   const named = rack || (key === "sound" && tr(sel.t).type !== 2);       // the rack, a synth, a sampler: what it holds has a name
   openMenu(mouse.x, mouse.y, title.replace("  ", " > "), [
@@ -447,6 +449,8 @@ function deviceMenu(key, title) {
 // Ctrl with C copies what was last pressed: a track's header is the track, a clip's slot the clip, a device the device.
 // V pastes onto what is chosen now. A paste is the engine's own command, so undo takes it back (a kit asks first).
 let focusKind = "clip";
+let clipboard = null;                                   // the one thing: its kind, and what of it
+function clipForgotten() { if (clipboard && clipboard.kind === "clip") clipboard = null; }
 function focusOn(kind) { focusKind = kind; }            // "track", "clip", "device" or "browser": what the next copy, cut or paste means
 // A clip copied or cut is the clip as it was then (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366): the engine holds a copy of it (CLIP_HOLD),
 // outside the project and its undo, which pastes as often as wanted whatever happens to its slot after; forgotten with the project
@@ -509,7 +513,7 @@ function answered(a) {
   landWatch();
 }
 // FILE > NEW PROJECT and THE DEMO: the project replaced, and everything this page kept of the one before forgotten (449)
-function projectReplaced(cmd, words) { send(cmd); node.port.postMessage({ fresh: true }); projectGone(); epochOwn = performance.now() + 1000; dropSamples(); select(0, 0); fixPitch = true; say(words); }
+function projectReplaced(cmd, words) { send(cmd); node.port.postMessage({ fresh: true }); projectGone(); openedHere(performance.now() + 1000); dropSamples(); trackOneFirst(); say(words); }
 // a refusal as an engine answers it, for the self-tests that stand in for one: the command posted, its code, its words
 const fakeNo = (m, code, words) => ({ data: { answer: { id: (m && m.id) >>> 0, ok: false, code, result: -1, rev: 0, words } } });
 // What this page keeps of the open project, beside the project itself: what is chosen in it, what waits for it, what is copied of it. Another project gets
@@ -549,10 +553,9 @@ const freshProj = () => ({
 });
 let proj = freshProj();
 // Work that waits (a file read, a sound fetched, the browser asked for the microphone) keeps proj as it began, and asks when it goes on whether it is
-// still the one: if not, nothing is put into the project that is open now (600). epochOwn: until when the next new
+// still the one: if not, nothing is put into the project that is open now (600). epochOwn (03): until when the next new
 // epoch is of a project this page opened or made itself, which projectGone was called for already: what was begun for it since is kept. One opened here
 // is always followed by its epoch, however slow the way; one asked to be made may never be, so it is waited for a second at the most
-let epochOwn = 0;
 const otherSaid = (words = "NOTHING WAS CHANGED IN IT") => say("ANOTHER PROJECT WAS OPENED MEANWHILE. " + words + ".");
 // a project opened, made new or replaced: what waited on the one before is forgotten, nothing said of it (431, 432)
 // (and, as one opened at the Move reaches the page by its epoch: the commands waiting for answers, a kit's take-off and the kit heard,
@@ -734,6 +737,7 @@ function hand(blob, name) {                             // a file for the person
 // The song as a sound file. A second copy of the engine plays the project as fast as it can, away from the speakers:
 // the arrangement from its first bar to its last if it holds anything, else eight bars of what each track is playing.
 // stems: a file for each track and return instead, all as long, from what each gives the master (docs/M0-AUDIT.md 579, 580)
+function renderCallOff() { renderStop = true; }
 let rendering = false, renderStop = false;              // renderStop: called off, by Esc or the FILE menu
 // A stem's WAV file made as it is rendered (docs/M0-AUDIT.md 599): its frames go into pieces of two megabytes, each handed to the browser as a Blob, which need not keep it in
 // memory, so a long song's ten stems are never all held here. Its length is known beforehand
@@ -874,7 +878,7 @@ function onMidi(e) {
   // played: it is left out of the count
   const chosen = S.seq[sel.t] === 2 ? -1 : sel.t;
   if (st === 0x90 && d2 > 0) {
-    lastPitch = d1; trig = now; handDown(sel.t, d1, d2);
+    notePlayed(d1); handDown(sel.t, d1, d2);
     if (tr(sel.t).type === 2 && d1 >= 36 && d1 < 52) send("w_padsel", sel.t, d1 - 36);
     if (S.seq[sel.t] === 2) dropNote(sel.t, d1);
     send("w_midiin", chosen, e.data[0], d1, d2, src);
@@ -1061,7 +1065,7 @@ function fileMenu(x) {
     { label: "SAVE AS A FILE", tip: "Save the project as a file on this computer. It points at its sounds where they are; they are not in it. Command S", pick: saveProject },
     { label: "EXPORT WITH ITS SOUNDS", tip: "The project as one folder, zipped, with every sound it plays copied inside: for another computer, or to keep", pick: () => node.port.postMessage({ save: "bundle" }) },
     { label: "EXPORT AS A WAV FILE", tip: "The song as a sound file: the arrangement, or eight bars of the session if the arrangement is empty. At full level, whatever the master's volume is. A soloed track is heard alone, as it is here", pick: () => node.port.postMessage({ save: "export" }) },
-    ...(rendering ? [{ label: "CALL OFF THE EXPORT", tip: "Stop rendering. Nothing is saved", pick: () => { renderStop = true; } }] : []),
+    ...(rendering ? [{ label: "CALL OFF THE EXPORT", tip: "Stop rendering. Nothing is saved", pick: () => { renderCallOff(); } }] : []),
     { label: "EXPORT STEMS", tip: "The arrangement as a WAV file for each track and return, zipped. Each begins at bar 1 and all are as long, so they line up in another program. With their levels, pans and effects, without the master's. Solo is ignored; a muted or silent track is left out", pick: () => node.port.postMessage({ save: "stems" }) },
     { sep: true },
     { label: "FIND MISSING SOUNDS" + (missingList().length ? "  " + missingList().length : ""), tip: missingList().length ? "Missing: " + [...new Set(missingList().map((r) => nameOf(r.ref)))].join(", ").slice(0, 90) + ". Choose their files, and each goes where a sound of its name is missing"
@@ -1144,8 +1148,8 @@ function clipDup(t, c) {                                // a copy of clip c in t
 function editMenu(x) {                                 // every row on what is shown: a return's or the master's with one shown; what it cannot do is not listed (BETA-18-REVIEW-2 R1, 304)
   const t = shownT(), c = shownC(), sx = t < 0;
   openMenu(x, 22, "EDIT", [
-    { label: "UNDO", tip: "Take back the last change to a clip. Command Z", pick: () => { send("w_undo", 0); resyncAt = performance.now() + 300; say("UNDO"); } },
-    { label: "REDO", tip: "Bring back what was undone. Shift Command Z", pick: () => { send("w_undo", 1); resyncAt = performance.now() + 300; say("REDO"); } },
+    { label: "UNDO", tip: "Take back the last change to a clip. Command Z", pick: () => { send("w_undo", 0); resyncSoon(); say("UNDO"); } },
+    { label: "REDO", tip: "Bring back what was undone. Shift Command Z", pick: () => { send("w_undo", 1); resyncSoon(); say("REDO"); } },
     { sep: true },
     { label: "RECORD SESSION TO ARRANGE", on: (S.state[8] & 8) > 0, tip: "While this is on and the session plays, what each track plays is written onto the arrangement's timeline, bar by bar, from where its playhead is",
       pick: () => { const on = (S.state[8] & 8) > 0; if (!on && arrange) setArrange(false); send("w_arrrec", on ? 0 : 1); say(on ? "THE SESSION IS NO LONGER WRITTEN TO THE ARRANGEMENT." : "WHAT THE SESSION PLAYS IS NOW WRITTEN TO THE ARRANGEMENT, FROM BAR " + (S.state[9] + 1) + "."); } },
@@ -1342,7 +1346,7 @@ function drawTop() {
   [["SESSION", "SESS"], ["ARRANGE", "ARR"], ["MIX", "MIX"]].forEach(([nm, sh], i) => {
     const on = i === 2 ? mixView : i === 1 ? arrange : !arrange && !mixView;
     button(vx(i), 5, VW[i], 13, tight ? sh : nm, on, { tip: on ? nm + " view is shown" : ["The session view: clips to launch by hand", "The arrange view: the clips along a timeline", "The mix view: the mixer in place of the clips, every track's fader, sends and pan the whole height, with the In/Out section if it is shown"][i],
-      click: () => { lastHalf = "upper"; if (i === 2) setMix(); else setArrange(i === 1); } }, ACC.top);
+      click: () => { halfIs("upper"); if (i === 2) setMix(); else setArrange(i === 1); } }, ACC.top);
   });
   if (s[8] & 8) { const ax = vx(1) + VW[1] - 7; rect(ax + 1, 7, 3, 5, REC); rect(ax, 8, 5, 3, REC); }      // the session is being written into the arrangement
   rect(0, 23, W, 1, LINE);
@@ -1351,6 +1355,8 @@ function drawTop() {
 const projPicker = document.createElement("input");
 projPicker.type = "file"; projPicker.accept = ".json,.zip,application/json,application/zip"; projPicker.style.display = "none";
 document.body.appendChild(projPicker);
+let bundleIn = null;                                    // the project just read from a zip, with its sounds: they go in once the engine has opened it (feedBundle)
+function bundleTake() { const b = bundleIn; bundleIn = null; return b; }
 function saveProject() { if (node) node.port.postMessage({ save: "file" }); }
 projPicker.addEventListener("change", async () => {
   const f = projPicker.files[0];

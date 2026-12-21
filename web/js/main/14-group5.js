@@ -534,6 +534,8 @@ function editorOf(t) {
 // sixteen bars: while the clip plays they follow its playhead, until a bar is asked for by hand; choosing a clip, or
 // a click on the bar's number, follows again.
 let stepPg = 0, pgKey = -1, pgFollow = true;
+function pageTo(k) { stepPg = k; pgFollow = false; }    // a page asked for by hand
+function followFlip() { pgFollow = !pgFollow; }
 function stepPage(len, play) {
   const pages = Math.max(1, Math.ceil(len / 16));
   if (pgKey !== S.at) { pgKey = S.at; stepPg = 0; pgFollow = true; }
@@ -546,7 +548,7 @@ function drawSteps(x, y0, kit) {
   const T = tr(sel.t), c = tcol(sel.t), len = S.steps[0] | S.steps[1] << 8, play = T.clip === sel.c ? T.step : -1, CS = 13, pg = stepPage(len, play), p0 = pg * 16, pages = Math.ceil(len / 16);
   const pickStep = (s, pitch, add) => {                      // a step chosen for locks: every knob then locks its value on it. The same one again lets go
     const row = pitch >= 0 && lastPitch !== pitch;       // (a kit: another pad's row is another choice, not this one let go)
-    if (row) { lastPitch = pitch; send("w_padsel", sel.t, pitch - 36); if (!add) lockNone(); }
+    if (row) { noteIs(pitch); send("w_padsel", sel.t, pitch - 36); if (!add) lockNone(); }
     const on = lockPick(s, add && !row);
     send("w_lockstep", sel.c, lockStep);
     say(lockSet.size > 1 ? lockWords() + " CHOSEN: A VALUE TURNED IS LOCKED ON EACH. ESCAPE LETS GO." : !on && !lockSet.size ? "STEP " + (s + 1) + " LET GO."
@@ -559,7 +561,7 @@ function drawSteps(x, y0, kit) {
     if (model) for (const l of locksOf(CAT, model.tracks[sel.t], clipOf(model, sel.t, sel.c))) if (l.dev) { const pd = l.dev.role === "layer" ? l.dev.pad : l.dev.role === "pad" || l.dev.role === "strip" ? l.dev.at : -1; if (pd >= 0) lk.add(pd * 256 + l.step); }
     for (let r = r0; r < r0 + 8; r++) {
       const ry = y + (r - r0) * CS, name = fitw(padLabel(r), 48);
-      const over = hit(x, ry, 52, CS - 1, { tip: name + ". Click to hear it and choose it", click: () => { lastPitch = 36 + r; trig = now; send("w_padsel", sel.t, r); send("w_pad", sel.t, 36 + r, 100); } });
+      const over = hit(x, ry, 52, CS - 1, { tip: name + ". Click to hear it and choose it", click: () => { notePlayed(36 + r); send("w_padsel", sel.t, r); send("w_pad", sel.t, 36 + r, 100); } });
       text(x, ry + 3, name, kit[r] && !kit[r].heard ? GREY : over || lastPitch === 36 + r ? c : INK);         // a lane whose pad is muted, or soloed over, is named in grey
       const LL = S.lanes ? S.lanes[r * 8] : len, lp = S.lanes && T.clip === sel.c ? S.lanes[r * 8 + 4] - 1 : play;
       for (let k = 0; k < 16; k++) {

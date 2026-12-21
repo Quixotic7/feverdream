@@ -347,6 +347,7 @@ const WVTAB = ["BASIC", "SINE TO SAW", "PWM", "SAW SYNC", "SQUARE SYNC", "SINE S
 const WVBUILT = 40, WVOFF = (o) => 1 + o * (5 + 128 + 12 * 64), WV_TABS = ["FILTERS", "ENVS", "LFOS", "MATRIX", "PLAY"];
 const WV_SRCW = ["NONE", "ENV 1", "ENV 2", "ENV 3", "LFO 1", "LFO 2", "VELOCITY", "KEY", "MOD WHEEL", "PRESSURE", "RANDOM"];
 const WV_DSTW = ["NONE", "A POS", "A AMOUNT", "A PITCH", "A LEVEL", "B POS", "B AMOUNT", "B PITCH", "B LEVEL", "PITCH", "SUB LEVEL", "CUTOFF 1", "RES 1", "CUTOFF 2", "RES 2", "PAN", "LEVEL", "LFO 1 RATE", "LFO 2 RATE"];
+function wvOscTo(o) { wvOsc = o; }
 let wvTab = 0, wvOsc = 0, wvDropAt = null, wvRow = 0, wvAcc = 0;              // the tab shown; the oscillator a file loaded goes to (the one last touched); where a file let go on the large view lands
 const isWaves = (t) => { const d = model && CAT && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "waves"; };
 const wavesLike = (T) => !!T && T.type === 0 && !!T.devices && T.devices.some((d) => d.role === "src" && d.type === 31);     // a synth track whose instrument is WAVES (device type 31): its sixteen sounds are tables
@@ -501,7 +502,7 @@ function drawWavesBig(x, top, Wd, h) {
   text(rx, top + 7, "THE CYCLE BEING READ", DIM);
   well(rx, top + 14, 149, 49, col);
   if (V && V[off + 3]) plot(rx + 1, top + 15, 147, 47, (u) => V[off + 5 + Math.min(127, Math.floor(u * 128))] / wvPeak(V, off + 5, 128) * 0.9, col);
-  { const dx = rx + 161, over = hit(dx, top + 14, 15, 49, { tip: "Drop a sound file here, or click to choose one; or right-click a sample in the browser: it goes into sound " + (wvPlace(sel.t, o) + 1) + " of the track's sixteen and becomes oscillator " + "AB"[o] + "'s table, cut as TABLE CUT says", click: () => { wvOsc = o; pickNew = false; picker.click(); } });
+  { const dx = rx + 161, over = hit(dx, top + 14, 15, 49, { tip: "Drop a sound file here, or click to choose one; or right-click a sample in the browser: it goes into sound " + (wvPlace(sel.t, o) + 1) + " of the track's sixteen and becomes oscillator " + "AB"[o] + "'s table, cut as TABLE CUT says", click: () => { wvOsc = o; pickSound(); } });
     for (let k = 0; k < 49; k += 2) { rect(dx, top + 14 + k, 1, 1, over ? INK : col); rect(dx + 14, top + 14 + k, 1, 1, over ? INK : col); }
     for (let k = 0; k < 15; k += 2) { rect(dx + k, top + 14, 1, 1, over ? INK : col); rect(dx + k, top + 62, 1, 1, over ? INK : col); }
     text(dx + 5, top + 18, "+", over ? INK : col);
@@ -549,7 +550,7 @@ function strumMissed() {
 const isStrum = (t) => { const d = model && CAT && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "strum"; };
 let stRoot = 0, stLast = -1, stAt = 0;
 const stOff = (s) => 1 + 6 + s * 28;                    // string s's numbers in the picture
-function stPluck(s, vel, at = 0) { trig = now; send("w_pad", sel.t, s, Math.max(1, Math.min(127, vel | 0)), at); send("w_pad", sel.t, s, 0); }      // at: where it is picked, 1..100 (a click's place on the string)
+function stPluck(s, vel, at = 0) { noteFlash(); send("w_pad", sel.t, s, Math.max(1, Math.min(127, vel | 0)), at); send("w_pad", sel.t, s, 0); }      // at: where it is picked, 1..100 (a click's place on the string)
 // the strings, low at the bottom, as the engine has them moving; a string the chord leaves out dashed
 function stStrings(x, y, w, h) {
   const P = (i) => par.get(i), c = tcol(sel.t), V = S.sview, tu = val(P(0)), ns = tu === 6 ? 4 : 6, sp = h / 6, capo = val(P(1));
@@ -668,7 +669,7 @@ function drawStrum(x, y) {
   { let kx = x + 214;                                    // MUTE ALL and STRUM ALL at the right end of the TUNING line (the lead), just under it: beside SHAPE's words they do not fit in 214
     [["STRUM ALL", 7, "Strums the chord across all six, as STRUM TIME and DIRECTION say"], ["MUTE ALL", 6, "Hold: a hand across all six, they stop"]].forEach(([l, pitch, tip]) => {
       const bw = tw(l) + 8, by = y + 115; kx -= bw;
-      const over = hit(kx, by, bw, 10, { tip, start: () => { trig = now; send("w_pad", sel.t, pitch, 110); return 0; }, end: () => send("w_pad", sel.t, pitch, 0) });
+      const over = hit(kx, by, bw, 10, { tip, start: () => { noteFlash(); send("w_pad", sel.t, pitch, 110); return 0; }, end: () => send("w_pad", sel.t, pitch, 0) });
       fillr(kx, by, bw, 10, over && drag ? DEVC : OFF); if (over) box(kx, by, bw, 10, INK);
       text(kx + 4, by + 2, l, over && drag ? PAPER : pitch === 6 ? Y : DEVC);
       kx -= 1;

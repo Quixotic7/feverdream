@@ -338,6 +338,7 @@ function seqCard(x, y, w, h, G) {
 }
 // The device in the rack. (x, y): where its picture starts, four in from its frame and under its title bar; h: the frame's height
 const seqStepW = () => 304 + 8 + 64 + 2 + SEQBARW + (ui.seqCard ? 2 + 320 : 0) + 8;      // the steps, the notes in hand, the bar, and the card when it is open
+function seqCardOpened() { seqShow = true; }
 let seqShow = false;                                      // the card has just been opened: the rack moves along so that all of it is seen
 const SXK = [2, 3, 4, 5, 7];                             // what a strip's step has: LEN, NUDGE, CHANCE, COND, FN (part 37)
 const seqKindOf = () => (SQS >= 0 ? (SXK.includes(ui.sxKind) ? ui.sxKind : 2) : sqLim(ui.seqKind | 0, 0, 7));     // what the SEQ's columns show: a strip's row, or the track's (297)
@@ -590,6 +591,7 @@ const seqHead = () => { if (SQS >= 0) { const G = seqG(), pn = Math.max(1, Math.
 // the chosen clip's steps, always under the devices: click one to turn it on or off; click its tab to choose it,
 // and every knob above then locks its value on that step
 let kitPads = [];
+function stepsPads(kit) { kitPads = kit; }              // the chosen kit's pads, as this frame read them, for the steps' marks
 // A strip's sixteen steps under its devices, as a track's (part 37; docs/M0-AUDIT.md 244): a click puts a step on or
 // off; a hold or the tab under it chooses it, and a knob of the strip turned is locked there. On: the strip's colour;
 // the playhead white; a step with locks a mark on its tab
@@ -611,10 +613,10 @@ function drawStrip() {
       click: () => { if (isx) { send("w_mark", lt, lc); for (const st of lockSet.size ? lockSet : [lockStep]) send("w_lockdel", lt, lc, st, 0, -1); say("EVERY LOCK TAKEN OFF " + lockWords() + "."); } else send("w_unlock", sel.t, -1); } });     // (a strip's: off its own clip's steps, 268)
   } else if (pages > 1) {                               // a clip longer than a bar: which bar the steps are, and the way to the others
     text(4, y + 5, isx ? SNAME[strip].slice(0, 9) : "CLIP " + (sel.c + 1), isx ? c : INK);
-    const go = (d) => { stepPg = Math.max(0, Math.min(pages - 1, pg + d)); pgFollow = false; }, lab = (pg + 1) + "/" + pages;
+    const go = (d) => { pageTo(Math.max(0, Math.min(pages - 1, pg + d))); }, lab = (pg + 1) + "/" + pages;
     hbtn(4, y + 15, 11, "<", { tip: "The bar before. The steps stop following the playhead", click: () => go(-1) });
     hbtn(45, y + 15, 11, ">", { tip: "The next bar. The steps stop following the playhead", click: () => go(1) });
-    const ov = hit(16, y + 15, 28, 11, { tip: "Bar " + (pg + 1) + " of " + pages + " is shown" + (pgFollow ? ", following the playhead. Click to stay on this bar" : ". Click to follow the playhead again"), click: () => { pgFollow = !pgFollow; } });
+    const ov = hit(16, y + 15, 28, 11, { tip: "Bar " + (pg + 1) + " of " + pages + " is shown" + (pgFollow ? ", following the playhead. Click to stay on this bar" : ". Click to follow the playhead again"), click: () => { followFlip(); } });
     text(16 + ((28 - tw(lab)) >> 1), y + 17, lab, ov ? INK : pgFollow ? c : DIM);
   } else if (isx) { text(4, y + 5, SNAME[strip].slice(0, 9), c); text(4, y + 16, sclipName(strip, lc).slice(0, 9), DIM); }      // (a strip's name, its clip's)
   else { text(4, y + 5, "CLIP " + (sel.c + 1)); if (kit) text(4, y + 16, padLabel(row).slice(0, 9)); else { const hd = handOf(sel.t).map((q) => q[0]); g.save(); g.beginPath(); g.rect(0, y, x0 - 4, 30); g.clip(); htext(4, y + 16, hd.length > 1 ? chordOf(hd) : noteName(hd[0]), c); g.restore(); } }     // the notes in hand, named where 'STEPS' was (docs/mockups/28-seq-step-chords.png)
@@ -652,6 +654,7 @@ function padWatch() {
   for (let l = 0; l < NPAD; l++) { const n = L[l * 8 + 7]; if (!fresh && n !== padSeen.n[l]) padAt[l] = performance.now(); padSeen.n[l] = n; }
   if (fresh) { padSeen.t = sel.t; padAt.fill(0); }
 }
+function padRectsNone() { padRects = []; }
 let padRects = [], rackBank = 0, rackSeen = -1, bankWait = { b: -1, t: 0 };
 const CMDKEY = /Mac|iPhone|iPad/.test(navigator.platform || "") ? "Cmd" : "Ctrl";
 // A pad let go over another: the two change places, so one let go over an empty pad has moved; with Alt held the other
@@ -666,12 +669,12 @@ function padDrop(t, from) {
     if (fit <= 0) return say("PAD " + (to + 1) + " HOLDS EIGHT LAYERS, WHICH IS ALL A PAD HOLDS.");
     send("w_padstack", t, from, to); ui.lay = true; keep();
     say("PAD " + (from + 1) + " " + a + " ADDED TO PAD " + (to + 1) + (was ? " " + was : "") + ": " + fit + (fit === 1 ? " LAYER" : " LAYERS") + " MORE, " + (have + fit) + " IN ALL" + (fit < src ? ". " + (src - fit) + " FOUND NO ROOM" : "") + ". PAD " + (from + 1) + " STAYS AS IT WAS. THIS CANNOT BE UNDONE.");
-    lastPitch = 36 + to; send("w_padsel", t, to);
+    noteIs(36 + to); send("w_padsel", t, to);
     return;
   }
   if (altHeld) { send("w_padcopy", t, from, to); say("PAD " + (from + 1) + " " + a + " COPIED TO PAD " + (to + 1) + (was ? ", IN PLACE OF " + was + ". UNDO BRINGS IT BACK" : "") + "."); }
   else { send("w_padswap", t, from, to); say(was ? "PAD " + (from + 1) + " " + a + " AND PAD " + (to + 1) + " " + was + " CHANGED PLACES." : a + " MOVED TO PAD " + (to + 1) + "."); }
-  lastPitch = 36 + to; send("w_padsel", t, to);
+  noteIs(36 + to); send("w_padsel", t, to);
 }
 // A pad baked (docs/M0-AUDIT.md 84, 85): the engine strikes it once, writes down what sounds, and puts that one
 // sound on the pad in place of its layers. BAKE is the pad by itself; BAKE + FX is everything that sounds, through the
@@ -681,6 +684,7 @@ let padBaking = null;                                   // { t, pad, fx, was, at
 // A question before a change that is more than it looks (7.4): a box over everything, its words, and two buttons.
 // { title, words, yes, no, go }. Escape or a click away is NO
 let askBox = null;
+function askLetGo() { askBox = null; }
 function ask(title, words, yes, go) { askBox = { title, words, yes, no: "CANCEL", go }; say(words + " PRESS " + yes + " OR " + askBox.no + "."); }
 function drawAskBox() {
   const q = askBox, w = 220, lines = wrapWords(q.words, w - 8), h = 14 + lines.length * 9 + 20, x = (FW - w) >> 1, y = Math.max(SY, (H - STAT - h) >> 1), c = tcol(sel.t);
@@ -693,6 +697,7 @@ function drawAskBox() {
   button(x + w - 4 - 50, by, 50, 12, q.no, false, { tip: "Nothing changes. Escape does the same", click: no });
   button(x + w - 4 - 50 - 4 - 60, by, 60, 12, q.yes, true, { tip: q.words, click: () => { askBox = null; q.go(); } }, c);
 }
+function bakeLetGo() { bakeWin = null; }
 let bakeWin = null;                                     // { t, pad }: the window is open for that pad
 const bakeOpt = { fx: false, vel: 100, stereo: true, tail: -1, fresh: false };       // what was chosen last: kept while the page is open. tail: seconds, under 0 until it is silent
 const BAKE_TAIL_S = 10;
@@ -714,9 +719,9 @@ function padBakeWatch() {                               // the baked sound has a
   if (padSig(q.t, to) === q.was) { if (performance.now() - q.at > 50000) { padBaking = null; say("PAD " + (q.pad + 1) + " WAS NOT BAKED."); } return; }
   padBaking = null;
   q.ats.forEach((s) => userSamples.delete(q.t + ":" + s));
-  keepSamples(); dirty = true;
+  keepSamples(); keepSoon();
   if (!engine) node.port.postMessage({ sound: { t: q.t, slot: to } });      // with the engine in this page the new sound is fetched, since nothing else holds it
-  if (q.dest >= 0) { if (q.t === sel.t) { rackBank = q.dest >> 4; lastPitch = 36 + q.dest; send("w_padsel", q.t, q.dest); } return say("PAD " + (q.pad + 1) + " " + q.name + " BAKED ONTO PAD " + (q.dest + 1) + (q.fx ? " WITH ITS EFFECTS: THAT PAD GOES PAST THE TRACK'S EFFECTS" : "") + ". PAD " + (q.pad + 1) + " IS AS IT WAS. UNDO EMPTIES PAD " + (q.dest + 1) + " AGAIN."); }
+  if (q.dest >= 0) { if (q.t === sel.t) { rackBank = q.dest >> 4; noteIs(36 + q.dest); send("w_padsel", q.t, q.dest); } return say("PAD " + (q.pad + 1) + " " + q.name + " BAKED ONTO PAD " + (q.dest + 1) + (q.fx ? " WITH ITS EFFECTS: THAT PAD GOES PAST THE TRACK'S EFFECTS" : "") + ". PAD " + (q.pad + 1) + " IS AS IT WAS. UNDO EMPTIES PAD " + (q.dest + 1) + " AGAIN."); }
   if (q.t === sel.t && q.pad === curPad()) layChoose(q.t, q.pad, 0);
   say("PAD " + (q.pad + 1) + " " + q.name + " BAKED" + (q.fx ? " WITH ITS EFFECTS: IT GOES PAST THE TRACK'S EFFECTS NOW" : "") + ". IT IS ONE SOUND NOW, IN A SAMPLER. UNDO BRINGS BACK WHAT IT HELD.");
 }
@@ -725,6 +730,7 @@ function padBakeWatch() {                               // the baked sound has a
 // so a moment later they are made to: every sound of a kit that is the page's is fetched again, and a copy kept for a
 // place that holds no such sound now is let go.
 let resyncAt = 0;
+function resyncSoon(ms = 300) { resyncAt = performance.now() + ms; }
 function padsResync() {
   if (!resyncAt || performance.now() < resyncAt || !model) return;
   resyncAt = 0;
@@ -739,7 +745,7 @@ function padsResync() {
     for (const q of [...userSamples.values()]) if (q.t === t && !mine.has(q.slot)) userSamples.delete(t + ":" + q.slot);
     mine.forEach((slot) => node.port.postMessage({ sound: { t, slot } }));
   });
-  keepSamples(); dirty = true;
+  keepSamples(); keepSoon();
 }
 // The project's colours, as the Move names and lights them (core/ctl.c, FD_PROJ_RGB)
 const PROJ_COL = ["NONE", "RED", "ORANGE", "AMBER", "YELLOW", "LIME", "GREEN", "MINT", "CYAN", "SKY", "BLUE", "INDIGO", "PURPLE", "PINK", "ROSE", "WHITE"];
@@ -778,7 +784,7 @@ function grabWatch() {                                  // the grabbed sound has
   const q = grabWait;
   if (!q || !model) return;
   if (grabSig(q.t, q.place) === q.was) { if (performance.now() - q.at > 4000) grabWait = null; return; }
-  grabWait = null; dirty = true;
+  grabWait = null; keepSoon();
   if (!engine) node.port.postMessage({ sound: { t: q.t, slot: q.place } });       // with the engine in this page nothing else holds it
   const bars = q.bars === 1 ? "THE LAST BAR" : "THE LAST " + q.bars + " BARS", kept = engine ? " IT IS STORED IN THE PROJECT'S FOLDER ON " + engineName() + "." : "";
   if (q.c >= 0) {
@@ -898,7 +904,7 @@ function drawRack(bx, by, t, cur, ox) {
     const over = hit(x, y, PW - 1, PH - 1, { tip: "Pad " + (l + 1) + ", " + noteName(36 + l) + ": " + (recing ? "RECORDING INTO IT. Press record, or R, to end it; the pad then holds what was recorded. " : "") + (k.needs ? k.needs + ": a device this project names that is not loaded here. It is kept in the project as it was and plays nothing. " : "") + (k.empty ? "empty. Drop a sound on it from the browser, or carry another pad here. Press to choose it. Right-click to record into it"
         : name + (k.lays > 1 ? ", " + k.lays + " layers in " + PMODE[k.mode].toLowerCase() + " mode" : (k.src === 2 ? ", an instrument from outside" : ", a drum " + (k.src ? "synth" : "sampler"))) + (!k.src && missing(t, l) ? ". ITS SOUND IS MISSING, and a starter sound plays instead: load it again, or File > Find missing sounds" : "") + routed + ". Press to choose it" + (ui.padHear ? ", and hear it: Pad Preview is on" : "; its triangle plays it") + ". Drag it onto another pad to move it, with Alt held to copy it, or with " + CMDKEY + " held to add it to that pad as more layers. Right-click to bake it into one sound. Delete empties it"),
       menu: (pt) => padMenu(pt, t, l),
-      start: () => { chooseDevice("rack"); itemLetGo(); if (l !== cur && ui.lay) say(layWords(t, l)); lastPitch = 36 + l; send("w_padsel", t, l); if (!k.empty && ui.padHear) { trig = now; send("w_pad", t, 36 + l, 100); } return 0; },
+      start: () => { chooseDevice("rack"); itemLetGo(); if (l !== cur && ui.lay) say(layWords(t, l)); noteIs(36 + l); send("w_padsel", t, l); if (!k.empty && ui.padHear) { noteFlash(); send("w_pad", t, 36 + l, 100); } return 0; },
       drag: () => { if (!k.empty) carryUp({ label: name, pad: l }); }, drop: () => { if (carry && carry.pad === l) padDrop(t, l); },
       end: () => { carryLetGo(); if (!k.empty && ui.padHear) send("w_pad", t, 36 + l, 0); } });
     padRects.push({ l, x: ox + x, y, w: PW - 1, h: PH - 1 });
@@ -937,7 +943,7 @@ function drawRack(bx, by, t, cur, ox) {
      [">", false, c, ". Press to hear it, for as long as it is held", null],
      ["S", k.solo, ACC.dev, k.solo ? " is soloed. Click to let the other pads back in" : ". Click to hear it alone among the kit's pads", () => { send("w_padsolo", t, l, k.solo ? 0 : 1); say("PAD " + (l + 1) + " " + name + (k.solo ? " NO LONGER SOLOED." : " SOLOED: THE OTHER PADS ARE SILENT.")); }]].forEach(([ch, on, hue, tip, click], j) => {
       const sx = cx + 1, sy = y + 1 + j * 9, o2 = hit(sx, sy, 10, 9, click ? { tip: "Pad " + (l + 1) + " " + name + tip, click }
-        : { tip: "Pad " + (l + 1) + " " + name + tip, start: () => { trig = now; send("w_pad", t, 36 + l, 100); return 0; }, end: () => send("w_pad", t, 36 + l, 0) });
+        : { tip: "Pad " + (l + 1) + " " + name + tip, start: () => { noteFlash(); send("w_pad", t, 36 + l, 100); return 0; }, end: () => send("w_pad", t, 36 + l, 0) });
       const lit = on || (!click && sounding), pen = lit ? PAPER : k.heard ? fade(PAPER, o2 ? 1 : 0.55) : o2 ? INK : GREY;
       if (on) fillr(sx + 1, sy + 1, 8, 8, hue);         // off: a plain mark on the pad. On: a block of its own colour. Under the pointer: outlined
       else if (o2) fillr(sx + 1, sy + 1, 8, 8, k.heard ? tint(c, 0.45) : fade(INK, 0.3));      // a lighter tile of the pad's own colour, the mark dark on it (the owner, docs/M0-AUDIT.md 90)
@@ -953,6 +959,8 @@ function drawHollow(bx, by, t, pad, slot = pad) {       // the device of a pad, 
   text(bx + 4, by + 6, lay ? "THIS LAYER HOLDS NOTHING." : "THIS PAD HOLDS NOTHING.", DIM);
   button(bx + 4, by + 22, 76, 12, "DRUM SYNTH", false, { tip: "Put a drum synth on " + slotWords(t, slot).toLowerCase(), click: () => { send("w_padsrc", t, slot, 1, pad % 8); say(slotWords(t, slot) + " HOLDS A DRUM SYNTH."); } });
 }
+let scrollX = 0;                                        // how far along the rack is drawn from
+function rackToStart() { scrollX = 0; }
 const drawBar = () => inFace(SILKF, drawBarIn);          // the words on a device are Silkscreen's
 function drawBarIn() {
   // Every device is made for one height, DEVH, and keeps it: a taller panel does not stretch them. A panel tall
@@ -1014,7 +1022,7 @@ function drawBarIn() {
           click: () => openMenu(mouse.x, mouse.y + 8, "DIRECTION", DIRN.map((nm, k) => ({ label: nm, on: k === dir, tip: "Its steps play " + DIRWORD[k], pick: () => { send("w_set", t, 1, 11, k); say(clipName(t, sel.c) + " OF " + name + " PLAYS " + DIRWORD[k].toUpperCase() + "."); } }))) });
         if (st === 0) {                               // FOLLOW: the steps turn the page with the playhead (docs/mockups/31-seq-step-editor.png)
           const fx = xr - w - 2 - 44, ov = hit(fx, ty, 42, 9, { tip: "Follow is " + (pgFollow ? "on: the steps turn the page with the playhead. Click to stay on this page" : "off: the page shown stays. Click to follow the playhead again"),
-            click: () => { pgFollow = !pgFollow; say(pgFollow ? "FOLLOW ON: THE STEPS TURN THE PAGE WITH THE PLAYHEAD." : "FOLLOW OFF: THE PAGE SHOWN STAYS."); } });
+            click: () => { followFlip(); say(pgFollow ? "FOLLOW ON: THE STEPS TURN THE PAGE WITH THE PLAYHEAD." : "FOLLOW OFF: THE PAGE SHOWN STAYS."); } });
           rect(fx, ty, 42, 9, pgFollow ? c : PAPER); box(fx, ty, 42, 9, ov ? INK : pgFollow ? c : GREY); text(fx + ((42 - tw("FOLLOW")) >> 1), ty + 1, "FOLLOW", pgFollow ? PAPER : ov ? c : INK);
           // Step Preview: an icon alone, the small loudspeaker Pad Preview has; lit in the track's colour when on
           const on = !!ui.stepHear, bx = fx - 14, oh = hit(bx - 1, ty, 12, 10, { tip: on ? "Step Preview is on: a step chosen is heard once, as it would play. Click to switch it off" : "Step Preview is off: a step chosen is not heard. Click to hear each step as it is chosen, as a step held on the Move is",
@@ -1055,7 +1063,7 @@ function drawBarIn() {
         click: () => addDeviceMenu(t, mouse.x, mouse.y) }), { help: helpText("track:empty") }));
     }
     else if (T.type === 0) {                          // a synth: its presets on the header; its swap lists the other synths
-      const e = T.engine, tools0 = smpLike(T) ? (xr, ty) => { hbtn(xr - 30, ty, 30, "LOAD", { tip: "Load a sound file for this ELASTICAT to read. Or drop one on the page, or click a sound in the browser", click: () => { pickNew = false; picker.click(); } }); }
+      const e = T.engine, tools0 = smpLike(T) ? (xr, ty) => { hbtn(xr - 30, ty, 30, "LOAD", { tip: "Load a sound file for this ELASTICAT to read. Or drop one on the page, or click a sound in the browser", click: () => { pickSound(); } }); }
         : (NPRE[e] || 1) < 2 ? null : (xr, ty) => {       // an instrument with one sound has no presets to step through
         hbtn(xr - 12, ty, 12, ">", { tip: "Next sound of this instrument's own: " + PRESETS[e][(T.preset + 1) % NPRE[e]], click: () => send("w_engine", t, e, (T.preset + 1) % NPRE[e]) });
         hbtn(xr - 26, ty, 12, "<", { tip: "The sound before: " + PRESETS[e][(T.preset + NPRE[e] - 1) % NPRE[e]], click: () => send("w_engine", t, e, (T.preset + NPRE[e] - 1) % NPRE[e]) });
@@ -1064,7 +1072,7 @@ function drawBarIn() {
       const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (devName(t) || sound[1] || "") + (isQuartet(t) && qtFlip.has(t) ? "  PATCH SIDE" : "");      // ("PATCH SIDE" in the title: 11.10)
       fits(Math.max(sp.w, tw(stitle) + (tools0 || isQuartet(t) ? 146 : 68)) + sideW());
       const big = isZones(t) ? { open: bigKey === "src", what: BIGS.zones.what, toggle: () => bigToggle("src") } : isQuartet(t) ? { open: bigKey === "src", what: BIGS.quartet.what, toggle: () => bigToggle("src") } : isJune(t) ? { open: bigKey === "src", what: BIGS.june.what, toggle: () => bigToggle("src") } : isWaves(t) ? { open: bigKey === "src", what: BIGS.waves.what, toggle: () => bigToggle("src") } : isStrum(t) ? { open: bigKey === "src", what: BIGS.strum.what, toggle: () => bigToggle("src") } : isEvil(t) ? { open: bigKey === "src", what: BIGS.evil.what, toggle: () => bigToggle("src") } : smpLike(T) ? { open: elBig, what: "the sound drawn as wide as the page, with a key under each slice and the loop's keys",
-        toggle: () => { bigShut(); if (elBig) elClose(); else elBig = true; say(elBig ? "LARGE VIEW: THE SOUND, ITS SLICES AND THE KEYS THAT PLAY THEM." : "LARGE VIEW CLOSED."); } } : null;
+        toggle: () => { bigShut(); if (elBig) elClose(); else elOpen(); say(elBig ? "LARGE VIEW: THE SOUND, ITS SLICES AND THE KEYS THAT PLAY THEM." : "LARGE VIEW CLOSED."); } } : null;
       const tools = isQuartet(t) ? (xr, ty) => {          // QUARTET: FRONT / FLIP in the header beside EXPAND (11.10), its sounds' < > before it
         const fl = qtFlip.has(t);
         hbtn(xr - 38, ty, 38, fl ? "FRONT" : "FLIP", { tip: fl ? "Back to the front: its knobs and pictures" : "Turn it over: its patch side, the points for cables", click: () => { fl ? qtFlip.delete(t) : qtFlip.add(t); say(fl ? "QUARTET'S FRONT." : "QUARTET'S PATCH SIDE: DRAG FROM A POINT TO A POINT OF THE OTHER KIND FOR A CABLE."); } });
@@ -1083,7 +1091,7 @@ function drawBarIn() {
         if (drum) {
           hbtn(xr - 12, ty, 12, ">", { tip: "Next drum sound", click: () => send("w_padsrc", t, slot, 1, (di + 1) % 8) });
           hbtn(xr - 26, ty, 12, "<", { tip: "Previous drum sound", click: () => send("w_padsrc", t, slot, 1, (di + 7) % 8) });
-        } else hbtn(xr - 30, ty, 30, "LOAD", { tip: "Load a sound file into this " + (layered ? "layer" : isKit ? "pad" : "sampler") + ". Or drop one on the page", click: () => { pickNew = false; picker.click(); } });
+        } else hbtn(xr - 30, ty, 30, "LOAD", { tip: "Load a sound file into this " + (layered ? "layer" : isKit ? "pad" : "sampler") + ". Or drop one on the page", click: () => { pickSound(); } });
       };
       const hollow = isKit && !!k.empty, title = (layered ? "LAYER " + (li + 1) + "  " : isKit ? "PAD " + (pad + 1) + "  " : "SAMPLER  ") + (hollow ? "EMPTY" : k.name.slice(0, 12));
       // The rack and what its chosen pad holds are one thing, drawn glued as Live draws them: the sides that meet are
@@ -1106,7 +1114,7 @@ function drawBarIn() {
           const pc = on ? PAPER : ov ? INK : DIM; rect(xr - 9, ty + 4, 2, 3, pc); rect(xr - 7, ty + 3, 1, 5, pc); rect(xr - 6, ty + 2, 1, 7, pc); rect(xr - 4, ty + 4, 1, 3, pc); if (on) rect(xr - 3, ty + 3, 1, 5, pc); },      // a small loudspeaker
         help: helpText("kit:pads") }) - 5);
       if (isKit && ui.lay && !shut[fkey("rack")]) x += layStrip(x, y, h, 3, t, pad) - 1;     // the chosen pad's layers, between the pads and the chosen layer's device
-      else layRects = [];
+      else layRectsNone();
       add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : hollow || shut[fkey("sound")] ? 0 : 2, help: hollow ? (layered ? helpText("pad:emptylayer") : helpText("pad:empty"))
         : helpText("inst:" + catPanel(devAt(t, 2))),       // the instrument's, or a pad's sampler or drum synth (web/js/help.js)
         swap: !isKit ? () => instSwap(t) : () => [{ label: "DRUM SAMPLER", on: !drum, tip: "A sample on this " + (layered ? "layer" : "pad"), pick: () => send("w_padsrc", t, slot, 0, pad % 8) },

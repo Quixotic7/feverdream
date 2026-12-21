@@ -105,7 +105,7 @@ function instList(place, rel) {                         // a folder's instrument
   return libCache.get(key);
 }
 function multiRows() {                                  // the browser's MULTISAMPLE: what is kept in this browser, and the libraries of the engine's host
-  const list = [], go = (to) => () => { mnav = to; bscroll = 0; };
+  const list = [], go = (to) => () => { mnav = to; browTop(); };
   if (mnav.place >= 0 && !instLibs[mnav.place]) mnav = { place: -1, rel: "" };
   if (mnav.place < 0) {
     if (!engine) list.push({ label: "LOAD A FOLDER", kind: "an instrument's folder, from this computer", icon: "folder", pin: true,
@@ -348,7 +348,7 @@ function zMapMenu(t) {
   const Z = zonesOf(t), zs = Z.zones, n = zs.length, c = zs[Z.sel];
   const lo0 = n ? Math.min(...zs.map((q) => q.z[ZF.LO] | 0)) : 36, hi0 = n ? Math.max(...zs.map((q) => q.z[ZF.HI] | 0)) : 96;
   openMenu(mouse.x, mouse.y, "ZONES", [
-    { label: "ADD A SAMPLE...", tip: "Choose a sound file: it becomes a zone. Sounds from the browser are clicked there", pick: () => { pickNew = false; picker.click(); } },
+    { label: "ADD A SAMPLE...", tip: "Choose a sound file: it becomes a zone. Sounds from the browser are clicked there", pick: () => { pickSound(); } },
     ...(n > 1 ? [{ label: "SPREAD EVENLY", tip: "The zones laid side by side over " + noteName(lo0) + " to " + noteName(hi0) + " in the order of their roots, each as wide as the others; their roots stay", pick: () => {
       const order = zs.map((q, i) => i).sort((a, b) => (zs[a].z[ZF.ROOT] - zs[b].z[ZF.ROOT]) || a - b), span = (hi0 - lo0 + 1) / n;
       order.forEach((i, k) => { const a = Math.round(lo0 + k * span), b = Math.max(a, Math.round(lo0 + (k + 1) * span) - 1); send("w_zone", t, 0, i, ZF.LO, a); send("w_zone", t, 0, i, ZF.HI, b); });

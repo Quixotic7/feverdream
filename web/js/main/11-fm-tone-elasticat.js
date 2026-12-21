@@ -332,6 +332,7 @@ function elWave(x, py, W, wh, snd, big) {
 // the mixer, as Live's Wavetable opens upward. The same picture, as wide as the page; under each slice the key that
 // plays it, or under the loop its loop keys; and what is set most while cutting a sound up
 let elBig = false;
+function elOpen() { elBig = true; }
 const elHeld = new Map();                               // the keys of the large view held down by Shift or Cmd: pitch to the track they play
 let elPress = null;                                     // the press that is in the picture now
 const bigWin = { a: 0, b: 0 };                          // the stretch the large view shows, told to the engine, which sends its outline (S.wave2)
@@ -365,7 +366,7 @@ function drawElastiBig() {
     const U = (i) => G.slices ? G.lo + (G.hi - G.lo) * G.cutAt(i) : G.rs + (G.re - G.rs) * i / n, kx = (i) => x + G.X(U(i));
     const keyAt = (mx, near) => { for (let i = 0; i < n; i++) if (mx >= kx(i) && mx < kx(i + 1) + (i === n - 1 ? 1 : 0)) return i; return near ? (mx < kx(0) ? 0 : n - 1) : -1; };
     const what = loopKeys ? "Loop key " : "Slice ", WHAT = loopKeys ? "LOOP KEY " : "SLICE ";
-    const down = (k) => { trig = now; lastPitch = 36 + k; send("w_pad", t, 36 + k, 100); }, up = (k) => send("w_pad", t, 36 + k, 0);
+    const down = (k) => { notePlayed(36 + k); send("w_pad", t, 36 + k, 100); }, up = (k) => send("w_pad", t, 36 + k, 0);
     const lockTo = (a, b, again) => {                   // a step is chosen: the key is put on it (again: the press is being dragged on)
       if (loopKeys) {
         // the same key again, as on Elasticat: the lock stays on the start alone, and the loop ends where it does on the other steps
@@ -456,7 +457,7 @@ function drawElasti(x, y) {
         menu: () => openMenu(mouse.x, mouse.y, "SOUND " + (i + 1) + (has ? "  " + nm : ""), [
           ...(has ? [{ label: "FIND IN BROWSER", tip: "Open the browser at the folder this sound's file lies in, with it chosen", pick: () => soundFind({ t: sel.t, slot: i, path: pool[i], name: nm }) }] : []),
           ...(has && i > 0 ? [{ label: "EMPTY THIS PLACE", tip: "The place holds nothing again. A step locked to it then plays the sound that was playing", pick: () => { send("w_builtin", sel.t, i, 16); say("SOUND " + (i + 1) + " HOLDS NOTHING NOW."); } }] : []),
-          { label: "LOAD A FILE HERE", tip: "Choose a sound file from this computer for this place. It becomes the one ELASTICAT reads", pick: () => { send("w_setinst", sel.t, instOf(sel.t, 2), 115, i + 1); pickNew = false; picker.click(); } }]) });
+          { label: "LOAD A FILE HERE", tip: "Choose a sound file from this computer for this place. It becomes the one ELASTICAT reads", pick: () => { send("w_setinst", sel.t, instOf(sel.t, 2), 115, i + 1); pickSound(); } }]) });
       fillr(cx, cy, 13, 15, on ? INK : ov ? GREY : has ? fade(c, 0.45) : OFF);
       if (i === own && !on) { rect(cx, cy, 13, 1, c); rect(cx, cy + 14, 13, 1, c); }      // the track's own, while a step's lock shows another
       text(cx + (i < 9 ? 4 : 1), cy + 5, String(i + 1), on ? PAPER : has ? INK : DIM);

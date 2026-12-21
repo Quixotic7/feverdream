@@ -74,11 +74,17 @@ g.imageSmoothingEnabled = false;
 let t0 = performance.now();
 let zHandAt = -1e9;
 let lastSet = null;      // the last value turned: { t, dv, id }
-let sel = { t: 0, c: 0 }, said = "";
+let sel = { t: 0, c: 0 };
 let clip = null;                                        // the part of the screen being drawn in, a list that scrolls or a rack: what is outside it cannot be pressed. null: the whole of it
 function clipTo(r) { const was = clip; clip = r; return was; }      // as inkTo
 
-let scrollX = 0, shut = {}, lastPitch = 48, lockStep = -1, showMaster = false;
+let shut = {}, lastPitch = 48, lockStep = -1, showMaster = false;
+let trig = 0;                                           // when a note was last heard: the pictures' playheads start from it
+function noteIs(p) { lastPitch = p; }                   // the note the next step gets, and a kit's lane: chosen, not heard
+function noteFlash(at = now) { trig = at; }
+function notePlayed(p) { noteIs(p); noteFlash(); }      // chosen and heard
+function lockLast(s) { lockStep = s; }                  // one of the chosen steps made the one whose locks the knobs show
+function originTo(x) { OX = x; }                        // where the part being drawn starts, from the left
 let strip = -1;                                         // the strip the lower part is (showMaster then), else -1
 let SQS = -1;                                           // the strip whose steps and SEQ are shown, else -1 (05-session.js, "A strip sequences as a track does")
 function stripShown(s) { strip = s; showMaster = true; SQS = s; }      // (its steps with it, as select: T4, 318)
@@ -481,7 +487,7 @@ const send1 = (f, ...a) => {
   node.port.postMessage({ id, name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: flags ?? gest.flags(m.name, m.k) }, m.blob ? [m.blob.buffer] : []);
   if (QUIET.has(f)) return;
   if (proj.kitTry && t === proj.kitTry.t && !(KIT_HEAR_OK.has(f) && !(f === "w_kitload" && a[4])) && !(m.name === "PARAM_SET" && [0, 1, 2].some((q) => sxDv(q, dv)))) { const k = proj.kitTry; kitTryEnd(true); say("KIT " + k.name + " KEPT ON " + trackName(t) + ": IT WAS CHANGED. UNDO BRINGS BACK THE PADS IT HAD."); }      // a kit being heard, changed: it is kept (docs/M0-AUDIT.md 134); a return's or the master's value, sent on the chosen track's address, is not the kit track's (305)
-  dirty = true;                                         // kept in this browser a moment later
+  keepSoon();                                         // kept in this browser a moment later
   if (f === "w_builtin" || f === "w_padsrc" || f === "w_padclear" || f === "w_padfile") dropSample(a[0], a[1]);     // the pad holds something else now: its sound file is let go
   if (f === "w_padswap" || f === "w_padcopy") {         // a pad moved or copied: the sound file this page keeps for it goes too
     const ka = a[0] + ":" + a[1], kb = a[0] + ":" + a[2], qa = userSamples.get(ka), qb = userSamples.get(kb);

@@ -11,6 +11,9 @@ let bscroll = 0, bsel = "", bseek = "", carry = null, bseen = false;
 // has been read; chosen by the arrow keys, as little as will do
 function browChoose(key) { bsel = key; }
 function browSeek(key) { bsel = bseek = key; }
+function browPlace(n) { bplace = n; }                   // which of the places samples are in
+function browFindNone() { bfind = ""; }
+function browTop() { bscroll = 0; }
 function browStep(key) { bsel = bkeep = key; }
 function carryUp(what) { carry = what; }               // something is carried: its label, and what it is
 function carryLetGo() { carry = null; }
@@ -278,7 +281,7 @@ async function fetchMoveKit(rel, label) {
 }
 async function loadMoveKit(rel, label, t) {
   if (tr(t).type !== 2) return say(trackName(t) + " IS NOT A KIT. A KIT GOES ON A KIT TRACK.");
-  const seq = ++kitSeq, k = await fetchMoveKit(rel, label);
+  const seq = kitSeqNext(), k = await fetchMoveKit(rel, label);
   if (k && seq === kitSeq) loadKit(k, t);
 }
 async function loadFar(t, url, file, label) {           // a file of the Move's, from a page whose engine is here: fetched, then loaded as this computer's own would be
@@ -593,14 +596,14 @@ function drawHear(x, y, w, h, c, it) {                  // the player: the thing
 function browserDrop(it, t, s) {
   if (s >= 0) { selectStrip(s); return loadOn(it, sxT(s)); }     // a return's or the master's column, or its lane shown: onto it, as its menu's LOAD; what it cannot hold refused in words (BETA-18-REVIEW C12, B12, 297)
   if (t < 0) return; const at = t === sel.t ? (it.kind === "midi effect" ? mfxAt() : insertAt()) : -1, pr = t === sel.t && padRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
-  if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); layChoose(t, pr.l, 0); }       /* let go over a pad of the drum rack: that pad takes it, as its first layer */
+  if (pr) { noteIs(36 + pr.l); send("w_padsel", t, pr.l); layChoose(t, pr.l, 0); }       /* let go over a pad of the drum rack: that pad takes it, as its first layer */
   const padish = it.kind === "sample" || it.kind === "drum synth" || (it.tag === "PAD" && String(it.kind).endsWith(" preset"));
   const lr = t === sel.t && !pr && padish && layRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
   if (lr) { chooseDevice("sound"); if (lr.i < 0) { if (layNew(t, lr.pad) < 0) return; } else layChoose(t, lr.pad, lr.i); }       /* let go over a layer of the chosen pad: that layer takes it; over the row past the last, it is one more layer */
   if (it.kind === "sample" && tr(t).type === 3) {       // onto an audio track: where it is let go, a slot, an item or a place on the timeline (565)
     const q = audioSpot(t);
     if (!q) return say(arrange ? WRITING_WHY.toUpperCase() + "." : "THAT SLOT OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PUT IN IT.");
-    spotNow = q; loadOn(it, t, at); spotNow = null; return;
+    atSpot(q, () => loadOn(it, t, at)); return;
   }
   if (t !== sel.t || showMaster) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); loadOn(it, t, at);
 }

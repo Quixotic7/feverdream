@@ -281,7 +281,6 @@ function fader(dv, p, x, y, label) {
 // A panel's main values are set by dragging on its picture, which moves as the sound does; a choice is a row of
 // words; what is left is a few knobs or faders beside it. The pictures read the track's own signal (S.scope), the
 // sub synth's newest voice (S.live) and a sample's outline (S.wave).
-let trig = 0;
 const WV = ["SAW", "SQR", "TRI", "SIN"], RATIOS = [0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14], TAU = Math.PI * 2;   // grey for lines; a lighter one for words
 const fr = (t) => t - Math.floor(t), val = (p) => Math.round(p.min + p.v * (p.max - p.min));
 const OSC = (w, t, pw) => w === 0 ? 2 * t - 1 : w === 1 ? (t < pw ? 1 : -1) : w === 2 ? 4 * Math.abs(t - 0.5) - 1 : Math.sin(2 * Math.PI * t);
@@ -829,7 +828,7 @@ async function soundWav(q) {                            // the sound as a WAV fi
 }
 const ownSounds = () => { const seen = new Set(), out = []; if (model) for (const r of refsOf(model)) if (/^(page|proj):/.test(r.ref) && !seen.has(r.ref)) { seen.add(r.ref); out.push(r); } return out; };      // the sounds the open project keeps itself, each once
 function soundFind(q) {                                 // the browser opened where the sound lies, with it chosen
-  const show = (place, folder, label) => { ui.bopen = true; browseTo("SAMPLES"); bplace = place; if (place) bpath[place] = folder; bfind = ""; bfilt.SAMPLES = { dev: "", tag: "", stars: 0 }; browSeek("sample" + label); keep();
+  const show = (place, folder, label) => { ui.bopen = true; browseTo("SAMPLES"); browPlace(place); if (place) bpath[place] = folder; browFindNone(); bfilt.SAMPLES = { dev: "", tag: "", stars: 0 }; browSeek("sample" + label); keep();
     say(label + " IS IN " + LIBS[place].name + (folder ? ", IN " + folder.toUpperCase() : "") + "."); };
   if (q.path.startsWith("builtin:")) return show(0, "", q.name);
   for (const p of [0, 1]) {
@@ -840,7 +839,7 @@ function soundFind(q) {                                 // the browser opened wh
   say(q.name + " IS NOT IN A LIBRARY THE BROWSER SHOWS.");
 }
 function soundEdit(q, what) {
-  send("w_sedit", q.t, q.slot, what); resyncAt = performance.now() + 300;
+  send("w_sedit", q.t, q.slot, what); resyncSoon();
   say(what ? "MAKING " + q.name + " AS LOUD AS IT CAN BE. THE NEW SOUND IS THE PROJECT'S OWN; UNDO BRINGS BACK THE OLD." : "TRIMMING " + q.name + (tr(q.t).type === 0 ? " TO ITS RANGE" : " TO ITS START AND END") + ". THE NEW SOUND IS THE PROJECT'S OWN; UNDO BRINGS BACK THE OLD.");
 }
 function soundMenu(q) {
@@ -869,7 +868,7 @@ async function soundDrop(q, t) {
     if (forProj !== proj) return otherSaid();
     audioInto(t, spot, q.name, (at) => {
       keepFile(t, at, { t, slot: at, name: q.name, data: buf.data.slice(), ch: buf.ch });
-      keepSamples(); dirty = true;
+      keepSamples(); keepSoon();
       send("w_sample", t, at, buf.data, q.name, buf.ch);
     });
   } catch { say("COULD NOT READ " + q.name + "."); }

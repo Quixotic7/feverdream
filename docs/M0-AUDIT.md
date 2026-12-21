@@ -19275,3 +19275,19 @@ that, not what it found.
 The time of a frame, before and after, drawn in turns by the two pages with the processor slowed four times: the middle of 300 times of five frames each, four measures, two of them with
 the pages' places changed. The session 1.00 to 1.08 ms before, 1.02 to 1.06 after; the arranger 1.04 to 1.10 and 1.02 to 1.08; a kit 2.74 to 3.08 and 2.80 to 3.16. The most any view was longer by is 2.6 in 100, the most it
 was shorter by 7.8; the page before measured against itself differs by 2. The limit was 3.
+
+## 633. The rest: no part of the page changes another's variable (refactor phase 3b, step 3, group 5)
+
+The baseline is empty, from 43 variables and 147 places: `part-check` allows no change of another part's variable at all now, but the self-tests'. Nothing had to stay.
+
+- The note last played and its flash (01): `noteIs(p)`, chosen; `notePlayed(p)`, chosen and heard; `noteFlash()`, heard alone. `trig` came from 07 to stand with `lastPitch`.
+- What is kept in the browser: `keepSoon()` (03). A project this page opens or makes: `openedHere(until)` and `trackOneFirst()` (03), which the file and FILE's NEW PROJECT share; `bundleTake()` (04) hands over the sounds
+  a zip came with; `clipForgotten()` (04).
+- Drawing: `originTo(x)` (01), `lowerAt(tab, bar, foot)` and `footAt(y)` (05), `stepsPads`, `padRectsNone` (16), `layRectsNone` (02).
+- The rack and the steps: `rackToStart`, `resyncSoon`, `seqCardOpened` (16), `pageTo(k)` and `followFlip()` (14), `lockLast` (01), `seqLiveNone` (15), `elOpen` (11), `wvOscTo` (10).
+- Presses and keys: `halfIs`, `octBy(d)` and `pickSound(more)`, which opens the picker too (18); `pickIs`, `atSpot(q, load)` (05); `askLetGo`, `bakeLetGo` (16); `devMenuHere`, `kitSeqNext`, `renderCallOff` (04); a list is shut by
+  `listLetGo` (07), which was there. The browser's list: `browPlace`, `browFindNone`, `browTop` (06). Recording: `recStepNow`, `recTurnDone`, `recWhyNone` (02). Words: `tellWords`, `infoAtOnce` (17).
+- Declared in another part now, with the function that changes them: `clipboard`, `bundleIn` (04), `epochOwn` (03), `scrollX` (16), `lastHalf` (18), `said` (17), `trig` (01).
+
+No self-test changed. Twelve pictures as in 603: eleven are the same to the dot; the large view, whose LFO and cables move, is not the same in two runs of the page before either. The page has the same 358 variables as before group 2; 85 of them the self-tests still change, in 731 places, on purpose.
+Its limit is 601's: a change inside a variable (`ui.tab = 1`, `drag.dead = true`, `bpath[1] = folder`) is not seen.

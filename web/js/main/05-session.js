@@ -17,6 +17,8 @@ function rowsWanted() {                                  // every row a track, a
 function showRow(k) { if (k < rowTop) rowTop = k; else if (k >= rowTop + VIS) rowTop = k - VIS + 1; rowTop = Math.max(0, rowTop); }
 let BOT = 0;      // where the lower part ends
 let CW = 68, SCW = 96, ROW = 13, MIXH = 44, MIXY = 0, TABY = 0, BARY = 0, STRIPY = 0, IOH = 0;
+function lowerAt(tab, bar = BARY, foot = STRIPY) { TABY = tab; BARY = bar; STRIPY = foot; }      // its tab row, its devices or clip, and the strip of steps under them
+function footAt(y) { BOT = y; }
 // Where things go in the part right of the browser, W wide. From the bottom: the status line, then the lower part
 // (devices or the clip editor) under its tab row, whose height is the user's (ui.botH); above it the mixer, whose
 // height is the user's too (ui.mixH) or, left alone, whatever the clips do not need; the clips take the rest.
@@ -125,7 +127,7 @@ function selectStrip(s, k) {                            // the lower part become
   const other = strip !== s || !showMaster;             // (another return, or from a track; the one shown chosen again keeps its chosen effect and its lane's place, as select keeps a track's: BETA-18-REVIEW-2 R6, 309)
   if (other || (k != null && k !== sselOf(s))) lockNone();     // (a track's chosen steps are not the strip's: 244; nor another clip's of the same strip, BETA-18-REVIEW C9, 297)
   stripShown(s);
-  if (other) deviceLetGo(), scrollX = 0;
+  if (other) deviceLetGo(), rackToStart();
   if (ui.tab === 2) ui.tab = 0;
   if (k != null && k !== sselOf(s)) send("w_sclip", s, 2, k);
 }
@@ -668,7 +670,7 @@ function fxRackRows(t) {
   return library.kits.filter(fxRack).map((k) => ({ label: k.name + "  EFFECTS", tip: "Your effects rack " + k.name + ": its effects in place of " + fxName(t) + "'s" + (t < 0 ? ", with its macros and modulators" : "; the track keeps its instrument, MIDI effects, macros and modulators") + ". Undo brings these back", pick: () => setTimeout(() => loadFxRack(k, t), 0) }));
 }
 function stripRackBarMenu(s) {                          // a return's or the master's left bar, right-clicked: its effects as a rack (283)
-  devMenuAt = { x: mouse.x, y: mouse.y };
+  devMenuHere();
   const t = sxT(s);
   openMenu(mouse.x, mouse.y, SNAME[s] + " > RACK", [
     ...(fxCount(t) ? [{ label: "SAVE AS A RACK", tip: SNAME[s] + "'s effects, in order, with its macros and modulators, kept under a name as yours: an effects rack, for any track, return or the master. Its mix is not in it", pick: () => saveFxRackAsk(t) }] : []),
@@ -733,6 +735,7 @@ function audioSpot(t) {
 }
 const ownSpot = (t) => ({ c: t === sel.t && !showMaster ? sel.c : 0, why: "chosen" });
 let spotNow = null;                                     // where the sound being let go lands: set by the drop for the load it calls, which takes it at once (takeSpot)
+function atSpot(q, load) { spotNow = q; load(); spotNow = null; }
 function takeSpot(t) { const q = spotNow; spotNow = null; return q || ownSpot(t); }
 // A sound into an audio track where `spot` says. put(place): sends the sound into that place of the track's sixteen. path: what the project would
 // call it; where the track holds that very sound already, that place is used again. The engine then makes the clip, or the timeline's clips, as long
@@ -913,7 +916,6 @@ nameIn.setAttribute("aria-label", "Track name");
 nameIn.style.cssText = "position:absolute;left:0;top:0;width:120px;height:20px;border:0;padding:0;opacity:0;pointer-events:none;font-size:16px";
 document.body.appendChild(nameIn);
 let edit = null;
-let clipboard = null;      // the clip last copied
 // A session clip's name (608): its own name wins; else, for a clip that plays a sound, that sound's name, as its device shows it; "" for
 // neither, where each place puts CLIP n, SLOT n or the number. Nothing is stored: renaming still wins, and a name cleared brings the sound's back
 const clipSound = (t, c) => { const a = model && t >= 0 && t < 8 && clipOf(model, t, c).au, path = a && (model.tracks[t].sounds || [])[a[0] - 1]; return path ? soundName(CAT, path) : ""; };
@@ -998,6 +1000,7 @@ function arrWheelZoom(dy, at, ax) {
   clearTimeout(arrWheel.t); arrWheel.t = setTimeout(() => { const w = arrWheel; arrWheel = null; if (w) arrZoomEnd(w.bw0); }, 300);
 }
 const posWords = (p) => "bar " + (Math.floor(p / 16) + 1) + (p % 16 ? ", sixteenth " + (p % 16 + 1) : "");
+function pickIs(what) { lastPick = what; }
 let lastPick = "";                                     // what a press or a list's row chose last, where Delete looks first: "point" (a timeline lane's point), "item" (a timeline item), or "" (the design session's P1, P2: docs/M0-AUDIT.md 358)
 // The pencil and the box (docs/ARRANGER-STRIPS-SPEC.md 8, audit 530): Cmd or Ctrl and a drag along a lane draws, a point at the
 // start of each grid step passed at the pointer's height, the points already in it taken out (ARR_SPAN), one step of undo; a drag
@@ -1196,7 +1199,7 @@ let mixView = false;
 // timeline, the mixer, the top bar's SESSION / ARRANGE / MIX) or the lower half (the device bar, the devices, the clip
 // tab, the routes tab). A page just opened counts the lower half. lastFlat: SESSION or MIX, whichever was shown last
 // before ARRANGE, where Tab from ARRANGE goes back to
-let lastHalf = "lower", lastFlat = "session";
+let lastFlat = "session";
 function tabViews() { if (!arrange) setArrange(true); else if (lastFlat === "mix") setMix(); else setArrange(false); }
 function setMix() { if (arrange) setArrange(false); mixView = true; say("THE MIXER IS SHOWN IN PLACE OF THE CLIPS."); }
 // While the session is written to the timeline, the arrange view opens to watch it and the writing goes on: the
