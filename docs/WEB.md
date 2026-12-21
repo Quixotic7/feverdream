@@ -50,9 +50,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 
 `?fresh&vol=0&selftest` gives the page `window.fdSelfTest`: one check a function, each answering an object with `ok`
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
-without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541`, `menu542`, `zoom556`, `pan557`, `colour558`, `colour559`, `tall560`, `sound561`, `sess564`, `drop565`, `top567`, `audio574`, `render579`, `many587`, `four588`, `rows592`, `record593`, `other600`, `shut605`, `audio604`, `file606`, `safe607`, `names608`, `keys608`, `lost617`, `zip634`, `fault635`, `pinch700` and `home701`, in the order they are
+without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541`, `menu542`, `zoom556`, `pan557`, `colour558`, `colour559`, `tall560`, `sound561`, `sess564`, `drop565`, `top567`, `audio574`, `render579`, `many587`, `four588`, `rows592`, `record593`, `other600`, `shut605`, `audio604`, `file606`, `safe607`, `names608`, `keys608`, `lost617`, `zip634`, `fault635`, `pinch700`, `home701`, `edge714`, `stop715`, `lists730`, `render732`, `time733` and `paste734`, in the order they are
 written in `web/js/main/09-selftest.js`, then `strips()` (the order of `stKeepNames` there); a change lands when two
-such runs, one after the other on one freshly loaded page, both pass, 95 of 95, every `restored.ok` true.
+such runs, one after the other on one freshly loaded page, both pass, 101 of 101, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -69,10 +69,10 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
    (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 95 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+5. With `Runtime.evaluate`, run the 101 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 95 takes about 7 minutes.
+A run of the 101 takes about 7 minutes.
 
 ## How it is built
 
@@ -224,6 +224,15 @@ loop's first step as `la * 16 + lo` (`clipStart`, the clip's `"lo"` absent when 
 the step page's pages and end handle, the tools over the loop and `web/js/view.js`. LENGTH keeps a loop's `lo` unless
 its cut reaches the loop's start (then the loop is from the first step of the new last page); a drag on the pages
 that moves the loop's first page sends whole pages (`lo` 0), one that moves only its end keeps `lo`.
+
+**The arranger's lists** (beta 28, audits 730 to 734). A right-click on the loop strip, or a finger held on it: ADD n BARS
+HERE and CUT THESE n BARS, on every row; RENDER TO AN AUDIO TRACK (one channel, before the master's effects, up to four
+minutes) and RENDER TO A WAV FILE (stereo, after them), as long as the loop exactly; the loop brought to the playhead. With
+the loop off the first four are dim. On the ruler: BARS or MIN:SEC, how the song's places read, kept with the project and
+one with the Move's TIME; ADD BARS AT THE PLAYHEAD, at its bar's start, with or without a loop; and the two shifting
+pastes there. An empty place and a clip have PASTE HERE, PASTE AND SHIFT TRACK (TRACKS) and PASTE AND SHIFT ALL: what is
+copied goes in at the grid line under the pointer, and everything from there goes later by its length in whole bars, on
+the rows it lands on or on every row. A row under a mouse's pointer shows over the rows what it would do.
 
 **The loop's list** (beta 19, audit 542). A right-click on the clip editor's ruler between the loop's marks (a track's
 note clip: the editor draws no marks on an audio clip, a return's or the master's, or a kit under LANES) opens a list

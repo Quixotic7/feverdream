@@ -426,6 +426,7 @@ setInterval(() => { if (KEEP && dirty && node && S && !drag) { dirty = false; no
 function gotProject(bytes, why) {
   if (why === "auto") { kvSet("project", bytes); return; }
   if (why === "export" || why === "stems") { exportWav(bytes, why === "stems"); return; }
+  if (why === "render") { renderLoop(bytes); return; }
   if (why === "bundle") { exportBundle(bytes); return; }
   if (why === "report") { saveReport(bytes); return; }
   hand(new Blob([bytes], { type: "application/json" }), "feverdream-project.json");

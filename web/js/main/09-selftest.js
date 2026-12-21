@@ -3189,7 +3189,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // a finger: SELECT, the box, then the drag; a tap takes one; a hold opens their list
     frame1(); const sb = hits.find((h) => /^Select: off/.test(h.tip || "")); out.button = !!sb; if (sb) await press(sb.x + 8, sb.y + 4, finger); out.on = selMode; frame1();
     await pull(X(4), Y(1) - 4, X(80), Y(2) + 6, finger); out.fbox = proj.arrMany.length === 3; await pull(X(52), Y(1), X(52 + 16), Y(1), finger); out.fmove = await till(() => where() === "32/64 48 ");
-    await press(X(52), Y(2), finger); out.ftap = proj.arrMany.length === 2 && !manyAt(2, 48); ev("pointermove", X(36), Y(1), finger); frame1(); ev("pointerdown", X(36), Y(1), finger); await wait(700); out.fhold = !!menu && menu.items.map((q) => q.label).join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE"; ev("pointerup", X(36), Y(1), finger); menu = null; frame1();
+    await press(X(52), Y(2), finger); out.ftap = proj.arrMany.length === 2 && !manyAt(2, 48); ev("pointermove", X(36), Y(1), finger); frame1(); ev("pointerdown", X(36), Y(1), finger); await wait(700); out.fhold = !!menu && menu.items.map((q) => q.label || "-").join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE,-,PASTE HERE,PASTE AND SHIFT TRACKS,PASTE AND SHIFT ALL"; ev("pointerup", X(36), Y(1), finger); menu = null; frame1();
     await pull(X(36), Y(1), X(100), Y(1), finger); out.group2 = await till(() => where() === "96/128 48 "); selMode = false; proj.arrMany = []; proj.selArr = null;
     // the notes of a clip: four notes, a box from an empty place, dragged a step later and two rows up; undone; copied, cut, pasted
     setArrange(false); ui.tab = 1; const t = 1, c = 7, N = () => clipOf(model, t, c).notes.map((q) => q[0] + ":" + q[2]).sort().join(" "); select(t, c); ui.grid = 0; send("w_set", t, 0, 4, 1); await wait(200); ui.scRows = ui.scRows || []; ui.scRows[t] = 0;
@@ -3206,7 +3206,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       await pull(o.x, o.y, e.x, e.y); key("c", 1); key("v", 1); out.npaste = await till(() => N() === "12:60 2:60 3:62 4:64 6:60 7:62 8:64"); key("Delete"); out.ndel = await till(() => N() === "12:60 2:60 3:62 4:64");
       await pull(o.x, o.y, e.x, e.y); key("x", 1); out.ncut = await till(() => N() === "12:60"); key("v", 1); out.ncutPaste = await till(() => N() === "12:60 2:60 3:62 4:64");
       await pull(o.x, o.y, e.x, e.y); await press(far.x, far.y, shift); await pull(Math.round(a.x + cw * 9), o.y, Math.round(a.x + cw * 11), Math.round(a.y - rh), shift); out.nmore = manyNotes().length === 4;
-      mouse = { x: a.x, y: a.y }; menu = null; openListAt(mouse); out.nmenu = !!menu && menu.items.map((q) => q.label).join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE"; menu = null;
+      mouse = { x: a.x, y: a.y }; menu = null; openListAt(mouse); out.nmenu = !!menu && menu.items.map((q) => q.label || "-").join() === "COPY,CUT,DUPLICATE,DELETE,CHOOSE NONE"; menu = null;
     }
     // notes past the clip's end are not chosen by CHOOSE ALL; with a return shown nothing is pasted into the track behind it; a clip pressed on the timeline is what Delete takes, not notes chosen before
     if (out.spots) {
@@ -3635,6 +3635,174 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const want = ["big", "rest", "lit", "strip", "up", "heldUp", "down", "heldDown", "off", "usual", "tabs", "others", "mixer"];
     out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
     window.fdSelfTest.edge714Result = out; console.log("THE LOWER PART'S EDGE page check", JSON.stringify(out));
+    return out;
+  },
+  // The arranger's lists (docs/M0-AUDIT.md 730, 731): THE LOOP and THE RULER, their rows and the loop off; what a row would do, drawn while a mouse is on it and not for a finger; bars added over the
+  // loop, cut, and added at the playhead, by the rows themselves; the loop, on and off, and the playhead after; one undo each. -> fdSelfTest.lists730Result
+  lists730: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, till = async (f, n = 40) => { for (let i = 0; i < n && !f(); i++) await wait(100); return !!f(); }, heard = () => (flash && flash.text) || "", ptr0 = lastPtr;
+    const names1 = () => menu ? menu.items.map((i) => i.label || (i.sep ? "-" : i.seg.join("/"))).join("|") : "", items = (t) => arrParse()[t].sort((a, b) => a.at - b.at).map((i) => i.at + "+" + i.len).join(), loop = () => [S.state[10] | 0, S.state[11] | 0].join(), F1 = () => { draw(performance.now()); draw(performance.now()); };
+    const X = (q) => TOPX + TLW + Math.round(q * BWD / 16) - Math.round(arrX), hx = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hx(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const ev = (type, x, y, b = 0) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: b, buttons: type === "pointerup" ? 0 : b === 2 ? 2 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const list = (q, y) => { listLetGo(); mouse = { x: X(q), y }; F1(); const h = hits.filter((r) => r.menu && mouse.x >= r.x && mouse.x < r.x + r.w && y >= r.y && y < r.y + r.h).pop(); if (h) h.menu(); F1(); };
+    const strip = (q) => list(q, SY + 4), ruler = (q) => list(q, SY + LSH + 5), row = (w) => menu && menu.items.find((i) => i.label === w), at = (w) => { const i = row(w), h = i && hits.filter((r) => r.click && r.tip === (i.tip || i.label)).pop(); return h ? { x: h.x + (h.w >> 1), y: h.y + (h.h >> 1) } : null; };
+    const over = (w) => { const p = at(w); if (!p) return false; mouse = p; F1(); return menu && menu.over === row(w); }, press = async (w) => { const p = at(w); if (!p) return; mouse = p; F1(); const h = hits.filter((r) => r.click && r.tip === (row(w).tip || w)).pop(); h.click(); F1(); await wait(350); F1(); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 24; proj.arrY = 0; setArrange(true); lastPtr = "mouse"; send("w_timeshow", 0); send("w_arrgrid", 0, 1);
+    for (let t = 0; t < ANR; t++) for (const i of arrParse()[t].slice()) send("w_arredit", t, i.at, 5, 0);
+    await till(() => arrParse().every((q) => !q.length));
+    newClip(sxT(1), 0); await wait(300); setArrange(true); for (const [t, a, n] of [[0, 0, 64], [0, 64, 128], [1, 64, 64], [1, 128, 64], [9, 0, 128]]) send("w_arrlay", t, a, n, 0);
+    send("w_arrloop16", 64, 64); send("w_arrseek16", 160); await wait(500); arrX = 0; F1();
+    const r0 = [items(0), items(1), items(9)].join(";"), LOOPS = "MOVE LOOP TO PLAYHEAD|LOOP STARTS AT THE PLAYHEAD|LOOP ENDS AT THE PLAYHEAD";
+    strip(80); out.strip = menu && menu.title === "THE LOOP" && names1() === "ADD 4 BARS HERE|CUT THESE 4 BARS|-|RENDER TO AN AUDIO TRACK|RENDER TO A WAV FILE|-|" + LOOPS; out.stripRows = names1();
+    // the pictures, by a mouse; each goes with the pointer
+    const yy = ARY[7] + 5, low = ARY[10] + 5;
+    out.showAdd = over("ADD 4 BARS HERE") && is(X(64) - 1, yy, INK) && is(X(64), low, INK); out.showGoes = over("CUT THESE 4 BARS") && !is(X(64) - 1, yy, INK) && is(X(64), yy, REC) && is(X(128) - 1, low, REC) && window.fdSelfTest.dot(X(96), yy)[0] > 70;
+    out.showFrame = over("RENDER TO A WAV FILE") && is(X(64), yy, INK) && is(X(128) - 1, yy, INK) && window.fdSelfTest.dot(X(96), yy)[0] < 50; mouse = { x: X(200), y: low }; F1(); out.showNone = !is(X(64), yy, INK) && !!menu;
+    lastPtr = "touch"; strip(80); out.finger = over("CUT THESE 4 BARS") && !is(X(64), yy, REC); lastPtr = "mouse";
+    // added over the loop, then cut
+    strip(80); await press("ADD 4 BARS HERE"); await till(() => items(0) === "0+64,128+128"); out.add = items(0) === "0+64,128+128" && items(1) === "128+64,192+64" && items(9) === "0+64,128+64" && loop() === "64,64"; out.addSaid = heard() === "4 BARS ARE ADDED AT BAR 5, ON EVERY TRACK. UNDO TAKES THEM OUT."; out.said1 = heard();
+    strip(80); await press("CUT THESE 4 BARS"); await till(() => items(0) !== "0+64,128+128"); out.cut = [items(0), items(1), items(9)].join(";") === "0+64,64+128;64+64,128+64;0+64,64+64" && !(S.state[11] > 0); out.cutSaid = heard() === "BARS 5 TO 8 ARE CUT FROM EVERY TRACK. UNDO BRINGS THEM BACK."; out.said2 = heard();
+    gest.begin(); send("w_undo", 0); await till(() => items(0) === "0+64,128+128"); out.undoCut = items(1) === "128+64,192+64" && items(9) === "0+64,128+64"; gest.begin(); send("w_undo", 0); out.undoAdd = await till(() => [items(0), items(1), items(9)].join(";") === r0);
+    // the loop off: its rows dim, and a press says why; the list stays
+    F1(); strip(80); out.off = ["ADD 4 BARS HERE", "CUT THESE 4 BARS", "RENDER TO AN AUDIO TRACK", "RENDER TO A WAV FILE"].every((w) => row(w) && row(w).off && /^Set the loop over the bars first/.test(row(w).tip));
+    { mouse = { x: at("CUT THESE 4 BARS") ? at("CUT THESE 4 BARS").x : 0, y: 0 }; const h = hits.filter((r) => r.click && /^Set the loop/.test(r.tip || "")); const n0 = sentId; if (h[1]) h[1].click(); out.offSays = !!menu && sentId === n0 && /^SET THE LOOP OVER THE BARS FIRST/.test(heard()); }
+    // the ruler: bars at the playhead, the loop off in the way of it; then on, before, across, after
+    ruler(200); out.ruler = menu && menu.title === "THE RULER" && names1() === "BARS/MIN:SEC|-|ADD BARS AT THE PLAYHEAD|PASTE AND SHIFT TRACK|PASTE AND SHIFT ALL|-|" + LOOPS; out.rulerRows = names1();
+    out.showHead = over("ADD BARS AT THE PLAYHEAD") && is(X(160) - 1, yy, INK); await press("ADD BARS AT THE PLAYHEAD"); out.many = menu && menu.title === "ADD AT BAR 11" && names1() === "1 BAR|2 BARS|4 BARS|8 BARS|16 BARS"; out.showMany = over("2 BARS") && is(X(160) - 1, yy, INK);
+    const L0 = lastLoop.join(); await press("2 BARS"); await till(() => items(1) === "64+64,128+32,192+32"); out.head = items(0) === "0+64,64+96,192+32" && items(1) === "64+64,128+32,192+32" && lastLoop.join() === L0 && Math.round((S.state[9] + S.state[12]) * 16) === 160; out.headSaid = heard() === "2 BARS ARE ADDED AT BAR 11, ON EVERY TRACK. UNDO TAKES THEM OUT."; out.heads = [items(0), items(1), heard()].join(" ");
+    gest.begin(); send("w_undo", 0); out.undoHead = await till(() => [items(0), items(1), items(9)].join(";") === r0);
+    for (const [n, on, lp, want] of [["across", 1, [96, 128], "96,160"], ["later", 1, [192, 64], "224,64"], ["before", 1, [0, 64], "0,64"], ["offAcross", 0, [96, 128], "96,160"], ["offLater", 0, [176, 64], "208,64"]]) {
+      send("w_arrloop16", ...lp); await till(() => loop() === lp.join()); if (!on) { loopTurn(...lp); await till(() => !(S.state[11] > 0)); } F1(); ruler(200); await press("ADD BARS AT THE PLAYHEAD"); await press("2 BARS"); await wait(300);
+      out[n] = on ? loop() === want : lastLoop.join() === want && !(S.state[11] > 0); if (!out[n]) out[n + "Was"] = loop() + "/" + lastLoop.join(); gest.begin(); send("w_undo", 0); await wait(300); }
+    // a loop that is not whole bars, and one bar
+    send("w_arrloop16", 64, 24); await wait(300); strip(66); out.odd = names1().startsWith("ADD THE LOOP'S LENGTH HERE|CUT WHAT IS IN THE LOOP|"); send("w_arrloop16", 64, 16); await wait(300); strip(66); out.oneBar = names1().startsWith("ADD 1 BAR HERE|CUT THIS BAR|");
+    // a list left open while the loop moves does not cut elsewhere
+    { const cut = row("CUT THIS BAR"); send("w_arrloop16", 0, 32); await wait(300); listLetGo(); const n0 = sentId; cut.pick(); out.stale = sentId === n0 && /^THE LOOP HAS MOVED/.test(heard()); }
+    list(200, ARY[3] + 5); out.place = names1() === "PASTE HERE|PASTE AND SHIFT TRACK|PASTE AND SHIFT ALL|-|" + LOOPS && ["PASTE HERE", "PASTE AND SHIFT TRACK", "PASTE AND SHIFT ALL"].every((w) => row(w).off === !proj.arrCopy);
+    listLetGo(); send("w_arrloop16", 0, 0); send("w_arrseek", 0); lastPtr = ptr0; mouse = { x: -1, y: -1 }; await wait(200);
+    const want = ["strip", "showAdd", "showGoes", "showFrame", "showNone", "finger", "add", "addSaid", "cut", "cutSaid", "undoCut", "undoAdd", "off", "offSays", "ruler", "showHead", "many", "showMany", "head", "headSaid", "undoHead", "across", "later", "before", "offAcross", "offLater", "odd", "oneBar", "stale", "place"];
+    out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
+    window.fdSelfTest.lists730Result = out; console.log("THE ARRANGER'S LISTS page check", JSON.stringify(out));
+    return out;
+  },
+  // The song's places in minutes and seconds (docs/M0-AUDIT.md 733): the switch in the ruler's list, there and back in this page's copy; the ruler's numbers and lines at four zooms; the position; the
+  // words of a place, a clip and the loop; a tempo changed; the rows' lines where they were. -> fdSelfTest.time733Result
+  time733: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, till = async (f, n = 40) => { for (let i = 0; i < n && !f(); i++) await wait(100); return !!f(); }, F1 = () => { draw(performance.now()); draw(performance.now()); }, bpm = S.state[1], heard = () => (flash && flash.text) || "";
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 24; setArrange(true); send("w_timeshow", 0); send("w_bpm", 120); send("w_arrlay", 0, 64, 64, 0); send("w_arrloop16", 64, 64); send("w_arrseek16", 100); await wait(500); arrX = 0;
+    const INKN = [1, 3, 5].map((i) => parseInt(INK.slice(i, i + 2), 16)), lit = (x, y) => { const d = window.fdSelfTest.dot(x, y); return Math.abs(d[0] - INKN[0]) + Math.abs(d[1] - INKN[1]) + Math.abs(d[2] - INKN[2]) < 12; };
+    const lines = () => { F1(); const l = [], x0 = TOPX + TLW; for (let x = x0; x < FW - 140; x++) if (lit(x, SY + LSH + HEAD - 3) && lit(x, SY + LSH + 1) && lit(x, SY + LSH + 6)) l.push(x - x0); return l; };
+    out.words0 = posWords(100) === "bar 7, sixteenth 5";
+    const it = arrParse()[0].find((i) => i.at === 64); mouse = { x: TOPX + TLW + 300, y: SY + LSH + 5 }; F1(); const h = hits.filter((q) => q.menu && q.y === SY + LSH && mouse.x >= q.x && mouse.x < q.x + q.w).pop(); h.menu(); F1();
+    const seg = menu.items[0]; out.sw = seg.seg.join() === "BARS,MIN:SEC" && seg.cur === 0; seg.pick(1); out.stays = !!menu && seg.cur === 1; out.on = await till(() => model.tsec === 1); listLetGo(); out.said = heard() === "THE SONG'S PLACES READ IN MINUTES AND SECONDS.";
+    out.words = posWords(100) === "0:12.5" && itemWords(0, it) === rowClip(0, it.clip) + " FROM 0:08.0 TO 0:16.0" && arrLoopWords(64, 64) === "THE LOOP IS ON, FROM 0:08.0 TO 0:16.0." && tlLen(64) === "8.0 seconds" && clockOf(3599.96) === "59:59.9";
+    // 120 beats a minute: a bar is two seconds. The numbered lines stand every 5 seconds at 24 dots a bar, every 1 at 100, every 5 at 12
+    mouse = { x: -1, y: -1 }; for (const [bw, sec] of [[24, 5], [12, 5], [100, 1], [400, 1]]) { ui.abwd = bw; const l = lines().filter((x) => x > 0), px = bw / 2 * sec; out["z" + bw] = l.length > 1 && l.slice(0, 3).every((x, i) => Math.abs(x - px * (i + 1)) <= 1); if (!out["z" + bw]) out["w" + bw] = l.slice(0, 6).join(); }
+    ui.abwd = 24; send("w_bpm", 60); await till(() => S.state[1] === 60); out.tempo = posWords(100) === "0:25.0" && lines().filter((x) => x > 0).slice(0, 2).every((x, i) => Math.abs(x - 30 * (i + 1)) <= 1); out.tempoAt = lines().slice(0, 4).join();
+    send("w_bpm", 120); await wait(200); send("w_timeshow", 0); out.off = await till(() => !model.tsec); out.back = posWords(100) === "bar 7, sixteenth 5";
+    send("w_bpm", bpm); send("w_arrloop16", 0, 0); send("w_arrseek", 0); await wait(200);
+    const want = ["words0", "sw", "stays", "on", "said", "words", "z24", "z12", "z100", "z400", "tempo", "off", "back"];
+    out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
+    window.fdSelfTest.time733Result = out; console.log("MINUTES AND SECONDS page check", JSON.stringify(out));
+    return out;
+  },
+  // The loop as sound (docs/M0-AUDIT.md 732): a WAV file of its frames alone, the same ones a song played from bar 1 has there; echoes of the bars before in it; a muted track not; on an audio track it is laid at the
+  // loop's start, chosen, as loud as what it was made from though one side was louder and it goes over full scale, in one undo, on a new track too; called off; the loop moved, the tempo changed and
+  // another project opened while it is made; too long; silence. Nothing is saved to this computer: the file is caught. -> fdSelfTest.render732Result
+  render732: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, till = async (f, n = 100) => { for (let i = 0; i < n && !f(); i++) await wait(100); return !!f(); }, heard = () => (flash && flash.text) || "", items = (t) => arrParse()[t], mk = URL.createObjectURL, ck = HTMLAnchorElement.prototype.click, bpm0 = S.state[1], vol = model.master;
+    const song = () => songEngine(new TextEncoder().encode(JSON.stringify(model))), frames = async (q) => renderFrames(await song(), q, ""), db = (a, b) => 10 * Math.log10(a / b), done = () => till(() => !rendering && !renderQ && !proj.layWaits.length && !proj.doneWaits.length); let got = null, file = "";
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 24; setArrange(true); send("w_timeshow", 0); send("w_master", 0.3); send("w_metro", 0); send("w_bpm", 97); send("w_arrback");
+    for (let t = 0; t < ANR; t++) for (const i of items(t).slice()) send("w_arredit", t, i.at, 5, 0);
+    for (let t = 0; t < 8; t++) { if (S.state[16 + t * 20 + 15] & 1) send("w_solo", t, 0); if (tr(t).mute) send("w_mute", t, 0); }
+    send("w_tracktype", 5, 4); send("w_tracktype", 6, 3); for (const [id, v] of [[0, 0.8], [1, 0.5], [2, 0], [3, 0]]) for (const t of [0, 1, 5, 6]) send("w_set", t, 3, id, v); await till(() => arrParse().every((q) => !q.length) && tr(6).type === 3 && tr(5).type === 4);
+    send("w_arrlay", 0, 0, 32, 0); send("w_arrlay", 1, 32, 32, 0); await wait(400);
+    const mixTo = (t, id, v) => send("w_set", t, 3, id, v), sent = (v) => mixTo(0, 2, v);      // (0 level, 1 pan, 2 to return A)
+    URL.createObjectURL = (b) => { got = b; return "blob:caught"; }; HTMLAnchorElement.prototype.click = function () { file = this.download; if (!/^blob:caught/.test(this.href)) ck.call(this); };
+    try {
+      const s16 = 15 / S.state[1] * 44100, wav = async (a, n) => { got = null; renderAsk({ to: "wav", a, n }); await till(() => rendering, 30); await done(); return got ? wavRead(new Uint8Array(await got.arrayBuffer())) : null; };
+      const w = await wav(16, 48), n = Math.round(48 * s16); out.wav = !!w && w.ch === 2 && w.rate === 44100 && w.data.length === n * 2; out.file = /-bars-2-4\.wav$/.test(file) && /^SAVED BARS 2-4 AS /.test(heard()); out.said = heard() + " " + file;
+      { const all = await frames({ to: "wav", a: 0, n: 64 }), o = Math.round(16 * s16); let far = 0; for (let i = 0; i < n; i++) far = Math.max(far, Math.abs(w.data[i] - all.L[o + i])); out.same = far < 2e-4; out.far = far; }
+      // the kit struck hard at a bar's start is at the file's first frames: nothing late
+      { const q = await wav(0, 16); let i = 0; while (q && i < q.data.length / 2 && Math.abs(q.data[i]) < 0.003) i++; out.first = i; out.begins = i < 90; }
+      // an empty bar after the kit has its echo in it, and is silent with the send at nothing: that is refused in words
+      send("w_arredit", 1, 32, 5, 0); await till(() => !items(1).length); sent(1); await wait(300); const e1 = await frames({ to: "track", a: 32, n: 16 }); out.rings = e1.peak > 1e-3; out.ringAt = e1.peak;
+      send("w_arrlay", 1, 32, 32, 0); await till(() => items(1).length);
+      // muted: not in it
+      { const a = await frames({ to: "track", a: 32, n: 32 }); send("w_mute", 1, 1); await till(() => tr(1).mute); const b = await frames({ to: "track", a: 32, n: 32 }); out.mute = b.all < a.all * 0.5; send("w_mute", 1, 0); await till(() => !tr(1).mute); }
+      // onto an audio track, one side and too loud
+      mixTo(0, 0, 1); mixTo(1, 0, 1); mixTo(0, 1, 0); mixTo(1, 1, 0); await wait(300); const src = await frames({ to: "track", a: 0, n: 64 }); out.over = src.peak > 1; out.peak = src.peak;
+      const shape = () => JSON.stringify([arrParse(), model.tracks.map((k) => k.type)]), sh = shape(), land = async (q) => { renderAsk({ to: "track", ...q }); await till(() => rendering, 30); await done(); await wait(300); };
+      send("w_arrloop16", 0, 64); await wait(200); renderAsk({ to: "track", a: 0, n: 64, t: 6 }); await till(() => rendering, 30); send("w_arrloop16", 128, 16); await done(); await wait(400);
+      { const it = items(6)[0]; out.laid = items(6).length === 1 && it.at === 0 && it.len === 64 && it.own && rowClip(6, it.clip) === "BARS 1-4" && sel.t === 6 && sel.c === it.clip && ui.tab === 1 && !!proj.selArr && proj.selArr.t === 6; out.words = heard() === "BARS 1-4 ARE ONE SOUND ON " + trackName(6) + ", IN ONE CHANNEL. MUTE OR CUT THE CLIPS IT WAS MADE FROM, OR YOU HEAR THEM TWICE."; out.laidSaid = heard(); }
+      send("w_mute", 0, 1); send("w_mute", 1, 1); await wait(300); { const b = await frames({ to: "track", a: 0, n: 64 }); out.db = db(b.all, src.all); out.loud = Math.abs(out.db) < 0.5; out.uncut = b.peak > 1; out.peak2 = b.peak; } send("w_mute", 0, 0); send("w_mute", 1, 0); await wait(200);
+      gest.begin(); send("w_undo", 0); out.undo = await till(() => shape() === sh, 30);
+      // wide: a kit at the left with a bass at the right, then a WIDE kit: made one channel they are as loud, low, middle and high alike
+      { const bands = (L, R) => { const e = [0, 0, 0]; for (const x of R ? [L, R] : [L, L]) { let a = 0, b = 0; for (let i = 0; i < x.length; i++) { a += (x[i] - a) * 0.035; b += (x[i] - b) * 0.35; e[0] += a * a; e[1] += (b - a) ** 2; e[2] += (x[i] - b) ** 2; } } return e; };
+        const fold = async (w) => { const f = await frames({ to: "track", a: 0, n: 64 }), M = oneChannel(f), a = bands(f.L, f.R), b = bands(M); let one = 0, x = 0; for (let i = 0; i < M.length; i++) { one += 2 * M[i] * M[i]; x += f.L[i] * f.R[i]; } out[w + "Bands"] = a.map((q, i) => db(b[i], q).toFixed(2)).join(); out[w + "Alike"] = (2 * x / f.all).toFixed(2); out[w + "Db"] = db(one, f.all); return Math.abs(out[w + "Db"]) < 0.5 && a.every((q, i) => q < f.all / 1000 || db(b[i], q) > -3); };
+        mixTo(1, 1, 1); await wait(200); out.apart = await fold("apart"); mixTo(0, 1, 0.5); mixTo(1, 1, 0.5); send("w_insadd", 0, -1, INSERTS.indexOf("WIDTH")); await wait(400); { const d = model.tracks[0].devices.find((q) => q.role === "ins"); send("w_setinst", 0, d.id, 0, 1); send("w_setinst", 0, d.id, 2, 1); await wait(200); } out.wideOn = model.tracks[0].devices.filter((d) => d.role === "ins").map((d) => d.type).join(); out.wide = await fold("wide"); }
+      await land({ a: 16, n: 32, t: 5, fresh: true }); out.fresh = tr(5).type === 3 && items(5).length === 1 && items(5)[0].at === 16 && rowClip(5, items(5)[0].clip) === "BARS 2-3"; gest.begin(); send("w_undo", 0); out.undoFresh = await till(() => shape() === sh, 30); if (!out.undoFresh) { gest.begin(); send("w_undo", 0); await till(() => shape() === sh, 30); }
+      // over sixteen bars: end to end, and off the bar
+      await land({ a: 8, n: 264, t: 6 }); out.long = items(6).length === 2 && items(6)[0].at === 8 && items(6)[0].len === 256 && items(6)[1].len === 8 && / IN 2 CLIPS, IN ONE CHANNEL\./.test(heard()) && manyItems().length === 2; out.longSaid = heard(); gest.begin(); send("w_undo", 0); await till(() => shape() === sh, 30);
+      // called off; asked twice; silence; the tempo changed; too long
+      renderAsk({ to: "track", a: 0, n: 1600, t: 6 }); await till(() => rendering && /PERCENT$/.test(heard()), 100); renderAsk({ to: "wav", a: 0, n: 16 }); out.twice = /^A RENDER IS ALREADY/.test(heard()); renderCallOff(); await done(); out.off = heard() === "THE RENDER IS CALLED OFF. NOTHING WAS PUT ON A TRACK." && shape() === sh;
+      sent(0); await wait(200); await land({ a: 1024, n: 16, t: 6 }); out.silent = heard() === "NOTHING SOUNDS IN BAR 65: NOTHING WAS RENDERED." && shape() === sh; out.silentSaid = heard();
+      renderAsk({ to: "track", a: 0, n: 64, t: 6 }); await till(() => rendering, 30); send("w_bpm", 140); await done(); await wait(200); out.tempoSaid = heard() + S.state[1] + arrParse()[6].length; out.tempo = /^THE TEMPO WAS CHANGED WHILE BARS 1-4 WERE RENDERED/.test(heard()) && shape() === sh; send("w_bpm", 97); await wait(300);
+      { const most = Math.floor(HOST_TAKES / 176400 / secOf(1)); out.host = tooMuch(most + 1, {}) && !tooMuch(most, {}) && !tooMuch(most + 1, null); }
+      menu = null; renderToList(0, 16 * 100, { x: 10, y: 30 }); out.tooLong = !menu && /HOLDS FOUR MINUTES/.test(heard()); renderToList(0, 64, { x: 10, y: 30 }); out.list = !!menu && menu.title === "RENDER 4 BARS TO" && menu.items.map((i) => i.label).join() === [...Array(8).keys()].filter((t) => tr(t).type === 3).map((t) => (t + 1) + " " + trackName(t)).join() + ",NEW AUDIO TRACK"; menu = null;
+      // another project meanwhile: nothing lands in it, and a file is still saved
+      renderAsk({ to: "track", a: 0, n: 1600, t: 6 }); await till(() => rendering && /PERCENT$/.test(heard()), 100); projectGone(); await till(() => !rendering, 300); out.other = /^ANOTHER PROJECT WAS OPENED MEANWHILE\. NOTHING WAS PUT IN IT/.test(heard()) && shape() === sh; out.otherSaid = heard();
+      got = null; renderAsk({ to: "wav", a: 0, n: 1600 }); await till(() => rendering && /PERCENT$/.test(heard()), 100); projectGone(); await till(() => !rendering, 300); out.otherFile = !!got;
+    } finally { URL.createObjectURL = mk; HTMLAnchorElement.prototype.click = ck; }
+    for (const t of [0, 1]) { mixTo(t, 0, 0.8); mixTo(t, 1, 0.5); } send("w_arrloop16", 0, 0); send("w_bpm", bpm0); send("w_master", vol); ui.tab = 0; await wait(200);
+    const want = ["wav", "file", "same", "begins", "rings", "mute", "over", "laid", "words", "loud", "uncut", "undo", "apart", "wide", "fresh", "undoFresh", "long", "twice", "off", "silent", "tempo", "host", "tooLong", "list", "other", "otherFile"];
+    out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
+    window.fdSelfTest.render732Result = out; console.log("THE LOOP AS SOUND page check", JSON.stringify(out));
+    return out;
+  },
+  // Paste and shift (docs/M0-AUDIT.md 734): one clip, copied or cut, its original changed or gone; several; the tracks they land on shifted, or all, with the strips; from an empty place, a clip and the ruler;
+  // the names of the rows, what they show, one undo, the loop off going along. -> fdSelfTest.paste734Result
+  paste734: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, till = async (f, n = 40) => { for (let i = 0; i < n && !f(); i++) await wait(100); return !!f(); }, heard = () => (flash && flash.text) || "", items = (t) => arrParse()[t].sort((a, b) => a.at - b.at).map((i) => i.at + "+" + i.len).join(), all = () => [0, 1, 2, 9].map(items).join(";"), F1 = () => { draw(performance.now()); draw(performance.now()); };
+    const X = (q) => TOPX + TLW + Math.round(q * BWD / 16) - Math.round(arrX), list = (q, y) => { listLetGo(); mouse = { x: X(q) + 2, y }; F1(); const h = hits.filter((r) => r.menu && mouse.x >= r.x && mouse.x < r.x + r.w && y >= r.y && y < r.y + r.h).pop(); if (h) h.menu(); F1(); }, row = (w) => menu && menu.items.find((i) => i.label === w), pick = async (w) => { const r = row(w); listLetGo(); if (r && !r.off) { gest.begin(); r.pick(); } await wait(500); F1(); }, undo = async (w) => { gest.begin(); send("w_undo", 0); return till(() => all() === w); };
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 24; proj.arrY = 0; setArrange(true); lastPtr = "mouse"; send("w_timeshow", 0); send("w_arrgrid", 0, 1); proj.arrCopy = null; proj.arrMany = [];
+    for (let t = 0; t < ANR; t++) for (const i of arrParse()[t].slice()) send("w_arredit", t, i.at, 5, 0);
+    await till(() => arrParse().every((q) => !q.length)); newClip(sxT(1), 0); await wait(300); setArrange(true); for (const [t, a, n] of [[0, 0, 128], [1, 0, 24], [1, 64, 64], [2, 0, 16], [2, 64, 64], [9, 0, 128]]) send("w_arrlay", t, a, n, 0); send("w_arrloop16", 0, 0); send("w_arrseek16", 70); await wait(500); arrX = 0; F1(); const r0 = all();
+    list(200, ARY[1] + 5); out.dim = row("PASTE HERE").off && row("PASTE AND SHIFT TRACK").off && row("PASTE AND SHIFT ALL").off && row("PASTE HERE").tip === "No clip is copied yet";
+    // one, copied; the clip it was made longer and taken away since
+    itemMenu(1, arrParse()[1][0], 0); await pick("COPY"); await till(() => proj.arrCopy && proj.arrCopy.held); send("w_arredit", 1, 0, 1, 48); await wait(300); send("w_arredit", 1, 0, 5, 0); await till(() => items(1) === "64+64"); const r1 = all();
+    list(66, ARY[1] + 5); out.clip = menu.items.map((i) => i.label || "-").join("|").endsWith("DELETE|-|PASTE HERE|PASTE AND SHIFT TRACK|PASTE AND SHIFT ALL"); { const s = row("PASTE AND SHIFT TRACK").show; out.show = s.kind === "line" && s.at === 64 && s.rows.join() === "1" && !row("PASTE AND SHIFT ALL").show.rows; }
+    await pick("PASTE AND SHIFT TRACK"); out.one = await till(() => items(1) === "64+24,96+64") && items(0) === "0+128" && items(9) === "0+128"; out.oneAt = all(); out.oneSaid = heard(); out.words = / IS PASTED AT BAR 5\. .* IS 2 BARS LATER FROM THERE\.$/.test(heard()); out.chosen = !!proj.selArr && proj.selArr.t === 1 && proj.selArr.at === 64; out.oneUndo = await undo(r1);
+    // cut, onto another track, all
+    lastLoop = [64, 64]; proj.selArr = { t: 2, at: 0 }; lastPick = "item"; F1(); manyCopy(true, [arrChosen()]); await till(() => items(2) === "64+64"); out.cut = /CUT\.$/.test(heard()); const r2 = all(); list(66, ARY[1] + 5); await pick("PASTE AND SHIFT ALL");
+    out.all = await till(() => items(1) === "64+16,80+64") && items(0) === "0+64,80+64" && items(9) === "0+64,80+64" && items(2) === "80+64"; out.allAt = all(); out.loopGoes = lastLoop.join() === "80,64"; out.allSaid = / EVERY TRACK IS 1 BAR LATER FROM THERE\.$/.test(heard()); out.allUndo = await undo(r2);
+    // the same cut clip put back by PASTE HERE, its original gone
+    list(2, ARY[2] + 5); await pick("PASTE HERE"); out.here = await till(() => items(2) === "0+16,64+64");
+    // several, from the ruler: on the rows they came from, at the playhead's bar
+    send("w_arrlay", 1, 0, 24, 0); await till(() => items(1) === "0+24,64+64"); const r3 = all(); manySet([{ t: 1, at: 0 }, { t: 2, at: 0 }]); manyCopy(false); await till(() => proj.arrCopy && proj.arrCopy.many === 2); list(200, SY + LSH + 5); out.names = !!row("PASTE AND SHIFT TRACKS") && !row("PASTE AND SHIFT TRACK") && row("PASTE AND SHIFT TRACKS").show.rows.join() === "1,2";
+    await pick("PASTE AND SHIFT TRACKS"); out.many = await till(() => items(1) === "0+24,64+24,96+64") && items(2) === "0+16,64+16,96+64" && items(0) === "0+128"; out.manySaid = /^2 CLIPS ARE PASTED AT BAR 5\. .* AND .* ARE 2 BARS LATER FROM THERE\.$/.test(heard()); out.manyChosen = manyItems().length === 2; out.manyAt = all() + heard();
+    list(66, ARY[1] + 5); out.onChosen = /CLIPS$/.test(menu.title) && !!row("PASTE AND SHIFT ALL"); listLetGo(); out.manyUndo = await undo(r3);
+    // a clip of the timeline's own, copied, is laid as it was copied by PASTE HERE and Cmd+V too: after its notes changed, on its own row and on another; and after it is gone and its slot is
+    // another clip's (the engine gives a new one the first free slot)
+    { const it = (t, a) => arrParse()[t].find((i) => i.at === a), nn = (t, a) => (it(t, a) ? clipOf(model, t, it(t, a).clip).notes.length : -1), wipe = async (t) => { for (const i of arrParse()[t].slice()) send("w_arredit", t, i.at, 5, 0); await till(() => !arrParse()[t].length); };
+      await wipe(1); await wipe(2); send("w_arrlay", 1, 0, 16, 0); await till(() => it(1, 0)); send("w_arredit", 1, 0, 6, 0); await till(() => it(1, 0) && it(1, 0).own);
+      const k1 = it(1, 0).clip, n0 = nn(1, 0); itemMenu(1, it(1, 0), 0); await pick("COPY"); await till(() => proj.arrCopy && proj.arrCopy.held);
+      send("w_noteput", 1, k1, 3, 40, 100, 24); send("w_noteput", 1, k1, 5, 41, 100, 24); await till(() => nn(1, 0) === n0 + 2); const nm = proj.arrCopy.name;
+      list(64, ARY[1] + 5); await pick("PASTE HERE"); out.ownChanged = await till(() => nn(1, 64) === n0) && heard() === nm + " IS PASTED AT BAR 5."; out.ownChangedAt = nn(1, 64) + " " + heard();
+      list(64, ARY[2] + 5); await pick("PASTE HERE"); out.ownOther = await till(() => nn(2, 64) === n0) && heard() === nm + " OF " + trackName(1) + " IS PASTED AT BAR 5, ITS OWN COPY ON " + trackName(2) + "."; out.ownOtherAt = nn(2, 64) + " " + heard();
+      select(1, 0); lastPick = "item"; proj.selArr = { t: 1, at: 64 }; send("w_arrseek16", 128); await wait(300); gest.begin(); pasteChosen(); out.ownKey = await till(() => nn(1, 128) === n0); out.ownKeyAt = nn(1, 128) + " " + heard();
+      await wipe(1); send("w_arrlay", 1, 0, 16, 0); await till(() => it(1, 0)); send("w_arredit", 1, 0, 6, 0); await till(() => it(1, 0) && it(1, 0).own); send("w_noteput", 1, it(1, 0).clip, 7, 42, 100, 24); await till(() => nn(1, 0) === n0 + 1);
+      out.slotTaken = it(1, 0).clip === k1; list(64, ARY[1] + 5); await pick("PASTE HERE"); out.ownGone = await till(() => nn(1, 64) === n0) && nn(1, 0) === n0 + 1; out.ownGoneAt = out.slotTaken + " " + nn(1, 64) + " " + heard();
+      await wipe(1); await wipe(2); }
+    proj.arrCopy = null; proj.arrMany = []; proj.selArr = null; send("w_arrseek", 0); await wait(200);
+    const want = ["dim", "clip", "show", "one", "words", "chosen", "oneUndo", "cut", "all", "loopGoes", "allSaid", "allUndo", "here", "names", "many", "manySaid", "manyChosen", "onChosen", "manyUndo", "ownChanged", "ownOther", "ownKey", "ownGone"];
+    out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
+    window.fdSelfTest.paste734Result = out; console.log("PASTE AND SHIFT page check", JSON.stringify(out));
     return out;
   },
   // Stop pressed twice (docs/M0-AUDIT.md 715): the first stops where it is; the next goes back, the view too, to the loop's start or to bar 1; at once after the first, before the
@@ -5248,7 +5416,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

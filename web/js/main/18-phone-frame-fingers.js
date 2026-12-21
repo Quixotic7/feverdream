@@ -37,7 +37,7 @@ function drawPhone() {
   button(54, 2, 24, 16, (cc) => { rect(65, 7, 3, 5, rec ? PAPER : REC); rect(64, 8, 5, 3, rec ? PAPER : REC); }, rec || recOn(), { tip: tr(sel.t).type === 3 ? recTip() : rec ? "Recording what the pads play into the playing clip. Tap to stop recording" : "Record what the pads play into the playing clip", click: recPress }, REC);
   const bpm = s[1].toFixed(0);
   button(82, 2, 34, 16, bpm, false, { tip: "Tempo " + bpm + ". Drag up or right for more, down or left for less", start: () => s[1], drag: (d, v0) => send("w_bpm", Math.round(v0 + upOf(d) / 3)) });
-  text(122, 7, arrange ? (s[9] + 1) + "." + (Math.floor(s[12] * 4) + 1) : playing ? (s[2] + 1) + "." + (s[3] + 1) + "." + (s[4] + 1) : "1.1.1");
+  text(122, 7, arrange && inTime() ? clockOf(secOf((s[9] + s[12]) * 16)) : arrange ? (s[9] + 1) + "." + (Math.floor(s[12] * 4) + 1) : playing ? (s[2] + 1) + "." + (s[3] + 1) + "." + (s[4] + 1) : "1.1.1");
   button(W - 26, 2, 24, 16, (cc) => { for (let i = 0; i < 3; i++) rect(W - 20, 6 + i * 4, 12, 1, cc); }, false, { tip: "Menu: file, edit, metronome, MIDI, help",
     click: () => openMenu(W - 132, 20, "MENU", [{ label: "FILE", pick: () => fileMenu(W - 150) }, { label: "EDIT", pick: () => editMenu(W - 150) },
       { label: "METRONOME", on: metro, pick: () => send("w_metro", metro ? 0 : 1) }, { label: "MIDI", on: midiN > 0, pick: () => setTimeout(() => midiMenu(W - 150, 20), 0) },
@@ -683,6 +683,7 @@ addEventListener("keydown", (e) => {
       e.preventDefault();
       if (ui.tab === 1 && lastPick === "notes" && notesCopy(true)) return;
       if (arrange && lastPick === "item" && manyItems().length) return manyCopy(true);
+      if (arrange && lastPick === "item" && arrChosen()) return manyCopy(true, [arrChosen()]);      // (one alone, 734)
       if (stepsOn()) copySteps(true);
       else if (!arrange && gridFocus && focusKind === "clip") { if (showMaster && strip >= 0) cutClip(sxT(strip), sselOf(strip)); else cutClip(sel.t, sel.c); }
       else say(CMDKEY.toUpperCase() + "+X CUTS THE CHOSEN STEPS, OR THE CHOSEN CLIP. CHOOSE A STEP, OR PRESS A CLIP'S SLOT, FIRST.");

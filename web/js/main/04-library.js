@@ -748,15 +748,104 @@ class StemFile {
   block(f, o) { for (let i = 0; i < 128 && this.done < this.frames; i++, this.done++) { this.buf[this.at++] = f ? f[o + i] : 0; this.buf[this.at++] = f ? f[o + 128 + i] : 0; if (this.at === this.buf.length) this.flush(); } }
   end() { while (this.done < this.frames) this.block(null, 0); this.flush(); return this; }
 }
+async function songEngine(bytes) {                      // a second engine with the project in it, its sounds too: { x, run, song, lost }
+  const x = startEngine(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), extDevices).x;      // with the same devices from outside as the engine that plays
+  const tx = sender(x), run = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob); };       // given the same commands
+  if (!run("w_load", bytes).ok) throw new Error("THE PROJECT WOULD NOT LOAD");
+  const song = fromSnapshot(utf8.decode(bytes)), lost = await renderSounds(x, run, song);
+  return { x, run, song, lost };
+}
+const lackWords = (lost) => lost.length ? " " + lost.length + (lost.length === 1 ? " SOUND" : " SOUNDS") + " COULD NOT BE HAD AND " + (lost.length === 1 ? "IS" : "ARE") + " NOT IN IT: " + lost.join(", ").slice(0, 60) + "." : "";
+// The loop's bars as sound (docs/M0-AUDIT.md 732): played from bar 1 by a second engine, so what rings into them is in them, and only their own frames kept: no tail. To a file:
+// the way out, stereo, at full level. To an audio track: what every track and return gives the master, before the master's effects, in the one channel such a track plays, as loud as
+// the two were. What was asked for is held here as it was asked (q), so a loop moved or another project opened meanwhile changes nothing of it
+const OUTLATE = 64, HOST_TAKES = 24 * 1048576 - 4096;    // the way out is that many frames late (core/core.h FD_OUT_LATE); the longest message a host takes (plat/net/net.c MSG_MAX), less what goes before the sound: the one place this page holds it
+let renderQ = null;                                     // asked for, its project's text not here yet: { to, a, n, t, fresh, proj, name, since }
+const tooMuch = (n, host = engine) => !!host && Math.round(secOf(n) * 44100) * 4 > HOST_TAKES;      // n sixteenths of one channel: more than the engine's host takes at once
+function renderAsk(q) {
+  if (rendering || (renderQ && performance.now() - renderQ.since < 10000)) return say("A RENDER IS ALREADY BEING MADE. ESC, OR THE FILE MENU, CALLS IT OFF.");
+  if (q.to === "track" && tooMuch(q.n)) return say("THAT IS MORE SOUND THAN " + engineName() + " TAKES IN ONE PIECE: UP TO " + Math.floor(HOST_TAKES / 176400) + " SECONDS. MAKE THE LOOP SHORTER, OR RENDER IT TO A WAV FILE.");
+  renderQ = { ...q, proj, name: stretchName(q.a, q.n), since: performance.now() };
+  say("RENDERING " + renderQ.name + "...");
+  node.port.postMessage({ save: "render" });
+}
+// q's frames from an engine with the song in it. Gives { L, R, peak, all: how loud in the two channels }, or null: called off. sink: takes each piece in place of L and R
+async function renderFrames({ x, run, song }, q, words, sink = null) {
+  const file = q.to === "wav", s16 = 15 / (song.bpm || 120) * 44100, n = Math.round(q.n * s16), from = Math.round(q.a * s16) + (file ? OUTLATE : 0), end = from + n, stems = file ? 0 : x.w_stems(1);
+  run("w_metro", 0); run("w_master", 0.8);
+  run("w_arrloop", 0, 0); run("w_arrseek", 0); run("w_arrmode", 1); run("w_play", 1);
+  const L = sink ? null : new Float32Array(n), R = sink ? null : new Float32Array(n), l = new Float32Array(128), r = new Float32Array(128);
+  let peak = 0, all = 0;
+  for (let i = 0, at = 0; at < end; i++, at += 128) {
+    if (renderStop) return null;
+    const p = x.w_render(128);
+    if (at + 128 > from) {
+      const f = new Float32Array(x.memory.buffer, file ? p : stems, file ? 256 : 2560);
+      l.fill(0); r.fill(0);
+      for (let k = 0; k < f.length; k += 256) for (let j = 0; j < 128; j++) l[j] += f[k + j], r[j] += f[k + 128 + j];
+      const j0 = Math.max(0, from - at), j1 = Math.min(128, end - at);
+      for (let j = j0; j < j1; j++) { peak = Math.max(peak, Math.abs(l[j]), Math.abs(r[j])); all += l[j] * l[j] + r[j] * r[j]; }
+      if (sink) sink(l, r, j0, j1); else { L.set(l.subarray(j0, j1), at + j0 - from); R.set(r.subarray(j0, j1), at + j0 - from); }
+    }
+    if (i % 500 === 499) { say(words + " " + Math.round(at / end * 100) + " PERCENT"); await new Promise((d) => setTimeout(d, 0)); }
+  }
+  return { L, R, peak, all, n };
+}
+function oneChannel({ L, R, all }) {                    // the two as one, as loud as they were: a sound far to one side loses half its loudness in the sum, and gets it back; at most four times as high, so what all but cancels is not blown up
+  const M = new Float32Array(L.length); let one = 0;
+  for (let i = 0; i < M.length; i++) { M[i] = (L[i] + R[i]) / 2; one += 2 * M[i] * M[i]; }
+  const g = one > 0 ? Math.min(4, Math.sqrt(all / one)) : 1;
+  for (let i = 0; i < M.length; i++) M[i] *= g;
+  return M;
+}
+async function renderLoop(bytes) {
+  const q = renderQ; renderQ = null;
+  if (!q) return;
+  if (q.proj !== proj) return otherSaid("NOTHING WAS RENDERED");
+  rendering = true; renderStop = false;
+  try {
+    const e = await songEngine(bytes), w = "RENDERING " + q.name + "...", many = q.name.startsWith("BARS");
+    if (q.proj !== proj) return otherSaid("NOTHING WAS RENDERED");       // (its sounds are asked of the engine, which holds another's by now)
+    const parts = []; let buf = new Int16Array(1 << 19), o = 0;
+    const flush = () => { if (o) { parts.push(new Blob([buf.slice(0, o)])); o = 0; } }, c16 = (v) => Math.round(Math.max(-1, Math.min(1, v)) * 32767);
+    const got = await renderFrames(e, q, w, q.to === "wav" ? (l, r, a, b) => { for (let j = a; j < b; j++) { buf[o++] = c16(l[j]); buf[o++] = c16(r[j]); if (o === buf.length) flush(); } } : null);
+    if (!got) return say("THE RENDER IS CALLED OFF. NOTHING WAS " + (q.to === "wav" ? "SAVED." : "PUT ON A TRACK."));
+    if (got.peak < 1e-4) return say("NOTHING SOUNDS IN " + q.name + ": NOTHING WAS RENDERED." + lackWords(e.lost));
+    if (q.to === "wav") {
+      flush();
+      const h = new DataView(new ArrayBuffer(44)), str = (at, t) => { for (let i = 0; i < t.length; i++) h.setUint8(at + i, t.charCodeAt(i)); }, size = got.n * 4;
+      str(0, "RIFF"); h.setUint32(4, 36 + size, true); str(8, "WAVEfmt "); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 2, true);
+      h.setUint32(24, 44100, true); h.setUint32(28, 176400, true); h.setUint16(32, 4, true); h.setUint16(34, 16, true); str(36, "data"); h.setUint32(40, size, true);
+      const base = (e.song.name || "feverdream").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "feverdream", name = base + "-" + q.name.toLowerCase().replace(" ", "-") + ".wav";
+      hand(new Blob([h.buffer, ...parts], { type: "audio/wav" }), name);
+      return say("SAVED " + q.name + " AS " + name.toUpperCase() + ": " + (got.n / 44100).toFixed(1) + " SECONDS." + lackWords(e.lost));
+    }
+    const M = oneChannel(got);
+    await new Promise((d) => setTimeout(d, 250));       // (what the engine said while this was busy is heard first: a tempo changed, another project opened)
+    if (q.proj !== proj) return otherSaid("NOTHING WAS PUT IN IT");
+    renderLand(q, M, e.song.bpm || 120, many, lackWords(e.lost));
+  } catch (err) { say("COULD NOT RENDER: " + String(err.message || err).toUpperCase().slice(0, 60)); } finally { rendering = false; }
+}
+function renderLand(q, M, bpm, many, lack) {            // the sound onto its track, at the loop's start as it was asked
+  const t = q.t, no = (w) => say(w + " NOTHING WAS PUT ON IT.");
+  if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ". NOTHING WAS PUT ON THE TRACK.");
+  if (Math.abs(S.state[1] - bpm) > 0.01) return say("THE TEMPO WAS CHANGED WHILE " + q.name + (many ? " WERE" : " WAS") + " RENDERED: THE SOUND NO LONGER FITS. RENDER AGAIN.");
+  if (q.fresh ? tr(t).type !== 4 : tr(t).type !== 3) return no(q.fresh ? "TRACK " + (t + 1) + " IS NOT EMPTY ANY MORE." : trackName(t) + " IS NOT AN AUDIO TRACK ANY MORE.");
+  const lay = () => audioInto(t, { c: -1, why: "line", at: q.a, join: q.fresh ? 1 : 0 }, q.name, (place) => putSound(t, place, M, q.name), "") && Object.assign(proj.layWaits[proj.layWaits.length - 1], { then: (w) => {
+    const k = arrParse()[t].filter((i) => i.at >= q.a && i.own).sort((a, b) => a.at - b.at).slice(0, w.ans.result);
+    manySet(k.map((i) => ({ t, at: i.at }))); if (k[0]) { auUsed(t, k[0].clip); ui.tab = 1; }
+    say(q.name + (many ? " ARE" : " IS") + " ONE SOUND ON " + trackName(t) + (k.length > 1 ? ", IN " + k.length + " CLIPS" : "") + ", IN ONE CHANNEL. MUTE OR CUT THE CLIPS IT WAS MADE FROM, OR YOU HEAR THEM TWICE." + lack);
+  } });
+  gest.begin();
+  if (!q.fresh) return void lay();
+  send("w_tracktype", t, 3); whenDone(lay);
+}
 async function exportWav(bytes, stems = false) {
   if (rendering) return say("A RENDER IS ALREADY BEING MADE. ESC, OR THE FILE MENU, CALLS IT OFF.");
   rendering = true; renderStop = false;
   try {
     say("GATHERING THE SONG'S SOUNDS...");
-    const x = startEngine(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), extDevices).x;      // with the same devices from outside as the engine that plays
-    const tx = sender(x), run = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob); };       // a second engine, given the same commands
-    if (!run("w_load", bytes).ok) throw new Error("THE PROJECT WOULD NOT LOAD");
-    const forProj = proj, song = fromSnapshot(utf8.decode(bytes)), lost = await renderSounds(x, run, song);
+    const forProj = proj, { x, run, song, lost } = await songEngine(bytes);
     if (forProj !== proj) return otherSaid("NOTHING WAS EXPORTED");       // (its sounds are asked of the engine, which holds another's by now)
     let end = 0;
     for (const k of song.tracks) { const it = k.items || [], ar = k.arr || []; for (let i = 0; i + 3 < it.length; i += 4) end = Math.max(end, Math.ceil((it[i] + it[i + 1]) / 16)); for (let i = 0; i + 2 < ar.length; i += 3) end = Math.max(end, ar[i] + ar[i + 1]); }
@@ -790,7 +879,7 @@ async function exportWav(bytes, stems = false) {
       if (i % 500 === 499) { say("RENDERING THE SONG... " + Math.round(i / total * 100) + " PERCENT"); await new Promise((r) => setTimeout(r, 0)); }
     }
     const n = Math.max(main, last) * 128, secs = (n / 44100).toFixed(1), what = end ? end + (end === 1 ? " BAR" : " BARS") + " OF THE ARRANGEMENT" : "8 BARS OF THE SESSION";       // no need to keep the silence after the tail
-    const lack = lost.length ? " " + lost.length + (lost.length === 1 ? " SOUND" : " SOUNDS") + " COULD NOT BE HAD AND " + (lost.length === 1 ? "IS" : "ARE") + " NOT IN IT: " + lost.join(", ").slice(0, 60) + "." : "";
+    const lack = lackWords(lost);
     if (stems) {
       const name = (song.name || "feverdream").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "feverdream", files = [];
       for (let k = 0; k < NS; k++) {
@@ -1152,7 +1241,7 @@ function editMenu(x) {                                 // every row on what is s
     { label: "REDO", tip: "Bring back what was undone. Shift Command Z", pick: () => { send("w_undo", 1); resyncSoon(); say("REDO"); } },
     { sep: true },
     { label: "RECORD SESSION TO ARRANGE", on: (S.state[8] & 8) > 0, tip: "While this is on and the session plays, what each track plays is written onto the arrangement's timeline, bar by bar, from where its playhead is",
-      pick: () => { const on = (S.state[8] & 8) > 0; if (!on && arrange) setArrange(false); send("w_arrrec", on ? 0 : 1); say(on ? "THE SESSION IS NO LONGER WRITTEN TO THE ARRANGEMENT." : "WHAT THE SESSION PLAYS IS NOW WRITTEN TO THE ARRANGEMENT, FROM BAR " + (S.state[9] + 1) + "."); } },
+      pick: () => { const on = (S.state[8] & 8) > 0; if (!on && arrange) setArrange(false); send("w_arrrec", on ? 0 : 1); say(on ? "THE SESSION IS NO LONGER WRITTEN TO THE ARRANGEMENT." : "WHAT THE SESSION PLAYS IS NOW WRITTEN TO THE ARRANGEMENT, FROM " + posWords(S.state[9] * 16).toUpperCase() + "."); } },
     { sep: true },
     keyScaleItem(x),
     { sep: true },
@@ -1294,7 +1383,7 @@ function drawTop() {
   const lat = (s[8] >> 13) & 3, fillOn = (s[8] & 4096) > 0;
   button(377, 5, 30, 13, (cc) => { tri(381, 9, playing ? cc : DIM); text(388, 8, LATW[lat], cc); }, false, { tip: "Launch at: " + LATL[lat].toLowerCase() + ". When a clip, a scene, a track's stop and STOP ALL take effect. Click to choose",
     click: () => openMenu(377, 22, "LAUNCH AT", LATL.map((nm, i) => ({ label: nm, on: i === lat, pick: () => { send("w_launchat", i); say("LAUNCH AT " + nm + "."); } }))) });
-  if (arrange) text(414, 8, (s[9] + 1) + "." + (Math.floor(s[12] * 4) + 1) + "." + (Math.floor(s[12] * 16) % 4 + 1));      // where the timeline is
+  if (arrange) text(414, 8, inTime() ? clockOf(secOf((s[9] + s[12]) * 16)) : (s[9] + 1) + "." + (Math.floor(s[12] * 4) + 1) + "." + (Math.floor(s[12] * 16) % 4 + 1));      // where the timeline is
   else text(414, 8, playing ? (s[2] + 1) + "." + (s[3] + 1) + "." + (s[4] + 1) : "1.1.1");   // the clock runs on while stopped
   const root = s[13] | 0, scale = s[14] | 0, rn = NOTEN[root] || "C", sn0 = SCALEN[scale] || "";
   // From the right: the Move, the audio thread's load, the two views, and LISTEN left of them. On a narrow screen
