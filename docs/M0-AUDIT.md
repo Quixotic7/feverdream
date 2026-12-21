@@ -19439,7 +19439,7 @@ Its note went on for ever: the arranger took the release and did nothing with it
 GATE, a fader.
 Pressed and let go again in Note Mode it went on sounding: the engine counts how often each pitch is held, so a chord's shared note lasts until both are let go, and the second press wrote over the pad's record of the note it still
 held. A press now ends first whatever its pad still holds.
-Test: `tests/arr660.txt` (a note, its pressure, the pad pressed again, a let go that never came, a STUTTER).
+Test: `tests/arr660.txt` (a note, its pressure, the pad pressed again, a let go that never came, a STUTTER), `tests/arr660b.txt` (a layer, a clip on GATE, a fader; the fader's hold ended with its page before too).
 
 ## 661. Record on an audio track's row while Record is on switches it off
 
@@ -19464,7 +19464,7 @@ Test: `tests/arr663.txt`.
 Shift + a double click of Session goes to the arranger with a list, a question or a name open (closed as Back closes it, a level at a time), on every mixer page and in Sampling, and again back, to Sampling too (decided 20).
 Not while Sampling records: there each click does what it did, at once. Shift + a single click does on each page what it did before, once the double-click window has passed: the mixer's columns, the returns and the master, or on a
 return's page of the mixer the mode.
-Test: `tests/arr664.txt`.
+Tests: `tests/arr664.txt`, `tests/arr664b.txt` (a question).
 
 ## 665. At rest the wheel's touch says what is chosen
 
@@ -19495,8 +19495,9 @@ Tests: `tests/arr669.txt`, `tests/arr669b.txt`.
 
 ## 670. Words too long for the screen are made shorter, never smaller
 
-Loop held past bar 96: `113-128` without BARS. A card's name of eleven letters is cut to the ten that fit. The list's row is `RELINK CLIP`. What is said stays whole (decided 15 and 23).
-Test: `tests/arr670.txt`.
+Loop held past bar 96: `113-128` without BARS. A card's name of eleven letters is cut to the ten that fit. The list's row is `RELINK CLIP`. Two times that do not fit together, from ten minutes on, are the first alone: `10:08`;
+the map under it shows how far the pads reach. What is said stays whole (decided 15 and 23).
+Tests: `tests/arr670.txt`, `tests/arr670b.txt`.
 
 ## 671. A very narrow clip of its own keeps its fold and its tab inside its box
 

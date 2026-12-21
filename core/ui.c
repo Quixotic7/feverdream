@@ -4529,7 +4529,7 @@ static void draw_arr_pages(gfx *s)                      /* Loop held: the song w
         char x[8], y[8];
         c_arr_clock(C.arr_at / 4, 0, x, sizeof x), c_arr_clock((C.arr_at + 16 * st) / 4, 0, y, sizeof y);
         snprintf(b, sizeof b, "%s-%s", x, y);
-        g_text(s, 0, 0, b, 1, g_textw(b, 2) > 126 ? 1 : 2);
+        g_text(s, 0, 0, g_textw(b, 2) > 127 ? x : b, 1, 2);     /* (no room for both: where it starts; the map under it shows how far it goes, 670) */
         arr_minimap(s, 1, 125, 19, 4);
         return;
     }

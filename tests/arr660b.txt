@@ -1,0 +1,83 @@
+# Held as the arranger opens and let go in it (docs/M0-AUDIT.md 660): a layer played alone, a clip on GATE, a mixer's fader
+speech 1
+expect type=2
+page arr 2 1 1 4 A
+tap 50                  # come from the arranger
+cc 14 127
+cc 3 127
+cc 3 0
+wait 400
+tap 50
+expect mode=note
+expect trk=1
+wait 400
+cc 49 127               # the pads: LAYERS
+step 8
+cc 49 0
+cc 14 1
+said LAYERS.
+tap 3
+wait 2000
+drew KIT
+pad 5 100               # layer 1 of the chosen pad, alone
+said Layer 1, KICK
+wait 100
+nodrew KIT              # (its card)
+tap 50
+expect mode=session
+pad 5 0
+wait 340
+tap 50
+expect mode=note
+wait 2500               # (while its pad is down, its layers stay up)
+drew KIT
+page track 2            # a clip on GATE: it plays while held
+page gate 2 1
+tap 85
+tap 50
+tap 51
+wait 400
+pad 26 100
+wait 2500
+expect pclip=0
+expect mode=session
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+said Arranger
+wait 2500
+expect pclip=0          # (still held)
+pad 26 0
+wait 2500
+expect pclip=-1
+tap 85
+tap 50                  # a mixer's fader
+expect mode=note
+wait 400
+cc 49 127
+step 12
+cc 49 0
+expect mixer=1
+pad 2 100               # track 2's level, on its way down
+press 2 60
+wait 100
+cc 49 127
+tap 50
+tap 50
+cc 49 0
+said Arranger
+pad 2 0
+wait 2000
+cc 49 127               # back to the mixer: the level stands where the arranger came, and nobody holds it
+tap 50
+tap 50
+cc 49 0
+expect mixer=1
+note 1 127
+note 1 0
+said Track 2 Track Level: -6.6 decibels
+wait 1500
+note 1 127
+note 1 0
+said Track 2 Track Level: -6.6 decibels
