@@ -21,7 +21,13 @@ typedef struct {
     /* POST /lib.../...: something the host is asked to do with the body sent; the HTTP status to answer with (200,
      * 400, 404, 409), and a line of why in out. 0 where the path is none of its own */
     int (*post)(const char *path, const uint8_t *body, size_t n, char *out, int cap);
+    /* a message longer than NET_MSG_MAX, let go as it came: its first bytes (up to 64), so it can be answered; the client stays connected */
+    void (*toobig)(int client, const uint8_t *head, int n);
 } net_cb;
+
+/* the longest message taken: the longest sound a place holds, four minutes of two channels, as a command (core/cmd.def PAD_SAMPLE: a type byte, the
+ * record's 32, the name's 24, then 4 * 2 * 44100 * 240 bytes; core.h FD_SND_SECS_AU), rounded up to 81 MiB. A page sends nothing longer (docs/M0-AUDIT.md 725) */
+#define NET_MSG_MAX (81u * 1024u * 1024u)
 
 /* addr: "127.0.0.1" for this machine only, "0.0.0.0" for the local network. www: the folder served. 0: it could not
  * listen there. */

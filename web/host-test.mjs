@@ -458,6 +458,21 @@ try {
     ok("what moves without its last sixteen bytes, as a host from before sends it, is read as it was, nothing being recorded", now.rtl.length === 4 && [...then.rtl].join() === "-1,0,0,0" && now.state.join() === then.state.join() && Object.keys(then.fxv).length === 0 && then.snow === null && now.snow === null, raw.length + " bytes");
     D.close();
   }
+  // ---- sounds of every length a page sends (docs/M0-AUDIT.md 725): four minutes of two channels is taken whole; longer is refused in words, and the link stays
+  {
+    const E = client(); await until(() => E.model && E.tele);
+    E.port.onmessage = ((was) => (e) => { if (e.data.answer) (E.ans = E.ans || []).push(e.data.answer); was(e); })(E.port.onmessage);
+    E.send("w_tracktype", 6, 3); await until(() => E.model.tracks[6].type === 3);
+    const send = async (frames, ch, name) => { const n = (E.ans || []).length, x = new Float32Array(frames * ch); for (let i = 0; i < x.length; i += 997) x[i] = 0.25;
+      E.send("w_sample", 6, 2, x, name, ch); await until(() => (E.ans || []).length > n, 30000); return (E.ans || [])[n] || { words: "no answer" }; };
+    const t0 = Date.now(), old = await send(3400000, 2, "OVER24"), took = Date.now() - t0;      // (27 MB, over the old 24)
+    const four = await send(44100 * 240, 2, "FOUR"), path = await until(() => /FOUR/.test((E.model.tracks[6].sounds || [])[2] || ""), 5000) ? E.model.tracks[6].sounds[2] : String((E.model.tracks[6].sounds || [])[2]);
+    const over = await send(44100 * 240 + 100000, 2, "OVER");
+    E.send("w_rename", 6, "STILL"); const still = await until(() => E.model.tracks[6].name === "STILL", 5000);
+    ok("a sound over 24 MB and one of four minutes in two channels (85 MB) reach the host whole; one longer is refused in words, and the link stays", old.ok && four.ok && /FOUR/.test(path) && !over.ok && /too long to send at once/.test(over.words) && still && alive,
+      "27 MB in " + took + " ms: " + (old.ok ? "taken" : old.words) + "; 85 MB: " + (four.ok ? "taken, " + path : four.words) + "; longer: \"" + over.words + "\"; the link " + (still ? "stays" : "IS GONE"));
+    E.close();
+  }
   // ---- what any program on the network can send (docs/M0-AUDIT.md 723): each of these once killed the host, froze its sound or was misread. A host of its own, which keeps projects
   {
     const h = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT + 1), "--www", web, "--seconds", "60", "--projects"], { stdio: "ignore" }); let up = true; h.on("exit", () => { up = false; });
