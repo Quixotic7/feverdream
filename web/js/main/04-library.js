@@ -761,7 +761,7 @@ const lackWords = (lost) => lost.length ? " " + lost.length + (lost.length === 1
 // The loop's bars as sound (docs/M0-AUDIT.md 732): played from bar 1 by a second engine, so what rings into them is in them, and only their own frames kept: no tail. To a file:
 // the way out, stereo, at full level. To an audio track: what every track and return gives the master, before the master's effects, in the one channel such a track plays, as loud as
 // the two were. What was asked for is held here as it was asked (q), so a loop moved or another project opened meanwhile changes nothing of it
-const OUTLATE = 64, HOST_TAKES = 24 * 1048576 - 4096;    // the way out is that many frames late (core/core.h FD_OUT_LATE); the longest message a host takes (plat/net/net.c MSG_MAX), less what goes before the sound: the one place this page holds it
+const OUTLATE = 64, HOST_TAKES = 81 * 1048576 - 4096;    // the way out is that many frames late (core/core.h FD_OUT_LATE); the longest message a host takes (plat/net/net.h NET_MSG_MAX, 725), less what goes before the sound: the one place this page holds it
 let renderQ = null;                                     // asked for, its project's text not here yet: { to, a, n, t, fresh, proj, name, since }
 const tooMuch = (n, host = engine) => !!host && Math.round(secOf(n) * 44100) * 4 > HOST_TAKES;      // n sixteenths of one channel: more than the engine's host takes at once
 function renderAsk(q) {

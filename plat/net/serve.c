@@ -4,7 +4,8 @@
 /* The engine behind a socket: see serve.h. Every message is binary and begins with a byte saying what it is.
  *
  *   from a client
- *     1  a command: the 32-byte record of core/cmd.h, then its blob if it has one
+ *     1  a command: the 32-byte record of core/cmd.h, then its blob if it has one. A message longer than net.h's NET_MSG_MAX is let go as it comes and
+ *        answered by its seq, refused (725)
  *     2  what it is looking at: track and clip (two 16-bit numbers; two more are read past: an earlier protocol's)
  *     3  send me the whole project again
  *     4  the project as a file, please: the rest is a word saying why, given back with it
@@ -614,6 +615,22 @@ static void on_message(int cl, const uint8_t *d, int n)
         break;
     }
 }
+/* a message longer than the server takes, let go as it came (725): a command is answered by its seq, a project's file by 135 with 0, and the page stays */
+static void on_toobig(int cl, const uint8_t *d, int n)
+{
+    static const char WHY[] = "That is too long to send at once: four minutes of sound at the most";
+    if (cl < 0 || cl >= MAXC || !K[cl].on || n < 1)
+        return;
+    if (d[0] == 1 && n >= 1 + 8) {
+        uint32_t seq;
+        memcpy(&seq, d + 5, 4);
+        answer(cl, seq, FD_E_REFUSED, -1, g_copyrev, WHY);
+    } else if (d[0] == 5) {
+        const uint8_t no[4] = { 135, 0, 0, 0 };         /* (not opened; its word and name are not kept) */
+        net_send(cl, no, 4, 0, 0);
+        answer(cl, 0, FD_E_REFUSED, -1, g_copyrev, "That project's file is too large to send");
+    }
+}
 __attribute__((weak)) int fd_host_faults(void) { return 0; }     /* a host that counts them supplies its own (tools/host.c) */
 __attribute__((weak)) unsigned fd_host_worst(void) { return 0; }
 static int on_about(char *out, int cap)
@@ -839,7 +856,7 @@ static int on_file(const char *path, char *out, int cap)
 
 int serve_start(const serve_host *h, const char *addr, int port, const char *www)
 {
-    static const net_cb cb = { on_open, on_message, on_close, on_about, on_file, on_made, on_post };
+    static const net_cb cb = { on_open, on_message, on_close, on_about, on_file, on_made, on_post, on_toobig };
     H = *h;
     g_launch = (unsigned)time(0) * 1000u + (unsigned)getpid() % 1000u;
     if (!net_start(addr, port, www, &cb))

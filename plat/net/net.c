@@ -5,7 +5,8 @@
  * RFC 6455 (which needs SHA-1 and base64, both below). Every connection has a growing buffer in and a queue out;
  * nothing here blocks. A request is answered and its connection closed, except the one that becomes a WebSocket.
  *
- * Limits, all refused rather than trusted: a request header of 8 KB, a message of 24 MB (a minute of sound is ten),
+ * Limits, all refused rather than trusted: a request header of 8 KB, a message of NET_MSG_MAX (four minutes of sound; a longer one is let go as it comes, and
+ * said, and the link stays: 725),
  * twelve connections, paths with ".." or a backslash. */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -28,7 +29,7 @@
 #define MAXC 12
 #define HDR_MAX 8192
 #define POST_MAX (64u * 1024 * 1024 + 4096)                /* the most a POST may carry: a sound file */
-#define MSG_MAX (24u * 1024u * 1024u)
+#define MSG_MAX NET_MSG_MAX
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
 #endif
@@ -39,6 +40,10 @@ typedef struct {
     char cors[80];                      /* the page elsewhere that this answer may be read by: one on this very computer, asking for a library (http) */
     uint8_t *in, *out, *msg;            /* bytes read and not yet used; bytes to write; a message being put together */
     size_t nin, cin, nout, cout, sent, nmsg, cmsg;
+    uint64_t skip;                      /* a message too long, being let go: the bytes of its frame still to come (725) */
+    int dropping, dfin;                 /* .. its frames are let go until its last; this frame is its last */
+    uint8_t dmask[4], dhead[64];        /* .. the frame's mask, and the message's first bytes, to answer it by */
+    size_t dn, dat;                     /* .. how many of those; where in the frame the next byte is */
 } conn;
 
 #define IDLE_MS 15000                  /* a place that is no page's link, and says nothing for so long, is given to the next who asks */
@@ -108,6 +113,16 @@ static int grow(uint8_t **p, size_t *cap, size_t need)
     if (!(q = realloc(*p, c)))
         return 0;
     *p = q, *cap = c;
+    return 1;
+}
+static int grow_to(uint8_t **p, size_t *cap, size_t need)     /* exactly so much, for one long frame: twice a sound is no room to waste */
+{
+    uint8_t *q;
+    if (need <= *cap)
+        return 1;
+    if (!(q = realloc(*p, need)))
+        return 0;
+    *p = q, *cap = need;
     return 1;
 }
 static void drop(int i)
@@ -359,12 +374,41 @@ static void http(int i)
     }
 }
 
+/* the bytes of a message too long, let go as they come; its first kept. 1: its last frame is over */
+static int letgo(conn *c)
+{
+    const size_t n = c->nin < c->skip ? c->nin : (size_t)c->skip;
+    size_t k;
+    for (k = 0; k < n && c->dn < sizeof c->dhead; k++)
+        c->dhead[c->dn++] = c->in[k] ^ c->dmask[(c->dat + k) & 3];
+    c->dat += n, c->skip -= n, c->nin -= n;
+    memmove(c->in, c->in + n, c->nin);
+    return !c->skip && c->dfin;
+}
 /* whole frames out of the buffer: data frames are joined into messages and handed up; a ping is answered */
 static void frames(int i)
 {
     conn *c = &C[i];
     for (;;) {
-        const uint8_t *p = c->in;
+        const uint8_t *p;
+        if (c->skip) {                                  /* (a message too long, as it comes: 725) */
+            if (!letgo(c))
+                return;
+            c->dropping = 0;
+            if (g_cb.toobig)
+                g_cb.toobig(i, c->dhead, (int)c->dn);
+            if (c->fd < 0)
+                return;
+            if (c->cin > 1024 * 1024 && c->nin < 65536) {      /* (what a long message left is given back) */
+                free(c->in), c->in = 0, c->cin = 0;
+                if (!grow(&c->in, &c->cin, c->nin + 65536 + 1)) {
+                    drop(i);
+                    return;
+                }
+            }
+            continue;
+        }
+        p = c->in;
         uint64_t len;
         size_t hdr = 2, k;
         int fin, op;
@@ -387,13 +431,42 @@ static void frames(int i)
                 len = len << 8 | p[k];
             hdr = 10;
         }
-        if (len > MSG_MAX || c->nmsg + len > MSG_MAX) {
+        if (c->nin < hdr + 4)
+            return;
+        memcpy(mask, p + hdr, 4);
+        if ((op == 0x0 || op == 0x1 || op == 0x2) && (c->dropping || len > MSG_MAX || c->nmsg + len > MSG_MAX)) {
+            if (!c->dropping) {                         /* a message too long: what came of it is kept as its first bytes, the rest let go as it comes, and it is said (725) */
+                c->dn = c->nmsg < sizeof c->dhead ? c->nmsg : sizeof c->dhead;
+                memcpy(c->dhead, c->msg, c->dn);
+                c->nmsg = 0, c->dropping = 1;
+            }
+            memcpy(c->dmask, mask, 4);
+            c->skip = len, c->dfin = fin != 0, c->dat = 0;
+            c->nin -= hdr + 4;
+            memmove(c->in, c->in + hdr + 4, c->nin);
+            if (!len) {                                 /* (an empty last frame: said at once) */
+                c->skip = 0;
+                if (fin) {
+                    c->dropping = 0;
+                    if (g_cb.toobig)
+                        g_cb.toobig(i, c->dhead, (int)c->dn);
+                    if (c->fd < 0)
+                        return;
+                }
+            }
+            continue;
+        }
+        if (len > MSG_MAX) {                            /* (a ping or a close that long: nobody's) */
             drop(i);
             return;
         }
-        if (c->nin < hdr + 4 + len)
+        if (c->nin < hdr + 4 + len) {
+            if (len > 65536 && !grow_to(&c->in, &c->cin, hdr + 4 + len + 65536 + 1)) {
+                drop(i);
+                return;
+            }
             return;
-        memcpy(mask, p + hdr, 4);
+        }
         hdr += 4;
         if (op == 0x8) {                                /* close */
             drop(i);
@@ -407,6 +480,23 @@ static void frames(int i)
                 queue(c, h, 2), queue(c, body, (size_t)len);
             }
         } else if (op == 0x0 || op == 0x1 || op == 0x2) {
+            if (fin && !c->nmsg) {                      /* a message of one frame, the page's way: handed up where it lies, not copied (a sound of four minutes is 85 MB) */
+                uint8_t *const q = c->in + hdr;
+                for (k = 0; k < len; k++)
+                    q[k] ^= mask[k & 3];
+                if (g_cb.message)
+                    g_cb.message(i, q, (int)len);
+                if (c->fd < 0)
+                    return;
+                c->nin -= hdr + (size_t)len;
+                memmove(c->in, c->in + hdr + len, c->nin);
+                if (c->cin > 1024 * 1024 && c->nin < 65536) {
+                    uint8_t *small = malloc(c->nin + 65536 + 1);
+                    if (small)
+                        memcpy(small, c->in, c->nin), free(c->in), c->in = small, c->cin = c->nin + 65536 + 1;
+                }
+                continue;
+            }
             if (!grow(&c->msg, &c->cmsg, c->nmsg + (size_t)len + 1)) {
                 drop(i);
                 return;

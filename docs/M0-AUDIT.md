@@ -19799,6 +19799,15 @@ A render to an audio track while none is there makes the track an audio track, p
 the track, where it is the one just before the sound's (`u_join_type`), so one undo takes all three away and one redo brings them back. Without `d`, or with another step between, it is as it was. `w_audiolay(t, c, at, place, made)`.
 Test: `clip-test`.
 
+## 725. A sound of more than 24 MB to the Move (beta 28)
+
+The server took no message over 24 MB: a sound longer than about two minutes and a half in two channels, sent by a page linked to the Move, closed the page's link, and the page said only that the engine was not connected. An audio track holds four minutes.
+- A message may be 81 MiB (`NET_MSG_MAX`, plat/net/net.h): four minutes of two channels as PAD_SAMPLE sends it is 84,672,057 bytes. The page's own limit is to be the same.
+- A longer one is let go as it comes, never kept, and a command is answered by its seq, refused: "That is too long to send at once: four minutes of sound at the most"; a project's file, by 135 with nothing opened. The link stays.
+- A message of one frame, as a browser sends it, is handed up where it lies, not copied once more: a sound of four minutes takes its 85 MB while it comes in and the engine's own copy, about 170 MB for a moment, and the buffer is given back after it.
+Not measured: how much memory the Move has free for it while a song plays.
+Test: `host-test`, 27 MB and 85 MB taken, a longer one refused, the link still there. With the server before it the first two closed the link.
+
 ## 730. The loop's list and the ruler's are two lists; bars added and cut from the page (beta 28)
 
 By the mock-up `docs/mockups/arranger-page`, its sections 1 and 7.
