@@ -19660,3 +19660,23 @@ alone never stands for the key's notes.
 Each `REC_TL` that waited and came to nothing is told, also a second one in the same Record pass; notes that found no room are told once a pass, as before.
 Tests: `seqtest recwait` (the reason in the engine and in the state, the key's bits as they were, a second one in one pass); self-test `lost617` (each reason's words, 3 and 0 the old ones, nothing said until the count moves, the key's
 notes the same).
+
+## 710. ELASTICAT: each added key of a chord was off by the first key's distance from middle C (beta 27)
+
+On TRIG the first key held sets the track's pitch, PITCH and how far the key is from middle C. Every other key is a chord note of the engine's, whose pitch is given as the distance from the track's and has the track's added to it, all
+the time it sounds (`chord_on`, `chord_render`). `el_on` gave PITCH and how far the key is from middle C. So the first key's distance went in twice, and PITCH too: 57 with 64 gave 57 and 61. With the first key on middle C and PITCH at 0
+it was right. It has been so since chords came (103). The engine's header called that pitch absolute; it says what it is now.
+A chord note is given its distance from the track's note. It follows PITCH, turned or locked, as the first key does. The pitch wheel is a mapping, and PITCH goes in steps, so it never reached ELASTICAT's pitch: as before. The INTRVL
+values are the track's, and the same for each key: as before.
+
+## 711. ELASTICAT: a new first key ended the chord notes still held (beta 27)
+
+The first key let go, the others held on, at their own pitch. But the next key pressed was a first key again: the engine ends a track's chord notes in slots 1 to 8 with its next note, so the keys still held went silent.
+- The chord notes are in slots 9 to 16, which the engine keeps for keys held by hand. Each ends when its own key is let go, or its step's length is over.
+- As the track's pitch goes to the new first key, what the chord notes are counted from goes back as far, in the same moment (`ec_dsp_chord_shift`, an addition of this engine's), so they stay where they are. The same as the machine is
+  turned from TRIG to LOOP under a chord, where the key leaves the track's pitch.
+In a song: a chord note longer than the first of its chord now sounds on under the next step's note, for its whole length, where it was cut off.
+
+Songs with chords on TRIG sound different: right, where the added notes were off, and with the held notes of 711. One note at a time, the first note of a chord, and LOOP, SLICE and S.POLY are as they were. `golden` has no ELASTICAT in it.
+Tests, by what is heard, in `elastitest`: 19 chords of two, three and eight keys, the first below, on and above middle C, pressed at once and apart, and again with the first let go; 120 keys pressed and let go by chance, up to eight held;
+five warps; PITCH before a chord and turned under one; the machine turned. The first four fail without 710, the second also with 710 alone, and the last with 710 alone.

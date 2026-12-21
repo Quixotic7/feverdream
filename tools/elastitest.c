@@ -133,6 +133,126 @@ static void sound(const float *pcm, int n, const char *name) { sound_at(0, pcm, 
 static float TONE[SN], STAIR[SN];
 static float stair_hz(int i) { return 200.0f + 50.0f * (float)i; }
 
+/* what sounds now, as keys, of a sound whose middle C is a sine at 220 Hz: a bit a semitone from key 41 up, for each at
+ * least a fifth as loud as the loudest; none when all but silent. How loud each is stays in HEARD */
+static double HEARD[43];
+static uint64_t keys_heard(double secs)
+{
+    double *a = HEARD, top = 0;
+    uint64_t got = 0;
+    int k;
+    long i;
+    nout = 0, rec(secs);
+    for (k = 0; k < 43; k++) {
+        const double w = 6.283185307179586 * 220.0 * pow(2, (k - 19) / 12.0) / FD_SR;
+        double c = 0, q = 0;
+        for (i = 0; i < nout; i++) {
+            const double g = OUT[i] * (0.5 - 0.5 * cos(6.283185307179586 * (double)i / (double)nout));
+            c += g * cos(w * (double)i), q += g * sin(w * (double)i);
+        }
+        a[k] = 2 * sqrt(c * c + q * q) / (double)nout;
+        top = a[k] > top ? a[k] : top;
+    }
+    for (k = 0; k < 43 && top > 0.0005; k++)
+        got |= (uint64_t)(a[k] > top * 0.2) << k;
+    return got;
+}
+/* how strong what was heard is about a key: with its neighbour on either side */
+static double about(int key) { const double *a = HEARD + key - 41; return a[-1] * a[-1] + a[0] * a[0] + a[1] * a[1]; }
+#define KEYB(key) (1ull << ((key) - 41))
+static void keys_say(char *d, size_t n, uint64_t want, uint64_t got)
+{
+    int k;
+    snprintf(d, n, "wanted");
+    for (k = 0; k < 43; k++)
+        if (want >> k & 1) snprintf(d + strlen(d), n - strlen(d), " %d", k + 41);
+    snprintf(d + strlen(d), n - strlen(d), ", heard");
+    for (k = 0; k < 43; k++)
+        if (got >> k & 1) snprintf(d + strlen(d), n - strlen(d), " %d", k + 41);
+}
+/* chords on TRIG (docs/M0-AUDIT.md 710, 711): every held key at its own pitch, by what is heard */
+static void test_chords(void)
+{
+    static const int CH[][9] = {                /* in the order they are pressed; the first below, on and above middle C */
+        { 2, 57, 58 }, { 2, 57, 59 }, { 2, 57, 60 }, { 2, 57, 61 }, { 2, 57, 62 }, { 2, 57, 64 }, { 2, 57, 66 }, { 2, 57, 69 },
+        { 2, 60, 67 }, { 2, 60, 53 }, { 2, 62, 69 }, { 2, 64, 57 }, { 2, 72, 60 },
+        { 3, 57, 60, 64 }, { 3, 60, 64, 67 }, { 3, 65, 62, 57 },
+        { 8, 57, 59, 60, 62, 64, 65, 67, 69 }, { 8, 60, 53, 55, 57, 64, 67, 69, 72 }, { 8, 67, 72, 53, 57, 62, 60, 64, 55 },
+    };
+    static const int WARPS[] = { 0, 2, 3, 12, 13 };
+    char d[300] = "";
+    int i, k, bad, n;
+    uint64_t want, got;
+    w_new(), w_master(0.8f), w_engine(1, EN_ELASTI, 0), sound(TONE, SN, "TONE");
+    set(EL_MACH, ELM_TRIG), set(EL_LEVEL, 12);
+    for (bad = i = n = 0; i < (int)(sizeof CH / sizeof *CH); i++) {
+        int gap;
+        for (gap = 0; gap < 2; gap++) {                 /* at once, and a tenth of a second apart */
+            uint64_t first;
+            hush();
+            for (want = 0, k = 1; k <= CH[i][0]; k++) {
+                note(CH[i][k], 100), want |= KEYB(CH[i][k]);
+                if (gap) rec(0.1);
+            }
+            rec(0.3), got = keys_heard(0.5), n++;
+            if (got != want && !bad++) keys_say(d, sizeof d, want, got);
+            first = KEYB(CH[i][1]);
+            note(CH[i][1], 0), rec(0.6), got = keys_heard(0.5), n++;    /* the first let go first */
+            if (got != (want & ~first) && !bad++) keys_say(d, sizeof d, want & ~first, got);
+            for (k = 2; k <= CH[i][0]; k++) note(CH[i][k], 0);
+        }
+    }
+    if (!bad) snprintf(d, sizeof d, "%d chords", n);
+    else snprintf(d + strlen(d), sizeof d - strlen(d), " (the first of %d of %d)", bad, n);
+    ok("TRIG: chords of two, three and eight keys, each key at its own pitch, and still when the first is let go", !bad, d);
+    {   /* keys come and go by chance, up to eight at once */
+        uint32_t r = 710;
+        d[0] = 0;
+        hush();
+        for (want = 0, bad = i = 0; i < 120; i++) {
+            int key, on;
+            r = r * 1664525u + 1013904223u, key = 53 + (int)((r >> 16) % 20);
+            on = !(want & KEYB(key));
+            if (on && __builtin_popcountll(want) >= 8) continue;
+            note(key, on ? 100 : 0), want ^= KEYB(key);
+            rec(0.5), got = keys_heard(0.5);
+            if (got != want && !bad++) keys_say(d, sizeof d, want, got), snprintf(d + strlen(d), sizeof d - strlen(d), " at move %d", i);
+        }
+        for (; want; want &= want - 1) note(41 + __builtin_ctzll(want), 0);
+        snprintf(d + strlen(d), sizeof d - strlen(d), "%s%d of 120 wrong", bad ? "; " : "", bad);
+        ok("TRIG: keys come and go in any order, and every key held is heard at its own pitch", !bad, d);
+    }
+    for (bad = 0, d[0] = 0, i = 0; i < 5; i++) {       /* (a warp's grains spread a sine over its neighbours: about the key, against about where 710 put it) */
+        double right, wrong, first;
+        w_set(1, DV_SOUND, EL_MODE, (float)WARPS[i]);
+        hush(), note(57, 100), rec(0.2), note(57, 0);      /* (a note for the change of warp to fade across) */
+        hush();
+        note(57, 100), note(69, 100), rec(0.3), keys_heard(0.8), note(57, 0), note(69, 0);
+        right = about(69), wrong = about(66), first = about(57);
+        snprintf(d + strlen(d), sizeof d - strlen(d), "%swarp %d: %.0f to 1", i ? ", " : "", WARPS[i], right / (wrong + 1e-9));
+        bad += !(right > 4 * wrong && first > 4 * wrong);
+    }
+    w_set(1, DV_SOUND, EL_MODE, 0);
+    ok("TRIG: a chord is right on the warps too", !bad, d);
+    {   /* PITCH: once for every key, set before the chord and turned under it */
+        uint64_t a, b;
+        set(EL_PITCH, 5), hush();
+        note(57, 100), note(64, 100), rec(0.3), a = keys_heard(0.5);
+        set(EL_PITCH, -2), rec(0.3), b = keys_heard(0.5);
+        note(57, 0), note(64, 0), set(EL_PITCH, 0);
+        keys_say(d, sizeof d, KEYB(62) | KEYB(69), a), snprintf(d + strlen(d), sizeof d - strlen(d), "; turned: "), keys_say(d + strlen(d), sizeof d - strlen(d), KEYB(55) | KEYB(62), b);
+        ok("TRIG: PITCH moves every key of a chord by the same", a == (KEYB(62) | KEYB(69)) && b == (KEYB(55) | KEYB(62)), d);
+    }
+    {   /* the machine turned to LOOP under a chord: the loop goes to its own pitch, the chord key stays where it is */
+        hush();
+        note(57, 100), note(64, 100), rec(0.3), w_play(1), w_set(1, DV_SOUND, EL_MACH, ELM_LOOP), rec(0.4), got = keys_heard(0.5);
+        w_play(0), note(57, 0), note(64, 0), w_set(1, DV_SOUND, EL_MACH, ELM_TRIG);
+        keys_say(d, sizeof d, KEYB(60) | KEYB(64), got);
+        ok("TRIG: a chord note held as the machine is turned to LOOP keeps its pitch", got == (KEYB(60) | KEYB(64)), d);
+    }
+    hush();
+}
+
 int main(void)
 {
     char d[200];
@@ -518,6 +638,7 @@ int main(void)
             free(copy);
         }
     }
+    test_chords();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

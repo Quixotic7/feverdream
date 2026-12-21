@@ -342,8 +342,8 @@ enum {
     EC_EV_CHORD_ON = 20,  /* 0.6.91: a chord's extra note on a loop track: its own copy of the
                              track's warp engine over the region start..end (0..128, < 0 the
                              track's), from its start; slot `slice` (a new note on a slot takes
-                             it over), pitch (st, absolute), velocity, length (gate samples,
-                             <= 0 held until EC_EV_CHORD_OFF) */
+                             it over), pitch (st from the track's own pitch, which is added), velocity, length
+                             (gate samples, <= 0 held until EC_EV_CHORD_OFF) */
     EC_EV_CHORD_OFF = 21  /* 0.6.91: release chord slot `slice` */
 };
 
@@ -448,6 +448,9 @@ void  ec_dsp_track_status(const ec_dsp_t *dsp, int track, ec_track_status_t *st)
  * sources as of the last block (EC_MSRC_N values, the LFOs / ENV / VEL at their levels; 0 while no slot is live) */
 void  ec_dsp_mod_live(ec_dsp_t *dsp, int track, float at, float mw, float expr);
 void  ec_dsp_bend(ec_dsp_t *dsp, int track, float semis);   /* 0.6.105: MIDI pitch bend on the track's pitch */
+/* Feverdream: the track's chord notes, held or dying away, are `semis` further from its pitch from now on: called with a
+ * new track pitch that far the other way, they stay where they are */
+void  ec_dsp_chord_shift(ec_dsp_t *dsp, int track, float semis);
 void  ec_dsp_mod_sources(const ec_dsp_t *dsp, int track, float *src);
 /* 0.6.0: the live grains (docs/UX-V2.md LOOP ENGINE "Live grains"). ec_dsp_grains fills out[] (room for
  * EC_GRAIN_VIEW_MAX) with the track's sounding grains as the last block left them and returns their count: the GRAIN
