@@ -221,6 +221,9 @@ export const CALLS = {
   w_arrview: ["ARR_VIEW", (t, a, b, d = 0, lane = -1) => F(t, -1, a, b, d, 0, { pad: lane })],     // how a track's lanes show: 0 folded (b 1), 1 lane b shown (d 1), 2 lane b's height d
   w_arrseek16: ["ARR_SEEK", (pos) => F(-1, -1, pos, 0, 1)],
   w_arrloop16: ["ARR_LOOP", (a, n) => F(-1, -1, a, n, 1)],
+  w_arrbars: ["ARR_BARS", (cut, at = 0, len = 0) => F(-1, -1, cut ? 1 : 0, at, len)],     // bars on every row: put in or cut over the loop; with len, len sixteenths put in at sixteenth at (720)
+  w_arrpaste: ["ARR_GROUP", (at, rows, all = 0) => F(-1, -1, 6, at, rows, all ? 1 : 0)],     // what is held laid with room made for it: on the rows it lands on, or on all (720)
+  w_timeshow: ["TIME_SHOW", (on) => F(-1, -1, on ? 1 : 0)],     // the song's places in minutes and seconds (610)
   w_arrdel: ["ARR_DEL", (t, bar) => F(t, -1, bar)],
   w_arrset: ["ARR_MOVE", (t, at, bar, len) => F(t, -1, at, bar, len)],
 };

@@ -34,6 +34,7 @@ function drawMenu(again) {                              // a list to choose from
   if (!menu && bakeWin) return drawBakeWin();
   if (!menu && askBox) return drawAskBox();
   if (!menu) return;
+  if (!again) menu.over = null;                         // the row under the pointer: what it would do is drawn in the arranger (its `show`, 731)
   // A divider ({ sep: true }) is a thin line between groups, 5 dots high, and is not a choice
   // Opened by a finger, a row is up to twice as tall, as much as the screen's height allows
   const SEPH = 5, rows = menu.items, c = tcol(sel.t), w = Math.max(tw(menu.title) + 8, ...rows.filter((i) => !i.sep && !i.seg && !i.sw).map((i) => tw(i.label) + 20), ...rows.filter((i) => i.seg).map((i) => i.seg.reduce((a, l) => a + tw(l) + 16, 6)), ...rows.filter((i) => i.sw).map(() => 4 * 20 + 4)), nr = rows.filter((i) => !i.sep).length, ns = rows.length - nr;
@@ -67,11 +68,12 @@ function drawMenu(again) {                              // a list to choose from
       ry += RH + 2; return;
     }
     const iy = ry; ry += RH;
-    const over = hitm(x + 1, iy, w - 2, RH, { tip: it.tip || it.label + (it.on ? ", in use now" : ""), click: () => { menu = null; it.pick(); } });
-    if (over) fillr(x + 1, iy, w - 2, RH, OFF);
+    const over = hitm(x + 1, iy, w - 2, RH, { tip: it.tip || it.label + (it.on ? ", in use now" : ""), click: () => { if (it.off) return say(it.tip.toUpperCase() + "."); menu = null; it.pick(); } });
+    if (over) menu.over = it;
+    if (over && !it.off) fillr(x + 1, iy, w - 2, RH, OFF);
     if (RH > 11 && ry < y + h - 2) rect(x + 6, ry - 1, w - 12, 1, fade(LINE, 0.6));     // spaced for a finger: a faint line between rows
     if (it.on) rect(x + 5, iy + TY + 1, 5, 5, c);
-    text(x + 14, iy + TY, it.label, over || it.on ? INK : DIM);
+    text(x + 14, iy + TY, it.label, it.off ? fade(DIM, 0.45) : over || it.on ? INK : DIM);      // (off: it cannot be done now, and a click says why)
   });
 }
 // a device's fold is its track's: the chosen track's devices fold apart from another's at the same place (the master's, its own)
