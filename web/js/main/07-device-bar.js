@@ -15,6 +15,8 @@ function hbtn(x, y, w, label, o) {                  // a button on a device's he
 // then on the right what is its own (presets, load), a swap button that lists what could stand in its place, and its
 // power. Clicking the header chooses the device; an effect's header can be dragged to another place in the chain.
 let seldev = "", menu = null;
+function chooseDevice(key) { seldev = key; }            // a device, a layer of the rack or the rack whole; what is chosen beside it is let go by who asks
+function deviceLetGo() { seldev = ""; }
 function powerIcon(x, y, c) { box(x, y + 2, 6, 6, c); rect(x + 2, y + 2, 2, 1, PAPER); rect(x + 2, y, 2, 5, c); }
 function swapIcon(x, y, c) { rect(x, y + 1, 7, 1, c); rect(x + 5, y, 1, 3, c); rect(x + 1, y + 5, 7, 1, c); rect(x + 2, y + 4, 1, 3, c); }
 // the effects there are, each with its number. The numbers have gaps where an outside device that is not an effect
@@ -809,7 +811,7 @@ function drawSmpControls(M, x, y, w) {
 // be, carried onto an audio track's clip, and carried into a folder of your own samples to be kept there as a file.
 // A sound changed is the project's own from then on: the file it came from is never touched.
 const soundAsks = new Map();                            // answers awaited from the engine in this page: a number -> what to do with the sound
-let soundAskN = 0, bseek = "";
+let soundAskN = 0;
 function curSound(t = sel.t) {                          // { t, slot, path, name } of the chosen sampler's sound, or null
   const T = model && model.tracks[t];
   if (!T || !T.devices || (!smpLike(T) && T.type !== 2)) return null;
@@ -827,7 +829,7 @@ async function soundWav(q) {                            // the sound as a WAV fi
 }
 const ownSounds = () => { const seen = new Set(), out = []; if (model) for (const r of refsOf(model)) if (/^(page|proj):/.test(r.ref) && !seen.has(r.ref)) { seen.add(r.ref); out.push(r); } return out; };      // the sounds the open project keeps itself, each once
 function soundFind(q) {                                 // the browser opened where the sound lies, with it chosen
-  const show = (place, folder, label) => { ui.bopen = true; browseTo("SAMPLES"); bplace = place; if (place) bpath[place] = folder; bfind = ""; bfilt.SAMPLES = { dev: "", tag: "", stars: 0 }; bsel = bseek = "sample" + label; keep();
+  const show = (place, folder, label) => { ui.bopen = true; browseTo("SAMPLES"); bplace = place; if (place) bpath[place] = folder; bfind = ""; bfilt.SAMPLES = { dev: "", tag: "", stars: 0 }; browSeek("sample" + label); keep();
     say(label + " IS IN " + LIBS[place].name + (folder ? ", IN " + folder.toUpperCase() : "") + "."); };
   if (q.path.startsWith("builtin:")) return show(0, "", q.name);
   for (const p of [0, 1]) {
@@ -889,7 +891,7 @@ async function libSave(q, folder) {
     const file = base + (n > 1 ? " " + n : "") + ".wav", st = await libPost("put", (folder ? folder + "/" : "") + file, wav);
     if (st === 409) continue;
     if (st !== 200) return say("COULD NOT KEEP " + q.name + ": " + libWhy(st));
-    libFresh(); ui.bopen = true; bpath[1] = folder; bsel = bseek = "sample" + file.replace(/\.wav$/, "").toUpperCase();
+    libFresh(); ui.bopen = true; bpath[1] = folder; browSeek("sample" + file.replace(/\.wav$/, "").toUpperCase());
     return say("KEPT AS " + file.toUpperCase() + " IN MY SAMPLES" + (folder ? ", IN " + folder.toUpperCase() : "") + ". THE SAMPLER STILL PLAYS ITS OWN COPY.");
   }
   say("COULD NOT KEEP " + q.name + ": TWENTY OF THAT NAME ARE THERE ALREADY.");
@@ -911,7 +913,7 @@ function libRenameAsk(rel, isFolder) {
     const st = await libPost("mv", rel, name + ext);
     if (st !== 200) return say("COULD NOT RENAME " + stem.toUpperCase() + ": " + libWhy(st));
     libFresh();
-    if (!isFolder) { const from = "lib:0:" + rel, to = "lib:0:" + rel.slice(0, cut + 1) + name + ext, M = marks(); if (M[from]) { M[to] = M[from]; delete M[from]; keepLibrary(); } bsel = bseek = "sample" + name.toUpperCase(); }
+    if (!isFolder) { const from = "lib:0:" + rel, to = "lib:0:" + rel.slice(0, cut + 1) + name + ext, M = marks(); if (M[from]) { M[to] = M[from]; delete M[from]; keepLibrary(); } browSeek("sample" + name.toUpperCase()); }
     say((isFolder ? "THE FOLDER " : "") + stem.toUpperCase() + " IS NOW " + name.toUpperCase() + ". A PROJECT THAT PLAYED IT UNDER ITS OLD NAME WILL NOT FIND IT.");
   } });
 }

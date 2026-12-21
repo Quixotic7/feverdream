@@ -793,7 +793,7 @@ function rackLoads(t) {                                 // every rack of yours, 
     ...fxRackRows(t).map((r) => ({ ...r, label: "EFFECTS RACK  " + r.label.replace(/  EFFECTS$/, "") }))];      // (281)
 }
 function rackBarMenu(t) {
-  seldev = "track";
+  chooseDevice("track");
   devMenuAt = { x: mouse.x, y: mouse.y };
   const loads = rackLoads(t), ty = tr(t).type;
   openMenu(mouse.x, mouse.y, trackName(t) + " > RACK", [
@@ -806,8 +806,8 @@ function rackBarMenu(t) {
 // into the browser saves it as a rack; a rack of yours dropped on it loads; a right-click lists the rest
 function rackHit(x, y, w, h, t) {
   hit(x, y, w, h, { tip: "The track " + trackName(t) + " as a rack. Click to choose it whole; drag it into the browser to save it as a rack of yours; drop a rack of yours on it to load it; right-click to save, load or name it",
-    click: () => { seldev = "track"; say(trackName(t) + " IS CHOSEN WHOLE, AS A RACK. DRAG IT INTO THE BROWSER TO SAVE IT; RIGHT-CLICK FOR MORE."); },
-    drag: () => { seldev = "track"; carry = { label: trackName(t) + " RACK", rack: t }; }, end: () => { carry = null; },
+    click: () => { chooseDevice("track"); say(trackName(t) + " IS CHOSEN WHOLE, AS A RACK. DRAG IT INTO THE BROWSER TO SAVE IT; RIGHT-CLICK FOR MORE."); },
+    drag: () => { chooseDevice("track"); carry = { label: trackName(t) + " RACK", rack: t }; }, end: () => { carry = null; },
     drop: () => { if (mouse.x < BWID) rackSave(t); else say("LET IT GO OVER THE BROWSER TO SAVE IT AS A RACK."); },
     menu: () => rackBarMenu(t) });
 }
@@ -953,8 +953,8 @@ function layStrip(x, y, h, glue, t, pad) {              // returns its width
       const aim = carrying && mouse.x - OX >= x0 - 2 && mouse.x - OX < x0 + 174 && mouse.y >= ry - 2 && mouse.y < ry - 2 + rp;
       const over = hit(x0 - 2, ry - 2, 176, rp, { tip: hollow ? "Pad " + (pad + 1) + " holds nothing. Drop a sound on it from the browser, or click for a drum synth or a sound file" : "One more layer on pad " + (pad + 1) + ", " + (n + 1) + " of " + NLAY + ". Drop a sound here from the browser, or click for a drum synth or a sound file",
         click: () => openMenu(gx + x0 + 12, ry + 9, hollow ? "PAD " + (pad + 1) : "LAYER " + (n + 1), [
-          { label: "DRUM SYNTH", tip: "A drum synth" + (hollow ? " on this pad" : " as one more layer"), pick: () => { const s2 = hollow ? pad : layNew(t, pad); if (s2 < 0) return; seldev = "sound"; send("w_padsrc", t, s2, 1, (pad + n) % 8); say(hollow ? "PAD " + (pad + 1) + " HOLDS A DRUM SYNTH." : "LAYER " + (n + 1) + " OF PAD " + (pad + 1) + " IS A DRUM SYNTH."); } },
-          { label: "A SOUND FILE", tip: "Choose a sound file from this computer" + (hollow ? " for this pad" : " as one more layer"), pick: () => { seldev = "sound"; pickNew = !hollow; picker.click(); } }]) });
+          { label: "DRUM SYNTH", tip: "A drum synth" + (hollow ? " on this pad" : " as one more layer"), pick: () => { const s2 = hollow ? pad : layNew(t, pad); if (s2 < 0) return; chooseDevice("sound"); send("w_padsrc", t, s2, 1, (pad + n) % 8); say(hollow ? "PAD " + (pad + 1) + " HOLDS A DRUM SYNTH." : "LAYER " + (n + 1) + " OF PAD " + (pad + 1) + " IS A DRUM SYNTH."); } },
+          { label: "A SOUND FILE", tip: "Choose a sound file from this computer" + (hollow ? " for this pad" : " as one more layer"), pick: () => { chooseDevice("sound"); pickNew = !hollow; picker.click(); } }]) });
       layRects.push({ pad, i: hollow ? 0 : -1, x: OX + x0 - 2, y: ry - 2, w: 176, h: rp });
       if (isAdd) { fillr(x0, ry - 1, 10, 9, OFF); mid(x0, 10, ry, "+", over || aim ? INK : DIM); text(x0 + 13, ry, "DROP A SOUND HERE", over || aim ? INK : DIM); }
       else { mid(x0, 10, ry, i + 1, over || aim ? INK : GREY); if (over && !carrying) text(x0 + 13, ry, "+", DIM); }     // every empty row takes a drop or a click: the sound becomes the next layer, whichever row it was
@@ -970,10 +970,10 @@ function layStrip(x, y, h, glue, t, pad) {              // returns its width
       { label: mute ? "LET IT SOUND" : "MUTE", pick: () => { laySet(t, pad, i, d, 4, mute ? 0 : 1); say(nm + (mute ? " SOUNDS AGAIN." : " MUTED.")); } },
       { label: n > 1 ? "TAKE THE LAYER AWAY" : "EMPTY THE PAD", tip: n > 1 ? "Layer " + (i + 1) + " goes, and those after it move up. This cannot be undone" : "The pad's only layer: the pad is emptied, and keeps its routing. This cannot be undone", pick: () => layRemove(t, pad, i) }]);
     hit(x0 - 2, ry - 2, 176, rp, { tip: what + (full ? ", a drum " + (d.type === 22 ? "synth" : "sampler") : ": it holds nothing; drop a sound on it") + (on ? ". Its device is the one shown" : ". Click to show its device") + ". Right-click to hear it alone, mute it or take it away",
-      start: () => { layChoose(t, pad, i); seldev = "sound"; itemLetGo(); say("LAYER " + (i + 1) + ", " + nm + "."); return 0; }, menu });
+      start: () => { layChoose(t, pad, i); chooseDevice("sound"); itemLetGo(); say("LAYER " + (i + 1) + ", " + nm + "."); return 0; }, menu });
     layRects.push({ pad, i, x: OX + x0 - 2, y: ry - 2, w: 176, h: rp });
     const o0 = hit(x0, ry - 1, 10, 9, { tip: what + ". Press to hear it alone, whatever the mode, and show its device",
-      start: () => { layChoose(t, pad, i); seldev = "sound"; itemLetGo(); hear(); say(full ? nm + ", ALONE." : "LAYER " + (i + 1) + ": EMPTY."); return 0; }, end: quiet, menu });
+      start: () => { layChoose(t, pad, i); chooseDevice("sound"); itemLetGo(); hear(); say(full ? nm + ", ALONE." : "LAYER " + (i + 1) + ": EMPTY."); return 0; }, end: quiet, menu });
     fillr(x0, ry - 1, 10, 9, lit ? INK : on ? c : OFF); mid(x0, 10, ry, i + 1, lit || on ? PAPER : o0 ? INK : DIM);
     text(x0 + 13, ry, fitw(nm, 58), mute || !full ? GREY : on ? INK : DIM);
     if (d && d.type === 22) { rect(x0 + 74, ry + 1, 5, 1, DIM); rect(x0 + 74, ry + 5, 5, 1, DIM); rect(x0 + 73, ry + 2, 1, 3, DIM); rect(x0 + 79, ry + 2, 1, 3, DIM); }     // a drum synth, not a sample: a small ring
@@ -1064,7 +1064,7 @@ function drawMapList(top, bot, w, max) {                // in the browser's plac
     const o3 = hit(X2 - 2, y - 2, X4 - X2 - 2, RH, { tip: row.value + " of " + row.where + ". Click to show it among the devices", click: () => {
       if (row.pad >= 0) { lastPitch = 36 + row.pad; send("w_padsel", t, row.pad); }
       if (d.role === "layer" || d.role === "pad") layChoose(t, row.pad, Math.max(0, laysOf(t, row.pad).indexOf(d)));
-      seldev = d.role === "strip" ? "strip" : d.role === "ins" ? "ins" + d.at : d.role === "mix" ? "mix" : "sound";
+      chooseDevice(d.role === "strip" ? "strip" : d.role === "ins" ? "ins" + d.at : d.role === "mix" ? "mix" : "sound");
       say(row.value + " OF " + row.where + ".");
     } });
     text(X2, y, fitw(row.where, X3 - X2 - 2), off ? GREY : o3 ? INK : DIM); text(X3, y, fitw(row.value, X4 - X3 - 2), off ? GREY : o3 ? INK : DIM);

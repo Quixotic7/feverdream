@@ -75,6 +75,10 @@ let zHandAt = -1e9;
 let lastSet = null;      // the last value turned: { t, dv, id }
 let sel = { t: 0, c: 0 }, clip = null, drag = null, said = "";
 let scrollX = 0, shut = {}, lastPitch = 48, lockStep = -1, showMaster = false;
+let strip = -1;                                         // the strip the lower part is (showMaster then), else -1
+let SQS = -1;                                           // the strip whose steps and SEQ are shown, else -1 (05-session.js, "A strip sequences as a track does")
+function stripShown(s) { strip = s; showMaster = true; SQS = s; }      // (its steps with it, as select: T4, 318)
+function stepsOwner() { SQS = showMaster && strip >= 0 ? strip : -1; }
 // The lists of devices and their presets. These are what the page shows before the engine's catalog arrives; the
 // catalog (js/devices.js) then replaces them, so a device added to the engine is listed here without a line of this file.
 let FXNAME = ["DELAY", "REVERB", "CHORUS", "MASTER"];
@@ -513,7 +517,7 @@ function select(t, c) {
   const kit = S && tr(t).type === 2;
   if (t !== sel.t || !S) lastPitch = kit ? 36 + (model && model.tracks[t] ? model.tracks[t].pad | 0 : 0) : 48;      // the note a new step gets: the kit's chosen pad, or C3
   if (t !== sel.t || c !== sel.c || showMaster) { lockNone(); send("w_lockstep", c, -1); }     // (and from a strip to a track: its chosen steps are the strip's, as a track's are its own, 269)
-  if (t !== sel.t || showMaster) seldev = "";          // (a return's device chosen is not the track's: 297)
+  if (t !== sel.t || showMaster) deviceLetGo();          // (a return's device chosen is not the track's: 297)
   showMaster = false; strip = -1; SQS = -1;            // (the steps' and modulators' owner with it, not a frame later: BETA-18-REVIEW-2 T4, 318)
   if (t !== sel.t && kit && model && model.tracks[t]) layChoose(t, model.tracks[t].pad | 0, model.tracks[t].laysel | 0);      // the layer that track's pad shows
   if (model && S && t < 8 && tr(t).type === 3) auUsed(t, c);
@@ -578,7 +582,7 @@ function selSync() {
     // is not sent as a choice until it is another: it took the Move's wheel off that box, docs/M0-AUDIT.md 203)
     if (code >= 0 && code !== syn.dev[t] && code !== syn.own[t]) { send("w_devsel", t, code); syn.dev[t] = code; syn.dw[t] = at + 1500; delete syn.own[t]; }
     else if (md === syn.dev[t]) syn.dw[t] = 0;
-    else if (!mine(syn.dw[t] || 0)) { syn.dev[t] = md; const key = devKey(t, md); if (key) delete syn.own[t]; else syn.own[t] = code; if (key && devCode(seldev) !== md) seldev = key; }
+    else if (!mine(syn.dw[t] || 0)) { syn.dev[t] = md; const key = devKey(t, md); if (key) delete syn.own[t]; else syn.own[t] = code; if (key && devCode(seldev) !== md) chooseDevice(key); }
   }
   if (T.type === 2) {
     const mp = T.pad | 0, lp = curPad(), ml = T.laysel | 0;
@@ -1391,7 +1395,7 @@ function rackLoads(t) {                                 // every rack of yours, 
     ...fxRackRows(t).map((r) => ({ ...r, label: "EFFECTS RACK  " + r.label.replace(/  EFFECTS$/, "") }))];      // (281)
 }
 function rackBarMenu(t) {
-  seldev = "track";
+  chooseDevice("track");
   devMenuAt = { x: mouse.x, y: mouse.y };
   const loads = rackLoads(t), ty = tr(t).type;
   openMenu(mouse.x, mouse.y, trackName(t) + " > RACK", [
@@ -1404,8 +1408,8 @@ function rackBarMenu(t) {
 // into the browser saves it as a rack; a rack of yours dropped on it loads; a right-click lists the rest
 function rackHit(x, y, w, h, t) {
   hit(x, y, w, h, { tip: "The track " + trackName(t) + " as a rack. Click to choose it whole; drag it into the browser to save it as a rack of yours; drop a rack of yours on it to load it; right-click to save, load or name it",
-    click: () => { seldev = "track"; say(trackName(t) + " IS CHOSEN WHOLE, AS A RACK. DRAG IT INTO THE BROWSER TO SAVE IT; RIGHT-CLICK FOR MORE."); },
-    drag: () => { seldev = "track"; carry = { label: trackName(t) + " RACK", rack: t }; }, end: () => { carry = null; },
+    click: () => { chooseDevice("track"); say(trackName(t) + " IS CHOSEN WHOLE, AS A RACK. DRAG IT INTO THE BROWSER TO SAVE IT; RIGHT-CLICK FOR MORE."); },
+    drag: () => { chooseDevice("track"); carry = { label: trackName(t) + " RACK", rack: t }; }, end: () => { carry = null; },
     drop: () => { if (mouse.x < BWID) rackSave(t); else say("LET IT GO OVER THE BROWSER TO SAVE IT AS A RACK."); },
     menu: () => rackBarMenu(t) });
 }
@@ -1551,8 +1555,8 @@ function layStrip(x, y, h, glue, t, pad) {              // returns its width
       const aim = carrying && mouse.x - OX >= x0 - 2 && mouse.x - OX < x0 + 174 && mouse.y >= ry - 2 && mouse.y < ry - 2 + rp;
       const over = hit(x0 - 2, ry - 2, 176, rp, { tip: hollow ? "Pad " + (pad + 1) + " holds nothing. Drop a sound on it from the browser, or click for a drum synth or a sound file" : "One more layer on pad " + (pad + 1) + ", " + (n + 1) + " of " + NLAY + ". Drop a sound here from the browser, or click for a drum synth or a sound file",
         click: () => openMenu(gx + x0 + 12, ry + 9, hollow ? "PAD " + (pad + 1) : "LAYER " + (n + 1), [
-          { label: "DRUM SYNTH", tip: "A drum synth" + (hollow ? " on this pad" : " as one more layer"), pick: () => { const s2 = hollow ? pad : layNew(t, pad); if (s2 < 0) return; seldev = "sound"; send("w_padsrc", t, s2, 1, (pad + n) % 8); say(hollow ? "PAD " + (pad + 1) + " HOLDS A DRUM SYNTH." : "LAYER " + (n + 1) + " OF PAD " + (pad + 1) + " IS A DRUM SYNTH."); } },
-          { label: "A SOUND FILE", tip: "Choose a sound file from this computer" + (hollow ? " for this pad" : " as one more layer"), pick: () => { seldev = "sound"; pickNew = !hollow; picker.click(); } }]) });
+          { label: "DRUM SYNTH", tip: "A drum synth" + (hollow ? " on this pad" : " as one more layer"), pick: () => { const s2 = hollow ? pad : layNew(t, pad); if (s2 < 0) return; chooseDevice("sound"); send("w_padsrc", t, s2, 1, (pad + n) % 8); say(hollow ? "PAD " + (pad + 1) + " HOLDS A DRUM SYNTH." : "LAYER " + (n + 1) + " OF PAD " + (pad + 1) + " IS A DRUM SYNTH."); } },
+          { label: "A SOUND FILE", tip: "Choose a sound file from this computer" + (hollow ? " for this pad" : " as one more layer"), pick: () => { chooseDevice("sound"); pickNew = !hollow; picker.click(); } }]) });
       layRects.push({ pad, i: hollow ? 0 : -1, x: OX + x0 - 2, y: ry - 2, w: 176, h: rp });
       if (isAdd) { fillr(x0, ry - 1, 10, 9, OFF); mid(x0, 10, ry, "+", over || aim ? INK : DIM); text(x0 + 13, ry, "DROP A SOUND HERE", over || aim ? INK : DIM); }
       else { mid(x0, 10, ry, i + 1, over || aim ? INK : GREY); if (over && !carrying) text(x0 + 13, ry, "+", DIM); }     // every empty row takes a drop or a click: the sound becomes the next layer, whichever row it was
@@ -1568,10 +1572,10 @@ function layStrip(x, y, h, glue, t, pad) {              // returns its width
       { label: mute ? "LET IT SOUND" : "MUTE", pick: () => { laySet(t, pad, i, d, 4, mute ? 0 : 1); say(nm + (mute ? " SOUNDS AGAIN." : " MUTED.")); } },
       { label: n > 1 ? "TAKE THE LAYER AWAY" : "EMPTY THE PAD", tip: n > 1 ? "Layer " + (i + 1) + " goes, and those after it move up. This cannot be undone" : "The pad's only layer: the pad is emptied, and keeps its routing. This cannot be undone", pick: () => layRemove(t, pad, i) }]);
     hit(x0 - 2, ry - 2, 176, rp, { tip: what + (full ? ", a drum " + (d.type === 22 ? "synth" : "sampler") : ": it holds nothing; drop a sound on it") + (on ? ". Its device is the one shown" : ". Click to show its device") + ". Right-click to hear it alone, mute it or take it away",
-      start: () => { layChoose(t, pad, i); seldev = "sound"; itemLetGo(); say("LAYER " + (i + 1) + ", " + nm + "."); return 0; }, menu });
+      start: () => { layChoose(t, pad, i); chooseDevice("sound"); itemLetGo(); say("LAYER " + (i + 1) + ", " + nm + "."); return 0; }, menu });
     layRects.push({ pad, i, x: OX + x0 - 2, y: ry - 2, w: 176, h: rp });
     const o0 = hit(x0, ry - 1, 10, 9, { tip: what + ". Press to hear it alone, whatever the mode, and show its device",
-      start: () => { layChoose(t, pad, i); seldev = "sound"; itemLetGo(); hear(); say(full ? nm + ", ALONE." : "LAYER " + (i + 1) + ": EMPTY."); return 0; }, end: quiet, menu });
+      start: () => { layChoose(t, pad, i); chooseDevice("sound"); itemLetGo(); hear(); say(full ? nm + ", ALONE." : "LAYER " + (i + 1) + ": EMPTY."); return 0; }, end: quiet, menu });
     fillr(x0, ry - 1, 10, 9, lit ? INK : on ? c : OFF); mid(x0, 10, ry, i + 1, lit || on ? PAPER : o0 ? INK : DIM);
     text(x0 + 13, ry, fitw(nm, 58), mute || !full ? GREY : on ? INK : DIM);
     if (d && d.type === 22) { rect(x0 + 74, ry + 1, 5, 1, DIM); rect(x0 + 74, ry + 5, 5, 1, DIM); rect(x0 + 73, ry + 2, 1, 3, DIM); rect(x0 + 79, ry + 2, 1, 3, DIM); }     // a drum synth, not a sample: a small ring
@@ -1662,7 +1666,7 @@ function drawMapList(top, bot, w, max) {                // in the browser's plac
     const o3 = hit(X2 - 2, y - 2, X4 - X2 - 2, RH, { tip: row.value + " of " + row.where + ". Click to show it among the devices", click: () => {
       if (row.pad >= 0) { lastPitch = 36 + row.pad; send("w_padsel", t, row.pad); }
       if (d.role === "layer" || d.role === "pad") layChoose(t, row.pad, Math.max(0, laysOf(t, row.pad).indexOf(d)));
-      seldev = d.role === "strip" ? "strip" : d.role === "ins" ? "ins" + d.at : d.role === "mix" ? "mix" : "sound";
+      chooseDevice(d.role === "strip" ? "strip" : d.role === "ins" ? "ins" + d.at : d.role === "mix" ? "mix" : "sound");
       say(row.value + " OF " + row.where + ".");
     } });
     text(X2, y, fitw(row.where, X3 - X2 - 2), off ? GREY : o3 ? INK : DIM); text(X3, y, fitw(row.value, X4 - X3 - 2), off ? GREY : o3 ? INK : DIM);
@@ -2472,7 +2476,7 @@ function stripKeepAsk(mk) {                              // a strip's device, na
   if (!p) return say("THERE IS NOTHING THERE TO SAVE.");
   rename(sel.t, ...devNameAt(), { save: "ask", def: freeName(p.device, library.presets.filter((q) => q.device === p.device).map((q) => q.name)), what: p.device + " PRESET",
     ask: (name) => { const q = mk(name); if (!q) return say("THERE IS NOTHING THERE TO SAVE NOW."); const had = library.presets.some((z) => sameName(z.name, q.name) && z.device === q.device);
-      merge(library, { presets: [{ name: q.name, kind: q.kind, device: q.device, text: q.text }], kits: [] }); keepLibrary(); browseTo("PRESETS"); bsel = q.device + " preset" + q.name;
+      merge(library, { presets: [{ name: q.name, kind: q.kind, device: q.device, text: q.text }], kits: [] }); keepLibrary(); browseTo("PRESETS"); browChoose(q.device + " preset" + q.name);
       say((had ? "REPLACED YOUR " : "SAVED YOUR ") + q.device + " PRESET " + q.name + ". IT IS IN THE BROWSER, UNDER YOUR PRESETS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")); } });
 }
 function savePresetAsk(place = chosenEffect()) {
@@ -2507,7 +2511,7 @@ async function saveChain(t, name) {
   const had = library.presets.some((q) => sameName(q.name, entry.name) && q.device === entry.device && isChain(q)), n = tr(t).ins.filter((q) => q).length;
   merge(library, { presets: [entry], kits: [] }); keepLibrary();
   send("w_devname", t, entry.name);                     // the instrument is called what it was saved as
-  browseTo("RACKS"); bsel = entry.device + " chain" + entry.name;
+  browseTo("RACKS"); browChoose(entry.device + " chain" + entry.name);
   say((had ? "REPLACED YOUR RACK " : "SAVED YOUR RACK ") + entry.name + ": " + entry.device + " WITH " + (n || "NO") + (n === 1 ? " EFFECT" : " EFFECTS") + (got === null ? ". ITS SOUND IS MISSING AND IS NOT IN IT." : ". IT IS IN THE BROWSER, UNDER YOUR RACKS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
 }
 async function savePreset(t, place, name, pad = 0) {
@@ -2520,7 +2524,7 @@ async function savePreset(t, place, name, pad = 0) {
   const had = library.presets.some((q) => sameName(q.name, entry.name) && q.device === entry.device);
   merge(library, { presets: [entry], kits: [] }); keepLibrary();
   if (p.kind === "instrument" || p.kind === "sampler") send("w_devname", t, entry.name);      // the instrument is called what it was saved as
-  browseTo("PRESETS"); bsel = entry.device + " preset" + entry.name;
+  browseTo("PRESETS"); browChoose(entry.device + " preset" + entry.name);
   say((had ? "REPLACED YOUR " : "SAVED YOUR ") + entry.device + " PRESET " + entry.name + (entry.sound ? " WITH ITS SOUND" : "") + (got === null ? ". ITS SOUND IS MISSING AND IS NOT IN IT." : ". IT IS IN THE BROWSER, UNDER YOUR PRESETS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
 }
 async function saveKit(t, name, chain = false) {
@@ -2533,7 +2537,7 @@ async function saveKit(t, name, chain = false) {
   const one = { name: k.name, text: k.text, sounds }, had = library.kits.some((q) => sameName(q.name, one.name) && kitKind(q.text).chain === chain);
   merge(library, { presets: [], kits: [one] }); keepLibrary();
   send("w_devname", t, one.name);                       // the rack is called what it was saved as
-  browseTo(chain ? "RACKS" : "KITS"); bsel = (chain ? "your rack" : "your kit") + one.name;
+  browseTo(chain ? "RACKS" : "KITS"); browChoose((chain ? "your rack" : "your kit") + one.name);
   say((had ? "REPLACED YOUR " : "SAVED YOUR ") + what + " " + one.name + (chain ? ((n) => ", WITH " + (n || "NO") + (n === 1 ? " EFFECT" : " EFFECTS"))(tr(t).ins.filter((q) => q).length) : "") + (sounds.length ? " WITH " + sounds.length + (sounds.length === 1 ? " SOUND" : " SOUNDS") + " OF ITS OWN" : "")
     + (lost ? ". " + lost + (lost === 1 ? " OF ITS SOUNDS IS MISSING AND IS NOT IN IT." : " OF ITS SOUNDS ARE MISSING AND ARE NOT IN IT.") : ". IT IS IN THE BROWSER, UNDER YOUR " + what + "S" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
 }
@@ -2602,7 +2606,7 @@ function loadPreset(p, t) {
   }
   if (f.kind === "pad" || f.kind === "sampler") {       // a kit's pad, or a sampler: the device, its values and its sound
     const isPad = f.kind === "pad", slot = isPad ? (t === sel.t ? curSlot(t) : 0) : 0;
-    if (!isPad && T.type === 4) { send("w_tracktype", t, 1, 0); seldev = ""; }      // a sampler's preset on a track with no instrument: the sampler first
+    if (!isPad && T.type === 4) { send("w_tracktype", t, 1, 0); deviceLetGo(); }      // a sampler's preset on a track with no instrument: the sampler first
     else if (T.type !== (isPad ? 2 : 1)) return say(trackName(t) + (isPad ? " IS NOT A KIT. A PAD'S PRESET GOES ON A KIT'S PAD." : " IS NOT A SAMPLER TRACK. A SAMPLER'S PRESET GOES ON ONE."));
     userSamples.delete(t + ":" + slot); keepSamples();  // the sound that place had is not this preset's
     send("w_presetload", t, isPad ? slot : -1, p.text);
@@ -2614,7 +2618,7 @@ function loadPreset(p, t) {
     if (T.type !== 0) {                                 // no instrument yet, a sampler or a kit: it becomes that instrument first, as an instrument dropped there does
       const ei = ENGINES.indexOf(f.device);
       if (ei < 0) return say(f.device + " IS NOT AN INSTRUMENT THAT CAN BE PUT ON " + trackName(t) + ".");
-      send("w_tracktype", t, 0, ei + 1); seldev = "";
+      send("w_tracktype", t, 0, ei + 1); deviceLetGo();
     }
     const pool = f.device === "ELASTICAT" ? presetPool(p) : null;
     if (f.device === "ELASTICAT" && (f.path || pool)) { for (let k = pool ? 15 : 0; k >= 0; k--) userSamples.delete(t + ":" + k); keepSamples(); }      // it names the sounds it reads: the ones those places had are not this preset's
@@ -2752,7 +2756,7 @@ function kitBackEnd(off) {                               // the take-off's own a
 function kitTryCancel(unchoose = true) {                 // the same kit clicked again, or Escape: the track as it was
   const h = kitHear, on = !!proj.kitTry;
   if (!h) return false;
-  if (unchoose) bsel = "";
+  if (unchoose) browChoose("");
   if (on) kitTryUndo(true);                             // (its answer said: taken off, or the engine's refusal)
   else if (proj.kitBack) proj.kitBack.words = true;               // (a take-off already on its way, for a second kit: its answer is said)
   kitTryEnd(false);
@@ -2769,7 +2773,7 @@ function browKey(key) {
   const j = i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + (key === "ArrowDown" ? 1 : -1)));
   if (j === i) return say(rows[i].label + " IS THE " + (key === "ArrowDown" ? "LAST" : "FIRST") + " IN THE LIST.");
   const it = rows[j];
-  bsel = bkeep = it.kind + it.label;
+  browStep(it.kind + it.label);
   if (!(it.kit && ui.hear !== false)) say(it.label + ", " + it.kind + (it.tag ? ", " + it.tag : "") + ".");
   hearChoose(it, ui.hear !== false);
 }
@@ -2814,9 +2818,9 @@ function presetsFor(key) {
   const fact = want === "effect" ? fxFactory(t, +key.slice(3)) : [];      // the effect's own factory presets (core/devices.c FXPRE), first
   const here = want === "effect" ? find(model.tracks[t].devices, "ins", +key.slice(3)) : want === "midi" ? find(model.tracks[t].devices, "midi", +key.slice(3)) : null, dev = here && CAT.byType.get(here.type) ? CAT.byType.get(here.type).name : "";
   return [...fact, ...library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === want && ((want !== "effect" && want !== "midi") || f.device === dev))
-    .map(([p, f]) => ({ label: "YOURS  " + p.name, tip: "Your preset " + p.name + ", for " + f.device + (want === "pad" ? ": onto " + slotWords(t, curSlot(t)).toLowerCase() : want === "effect" || want === "midi" ? ": into this one" : ""), pick: () => { seldev = key; loadPreset(p, t); } })),
+    .map(([p, f]) => ({ label: "YOURS  " + p.name, tip: "Your preset " + p.name + ", for " + f.device + (want === "pad" ? ": onto " + slotWords(t, curSlot(t)).toLowerCase() : want === "effect" || want === "midi" ? ": into this one" : ""), pick: () => { chooseDevice(key); loadPreset(p, t); } })),
     ...(want === "instrument" ? library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === "chain")      // a synth's chains (docs/M0-AUDIT.md 139)
-      .map(([p, f]) => ({ label: "YOUR RACK  " + p.name, tip: "Your rack " + p.name + ": " + f.device + " and its devices and macros in place of this instrument and the track's. Undo brings these back", pick: () => { seldev = key; loadChain(p, t, f); } })) : [])];
+      .map(([p, f]) => ({ label: "YOUR RACK  " + p.name, tip: "Your rack " + p.name + ": " + f.device + " and its devices and macros in place of this instrument and the track's. Undo brings these back", pick: () => { chooseDevice(key); loadChain(p, t, f); } })) : [])];
 }
 // What a right-click on a device's header opens: save what it holds as yours, and your own that could take its place
 // what a track's instrument holds is called, where it has a name of its own: a kit's, or a preset's
@@ -2831,7 +2835,7 @@ function deviceMenu(key, title) {
     const s = strip, at = +key.split(":")[1], L = stripPlaces(s), P0 = L[at], who = SNAME[s], nm = title.replace("  ", " ");
     if (!P0) return;
     const y3 = CAT.byType.get(P0.dev.type), kind = y3 ? y3.kind : 0, on = P0.dev.on !== false && P0.dev.on !== 0;
-    seldev = key;
+    chooseDevice(key);
     const facts = ((CAT && CAT.fxpresets) || []).filter((q) => q.kind === kind), mineP = library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === "effect" && y3 && f.device === y3.name);
     return openMenu(mouse.x, mouse.y, title.replace("  ", " > "), [     // (the same rows a track's effect has, 268: save, copy, paste, its factory presets and yours)
       { label: "SAVE AS A PRESET", tip: "The settings of " + nm + " kept under a name as yours: in the browser for any project, on a track or a return", pick: () => stripPresetAsk(s, at) },
@@ -2844,7 +2848,7 @@ function deviceMenu(key, title) {
   }
   const rack = key === "rack", ty = tr(sel.t).type, inst = rack || (key === "sound" && ty !== 2 && ty !== 4), can = rack || key.startsWith("ins") || key.startsWith("mfx") || key === "sound";      // (inst: the track's instrument, whole)
   if (!can) return;
-  seldev = key;
+  chooseDevice(key);
   if (key.startsWith("mfx")) {                          // a MIDI effect: saved, copied, taken out (docs/DEVICES-PLAN.md 1.1)
     const at = +key.slice(3);
     return openMenu(mouse.x, mouse.y, title.replace("  ", " > "), [
@@ -2880,6 +2884,7 @@ function deviceMenu(key, title) {
 // Ctrl with C copies what was last pressed: a track's header is the track, a clip's slot the clip, a device the device.
 // V pastes onto what is chosen now. A paste is the engine's own command, so undo takes it back (a kit asks first).
 let focusKind = "clip";
+function focusOn(kind) { focusKind = kind; }            // "track", "clip", "device" or "browser": what the next copy, cut or paste means
 // A clip copied or cut is the clip as it was then (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366): the engine holds a copy of it (CLIP_HOLD),
 // outside the project and its undo, which pastes as often as wanted whatever happens to its slot after; forgotten with the project
 function copyClip(t, c) {
@@ -3020,7 +3025,7 @@ function pasteTrack(to) {
   if ((from < 0) !== (to < 0) || from === -3 || to === -3) return say(from < 0 ? "A RETURN IS COPIED OVER THE OTHER RETURN ONLY." : "A TRACK IS COPIED OVER ANOTHER TRACK ONLY.");     // (276)
   if (from >= 0 && tr(from).type === 4) return say("THE TRACK THAT WAS COPIED IS EMPTY NOW.");
   const was = trackName(to), nm = trackName(from);
-  send("w_trackcopy", to, from); seldev = ""; lockNone();
+  send("w_trackcopy", to, from); deviceLetGo(); lockNone();
   say(was + " IS NOW A COPY OF " + nm + (to < 0 ? ": ITS EFFECTS, MIX, MACROS, MODULATORS AND CLIPS." : ": ITS INSTRUMENT, SOUNDS, EFFECTS, MIX AND CLIPS.") + " UNDO BRINGS BACK WHAT IT WAS.");
 }
 async function copyDevice(place = seldev === "rack" ? "kit" : chosenMfx() >= 0 ? 64 + chosenMfx() : chosenEffect()) {
@@ -3849,7 +3854,6 @@ function layout() {
 // named for the letter and the first effect, clip slots, a fader and a meter, a return's pan and mute. Chosen, the lower
 // part is the strip's own: DEVICES its MIX, its effects as a track's effects' panels and a +; CLIP its clip's lanes of locks.
 const SCOL = ["#7aa5d8", "#b29cf5", "#eae6d4"], SXB = 188, SNAME = ["RETURN A", "RETURN B", "MASTER"];
-let strip = -1;                                         // the strip the lower part is (showMaster then), else -1
 const stripsOn = () => ui.strips !== false;             // MST: on as shipped
 const nStrips = () => (stripsOn() ? 3 : 0);
 function stripSt(s) {                                   // what the engine says of a strip, each tick (core/view.c w_state)
@@ -3881,7 +3885,7 @@ function stripArrowSaid(s, k) {
 // (js/view.js clipOf, tr, sxView), and what it sends for a track's step goes on the strip's address (SXE). SQS: the strip
 // whose steps and SEQ are shown, else -1
 const sxT = (s) => -1 - s;
-let SQS = -1, sxVc = { at: -1, key: "", v: null }, sxKindT = 0;
+let sxVc = { at: -1, key: "", v: null }, sxKindT = 0;
 function sxView(s) {                                    // the strip's chosen clip as the track's step code reads one (js/view.js derive)
   const k = sselOf(s), q = sclipOf(s, k), key = s + ":" + k + ":" + (model ? model.rev | 0 : 0);
   if (sxVc.at === now && sxVc.key === key) return sxVc.v;
@@ -3926,8 +3930,8 @@ function shownFx() { const m = /^sfx(\d):(\d+)$/.exec(seldev); return m && showM
 function selectStrip(s, k) {                            // the lower part becomes the strip's own
   const other = strip !== s || !showMaster;             // (another return, or from a track; the one shown chosen again keeps its chosen effect and its lane's place, as select keeps a track's: BETA-18-REVIEW-2 R6, 309)
   if (other || (k != null && k !== sselOf(s))) lockNone();     // (a track's chosen steps are not the strip's: 244; nor another clip's of the same strip, BETA-18-REVIEW C9, 297)
-  strip = s; showMaster = true; SQS = s;               // (as select: T4, 318)
-  if (other) seldev = "", scrollX = 0;
+  stripShown(s);
+  if (other) deviceLetGo(), scrollX = 0;
   if (ui.tab === 2) ui.tab = 0;
   if (k != null && k !== sselOf(s)) send("w_sclip", s, 2, k);
 }
@@ -4060,7 +4064,7 @@ function drawStripBar(cx) {
       big: bg ? { open: bigKey === bk, what: bg.what, toggle: () => bigToggle(bk) } : null,
       power: { on: P0.dev.on !== false && P0.dev.on !== 0, set: (on) => { send("w_stripfx", s, 3, i, on ? 1 : 0); say(ip.name + " OF " + who + (on ? " ON." : " OFF.")); } },
       swap: () => [...effectKinds().map(([nm, k]) => ({ label: nm, on: kind === k, pick: () => { send("w_stripfx", s, 5, i, k); say(who + ": " + ip.name + " SWAPPED FOR " + nm + ", IN ITS PLACE."); }     /* (one command: refused, the old one stays: review 13) */ })),
-        { label: "NOTHING: TAKE IT OUT", pick: () => { send("w_stripfx", s, 1, i); seldev = ""; say(ip.name + " TAKEN OUT OF " + who + ". UNDO BRINGS IT BACK."); } }] }));
+        { label: "NOTHING: TAKE IT OUT", pick: () => { send("w_stripfx", s, 1, i); deviceLetGo(); say(ip.name + " TAKEN OUT OF " + who + ". UNDO BRINGS IT BACK."); } }] }));
   });
   if (L.length < 4) {                                   // room for another: click for the list
     fits(30);
@@ -4080,7 +4084,7 @@ function drawStripBar(cx) {
     if (at >= 0) { const nx = next ? next.x - OX - 3 : (devRects.filter((d) => d.kind === "sfx").pop() || { x: OX, w: 0 }).x - OX + (devRects.filter((d) => d.kind === "sfx").pop() || { w: 0 }).w + 1; rect(nx, y(), 2, h, c); }
   }
 }
-function stripFxRemove(s, at, nm) { send("w_stripfx", s, 1, at); seldev = ""; say(nm + " TAKEN OUT OF " + SNAME[s] + ". UNDO BRINGS IT BACK."); }
+function stripFxRemove(s, at, nm) { send("w_stripfx", s, 1, at); deviceLetGo(); say(nm + " TAKEN OUT OF " + SNAME[s] + ". UNDO BRINGS IT BACK."); }
 function stripAt() {                                    // where along a strip's effects a carried one would land: 0 is first; -1 off them
   if (ui.tab !== 0 || !showMaster || mouse.y < BARY || mouse.y >= STRIPY || mouse.x < BWID) return -1;
   let at = 0;
@@ -4091,7 +4095,7 @@ function stripMove(from) {
   const at = stripAt(), to = at > from ? at - 1 : at, L = stripPlaces(strip);
   if (at < 0 || to === from || to >= L.length) return;
   send("w_stripfx", strip, 2, from, to);
-  seldev = "sfx" + strip + ":" + to;
+  chooseDevice("sfx" + strip + ":" + to);
   say(stripDevName(L[from].dev) + " IS NOW EFFECT " + (to + 1) + " OF " + SNAME[strip] + ".");
 }
 // What a slot shows of its player (564). Row r of the engine's (a track 0 to 7, a strip 8 + s) plays clip k: "session", its session plays it, or
@@ -4316,7 +4320,7 @@ function sceneMenu(k) {
     { label: "DELETE", tip: "Take scene " + (k + 1) + "'s row out, its clips with it; the rows below move up one. A clip of it that plays is stopped first. Undo brings it back",
       pick: () => sceneOp(k, 3, "SCENE " + (k + 1) + " IS DELETED, ITS CLIPS WITH IT; THE SCENES BELOW MOVE UP ONE.") },
     // (with a return shown it stays shown, and the hidden track's chosen clip comes back into the rows: the design session's P8, docs/M0-AUDIT.md 360)
-    ...(ROWS > NROW ? [{ label: "TAKE EMPTY ROWS AWAY", tip: "Show eight rows again, or as many as hold a clip. Nothing is deleted: a row is only hidden", pick: () => { ui.rows = NROW; keep(); if (sel.c >= NROW) { if (showMaster && strip >= 0) { sel = { t: sel.t, c: 0 }; node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.a > 0 || wz.b < 1 ? wz.b : 0, wp: wz.wp | 0 } }); } else select(sel.t, 0); } if (showMaster && strip >= 0 && sselOf(strip) >= NROW && !(tr(sxT(strip)).used >> sselOf(strip) & 1)) selectStrip(strip, 0); rowTop = 0; say("THE EMPTY ROWS AT THE END ARE PUT AWAY."); } }] : [])]);     // (a return's chosen empty slot as the track's: Z6, 347)
+    ...(ROWS > NROW ? [{ label: "TAKE EMPTY ROWS AWAY", tip: "Show eight rows again, or as many as hold a clip. Nothing is deleted: a row is only hidden", pick: () => { ui.rows = NROW; keep(); if (sel.c >= NROW) { if (showMaster && strip >= 0) selHidden(sel.t, 0); else select(sel.t, 0); } if (showMaster && strip >= 0 && sselOf(strip) >= NROW && !(tr(sxT(strip)).used >> sselOf(strip) & 1)) selectStrip(strip, 0); rowTop = 0; say("THE EMPTY ROWS AT THE END ARE PUT AWAY."); } }] : [])]);     // (a return's chosen empty slot as the track's: Z6, 347)
 }
 // A new clip in an empty slot (docs/M0-AUDIT.md 111): a bar long, with nothing in it yet, as a double click makes one in Live
 const madeOf = (t) => { let m = 0; if (model && model.tracks[t]) for (const q of model.tracks[t].clips) if (q.name) m |= 1 << q.i; return m; };      // the slots a clip was made in by hand, with nothing in it yet: it has its name
@@ -4419,11 +4423,11 @@ function putInst(t, ei, pi = 0) {
   if (T.type === 3) { say(nm + " IS AN AUDIO TRACK: ITS CLIPS ARE SOUND, AND IT HAS NO INSTRUMENT TO REPLACE."); return false; }
   if (ei < 0) {
     if (T.type === 1) { say(nm + " IS A SAMPLER ALREADY."); return false; }
-    send("w_tracktype", t, 1, 0); seldev = "";
+    send("w_tracktype", t, 1, 0); deviceLetGo();
     say(nm + " IS NOW A SAMPLER." + (T.type === 4 ? "" : " ITS CLIPS AND EFFECTS WERE KEPT. UNDO BRINGS BACK WHAT IT WAS.")); return true;
   }
   if (T.type === 0) { send("w_engine", t, ei, pi); return true; }
-  send("w_tracktype", t, 0, ei + 1); if (pi) send("w_engine", t, ei, pi); seldev = "";
+  send("w_tracktype", t, 0, ei + 1); if (pi) send("w_engine", t, ei, pi); deviceLetGo();
   if (T.type !== 4) say(nm + (T.type === 2 ? "'S DRUM RACK" : "'S SAMPLER") + " WAS REPLACED BY " + ENGINES[ei] + ". ITS CLIPS AND EFFECTS WERE KEPT. UNDO BRINGS IT BACK.");
   return true;
 }
@@ -4434,7 +4438,7 @@ function instSwap(t) {
     ...ENGINES.map((nm, i) => ({ label: nm, on: T.type === 0 && T.engine === i, tip: nm + ": the track's sound is replaced", pick: () => { if (putInst(t, i) && T.type === 0) say(name + " IS NOW " + nm + " " + PRESETS[i][0]); } }))].sort(byLabel);
 }
 function addDeviceMenu(t, x, y) {
-  const name = names[t] || "TRACK " + (t + 1), go = (type, eng, nm) => () => { send("w_tracktype", t, type, eng); seldev = ""; say(nm + " ADDED TO " + name + ". UNDO TAKES IT OUT AGAIN."); };
+  const name = names[t] || "TRACK " + (t + 1), go = (type, eng, nm) => () => { send("w_tracktype", t, type, eng); deviceLetGo(); say(nm + " ADDED TO " + name + ". UNDO TAKES IT OUT AGAIN."); };
   openMenu(x, y, "ADD DEVICE", [{ label: "DRUM RACK", tip: "A kit: pads in two banks of sixteen, each a drum sampler or a drum synth", pick: go(2, 0, "A DRUM RACK") },
     { label: "SAMPLER", tip: "One sound played across the keys", pick: go(1, 0, "A SAMPLER") },
     ...ENGINES.map((nm, i) => ({ label: nm, tip: nm + ": a synth", pick: go(0, i + 1, nm) })),
@@ -4442,7 +4446,7 @@ function addDeviceMenu(t, x, y) {
 }
 function removeDevice(t) {
   const name = names[t] || "TRACK " + (t + 1);
-  send("w_tracktype", t, 4); seldev = ""; say(name + "'S INSTRUMENT WAS TAKEN OUT. ITS CLIPS AND EFFECTS WERE KEPT. UNDO BRINGS IT BACK.");
+  send("w_tracktype", t, 4); deviceLetGo(); say(name + "'S INSTRUMENT WAS TAKEN OUT. ITS CLIPS AND EFFECTS WERE KEPT. UNDO BRINGS IT BACK.");
 }
 // A rack onto track t (docs/DEVICES-PLAN.md 1.3): a kit's on a kit track, an instrument's on a synth track or an empty one
 function rackMenu(t, x, y) {
@@ -4490,7 +4494,7 @@ function saveFxRack(t, name) {
   if (!n) return say(fxName(t) + " HAS NO AUDIO EFFECT TO SAVE.");
   const r = fxRackText(name, c.fx, c.mods, c.mm), had = library.kits.some((q) => sameName(q.name, r.name) && fxRack(q)), more = c.mods.length || (c.mm.nmac | 0) ? ", WITH ITS MACROS AND MODULATORS" : "";
   merge(library, { presets: [], kits: [{ name: r.name, text: r.text, sounds: [] }] }); keepLibrary();
-  browseTo("RACKS"); bsel = "your effects rack" + r.name;
+  browseTo("RACKS"); browChoose("your effects rack" + r.name);
   say((had ? "REPLACED YOUR EFFECTS RACK " : "SAVED YOUR EFFECTS RACK ") + r.name + ": " + n + (n === 1 ? " EFFECT" : " EFFECTS") + more + ". IT IS IN THE BROWSER, UNDER YOUR RACKS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : "."));
 }
 function loadFxRack(k, t) {                             // t a track, or a return or the master (below 0)
@@ -4504,7 +4508,7 @@ function loadFxRack(k, t) {                             // t a track, or a retur
 function kindMenu(t, x, y) {
   const name = names[t] || "TRACK " + (t + 1), cur = tr(t).type;
   openMenu(x, y, name + " IS A", KINDS.map(([label, what], k) => ({ label: label + (k === cur ? "  NOW" : ""), on: k === cur, tip: k === cur ? name + " is " + what : "Make " + name + " " + what + ". Its clips, effects and mix are kept; its sound is replaced. Undo brings it back",
-    pick: () => { if (k === cur) return; send("w_tracktype", t, k); seldev = ""; say(name + " IS NOW " + what.split(":")[0].toUpperCase() + ". ITS CLIPS AND EFFECTS WERE KEPT. UNDO BRINGS IT BACK."); } })));
+    pick: () => { if (k === cur) return; send("w_tracktype", t, k); deviceLetGo(); say(name + " IS NOW " + what.split(":")[0].toUpperCase() + ". ITS CLIPS AND EFFECTS WERE KEPT. UNDO BRINGS IT BACK."); } })));
 }
 // how many steps a sound of that many seconds lasts at this tempo: whole bars by halves and doubles, a quarter bar to sixteen
 function fitSteps(secs) {
@@ -4586,7 +4590,7 @@ function manySet(list, show = true) {                   // chosen: these [{ t, a
   if (!list.length) { proj.selArr = null; return; }
   if (!show) return;
   const f = list.reduce((a, b) => (b.at < a.at || (b.at === a.at && b.t < a.t) ? b : a)), it = arrParse()[f.t].find((i) => i.at === f.at);
-  seldev = ""; if (it) arrShow(f.t, it);
+  deviceLetGo(); if (it) arrShow(f.t, it);
 }
 function manyFollow() {                                 // let go once the first of them is not the chosen item any more
   if (proj.arrMany.length && !(proj.selArr && manyAt(proj.selArr.t, proj.selArr.at))) proj.arrMany = [];
@@ -5404,7 +5408,7 @@ function drawArrange() {
       const moved = (d) => asnap(it.at + d.dx / pw), longer = (d) => Math.max(agrid(), asnap(it.at + it.len + d.dx / pw) - it.at), lefter = (d) => Math.min(it.at + it.len - 1, asnap(it.at + d.dx / pw));
       const tip0 = label + " of " + name + (linked ? ", linked to its session clip" : ", its own clip") + ", " + posWords(it.at) + " for " + (it.len % 16 ? it.len + " sixteenths" : it.len / 16 + (it.len === 16 ? " bar" : " bars"));
       const over = hit(x, y, w, AR - 1, { tip: writing ? tip0 + ". " + WRITING_WHY : tip0 + ". Drag to move it; drag either edge; double-click for its notes; right-click for more; Delete takes it out",
-        click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); if (boxy) { manyToggle(t, it.at); lastPick = "item"; return; } proj.arrMany = []; (lastPick = "item", proj.selArr = { t, at: it.at }); seldev = ""; rowSelect(t, it.clip); (lastPick = "item", proj.selArr = { t, at: it.at }); say(itemWords(t, it) + (linked ? ", LINKED." : ", ITS OWN CLIP.")); },
+        click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); if (boxy) { manyToggle(t, it.at); lastPick = "item"; return; } proj.arrMany = []; (lastPick = "item", proj.selArr = { t, at: it.at }); deviceLetGo(); rowSelect(t, it.clip); (lastPick = "item", proj.selArr = { t, at: it.at }); say(itemWords(t, it) + (linked ? ", LINKED." : ", ITS OWN CLIP.")); },
         dbl: () => { if (writing) return; if (boxy) { manyToggle(t, it.at); lastPick = "item"; return; } proj.arrMany = []; rowSelect(t, it.clip); (lastPick = "item", proj.selArr = { t, at: it.at }); ui.tab = 1; },
         start: (p) => { arrAlt = altHeld; return inMany ? { many: manyItems() } : boxy && !me ? { box: boxOn(p) } : 0; },     // (one of several chosen: all of them; with SELECT or Shift, one not chosen: the box begins on it, 586. Alt held as the drag begins: a copy, 524; the ghost on the row it would land on, 525)
         drag: (d, k) => { if (writing) return; const r = arrRowAt(mouse.y); if (k && k.box) return boxTake(boxPos); if (k && k.many) { proj.manyGhost = { ...manyFit(k.many, moved(d) - it.at, (r >= 0 ? r : t + (proj.manyGhost ? proj.manyGhost.dr : 0)) - t), copy: arrAlt }; return; }
@@ -5625,7 +5629,12 @@ let bfolderOver = null;
 // ---------------------------------------------------------------- the browser: what can be loaded, down the left
 // Double-click a thing to load it on the chosen track, or drag it to a track. It folds to a rail, and its right edge
 // is a handle.
-let bscroll = 0, bsel = "", carry = null, bseen = false;
+let bscroll = 0, bsel = "", bseek = "", carry = null, bseen = false;
+// A row of the list is chosen by its key, its kind and its name. Chosen by its name from elsewhere it is brought into view too, once its folder
+// has been read; chosen by the arrow keys, as little as will do
+function browChoose(key) { bsel = key; }
+function browSeek(key) { bsel = bseek = key; }
+function browStep(key) { bsel = bkeep = key; }
 // the box that finds a thing by name: a field of the page's own, out of sight, that takes the typing
 const findIn = document.createElement("input");
 findIn.type = "text"; findIn.maxLength = 20; findIn.spellcheck = false; findIn.autocapitalize = "characters";
@@ -5973,7 +5982,7 @@ const bunf = new Set();                                // the instruments unfold
 // A device's sounds shown in the browser (docs/M0-AUDIT.md 105): the instruments, that one unfolded, the sound in use chosen and in view
 function showPresets(t) {
   const T = tr(t), e = ENGINES[T.engine], own = devName(t), key = own && library.presets.some((q) => q.name === own) ? e + " preset" + own : e + " sound" + PRESETS[T.engine][T.preset || 0];
-  ui.bopen = true; browseTo("INSTRUMENTS"); bfind = ""; findIn.value = ""; bunf.add(e); bsel = bseek = key; keep();
+  ui.bopen = true; browseTo("INSTRUMENTS"); bfind = ""; findIn.value = ""; bunf.add(e); browSeek(key); keep();
   say(e + "'S SOUNDS ARE IN THE BROWSER: " + (PRESETS[T.engine].length) + " OF ITS OWN" + (own ? ", AND YOURS." : "."));
 }
 function browseTo(cat) { if (bcat !== cat) { bcat = cat; bscroll = 0; } ui.bcat = cat; }
@@ -6208,7 +6217,7 @@ function browserDrop(it, t, s) {
   if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); layChoose(t, pr.l, 0); }       /* let go over a pad of the drum rack: that pad takes it, as its first layer */
   const padish = it.kind === "sample" || it.kind === "drum synth" || (it.tag === "PAD" && String(it.kind).endsWith(" preset"));
   const lr = t === sel.t && !pr && padish && layRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
-  if (lr) { seldev = "sound"; if (lr.i < 0) { if (layNew(t, lr.pad) < 0) return; } else layChoose(t, lr.pad, lr.i); }       /* let go over a layer of the chosen pad: that layer takes it; over the row past the last, it is one more layer */
+  if (lr) { chooseDevice("sound"); if (lr.i < 0) { if (layNew(t, lr.pad) < 0) return; } else layChoose(t, lr.pad, lr.i); }       /* let go over a layer of the chosen pad: that layer takes it; over the row past the last, it is one more layer */
   if (it.kind === "sample" && tr(t).type === 3) {       // onto an audio track: where it is let go, a slot, an item or a place on the timeline (565)
     const q = audioSpot(t);
     if (!q) return say(arrange ? WRITING_WHY.toUpperCase() + "." : "THAT SLOT OF " + trackName(t) + " IS BEING RECORDED INTO: NOTHING IS PUT IN IT.");
@@ -6377,7 +6386,7 @@ function drawBrowser() {                                // returns its width
       : it.act ? hit(rx, iy, rw - 2, RH, { tip: it.tip || it.label, click: () => { bsel = key; it.act(); }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}) })
       : hit(rx, iy, rw - 2, RH, { tip: it.label + ", " + it.kind + (it.tag ? ", " + it.tag.toLowerCase() : "") + (mk && mk.r ? ", " + mk.r + (mk.r > 1 ? " stars" : " star") : "") + (mk && mk.t.length ? ", tagged " + mk.t.join(", ") : "") + (it.utags && it.utags.length ? ", tagged " + it.utags.join(", ") : "")
         + (it.fold != null ? ". The triangle " + (it.fold ? "folds its sounds away" : "unfolds its sounds") : "") + (it.kit && shownT() < 0 ? ". A kit is heard on a kit track: choose one to hear it there. A double-click or a drag onto a kit track loads it" : it.kit ? ". A click hears it on " + (names[sel.t] || "") + " playing its clip" + (ui.hear === false ? ", while PREVIEW is on" : "") + "; a click again or Escape gives back the track's own pads; a double-click, Enter or a drag keeps it" : ". Double-click or Enter to load it on " + (SQS >= 0 ? SNAME[SQS] : names[sel.t] || "") + ", or drag it to a track") + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : "") + ". Up and down go through the list" + (it.menu ? ". Right-click for more" : ""),
-      click: () => { clearTimeout(renameWait); focusKind = "browser";      // the arrow keys go through the list from here (docs/M0-AUDIT.md 134)
+      click: () => { clearTimeout(renameWait); focusOn("browser");      // the arrow keys go through the list from here (docs/M0-AUDIT.md 134)
         if (me && it.kit && kitHear && kitHear.key === key) { renameWait = setTimeout(() => { if (bsel === key && !drag) kitTryCancel(); }, 300); return; }      // the kit being heard clicked again: the track as it was, unless the click is half a double-click
         if (me && it.rename && !(it.kit && ui.hear !== false)) renameWait = setTimeout(() => { if (bsel === key && !drag) it.rename(); }, 430);      // a second click on the one chosen: its name is typed over, unless a third makes it a double-click; a kit's click that starts a hearing does only that (its name from the right-click list, or with PREVIEW off: 355)
         bsel = key; hearChoose(it, ui.hear !== false); if (it.fold != null && mouse.x < rx + 11) it.toggle(); }, dbl: () => { clearTimeout(renameWait); bsel = key; loadOn(it, shownT()); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}),
@@ -6421,6 +6430,8 @@ function hbtn(x, y, w, label, o) {                  // a button on a device's he
 // then on the right what is its own (presets, load), a swap button that lists what could stand in its place, and its
 // power. Clicking the header chooses the device; an effect's header can be dragged to another place in the chain.
 let seldev = "", menu = null;
+function chooseDevice(key) { seldev = key; }            // a device, a layer of the rack or the rack whole; what is chosen beside it is let go by who asks
+function deviceLetGo() { seldev = ""; }
 function powerIcon(x, y, c) { box(x, y + 2, 6, 6, c); rect(x + 2, y + 2, 2, 1, PAPER); rect(x + 2, y, 2, 5, c); }
 function swapIcon(x, y, c) { rect(x, y + 1, 7, 1, c); rect(x + 5, y, 1, 3, c); rect(x + 1, y + 5, 7, 1, c); rect(x + 2, y + 4, 1, 3, c); }
 // the effects there are, each with its number. The numbers have gaps where an outside device that is not an effect
@@ -7215,7 +7226,7 @@ function drawSmpControls(M, x, y, w) {
 // be, carried onto an audio track's clip, and carried into a folder of your own samples to be kept there as a file.
 // A sound changed is the project's own from then on: the file it came from is never touched.
 const soundAsks = new Map();                            // answers awaited from the engine in this page: a number -> what to do with the sound
-let soundAskN = 0, bseek = "";
+let soundAskN = 0;
 function curSound(t = sel.t) {                          // { t, slot, path, name } of the chosen sampler's sound, or null
   const T = model && model.tracks[t];
   if (!T || !T.devices || (!smpLike(T) && T.type !== 2)) return null;
@@ -7233,7 +7244,7 @@ async function soundWav(q) {                            // the sound as a WAV fi
 }
 const ownSounds = () => { const seen = new Set(), out = []; if (model) for (const r of refsOf(model)) if (/^(page|proj):/.test(r.ref) && !seen.has(r.ref)) { seen.add(r.ref); out.push(r); } return out; };      // the sounds the open project keeps itself, each once
 function soundFind(q) {                                 // the browser opened where the sound lies, with it chosen
-  const show = (place, folder, label) => { ui.bopen = true; browseTo("SAMPLES"); bplace = place; if (place) bpath[place] = folder; bfind = ""; bfilt.SAMPLES = { dev: "", tag: "", stars: 0 }; bsel = bseek = "sample" + label; keep();
+  const show = (place, folder, label) => { ui.bopen = true; browseTo("SAMPLES"); bplace = place; if (place) bpath[place] = folder; bfind = ""; bfilt.SAMPLES = { dev: "", tag: "", stars: 0 }; browSeek("sample" + label); keep();
     say(label + " IS IN " + LIBS[place].name + (folder ? ", IN " + folder.toUpperCase() : "") + "."); };
   if (q.path.startsWith("builtin:")) return show(0, "", q.name);
   for (const p of [0, 1]) {
@@ -7295,7 +7306,7 @@ async function libSave(q, folder) {
     const file = base + (n > 1 ? " " + n : "") + ".wav", st = await libPost("put", (folder ? folder + "/" : "") + file, wav);
     if (st === 409) continue;
     if (st !== 200) return say("COULD NOT KEEP " + q.name + ": " + libWhy(st));
-    libFresh(); ui.bopen = true; bpath[1] = folder; bsel = bseek = "sample" + file.replace(/\.wav$/, "").toUpperCase();
+    libFresh(); ui.bopen = true; bpath[1] = folder; browSeek("sample" + file.replace(/\.wav$/, "").toUpperCase());
     return say("KEPT AS " + file.toUpperCase() + " IN MY SAMPLES" + (folder ? ", IN " + folder.toUpperCase() : "") + ". THE SAMPLER STILL PLAYS ITS OWN COPY.");
   }
   say("COULD NOT KEEP " + q.name + ": TWENTY OF THAT NAME ARE THERE ALREADY.");
@@ -7317,7 +7328,7 @@ function libRenameAsk(rel, isFolder) {
     const st = await libPost("mv", rel, name + ext);
     if (st !== 200) return say("COULD NOT RENAME " + stem.toUpperCase() + ": " + libWhy(st));
     libFresh();
-    if (!isFolder) { const from = "lib:0:" + rel, to = "lib:0:" + rel.slice(0, cut + 1) + name + ext, M = marks(); if (M[from]) { M[to] = M[from]; delete M[from]; keepLibrary(); } bsel = bseek = "sample" + name.toUpperCase(); }
+    if (!isFolder) { const from = "lib:0:" + rel, to = "lib:0:" + rel.slice(0, cut + 1) + name + ext, M = marks(); if (M[from]) { M[to] = M[from]; delete M[from]; keepLibrary(); } browSeek("sample" + name.toUpperCase()); }
     say((isFolder ? "THE FOLDER " : "") + stem.toUpperCase() + " IS NOW " + name.toUpperCase() + ". A PROJECT THAT PLAYED IT UNDER ITS OLD NAME WILL NOT FIND IT.");
   } });
 }
@@ -19091,7 +19102,7 @@ function drawRack(bx, by, t, cur, ox) {
     const over = hit(x, y, PW - 1, PH - 1, { tip: "Pad " + (l + 1) + ", " + noteName(36 + l) + ": " + (recing ? "RECORDING INTO IT. Press record, or R, to end it; the pad then holds what was recorded. " : "") + (k.needs ? k.needs + ": a device this project names that is not loaded here. It is kept in the project as it was and plays nothing. " : "") + (k.empty ? "empty. Drop a sound on it from the browser, or carry another pad here. Press to choose it. Right-click to record into it"
         : name + (k.lays > 1 ? ", " + k.lays + " layers in " + PMODE[k.mode].toLowerCase() + " mode" : (k.src === 2 ? ", an instrument from outside" : ", a drum " + (k.src ? "synth" : "sampler"))) + (!k.src && missing(t, l) ? ". ITS SOUND IS MISSING, and a starter sound plays instead: load it again, or File > Find missing sounds" : "") + routed + ". Press to choose it" + (ui.padHear ? ", and hear it: Pad Preview is on" : "; its triangle plays it") + ". Drag it onto another pad to move it, with Alt held to copy it, or with " + CMDKEY + " held to add it to that pad as more layers. Right-click to bake it into one sound. Delete empties it"),
       menu: (pt) => padMenu(pt, t, l),
-      start: () => { seldev = "rack"; itemLetGo(); if (l !== cur && ui.lay) say(layWords(t, l)); lastPitch = 36 + l; send("w_padsel", t, l); if (!k.empty && ui.padHear) { trig = now; send("w_pad", t, 36 + l, 100); } return 0; },
+      start: () => { chooseDevice("rack"); itemLetGo(); if (l !== cur && ui.lay) say(layWords(t, l)); lastPitch = 36 + l; send("w_padsel", t, l); if (!k.empty && ui.padHear) { trig = now; send("w_pad", t, 36 + l, 100); } return 0; },
       drag: () => { if (!k.empty) carry = { label: name, pad: l }; }, drop: () => { if (carry && carry.pad === l) padDrop(t, l); },
       end: () => { carry = null; if (!k.empty && ui.padHear) send("w_pad", t, 36 + l, 0); } });
     padRects.push({ l, x: ox + x, y, w: PW - 1, h: PH - 1 });
@@ -19322,7 +19333,7 @@ function drawBarIn() {
       const itools = basic ? (xr, ty) => hbtn(xr - 46, ty, 46, "PRESETS", { tip: "Your presets for " + ip.name, click: () => { const L2 = presetsFor("ins" + i); if (!L2.length) return say("YOU HAVE NO PRESETS FOR " + ip.name + " YET. RIGHT-CLICK ITS HEADER TO SAVE ONE."); openMenu(mouse.x, mouse.y, ip.name + " PRESETS", L2); } }) : null;      // (10.7: PRESETS in the header)
       add("ins", i, device(x, y, ip.w, h, "ins" + i, ip.name, (bx, by) => ip.draw(bx, by, dv, m), { acc: i % 2 ? ACC.mix : ACC.fx, slot: i, power: power(2 + i, 4 << i), tools: itools, help: helpText("fx:" + catPanel(devAt(t, dv))),
         big: y3 && BIGS[y3.panel] ? { open: bigKey === "ins" + i, what: BIGS[y3.panel].what, toggle: () => bigToggle("ins" + i) } : null,
-        swap: () => [...effectKinds().map(([nm, k]) => ({ label: nm, on: kind === k, pick: () => send("w_insert", t, i, k) })), { label: "NOTHING: TAKE IT OUT", pick: () => { send("w_insert", t, i, 0); seldev = ""; } }] }));
+        swap: () => [...effectKinds().map(([nm, k]) => ({ label: nm, on: kind === k, pick: () => send("w_insert", t, i, k) })), { label: "NOTHING: TAKE IT OUT", pick: () => { send("w_insert", t, i, 0); deviceLetGo(); } }] }));
     }
     if (n < 4) {                                      // room for another: drop an effect here, or click for the list
       fits(30);
@@ -20755,9 +20766,8 @@ function draw(ts) {
 }
 function drawAll(ts) {
   now = ts;
-  { const was = SQS;
-    SQS = showMaster && strip >= 0 ? strip : -1;        // a strip's steps and SEQ shown: the track's step code reads its clip (244)
-    void was; }                                          // (a strip's SEQ row is its own, ui.sxKind; the track's ui.seqKind is never swapped for it, so a save keeps the track's: BETA-18-REVIEW C11, 297)
+  stepsOwner();                                         // a strip's steps and SEQ shown: the track's step code reads its clip (244).
+                                                         // (A strip's SEQ row is its own, ui.sxKind; the track's ui.seqKind is never swapped for it, so a save keeps the track's: BETA-18-REVIEW C11, 297)
   holdWatch();
   hits = []; grips = []; padRects = []; layRects = [];     // (a pad or a layer is a drop target only if it was drawn in this frame: P7, 360)
   const boot = view === "boot" || !S;
@@ -20961,7 +20971,7 @@ cv.addEventListener("pointerdown", (e) => {
   lastPick = "";                                        // (a press chooses afresh: a point or an item pressed now, or a list's row that chooses one, sets it again)
   if (!menu) nameSpot = r;                              // (a list's own rows are not what is named: the thing the list was opened on is)
   const onBig = !!S && view === "main" && p.y >= SY && p.y < TABY && bigOver();     // (a large view lies over the session: a press in it is on the device lane, X1)
-  if (!menu && S && view === "main" && p.x >= (p.y < TABY ? TOPX : BWID) && p.y >= SY) focusKind = p.y >= TABY || onBig ? (ui.tab === 0 || onBig ? "device" : "clip") : arrange ? "track" : p.y < SY + HEAD ? "track" : p.y < MIXY ? "clip" : "track";      // what Cmd+C means now
+  if (!menu && S && view === "main" && p.x >= (p.y < TABY ? TOPX : BWID) && p.y >= SY) focusOn(p.y >= TABY || onBig ? (ui.tab === 0 || onBig ? "device" : "clip") : arrange ? "track" : p.y < SY + HEAD ? "track" : p.y < MIXY ? "clip" : "track");      // what Cmd+C means now
   gridFocus = !menu && !!S && view === "main" && p.x >= TOPX && p.y >= SY + HEAD && p.y < MIXY && !arrange && !onBig;
   try { cv.setPointerCapture(e.pointerId); } catch {}
   mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey; altHeld = e.altKey;
@@ -21184,7 +21194,7 @@ async function filesToLib(files) {
     } catch { why = "IT COULD NOT BE READ."; }
   }
   libFresh();
-  if (done) { ui.bopen = true; bplace = 1; bpath[1] = folder; bsel = bseek = "sample" + last.replace(/\.wav$/, "").toUpperCase(); keep(); }
+  if (done) { ui.bopen = true; bplace = 1; bpath[1] = folder; browSeek("sample" + last.replace(/\.wav$/, "").toUpperCase()); keep(); }
   say((done ? "COPIED " + done + (done > 1 ? " SOUNDS" : " SOUND") + " TO MY SAMPLES ON " + libWhere().toUpperCase() + (folder ? ", IN " + folder.toUpperCase() : "") + "." : "NOTHING WAS COPIED.") + (done < sounds.length ? " " + (sounds.length - done) + " COULD NOT BE: " + why : ""));
 }
 // Cmd+E (608): the chosen items, one or several (as Delete takes them), split where the playhead is, as SPLIT HERE splits one; several are one step of undo
@@ -21311,22 +21321,22 @@ addEventListener("keydown", (e) => {
     const s = strip, k = sselOf(s);
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       const right = e.key === "ArrowRight";
-      if (!right && s === 0) { select(7, k); focusKind = "clip"; gridFocus = true; return arrowSaid(7, k); }
+      if (!right && s === 0) { select(7, k); focusOn("clip"); gridFocus = true; return arrowSaid(7, k); }
       const s2 = s + (right ? 1 : -1);
       if (s2 < 0 || s2 >= nStrips()) return say(SNAME[s] + " IS THE LAST COLUMN.");
-      selectStrip(s2, k); focusKind = "clip"; gridFocus = true; return stripArrowSaid(s2, k);
+      selectStrip(s2, k); focusOn("clip"); gridFocus = true; return stripArrowSaid(s2, k);
     }
     const k2 = Math.max(0, Math.min(7, k + (e.key === "ArrowDown" ? 1 : -1)));
     if (k2 === k) return;
-    selectStrip(s, k2); focusKind = "clip"; gridFocus = true;
+    selectStrip(s, k2); focusOn("clip"); gridFocus = true;
     return stripArrowSaid(s, k2);
   }
   if (e.key.startsWith("Arrow") && !arrange && !menu && (focusKind === "clip" || focusKind === "track")) {
     e.preventDefault();
-    if (e.key === "ArrowRight" && sel.t === 7 && nStrips() > 0) { selectStrip(0, sel.c); focusKind = "clip"; gridFocus = true; return stripArrowSaid(0, sel.c); }      // (from track 8 to return A, when the returns are shown: P8)
+    if (e.key === "ArrowRight" && sel.t === 7 && nStrips() > 0) { selectStrip(0, sel.c); focusOn("clip"); gridFocus = true; return stripArrowSaid(0, sel.c); }      // (from track 8 to return A, when the returns are shown: P8)
     const t2 = Math.max(0, Math.min(7, sel.t + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0))), c2 = Math.max(0, Math.min(7, sel.c + (e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0)));
     if (t2 === sel.t && c2 === sel.c) return;
-    select(t2, c2); focusKind = "clip"; gridFocus = true;
+    select(t2, c2); focusOn("clip"); gridFocus = true;
     return arrowSaid(t2, c2);
   }
   if (e.key === "Enter" && !arrange && !menu && focusKind === "clip" && lockStep < 0 && sxOn) {     // a strip's chosen clip: launched, or stopped if it plays (267)

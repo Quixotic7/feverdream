@@ -48,7 +48,6 @@ function layout() {
 // named for the letter and the first effect, clip slots, a fader and a meter, a return's pan and mute. Chosen, the lower
 // part is the strip's own: DEVICES its MIX, its effects as a track's effects' panels and a +; CLIP its clip's lanes of locks.
 const SCOL = ["#7aa5d8", "#b29cf5", "#eae6d4"], SXB = 188, SNAME = ["RETURN A", "RETURN B", "MASTER"];
-let strip = -1;                                         // the strip the lower part is (showMaster then), else -1
 const stripsOn = () => ui.strips !== false;             // MST: on as shipped
 const nStrips = () => (stripsOn() ? 3 : 0);
 function stripSt(s) {                                   // what the engine says of a strip, each tick (core/view.c w_state)
@@ -80,7 +79,7 @@ function stripArrowSaid(s, k) {
 // (js/view.js clipOf, tr, sxView), and what it sends for a track's step goes on the strip's address (SXE). SQS: the strip
 // whose steps and SEQ are shown, else -1
 const sxT = (s) => -1 - s;
-let SQS = -1, sxVc = { at: -1, key: "", v: null }, sxKindT = 0;
+let sxVc = { at: -1, key: "", v: null }, sxKindT = 0;
 function sxView(s) {                                    // the strip's chosen clip as the track's step code reads one (js/view.js derive)
   const k = sselOf(s), q = sclipOf(s, k), key = s + ":" + k + ":" + (model ? model.rev | 0 : 0);
   if (sxVc.at === now && sxVc.key === key) return sxVc.v;
@@ -125,8 +124,8 @@ function shownFx() { const m = /^sfx(\d):(\d+)$/.exec(seldev); return m && showM
 function selectStrip(s, k) {                            // the lower part becomes the strip's own
   const other = strip !== s || !showMaster;             // (another return, or from a track; the one shown chosen again keeps its chosen effect and its lane's place, as select keeps a track's: BETA-18-REVIEW-2 R6, 309)
   if (other || (k != null && k !== sselOf(s))) lockNone();     // (a track's chosen steps are not the strip's: 244; nor another clip's of the same strip, BETA-18-REVIEW C9, 297)
-  strip = s; showMaster = true; SQS = s;               // (as select: T4, 318)
-  if (other) seldev = "", scrollX = 0;
+  stripShown(s);
+  if (other) deviceLetGo(), scrollX = 0;
   if (ui.tab === 2) ui.tab = 0;
   if (k != null && k !== sselOf(s)) send("w_sclip", s, 2, k);
 }
@@ -259,7 +258,7 @@ function drawStripBar(cx) {
       big: bg ? { open: bigKey === bk, what: bg.what, toggle: () => bigToggle(bk) } : null,
       power: { on: P0.dev.on !== false && P0.dev.on !== 0, set: (on) => { send("w_stripfx", s, 3, i, on ? 1 : 0); say(ip.name + " OF " + who + (on ? " ON." : " OFF.")); } },
       swap: () => [...effectKinds().map(([nm, k]) => ({ label: nm, on: kind === k, pick: () => { send("w_stripfx", s, 5, i, k); say(who + ": " + ip.name + " SWAPPED FOR " + nm + ", IN ITS PLACE."); }     /* (one command: refused, the old one stays: review 13) */ })),
-        { label: "NOTHING: TAKE IT OUT", pick: () => { send("w_stripfx", s, 1, i); seldev = ""; say(ip.name + " TAKEN OUT OF " + who + ". UNDO BRINGS IT BACK."); } }] }));
+        { label: "NOTHING: TAKE IT OUT", pick: () => { send("w_stripfx", s, 1, i); deviceLetGo(); say(ip.name + " TAKEN OUT OF " + who + ". UNDO BRINGS IT BACK."); } }] }));
   });
   if (L.length < 4) {                                   // room for another: click for the list
     fits(30);
@@ -279,7 +278,7 @@ function drawStripBar(cx) {
     if (at >= 0) { const nx = next ? next.x - OX - 3 : (devRects.filter((d) => d.kind === "sfx").pop() || { x: OX, w: 0 }).x - OX + (devRects.filter((d) => d.kind === "sfx").pop() || { w: 0 }).w + 1; rect(nx, y(), 2, h, c); }
   }
 }
-function stripFxRemove(s, at, nm) { send("w_stripfx", s, 1, at); seldev = ""; say(nm + " TAKEN OUT OF " + SNAME[s] + ". UNDO BRINGS IT BACK."); }
+function stripFxRemove(s, at, nm) { send("w_stripfx", s, 1, at); deviceLetGo(); say(nm + " TAKEN OUT OF " + SNAME[s] + ". UNDO BRINGS IT BACK."); }
 function stripAt() {                                    // where along a strip's effects a carried one would land: 0 is first; -1 off them
   if (ui.tab !== 0 || !showMaster || mouse.y < BARY || mouse.y >= STRIPY || mouse.x < BWID) return -1;
   let at = 0;
@@ -290,7 +289,7 @@ function stripMove(from) {
   const at = stripAt(), to = at > from ? at - 1 : at, L = stripPlaces(strip);
   if (at < 0 || to === from || to >= L.length) return;
   send("w_stripfx", strip, 2, from, to);
-  seldev = "sfx" + strip + ":" + to;
+  chooseDevice("sfx" + strip + ":" + to);
   say(stripDevName(L[from].dev) + " IS NOW EFFECT " + (to + 1) + " OF " + SNAME[strip] + ".");
 }
 // What a slot shows of its player (564). Row r of the engine's (a track 0 to 7, a strip 8 + s) plays clip k: "session", its session plays it, or
@@ -515,7 +514,7 @@ function sceneMenu(k) {
     { label: "DELETE", tip: "Take scene " + (k + 1) + "'s row out, its clips with it; the rows below move up one. A clip of it that plays is stopped first. Undo brings it back",
       pick: () => sceneOp(k, 3, "SCENE " + (k + 1) + " IS DELETED, ITS CLIPS WITH IT; THE SCENES BELOW MOVE UP ONE.") },
     // (with a return shown it stays shown, and the hidden track's chosen clip comes back into the rows: the design session's P8, docs/M0-AUDIT.md 360)
-    ...(ROWS > NROW ? [{ label: "TAKE EMPTY ROWS AWAY", tip: "Show eight rows again, or as many as hold a clip. Nothing is deleted: a row is only hidden", pick: () => { ui.rows = NROW; keep(); if (sel.c >= NROW) { if (showMaster && strip >= 0) { sel = { t: sel.t, c: 0 }; node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.a > 0 || wz.b < 1 ? wz.b : 0, wp: wz.wp | 0 } }); } else select(sel.t, 0); } if (showMaster && strip >= 0 && sselOf(strip) >= NROW && !(tr(sxT(strip)).used >> sselOf(strip) & 1)) selectStrip(strip, 0); rowTop = 0; say("THE EMPTY ROWS AT THE END ARE PUT AWAY."); } }] : [])]);     // (a return's chosen empty slot as the track's: Z6, 347)
+    ...(ROWS > NROW ? [{ label: "TAKE EMPTY ROWS AWAY", tip: "Show eight rows again, or as many as hold a clip. Nothing is deleted: a row is only hidden", pick: () => { ui.rows = NROW; keep(); if (sel.c >= NROW) { if (showMaster && strip >= 0) selHidden(sel.t, 0); else select(sel.t, 0); } if (showMaster && strip >= 0 && sselOf(strip) >= NROW && !(tr(sxT(strip)).used >> sselOf(strip) & 1)) selectStrip(strip, 0); rowTop = 0; say("THE EMPTY ROWS AT THE END ARE PUT AWAY."); } }] : [])]);     // (a return's chosen empty slot as the track's: Z6, 347)
 }
 // A new clip in an empty slot (docs/M0-AUDIT.md 111): a bar long, with nothing in it yet, as a double click makes one in Live
 const madeOf = (t) => { let m = 0; if (model && model.tracks[t]) for (const q of model.tracks[t].clips) if (q.name) m |= 1 << q.i; return m; };      // the slots a clip was made in by hand, with nothing in it yet: it has its name
@@ -618,11 +617,11 @@ function putInst(t, ei, pi = 0) {
   if (T.type === 3) { say(nm + " IS AN AUDIO TRACK: ITS CLIPS ARE SOUND, AND IT HAS NO INSTRUMENT TO REPLACE."); return false; }
   if (ei < 0) {
     if (T.type === 1) { say(nm + " IS A SAMPLER ALREADY."); return false; }
-    send("w_tracktype", t, 1, 0); seldev = "";
+    send("w_tracktype", t, 1, 0); deviceLetGo();
     say(nm + " IS NOW A SAMPLER." + (T.type === 4 ? "" : " ITS CLIPS AND EFFECTS WERE KEPT. UNDO BRINGS BACK WHAT IT WAS.")); return true;
   }
   if (T.type === 0) { send("w_engine", t, ei, pi); return true; }
-  send("w_tracktype", t, 0, ei + 1); if (pi) send("w_engine", t, ei, pi); seldev = "";
+  send("w_tracktype", t, 0, ei + 1); if (pi) send("w_engine", t, ei, pi); deviceLetGo();
   if (T.type !== 4) say(nm + (T.type === 2 ? "'S DRUM RACK" : "'S SAMPLER") + " WAS REPLACED BY " + ENGINES[ei] + ". ITS CLIPS AND EFFECTS WERE KEPT. UNDO BRINGS IT BACK.");
   return true;
 }
@@ -633,7 +632,7 @@ function instSwap(t) {
     ...ENGINES.map((nm, i) => ({ label: nm, on: T.type === 0 && T.engine === i, tip: nm + ": the track's sound is replaced", pick: () => { if (putInst(t, i) && T.type === 0) say(name + " IS NOW " + nm + " " + PRESETS[i][0]); } }))].sort(byLabel);
 }
 function addDeviceMenu(t, x, y) {
-  const name = names[t] || "TRACK " + (t + 1), go = (type, eng, nm) => () => { send("w_tracktype", t, type, eng); seldev = ""; say(nm + " ADDED TO " + name + ". UNDO TAKES IT OUT AGAIN."); };
+  const name = names[t] || "TRACK " + (t + 1), go = (type, eng, nm) => () => { send("w_tracktype", t, type, eng); deviceLetGo(); say(nm + " ADDED TO " + name + ". UNDO TAKES IT OUT AGAIN."); };
   openMenu(x, y, "ADD DEVICE", [{ label: "DRUM RACK", tip: "A kit: pads in two banks of sixteen, each a drum sampler or a drum synth", pick: go(2, 0, "A DRUM RACK") },
     { label: "SAMPLER", tip: "One sound played across the keys", pick: go(1, 0, "A SAMPLER") },
     ...ENGINES.map((nm, i) => ({ label: nm, tip: nm + ": a synth", pick: go(0, i + 1, nm) })),
@@ -641,7 +640,7 @@ function addDeviceMenu(t, x, y) {
 }
 function removeDevice(t) {
   const name = names[t] || "TRACK " + (t + 1);
-  send("w_tracktype", t, 4); seldev = ""; say(name + "'S INSTRUMENT WAS TAKEN OUT. ITS CLIPS AND EFFECTS WERE KEPT. UNDO BRINGS IT BACK.");
+  send("w_tracktype", t, 4); deviceLetGo(); say(name + "'S INSTRUMENT WAS TAKEN OUT. ITS CLIPS AND EFFECTS WERE KEPT. UNDO BRINGS IT BACK.");
 }
 // A rack onto track t (docs/DEVICES-PLAN.md 1.3): a kit's on a kit track, an instrument's on a synth track or an empty one
 function rackMenu(t, x, y) {
@@ -689,7 +688,7 @@ function saveFxRack(t, name) {
   if (!n) return say(fxName(t) + " HAS NO AUDIO EFFECT TO SAVE.");
   const r = fxRackText(name, c.fx, c.mods, c.mm), had = library.kits.some((q) => sameName(q.name, r.name) && fxRack(q)), more = c.mods.length || (c.mm.nmac | 0) ? ", WITH ITS MACROS AND MODULATORS" : "";
   merge(library, { presets: [], kits: [{ name: r.name, text: r.text, sounds: [] }] }); keepLibrary();
-  browseTo("RACKS"); bsel = "your effects rack" + r.name;
+  browseTo("RACKS"); browChoose("your effects rack" + r.name);
   say((had ? "REPLACED YOUR EFFECTS RACK " : "SAVED YOUR EFFECTS RACK ") + r.name + ": " + n + (n === 1 ? " EFFECT" : " EFFECTS") + more + ". IT IS IN THE BROWSER, UNDER YOUR RACKS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : "."));
 }
 function loadFxRack(k, t) {                             // t a track, or a return or the master (below 0)
@@ -703,7 +702,7 @@ function loadFxRack(k, t) {                             // t a track, or a retur
 function kindMenu(t, x, y) {
   const name = names[t] || "TRACK " + (t + 1), cur = tr(t).type;
   openMenu(x, y, name + " IS A", KINDS.map(([label, what], k) => ({ label: label + (k === cur ? "  NOW" : ""), on: k === cur, tip: k === cur ? name + " is " + what : "Make " + name + " " + what + ". Its clips, effects and mix are kept; its sound is replaced. Undo brings it back",
-    pick: () => { if (k === cur) return; send("w_tracktype", t, k); seldev = ""; say(name + " IS NOW " + what.split(":")[0].toUpperCase() + ". ITS CLIPS AND EFFECTS WERE KEPT. UNDO BRINGS IT BACK."); } })));
+    pick: () => { if (k === cur) return; send("w_tracktype", t, k); deviceLetGo(); say(name + " IS NOW " + what.split(":")[0].toUpperCase() + ". ITS CLIPS AND EFFECTS WERE KEPT. UNDO BRINGS IT BACK."); } })));
 }
 // how many steps a sound of that many seconds lasts at this tempo: whole bars by halves and doubles, a quarter bar to sixteen
 function fitSteps(secs) {
@@ -785,7 +784,7 @@ function manySet(list, show = true) {                   // chosen: these [{ t, a
   if (!list.length) { proj.selArr = null; return; }
   if (!show) return;
   const f = list.reduce((a, b) => (b.at < a.at || (b.at === a.at && b.t < a.t) ? b : a)), it = arrParse()[f.t].find((i) => i.at === f.at);
-  seldev = ""; if (it) arrShow(f.t, it);
+  deviceLetGo(); if (it) arrShow(f.t, it);
 }
 function manyFollow() {                                 // let go once the first of them is not the chosen item any more
   if (proj.arrMany.length && !(proj.selArr && manyAt(proj.selArr.t, proj.selArr.at))) proj.arrMany = [];
@@ -1603,7 +1602,7 @@ function drawArrange() {
       const moved = (d) => asnap(it.at + d.dx / pw), longer = (d) => Math.max(agrid(), asnap(it.at + it.len + d.dx / pw) - it.at), lefter = (d) => Math.min(it.at + it.len - 1, asnap(it.at + d.dx / pw));
       const tip0 = label + " of " + name + (linked ? ", linked to its session clip" : ", its own clip") + ", " + posWords(it.at) + " for " + (it.len % 16 ? it.len + " sixteenths" : it.len / 16 + (it.len === 16 ? " bar" : " bars"));
       const over = hit(x, y, w, AR - 1, { tip: writing ? tip0 + ". " + WRITING_WHY : tip0 + ". Drag to move it; drag either edge; double-click for its notes; right-click for more; Delete takes it out",
-        click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); if (boxy) { manyToggle(t, it.at); lastPick = "item"; return; } proj.arrMany = []; (lastPick = "item", proj.selArr = { t, at: it.at }); seldev = ""; rowSelect(t, it.clip); (lastPick = "item", proj.selArr = { t, at: it.at }); say(itemWords(t, it) + (linked ? ", LINKED." : ", ITS OWN CLIP.")); },
+        click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); if (boxy) { manyToggle(t, it.at); lastPick = "item"; return; } proj.arrMany = []; (lastPick = "item", proj.selArr = { t, at: it.at }); deviceLetGo(); rowSelect(t, it.clip); (lastPick = "item", proj.selArr = { t, at: it.at }); say(itemWords(t, it) + (linked ? ", LINKED." : ", ITS OWN CLIP.")); },
         dbl: () => { if (writing) return; if (boxy) { manyToggle(t, it.at); lastPick = "item"; return; } proj.arrMany = []; rowSelect(t, it.clip); (lastPick = "item", proj.selArr = { t, at: it.at }); ui.tab = 1; },
         start: (p) => { arrAlt = altHeld; return inMany ? { many: manyItems() } : boxy && !me ? { box: boxOn(p) } : 0; },     // (one of several chosen: all of them; with SELECT or Shift, one not chosen: the box begins on it, 586. Alt held as the drag begins: a copy, 524; the ghost on the row it would land on, 525)
         drag: (d, k) => { if (writing) return; const r = arrRowAt(mouse.y); if (k && k.box) return boxTake(boxPos); if (k && k.many) { proj.manyGhost = { ...manyFit(k.many, moved(d) - it.at, (r >= 0 ? r : t + (proj.manyGhost ? proj.manyGhost.dr : 0)) - t), copy: arrAlt }; return; }

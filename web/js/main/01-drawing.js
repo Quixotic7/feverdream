@@ -75,6 +75,10 @@ let zHandAt = -1e9;
 let lastSet = null;      // the last value turned: { t, dv, id }
 let sel = { t: 0, c: 0 }, clip = null, drag = null, said = "";
 let scrollX = 0, shut = {}, lastPitch = 48, lockStep = -1, showMaster = false;
+let strip = -1;                                         // the strip the lower part is (showMaster then), else -1
+let SQS = -1;                                           // the strip whose steps and SEQ are shown, else -1 (05-session.js, "A strip sequences as a track does")
+function stripShown(s) { strip = s; showMaster = true; SQS = s; }      // (its steps with it, as select: T4, 318)
+function stepsOwner() { SQS = showMaster && strip >= 0 ? strip : -1; }
 // The lists of devices and their presets. These are what the page shows before the engine's catalog arrives; the
 // catalog (js/devices.js) then replaces them, so a device added to the engine is listed here without a line of this file.
 let FXNAME = ["DELAY", "REVERB", "CHORUS", "MASTER"];
@@ -513,7 +517,7 @@ function select(t, c) {
   const kit = S && tr(t).type === 2;
   if (t !== sel.t || !S) lastPitch = kit ? 36 + (model && model.tracks[t] ? model.tracks[t].pad | 0 : 0) : 48;      // the note a new step gets: the kit's chosen pad, or C3
   if (t !== sel.t || c !== sel.c || showMaster) { lockNone(); send("w_lockstep", c, -1); }     // (and from a strip to a track: its chosen steps are the strip's, as a track's are its own, 269)
-  if (t !== sel.t || showMaster) seldev = "";          // (a return's device chosen is not the track's: 297)
+  if (t !== sel.t || showMaster) deviceLetGo();          // (a return's device chosen is not the track's: 297)
   showMaster = false; strip = -1; SQS = -1;            // (the steps' and modulators' owner with it, not a frame later: BETA-18-REVIEW-2 T4, 318)
   if (t !== sel.t && kit && model && model.tracks[t]) layChoose(t, model.tracks[t].pad | 0, model.tracks[t].laysel | 0);      // the layer that track's pad shows
   if (model && S && t < 8 && tr(t).type === 3) auUsed(t, c);
@@ -578,7 +582,7 @@ function selSync() {
     // is not sent as a choice until it is another: it took the Move's wheel off that box, docs/M0-AUDIT.md 203)
     if (code >= 0 && code !== syn.dev[t] && code !== syn.own[t]) { send("w_devsel", t, code); syn.dev[t] = code; syn.dw[t] = at + 1500; delete syn.own[t]; }
     else if (md === syn.dev[t]) syn.dw[t] = 0;
-    else if (!mine(syn.dw[t] || 0)) { syn.dev[t] = md; const key = devKey(t, md); if (key) delete syn.own[t]; else syn.own[t] = code; if (key && devCode(seldev) !== md) seldev = key; }
+    else if (!mine(syn.dw[t] || 0)) { syn.dev[t] = md; const key = devKey(t, md); if (key) delete syn.own[t]; else syn.own[t] = code; if (key && devCode(seldev) !== md) chooseDevice(key); }
   }
   if (T.type === 2) {
     const mp = T.pad | 0, lp = curPad(), ml = T.laysel | 0;

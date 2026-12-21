@@ -192,9 +192,8 @@ function draw(ts) {
 }
 function drawAll(ts) {
   now = ts;
-  { const was = SQS;
-    SQS = showMaster && strip >= 0 ? strip : -1;        // a strip's steps and SEQ shown: the track's step code reads its clip (244)
-    void was; }                                          // (a strip's SEQ row is its own, ui.sxKind; the track's ui.seqKind is never swapped for it, so a save keeps the track's: BETA-18-REVIEW C11, 297)
+  stepsOwner();                                         // a strip's steps and SEQ shown: the track's step code reads its clip (244).
+                                                         // (A strip's SEQ row is its own, ui.sxKind; the track's ui.seqKind is never swapped for it, so a save keeps the track's: BETA-18-REVIEW C11, 297)
   holdWatch();
   hits = []; grips = []; padRects = []; layRects = [];     // (a pad or a layer is a drop target only if it was drawn in this frame: P7, 360)
   const boot = view === "boot" || !S;
@@ -398,7 +397,7 @@ cv.addEventListener("pointerdown", (e) => {
   lastPick = "";                                        // (a press chooses afresh: a point or an item pressed now, or a list's row that chooses one, sets it again)
   if (!menu) nameSpot = r;                              // (a list's own rows are not what is named: the thing the list was opened on is)
   const onBig = !!S && view === "main" && p.y >= SY && p.y < TABY && bigOver();     // (a large view lies over the session: a press in it is on the device lane, X1)
-  if (!menu && S && view === "main" && p.x >= (p.y < TABY ? TOPX : BWID) && p.y >= SY) focusKind = p.y >= TABY || onBig ? (ui.tab === 0 || onBig ? "device" : "clip") : arrange ? "track" : p.y < SY + HEAD ? "track" : p.y < MIXY ? "clip" : "track";      // what Cmd+C means now
+  if (!menu && S && view === "main" && p.x >= (p.y < TABY ? TOPX : BWID) && p.y >= SY) focusOn(p.y >= TABY || onBig ? (ui.tab === 0 || onBig ? "device" : "clip") : arrange ? "track" : p.y < SY + HEAD ? "track" : p.y < MIXY ? "clip" : "track");      // what Cmd+C means now
   gridFocus = !menu && !!S && view === "main" && p.x >= TOPX && p.y >= SY + HEAD && p.y < MIXY && !arrange && !onBig;
   try { cv.setPointerCapture(e.pointerId); } catch {}
   mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey; altHeld = e.altKey;
@@ -621,7 +620,7 @@ async function filesToLib(files) {
     } catch { why = "IT COULD NOT BE READ."; }
   }
   libFresh();
-  if (done) { ui.bopen = true; bplace = 1; bpath[1] = folder; bsel = bseek = "sample" + last.replace(/\.wav$/, "").toUpperCase(); keep(); }
+  if (done) { ui.bopen = true; bplace = 1; bpath[1] = folder; browSeek("sample" + last.replace(/\.wav$/, "").toUpperCase()); keep(); }
   say((done ? "COPIED " + done + (done > 1 ? " SOUNDS" : " SOUND") + " TO MY SAMPLES ON " + libWhere().toUpperCase() + (folder ? ", IN " + folder.toUpperCase() : "") + "." : "NOTHING WAS COPIED.") + (done < sounds.length ? " " + (sounds.length - done) + " COULD NOT BE: " + why : ""));
 }
 // Cmd+E (608): the chosen items, one or several (as Delete takes them), split where the playhead is, as SPLIT HERE splits one; several are one step of undo
@@ -748,22 +747,22 @@ addEventListener("keydown", (e) => {
     const s = strip, k = sselOf(s);
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       const right = e.key === "ArrowRight";
-      if (!right && s === 0) { select(7, k); focusKind = "clip"; gridFocus = true; return arrowSaid(7, k); }
+      if (!right && s === 0) { select(7, k); focusOn("clip"); gridFocus = true; return arrowSaid(7, k); }
       const s2 = s + (right ? 1 : -1);
       if (s2 < 0 || s2 >= nStrips()) return say(SNAME[s] + " IS THE LAST COLUMN.");
-      selectStrip(s2, k); focusKind = "clip"; gridFocus = true; return stripArrowSaid(s2, k);
+      selectStrip(s2, k); focusOn("clip"); gridFocus = true; return stripArrowSaid(s2, k);
     }
     const k2 = Math.max(0, Math.min(7, k + (e.key === "ArrowDown" ? 1 : -1)));
     if (k2 === k) return;
-    selectStrip(s, k2); focusKind = "clip"; gridFocus = true;
+    selectStrip(s, k2); focusOn("clip"); gridFocus = true;
     return stripArrowSaid(s, k2);
   }
   if (e.key.startsWith("Arrow") && !arrange && !menu && (focusKind === "clip" || focusKind === "track")) {
     e.preventDefault();
-    if (e.key === "ArrowRight" && sel.t === 7 && nStrips() > 0) { selectStrip(0, sel.c); focusKind = "clip"; gridFocus = true; return stripArrowSaid(0, sel.c); }      // (from track 8 to return A, when the returns are shown: P8)
+    if (e.key === "ArrowRight" && sel.t === 7 && nStrips() > 0) { selectStrip(0, sel.c); focusOn("clip"); gridFocus = true; return stripArrowSaid(0, sel.c); }      // (from track 8 to return A, when the returns are shown: P8)
     const t2 = Math.max(0, Math.min(7, sel.t + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0))), c2 = Math.max(0, Math.min(7, sel.c + (e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0)));
     if (t2 === sel.t && c2 === sel.c) return;
-    select(t2, c2); focusKind = "clip"; gridFocus = true;
+    select(t2, c2); focusOn("clip"); gridFocus = true;
     return arrowSaid(t2, c2);
   }
   if (e.key === "Enter" && !arrange && !menu && focusKind === "clip" && lockStep < 0 && sxOn) {     // a strip's chosen clip: launched, or stopped if it plays (267)

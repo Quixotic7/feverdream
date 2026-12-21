@@ -19055,3 +19055,17 @@ Tests: `tests/arr621.txt` (a click and its double click, the loop by two steps a
 
 Waits on the engine (`claude/b25-arr-engine`, ARR_SEEK b 1, its audit 611): a step clicked while playing lands on the project's launch quantize, the step blinking until then (decided 12). Until it is merged the
 jump is at once.
+
+## 630. What is chosen is changed by its home alone (refactor phase 3b, step 3, group 2)
+
+The chosen device, the browser's chosen row, what the next copy means, the return or master shown and the chosen track are changed in the part that declares them. Other parts ask:
+
+- `chooseDevice(key)` and `deviceLetGo()` (07), `focusOn(kind)` (04);
+- the browser's row (06): `browChoose` chooses it, `browSeek` also brings it into view once its folder has been read, `browStep` is the arrow keys', which moves the list as little as will do. `bseek`, which was in 07, is
+  declared with `bsel`: the same call sets both;
+- `strip` and `SQS`, which were in 05, are declared beside `showMaster` in 01, where `select` sets the three at once; `stripShown(s)` is the other way round, and `stepsOwner()` is what each frame asks;
+- TAKE EMPTY ROWS AWAY had its own copy of `selHidden`, and calls it now. It asks only when the chosen row is past the eighth, so `selHidden`'s look for a choice that is no change never stops it.
+
+`seldev`, `bsel`, `focusKind`, `strip`, `showMaster` and `sel` are out of the baseline, and with them `SQS`, `bseek` and `bkeep`: it is 50 variables and 240 places, from 59 and 299. No self-test changed; `web/test.mjs`, which runs
+`selSync` by itself with stand-ins for what it uses, has one for `chooseDevice` beside its `seldev`.
+Twelve pictures as in 603: ten are the same to the dot. The kit and the large view are not the same in two runs of the page before either.

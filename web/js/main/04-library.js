@@ -39,7 +39,7 @@ function stripKeepAsk(mk) {                              // a strip's device, na
   if (!p) return say("THERE IS NOTHING THERE TO SAVE.");
   rename(sel.t, ...devNameAt(), { save: "ask", def: freeName(p.device, library.presets.filter((q) => q.device === p.device).map((q) => q.name)), what: p.device + " PRESET",
     ask: (name) => { const q = mk(name); if (!q) return say("THERE IS NOTHING THERE TO SAVE NOW."); const had = library.presets.some((z) => sameName(z.name, q.name) && z.device === q.device);
-      merge(library, { presets: [{ name: q.name, kind: q.kind, device: q.device, text: q.text }], kits: [] }); keepLibrary(); browseTo("PRESETS"); bsel = q.device + " preset" + q.name;
+      merge(library, { presets: [{ name: q.name, kind: q.kind, device: q.device, text: q.text }], kits: [] }); keepLibrary(); browseTo("PRESETS"); browChoose(q.device + " preset" + q.name);
       say((had ? "REPLACED YOUR " : "SAVED YOUR ") + q.device + " PRESET " + q.name + ". IT IS IN THE BROWSER, UNDER YOUR PRESETS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")); } });
 }
 function savePresetAsk(place = chosenEffect()) {
@@ -74,7 +74,7 @@ async function saveChain(t, name) {
   const had = library.presets.some((q) => sameName(q.name, entry.name) && q.device === entry.device && isChain(q)), n = tr(t).ins.filter((q) => q).length;
   merge(library, { presets: [entry], kits: [] }); keepLibrary();
   send("w_devname", t, entry.name);                     // the instrument is called what it was saved as
-  browseTo("RACKS"); bsel = entry.device + " chain" + entry.name;
+  browseTo("RACKS"); browChoose(entry.device + " chain" + entry.name);
   say((had ? "REPLACED YOUR RACK " : "SAVED YOUR RACK ") + entry.name + ": " + entry.device + " WITH " + (n || "NO") + (n === 1 ? " EFFECT" : " EFFECTS") + (got === null ? ". ITS SOUND IS MISSING AND IS NOT IN IT." : ". IT IS IN THE BROWSER, UNDER YOUR RACKS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
 }
 async function savePreset(t, place, name, pad = 0) {
@@ -87,7 +87,7 @@ async function savePreset(t, place, name, pad = 0) {
   const had = library.presets.some((q) => sameName(q.name, entry.name) && q.device === entry.device);
   merge(library, { presets: [entry], kits: [] }); keepLibrary();
   if (p.kind === "instrument" || p.kind === "sampler") send("w_devname", t, entry.name);      // the instrument is called what it was saved as
-  browseTo("PRESETS"); bsel = entry.device + " preset" + entry.name;
+  browseTo("PRESETS"); browChoose(entry.device + " preset" + entry.name);
   say((had ? "REPLACED YOUR " : "SAVED YOUR ") + entry.device + " PRESET " + entry.name + (entry.sound ? " WITH ITS SOUND" : "") + (got === null ? ". ITS SOUND IS MISSING AND IS NOT IN IT." : ". IT IS IN THE BROWSER, UNDER YOUR PRESETS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
 }
 async function saveKit(t, name, chain = false) {
@@ -100,7 +100,7 @@ async function saveKit(t, name, chain = false) {
   const one = { name: k.name, text: k.text, sounds }, had = library.kits.some((q) => sameName(q.name, one.name) && kitKind(q.text).chain === chain);
   merge(library, { presets: [], kits: [one] }); keepLibrary();
   send("w_devname", t, one.name);                       // the rack is called what it was saved as
-  browseTo(chain ? "RACKS" : "KITS"); bsel = (chain ? "your rack" : "your kit") + one.name;
+  browseTo(chain ? "RACKS" : "KITS"); browChoose((chain ? "your rack" : "your kit") + one.name);
   say((had ? "REPLACED YOUR " : "SAVED YOUR ") + what + " " + one.name + (chain ? ((n) => ", WITH " + (n || "NO") + (n === 1 ? " EFFECT" : " EFFECTS"))(tr(t).ins.filter((q) => q).length) : "") + (sounds.length ? " WITH " + sounds.length + (sounds.length === 1 ? " SOUND" : " SOUNDS") + " OF ITS OWN" : "")
     + (lost ? ". " + lost + (lost === 1 ? " OF ITS SOUNDS IS MISSING AND IS NOT IN IT." : " OF ITS SOUNDS ARE MISSING AND ARE NOT IN IT.") : ". IT IS IN THE BROWSER, UNDER YOUR " + what + "S" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
 }
@@ -169,7 +169,7 @@ function loadPreset(p, t) {
   }
   if (f.kind === "pad" || f.kind === "sampler") {       // a kit's pad, or a sampler: the device, its values and its sound
     const isPad = f.kind === "pad", slot = isPad ? (t === sel.t ? curSlot(t) : 0) : 0;
-    if (!isPad && T.type === 4) { send("w_tracktype", t, 1, 0); seldev = ""; }      // a sampler's preset on a track with no instrument: the sampler first
+    if (!isPad && T.type === 4) { send("w_tracktype", t, 1, 0); deviceLetGo(); }      // a sampler's preset on a track with no instrument: the sampler first
     else if (T.type !== (isPad ? 2 : 1)) return say(trackName(t) + (isPad ? " IS NOT A KIT. A PAD'S PRESET GOES ON A KIT'S PAD." : " IS NOT A SAMPLER TRACK. A SAMPLER'S PRESET GOES ON ONE."));
     userSamples.delete(t + ":" + slot); keepSamples();  // the sound that place had is not this preset's
     send("w_presetload", t, isPad ? slot : -1, p.text);
@@ -181,7 +181,7 @@ function loadPreset(p, t) {
     if (T.type !== 0) {                                 // no instrument yet, a sampler or a kit: it becomes that instrument first, as an instrument dropped there does
       const ei = ENGINES.indexOf(f.device);
       if (ei < 0) return say(f.device + " IS NOT AN INSTRUMENT THAT CAN BE PUT ON " + trackName(t) + ".");
-      send("w_tracktype", t, 0, ei + 1); seldev = "";
+      send("w_tracktype", t, 0, ei + 1); deviceLetGo();
     }
     const pool = f.device === "ELASTICAT" ? presetPool(p) : null;
     if (f.device === "ELASTICAT" && (f.path || pool)) { for (let k = pool ? 15 : 0; k >= 0; k--) userSamples.delete(t + ":" + k); keepSamples(); }      // it names the sounds it reads: the ones those places had are not this preset's
@@ -319,7 +319,7 @@ function kitBackEnd(off) {                               // the take-off's own a
 function kitTryCancel(unchoose = true) {                 // the same kit clicked again, or Escape: the track as it was
   const h = kitHear, on = !!proj.kitTry;
   if (!h) return false;
-  if (unchoose) bsel = "";
+  if (unchoose) browChoose("");
   if (on) kitTryUndo(true);                             // (its answer said: taken off, or the engine's refusal)
   else if (proj.kitBack) proj.kitBack.words = true;               // (a take-off already on its way, for a second kit: its answer is said)
   kitTryEnd(false);
@@ -336,7 +336,7 @@ function browKey(key) {
   const j = i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + (key === "ArrowDown" ? 1 : -1)));
   if (j === i) return say(rows[i].label + " IS THE " + (key === "ArrowDown" ? "LAST" : "FIRST") + " IN THE LIST.");
   const it = rows[j];
-  bsel = bkeep = it.kind + it.label;
+  browStep(it.kind + it.label);
   if (!(it.kit && ui.hear !== false)) say(it.label + ", " + it.kind + (it.tag ? ", " + it.tag : "") + ".");
   hearChoose(it, ui.hear !== false);
 }
@@ -381,9 +381,9 @@ function presetsFor(key) {
   const fact = want === "effect" ? fxFactory(t, +key.slice(3)) : [];      // the effect's own factory presets (core/devices.c FXPRE), first
   const here = want === "effect" ? find(model.tracks[t].devices, "ins", +key.slice(3)) : want === "midi" ? find(model.tracks[t].devices, "midi", +key.slice(3)) : null, dev = here && CAT.byType.get(here.type) ? CAT.byType.get(here.type).name : "";
   return [...fact, ...library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === want && ((want !== "effect" && want !== "midi") || f.device === dev))
-    .map(([p, f]) => ({ label: "YOURS  " + p.name, tip: "Your preset " + p.name + ", for " + f.device + (want === "pad" ? ": onto " + slotWords(t, curSlot(t)).toLowerCase() : want === "effect" || want === "midi" ? ": into this one" : ""), pick: () => { seldev = key; loadPreset(p, t); } })),
+    .map(([p, f]) => ({ label: "YOURS  " + p.name, tip: "Your preset " + p.name + ", for " + f.device + (want === "pad" ? ": onto " + slotWords(t, curSlot(t)).toLowerCase() : want === "effect" || want === "midi" ? ": into this one" : ""), pick: () => { chooseDevice(key); loadPreset(p, t); } })),
     ...(want === "instrument" ? library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === "chain")      // a synth's chains (docs/M0-AUDIT.md 139)
-      .map(([p, f]) => ({ label: "YOUR RACK  " + p.name, tip: "Your rack " + p.name + ": " + f.device + " and its devices and macros in place of this instrument and the track's. Undo brings these back", pick: () => { seldev = key; loadChain(p, t, f); } })) : [])];
+      .map(([p, f]) => ({ label: "YOUR RACK  " + p.name, tip: "Your rack " + p.name + ": " + f.device + " and its devices and macros in place of this instrument and the track's. Undo brings these back", pick: () => { chooseDevice(key); loadChain(p, t, f); } })) : [])];
 }
 // What a right-click on a device's header opens: save what it holds as yours, and your own that could take its place
 // what a track's instrument holds is called, where it has a name of its own: a kit's, or a preset's
@@ -398,7 +398,7 @@ function deviceMenu(key, title) {
     const s = strip, at = +key.split(":")[1], L = stripPlaces(s), P0 = L[at], who = SNAME[s], nm = title.replace("  ", " ");
     if (!P0) return;
     const y3 = CAT.byType.get(P0.dev.type), kind = y3 ? y3.kind : 0, on = P0.dev.on !== false && P0.dev.on !== 0;
-    seldev = key;
+    chooseDevice(key);
     const facts = ((CAT && CAT.fxpresets) || []).filter((q) => q.kind === kind), mineP = library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === "effect" && y3 && f.device === y3.name);
     return openMenu(mouse.x, mouse.y, title.replace("  ", " > "), [     // (the same rows a track's effect has, 268: save, copy, paste, its factory presets and yours)
       { label: "SAVE AS A PRESET", tip: "The settings of " + nm + " kept under a name as yours: in the browser for any project, on a track or a return", pick: () => stripPresetAsk(s, at) },
@@ -411,7 +411,7 @@ function deviceMenu(key, title) {
   }
   const rack = key === "rack", ty = tr(sel.t).type, inst = rack || (key === "sound" && ty !== 2 && ty !== 4), can = rack || key.startsWith("ins") || key.startsWith("mfx") || key === "sound";      // (inst: the track's instrument, whole)
   if (!can) return;
-  seldev = key;
+  chooseDevice(key);
   if (key.startsWith("mfx")) {                          // a MIDI effect: saved, copied, taken out (docs/DEVICES-PLAN.md 1.1)
     const at = +key.slice(3);
     return openMenu(mouse.x, mouse.y, title.replace("  ", " > "), [
@@ -447,6 +447,7 @@ function deviceMenu(key, title) {
 // Ctrl with C copies what was last pressed: a track's header is the track, a clip's slot the clip, a device the device.
 // V pastes onto what is chosen now. A paste is the engine's own command, so undo takes it back (a kit asks first).
 let focusKind = "clip";
+function focusOn(kind) { focusKind = kind; }            // "track", "clip", "device" or "browser": what the next copy, cut or paste means
 // A clip copied or cut is the clip as it was then (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366): the engine holds a copy of it (CLIP_HOLD),
 // outside the project and its undo, which pastes as often as wanted whatever happens to its slot after; forgotten with the project
 function copyClip(t, c) {
@@ -587,7 +588,7 @@ function pasteTrack(to) {
   if ((from < 0) !== (to < 0) || from === -3 || to === -3) return say(from < 0 ? "A RETURN IS COPIED OVER THE OTHER RETURN ONLY." : "A TRACK IS COPIED OVER ANOTHER TRACK ONLY.");     // (276)
   if (from >= 0 && tr(from).type === 4) return say("THE TRACK THAT WAS COPIED IS EMPTY NOW.");
   const was = trackName(to), nm = trackName(from);
-  send("w_trackcopy", to, from); seldev = ""; lockNone();
+  send("w_trackcopy", to, from); deviceLetGo(); lockNone();
   say(was + " IS NOW A COPY OF " + nm + (to < 0 ? ": ITS EFFECTS, MIX, MACROS, MODULATORS AND CLIPS." : ": ITS INSTRUMENT, SOUNDS, EFFECTS, MIX AND CLIPS.") + " UNDO BRINGS BACK WHAT IT WAS.");
 }
 async function copyDevice(place = seldev === "rack" ? "kit" : chosenMfx() >= 0 ? 64 + chosenMfx() : chosenEffect()) {
