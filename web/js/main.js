@@ -11231,7 +11231,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     return out;
   },
   // An audio clip in the session is named by its sound (docs/M0-AUDIT.md 608): its slot's tip, its name everywhere, the arrow keys' words and a dragged clip's label say the
-  // sound's name; a name given wins, and cleared the sound's comes back; a clip of notes with no name still reads CLIP n. -> fdSelfTest.names608Result
+  // sound's name; a name given wins, and cleared the sound's comes back; a clip of notes with no name still reads CLIP n; the lower part's tab bar names the chosen clip the same way. -> fdSelfTest.names608Result
   names608: async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 6000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(40); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
     const snd = (n) => new Float32Array(22050).map((_, i) => Math.sin(i / n) * 0.4), file = (name, n) => { const w = wavFloat(snd(n)); return { name, arrayBuffer: async () => w.buffer.slice(0) }; };
@@ -11246,6 +11246,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const nm = soundName(CAT, (model.tracks[A].sounds || [])[sndOf(A, 0) - 1]), tn = trackName(A);
     out.nm = nm; out.sound = /ONE608/.test(nm) && clipName(A, 0) === nm && slotName(A, 0) === nm;
     out.tip = hasTip(A, nm);
+    { const seen = [], was = text; text = (x, y, s, ...a) => { if (y >= TABY && y < TABY + TABH) seen.push(String(s)); return was(x, y, s, ...a); }; try { frame1(); } finally { text = was; } out.tabSeen = seen.join("|"); out.tab = seen.includes((names[A] || "") + "  " + nm); }      // (the lower part's tab bar names the chosen clip as its slot does)
     arrowSaid(A, 0); out.words = heard() === tn + ", " + nm + ". ENTER LAUNCHES IT.";
     clipCarry(A, 0); out.carry = !!carry && carry.label === nm; carry = null;
     send("w_clipname", A, 0, "MINE608"); out.own = await till(() => clipName(A, 0) === "MINE608") && hasTip(A, "MINE608");
@@ -11256,7 +11257,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     arrowSaid(N, 0); out.notesWords = /^.*, SLOT 1(, PLAYING| ENTER LAUNCHES|\. ENTER LAUNCHES)/.test(heard());
     rowTop = top0;
     projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
-    const want = ["loaded", "sound", "tip", "words", "carry", "own", "ownWords", "back", "notes", "notesWords"]; out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    const want = ["loaded", "sound", "tip", "tab", "words", "carry", "own", "ownWords", "back", "notes", "notesWords"]; out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
     window.fdSelfTest.names608Result = out; console.log("AN AUDIO CLIP NAMED BY ITS SOUND page check", JSON.stringify(out));
     return out;
   },
@@ -11676,7 +11677,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       select(t, k); await wait(300); frame1(); rollX = 0; frame1();
       rclick(xAt(20), ry); pick("CROP TO THE LOOP"); await wait(700); frame1();
       out.cropped = shape(k) === "0,0,16,1:4"; out.wCrop = heard(); out.cropSaid = out.wCrop === cn + " OF " + tn + " CROPPED TO ITS LOOP.";
-      flash = null; frame1(); rclick(xAt(5), ry); pick("CROP TO THE LOOP"); await wait(700); frame1();
+      flash = { text: "", until: 0 }; frame1(); rclick(xAt(5), ry); pick("CROP TO THE LOOP"); await wait(700); frame1();
       out.wAgain = heard(); out.again = out.wAgain === "THAT CLIP IS ITS LOOP ALREADY: THERE IS NOTHING TO CROP." && shape(k) === "0,0,16,1:4";
       key("z", { metaKey: true }); await wait(700); frame1(); out.undo = shape(k) === "1,0,16,3:2,20,40";
       // every slot used: the row says so and sends nothing
@@ -19528,7 +19529,7 @@ function drawRoutes() {
 // ---------------------------------------------------------------- the lower part: the devices, or the clip's notes
 // Its top row holds the two tabs and is the handle that sizes it.
 function drawBottom() {
-  const c = showMaster ? SCOL[strip] : tcol(sel.t), what = showMaster ? SNAME[strip] + "  " + sclipName(strip, sselOf(strip)) : (names[sel.t] || "") + "  CLIP " + (sel.c + 1);
+  const c = showMaster ? SCOL[strip] : tcol(sel.t), what = showMaster ? SNAME[strip] + "  " + sclipName(strip, sselOf(strip)) : (names[sel.t] || "") + "  " + clipName(sel.t, sel.c);
   kitPads = kit;
   rect(0, TABY, W, 1, LINE);
   dith(0, TABY + 1, W, TABH - 1, "d25");

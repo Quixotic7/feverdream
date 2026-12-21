@@ -1967,6 +1967,147 @@ static void test_ramp(void)
        fabsf(lane_at(1, lane, 104) - (0.5f - 0.5f * 0.70711f)) < 1e-3f && (mutes[0] == 0.0f || mutes[0] == 1.0f) && r1 == -1000 && r2 == -1000 && r3 == -1000 && r4 == -1000 && r5 == -1000 && ex
        && mutes[1] == 2 && fabsf(mutes[2] - 0.25f) < 1e-4f, why);
 }
+/* a new empty clip laid on the timeline (ARR_NEW; the arranger on the Move, engine work 4: 613) */
+static void test_arr_new(void)
+{
+    char why[600];
+    static fd_tline tl0, tl1;
+    static fd_clip c0, c1;
+    int a, b, d, u0, ex, na0, sx;
+    fresh();
+    C(FC_ARR_LAY, 1, -1, 0, 64, 0, 0);                  /* clip 1 over bars 1 to 4 */
+    u0 = u_depth();
+    tl0 = P.t[1].tl, c0 = P.t[1].clip[FD_NC];
+    a = C(FC_ARR_NEW, 1, -1, 16, 16, 0, 0);             /* bar 2, a bar */
+    tl1 = P.t[1].tl, c1 = P.t[1].clip[FD_NC];
+    na0 = P.t[1].na;
+    snprintf(why, sizeof why, "slot %d named %s, %d steps, %d notes, %d pages; items %d: the one at 16 plays %d for %d; steps of undo %d",
+             a, a >= 0 ? P.t[1].clip[a].name : "-", a >= 0 ? P.t[1].clip[a].len : -1, a >= 0 ? P.t[1].clip[a].nn : -1, a >= 0 ? P.t[1].clip[a].pages : -1,
+             na0, P.t[1].arr[m_arr_at(&P.t[1].tl, 16)].clip, P.t[1].arr[m_arr_at(&P.t[1].tl, 16)].len, u_depth() - u0);
+    ok("ARR_NEW: a new empty clip of its own, CLIP 17, as long as what is laid, what it covers giving way as under ARR_LAY; one step of undo",
+       a == FD_NC && !strcmp(P.t[1].clip[a].name, "CLIP 17") && P.t[1].clip[a].len == 16 && P.t[1].clip[a].nn == 0 && na0 == 2 && P.t[1].arr[m_arr_at(&P.t[1].tl, 16)].clip == FD_NC && u_depth() - u0 == 1, why);
+    UNDO();
+    ex = !memcmp(&P.t[1].tl, &tl0, sizeof tl0) && !P.t[1].clip[FD_NC].used;
+    REDO();
+    ex = ex && !memcmp(&P.t[1].tl, &tl1, sizeof tl1) && !memcmp(&P.t[1].clip[FD_NC], &c1, sizeof c1);
+    b = C(FC_ARR_NEW, 1, -1, 128, 512, 0, 0);           /* 32 bars: a clip of 16, looped */
+    d = C(FC_ARR_NEW, 1, -1, 640, 16, 0, 0);
+    UNDO(), UNDO();
+    C(FC_CLIP_NAME, 1, FD_NC, 0, 0, 0, 0);
+    sx = C(FC_ARR_NEW, FD_NT + 1, -1, 0, 32, 0, 0);
+    snprintf(why, sizeof why, "undone and redone exactly %d; long: slot %d %s, %d steps, its item %d long; the next %s; return B's: slot %d %s; refused: no length %d, before the start %d",
+             ex, b, b >= 0 ? P.t[1].clip[b].name : "-", b >= 0 ? P.t[1].clip[b].len : -1, P.t[1].na, d >= 0 ? P.t[1].clip[d].name : "-", sx, sx >= 0 ? P.sclip[1][sx].name : "-",
+             C(FC_ARR_NEW, 1, -1, 0, 0, 0, 0), C(FC_ARR_NEW, 1, -1, -1, 16, 0, 0));
+    ok("ARR_NEW: exact undo and redo; a long item loops a clip of 256 steps; the next free name, CLIP 18; a strip's timeline too; refused with no length or before the start",
+       ex && b == FD_NC + 1 && !strcmp(P.t[1].clip[FD_NC + 1].name, "CLIP 18") && P.t[1].clip[FD_NC + 1].len == FD_NS && d == FD_NC + 2 && sx == FD_NC && !strcmp(P.sclip[1][FD_NC].name, "CLIP 17")
+       && C(FC_ARR_NEW, 1, -1, 0, 0, 0, 0) == -1000 && C(FC_ARR_NEW, 1, -1, -1, 16, 0, 0) == -1000, why);
+    (void)c0;
+}
+/* ADD BARS and CUT BARS on every row (ARR_BARS; the arranger on the Move, engine work 7, decided 16: 614) */
+static fd_tline g_btl[FD_NT + 3];
+static fd_clip g_bcl[FD_NT + 3][FD_NCA];
+static void bars_keep(fd_tline *tl, fd_clip (*cl)[FD_NCA])
+{
+    int h;
+    for (h = 0; h < FD_NT + 3; h++)
+        tl[h] = *m_tl(&P, h), memcpy(cl[h], m_tclips(&P, h), sizeof cl[h]);
+}
+static int bars_same(const fd_tline *tl, fd_clip (*cl)[FD_NCA])
+{
+    int h;
+    int c;
+    for (h = 0; h < FD_NT + 3; h++) {
+        if (memcmp(&tl[h], m_tl(&P, h), sizeof tl[h]))
+            return 0;
+        for (c = 0; c < FD_NCA; c++)                    /* (a let-go own slot's leftovers are nobody's: 595) */
+            if (cl[h][c].used != m_tclips(&P, h)[c].used || (cl[h][c].used && memcmp(&cl[h][c], &m_tclips(&P, h)[c], sizeof cl[h][c])))
+                return 0;
+    }
+    return 1;
+}
+static int item_of(int t, int at, int *len, int *off)    /* the clip of the item that starts at sixteenth at, its length and offset; -1 none */
+{
+    const fd_tline *tl = m_tl(&P, t);
+    int i;
+    for (i = 0; i < tl->na; i++)
+        if ((int)tl->arr[i].at == at) {
+            *len = tl->arr[i].len, *off = tl->arr[i].off;
+            return tl->arr[i].clip;
+        }
+    return -1;
+}
+static void bars_song(void)
+{
+    fresh();
+    C(FC_ARR_LAY, 1, -1, 0, 64, 0, 0);                  /* track 2: clip 1 over bars 1 to 4 */
+    C(FC_ARR_LAY, 2, -1, 16, 32, 0, 0);                 /* track 3: an item of its own, 16 to 48 */
+    C(FC_ARR_EDIT, 2, -1, 16, 6, 0, 0);
+    C(FC_SCLIP, -1, -1, 0, 3, 12, 0);                   /* return A: its clip 1 made, an item of it at 40 */
+    C(FC_ARR_LAY, FD_NT, -1, 40, 8, 0, 0);
+    C(FC_ARR_LANE, 1, -1, 0, MX_LEVEL, 0, 0.0f);        /* track 2's level: 0 at 0 up to 1 at 64 */
+    C(FC_ARR_LANE, 1, -1, 0, MX_LEVEL, 64, 1.0f);
+    C(FC_ARR_LOOP, -1, -1, 32, 16, 1, 0);               /* the loop over bar 3 */
+}
+static void test_bars(void)
+{
+    static fd_tline t0[FD_NT + 3], t1[FD_NT + 3];
+    static fd_clip c0[FD_NT + 3][FD_NCA], c1[FD_NT + 3][FD_NCA];
+    char why[900];
+    int lv = 0, u0, rows, ex, la, lo, l2, o2, own1, own2, sx, lp, cut, pos, refused;
+    float v16, v32, v40, v72;
+    bars_song();
+    lv = m_al_find(&P.t[1].tl, 0, MX_LEVEL);
+    bars_keep(t0, c0);
+    u0 = u_depth();
+    rows = C(FC_ARR_BARS, -1, -1, 0, 0, 0, 0);
+    bars_keep(t1, c1);
+    v16 = lane_at(1, lv, 16), v32 = lane_at(1, lv, 40), v40 = lane_at(1, lv, 44), v72 = lane_at(1, lv, 72);
+    la = item_of(1, 48, &l2, &o2);
+    own1 = item_of(2, 16, &lo, &pos), own2 = item_of(2, 48, &lo, &pos);
+    sx = item_of(FD_NT, 56, &lo, &pos);
+    lp = (int)P.loop_a * 1000 + (int)P.loop_n;
+    UNDO();
+    ex = bars_same(t0, c0);
+    REDO();
+    ex = ex && bars_same(t1, c1);
+    snprintf(why, sizeof why, "rows %d; track 2's second piece at 48: clip %d, %d long, %d in; track 3's pieces %d and %d (own, apart); return A's item at 56: %d; the lane at 16 %.4f (0.25), across the new bars %.4f %.4f (0.5), at 72 %.4f (0.875); loop %d; rows in the journal %d (one step: joined); undone and redone exactly %d",
+             rows, la, l2, o2, own1, own2, sx, (double)v16, (double)v32, (double)v40, (double)v72, lp, u_depth() - u0, ex);
+    ok("ADD BARS: empty bars as long as the loop at its start, everything after later, an item across it split (an own one into two own clips), the lanes as before, the loop staying; one step, exact",
+       rows == 3 && la == 0 && l2 == 32 && o2 == 32 && own1 >= FD_NC && own2 >= FD_NC && own1 != own2 && sx >= 0 && fabsf(v16 - 0.25f) < 1e-4f && fabsf(v32 - 0.5f) < 1e-4f && fabsf(v40 - 0.5f) < 1e-4f
+       && fabsf(v72 - 0.875f) < 1e-4f && lp == 32 * 1000 + 16 && u_depth() - u0 == 3 && ex, why);
+    /* CUT BARS */
+    bars_song();
+    C(FC_ARR_SEEK, -1, -1, 40, 0, 1, 0);
+    bars_keep(t0, c0);
+    u0 = u_depth();
+    cut = C(FC_ARR_BARS, -1, -1, 1, 0, 0, 0);
+    bars_keep(t1, c1);
+    la = item_of(1, 32, &l2, &o2);
+    own1 = item_of(2, 16, &lo, &pos);
+    sx = P.stl[0].na;
+    v16 = lane_at(1, lv, 16), v32 = lane_at(1, lv, 31), v40 = lane_at(1, lv, 32), v72 = lane_at(1, lv, 40);
+    lp = (int)P.loop_n, pos = Q.apos;
+    UNDO();
+    ex = bars_same(t0, c0);
+    REDO();
+    ex = ex && bars_same(t1, c1);
+    C(FC_ARR_LOOP, -1, -1, 0, 0, 0, 0);
+    bars_keep(t0, c0);
+    refused = C(FC_ARR_BARS, -1, -1, 1, 0, 0, 0) == -1000 && bars_same(t0, c0);
+    snprintf(why, sizeof why, "rows %d; track 2: the item joined up at 32: clip %d, %d long, %d in; track 3's item cut to 16 long: %d (%d); return A's items %d; the lane at 16 %.4f (0.25), 31 %.4f (0.4844), 32 %.4f (0.75), 40 %.4f (0.875); loop %d; playhead %d; one step %d; exact %d; with no loop refused %d (%s)",
+             cut, la, l2, o2, own1, lo, sx, (double)v16, (double)v32, (double)v40, (double)v72, lp, pos, u_depth() - u0, ex, refused, R.err);
+    ok("CUT BARS: the loop's bars out of every row, everything after earlier, items cut at the edges and joined up, the lanes as before, the loop off, the playhead to the cut; one step, exact; refused with no loop",
+       cut == 3 && la == 0 && l2 == 16 && o2 == 48 && own1 >= FD_NC && lo == 16 && sx == 0 && fabsf(v16 - 0.25f) < 1e-4f && fabsf(v32 - 31.0f / 64) < 1e-4f && fabsf(v40 - 0.75f) < 1e-4f
+       && fabsf(v72 - 0.875f) < 1e-4f && lp == 0 && pos == 32 && u_depth() - u0 == 3 && ex && refused, why);
+    /* an item of its own across the whole cut: two pieces, two clips of its own */
+    bars_song();
+    C(FC_ARR_EDIT, 2, -1, 16, 1, 48, 0);                /* track 3's own item 16 to 64 */
+    C(FC_ARR_BARS, -1, -1, 1, 0, 0, 0);
+    own1 = item_of(2, 16, &l2, &o2), own2 = item_of(2, 32, &lo, &pos);
+    snprintf(why, sizeof why, "the left piece clip %d, %d long; the right clip %d, %d long, %d in", own1, l2, own2, lo, pos);
+    ok("CUT BARS: an item of its own across the whole cut is split and joined up, each piece with a clip of its own", own1 >= FD_NC && own2 >= FD_NC && own1 != own2 && l2 == 16 && lo == 16 && pos == 32, why);
+    (void)g_btl, (void)g_bcl, (void)bars_keep;
+}
 static void test_touch(void)
 {
     char why[400];
@@ -2928,6 +3069,8 @@ int main(void)
     test_follow();
     test_touch();
     test_ramp();
+    test_arr_new();
+    test_bars();
     test_heard();
     test_pins519();
     test_sclip_own();
