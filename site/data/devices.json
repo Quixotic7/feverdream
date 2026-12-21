@@ -1529,6 +1529,14 @@
       {
        "label": "LEVEL",
        "text": "Sets the instrument's output level. The control follows a squared curve, so the lower half of the range is quiet; at 0% it is silent."
+      },
+      {
+       "label": "WIDTH",
+       "text": "Sets how far the second string sits from the first across the two sides. At 0% both are in the middle. It does nothing while UNISON is at 0%, and is drawn dim then."
+      },
+      {
+       "label": "V>TONE",
+       "text": "Sets how much a hard key brightens the pick. At 0% a hard key is only louder; turned up, a hard key's pick is brighter as well."
       }
      ],
      "pic": {
@@ -2391,7 +2399,7 @@
       },
       {
        "label": "RESONANCE",
-       "text": "Boosts frequencies around the cutoff. At 0% the filter is smooth; high values give a sharp, whistling peak, though the filter does not self-oscillate."
+       "text": "Boosts frequencies around the cutoff. At 0% the filter is smooth; high values give a sharp, whistling peak. Its last tenth, red on the knob: past 90% the filter rings by itself at its cutoff."
       },
       {
        "label": "ENV AMT",
@@ -2460,6 +2468,14 @@
       {
        "label": "PULSE W",
        "text": "Sets the width of the square wave on both oscillators, from 5% to 95%. 50% is a hollow square; narrow widths sound thin and nasal. No effect on other waves."
+      },
+      {
+       "label": "SPREAD",
+       "text": "Sets the two oscillators apart across the two sides: the first to the left, the second to the right; the sub and the noise stay in the middle. At 0% the sound is in the middle, as before."
+      },
+      {
+       "label": "EACH KEY",
+       "text": "ON: every key has its own LFO, begun when the key goes down, so each note's vibrato starts from the same place. OFF: one LFO for all the keys, running on its own."
       }
      ],
      "pic": {
@@ -2989,7 +3005,7 @@
       },
       {
        "label": "SWEEP",
-       "text": "Sets how far above PITCH the tone starts before falling to it, up to 4 octaves. At 0% the pitch stays still; high values give a kick's punchy drop."
+       "text": "Sets how far from PITCH the tone starts: above it falling to it, or with SWEEP DIR at UP under it rising to it, up to 4 octaves. At 0% the pitch stays still; high values give a kick's punch."
       },
       {
        "label": "SWEEP T",
@@ -3022,6 +3038,14 @@
       {
        "label": "LEVEL",
        "text": "Sets the drum's output level, from silent at 0% to full at 100%. Note velocity scales it further."
+      },
+      {
+       "label": "SWEEP DIR",
+       "text": "DOWN: the tone starts above PITCH and falls to it. UP: it starts under PITCH and rises to it, over the sweep's time and as far as SWEEP, up to four octaves."
+      },
+      {
+       "label": "CLICK",
+       "text": "Adds a click at the very start of the hit, a few milliseconds long, with no tone of its own: from none at 0% to loud. On the picture it is the thin white bar at the left."
       }
      ],
      "pic": null
@@ -3292,7 +3316,7 @@
       },
       {
        "label": "CRACKLE",
-       "text": "Adds random clicks, up to about 40 a second, through a band around 2.5 kHz. At 0% there are none."
+       "text": "Adds random clicks, up to about 40 a second, through a band around 2.5 kHz. At 0% there are none. With HISS on GATE they fade out when no sound comes in."
       },
       {
        "label": "DROP",
@@ -3308,7 +3332,7 @@
       },
       {
        "label": "HISS",
-       "text": "GATE: hiss only while sound passes, so a quiet track stays quiet. ALWAYS: hiss all the time, as a real tape."
+       "text": "GATE: hiss only while sound passes, and crackle that fades out a few seconds after it stops, so a quiet track goes quiet. ALWAYS: both all the time, as a real tape."
       }
      ],
      "pic": {
@@ -3395,8 +3419,8 @@
        "text": "Sets how far the copies' delay sweeps, between about 9 and 23 ms at full. At 0% the copies stay at a fixed delay, which colours the sound without movement."
       },
       {
-       "label": "MIX",
-       "text": "Sets how loud the delayed copies are next to the dry sound, which always stays at full level. At 0% only the dry sound is heard; at 100% the copies are as loud as it."
+       "label": "DRY/WET",
+       "text": ""
       },
       {
        "label": "VOICE",
@@ -3563,8 +3587,8 @@
        "text": "Sets how much the echoes cross between left and right. At 0% each side echoes itself; at 100% both sides' sound goes in on the left and the echoes ping-pong from side to side."
       },
       {
-       "label": "MIX",
-       "text": "Sets how loud the echoes are next to the dry sound, which always stays at full level. At 0% there are no echoes; 80% plays them at full level."
+       "label": "DRY/WET",
+       "text": ""
       }
      ],
      "pic": {
@@ -4632,8 +4656,8 @@
        "text": "Sets a gap before the reverb starts, from 0 to 200 ms. Longer predelay keeps the attack of the dry sound clear of the tail."
       },
       {
-       "label": "MIX",
-       "text": "Sets how loud the reverb is next to the dry sound, which always stays at full level. At 0% no reverb is heard."
+       "label": "DRY/WET",
+       "text": ""
       },
       {
        "label": "LOCUT",
@@ -5786,7 +5810,7 @@
      "controls": [
       {
        "label": "ENGINE",
-       "text": "Chooses how the pick moves. Strum goes round and round; Wall turns back at the ring's ends; Chimes swings each note as a pendulum; Wind sounds only the pendulums."
+       "text": "Chooses how the pick moves. Strum goes round and round; Wall turns back at the ring's ends; Chimes swings each note as a pendulum; Wind: the pick sounds nothing, it swings each note as a pendulum, which sounds as it swings through its place of rest, softer the less it swings, and falls quiet when it hardly swings."
       },
       {
        "label": "STYLE",
@@ -6189,7 +6213,7 @@
       },
       {
        "label": "CHANCE",
-       "text": "Sets the chance the step plays each time it comes round, from 1% to 100%. It is drawn after the step's Condition."
+       "text": "Sets the chance the step plays each time it comes round, from 1% to 100%. It is drawn after the step's Condition. When pads on a step have chances of their own that add to exactly 100, as 30 and 70, or 20, 30 and 50, they share one draw: exactly one of them plays each time, as often as its chance. Every other pad has its own luck, and so do all of them where more than one set could add to 100 (as 30, 70, 40 and 60)."
       },
       {
        "label": "CONDITION",
@@ -6391,7 +6415,7 @@
       },
       {
        "label": "GRID",
-       "text": "Sets the grid a strike waits for. OFF: a note sounds the moment it strikes. 1/4 to 1/32: it sounds on the next line of that note value, so what the polygon plays falls in time with the song."
+       "text": "Sets the grid a strike waits for. OFF: a note sounds the moment it strikes. 1/32 to 1 BAR: it sounds on the next line of that note value, so what the polygon plays falls in time with the song. T is a triplet, D a dotted note."
       }
      ],
      "pic": null
@@ -6726,28 +6750,27 @@
     {
      "name": "MASTER",
      "key": "ret:master",
-     "summary": "The way out: every track and both returns end here",
+     "summary": "The master's MIX: every track and both returns end here",
      "sections": [
-      {
-       "title": "WIDGET",
-       "points": [
-        "Horizontal drag: Drive",
-        "Vertical drag: Glue"
-       ]
-      },
       {
        "title": "PARAMS",
        "points": [
+        "Level: the master's fader",
         "Drive: pushed harder, rounded off",
         "Glue: 4:1 on the peaks over its line"
        ]
       },
       {
+       "title": "THE MASTER",
+       "points": [
+        "Then its effects, as a track's",
+        "Last, a limiter: no peak past 0 dB"
+       ]
+      },
+      {
        "title": "TIPS",
        "points": [
-        "Dotted lines: where Glue holds",
-        "GR: how hard Glue is holding",
-        "Last, a limiter: no peak past 0 dB"
+        "Its clip: lanes of locks (CLIP tab)"
        ]
       }
      ],
