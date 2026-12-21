@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Arranger page additions</title>
-<meta name="claude:search" content="A design mockup for a music groovebox's browser page: five additions to its arranger, shown as pixel screens in the order a person meets them. Add or cut bars on every track, record notes onto the timeline, new empty clips, bent automation lines, and a ruler in minutes and seconds.">
+<meta name="claude:search" content="A design mockup for a music groovebox's browser page: six additions to its arranger, shown as pixel screens in the order a person meets them. Add or cut bars on every track, render bars to audio, record notes onto the timeline, new empty clips, bent automation lines, and a ruler in minutes and seconds.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Space+Grotesk:wght@400;500;700&display=swap">
 <style>
@@ -24,8 +24,8 @@ figcaption{padding:10px 4px 2px}figcaption b{display:block;color:var(--c)}
 ul{margin:18px auto 0;padding-left:20px;color:var(--dim)}li{margin-bottom:6px;max-width:80ch}li b{color:var(--ink)}
 @media(max-width:760px){.g{grid-template-columns:minmax(0,1fr)}}
 </style></head><body>
-<header><h1>Five things the Move has and the page needs</h1>
-<p>Each one is drawn on the real page, in the order you would meet it. There are no new buttons: everything is in a list you already open, or a gesture on something already there.</p>
+<header><h1>Six additions to the arranger page</h1>
+<p>The Move already has five of them. Rendering bars to audio is new, from your comment. Each one is drawn on the real page, in the order you would meet it. There are no new buttons: everything is in a list you already open, or a gesture on something already there.</p>
 <nav aria-label="Sections" id="n"></nav></header>
 <div id="m"></div>
 <script>{
@@ -38,6 +38,16 @@ const S=[
 "<b>All rows, always:</b> eight tracks, both returns and the master, with their automation. A clip across the edge is split.",
 "<b>One undo</b> brings it all back.",
 "<b>With the loop off,</b> both rows are dim and say to set the loop first."]],
+["render","Render bars to audio","#8ce626","Set the loop over some bars, then right-click it. It is the same list as adding and cutting bars.",[
+["6a","Point at RENDER","A frame shows what goes into the sound: these bars, on every track."],
+["6b","Choose the track","An audio track you have, or a new one. The place it will land lights up."],
+["6c","Rendered","One audio clip at the same bars, chosen, with its sound open below."],
+["6d","Or a WAV file","The same bars as a file on your computer or iPad."]],[
+"<b>What you hear is what you get:</b> mutes and solos count. To render one track, solo it first.",
+"<b>Exactly as long as the bars,</b> so it loops cleanly. Echoes from earlier bars are in it; what rings on after the last bar is cut.",
+"<b>On an audio track</b> it is taken before the master's effects, so they are not heard twice. The WAV file has them.",
+"<b>Your clips stay.</b> The page reminds you to mute or cut them, or you hear the bars twice. One undo takes the render away.",
+"<b>Up to four minutes</b> on an audio track, which is the longest sound one holds. With the loop off, both rows are dim."]],
 ["record","Record notes to the timeline","#ff6a5c","Choose a track, press Record and play. Over an empty place it now makes a clip there.",[
 ["2a","Waiting","A box blinks where recording will begin, at the next bar."],
 ["2b","Recording","The same red block that sound already gets. It grows a bar at a time."],

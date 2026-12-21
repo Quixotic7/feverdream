@@ -1,7 +1,8 @@
 # The page's arranger gets what only the Move has
 
 `index.html` beside this file is the mockup. Its pictures are the real page at `c5aad17`, in a scratch copy, with the new
-parts drawn into it. **Not approved yet.** The engine has every command; the page sends none of them today.
+parts drawn into it. **Not approved yet.** The engine has every command of 1 to 5; the page sends none of
+them today.
 
 1. **Add and cut bars** (`ARR_BARS`): two rows at the top of the loop's right-click list, ADD n BARS HERE and CUT THESE n
    BARS. A row under the pointer shows its effect over every row: a white line where bars go in, red over what goes. A loop
@@ -18,5 +19,11 @@ parts drawn into it. **Not approved yet.** The engine has every command; the pag
    move in steps.
 5. **Minutes and seconds** (`TIME_SHOW`): BARS / MIN:SEC at the top of the ruler's list. The ruler and the position in the
    top bar read time; the rows' lines stay on bars. Kept with the project, so the Move's switch and the page's are one.
+6. **Render bars to audio** (the owner's comment on the mockup, 21 December 2026; new, the Move has none): two rows in the
+   loop's list, RENDER TO AN AUDIO TRACK and RENDER TO A WAV FILE. By the second engine FILE > EXPORT uses, from the song's
+   first bar so what rings into the loop is in it, and only the loop's frames kept: exactly its length, no tail. Mutes and
+   solos count. To a track: the sum before the master's effects, laid as an own audio clip at the loop's start, one step of
+   undo; the list names the audio tracks, and NEW AUDIO TRACK while a track is empty. To a file: after the master, named for
+   the project and the bars. Over four minutes: refused for a track, not for a file. Loop off: both dim.
 
 Every picture has its words in the page's status line and Info box, as today.
