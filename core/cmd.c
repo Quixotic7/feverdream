@@ -1913,7 +1913,7 @@ static void row_open(int k)                             /* an empty row at k; th
     memmove(P.scene[k + 1], P.scene[k], sizeof P.scene[0] * (size_t)(FD_NC - 1 - k));
     P.scene[k][0] = 0;
 }
-static void row_stop(int h, int k);
+static void row_stop(int h, int k), row_unwait(int h, int k);
 /* row k's clips about to be taken out or replaced: a recording into one of them ends first, cut to its bars (383) */
 static void row_rec_end(int k)
 {
@@ -1953,11 +1953,16 @@ static void row_swap_in(rowsnap *q)                     /* what is kept and row 
     row_rec_end(q->k);
     for (t = 0; t < FD_NT; t++) {
         tmp = P.t[t].clip[q->k], P.t[t].clip[q->k] = q->clip[t], q->clip[t] = tmp;
+        if (clip_blank(&P.t[t].clip[q->k]))             /* (nothing there now, its used mark aside, which a chosen slot has: a wait to start it is dropped, and one a new clip's
+                                                           recording keeps on it, as a delete's: 643) */
+            q_rec_gone(t, q->k), row_unwait(t, q->k);
         if (Q.tr[t].clip == q->k && !(P.t[t].clip[q->k].used && !m_clip_empty(&P.t[t].clip[q->k])))
             q_launch(t, -1, 1);                         /* (a slot left empty under a clip that played: the track stops) */
     }
     for (t = 0; t < 3; t++) {                           /* (the returns' and the master's too, 292) */
         tmp = P.sclip[t][q->k], P.sclip[t][q->k] = q->sclip[t], q->sclip[t] = tmp;
+        if (clip_blank(&P.sclip[t][q->k]))              /* (643) */
+            row_unwait(FD_NT + t, q->k);
         if (Q.sx[t].clip == q->k && !(P.sclip[t][q->k].used && !m_clip_empty(&P.sclip[t][q->k])))
             q_slaunch(t, -1, LAT_ONCE);
     }
@@ -1967,6 +1972,13 @@ static void row_swap_in(rowsnap *q)                     /* what is kept and row 
  * plays goes on. A track's and a strip's (FD_NT + s) alike (BETA-18-REVIEW-2 R4, docs/M0-AUDIT.md 307) */
 static void row_stop(int h, int k)
 {
+    const fd_play *p = h < FD_NT ? &Q.tr[h] : &Q.sx[(h - FD_NT) % 3];
+    row_unwait(h, k);
+    if (p->clip == k)
+        q_stop_now(h);
+}
+static void row_unwait(int h, int k)                    /* .. the wait alone: what plays goes on (row_swap_in's too, where the row leaves no clip there: 643) */
+{
     fd_play *p = h < FD_NT ? &Q.tr[h] : &Q.sx[(h - FD_NT) % 3];
     if (p->queued == k) {                               /* a wait for the row ends; one for another row's clip still starts (V2, 330) */
         p->queued = -1;
@@ -1974,8 +1986,6 @@ static void row_stop(int h, int k)
             launch_at(h, -1, q_when(h, -1));            /* (.. and a track whose wait was all that let it play on a slot emptied before stops at its launch time, as
                                                            a delete's does: clip-fuzz's seed 693, 533) */
     }
-    if (p->clip == k)
-        q_stop_now(h);
 }
 static void row_take(rowsnap *q)                        /* DELETE: the row and its items kept, the row taken out */
 {

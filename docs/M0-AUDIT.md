@@ -19330,6 +19330,18 @@ where the slot was still the chosen one.
 - The delete's undo keeps row 16's marks as it finds them, and its redo gives them back (`ulast`, `u_row_swap`), the returns' and the master's too. An empty clip's mark is all there was to lose: no notes, no sound.
 Tests: `cliptest` (the sequence; the project's text the same after undo and redo). Without the change it fails.
 
+## 643. A clip waiting to start, its slot left empty by a scene pasted over it (`clip-fuzz` seeds 4691, 6026; the owner, 20 December: fix it for beta 25)
+
+A track waited to start a clip, and a scene with nothing on that track was pasted over the clip's row, or such a paste was undone or redone. The wait stayed, and at the next bar the track left what it played for an empty
+slot. The returns and the master alike. Beta 24 has it.
+Why: where a pasted row and the one before it change places (`row_swap_in`), only the clip that plays was looked at, not the one that waits. A row taken out dropped its waits already (`row_stop`).
+- The slot left with nothing in it: the wait is dropped, as a deleted clip's is, with the one a new clip's recording keeps for afterwards; what plays goes on (`row_unwait`, now the one rule for both). Nothing in it is what
+  `REC_CLIP` calls an empty slot (`clip_blank`): a slot marked in use only because it is the chosen one counts as empty, an empty clip with a name or a length of its own is a clip.
+- The new row has a clip there: the wait stays, and starts that one. A row put in or taken out above it: the wait follows its clip, as before.
+- The undo of a paste into an empty slot whose clip was waiting to start: what plays goes on now, too. It stopped at its launch time before, or left for the empty slot.
+Tests: `cliptest`, a track, a return and the master, each: an empty row pasted over it, undone and redone; a row with a clip there, and with an empty one that has a name; a pasted clip undone; a row put in above, undone,
+taken out; its own row taken out; a row put in and undone. Without the change they fail, in the cases that leave the slot empty.
+
 ## 650. One chosen track in the Move's arranger (beta 25)
 
 650 to 658 are what an independent review of 620 to 624 found, each traced before it was changed.
