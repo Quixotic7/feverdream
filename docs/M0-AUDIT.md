@@ -19807,3 +19807,10 @@ The server took no message over 24 MB: a sound longer than about two minutes and
 - A message of one frame, as a browser sends it, is handed up where it lies, not copied once more: a sound of four minutes takes its 85 MB while it comes in and the engine's own copy, about 170 MB for a moment, and the buffer is given back after it.
 Not measured: how much memory the Move has free for it while a song plays.
 Test: `host-test`, 27 MB and 85 MB taken, a longer one refused, the link still there. With the server before it the first two closed the link.
+
+## 726. A copied item whose clip was deleted while chosen pastes what was copied (beta 28)
+
+An item of a session clip, copied or cut, was pasted onto its own track as that session clip again, while the slot held a clip. A clip deleted while it is the chosen one leaves its slot a clip with nothing in it, so the paste laid an item that played nothing.
+- Pasted (ARR_GROUP 4 and 6), the session slot is played again only if it holds something, or the copy holds nothing either. A slot left empty where the copy has notes, locks or a sound: the copy is laid, as a clip of the timeline's own, as where the slot holds no clip.
+- A session clip only changed is followed as before: its notes as they are now.
+Test: `clip-test`, cut and copied, one item and three, pasted by 4 and by 6, each undone and redone; and a clip with a note added. The first four fail without it.

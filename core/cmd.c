@@ -2590,8 +2590,9 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
         } else if (shape && t2 == g[0].t + dr && g[i].a.at + by < (int64_t)first.at + first.len && (int64_t)first.at < g[i].a.at + by + g[i].a.len)
             return refuse(r, "Those clips would lie over each other");
         to |= 1u << t2;
-        if (put && t2 == t && g[i].clip < FD_NC && m_tclips(&P, t)[g[i].clip].used)
-            g[i].h = -1;                                /* (its session clip is there: played again, as a copied item's is) */
+        if (put && t2 == t && g[i].clip < FD_NC && m_tclips(&P, t)[g[i].clip].used && !(m_clip_empty(&m_tclips(&P, t)[g[i].clip]) && g[i].h >= 0 && !m_clip_empty(&g_aholdc[g[i].h])))
+            g[i].h = -1;                                /* (its session clip is there: played again, as a copied item's is. Not where it was deleted while chosen, which leaves its slot
+                                                           a clip with nothing in it: the copy is laid, as for a slot that holds none, 726) */
     }
     if (k->a == 5) {                                    /* split at sixteenth d, each named item it lies inside, not on its edge, as ARR_EDIT op 3 splits one (608) */
         const int at = k->d;
