@@ -1,0 +1,37 @@
+# The review of the Move's arranger, 9: an item's list closes with its item (docs/M0-AUDIT.md 658). Read from the project itself
+speech 1
+include tests/arrsong.inc
+page track 2
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127               # (the bass's row)
+cc 42 0
+wait 1100
+# 9: an item's list closes with its item, and never turns into the song's: the row under the cursor would be ADD BARS
+page loop 5 8
+page seek 192           # bar 13: a new clip there, its list open at its fourth row, and Undo
+cc 49 127
+step 14
+cc 49 0
+items 2 5
+wait 1100
+cc 49 127
+cc 3 127
+cc 3 0
+cc 49 0
+cc 14 3
+expect ov=34
+tap 56
+items 2 4
+wait 20
+expect ov=0
+said That item is gone from the timeline
+cc 3 127
+cc 3 0
+wait 20
+itemat 2 0 64           # (no bars added)
+itemat 1 1 64

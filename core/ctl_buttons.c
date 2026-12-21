@@ -13,6 +13,10 @@ static void track_btn(int row, int down)
 {
     btn *b = &C.trkb[row];
     const int t = C.bank * 4 + row;
+    if (C.ov && !down && c_arr()) {                     /* a row's button let go under a list: ended, no click (655) */
+        b->down = b->held = b->used = 0;
+        return;
+    }
     if (C.ov)
         return;
     if (c_sview()) {                                    /* the returns and the master: the first three buttons, the fourth dark (34 D) */
@@ -465,7 +469,8 @@ static void on_cc(int cc, int v)
         }
         break;
     case CC_LOOP:
-        if (c_arr() && !C.ov) {                         /* the arranger: the song's loop; held, the steps are the whole song (clash 4) */
+        if (c_arr() && (!C.ov || !down)) {              /* the arranger: the song's loop; held, the steps are the whole song (clash 4); let go under a list: ended, no click (655) */
+            if (C.ov) C.loop.used = 1;
             arr_loop(down);
             break;
         }
@@ -636,7 +641,8 @@ static void on_note(int n, int vel)
             return;
         }
         if (vel && c_shift()) { shift_step(i); return; }
-        if (c_arr() && !C.ov) {                         /* the arranger: the steps are the ruler (clash 1) */
+        if (c_arr() && (!C.ov || !vel)) {               /* the arranger: the steps are the ruler (clash 1). One let go under a list ends its hold, and is no click (655) */
+            if (C.ov) C.step[i].used = 1;
             if (vel) arr_step(i);
             else arr_step_up(i);
             return;
@@ -712,7 +718,7 @@ static void on_note(int n, int vel)
         }
         if (C.ov == OV_NAME && n == 0 && !C.nm_edit)    /* knob 1 touched: its letters under the name; let go, they go */
             C.nm_strip = vel > 0 && !C.nm_ok;
-        if (n < 8 && c_arr() && !C.ov)                  /* the arranger's knobs: its cards (M0-AUDIT 620) */
+        if (n < 8 && c_arr() && (!C.ov || !vel))        /* the arranger's knobs: its cards (M0-AUDIT 620) */
             arr_knob_touch(n, vel);
         else if (n < 8 && vel && (C.mode == MODE_SESSION || C.mixer) && C.spg == SP_CLIP) {
             if (c_ssview()) {                           /* among the returns: knobs 1 to 3 choose return A, B, the master, as their buttons do; the rest nothing (289) */

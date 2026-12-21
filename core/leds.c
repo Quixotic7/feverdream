@@ -505,9 +505,14 @@ static void arr_pad_led(int i, int blink)
 {
     const int r = 3 - i / 8, col = i % 8, row = C.arr_row + r, st = c_arr_step();
     const int a = C.arr_at + col * 2 * st, b = a + 2 * st, ph = Q.apos * 4;
-    arr_vi v[FD_NARR * 2];
+    static arr_vi rows[4][FD_NARR * 2];                 /* (the four rows, worked out once a pass over the pads: 657) */
+    static int rown[4];
+    const arr_vi *v = rows[r];
     const uint8_t *c;
     int k, n, hit = -1, head = 0, away;
+    if (!i)
+        for (k = 0; k < 4; k++)
+            rown[k] = C.arr_row + k <= FD_NT + 2 && !c_arr_laning() ? c_arr_items(C.arr_row + k, rows[k], FD_NARR * 2) : 0;
     if (C.arr_pdown >> i & 1 && !(C.ah_on == 1 && C.ah_held)) {      /* a press shows as a press */
         led_send(0, N_PAD0 + i, C_WHITE);
         return;
@@ -527,7 +532,7 @@ static void arr_pad_led(int i, int blink)
         led_send(0, N_PAD0 + i, C_OFF);
         return;
     }
-    n = c_arr_items(row, v, FD_NARR * 2), c = arr_rgb(row), away = c_arr_away(row);
+    n = rown[r], c = arr_rgb(row), away = c_arr_away(row);
     for (k = 0; k < n; k++) {
         const int i0 = v[k].at * 4, i1 = (v[k].at + v[k].len) * 4;
         if (v[k].flags & VI_GHOST)

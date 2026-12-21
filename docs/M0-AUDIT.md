@@ -19283,3 +19283,36 @@ Test: `tests/arr650.txt`.
 A step put in on a track that played nothing launched the track's session clip, which takes the track off its arrangement. In Note Mode come to from the arranger no step launches anything, nor a note dropped into TUMBLE; come to any
 other way it is as it was.
 Test: `tests/arr654.txt`.
+
+## 655. A let go ends what its press began, a list open or not
+
+A step, Loop, a knob or a row's button let go while a list was open was not seen by the arranger: the lane's hold went on, the steps stayed the song's pages, the wheel turned a pan, and a turned START was never sent. Each ends now,
+under a list as no click; a knob's change is sent as it is let go, or as the arranger is left.
+Tests: `tests/arr655.txt` (a lane's step), `arr655b.txt` (Loop), `arr655c.txt` (START, a row's button).
+
+## 656. A lane's hold ends with its row
+
+Another row chosen while a step or a pad was held in a lane: what was turned next was written on the new row, joined to the step of undo before. Choosing a row ends the hold (`arr_choose`), so the next change begins its own step.
+Test: `tests/arr656.txt` (points on both rows, and two undos).
+
+## 657. The arranger's slowest frame
+
+The Move's screen is drawn under the lock the sound is made under. A held item's picture was filled over its whole length, however long, past the screen; its ghost the same; and which items are chosen was looked for in the whole
+choice for each item of each row, once for every pad. Boxes are cut to the screen before they are drawn, the chosen of a row are found once, and the lights work each row out once a pass.
+Measured in the simulator on the desk (`cost`, the slowest of 200 frames, the best of three runs), 64 items on every row, 256 chosen, 1/32 a pad, a 64-bar item held:
+
+| | before | after |
+|---|---|---|
+| At rest, nothing chosen | 21 to 23 us | 12 to 18 us |
+| 256 chosen | 141 to 173 us | 27 to 43 us |
+| Held | 370 to 411 us | 15 to 17 us |
+| Held and moved | 340 to 554 us | 12 to 18 us |
+
+Not measured on the Move, which is several times slower: to try on the unit.
+Test: `tests/arrcost.txt` (no such frame takes more than four times the one at rest, and 50 us).
+
+## 658. An item's list closes with its item
+
+Undo with an item's list open took the item away, the list became the song's under the same cursor, and a press ran ADD BARS. The list is an item's or the song's from its opening to its closing (`C.ai_item`), and closes when its item
+goes: `That item is gone from the timeline`. A name being written for it closes too, with nothing kept.
+Test: `tests/arr658.txt` (no bars added).

@@ -444,7 +444,7 @@ const char *c_ov_title(void)
     if (C.ov == OV_RECM)
         return "RECORD";
     if (C.ov == OV_ARRI)
-        return C.arr_nsel ? "ITEM" : "ARRANGER";
+        return C.ai_item ? "ITEM" : "ARRANGER";
     if (C.ov == OV_NAME && C.nm_for == NM_CLIP)
         return "CLIP NAME";
     static const char *const N[] = { "", "SETTINGS", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "CLIP TOOLS", "PAD SOUND", "", "", "PROJECTS", "PAD LAYOUT", "INSTRUMENT", "TOOLS", "PAD FUNCTIONS", "PROJECT", "NAME", "ADD DEVICE", "TRACK", "COPY TO" };

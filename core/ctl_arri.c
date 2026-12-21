@@ -66,15 +66,22 @@ static int moving(int row, int at)                              /* moves with th
 }
 int c_arr_items(int row, arr_vi *out, int max)
 {
-    int n = 0, r, i;
+    int n = 0, r, i, k, all, ats[ARR_NSEL];
     for (r = 0; r < FD_NT + 3 && n < max; r++) {
         const fd_tline *tl = c_arr_tl(r);
         if (r != row && !(C.ah_on == 1 && C.ah_dr && r + C.ah_dr == row))     /* (another row's: only one on its way here) */
             continue;
+        for (i = k = 0; i < C.arr_nsel; i++)                      /* (the chosen ones of this row alone, looked through once: 657) */
+            if (C.arr_sel[i].row == r)
+                ats[k++] = C.arr_sel[i].at;
+        all = C.ah_on == 1 && C.arr_nsel > 1 && is_sel(C.ah_row, C.ah_at);
         for (i = 0; i < tl->na && n < max; i++) {
             const fd_arr *a = &tl->arr[i];
-            const int mv = moving(r, (int)a->at), sel = is_sel(r, (int)a->at);
+            int sel = 0, j, mv;
             arr_vi v;
+            for (j = 0; j < k && !sel; j++)
+                sel = ats[j] == (int)a->at;
+            mv = C.ah_on == 1 && ((C.ah_row == r && C.ah_at == (int)a->at) || (all && sel));
             v.at = (int)a->at, v.len = a->len, v.clip = a->clip, v.idx = i, v.row0 = r, v.flags = (uint8_t)((sel ? VI_SEL : 0) | (a->clip >= FD_NC ? VI_OWN : 0) | (c_arr_recording(r, a->clip) ? VI_REC : 0));
             if (C.ak_on && C.arr_nsel == 1 && sel) {            /* a knob of the chosen item turned: where it would be */
                 if (C.ak_on == 1) v.at = C.ak_val;
@@ -509,6 +516,16 @@ void arri_pad_up(int pad)
 void arri_tick(void)
 {
     int k;
+    if (C.ov == OV_ARRI && C.ai_item && item_idx(C.ai_row, C.ai_at) < 0) {     /* the item its list is of is gone (Undo, a page): the list closes with it (658) */
+        C.ov = OV_NONE;
+        toast("ITEM GONE", "");
+        say("That item is gone from the timeline");
+    }
+    if (C.ov == OV_NAME && C.nm_for == NM_CLIP && item_idx(C.ai_row, C.ai_at) < 0) {      /* .. and so does the name being written for it */
+        C.ov = OV_NONE;
+        toast("ITEM GONE", "");
+        say("That item is gone from the timeline. No name was kept");
+    }
     for (k = 0; k < C.arr_nsel; k++)                              /* a chosen item gone or moved from under it (Undo, a page): let go */
         if (item_idx(C.arr_sel[k].row, C.arr_sel[k].at) < 0 && !(C.ah_on == 1 && C.ah_used))
             C.arr_sel[k--] = C.arr_sel[--C.arr_nsel];
@@ -625,6 +642,8 @@ int arri_press(void)                                            /* 1: taken */
     }
     if (c_shift()) {                                              /* Shift + a press: all the item can do, as the page's right-click; nothing chosen, the song's list (623) */
         if (C.shift.down) C.shift.used = 1;
+        C.ai_item = C.arr_nsel == 1;                              /* (it stays that item's list, or the song's, until it is closed: 658) */
+        if (C.ai_item) C.ai_row = C.arr_sel[0].row, C.ai_at = C.arr_sel[0].at;
         ov_open(OV_ARRI);
         return 1;
     }
@@ -780,9 +799,9 @@ int arri_knob(int i, int d)
 enum { AI_NOTES, AI_DUP, AI_SPLIT, AI_OWN, AI_LINK, AI_NAME, AI_LANES, AI_TAKE, AI_BACK, AI_ADD, AI_CUT, AI_TIME, AI_N };     /* (from AI_LANES on, the song's: nothing chosen, 623) */
 static int ai_rows(uint8_t *r)
 {
-    const int row = C.arr_sel[0].row, it = C.arr_nsel == 1 ? item_idx(row, C.arr_sel[0].at) : -1;
+    const int row = C.ai_row, it = C.ai_item ? item_idx(row, C.ai_at) : -1;
     int n = 0;
-    if (!C.arr_nsel) {
+    if (!C.ai_item) {
         r[n++] = AI_LANES, r[n++] = AI_TAKE, r[n++] = AI_BACK, r[n++] = AI_ADD, r[n++] = AI_CUT, r[n++] = AI_TIME;
         return n;
     }
@@ -850,10 +869,10 @@ void arri_list_item(int i, char *out, int cap)
 void arri_list_press(void)
 {
     uint8_t r[8];
-    const int n = ai_rows(r), row = C.arr_sel[0].row, at = C.arr_sel[0].at, it = item_idx(row, at);
+    const int n = ai_rows(r), row = C.ai_row, at = C.ai_at, it = C.ai_item ? item_idx(row, at) : -1;
     const fd_tline *tl = c_arr_tl(row);
     char nm[16], w[16], p[40];
-    if (!C.arr_nsel && C.ov_sel >= 0 && C.ov_sel < n) {
+    if (!C.ai_item && C.ov_sel >= 0 && C.ov_sel < n) {
         song_press(r[C.ov_sel]);
         return;
     }

@@ -223,9 +223,10 @@ int main(int argc, char **argv)
                 fails++;
             }
             said[0] = 0;
-        } else if (!strcmp(cmd, "cost")) {              /* cost NAME [MAX]: the slowest of 200 frames drawn and of 200 ticks of the controls (with their lights), as things stand, in
-                                                           microseconds of this machine; MAX: a frame may take no more, or the run fails (657) */
+        } else if (!strcmp(cmd, "cost")) {              /* cost NAME [TIMES]: the slowest of 200 frames drawn and of 200 ticks of the controls (with their lights), as things stand, in
+                                                           microseconds of this machine; TIMES: a frame may take that many times the first one measured, and 50 us, or the run fails (657) */
             struct timespec t0, t1;
+            static long first;
             long fr = 0, tk = 0, u;
             int i, tries;
             for (tries = 0; tries < 3; tries++) {       /* (the best of three runs: another program's work is not ours) */
@@ -239,16 +240,18 @@ int main(int argc, char **argv)
                 fr = !tries || f1 < fr ? f1 : fr, tk = !tries || k1 < tk ? k1 : tk;
             }
             printf("cost %-18s frame %ld us, controls %ld us\n", a, fr, tk);
-            if (atoi(b) && fr > atoi(b)) {
-                printf("FAIL line %d: a frame took %ld us, more than %s\n", ln, fr, b);
+            if (!first)
+                first = fr;
+            if (atoi(b) && fr > first * atoi(b) + 50) {
+                printf("FAIL line %d: a frame took %ld us, the first %ld\n", ln, fr, first);
                 fails++;
             }
-        } else if (!strcmp(cmd, "items") || !strcmp(cmd, "notes") || !strcmp(cmd, "chosen")) {
+        } else if (!strcmp(cmd, "items") || !strcmp(cmd, "notes") || !strcmp(cmd, "chosen") || !strcmp(cmd, "itemat") || !strcmp(cmd, "points")) {
             /* the project itself (650): items T N: T's timeline holds N items (T 9 to 11 a strip's); notes T C N: clip C of track T, from 0, holds N notes; chosen T C: clip C is
-             * chosen on T */
+             * chosen on T; itemat T I POS: its item I, from 0, starts at sixteenth POS; points T N: its lanes hold N points */
             const int tt = atoi(a) <= 8 ? atoi(a) - 1 : FD_NT + atoi(a) - 9;
-            const int got = !strcmp(cmd, "items") ? m_tl(&P, tt)->na : !strcmp(cmd, "notes") ? P.t[tt & 7].clip[atoi(b) % FD_NCA].nn : tt < FD_NT ? P.t[tt].clip_sel : P.ssel[tt - FD_NT];
-            const int want = atoi(!strcmp(cmd, "notes") ? c : b);
+            const int got = !strcmp(cmd, "itemat") ? (int)m_tl(&P, tt)->arr[atoi(b) % FD_NARR].at : !strcmp(cmd, "points") ? m_tl(&P, tt)->napt : !strcmp(cmd, "items") ? m_tl(&P, tt)->na : !strcmp(cmd, "notes") ? P.t[tt & 7].clip[atoi(b) % FD_NCA].nn : tt < FD_NT ? P.t[tt].clip_sel : P.ssel[tt - FD_NT];
+            const int want = atoi(!strcmp(cmd, "notes") || !strcmp(cmd, "itemat") ? c : b);
             if (got != want) {
                 printf("FAIL line %d: %s %s %s is %d, expected %d\n", ln, cmd, a, b, got, want);
                 fails++;

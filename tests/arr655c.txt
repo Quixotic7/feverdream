@@ -1,0 +1,43 @@
+# The review of the Move's arranger, 6: a knob of the chosen item, and a row's button, let go under a list (docs/M0-AUDIT.md 655). Read from the project itself
+speech 1
+include tests/arrsong.inc
+page track 2
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127               # (the bass's row)
+cc 42 0
+wait 1100
+page seek 64
+wait 20
+pad 19 100              # SUB 1, bar 5: START turned to bar 7, the list opened, the knob let go: the change is sent
+pad 19 0
+wait 20
+itemat 2 0 64
+note 0 127
+cc 71 2
+said Bar 7
+itemat 2 0 64
+cc 49 127
+tap 86
+cc 49 0
+note 0 0
+wait 20
+itemat 2 3 96           # (the engine lays a moved item last)
+tap 51
+tap 56
+itemat 2 0 64
+wait 1100
+cc 42 127               # a row's button held, the same: the wheel moves along the song, not its pan
+wait 350
+cc 49 127
+tap 86
+cc 49 0
+cc 42 0
+tap 51
+cc 14 1
+said Bars 3 to 18
+cc 14 127

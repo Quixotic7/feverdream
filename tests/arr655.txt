@@ -1,0 +1,29 @@
+# The review of the Move's arranger, 6: a step held in a lane, let go under a list (docs/M0-AUDIT.md 655). Read from the project itself
+speech 1
+include tests/arrsong.inc
+page track 2
+page seek 64
+tap 50
+cc 14 127
+cc 3 127
+cc 3 0
+wait 1100
+cc 42 127               # (the bass's row)
+cc 42 0
+wait 1100
+# 6: a let go ends what its press began, a list open or not. A step held in a lane, RECORD opened, the step let go, the list closed: nothing is held
+cc 3 127
+cc 3 0
+note 22 100
+wait 350
+cc 49 127
+tap 86
+cc 49 0
+said Record settings
+note 22 0
+tap 51
+wait 20
+expect ov=0
+cc 71 10                # knob 1: the value itself, no point on the step let go
+points 2 0
+expect apos=64

@@ -199,6 +199,8 @@ void arr_tick(void)
     if (P.loop_n)                                                 /* the loop as it is, wherever it was set: kept for Loop's click while it is off */
         C.arr_lpa = (int)P.loop_a, C.arr_lpn = (int)P.loop_n;
     if (!c_arr()) {                                               /* left: a paste that waited is off, what was copied stays copied (653); and left with something down: it is let go here, its release is another view's */
+        if (C.ak_on)                                              /* a knob of the chosen item still held: its change is sent (655) */
+            arri_knob_touch(C.ak_on - 1, 0);
         g_trk = C.trk, C.acb_wait = 0;
         C.arr_pdown = 0, C.ah_on = C.ah_cancel = C.ak_on = 0, C.ln_hs = C.ln_hp = -1, C.rp_on = 0;
         return;

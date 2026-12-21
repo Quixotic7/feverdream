@@ -248,6 +248,7 @@ typedef struct {
     char arr_cname[16];
     /* the chosen row's lanes (623): open, the one shown; a step or a pad held (ln_hs, ln_hp: which, -1 none), whether this hold has changed
      * anything yet (its first change is the step of undo), and the ramp under way: from, to, their values, BEND */
+    int ai_item, ai_row, ai_at;         /* the open list is an item's: its row and place (658); 0: the song's */
     int al_new;                         /* the lay list ends with NEW CLIP */
     int set_song, rtl_t, rtl_c;         /* SONG in the RECORD list at WRITE; the track a clip grows on the timeline of, one more, and its slot (624) */
     int ln_on, ln_sel, ln_hs, ln_hp, ln_did, rp_on, rp_a, rp_d, rp_bend;
