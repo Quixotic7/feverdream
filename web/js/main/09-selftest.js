@@ -3299,8 +3299,9 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     out.tip = / lays down a new empty clip when you drag/.test((btn() || {}).tip || ""); let mid = null; await pull(X(64) + 2, Y(t), X(128) - 2, Y(t), () => { mid = ghost && { ...ghost }; });
     out.ghost = !!mid && mid.fresh && mid.at === 64 && mid.len === 64; out.drag = await till(() => its().length === 1) && its()[0].at === 64 && its()[0].len === 64 && its()[0].own && clipOf(model, t, its()[0].clip).len === 64; out.notes = await till(() => ui.tab === 1 && sel.c === (its()[0] || {}).clip);
     out.stays = newPicked(t); await pull(X(160) + 2, Y(t), X(176) - 2, Y(t)); out.again = await till(() => its().length === 2) && its()[1].clip !== its()[0].clip;
-    // a double-click: four bars, or up to the next one
-    ev("pointermove", X(136), Y(t)); frame1(); for (let i = 0; i < 2; i++) { ev("pointerdown", X(136), Y(t)); ev("pointerup", X(136), Y(t)); frame1(); } out.dbl = await till(() => its().length === 3) && its()[1].at === 128 && its()[1].len === 32;
+    // a double-click: one bar, or up to the next one
+    ev("pointermove", X(136), Y(t)); frame1(); for (let i = 0; i < 2; i++) { ev("pointerdown", X(136), Y(t)); ev("pointerup", X(136), Y(t)); frame1(); } out.dbl = await till(() => its().length === 3) && its()[1].at === 128 && its()[1].len === 16; send("w_arredit", t, 128, 5, 0); await till(() => its().length === 2); send("w_arrgrid", 2, -1); await till(() => agrid() === 4);
+    ev("pointermove", X(153), Y(t)); frame1(); out.oneTip = / double-click for one bar/.test((hits.find((h) => (h.tip || "").startsWith(names[t] + ", bar") && h.dbl) || {}).tip || ""); for (let i = 0; i < 2; i++) { ev("pointerdown", X(153), Y(t)); ev("pointerup", X(153), Y(t)); frame1(); } out.dblNear = await till(() => its().length === 3) && its()[1].at === 152 && its()[1].len === 8; send("w_arrgrid", 0, -1); await till(() => agrid() === 16);
     const b1 = btn(); if (b1) b1.click(); out.on = !!menu && !!menu.items[0].on && !menu.items.slice(1).some((q) => q.on); const c1 = menu && menu.items.find((q) => /^CLIP 1/.test(q.label || "")); menu = null; if (c1) c1.pick(); frame1(); out.back = !newPicked(t) && !/new empty clip/.test((btn() || {}).tip || "");
     // a return's row has it; an audio track's does not
     list(X(84), Y(8)); const r1 = menu && menu.items[0]; out.strip = !!r1 && r1.label === "NEW CLIP HERE"; menu = null; if (r1) r1.pick(); out.strip = await till(() => its(8).length === 1) && out.strip; showMaster = false; strip = -1;
@@ -3308,7 +3309,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // refused: the engine's words, nothing marked for long
     send("w_arrnew", t, 0, 16); await till(() => /RECORDED AS SOUND/.test(heard())); out.refused = heard() === "AN AUDIO TRACK'S CLIPS ARE RECORDED AS SOUND.";
     ui.bopen = bop; ui.tab = tab0; arrX = arrX0; lastPtr = touch0; fingers.clear(); two = null;
-    const want = ["first", "laid", "bar", "shown", "said", "empty", "undo", "finger", "button", "lay", "tip", "ghost", "drag", "notes", "stays", "again", "dbl", "on", "back", "strip", "audio", "audioLay", "refused"]; out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join(); out.heard = heard();
+    const want = ["first", "laid", "bar", "shown", "said", "empty", "undo", "finger", "button", "lay", "tip", "ghost", "drag", "notes", "stays", "again", "dbl", "oneTip", "dblNear", "on", "back", "strip", "audio", "audioLay", "refused"]; out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join(); out.heard = heard();
     window.fdSelfTest.new740Result = out; console.log("NEW CLIPS page check", JSON.stringify(out));
     return out;
   },
@@ -3343,9 +3344,9 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     if (out.list) { q.pick(0); out.early = await till(() => n() === 66) && Math.abs(at(64) - (0.1 + 0.8 * bendGone(0.5, 70))) < 0.01 && q.cur === 0 && !!menu && / BENDS EARLY, /.test(heard()); q.pick(2); out.late2 = await till(() => at(64) < 0.5) && Math.abs(at(64) - (0.1 + 0.8 * bendGone(0.5, -70))) < 0.01 && q.cur === 2; q.pick(1); out.straight = await till(() => n() === 3) && q.cur === 1 && / IS STRAIGHT, /.test(heard()); }
     menu = null; lastPtr = "mouse"; mouse = { x: m.x, y: m.y - 20 }; frame1(); openListAt(mouse); out.plain = !!menu && menu.items[0].label === "CLEAR THE LANE"; menu = null;
     // a level line and a lane in steps do not bend
-    send("w_arrlane", t, 0, 0, 96, 0.1, id); await till(() => Math.abs(lanePts(t, id)[1][1] - 0.1) < 1e-4); ev("pointermove", X(64), yv(0.1), alt); out.level = !dot(X(48), yv(0.1)); out.steps = !bendSeg({ t, id, pts: [[0, 0], [64, 1]], x0: 0, pw: 3, yv: (v) => 50 - v * 50, jump: true }, 96, 25, 6);
+    send("w_arrlane", t, 0, 0, 96, 0.1, id); await till(() => Math.abs(lanePts(t, id)[1][1] - 0.1) < 1e-4); ev("pointermove", X(64), yv(0.1), alt); out.level = !dot(X(48), yv(0.1)); { const tipAt = () => (hits.find((h) => h.menu && h.w > 200 && h.y <= yv(0.1) && h.y + h.h > yv(0.1) && (h.tip === BEND_FLAT || /^LEVEL of /.test(h.tip || ""))) || {}).tip; out.levelSays = tipAt() === BEND_FLAT; ev("pointermove", X(64), yv(0.1)); frame1(); out.levelSays = out.levelSays && tipAt() !== BEND_FLAT; } out.steps = !bendSeg({ t, id, pts: [[0, 0], [64, 1]], x0: 0, pw: 3, yv: (v) => 50 - v * 50, jump: true }, 96, 25, 6);
     ui.bopen = bop; arrX = arrX0; lastPtr = touch0; fingers.clear(); two = null; altHeld = false;
-    const want = ["white", "near", "noAlt", "follows", "quiet", "curve", "bent", "late", "said", "marks", "small", "undo", "falls", "up", "esc", "none", "changed", "list", "early", "late2", "straight", "plain", "level", "steps"]; out.ok = want.every((z) => out[z]); out.not = want.filter((z) => !out[z]).join(); out.heard = heard(); out.b = b;
+    const want = ["white", "near", "noAlt", "follows", "quiet", "curve", "bent", "late", "said", "marks", "small", "undo", "falls", "up", "esc", "none", "changed", "list", "early", "late2", "straight", "plain", "level", "levelSays", "steps"]; out.ok = want.every((z) => out[z]); out.not = want.filter((z) => !out[z]).join(); out.heard = heard(); out.b = b;
     window.fdSelfTest.bend741Result = out; console.log("BENT LINES page check", JSON.stringify(out));
     return out;
   },

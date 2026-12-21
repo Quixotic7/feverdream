@@ -32,12 +32,12 @@ const bendGone = (u, b) => Math.pow(u, Math.pow(4, -b / 100));      // the share
 const bendWord = (b) => (b > 0 ? "+" : "") + b;
 const bendFrom = (q) => "FROM " + posWords(q.p0).toUpperCase() + " TO " + posWords(q.p1).toUpperCase();
 // the line at mx, my, within r dots of it, that can bend. L: the lane as it is drawn { t, id, pts, x0, pw, yv, jump }
-function bendSeg(L, mx, my, r) {
+function bendSeg(L, mx, my, r, level = false) {      // (level: a level one instead, which does not bend, for its help)
   if (L.id < 0 || L.jump || L.pts.length < 2) return null;
   const p = (mx - L.x0) / L.pw, k = L.pts.findIndex((q, i) => q[0] <= p && i + 1 < L.pts.length && L.pts[i + 1][0] > p);
   if (k < 0) return null;
   const [[p0, v0], [p1, v1]] = [L.pts[k], L.pts[k + 1]];
-  if (p1 - p0 < 2 || Math.abs(v1 - v0) < 0.002) return null;
+  if (p1 - p0 < 2 || (Math.abs(v1 - v0) < 0.002) !== level) return null;
   for (const [q, v] of [[p0, v0], [p1, v1]]) { const px = Math.round(L.x0 + q * L.pw), py = L.yv(v); if (mx >= px - 4 && mx < px + 5 && my >= py - 3 && my < py + 6) return null; }      // (on a point: the point is what is taken)
   for (let dx = -r; dx <= r; dx++) {
     const u = ((mx + dx - L.x0) / L.pw - p0) / (p1 - p0);
@@ -51,6 +51,8 @@ function bendLook(L, inside) {
   if (arrBend) return arrBend.t === L.t && arrBend.id === L.id && !arrBend.off ? arrBend : null;
   return altHeld && inside && !drag && !menu && !askBox ? bendSeg(L, mouse.x - OX, mouse.y, 6) : null;
 }
+const BEND_FLAT = "This line is level: it begins and ends at the same value, so there is nothing to bend. Drag one of its points up or down first";
+const bendFlat = (L, inside) => altHeld && inside && !drag && !menu && !askBox && !!bendSeg(L, mouse.x - OX, mouse.y, 6, true);
 function bendTake(q) { arrBend = q; }
 function bendDrag(d) {                                  // the line goes with the pointer, there where it was taken; on a low one the pointer goes further than it, or a dot would be a big step
   const q = arrBend; if (!q || q.off) return;

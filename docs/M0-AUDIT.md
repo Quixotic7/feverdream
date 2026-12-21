@@ -19780,7 +19780,7 @@ Tests of the three: `host-test`, with a page that takes only what changed, its c
 
 Only the Move could lay one (`ARR_NEW`, 613). Two ways, as `docs/mockups/arranger-page` 3 shows:
 - **NEW CLIP HERE**, first in an empty place's list (the right button, or a finger held): a bar long from the grid line, trimming what it covers.
-- **NEW CLIP**, first in a row's LAY DOWN: a drag along the row then lays a new clip as long as the drag, and a double-click four bars, or up to the next item. The row's button reads NEW, until a clip is chosen from the list again. It is
+- **NEW CLIP**, first in a row's LAY DOWN: a drag along the row then lays a new clip as long as the drag, and a double-click one bar, or up to the next item. The row's button reads NEW, until a clip is chosen from the list again. It is
   the page's, not kept with the project (`proj.arrNew`).
 Laid, it is chosen and its notes are open below, unless something else was chosen while it was on its way. It is the timeline's own, so it takes no slot of the session. An audio track has neither row; the returns and the master have both.
 The gestures are in a part of their own, `19-arranger-gestures.js`, for 741 and 742 too. Test: `new740`.
@@ -19794,7 +19794,7 @@ As `docs/mockups/arranger-page` 4 shows. With Alt (Option) down, the line of a l
   not bent, and the page says so.
 - In the lane's list, opened on a line (a finger's way): EARLY, STRAIGHT and LATE, +70, 0 and -70. The list stays open, so one can be tried after the other, each a step of undo.
 - A point with others less than 7 dots away on both sides has no mark until the pointer is on it, or it is chosen: a bend is a point every sixteenth, and reads as a curve. Points drawn close with the pencil are shown so too.
-- Not bent: a lane that moves in steps, a level line, and a line one sixteenth long, as a bend is made of. A finished bend is points like any others: to bend it again, undo first or draw a new line over it.
+- Not bent: a lane that moves in steps, a level line (its help says why, with Alt over it), and a line one sixteenth long, as a bend is made of. A finished bend is points like any others: to bend it again, undo first or draw a new line over it.
 `ARR_RAMP` is a step of undo of its own in the page's gestures (`web/js/cmds.js`): it was one of the commands that go on with the step before. Test: `bend741`.
 
 ## 742. Notes recorded onto the timeline from the page (beta 28)
