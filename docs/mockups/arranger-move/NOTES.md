@@ -146,6 +146,21 @@ After the review (Thaddeus Nettle audit, same day; the owner chose):
     (before TIME in that list). Engine work 7.
 17. Drawing on the pads: the row picks the quarter of the range, how hard you press the height inside it.
 
+After the review of the build (the owner, 20 December 2026, for beta 26):
+
+18. Record on an audio track's row while Record is on switches Record off. With it off, a press starts recording sound.
+19. A held item moved with the wheel, then a second pad before it is let go: the item ends at that pad (or starts there, for a pad
+    before it), measured from where it is shown. The move and the new length are one step of undo; Back calls off both.
+20. The shortcut works everywhere: with a list, a question or a name open (it closes as Back closes it), on every mixer page
+    and in Sampling. Not in Sampling while sound is being recorded.
+21. Shift + Step 14 lays the new clip on the step the playhead is in, not between steps.
+22. Pasting repeats while Copy is held and ends when Copy is let go. A copy let go before any paste still waits for one pad.
+23. Words too long for the screen are made shorter, never smaller: `113-128` without BARS where it does not fit, RELINK CLIP.
+    The spoken words stay whole.
+24. A lane with more points than lights or dots shows the line's shape from all its points; a step is lit if any point is in it.
+25. The page gets the five things only the Move can do (adding and cutting bars, recording notes onto the timeline, a new
+    empty clip, bent ramps, minutes and seconds), by a mockup of its own first.
+
 ## Not checked
 
 - Nothing has been tried on the unit: not the reach of two fingers on one pad row, nor how well the dim colour of an
