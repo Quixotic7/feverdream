@@ -19000,6 +19000,87 @@ between points, so a bent ramp is written as points.
 Tests: `cliptest` (straight from what the lane held, the point between replaced; +100 and -100 at a quarter and a half; one step, undone and redone exactly; falling; the mute's lane; five refusals
 with nothing changed; return A's lane), `cmdtest`'s session.
 
+## 613. A new empty clip laid on the timeline (the arranger on the Move, engine work 4)
+
+The Move's NEW CLIP, and Shift + step 14 in its arranger, lay a new empty clip on the timeline. Nothing did that in one step: the page lays a clip that exists.
+- `ARR_NEW` (140, NT; t `FD_NT` + s a strip): a new clip of the timeline's own, empty, laid from sixteenth a for b sixteenths. The clip is as long as what is laid, up to a clip's 256 steps; a
+  longer item loops it. What it lays over gives way as under `ARR_LAY` (an item it lies inside keeps its start, cut where the new one begins). It plays no session clip, so LINK is refused for it.
+- Its name (the design session's answer, 20 December): `CLIP n`, the next from 17 up that none of the track's own clips is called (`own_name`). Never 1 to 16: those read as the session slots'
+  own names. A new clip recorded onto the timeline is named the same way; `AUDIO_LAY` keeps naming by the sound.
+- One step of undo, the slot it takes kept with it (`u_own_keep`): undone and redone exactly. Refused on an audio track (`An audio track's clips are recorded as sound`), with no length, before the
+  start, and with all 64 own clips in use. Result: its slot. The Move chooses the length it sends (Shift + step 14: a bar).
+- The page does not send it; `web/js/cmds.js` is unchanged.
+Tests: `cliptest` (CLIP 17, a bar, empty, one step; undone and redone exactly; a 32-bar item looping a 256-step clip; CLIP 18 next; a return's timeline; refusals), `cmdtest`'s session, `clip-fuzz`'s new
+draw (`ARR_NEW`). A run of 3,000 seeds also found four faults of older commands, none with `ARR_NEW` in its shortest sequence (seeds 1564, 2091, 2443: a clip moved, a scene remembered, undone,
+remembered again, and an audio clip plays a sound it is not called by; 2747: a launch, a scene's row taken out, a launch, and undo then redo does not give the text back). Not fixed here.
+
+## 614. ADD BARS and CUT BARS on every row (the arranger on the Move, engine work 7, decided 16)
+
+The owner decided that bars are added or cut across the whole song from the loop: set the loop over them, then ADD BARS or CUT BARS. `ARR_GROUP` moves items only.
+- `ARR_BARS` (141, N0): a 0 ADD, a 1 CUT, over the loop's sixteenths, on every row: the eight tracks and the two returns' and the master's timelines (`arr_bars`, `bars_row`).
+- ADD: empty time as long as the loop is put in at the loop's start. Every item and lane point from there moves later. An item across the start is split there as `ARR_EDIT` 3 splits one; its second
+  piece moves, with a clip of its own where the item had one. The loop stays where it is, over the new empty bars (the design session's answer).
+- CUT: the loop's bars are taken out and everything after moves earlier. An item partly inside is cut to what lies outside; one across the whole cut is split and joined up shorter, two pieces as
+  `ARR_EDIT` 3 makes them (the second with a clip of its own where it had one). The loop then goes off; the Move keeps it as the last loop, as Loop's click keeps it (`arr_lpa`, the Move's side).
+  A playhead inside the cut goes to the cut's place; one before or after it stays where it is.
+- Lanes play as before on both sides of the edge: where a lane has points from the loop's start on, a point is put at each edge with the value heard there (ADD: at the start and at the end of the new
+  bars, so they hold it; CUT: at the sixteenth before the cut and at the cut's place). A lane that moves in steps gets one only where it had a value.
+- Tried first on copies of every row, so a refusal changes nothing: no loop (`Set the loop over the bars first`), something pushed past the timeline's end or a point past sixteenth 65,535, more
+  items or points than a row holds, a row without room for the clips of its own its splits need. Then one step of undo for every row it changed (a group); the loop is no step of undo (engine work 5
+  is for later). Result: how many rows changed.
+- The page does not send it; `web/js/cmds.js` is unchanged.
+Tests: `cliptest` (ADD: an item split, an own item into two own clips, return A's item moved, the lane the same at 16, across the new bars and after, the loop staying, one undo and redo exact; CUT: an
+item joined up, an own item cut, return A's item inside gone, the lane the same on both sides, the loop off, the playhead to the cut, exact; refused with no loop; an own item across the whole cut into
+two own clips), `cmdtest`'s session, `clip-fuzz`'s draws `ARR_BARS` and `ARR_LOOP`.
+
+Found: with these draws `clip-fuzz`'s 200 seeds reach a fault that `engine-rework` has too (its own 3,000-seed run: seed 2529). An audio clip moved to another audio track (604), its row
+remembered (`SCENE_OP` 0), the move undone, the row pasted (`SCENE_OP` 1): the pasted clip names a sound place the undo emptied, and plays nothing (seed 166 with this entry's draws; with 616's
+the 200 seeds no longer reach it, longer runs do). Not fixed in this entry.
+
+## 615. Notes recorded into a linked item make it its own first (the arranger on the Move, engine work 2)
+
+Notes recorded while an item of the timeline played a session clip went into that session clip, so every other item linked to it, and the session, changed too. The design says the item becomes its
+own first, as an edit from the page makes it, and it is how Live treats a clip of the arrangement. The design session's answer: for the whole engine, the page's Record included.
+- The first note a Record pass writes into an item that plays a session clip, on a track that follows its arrangement, makes that item its own (`rec_own`, `core/seq.c`), as `ARR_EDIT` 6 makes it: a
+  copy of its clip, its alone, that keeps the name it had and can be linked again. Its player goes on in the copy from where it is, with no restart, and the note goes into the copy. Later notes of the
+  pass go on in the same copy. The session clip and the other items linked to it stay as they were.
+- One step of undo with the pass's notes (`u_push_arr_rec`: the timeline before it, joined to the pass's steps as the clips' are, the copy's slot kept with it as 595 keeps one): one undo gives back
+  the linked item and the session clip as they were, one redo the item of its own with its notes.
+- A track playing its session, a clip being recorded by `REC_CLIP`, and an item that has a clip of its own already, are as before.
+- With all 64 own clips of the track in use the item cannot become its own, and the note is not written: writing it would change the other items.
+- The page says nothing when an item becomes its own this way; its corner mark shows it (the design session's answer).
+Tests: `seqtest recown` (two items of one clip; two notes recorded into the first: it plays a clip of its own with both, the session clip and the second item untouched; one undo and one redo exact;
+linked again after). `cliptest`, `rectest`, `cmdtest` as before. `clip-fuzz` as in 614.
+
+## 616. Notes recorded onto the timeline where it is empty (the arranger on the Move, engine work 1)
+
+`REC_CLIP` records a new clip into a session slot only, so on the Move's arranger nothing could be recorded where the timeline is empty. As `AUDIO_REC` -1 does for sound (593), notes now grow a
+new clip of the timeline's own there.
+- `REC_TL` (142, NT), the shape proposed and taken by the design session: a new clip of the timeline's own on track t, named as `ARR_NEW` names one (613). While the clock runs it begins on the
+  timeline's next bar (`q_arr_bar`, at once on a bar line); with the clock stopped it starts the clock (counted in, where the host counts in) and begins at the playhead. Record goes on and the track
+  follows its arrangement. Result: the slot its clip takes.
+- How it grows (`rt_step`, `core/seq.c`): when the playhead comes to its place an item of it is laid a bar long; each time the playhead comes into the bar after it, the item and its clip are made a
+  bar longer, so they are always the bars begun. What it grows over gives way as under `ARR_LAY`, a bar at a time (the design session's answer: as 593).
+- How it ends: at once, where it got to, by Record off, a stop, a move of the playhead (`ARR_SEEK`, PLAY from the top, and a jump that waited, 611, when it lands; Record goes off with it), another `REC_TL`, a `REC_CLIP` on its track, or its
+  track taken to its session; by `RECORD` 2 at its own next bar line (the end of the bar it is in), Record off there; by itself at the loop's end and at sixteen bars, a clip's 256 steps, Record
+  going off with it (the design session's answers). Ended before it began, nothing of it is laid. One at a time.
+- Notes reach it as Record writes them: the chosen track's and the armed tracks' (`q_armed`).
+- One step of undo for it all, joined to the Record pass's notes on every track (`u_push_arr_rec`, `u_push_rec`): one undo takes the timeline and the slot back as they were, one redo gives them again.
+  Ended before it began, its step is still kept and gives back what was there, which is nothing changed.
+- Refused on a strip, an audio track (it records sound: `AUDIO_REC` -1), TUMBLE, while a `RECORD` 2 end waits, while the session is written into the arrangement, and with all 64 own clips in use.
+- For the Move: `q_rtl_track` (the track, waiting or begun) and `q_rtl_clip` (the slot it grows, once begun).
+- The page does not send it; `web/js/cmds.js` is unchanged.
+
+Fixed on the way, found by `clip-fuzz` with the new draws:
+- The slot of a new clip was kept for undo twice, by its own step and by `u_own_keep` (595), when it held a clip of its own let go before: undo then redo gave the old clip back in it (seed 46 here: a
+  loop, CUT BARS, `REC_TL` at once on the bar the cut put the playhead on). The same in 615's `rec_own`. Now the slot's own step is kept first, and `u_own_keep` sees it and keeps nothing more.
+- `ARR_NEW` (613) cleared the marks of the own clips it covered itself, before `touch_arr` looked: a track playing one of them from its session went on waiting for a clip no longer there (seed 1478:
+  a clip moved, every track to its session, `ARR_NEW` over an item of its own). `touch_arr` lets them go now, their players with them.
+Both pinned in `clip-fuzz` (`46`, `1478`).
+Tests: `seqtest rectl` (while playing from the next bar, a bar at a time, grown over an item, a note in it, one step exact both ways; `RECORD` 2 at its line; the loop's end; the clock stopped; a
+stop; ended before it began; sixteen bars full; refusals), `cmdtest`'s session, `clip-fuzz`'s draw `REC_TL`. A run of 4,000 seeds besides finds only faults of older commands (the sound of 614;
+`CLIP_LOOP` from step 256 on an audio track: seeds 2644, 3454, 3512, 3673).
+
 ## 620. The arranger on the Move, stage 1: getting there and seeing it (beta 25)
 
 The design the owner approved on 20 December 2026 (`docs/mockups/arranger-move/NOTES.md`, the artboard beside it), design A, the map: a pad row is a row of the timeline, time runs left to right, a pad is two
