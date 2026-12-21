@@ -2341,6 +2341,192 @@ static void test_points_finite(void)
         }
     ok("ARR_RAMP and ARR_LANE: an infinite value, or none, is refused before anything is cleared or kept for undo", !bad, bad ? why : "18 of 18 refused");
 }
+/* ARR_GROUP 0 with pad 1 (688): items moved, the first named given a start and a length of its own, in one step of undo */
+static int shape(int by, int rows, int v, int len, const uint8_t *bl, int n)     /* 1 done, undone and redone exactly, one step; 0 refused, nothing changed; -1 wrong */
+{
+    const fd_cmd k = { FC_ARR_GROUP, 0, 0, -1, (int16_t)len, -1, 1, 0, by, rows, (float)v };
+    char *before = text(), *after, *u, *rd;
+    const int d0 = u_depth(), done = fd_cmd_apply(&k, bl, n * 5, &R), named = !done || R.result == n;
+    int res;
+    after = text();
+    if (!done)
+        return res = same(before, after) && u_depth() == d0 ? 0 : -1, free(before), free(after), res;
+    UNDO();
+    u = text();
+    REDO();
+    rd = text();
+    res = same(before, u) && same(after, rd) && named ? 1 : -1;
+    free(before), free(after), free(u), free(rd);
+    return res;
+}
+static int heard(int t, int pos)                        /* what row t's timeline plays at a sixteenth: its clip, told by how many notes it has, and the step of its loop; -1 nothing */
+{
+    const fd_tline *tl = m_tl(&P, t);
+    const int i = m_arr_at(tl, pos);
+    const fd_clip *c = i < 0 ? 0 : &m_tclips(&P, t)[tl->arr[i].clip];
+    return !c ? -1 : 1000 * (c->nn + c->nl) + (int)((tl->arr[i].off + pos - (int)tl->arr[i].at) % (q_loop_ticks(c) / FD_STEP));
+}
+static void shape_song(void)
+{
+    fresh();
+    notes(1, 0, 1), notes(1, 1, 2), notes(1, 2, 3), notes(2, 0, 4);
+    C(FC_ARR_LAY, 1, -1, 16, 64, 0, 0);                 /* track 2: the item, 16 to 80, and neighbours at 112 and 160 */
+    C(FC_ARR_LAY, 1, -1, 112, 16, 1, 0);
+    C(FC_ARR_LAY, 1, -1, 160, 16, 2, 0);
+    C(FC_ARR_LAY, 2, -1, 112, 16, 0, 0);                /* and one on track 3 at 112 */
+}
+static void test_shape(void)
+{
+    static uint8_t bl[5 * 11 * FD_NARR];
+    static int was[11][420], old[11][64][3];
+    char why[900], *det;
+    size_t nd;
+    int n, x, l, o, l2, o2, a, b, i, p, bad, ex, did = 0, no = 0, over = 0, sound = 1;
+    /* a neighbour only the full length would have covered, on the same row and another; both ends at once; one step */
+    shape_song();
+    n = put5(bl, 0, 1, 40);
+    x = shape(64, 0, 80, 24, bl, n);                    /* moved to 80, 80 to 104 of it left: 112 is untouched, though 80 + 64 covers it */
+    a = item_of(1, 80, &l, &o), b = item_of(1, 112, &l2, &o2);
+    snprintf(why, sizeof why, "%d; from 80: clip %d, %d long, %d in; the neighbour at 112: clip %d, %d long, %d in; items %d", x, a, l, o, b, l2, o2, P.t[1].na);
+    ok("ARR_GROUP 0 with pad 1: an item moved and made shorter at once, a neighbour only its old length would have covered untouched; one step of undo, exact", x == 1 && a == 0 && l == 24 && o == 0 && b == 1 && l2 == 16 && o2 == 0 && P.t[1].na == 3, why);
+    shape_song();
+    x = shape(64, 1, 80, 24, bl, n);
+    a = item_of(2, 80, &l, &o), b = item_of(2, 112, &l2, &o2);
+    snprintf(why, sizeof why, "%d; from 80: clip %d with %d notes, %d long; the neighbour at 112: clip %d, %d long; track 2 has %d items", x, a, a >= 0 ? P.t[2].clip[a].nn : -1, l, b, l2, P.t[1].na);
+    ok(".. on another row the same: a clip of that row's own, its neighbour untouched", x == 1 && a >= FD_NC && P.t[2].clip[a].nn == 1 && l == 24 && b == 0 && l2 == 16 && P.t[1].na == 2 && tl_sound(), why);
+    /* both ends set, the left one later and earlier: each sixteenth plays what the move alone gives it */
+    for (i = 0, bad = 0, det = why, nd = sizeof why; i < 4; i++) {
+        const int by = i == 3 ? 0 : 16, v = i == 0 ? 45 : i == 1 ? 21 : i == 2 ? 3 : 9, len = i == 0 ? 30 : i == 1 ? 80 : i == 2 ? 100 : 20;
+        shape_song();
+        C(FC_ARR_EDIT, 1, -1, 16, 2, 21, 0);            /* (its left edge brought in first, so it begins inside its clip) */
+        x = shape(by, 0, v, len, bl, n);
+        a = item_of(1, v, &l, &o);
+        for (p = v, ex = 1; p < v + len; p++)           /* (its clip's step 0 was at sixteenth 16; the move carries it on) */
+            ex &= heard(1, p) == 1000 + ((p - 16 - by) % 16 + 16) % 16;
+        bad += !(x == 1 && a == 0 && l == len && ex);
+        l = snprintf(det, nd, "by %d, %d for %d: %d, %d long, %d in, heard the same %d; ", by, v, len, x, l, o, ex);
+        det += l, nd -= (size_t)l;
+    }
+    ok(".. both ends set at once, the left edge brought in or taken out before its clip's start: every sixteenth plays what it did", !bad, why);
+    /* two chosen, the first named given a new shape: the other only moves; whichever of the two is named first */
+    shape_song();
+    n = put5(bl, 0, 1, 112), n = put5(bl, n, 1, 16), n = put5(bl, n, 2, 112);
+    x = shape(32, 0, 140, 10, bl, n);
+    a = item_of(1, 140, &l, &o), b = item_of(1, 48, &l2, &o2);
+    p = item_of(2, 144, &i, &ex);
+    snprintf(why, sizeof why, "%d; the first at 140: clip %d, %d long, %d in; the second at 48: clip %d, %d long; the third at 144: clip %d, %d long; the one at 160 left: %d", x, a, l, o, b, l2, p, i, heard(1, 160));
+    ok(".. three chosen: the first named has the new shape, the others only move", x == 1 && a == 1 && l == 10 && o == 12 && b == 0 && l2 == 64 && p == 0 && i == 16 && heard(1, 160) == 3000 && P.t[1].na == 3, why);
+    /* no move at all; and pad 0 as it was */
+    shape_song();
+    n = put5(bl, 0, 1, 16);
+    x = shape(0, 0, 16, 200, bl, n);
+    a = item_of(1, 16, &l, &o);
+    ok(".. with no move: made longer in its place, over what lies there", x == 1 && a == 0 && l == 200 && P.t[1].na == 1, "");
+    shape_song();
+    {
+        const fd_cmd k0 = { FC_ARR_GROUP, 0, 0, -1, 9, -1, 0, 0, 64, 0, 3.0f }, k1 = { FC_ARR_GROUP, 0, 0, -1, 9, -1, 1, 1, 200, 0, 3.0f };
+        a = fd_cmd_apply(&k0, bl, 5, &R), b = item_of(1, 80, &l, &o);
+        n = put5(bl, 0, 1, 80);
+        x = fd_cmd_apply(&k1, bl, 5, &R), p = item_of(1, 280, &l2, &o2);
+        snprintf(why, sizeof why, "pad 0: %d, clip %d, %d long; a copy with pad 1: %d, clip %d, %d long", a, b, l, x, p, l2);
+        ok(".. pad 0, and every other op: as before, the start and the length not read", a && b == 0 && l == 64 && x && p == 0 && l2 == 64, why);
+    }
+    /* every refusal leaves the project byte for byte */
+    shape_song();
+    C(FC_TRACK_TYPE, 4, -1, TY_AUDIO, 0, 0, 0);
+    for (i = 0; i < 64; i++)
+        C(FC_ARR_LAY, 5, -1, 400 + i * 16, 16, 0, 0);
+    for (i = 0; i < 64; i++)
+        notes(5, 0, 1), C(FC_ARR_LAY, 5, -1, 400 + i * 16, 16, 0, 0);
+    {
+        static const struct { int by, rows, v, len; const char *w; } NO[] = {
+            { 0, 0, 16, 0, "The item would have no length" }, { 0, 0, 16, -3, "The item would have no length" },
+            { 0, 0, -1, 8, "An item cannot start before bar 1, or past the timeline's end" }, { 0, 0, FD_ARR_END + 1, 8, "An item cannot start before bar 1, or past the timeline's end" },
+            { 0, 0, FD_ARR_END - 7, 8, "That does not fit on the timeline" }, { 0, 0, 0, 999 * 16 + 1, "That does not fit on the timeline" },
+            { -17, 0, 16, 8, "An item cannot start before bar 1, or past the timeline's end" }, { 0, 7, 16, 8, "Clips move between tracks, or between returns and master" },
+            { 0, 3, 16, 8, 0 }, { 0, 4, 16, 8, "No room: a timeline row holds 64 items" }, { 16, 0, 100, 29, "Those clips would lie over each other" }, { 0, 0, 170, 100, "Those clips would lie over each other" } };
+        static char said[300];
+        const fd_cmd nan1 = { FC_ARR_GROUP, 0, 0, -1, 8, -1, 1, 0, 0, 0, NAN };
+        char *t0, *t1;
+        for (i = 0, bad = 0, said[0] = 0; i < (int)(sizeof NO / sizeof NO[0]); i++) {
+            n = put5(bl, 0, 1, 16);
+            if (i >= 10)
+                n = put5(bl, n, 1, i == 10 ? 112 : 160);
+            x = shape(NO[i].by, NO[i].rows, NO[i].v, NO[i].len, bl, n);
+            if (x || !R.err[0] || (NO[i].w && strcmp(R.err, NO[i].w)))
+                bad++, snprintf(said, sizeof said, "number %d: %d \"%s\"", i, x, R.err);
+        }
+        n = put5(bl, 0, 1, 90);                         /* (no item there) */
+        bad += shape(0, 0, 16, 8, bl, n) != 0;
+        n = put5(bl, 0, 1, 16), t0 = text(), a = u_depth();
+        bad += fd_cmd_apply(&nan1, bl, 5, &R) != 0, t1 = text(), bad += !same(t0, t1) || u_depth() != a;
+        free(t0), free(t1);
+        ok(".. refused with nothing changed: no length, before the start, past the end, longer than 999 bars, off the rows, another kind of track, a full row, over another of them, no item, no number", !bad, bad ? said : "14 of 14");
+    }
+    /* by chance, on tracks and strips, one to a few named: undone and redone exactly; the first where it was put, the others where they were moved, what is heard kept; what lies under none of
+     * them as it was, but for the part after them of an item they are laid into, which goes as under any lay */
+    g_gr = 688;
+    for (i = 0, bad = 0; i < 6000; i++) {
+        const int h = rnd(4) == 0 ? FD_NT + rnd(3) : 1 + rnd(3), by = (rnd(21) - 8) * 4, dr = rnd(3) - 1, v = rnd(200), len = 1 + rnd(80);
+        int m = 0, y, z, ends[11][64][3], ne[11] = { 0 };
+        if (i % 50 == 0) {
+            fresh();
+            for (y = 0; y < 4; y++)
+                for (z = 0; z < 3; z++)
+                    notes(y + 1, z, 1 + y * 3 + z), slock(y % 3, z, z, 0, 0.3f), slock(y % 3, z, z + 4 * (y / 3), 0, 0.3f);
+        }
+        if (m_tl(&P, h)->na < 20)
+            CX(FC_ARR_LAY, h, -1, -1, rnd(60) * 4, 4 + rnd(12) * 4, rnd(3), (float)rnd(16));
+        for (y = 0; y < 11; y++)
+            for (p = 0; p < 420; p++)
+                was[y][p] = heard(y, p);
+        m = 0;
+        for (y = 0; y < 11; y++)
+            for (z = 0; z < m_tl(&P, y)->na; z++) {
+                const fd_arr q = m_tl(&P, y)->arr[z];
+                if ((y < 8) == (h < 8) && rnd(4) == 0) {
+                    old[0][m][0] = y, old[0][m][1] = (int)q.at, old[0][m][2] = q.len;
+                    m = put5(bl, m, y, (int)q.at);
+                }
+                if (m > 60)
+                    break;
+            }
+        if (!m)
+            continue;
+        x = shape(by, dr, v, len, bl, m);
+        did += x == 1, no += x == 0, bad += x < 0, over += x == 0 && !strcmp(R.err, "Those clips would lie over each other");
+        sound &= tl_sound();
+        if (x != 1)
+            continue;
+        for (z = 0; z < m; z++) {                       /* each named one where it now lies, and what it plays there */
+            const int t = old[0][z][0] + dr, s = z ? old[0][z][1] + by : v, e = s + (z ? old[0][z][2] : len);
+            ends[t][ne[t]][0] = s, ends[t][ne[t]++][1] = e;
+            for (p = s; p < e && p < 420; p++) {
+                const int from = p - by, w = from >= 0 && from < 420 && from >= old[0][z][1] && from < old[0][z][1] + old[0][z][2] ? was[old[0][z][0]][from] : -2;
+                if (heard(t, p) < 0 || (w != -2 && heard(t, p) != w)) {
+                    bad++;
+                    break;
+                }
+            }
+            a = m_arr_at(m_tl(&P, t), s);
+            bad += a < 0 || (int)m_tl(&P, t)->arr[a].at != s || m_tl(&P, t)->arr[a].len != e - s;
+        }
+        for (y = 0; y < 11; y++)
+            for (p = 0; p < 420; p++) {
+                int under = 0, after = 0, named = 0;
+                for (z = 0; z < ne[y]; z++)
+                    under |= p >= ends[y][z][0] && p < ends[y][z][1], after |= p >= ends[y][z][1];
+                for (z = 0; z < m; z++)
+                    named |= old[0][z][0] == y && p >= old[0][z][1] && p < old[0][z][1] + old[0][z][2];
+                if (!under && heard(y, p) != (named ? -1 : was[y][p]) && !(after && heard(y, p) == -1)) {
+                    bad++;
+                    break;
+                }
+            }
+    }
+    snprintf(why, sizeof why, "%d done, %d refused (%d of them over each other), %d wrong; timelines %s", did, no, over, bad, sound ? "sound" : "BROKEN");
+    ok(".. six thousand by chance, tracks and strips: each where it was put with what it played, the rest untouched, undo and redo exact, a refusal changes nothing", !bad && sound && did > 1500 && no > 200 && over > 20, why);
+}
 static void test_touch(void)
 {
     char why[400];
@@ -3492,6 +3678,7 @@ int main(void)
     test_bars();
     test_bars26();
     test_points_finite();
+    test_shape();
     test_heard();
     test_pins519();
     test_sclip_own();

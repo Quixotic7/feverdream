@@ -2460,6 +2460,8 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
     static fd_tline sim;
     static const char *const WHAT[5] = { "MOVE CLIPS", "COPY CLIPS", "DELETE CLIPS", "", "PASTE CLIPS" };
     const int put = k->a == 4, n = put ? g_ahold.n : nb / 5, lay = k->a < 2 || put, dr = lay ? k->d : 0;
+    const int shape = k->a == 0 && k->pad == 1;         /* moved, the first named given a start and a length of its own: v and c (688) */
+    fd_arr first = { 0 };                               /* .. as it will be laid */
     int64_t by;
     uint32_t rows = 0, to = 0;
     int i, j, t;
@@ -2495,6 +2497,22 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
             return refuse(r, FD_AU_FROM);
         if (g[i].a.at + by < 0 || g[i].a.at + by > FD_ARR_END)
             return refuse(r, "An item cannot start before bar 1, or past the timeline's end");
+        if (shape && !i) {
+            const int64_t loop = (q_loop_ticks(&m_tclips(&P, t)[g[0].clip]) + FD_STEP - 1) / FD_STEP;
+            int64_t off;
+            if (k->c < 1)
+                return refuse(r, "The item would have no length");
+            if (!(k->v >= 0) || k->v > FD_ARR_END)
+                return refuse(r, "An item cannot start before bar 1, or past the timeline's end");
+            if ((int)k->v + k->c > FD_ARR_END || k->c > 999 * 16)      /* (999 bars: the longest an item is) */
+                return refuse(r, "That does not fit on the timeline");
+            first = g[0].a, first.at = (uint32_t)k->v, first.len = (uint16_t)k->c;
+            off = g[0].a.off + (int64_t)first.at - (g[0].a.at + by);      /* (what is heard at every sixteenth kept, as ARR_EDIT 2 keeps it) */
+            if (off < 0 && loop > 0)
+                off = (off % loop + loop) % loop;
+            first.off = (uint16_t)(off < 0 ? 0 : off > 65535 ? 65535 : off);
+        } else if (shape && t2 == g[0].t + dr && g[i].a.at + by < (int64_t)first.at + first.len && (int64_t)first.at < g[i].a.at + by + g[i].a.len)
+            return refuse(r, "Those clips would lie over each other");
         to |= 1u << t2;
         if (put && t2 == t && g[i].clip < FD_NC && m_tclips(&P, t)[g[i].clip].used)
             g[i].h = -1;                                /* (its session clip is there: played again, as a copied item's is) */
@@ -2583,7 +2601,7 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
         for (i = 0; i < n; i++)
             if (g[i].t + dr == t) {
                 need += put ? g[i].h >= 0 : dr != 0 || (k->a == 1 && g[i].a.clip >= FD_NC);
-                if (m_arr_lay(&sim, (int)(g[i].a.at + by), g[i].a.len, g[i].a.clip, g[i].a.off) < 0)
+                if ((shape && !i ? m_arr_lay(&sim, (int)first.at, first.len, first.clip, first.off) : m_arr_lay(&sim, (int)(g[i].a.at + by), g[i].a.len, g[i].a.clip, g[i].a.off)) < 0)
                     return refuse(r, "No room: a timeline row holds 64 items");
             }
         for (c = FD_NC; c < FD_NCA; c++)
@@ -2612,9 +2630,10 @@ static int arr_group(const fd_cmd *k, const uint8_t *b, int nb, fd_reply *r)
     if (k->a == 0 || k->a == 2)
         for (i = 0; i < n; i++)
             m_arr_del(m_tl(&P, g[i].t), m_arr_at(m_tl(&P, g[i].t), (int)g[i].a.at));
-    if (lay)
-        for (i = 0; i < n; i++)
-            m_arr_lay(m_tl(&P, g[i].t + dr), (int)(g[i].a.at + by), g[i].a.len, g[i].clip, g[i].a.off);
+    for (i = 0; i < n && lay; i++) {
+        const fd_arr q = shape && !i ? first : g[i].a;
+        m_arr_lay(m_tl(&P, g[i].t + dr), (int)(shape && !i ? first.at : g[i].a.at + by), q.len, g[i].clip, q.off);
+    }
     for (t = 0; t < AG_ROWS; t++)
         if ((rows | to) >> t & 1)
             touch_arr(t);

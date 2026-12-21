@@ -19478,3 +19478,18 @@ Test: `cliptest`, both.
 - `cliptest`: ADD and CUT BARS with no loop, with a loop from the start, with a mute's lane and a stepped one at every sixteenth, while playing, while recording into an item, and in front of a `REC_TL` that records.
 - `seqtest tlmean`: `REC_TL` undone while it records, and redone; a project opened while it waits and while it records; a project with an `ARR_NEW` and a `REC_TL` clip saved and opened again; a jump that waits, with a second one, with
   the loop switched under it, and with a project opened.
+
+## 688. Items moved, and one of them given a start and a length of its own, in one step (beta 26)
+
+The owner's decision 19 (`docs/mockups/arranger-move/NOTES.md`): an item held, moved with the wheel, then ended at another pad, is one step of undo. `ARR_EDIT` always keeps a step, and a move sent first lays the item at its full length,
+over neighbours it does not cover in the end.
+`ARR_GROUP` 0 with `pad` 1: the named items move as before by b sixteenths and d rows, and the first one named then starts at sixteenth `v` and is `c` sixteenths long. The other named items only move.
+- The fields: `a` 0, `b` and `d` the move (both may be 0), `c` the length, `pad` 1, `v` the start; the names in the blob, the one with the new shape first. `v` is a float, which holds every whole number up to 16,777,216 exactly; the
+  timeline ends at 159,984.
+- What is heard of it at every sixteenth stays as the move alone gives it, its place in the clip going on by the difference and round the clip's loop, as `ARR_EDIT` 2 has it.
+- Only the last shapes are laid. One step of undo. The result is how many, as before.
+- Refused before anything changes, with op 0's own refusals: `c` under 1; `v` before the start; `v` + `c` past the timeline's end, or longer than the 999 bars an item can be; the new shape over another of the named ones where that one goes:
+  `Those clips would lie over each other`.
+- `pad` -1 or 0, and every other op: as before.
+Tests: `cliptest`, a neighbour only the old length would have covered, on the same row and another; both ends at once, each sixteenth compared; three named; 14 refusals with nothing changed; 6,000 moves by chance on tracks and strips,
+what is heard compared with what was, undone and redone exactly. `clip-fuzz` draws it, with an undo right after that gives the text before it back.
