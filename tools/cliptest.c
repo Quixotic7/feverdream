@@ -3137,6 +3137,22 @@ static void test_loop_past(void)
        e.la == 15 && !e.lo && e.len == 16 && !s.lo && n.la == 15 && n.lo == 15 && n.len == 1 && f.la == 15 && !f.lo && f.len == 16, why);
     free(x), free(y);
 }
+/* a scene's row taken out, another clip chosen, then undo and redo (642) */
+static void test_row_last_mark(void)
+{
+    char why[300], *x, *y;
+    int m0, m1;
+    fresh();
+    C(FC_LAUNCH, 4, 15, 1, 0, 0, 0);                    /* scene 16's empty slot chosen, and so a clip */
+    C(FC_SCENE_OP, -1, -1, 15, 3, 0, 0);                /* that row taken out: the slot stays chosen */
+    C(FC_LAUNCH, 4, 14, 1, 0, 0, 0);
+    x = text(), m0 = P.t[4].clip[15].used;
+    UNDO(), REDO();
+    y = text(), m1 = P.t[4].clip[15].used;
+    snprintf(why, sizeof why, "scene 16's slot a clip %d, after undo and redo %d; the project the same %d", m0, m1, same(x, y));
+    ok("642: a scene's row taken out and another clip launched, undo then redo give the project back whole", m0 == 1 && m1 == 1 && same(x, y), why);
+    free(x), free(y);
+}
 
 int main(void)
 {
@@ -3144,6 +3160,7 @@ int main(void)
     test_audio_across();
     test_held_undone();
     test_loop_past();
+    test_row_last_mark();
     test_move();
     test_copy();
     test_paste();

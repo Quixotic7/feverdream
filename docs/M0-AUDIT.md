@@ -19176,3 +19176,11 @@ Why: the step was cut to its page before it was kept within 0 to 255, so 256 bec
 - A project saved with such a clip opens with the loop at the start of that page, a page long (`core/store.c`). The clip has no sound, so nothing that was heard changes. The file is written so at the next save. The
   project's format stays 6.
 Tests: `cliptest` (an empty clip, one with a sound, one of notes; a file that has the broken loop, opened). Without the change it fails.
+
+## 642. A scene's row taken out, another clip launched, then undo and redo (`clip-fuzz` seed 2747; the owner, 20 December: fix it for beta 25)
+
+Scene 16's slot launched on a track, that scene deleted, another clip launched, then undo and redo: the project was not as it was. The track's slot 16 was no clip any more, where it had been an empty one. Beta 24 has it.
+Why: the slot chosen when its row goes is made an empty clip (a chosen clip is always one of the track's). The undo opens the row again and pushes row 16 off the end, that mark with it; the redo gave the mark back only
+where the slot was still the chosen one.
+- The delete's undo keeps row 16's marks as it finds them, and its redo gives them back (`ulast`, `u_row_swap`), the returns' and the master's too. An empty clip's mark is all there was to lose: no notes, no sound.
+Tests: `cliptest` (the sequence; the project's text the same after undo and redo). Without the change it fails.

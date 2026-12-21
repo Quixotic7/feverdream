@@ -1802,7 +1802,7 @@ void fd_rec_off(void) { rl_end(); }
  * waits to play follow their clips */
 typedef struct { uint8_t t; fd_arr a; } rowitem;
 typedef struct { int used, op, k; fd_clip clip[FD_NT], sclip[3]; char name[12]; int ni; rowitem item[(FD_NT + 3) * FD_NARR]; uint8_t sb[FD_NT + 3][FD_NCO], sa[FD_NT + 3][FD_NCO];     /* (item, sb, sa: the strips' timelines too, t FD_NT + s: 515) */
-                 uint8_t usel[FD_NT + 3], usela[FD_NT + 3], uused[FD_NT + 3], umark[FD_NT + 3]; } rowsnap;     /* (usel ..: a row put in, as its undo found it: 501) */     /* (sclip: the returns' and the master's clips in the row, as the tracks': BETA-18-REVIEW B2, 292) */
+                 uint8_t usel[FD_NT + 3], usela[FD_NT + 3], uused[FD_NT + 3], umark[FD_NT + 3], ulast[FD_NT + 3]; } rowsnap;     /* (usel ..: a row put in, as its undo found it: 501; ulast: row 16's marks as a delete's undo found them, 642) */     /* (sclip: the returns' and the master's clips in the row, as the tracks': BETA-18-REVIEW B2, 292) */
 #define NRSN 13                                         /* (one more than the journal holds: a slot is free whenever one is wanted) */
 static rowsnap RSN[NRSN];
 static struct { int has; fd_clip clip[FD_NT], sclip[3]; char name[12]; } g_rowcb;
@@ -2078,6 +2078,9 @@ void u_row_swap(int rs)                                 /* an undo or a redo of 
         if (q->used == 1) {
             for (h = 0; h < FD_NT + 3; h++)
                 still[h] = *row_sel(h) == q->usela[h];
+            for (h = 0; h < FD_NT + 3; h++)             /* (row 16 goes off the end as the row comes back; a clip of it chosen since the delete was made one, empty: its mark
+                                                           is no other step's, so the redo gives it back, 642) */
+                q->ulast[h] = *row_used(h, FD_NC - 1);
             row_give(q), row_src_put(q->sb), q->used = 2;
             for (h = 0; h < FD_NT + 3; h++)
                 if (still[h]) {
@@ -2090,6 +2093,8 @@ void u_row_swap(int rs)                                 /* an undo or a redo of 
             for (h = 0; h < FD_NT + 3; h++)
                 still[h] = *row_sel(h) == q->usel[h];
             row_take(q), row_src_put(q->sa), q->used = 1;
+            for (h = 0; h < FD_NT + 3; h++)
+                *row_used(h, FD_NC - 1) |= q->ulast[h];
             for (h = 0; h < FD_NT + 3; h++)
                 if (still[h])
                     *row_sel(h) = q->usela[h];
