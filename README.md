@@ -5,7 +5,7 @@ played the way Move is played. It runs in place of Move's own software.
 
 **Status: beta 26**, released in December 2026 as a pre-release on GitHub. It plays on the Move and in a browser,
 with its own instruments, effects, MIDI effects and sequencers, devices from outside, projects, presets and kits,
-and an optional FM-1 as a second control surface. What each beta brought is in its tag (`git tag -n99 beta-25`)
+and an optional FM-1 as a second control surface. What each beta brought is in its tag (`git tag -n99 beta-26`)
 and on the site's install page.
 
 **It also runs in a browser**, as a workstation laid out like Ableton Live, on the same core: `make serve`, then
