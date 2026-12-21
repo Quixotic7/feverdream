@@ -782,6 +782,13 @@ int m_arr_lay(fd_tline *t, int at, int len, int clip, int off)
     t->arr[t->na].at = (uint32_t)at, t->arr[t->na].len = (uint16_t)len, t->arr[t->na].clip = (uint8_t)clip, t->arr[t->na].off = (uint16_t)off;
     return t->na++;
 }
+int m_arr_fits(const fd_tline *t, int at, int len)     /* whether m_arr_lay would find a place for an item there: those it covers whole leave theirs (617) */
+{
+    int i, n = 0;
+    for (i = 0; i < t->na; i++)
+        n += (int)t->arr[i].at < at || (int)t->arr[i].at + t->arr[i].len > at + len;
+    return n < FD_NARR;
+}
 int m_arr_put(fd_tline *t, int at, int len, int clip) { return m_arr_lay(t, at, len, clip, 0); }
 /* Own clips (docs/mockups/arranger/NOTES.md 1): slots FD_NC and on, each played by an item. One is in use while an
  * item plays it, and only then (m_own_drop keeps that so): an item taken out, or linked to its session clip again,

@@ -2118,6 +2118,8 @@ static int arr_new(const fd_cmd *k, fd_reply *r)
         return refuse(r, "An audio track's clips are recorded as sound");
     if (k->a < 0 || k->b < 1 || k->a > FD_ARR_END)
         return refuse(r, "No such place on the timeline, or no length");
+    if (!m_arr_fits(tl, k->a, k->b > 999 * 16 ? 999 * 16 : k->b))      /* (as m_arr_lay cuts it) */
+        return refuse(r, "No room on the timeline: a track has 64 items");
     if ((cl = m_own_slot(tl, cls)) < 0)
         return refuse(r, "No room for another clip of its own: a track has 64");
     u_push_arr(g_name ? g_name : "NEW CLIP", t);
@@ -2924,6 +2926,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "The session is being written into the arrangement");
         if (m_own_slot(&P.t[t].tl, P.t[t].clip) < 0)
             return refuse(r, "No room for another clip of its own: a track has 64");
+        {   /* .. and no room for its item where it begins (617) */
+            int at = Q.apos;
+            if (Q.playing)
+                q_arr_bar(&at);
+            if (!m_arr_fits(&P.t[t].tl, at, 16))
+                return refuse(r, "No room on the timeline: a track has 64 items");
+        }
         if (q_rec_clip(t) >= 0)                         /* (a new clip of its session being recorded: it ends first, cut to its bars) */
             q_rec_cut(t, 0);
         if (!(P.afol >> t & 1))

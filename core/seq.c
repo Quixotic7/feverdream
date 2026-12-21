@@ -342,7 +342,7 @@ void q_hush(int t)
 static void rn_reset(void), rn_stopped(void), rn_before(int64_t t1), rn_after(int t), rn_began(int t, int64_t at);      /* (a new clip being recorded: below, 365, 383) */
 static void rt_step(int wrapped), rt_begin(void), rt_end_now(void);      /* (.. and onto the timeline: 616) */
 static struct { int8_t t, cl; uint8_t st; int at, len, end16; } RT;      /* st: 0 none, 1 waiting to begin, 2 recording */
-static void rn_off(void), rn_off_at(int64_t at);
+static void rn_off(void), rn_off_at(int64_t at), rec_lost(void);
 static void start_head(int t, int64_t at)
 {
     fd_play *p = &Q.tr[t];
@@ -2033,7 +2033,7 @@ static void rn_end_at(int t, int64_t at)                /* ended at once (by tic
  * new clip of the timeline's own, from the bar it begins on, an item of it laid there a bar long when the playhead comes to it, and a bar longer each
  * time the playhead comes into the bar after it, what it grows over giving way; so it is always the bars begun. It ends at once by Record off, a stop,
  * a move of the playhead or another of it; at the timeline's next bar line by RECORD 2; by itself at the loop's end and at a clip's sixteen bars, Record
- * going off with it. Ended before it began, nothing of it is laid. One at a time. Its step of undo is kept when it is asked for, with the pass's */
+ * going off with it. Ended before it began, nothing of it is laid. One at a time. Its step of undo is kept as it begins, with the pass's (617) */
 int q_rtl_track(void) { return RT.st ? RT.t : -1; }
 void q_rtl_end(void) { rt_end_now(); }
 int q_rtl_clip(void) { return RT.st == 2 ? RT.cl : -1; }
@@ -2053,10 +2053,16 @@ static void rt_begin(void)
     const int t = RT.t, cl = RT.cl;
     fd_tline *tl = &P.t[t].tl;
     fd_clip *c = &P.t[t].clip[cl];
-    if (c->used || m_own_refs(tl, cl) || P.t[t].type == TY_AUDIO) {     /* (its slot taken meanwhile: nothing of it) */
+    if (c->used || m_own_refs(tl, cl) || !m_arr_fits(tl, RT.at, 16) || P.t[t].type == TY_AUDIO) {     /* (its slot taken, or its row filled, while it waited: nothing of it) */
         RT.st = 0;
+        rec_lost();                                     /* (.. and the player is told: 617) */
         return;
     }
+    /* its step of undo, kept as it begins: one that never began leaves none (617) */
+    u_push_arr_rec(t, g_rpass);
+    u_push_rec(t, cl, g_rpass);                         /* (the slot as it was, by a step of its own: kept once, so no second keep of it, 595) */
+    u_own_seal(1);
+    g_rkept[t][cl >> 6] |= 1ull << (cl & 63);
     m_clip_init(c);
     c->used = 1, c->src = 255;                          /* (made from no session clip: LINK is refused, as ARR_NEW's) */
     fd_own_name(t, cl);
@@ -2090,7 +2096,7 @@ static void rt_step(int wrapped)                       /* the playhead has just 
     if (RT.st == 1 && Q.apos == RT.at)
         rt_begin();
 }
-/* REC_TL asked for on track t (cmd.c has refused what it refuses): its step of undo kept, joined to the Record pass; it begins on the timeline's next bar
+/* REC_TL asked for on track t (cmd.c has refused what it refuses): it begins on the timeline's next bar
  * while playing (at once on one), at the playhead when the clock starts. Result: the slot its clip will take */
 int q_rtl_start(int t)
 {
@@ -2100,9 +2106,6 @@ int q_rtl_start(int t)
     rt_end_now();
     if (!Q.rec)
         q_rec_pass();
-    u_push_arr_rec(t, g_rpass);
-    u_push_rec(t, cl, g_rpass);                         /* (the slot as it was, by a step of its own: kept once, so no second keep of it, 595) */
-    g_rkept[t][cl >> 6] |= 1ull << (cl & 63);
     q_arr_follow(t, 1);
     RT.t = (int8_t)t, RT.cl = (int8_t)cl, RT.st = 1, RT.len = 0, RT.end16 = -1;
     if (Q.playing) {
@@ -2324,9 +2327,17 @@ static int rec_ok(int t)
     const fd_play *p = &Q.tr[t];
     return Q.rec && Q.playing && p->clip >= 0 && p->started && P.t[t].seq != SQ_TUMBLE && P.t[t].type != TY_AUDIO && q_armed(t);
 }
+static int g_rlost, g_rlostp;                           /* the passes with notes lost for want of a clip of their own, and the last of them (617) */
+int q_rec_lost(void) { return g_rlost; }
+static void rec_lost(void)
+{
+    if (g_rlostp != g_rpass)
+        g_rlostp = g_rpass, g_rlost++;
+}
 /* A note recorded into an item of the timeline that plays a session clip (the arranger on the Move, engine work 2: 615): the item is made its own
  * first, as ARR_EDIT 6 makes it, and its player goes on in the copy from where it is, so the session clip and the other items linked to it stay as they
- * were. One step of undo with the pass's notes. With all 64 own clips in use it cannot be: 0, and the note is not written */
+ * were. One step of undo with the pass's notes. With no slot free for the copy it cannot be: 0, the note is not written, and
+ * that is told once a pass (617) */
 static int rec_own(int t)
 {
     fd_play *p = &Q.tr[t];
@@ -2335,8 +2346,10 @@ static int rec_own(int t)
     int own;
     if (!fol(t) || p->clip < 0 || p->clip >= FD_NC || i < 0 || tl->arr[i].clip != p->clip)
         return 1;
-    if (m_own_slot(tl, P.t[t].clip) < 0)
+    if (m_own_slot(tl, P.t[t].clip) < 0) {
+        rec_lost();                                     /* (told once a pass: 617) */
         return 0;
+    }
     u_push_arr_rec(t, g_rpass);
     u_push_rec(t, m_own_slot(tl, P.t[t].clip), g_rpass);     /* (the slot the copy takes, as it was, by a step of its own joined to the pass: so m_own_copy keeps
                                                            it no second time, 595) */

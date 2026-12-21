@@ -1794,6 +1794,81 @@ static void test_rec_tl(void)
     ok("REC_TL: ended before it began, nothing of it; at sixteen bars full, Record off; refused on a return and an audio track",
        it == 0 && !nn && it2 == FD_NC && len2 == 256 && !rec && C(FC_REC_TL, FD_NT, -1, 0, 0, 0, 0) == -1000 && C(FC_REC_TL, 6, -1, 0, 0, 0, 0) == -1000, why);
 }
+/* a REC_TL ended before it began leaves no step of undo; a full row; notes that found no room, told once a pass (617) */
+float *w_state(void);
+static void test_rec_lost(void)
+{
+    char why[900];
+    static fd_tline tl0;
+    static fd_clip s0;
+    int i, d0, d1, d2, r0, r1, same, new0, new1, rtl0, rtl1, d3, n0, n1, n2, n3, bits, laid, nn, k;
+    rtl_fresh();
+    C(FC_ARR_NEW, 1, -1, 160, 16, 0, 0);
+    C(FC_ARR_NEW, 1, -1, 192, 16, 0, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    until16(4);
+    tl0 = P.t[1].tl, d0 = u_depth(), r0 = u_redo_depth();
+    C(FC_REC_TL, 1, -1, 0, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    until16(20);
+    d1 = u_depth(), r1 = u_redo_depth(), same = !memcmp(&P.t[1].tl, &tl0, sizeof tl0);
+    C(FC_REC_TL, 1, -1, 0, 0, 0, 0);
+    until16(36);
+    d2 = u_depth();                                     /* begun: its two steps, joined */
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    same += !memcmp(&P.t[1].tl, &tl0, sizeof tl0);
+    snprintf(why, sizeof why, "ended before it began: steps %d then %d, to redo %d then %d; begun: %d; the timeline as it was %d of 2", d0, d1, r0, r1, d2, same);
+    ok("REC_TL ended before it began leaves no step of undo, and what could be redone still can; begun, one undo takes it out", d1 == d0 && r0 == 1 && r1 == 1 && d2 == d0 + 2 && same == 2, why);
+    /* a row that holds its 64 items: refused, nothing changed, unless what is laid covers one whole */
+    rtl_fresh();
+    for (i = 0; i < 64; i++)
+        C(FC_ARR_LAY, 1, -1, 64 + i * 16, 16, 0, 0);
+    tl0 = P.t[1].tl;
+    new0 = C(FC_ARR_NEW, 1, -1, 0, 16, 0, 0);
+    rtl0 = C(FC_REC_TL, 1, -1, 0, 0, 0, 0);
+    same = !memcmp(&P.t[1].tl, &tl0, sizeof tl0) && !Q.rec && !Q.playing;
+    new1 = C(FC_ARR_NEW, 1, -1, 64, 16, 0, 0);
+    C(FC_ARR_SEEK, -1, -1, 80, 0, 1, 0);
+    rtl1 = C(FC_REC_TL, 1, -1, 0, 0, 0, 0);
+    laid = item_at(1, 80, &k);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "in an empty place: ARR_NEW %d, REC_TL %d, nothing changed %d; over an item: ARR_NEW %d, REC_TL %d, its item plays clip %d", new0, rtl0, same, new1, rtl1, laid);
+    ok("a row with all its 64 items: ARR_NEW and REC_TL refused where nothing gives way, taken over an item they cover", new0 == -1000 && rtl0 == -1000 && same && new1 == FD_NC && rtl1 == FD_NC + 1 && laid == rtl1, why);
+    /* the row filled while REC_TL waits: nothing of it, and that is told */
+    rtl_fresh();
+    n0 = q_rec_lost();
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    until16(4);
+    C(FC_REC_TL, 1, -1, 0, 0, 0, 0);
+    for (i = 0; i < 64; i++)
+        C(FC_ARR_LAY, 1, -1, 64 + i * 16, 16, 0, 0);
+    d0 = u_depth();
+    until16(20);
+    n1 = q_rec_lost(), d3 = u_depth() == d0 && q_rtl_track() == -1 && P.t[1].na == 64;
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* a linked item with no slot for its own copy (every slot marked by hand): no note written, told once a pass, and to the page */
+    rtl_fresh();
+    C(FC_ARR_LAY, 1, -1, 0, 64, 0, 0);
+    s0 = P.t[1].clip[0];
+    for (i = FD_NC; i < FD_NCA; i++)
+        P.t[1].clip[i].used = 1;
+    for (k = 0; k < 2; k++) {
+        C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        for (i = 0; i < 3; i++)
+            play(0.15, 0), C(FC_PAD, 1, -1, 60 + i, 100, 0, 0), play(0.1, 0), C(FC_PAD, 1, -1, 60 + i, 0, 0, 0);
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        if (!k)
+            n2 = q_rec_lost();
+    }
+    n3 = q_rec_lost(), nn = memcmp(&P.t[1].clip[0], &s0, sizeof s0) == 0;
+    bits = (int)w_state()[8] >> 20 & 7;
+    snprintf(why, sizeof why, "told %d; the row filled while it waited %d, nothing laid %d; a pass of three notes %d, another %d; the session clip untouched %d; the page's bits %d", n0, n1, d3, n2, n3, nn, bits);
+    ok("notes that found no room for a clip of their own are not written and are told once a Record pass, to the Move and the page", n1 == n0 + 1 && d3 && n2 == n1 + 1 && n3 == n2 + 1 && nn && bits == (n3 & 7), why);
+}
 static void test_arm(void)
 {
     char why[600];
@@ -3828,6 +3903,7 @@ static const struct { const char *name; void (*fn)(void); } TESTS[] = {
     { "jump", test_jump },
     { "recown", test_rec_own },
     { "rectl", test_rec_tl },
+    { "reclost", test_rec_lost },
     { "own", test_own },
     { "lanes_own", test_lanes_own },
     { "bake_fx", test_bake_fx },
