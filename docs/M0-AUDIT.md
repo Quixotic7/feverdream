@@ -19173,9 +19173,10 @@ Without the change they fail.
 `CLIP_LOOP` from step 256 or later on an audio track's empty clip left its loop on step 16 of its last page, one step long. An audio clip's loop stays on pages (531). A clip with a sound was never touched by it.
 Why: the step was cut to its page before it was kept within 0 to 255, so 256 became 255 afterwards. Beta 24 has it.
 - Its text promises 0 to 255, and a clip of notes takes a later step as 255. So does an audio track's now, first; then its page: the loop begins on page 16, 16 steps long.
-- A project saved with such a clip opens with the loop at the start of that page, a page long (`core/store.c`). The clip has no sound, so nothing that was heard changes. The file is written so at the next save. The
+- A project saved with such a clip opens with the loop at the start of that page, a page long (`core/store.c`): that
+  shape alone, so a clip of notes whose track was made an audio track keeps its loop. The clip has no sound, so nothing that was heard changes. The file is written so at the next save. The
   project's format stays 6.
-Tests: `cliptest` (an empty clip, one with a sound, one of notes; a file that has the broken loop, opened). Without the change it fails.
+Tests: `cliptest` (an empty clip, one with a sound, one of notes; a file that has the broken loop, opened; another loop kept). Without the change it fails.
 
 ## 642. A scene's row taken out, another clip launched, then undo and redo (`clip-fuzz` seed 2747; the owner, 20 December: fix it for beta 25)
 
