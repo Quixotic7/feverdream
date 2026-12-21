@@ -187,14 +187,14 @@ async function run() {
         if (e.data.link === "old") { link = "old"; say("THIS PAGE IS OLDER THAN THE ENGINE IT FOUND. RELOAD THE PAGE."); }      // a host of another protocol: nothing is sent to it (js/remote.js)
         else if (e.data.link) {                         // the engine over the socket: found, or out of reach (it plays on by itself)
           link = e.data.link;
-          if (link === "up") { epochOwn = 0; if (runSeen && e.data.run !== runSeen) { projectGone(); epochSeen = null; } runSeen = e.data.run; }      // (launched again since: its projects are numbered from one again, so the number says nothing, 599)
+          if (link === "up") { epochOwn = 0; if (runSeen && e.data.run !== runSeen) { bundlesLetGo(); projectGone(); epochSeen = null; } runSeen = e.data.run; }      // (launched again since: its projects are numbered from one again, so the number says nothing, 599)
           let anew = false;                             // found again: it is told again that this page listens, unless it was launched again since: then it has its own sound, until LISTEN is clicked (docs/M0-AUDIT.md 213)
           if (link === "up") { anew = lis.want && lis.run !== e.data.run; lis.host = e.data.run; if (anew) listenStop("quiet"); else if (lis.want) listenTell(); }
           say(link === "up" ? "CONNECTED TO THE ENGINE ON " + engineName() + ". THIS PAGE CONTROLS IT." + (anew ? " IT WAS STARTED AGAIN AND HAS ITS OWN SOUND. CLICK LISTEN TO HEAR IT HERE." : "") : "LOST THE ENGINE ON " + engineName() + ". IT PLAYS ON BY ITSELF. LOOKING FOR IT.");
         }
         // the project: whole, as its file's text, then the pieces that change. The page changes it only by sending commands
         if (e.data.snapshot) {                          // the project whole; another epoch is another project (opened, made new, the demo, a file loaded, wherever): what waited on the one before is forgotten (449)
-          if (e.data.epoch !== undefined) { if (e.data.epoch !== epochSeen) { if (epochSeen != null && performance.now() >= epochOwn && projectGone()) say("ANOTHER PROJECT WAS OPENED: WHAT WAS OPEN HERE WAS OF THE ONE BEFORE, AND IS SHUT."); epochOwn = 0; } epochSeen = e.data.epoch; }      // (one this page opened or made: forgotten as it did, 600)
+          if (e.data.epoch !== undefined) { if (e.data.epoch !== epochSeen) { if (epochSeen != null && performance.now() >= epochOwn) { bundlesLetGo(); if (projectGone()) say("ANOTHER PROJECT WAS OPENED: WHAT WAS OPEN HERE WAS OF THE ONE BEFORE, AND IS SHUT."); } epochOwn = 0; } epochSeen = e.data.epoch; }      // (one this page opened or made: forgotten as it did, 600)
           model = fromSnapshot(utf8.decode(e.data.snapshot));
           if (e.data.rev !== undefined) model.rev = e.data.rev;     // (the revision it stands at: a command's answer is shown once the copy reaches its own)
         }
@@ -217,12 +217,12 @@ async function run() {
         if (e.data.project) gotProject(e.data.project, e.data.why);
         if (e.data.loaded !== undefined) {
           clipForgotten();      // (the engine forgets the clip it held with the project: 366)
-          const back = e.data.why === "restore";
+          const back = e.data.why === "restore", b = bundleTake(e.data.why);      // (its own sounds, if it came with any: refused, they are let go, 634)
           if (e.data.loaded) {
             projectGone(); openedHere(Infinity);
             trackOneFirst();
             if (!back) dropSamples();                   // another project: the sound files loaded into the last one do not belong to it
-            if (!back && bundleIn) feedBundle(bundleTake());       // one opened with its sounds: they go in now
+            if (b) feedBundle(b);       // one opened with its sounds: they go in now
             const nb = e.data.notes | 0;                // what could not be brought across as it was
             say(nb & 16 ? "OPENED. IT IS MORE THAN " + (engine ? engineName() : "THIS ENGINE") + " CAN PLAY AT ONCE, SO SOME OF ITS EFFECTS ARE SWITCHED OFF. THEY ARE STILL IN IT: TAKE SOMETHING OUT AND SWITCH THEM ON AGAIN."
               : nb & 2 ? "OPENED, BUT IT HOLDS DEVICES THIS VERSION DOES NOT KNOW, AND NOT ALL COULD BE KEPT. SAVE IT UNDER ANOTHER NAME."

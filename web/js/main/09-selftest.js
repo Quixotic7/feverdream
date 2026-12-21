@@ -3338,7 +3338,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       // a project opened here with its own sounds, read slower than its epoch comes
       select(t, 0); slow(60); await loadFile(file("STAYS600.wav")); await till(() => holds("STAYS600")); await wait(200);
       const text = new TextDecoder().decode(await stProject()), ref = /"((?:page|proj)[^"]*STAYS600[^"]*)"/.exec(text), next = text.split(ref ? ref[1] : "?").join("proj:OWN600.wav"), data = new TextEncoder().encode(next);
-      slow(600); bundleIn = { model: fromSnapshot(next), sounds: new Map([["OWN600.wav", new Uint8Array(wav)]]) }; node.port.postMessage({ load: data, name: "OWN600", why: "file" }, [data.buffer]);
+      slow(600); bundlesIn.set("file", { model: fromSnapshot(next), sounds: new Map([["OWN600.wav", new Uint8Array(wav)]]) }); node.port.postMessage({ load: data, name: "OWN600", why: "file" }, [data.buffer]);
       out.ownSounds = !!ref && await till(() => /^OPENED WITH 1 SOUND FROM ITS OWN FOLDER\.$/.test(heard())) && [...userSamples.values()].some((q) => q.name === "OWN600");
     } finally { if (own) Object.defineProperty(ac, "decodeAudioData", own); else delete ac.decodeAudioData; micOpen = mic0; putSound = put0; mic = null; }
     out.ok = ["lands", "came", "file", "fileSaid", "kit", "mic", "letGo", "ownSounds"].every((k) => out[k] === true);
@@ -3495,6 +3495,35 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     st[8] = was; recLostSeen.of = undefined; recLostWatch();
     out.ok = ["quiet", "said", "once", "again", "other", "rest"].every((q) => out[q]);
     window.fdSelfTest.lost617Result = out; console.log("NOTES THAT FOUND NO ROOM page check", JSON.stringify(out));
+    return out;
+  },
+  // A zip's sounds go into the project they came with and no other (docs/M0-AUDIT.md 634), by the picker itself: two zips asked for before the first has opened
+  // and the second refused; a refused zip, then another file and another project; a project made while a zip waits. -> fdSelfTest.zip634Result
+  zip634: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, till = async (f, ms = 6000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await wait(30); return !!f(); };
+    const snd = new Float32Array(4410).map((_, i) => Math.sin(i / 9) * 0.5), wav = new Uint8Array(wavFloat(snd)), holds = (n) => [...userSamples.values()].some((q) => q.name === n), none = () => !bundlesIn.size;
+    const pick = (data, name) => { const d = new DataTransfer(); d.items.add(new File([data], name)); projPicker.files = d.files; projPicker.dispatchEvent(new Event("change")); };
+    const port = node.port, post = port.postMessage, held = [], got = [], on = (e) => { if (e.data.loaded !== undefined) got.push(e.data.loaded); }; port.addEventListener("message", on);
+    const hold = () => { held.length = 0; port.postMessage = (m, x) => (m.load ? held.push([m, x]) : post.call(port, m, x)); }, free = () => { port.postMessage = post; held.splice(0).forEach((q) => post.apply(port, q)); };
+    const answered = async (n) => { await till(() => got.length >= n); await wait(500); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    try {
+      projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(500);
+      const t = model.tracks.findIndex((q) => q.type === 2); select(t, 0); await wait(200);
+      await loadFile({ name: "BASE634.wav", arrayBuffer: async () => wav.buffer.slice(0) }); await till(() => holds("BASE634")); await wait(200);
+      const text = new TextDecoder().decode(await stProject()), ref = /"((?:page|proj)[^"]*BASE634[^"]*)"/.exec(text), named = (n) => text.split(ref ? ref[1] : "?").join("proj:" + n + ".wav"), bytes = (s) => new TextEncoder().encode(s);
+      const zip = (n, s) => new Blob(zipParts([{ name: "p/project.json", data: bytes(s) }, { name: "p/sounds/" + n + ".wav", data: wav }])), good = zip("OWN634", named("OWN634")), bad = zip("WRONG634", named("WRONG634").replace('"feverdream":', '"nodream":'));
+      hold(); pick(good, "own.zip"); await till(() => held.length === 1); pick(bad, "wrong.zip"); await till(() => held.length === 2); await wait(60); free(); await answered(2);
+      out.answers = !!ref && JSON.stringify(got) === "[true,false]"; out.own = holds("OWN634"); out.wrong = !holds("WRONG634"); out.none = none();
+      pick(bad, "wrong.zip"); await answered(3); out.refused = got[2] === false && none() && !holds("WRONG634");
+      pick(bytes(named("PLAIN634")), "plain.json"); await answered(4); out.next = got[3] === true && !holds("WRONG634") && !holds("OWN634");
+      pick(bad, "wrong.zip"); await answered(5); projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(700); out.demo = !holds("WRONG634");
+      hold(); pick(good, "own.zip"); await till(() => held.length === 1); projectReplaced("w_demo", "THE DEMO PROJECT"); out.made = none(); await wait(1100);
+      pick(good, "own.zip"); await till(() => held.length === 2); { const e = epochSeen; send("w_demo"); await till(() => epochSeen !== e); await wait(60); } out.elsewhere = none();
+    } finally { port.postMessage = post; port.removeEventListener("message", on); }
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["answers", "own", "wrong", "none", "refused", "next", "demo", "made", "elsewhere"]; out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.zip634Result = out; console.log("A ZIP'S SOUNDS page check", JSON.stringify(out));
     return out;
   },
   // Cmd+E and Cmd+D (docs/M0-AUDIT.md 608): Cmd+E splits the chosen item at the playhead, only inside it; several at once in one step of undo, those it is not inside left;
@@ -5062,7 +5091,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
