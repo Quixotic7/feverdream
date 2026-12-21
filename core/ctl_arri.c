@@ -162,11 +162,7 @@ static void sel_none(void) { C.arr_nsel = 0, C.ak_on = 0; }
 static void sel_one(int row, int at)
 {
     C.arr_nsel = 1, C.arr_sel[0].row = (int8_t)row, C.arr_sel[0].at = at, C.ak_on = 0;
-    C.arr_ch = row;
-    if (row < FD_NT && row != C.trk)
-        C.trk = row, C.bank = row / 4;
-    else if (row >= FD_NT)
-        C.strk = row - FD_NT;
+    arr_choose(row);
 }
 static void sel_toggle(int row, int at)
 {
@@ -215,15 +211,18 @@ void arri_notes(int row, int at)
         return;
     sel_one(row, at);
     if (row >= FD_NT) {                                           /* a return's or the master's clip: their steps, as among the returns */
-        cmd(FC_LAUNCH, rowh(row), tl->arr[i].clip % FD_NCA, 4, 0, 0, 0);
+        if (!cmd(FC_SCLIP, -1, -1, row - FD_NT, 2, tl->arr[i].clip, 0))     /* (chosen, one of the timeline's own too, which LAUNCH does not take: 652) */
+            return;
+        C.spage[rowh(row)] = 0;
         arr_to_note();
         return;
     }
     if (tl->arr[i].clip >= FD_NC)
-        C.oclip[row] = (uint8_t)(tl->arr[i].clip + 1);
+        oc_open(row, tl->arr[i].clip);
     else {
-        C.oclip[row] = 0;
-        cmd(FC_LAUNCH, row, tl->arr[i].clip, 4, 0, 0, 0);       /* chosen, not launched */
+        oc_none();
+        if (!cmd(FC_LAUNCH, row, tl->arr[i].clip, 4, 0, 0, 0))  /* chosen, not launched */
+            return;
     }
     C.spage[row] = 0;
     arr_to_note();
@@ -481,7 +480,7 @@ void arri_pad_up(int pad)
                     if (n > 1 ? 1 : (C.arr_sel[k].row == C.ah_row && C.arr_sel[k].at == C.ah_at))
                         C.arr_sel[k].at += C.ah_dt, C.arr_sel[k].row = (int8_t)(C.arr_sel[k].row + C.ah_dr);
                 if (C.arr_nsel == 1)
-                    C.arr_ch = C.arr_sel[0].row;
+                    arr_choose(C.arr_sel[0].row);
             }
             C.pop = POP_NONE;
         } else if (!C.ah_used && !C.ah_held) {                    /* a quick click: for the double click */
@@ -524,8 +523,6 @@ void arri_tick(void)
             lay_show(1);
         }
     }
-    if (C.acb_wait && !c_arr())
-        C.acb_wait = 0;
 }
 
 /* ------------------------------------------------------------------ what else a held item takes: the wheel, Plus / Minus, Left / Right, a step */
@@ -932,8 +929,8 @@ int arri_shift_step(int i)
         return 1;
     }
     if (i == 13) {                                                /* a new empty clip, a bar, at the playhead on the chosen row (613) */
-        if (arrcmd(FC_ARR_NEW, rowh(C.arr_ch), Q.apos, 16, 0, 0, -1, 0, 0))
-            new_laid(C.arr_ch, Q.apos);
+        if (arrcmd(FC_ARR_NEW, rowh(c_arr_row()), Q.apos, 16, 0, 0, -1, 0, 0))
+            new_laid(c_arr_row(), Q.apos);
         return 1;
     }
     if (JOB[i]) {

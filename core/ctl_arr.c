@@ -163,6 +163,29 @@ static void view_to(int at)
     C.arr_at = clampi(at, 0, end > span() ? end - span() : 0);
     moved();
 }
+static int g_row = -1;                                          /* the row chosen as the arranger was last open */
+static int g_trk = -1;                                          /* the chosen track as the arranger last knew it: another since was chosen by the page */
+int c_arr_row(void) { return C.arr_sx ? FD_NT + C.arr_sx - 1 : C.trk; }
+void arr_choose(int row)
+{
+    if (row != c_arr_row())                                       /* a lane's hold ends with its row: the next change is a step of undo of its own (655) */
+        C.ln_hs = C.ln_hp = -1, C.rp_on = 0, C.ln_did = 0;
+    if (row >= FD_NT)
+        C.arr_sx = 1 + (row - FD_NT) % 3, C.strk = (row - FD_NT) % 3;
+    else {
+        C.arr_sx = 0;
+        if (row != C.trk)
+            C.trk = row, C.bank = row / 4;
+    }
+    g_trk = C.trk;
+}
+static void come_in(int sx)                                     /* into the arranger by any way: its row is the chosen track, or the strip whose own page it comes from (sx) */
+{
+    C.arr_sx = sx, g_trk = C.trk;
+    if (c_arr_row() != g_row && (c_arr_row() < C.arr_row || c_arr_row() >= C.arr_row + 4))     /* (another row than it was left on: shown; the same: the view as it was left) */
+        C.arr_row = c_arr_row() / 4 * 4;
+    C.arr_fol = 1;
+}
 void arr_hold_tick(void);
 void arr_tick(void)
 {
@@ -171,13 +194,20 @@ void arr_tick(void)
     if (strcmp(proj, st_project_name())) {                        /* another project: its own loop, from its start */
         snprintf(proj, sizeof proj, "%s", st_project_name());
         C.arr_lpa = C.arr_lpn = 0, C.arr_at = 0, C.arr_fol = 1, C.sm_from = 0;
+        C.oc_c = 0, C.arr_nsel = 0;
     }
     if (P.loop_n)                                                 /* the loop as it is, wherever it was set: kept for Loop's click while it is off */
         C.arr_lpa = (int)P.loop_a, C.arr_lpn = (int)P.loop_n;
-    if (!c_arr()) {                                               /* left with something down: it is let go here, its release is another view's */
+    if (!c_arr()) {                                               /* left: a paste that waited is off, what was copied stays copied (653); and left with something down: it is let go here, its release is another view's */
+        g_trk = C.trk, C.acb_wait = 0;
         C.arr_pdown = 0, C.ah_on = C.ah_cancel = C.ak_on = 0, C.ln_hs = C.ln_hp = -1, C.rp_on = 0;
         return;
     }
+    if (C.trk != g_trk) {                                         /* a track chosen on the page: the row moves to it, its bank with it */
+        g_trk = C.trk, C.ln_hs = C.ln_hp = -1, C.rp_on = 0, C.ln_did = 0;
+        come_in(0);
+    }
+    g_row = c_arr_row();
     arr_hold_tick();
     arri_tick();
     if (Q.playing && C.arr_fol && !in_view(p))                    /* a screen at a time */
@@ -204,13 +234,12 @@ static void place_said(void)                                      /* "Arranger, 
     arr_bar_say(Q.apos, w, sizeof w);
     say("Arranger, %s", w);
 }
+void arr_from_note(void) { come_in(C.sview && C.mode == MODE_NOTE ? 1 + C.strk : 0); }     /* the Session button's click in Note Mode, before the mode turns */
 void arr_enter(void)                                              /* a press on ARRANGE (decided 2) */
 {
-    C.sarr = 0, C.arr = 1, C.spg = SP_CLIP;
+    C.sarr = 0, C.arr = 1, C.spg = SP_CLIP, C.sview = 0;
     C.sbelt_until = 0;
-    if (C.arr_ch < 0 || C.arr_ch > FD_NT + 2)
-        C.arr_ch = C.trk;
-    C.arr_fol = 1;
+    come_in(0);
     say_view();
 }
 void arr_out(void)                                                /* Back, at the end of everything: out to SESSION, the clips */
@@ -232,11 +261,9 @@ void arr_shortcut(void)
         return;
     }
     C.sm_mode = C.mode, C.sm_arr = C.arr, C.sm_sview = C.sview, C.sm_mixer = C.mixer, C.sm_spg = C.spg, C.sm_from = 1;
+    arr_from_note();
     view_reset();
     C.mode = MODE_SESSION, C.arr = 1, C.sarr = 0, C.sview = 0, C.mixer = 0, C.mixbank = 0, C.spg = SP_CLIP;
-    if (C.arr_ch < 0 || C.arr_ch > FD_NT + 2)
-        C.arr_ch = C.trk;
-    C.arr_fol = 1;
     arr_tick();
     place_said();
 }
@@ -245,15 +272,13 @@ void arr_to_note(void)
 {
     view_reset();
     C.mode = MODE_NOTE;
-    if (C.arr_ch >= FD_NT) {                                      /* a return or the master chosen: the returns and the master, that one chosen (answer 2) */
-        C.sview = 1, C.strk = C.arr_ch - FD_NT;
+    if (C.arr_sx) {                                               /* a return or the master chosen: the returns and the master, that one chosen (answer 2) */
+        C.sview = 1, C.strk = C.arr_sx - 1;
         if (!C.sxin[C.strk]) C.sxin[C.strk] = 1, C.sxsel[C.strk] = (uint8_t)c_sx_box_at(C.strk, c_sx_first(C.strk));
         sx_page_say(C.strk);
         return;
     }
     C.sview = 0;
-    if (C.arr_ch != C.trk)
-        C.trk = C.arr_ch, C.bank = C.trk / 4;
     C.tpop_until = C.now + 1000u, C.tpop_trk = C.trk;              /* (the track popup, as a track chosen shows it) */
     say("Track %d, %s, %s", C.trk + 1, T()->name, FD_TYPE_NAME[T()->type]);
 }
@@ -315,13 +340,10 @@ void arr_plus_minus(int d)                                        /* the rows in
 }
 static void row_choose(int row)
 {
-    C.arr_ch = row;
+    arr_choose(row);
     if (row < FD_NT) {
-        if (row != C.trk)
-            C.trk = row, C.bank = row / 4;
         say("Track %d, %s", row + 1, P.t[row].name);
     } else {
-        C.strk = row - FD_NT;
         say("%s", sx_name(row - FD_NT));
     }
 }
@@ -332,7 +354,7 @@ void arr_track_btn(int i, int down)
     int row = C.arr_row + i;
     if (!down) {
         if (b->down && !b->used && !b->held && row <= FD_NT + 2) {
-            if (row != C.arr_ch)
+            if (row != c_arr_row())
                 row_choose(row);
             else {                                                /* a second click: that row back to the arrangement, from the playhead (decided 13; ARR_BACK t, 609) */
                 char w[16], a[16];
@@ -628,4 +650,34 @@ void arr_hold_tick(void)
         if (!C.loop.used)
             pages_said();
     }
+}
+
+/* ------------------------------------------------------------------ an item's own clip, open in Note Mode (its notes, 622): one at a time. Everything asks c_oclip for it. It is let go when it is not what
+ * is in hand any more: another track or clip chosen by any way, another project, or no item of the track's timeline playing its slot, asked before
+ * and after every event and each tick, so that a slot taken again by another item is never taken for it (651) */
+int c_oclip(int t) { return C.oc_c && t == C.oc_t ? C.oc_c : -1; }
+void oc_open(int t, int c) { C.oc_t = t, C.oc_c = c, C.oc_sel = P.t[t & (FD_NT - 1)].clip_sel; }
+void oc_none(void) { C.oc_c = 0; }
+void oc_watch(void)
+{
+    const int t = C.oc_t & (FD_NT - 1);
+    int i;
+    if (!C.oc_c)
+        return;
+    if (C.trk != t || P.t[t].clip_sel != C.oc_sel) {
+        C.oc_c = 0;
+        return;
+    }
+    for (i = 0; i < P.t[t].na; i++)
+        if (P.t[t].arr[i].clip == C.oc_c)
+            return;
+    C.oc_c = 0;                                                   /* its item is gone: the track's chosen session clip in its place, shown and said */
+    if (C.mode != MODE_NOTE || c_lo() != t)
+        return;
+    memset(C.step, 0, sizeof C.step);                             /* (a step held was the other clip's) */
+    if (C.spage[t] >= c_clip()->pages)
+        C.spage[t] = c_clip()->pages > 0 ? c_clip()->pages - 1 : 0;
+    C.ghost = 0;
+    toast("CLIP GONE", "");
+    say("That clip is gone from the timeline. Clip %d shown", P.t[t].clip_sel + 1);
 }

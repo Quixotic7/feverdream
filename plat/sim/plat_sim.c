@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "cmd.h"
 #include "core.h"
@@ -222,6 +223,36 @@ int main(int argc, char **argv)
                 fails++;
             }
             said[0] = 0;
+        } else if (!strcmp(cmd, "cost")) {              /* cost NAME [MAX]: the slowest of 200 frames drawn and of 200 ticks of the controls (with their lights), as things stand, in
+                                                           microseconds of this machine; MAX: a frame may take no more, or the run fails (657) */
+            struct timespec t0, t1;
+            long fr = 0, tk = 0, u;
+            int i, tries;
+            for (tries = 0; tries < 3; tries++) {       /* (the best of three runs: another program's work is not ours) */
+                long f1 = 0, k1 = 0;
+                for (i = 0; i < 200; i++) {
+                    clock_gettime(CLOCK_MONOTONIC, &t0), now++, fd_ui_step(now), clock_gettime(CLOCK_MONOTONIC, &t1);
+                    u = (t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000L, k1 = u > k1 ? u : k1;
+                    clock_gettime(CLOCK_MONOTONIC, &t0), fd_frame(screen, now), clock_gettime(CLOCK_MONOTONIC, &t1);
+                    u = (t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000L, f1 = u > f1 ? u : f1;
+                }
+                fr = !tries || f1 < fr ? f1 : fr, tk = !tries || k1 < tk ? k1 : tk;
+            }
+            printf("cost %-18s frame %ld us, controls %ld us\n", a, fr, tk);
+            if (atoi(b) && fr > atoi(b)) {
+                printf("FAIL line %d: a frame took %ld us, more than %s\n", ln, fr, b);
+                fails++;
+            }
+        } else if (!strcmp(cmd, "items") || !strcmp(cmd, "notes") || !strcmp(cmd, "chosen")) {
+            /* the project itself (650): items T N: T's timeline holds N items (T 9 to 11 a strip's); notes T C N: clip C of track T, from 0, holds N notes; chosen T C: clip C is
+             * chosen on T */
+            const int tt = atoi(a) <= 8 ? atoi(a) - 1 : FD_NT + atoi(a) - 9;
+            const int got = !strcmp(cmd, "items") ? m_tl(&P, tt)->na : !strcmp(cmd, "notes") ? P.t[tt & 7].clip[atoi(b) % FD_NCA].nn : tt < FD_NT ? P.t[tt].clip_sel : P.ssel[tt - FD_NT];
+            const int want = atoi(!strcmp(cmd, "notes") ? c : b);
+            if (got != want) {
+                printf("FAIL line %d: %s %s %s is %d, expected %d\n", ln, cmd, a, b, got, want);
+                fails++;
+            }
         } else if (!strcmp(cmd, "changed")) {           /* what a page would be sent again since this was last asked: - (nothing), all, project, track:N, arr:N, clip:N.M, with commas between */
             fd_dirty q;
             char got[400] = "";
@@ -279,12 +310,13 @@ int main(int argc, char **argv)
                 sscanf(line, "%*s %*s %*s %*s %d %f", &pos, &pv);
                 fd_test_cmd2(FC_ARR_LANE, atoi(b) - 1, -1, 0, atoi(c), pos, pv, 0);
             }
+            else if (!strcmp(a, "seq")) fd_test_cmd(FC_SEQ_TYPE, atoi(b) - 1, -1, atoi(c), 0);      /* page seq T A: track T's sequencer, 0 STEP, 1 LANES, 2 TUMBLE (654) */
             else if (!strcmp(a, "type")) fd_test_cmd(FC_TRACK_TYPE, atoi(b) - 1, -1, atoi(c), 0);      /* page type T A: track T made a 0 synth, 1 sampler, 2 kit, 3 audio (620) */
-            else if (!strcmp(a, "arr") || !strcmp(a, "own")) {      /* page arr T C BAR BARS NAME: clip C of T (9 to 11 the returns and the master) named and laid from that bar; page own T BAR: the item there made its own (620) */
+            else if (!strcmp(a, "arr") || !strcmp(a, "own") || !strcmp(a, "link")) {      /* page arr T C BAR BARS NAME: clip C of T (9 to 11 the returns and the master) named and laid from that bar; page own T BAR: the item there made its own (620) */
                 char d4[32] = "", e4[32] = "", n4[32] = "";
                 const int tt = atoi(b) <= 8 ? atoi(b) - 1 : 8 + atoi(b) - 9;
                 sscanf(line, "%*s %*s %*s %*s %31s %31s %31[^#\n]", d4, e4, n4);
-                if (!strcmp(a, "own")) fd_test_cmd2(FC_ARR_EDIT, tt, -1, (atoi(c) - 1) * 16, 6, 0, 0, 0);
+                if (!strcmp(a, "own") || !strcmp(a, "link")) fd_test_cmd2(FC_ARR_EDIT, tt, -1, (atoi(c) - 1) * 16, a[0] == 'o' ? 6 : 7, 0, 0, 0);     /* (page link T BAR: linked again) */
                 else {
                     fd_test_cmd2(FC_CLIP_NAME, tt, atoi(c) - 1, 0, 0, 0, 0, n4);
                     fd_test_cmd2(FC_CLIP_LEN, tt, atoi(c) - 1, atoi(e4) * 16 > 256 ? 256 : atoi(e4) * 16, 0, 0, 0, 0);      /* (as long as it is laid the first time) */

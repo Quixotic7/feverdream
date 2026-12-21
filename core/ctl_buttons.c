@@ -331,6 +331,8 @@ static void on_cc(int cc, int v)
             } else if (C.toggle.down && !C.toggle.used && !C.toggle.held) {    /* a quick click: the mode, at its release */
                 C.mixbank = 0;
                 view_reset();
+                if (C.mode == MODE_NOTE && C.arr)       /* back to the arranger: its row the chosen track, or the strip whose page this is (650) */
+                    arr_from_note();
                 C.mode = C.mode == MODE_NOTE ? MODE_SESSION : MODE_NOTE;
                 if (C.mode == MODE_SESSION && C.arr)    /* back to the arranger from where its Session button went, a return's too (620; answer 2) */
                     C.sview = 0;
@@ -809,11 +811,13 @@ void c_midi(const uint8_t p[4])
     const int ev0 = g_ev, hush0 = g_hush;               /* (inside an FM-1 event, what it forwards: part of that event, 477; the Move alone: 0, 0) */
     sx_target_sweep();                                  /* (before and after every event: 284) */
     lo_watch();
+    oc_watch();
     g_ev = 1, g_hush = ev0 ? hush0 : 0;                 /* (one event of the surface: a refusal in it said once, and nothing after it: 465) */
     c_midi_in(p);
     g_ev = ev0, g_hush = ev0 ? g_hush : 0;
     sx_target_sweep();
     lo_watch();
+    oc_watch();
 }
 static void c_midi_in(const uint8_t p[4])
 {
@@ -936,6 +940,7 @@ void c_tick(uint32_t now)
     rec_watch();
     rnew_watch();
     afol_watch();
+    oc_watch();
     arr_tick();
     arrr_tick();
     if (C.sm_wait && now - C.sm_up > FD_DOUBLE_MS) {    /* Shift + a single click of Session, the window passed with no second press: what it did before (clash 6) */

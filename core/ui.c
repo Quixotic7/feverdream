@@ -4288,7 +4288,7 @@ static void arr_grid(gfx *s)
         if (row > FD_NT + 2)
             continue;
         n = c_arr_items(row, v, FD_NARR * 2);
-        if (row == C.arr_ch) g_hl(s, 0, y + rh / 2, 128, 1);       /* the chosen row: a whole line; the others dots */
+        if (row == c_arr_row()) g_hl(s, 0, y + rh / 2, 128, 1);       /* the chosen row: a whole line; the others dots */
         else g_dots(s, 0, y + rh / 2, 128, 8);
         for (i = 0; i < n; i++) {
             const arr_vi *it = &v[i];
@@ -4345,7 +4345,7 @@ static void arr_grid(gfx *s)
 }
 static void arr_header(gfx *s)
 {
-    const int x0 = 77, sl = c_arr_songlen(), row = C.arr_ch >= 0 && C.arr_ch <= FD_NT + 2 ? C.arr_ch : C.trk;
+    const int x0 = 77, sl = c_arr_songlen(), row = c_arr_row();
     arr_vi v[FD_NARR * 2];
     const int nv = c_arr_items(row, v, FD_NARR * 2);
     const double f = 50.0 / (double)sl;

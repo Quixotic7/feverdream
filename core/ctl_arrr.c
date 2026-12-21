@@ -67,7 +67,7 @@ int arrr_record(void)                                           /* Record presse
     }
     if (!from_arr())
         return 0;
-    if (c_arr() && C.arr_ch >= FD_NT) {                           /* a return's or the master's row: Record on, for its knobs and lanes */
+    if (c_arr() && c_arr_row() >= FD_NT) {                           /* a return's or the master's row: Record on, for its knobs and lanes */
         cmd(FC_RECORD, -1, -1, !Q.rec, 0, 0, 0);
         say(Q.rec ? "Record on" : "Record off");
         return 1;
@@ -93,7 +93,7 @@ int arrr_record(void)                                           /* Record presse
 }
 int arrr_play(void)                                             /* Play from a stop with Record on, come from the arranger, over nothing: the new clip starts the clock. 1: taken */
 {
-    if (Q.playing || q_counting() || !Q.rec || !from_arr() || (c_arr() && C.arr_ch >= FD_NT) || !c_rec_takes(C.trk))
+    if (Q.playing || q_counting() || !Q.rec || !from_arr() || (c_arr() && c_arr_row() >= FD_NT) || !c_rec_takes(C.trk))
         return 0;
     if (over_item()) {
         if (c_arr_away(C.trk))

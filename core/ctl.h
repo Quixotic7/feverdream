@@ -217,9 +217,10 @@ typedef struct {
     /* The arranger on the Move (docs/mockups/arranger-move/NOTES.md, M0-AUDIT 620). sarr: Session Mode's wheel stands on ARRANGE, the box
      * before SESSION, which waits for a press; arr: Session Mode's page is the arranger (the Session button comes back to it); at: the
      * first place on the pads, in 64ths of a bar's sixteenth (a quarter of a sixteenth); zoom: what a pad is, AZ_*; row: the first row
-     * on the pads (0, 4, 8: tracks 1 to 4, 5 to 8, the returns and the master); ch: the chosen row (0..7 a track, 8..10 a strip); fol:
+     * on the pads (0, 4, 8: tracks 1 to 4, 5 to 8, the returns and the master); sx: the row chosen is a strip's, one more than it; 0: it is the chosen track's, C.trk, and no
+     * other (c_arr_row, 650); fol:
      * the view follows the playhead a screen at a time */
-    int sarr, arr, arr_row, arr_ch, arr_fol;
+    int sarr, arr, arr_row, arr_sx, arr_fol;
     int32_t arr_at;
     int arr_lpa, arr_lpn;              /* the song's last loop, kept while it is off (sixteenths): Loop brings it back */
     int arr_zoom;
@@ -231,8 +232,7 @@ typedef struct {
     /* the arranger's items (622): the chosen ones, by row and first sixteenth; the header's name for a second; an item or an empty pad held
      * (ah_on 1, 2): its pad, row, place, how far the wheel and Plus / Minus have taken it, whether the hold window passed, called off by Back;
      * a knob of the chosen item turned and not let go (ak_on 1 START .. 4 CLIP) and its value; the clipboard ARR_GROUP holds (acb), its first
-     * row, the item copied (blinking) and a paste waiting; an empty pad's clips to lay (al_*); a track's own clip open in Note Mode (oclip,
-     * one more than it); what a CLIP card draws */
+     * row, the item copied (blinking) and a paste waiting; an empty pad's clips to lay (al_*); what a CLIP card draws */
     struct { int8_t row; int at; } arr_sel[256];
     int arr_nsel;
     char arr_tag[16];
@@ -240,7 +240,10 @@ typedef struct {
     int ah_on, ah_pad, ah_row, ah_at, ah_dt, ah_dr, ah_used, ah_held, ah_cancel, ak_on, ak_val;
     int acb_fresh, acb, acb_row, acb_wait, acb_mrow, acb_mat;
     int al_n, al_cur, al_len;
-    uint8_t al_list[16], oclip[FD_NT];
+    uint8_t al_list[16];
+    /* an item's own clip open in Note Mode (c_oclip, 650): its track, its slot (0 none: an own clip's is 16 or more), and the session clip the track
+     * had chosen as it was opened */
+    int oc_t, oc_c, oc_sel;
     int arr_cpic, arr_cpicn, arr_cpicat, arr_cpicrow, arr_nmrow, arr_nmclip;
     char arr_cname[16];
     /* the chosen row's lanes (623): open, the one shown; a step or a pad held (ln_hs, ln_hp: which, -1 none), whether this hold has changed
@@ -388,6 +391,8 @@ int c_arr_laning(void);                         /* the chosen row's lanes are op
 int c_arr_lane(arr_lane *o);                    /* the one shown; 0 none */
 float c_arr_lane_at(const arr_lane *l, float p16, int *has);     /* what it holds there, 0..1 of its range */
 int c_arr_lane_pts(const arr_lane *l, int *at, float *v, int max);       /* its points in order: the last before the pads' bars to the first after */
+int c_arr_row(void);                            /* the chosen row: 0..7 the chosen track, 8..10 a strip */
+int c_oclip(int t);                             /* the item's own clip open on track t in Note Mode, 16 to 79; -1 none */
 int c_arr(void);                                /* 1: the arranger has the surface (Session Mode's page, nothing over it) */
 int c_arr_pages(void);                          /* 1: Loop held in the arranger: the steps are the whole song, a screenful each */
 void c_arr_words(char *out, int cap);           /* the arranger at rest, in words */

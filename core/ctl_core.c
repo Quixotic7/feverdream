@@ -38,7 +38,7 @@ int c_ssview(void);
 int c_lo(void) { const int s = c_sx_strip(); return s >= 0 ? FD_NT + s : c_ssview() ? FD_NT + C.strk % 3 : C.trk; }     /* (in Session Mode too, on a strip's page: its steps are its clip's, 236; 256; Session Mode among the returns: the chosen return, whose clips the columns show, BETA-18-REVIEW A7, 289) */
 /* where a refusal on the lane owner says it is: "ON A RETURN", "ON THE MASTER" (the owner's words: never "strip"; 260) */
 const char *c_lo_on(void) { const int lo = c_lo(); return lo >= FD_NT + 2 ? "ON THE MASTER" : "ON A RETURN"; }
-int c_lo_sel(int lo) { return lo >= FD_NT ? P.ssel[(lo - FD_NT) % 3] % FD_NCA : C.oclip[lo & (FD_NT - 1)] ? C.oclip[lo & (FD_NT - 1)] - 1 : P.t[lo].clip_sel; }     /* (a track's own clip open from the arranger: 622) */     /* (a strip's timeline-only clip chosen on the page: 519) */
+int c_lo_sel(int lo) { return lo >= FD_NT ? P.ssel[(lo - FD_NT) % 3] % FD_NCA : c_oclip(lo) >= 0 ? c_oclip(lo) : P.t[lo].clip_sel; }     /* (a track's own clip open from the arranger: 622) */     /* (a strip's timeline-only clip chosen on the page: 519) */
 fd_clip *c_trk_clip(void) { return &T()->clip[c_lo_sel(C.trk) % FD_NCA]; }
 fd_clip *c_clip(void) { const int lo = c_lo(); return lo >= FD_NT ? &P.sclip[lo - FD_NT][c_lo_sel(lo)] : c_trk_clip(); }
 int c_shift(void) { return C.shift.down || C.shift_latch || C.toggle.down; }
@@ -967,6 +967,8 @@ int cmd(int op, int t, int c, int a, int b, int d, float v)
     const char *const was = g_keep;
     int ok;
     g_keep = 0;
+    if (op == FC_LAUNCH && c >= 0 && c_oclip(t) >= 0)     /* a clip of the session chosen or launched on its track: the own clip open is let go, the same slot chosen again too (651) */
+        oc_none();
     ok = cmdq(op, t, c, -1, a, b, d, v, 0, 0);
     g_keep = was;
     if (!ok)
@@ -990,7 +992,7 @@ int sx_fx(int s, int op, int pl, float v)
  * what a refusal means */
 int param(int t, int dv, int id, float v, int step)
 {
-    const int clipval = (dv == DV_SEQ && id >= CL_SPEED) || (dv == DV_SOUND && P.t[t & (FD_NT - 1)].type == TY_AUDIO), ok = cmdq(FC_PARAM_SET, t, step >= 0 || (clipval && t < FD_NT && C.oclip[t]) ? c_lo_sel(t) : -1, dv, id, step, 0, v, 0, 0);
+    const int clipval = (dv == DV_SEQ && id >= CL_SPEED) || (dv == DV_SOUND && P.t[t & (FD_NT - 1)].type == TY_AUDIO), ok = cmdq(FC_PARAM_SET, t, step >= 0 || (clipval && t < FD_NT && c_oclip(t) >= 0) ? c_lo_sel(t) : -1, dv, id, step, 0, v, 0, 0);
     if (ok && g_keep && (step >= 0 || clipval)) {
         if (g_keep_once)
             C.edit_open = 1;
