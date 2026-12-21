@@ -851,7 +851,7 @@ void c_more_set(int v)
     C.set_grab = v & 3, C.set_recq = v >> 2 & 1, C.set_metro = (v >> 3 & 3) % 3, C.set_count = (v >> 5 & 3) % 3, C.set_clock = v >> 7 & 1, C.set_fm1 = v >> 9 & 1, C.set_wheel = v >> 10 & 1, C.set_song = v >> 11 & 1;
     q_rec_quant(C.set_recq), d_click_level(C.set_metro), q_count_in(C.set_count), q_clock_out(C.set_clock), fd_host_fm1 = C.set_fm1;
 }
-int setup_read(int row) { return row == ST_ABOUT || row == ST_BETA || (row == ST_SOUND && !fd_sound_held()); }     /* only a reading (SOUND while nothing keeps the Move quiet: a press then lets nothing go) */
+int setup_read(int row) { return row == ST_BATTERY || row == ST_ABOUT || row == ST_BETA || (row == ST_SOUND && !fd_sound_held()); }     /* only a reading (SOUND while nothing keeps the Move quiet: a press then lets nothing go) */
 int setup_n(int row) { return row == ST_SPEECH || row == ST_METRO || row == ST_COUNT ? 3 : row == ST_SOUND || row == ST_RECQ || row == ST_CLOCK || row == ST_FM1 || row == ST_WHEEL ? 2 : row == ST_GRAB ? 4 : 0; }
 int setup_get(int row) { return row == ST_SPEECH ? P.speech % 3 : row == ST_SOUND ? fd_sound_held() != 0 : row == ST_METRO ? C.set_metro : row == ST_RECQ ? C.set_recq : row == ST_GRAB ? C.set_grab : row == ST_COUNT ? C.set_count : row == ST_CLOCK ? C.set_clock : row == ST_FM1 ? C.set_fm1 : row == ST_WHEEL ? C.set_wheel : 0; }
 static void setup_say2(int row, int changed);
@@ -861,7 +861,11 @@ void setup_say(int row) { setup_say2(row, 0); }
 static void setup_say2(int row, int changed)
 {
     if (row == ST_SPEECH) say(changed ? "!Speech %s" : "Speech %s", P.speech == SP_OFF ? "off" : P.speech == SP_ON ? "on" : "jog wheel");
-    else if (row == ST_METRO) say("Metronome level: %s", C.set_metro == 0 ? "quiet" : C.set_metro == 2 ? "loud" : "normal");
+    else if (row == ST_BATTERY) {                       /* (713) */
+        const int b = fd_battery();
+        if (b < 0) say("Battery: not known yet. The Move says it when it changes");
+        else say("Battery: %d percent", b);
+    } else if (row == ST_METRO) say("Metronome level: %s", C.set_metro == 0 ? "quiet" : C.set_metro == 2 ? "loud" : "normal");
     else if (row == ST_RECQ) say(C.set_recq ? "Record quantize: on. Notes recorded go on their steps exactly" : "Record quantize: off. Notes recorded stay where they were played");
     else if (row == ST_GRAB) say("Grab takes the last %s", C.set_grab == 0 ? "bar" : C.set_grab == 1 ? "2 bars" : C.set_grab == 2 ? "4 bars" : "8 bars");
     else if (row == ST_COUNT) say(C.set_count ? "Count in: %d bar%s. With Record on, Play is counted in" : "Count in: off", C.set_count, C.set_count == 1 ? "" : "s");

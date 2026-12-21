@@ -23,7 +23,7 @@ cc 49 127               # the settings: more of them
 step 2
 cc 49 0
 said SETTINGS
-cc 14 1
+cc 14 2
 said Sound out: Move
 cc 14 1
 said Metronome level: normal

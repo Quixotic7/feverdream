@@ -49,7 +49,7 @@ cc 49 127               # the settings list shows the same values: they are its 
 step 2
 cc 49 0
 expect ov=1
-cc 14 3
+cc 14 4
 wait 300
 drewbig ON
 tap 51                  # Back closes it

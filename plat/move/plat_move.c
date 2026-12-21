@@ -453,6 +453,27 @@ static void power_off(void)
         sleep(1);
 }
 
+/* The battery as Move last wrote it in the system's log, "PowerState{ .. batteryCharge: 98, .. }": the surface says it
+ * only when it changes, a percent every few minutes, and Move, which ran until a moment ago, writes it as it starts
+ * (docs/M0-AUDIT.md 713). -1: no such line */
+static int battery_noted(void)
+{
+    static const char *const LOG[2] = { "/var/log/messages", "/var/log/messages.0" }, KEY[] = "batteryCharge: ";
+    char line[600];
+    int i, v = -1;
+    for (i = 0; i < 2 && v < 0; i++) {
+        FILE *f = fopen(LOG[i], "r");
+        while (f && fgets(line, sizeof line, f)) {
+            const char *p = strstr(line, "PowerState{") ? strstr(line, KEY) : NULL;
+            if (p && p[sizeof KEY - 1] >= '0' && p[sizeof KEY - 1] <= '9')
+                v = atoi(p + sizeof KEY - 1);
+        }
+        if (f)
+            fclose(f);
+    }
+    return v > 100 ? -1 : v;
+}
+
 static void fm1_log(const char *line) { logf_("fm1: %s", line); }
 
 int main(int argc, char **argv)
@@ -502,6 +523,12 @@ int main(int argc, char **argv)
         }
         fd_jack(0, v < 0 ? -1 : v != 0);
         logf_("jacks: the way out is %s (from Schwung's note of it); the way in is not known until a plug moves", v < 0 ? "not known" : v ? "a jack" : "the Move's own speaker");
+    }
+    {
+        const int b = battery_noted();
+        fd_battery_was(b);
+        if (b < 0) logf_("battery: not known until the surface says");
+        else logf_("battery: %d%% (from Move's own note of it)", b);
     }
     fd_budget(700);                                     /* what this machine can play: past 70% of a block, reckoned, a device is refused (docs/M0-AUDIT.md 32) */
     if (mlockall(MCL_CURRENT | MCL_FUTURE) != 0)

@@ -603,8 +603,8 @@ void ov_press(void)
                 b[i] = (char)toupper((unsigned char)b[i]);
             toast(fd_version(), b);
             setup_say(ST_ABOUT);
-        } else if (C.ov_sel == ST_BETA)
-            setup_say(ST_BETA);
+        } else if (C.ov_sel == ST_BETA || C.ov_sel == ST_BATTERY)
+            setup_say(C.ov_sel);
         else if (C.ov_sel == ST_SOUND)                  /* the Move's own sound back; with nothing keeping it quiet, only said */
             setup_read(ST_SOUND) ? setup_say(ST_SOUND) : setup_put(ST_SOUND, 0);
         else if (C.ov_sel != ST_EXIT)

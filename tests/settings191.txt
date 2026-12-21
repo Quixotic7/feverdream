@@ -8,7 +8,7 @@ cc 49 0
 expect ov=1
 wait 300
 shot st0-speech
-cc 14 7                 # FM-1: the switch
+cc 14 8                 # FM-1: the switch
 wait 300
 shot st1-switch
 cc 14 1                 # WHEEL: a switch (docs/M0-AUDIT.md 226)

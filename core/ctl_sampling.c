@@ -878,7 +878,7 @@ static void enc_turned(int i, int d)
     }
     if (C.ov == OV_PADFN || C.ov == OV_SETUP || C.ov == OV_RECM) {     /* knob 1 is the chosen row's value, with no click: a level by ones, a choice a place in six clicks */
         int n;
-        if (i != 0 || (C.ov == OV_SETUP && setup_do(C.ov_sel)))
+        if (i != 0 || (C.ov == OV_SETUP && !setup_n(C.ov_sel)))
             return;
         if (C.ov == OV_PADFN && C.ov_sel == 1) {
             C.pf_level = clampi(C.pf_level + d, 1, 127);

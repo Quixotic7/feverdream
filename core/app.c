@@ -545,8 +545,16 @@ int fd_leds_take(uint8_t out[][4], int max)
 /* The power button is a SysEx from the surface, F0 00 21 1D 01 01 3A <bits> <battery> 00 F7, sent on every change;
  * bit 3 of <bits> is the button held. Every report must be answered with F0 00 21 1D 01 01 39 02 F7, as Move's own
  * software does, or the surface goes quiet (movy-host's finding, by way of EvilGenius for Move). A press opens
- * Setup, where Exit to Move is */
+ * Setup, where Exit to Move is. <battery> is the battery in percent, sent as it changes, so not at a launch: until the
+ * first one the host says what it was (fd_battery_was). What the other bits say of the power is not known for certain */
 void c_power(void);
+static int g_battery = -1, g_battery_told;
+int fd_battery(void) { return __atomic_load_n(&g_battery, __ATOMIC_RELAXED); }
+void fd_battery_was(int percent)
+{
+    if (!g_battery_told && percent >= 0 && percent <= 100)
+        __atomic_store_n(&g_battery, percent, __ATOMIC_RELAXED);
+}
 static void power_feed(const uint8_t p[4])
 {
     static const int16_t WANT[4][4] = { { 0x04, 0xF0, 0x00, 0x21 }, { 0x04, 0x1D, 0x01, 0x01 }, { 0x04, 0x3A, -1, -1 },
@@ -572,6 +580,8 @@ static void power_feed(const uint8_t p[4])
     if ((cmd[1] & 0x08) && !(status & 0x08))
         c_power();
     status = cmd[1];
+    if (cmd[2] <= 100)
+        g_battery_told = 1, __atomic_store_n(&g_battery, cmd[2], __ATOMIC_RELAXED);
 }
 
 /* What the controls asked of the projects (core/ctl.c, C.proj_ask; docs/M0-AUDIT.md 45). A project is a folder. To open

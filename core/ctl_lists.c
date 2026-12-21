@@ -180,6 +180,10 @@ void c_ov_item(int i, char *out, int cap)
     switch (C.ov) {
     case OV_SETUP:
         if (i == ST_SPEECH) snprintf(out, (size_t)cap, "SPEECH %s", SPEECH_NAME[P.speech % 3]);
+        else if (i == ST_BATTERY) {
+            if (fd_battery() < 0) snprintf(out, (size_t)cap, "BATTERY -");
+            else snprintf(out, (size_t)cap, "BATTERY %d%%", fd_battery());
+        }
         else if (i == ST_METRO) snprintf(out, (size_t)cap, "METRO %s", METRO_NAME[C.set_metro % 3]);
         else if (i == ST_RECQ) snprintf(out, (size_t)cap, "REC QUANT %s", C.set_recq ? "ON" : "OFF");
         else if (i == ST_GRAB) snprintf(out, (size_t)cap, "GRAB %s", GRAB_NAME[C.set_grab & 3]);
@@ -346,8 +350,14 @@ int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
         return 1;
     }
     if (C.ov == OV_SETUP && !setup_do(i)) {
-        static const char *const L[9] = { "SPEECH", "SOUND OUT", "METRO", "REC QUANT", "GRAB", "COUNT IN", "CLOCK OUT", "FM-1", "WHEEL" };
-        snprintf(lab, (size_t)lcap, "%s", L[i < 9 ? i : 0]);
+        static const char *const L[ST_PAGE] = { "SPEECH", "BATTERY", "SOUND OUT", "METRO", "REC QUANT", "GRAB", "COUNT IN", "CLOCK OUT", "FM-1", "WHEEL" };
+        snprintf(lab, (size_t)lcap, "%s", L[i < ST_PAGE ? i : 0]);
+        if (i == ST_BATTERY) {                          /* a reading, but one looked for: its value large (713) */
+            const int b = fd_battery();
+            if (b < 0) snprintf(val, (size_t)vcap, "-");
+            else snprintf(val, (size_t)vcap, "%d%%", b);
+            return 1;
+        }
         if (i == ST_SOUND) {
             const int h = fd_sound_held();
             if (h == 1) snprintf(val, (size_t)vcap, "TEST %d%%", fd_host_test_vol ? fd_host_test_vol() : 0);
@@ -415,7 +425,7 @@ int c_ov_knob(float *v)
     int has = 0;
     if (C.ov == OV_PADFN)
         has = 1, x = C.ov_sel == 0 ? (float)C.pf_fixed : C.ov_sel == 1 ? (float)C.pf_level / 127.0f : (float)(C.ov_sel == 2 ? C.pf_curve : C.pf_sens) / 2.0f;
-    else if (C.ov == OV_SETUP && !setup_do(C.ov_sel))
+    else if (C.ov == OV_SETUP && setup_n(C.ov_sel))
         has = 1, x = (float)setup_get(C.ov_sel) / (float)(setup_n(C.ov_sel) - 1);
     else if (C.ov == OV_RECM)
         has = 1, x = (float)recm_get(C.ov_sel) / (float)(recm_n(C.ov_sel) - 1);

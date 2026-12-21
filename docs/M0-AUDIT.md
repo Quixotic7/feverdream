@@ -19720,3 +19720,14 @@ The help of HISS and CRACKLE says it, in the design session's words.
 Tests, in `ecfxtest`: there with sound and for a second after; lower each second and nothing at all after 6; the same with few clicks; no click changed by a gap of half a second; back within a tenth of a second; ALWAYS; blocks of 32 and of
 441; asleep and turned to ALWAYS; and through the engine on a track, a return and the master. All but the first fail without it. By loudness: noise at -80 dBFS
 for ever, its peaks at -64; a tail from -30 to -70 in 20 seconds; a passage at -45; and JUNE's hiss under CASSETTE on the master, with no note and after one. All but the passage fail with the first way of it.
+
+## 713. BATTERY in the Move's settings (beta 27, the owner's)
+
+While Fever Dream runs there was no way to see how much battery is left.
+- Shift + Step 2 has a row BATTERY, the second, so it is on the screen as the list opens: its value large, "98%", or "-" while it is not known. It is only a reading: a press says it ("Battery: 98 percent"), and knob 1 has no job there.
+  SPEECH stays the first row, where someone who cannot see the screen looks for it.
+- The number is the surface's own: it is in the report the power button comes in, and was thrown away. The surface sends it only when it changes, a percent every few minutes, so at a launch the host reads what Move, which ran until a
+  moment before, wrote of it last in the system's log (`battery_noted`). From the surface's first report on, only that counts. A number over 100 is not believed.
+- Not there: whether it is charging. The report's other bits follow the power source, but which means what is not known for certain, and has not been tried with a cable in.
+Found on the way: the power button opens this list on EXIT TO MOVE, as its code says, and had been landing on the second row, SOUND OUT, since rows were added between them. It is on EXIT TO MOVE again.
+Tests: `battery713`, with the surface's own bytes (`power` in the simulator). The rows after SPEECH are one further on in eight others.

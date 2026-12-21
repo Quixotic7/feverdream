@@ -1,4 +1,4 @@
-# SOUND OUT, the second row of the Move's settings (docs/M0-AUDIT.md 213): always MOVE or BROWSER. The Move has its own
+# SOUND OUT, the third row of the Move's settings (docs/M0-AUDIT.md 213): always MOVE or BROWSER. The Move has its own
 # sound at a launch and once MOVE is chosen, whatever page listens, until LISTEN is clicked in a page
 speech 1
 listen 1                # a page that was listening finds the Move launched again and says so once more: no click
@@ -6,8 +6,8 @@ cc 49 127
 step 2
 cc 49 0
 said SETTINGS
-expect ovn=14
-cc 14 1
+expect ovn=15
+cc 14 2
 said Sound out: Move
 expect cur=9            # nothing to change here: a reading
 wait 300

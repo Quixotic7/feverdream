@@ -54,10 +54,10 @@ wait 100
 said page 5 of 5
 cc 14 1
 nosaid
-cc 49 127               # the settings: WHEEL, ninth row
+cc 49 127               # the settings: WHEEL, tenth row
 step 2
 cc 49 0
-cc 14 8
+cc 14 9
 said Wheel: one device
 shot r10-wheel-one
 tap 3
@@ -82,7 +82,7 @@ nosaid
 cc 49 127               # WHEEL back to ONE DEVICE (a setting is kept from one test to the next)
 step 2
 cc 49 0
-cc 14 8
+cc 14 9
 tap 3
 said Wheel: one device
 tap 51

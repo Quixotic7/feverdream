@@ -1,0 +1,46 @@
+# BATTERY, the second row of the Move's settings (docs/M0-AUDIT.md 713): the surface's own word, in its power button's
+# report; before the first one, what the host knew of it. And the power button opens the settings on EXIT TO MOVE.
+speech 1
+cc 49 127
+step 2
+cc 49 0
+said SETTINGS
+expect batt=-1
+wait 300
+shot ba0-not-known
+cc 14 1
+said Battery: not known yet
+power was 97            # the host's word, before the surface's
+expect batt=97
+power 0 98              # a report, no button in it: the list stays as it is
+expect batt=98
+expect ov=1
+expect cur=9            # a reading
+power was 12            # .. which the host's no longer changes
+expect batt=98
+wait 300
+shot ba1-battery
+drewbig 98%
+tap 3                   # a press only says it
+said Battery: 98 percent
+expect ov=1
+cc 71 12                # knob 1 has nothing to turn here
+expect ov=1
+expect osel=1
+power 0 100
+wait 300
+drewbig 100%
+shot ba2-full
+power 0 127             # no percentage: not believed
+expect batt=100
+cc 14 1
+said Sound out: Move
+tap 51
+expect ov=0
+power 8 64              # the power button, down: the settings, on EXIT TO MOVE
+expect ov=1
+said EXIT TO MOVE
+expect cur=8
+expect batt=64
+power 0 64
+tap 51

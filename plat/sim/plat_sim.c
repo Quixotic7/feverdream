@@ -127,6 +127,12 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(cmd, "wait")) run((uint32_t)atoi(a));
         else if (!strcmp(cmd, "note")) { midi(atoi(b) ? 0x90 : 0x80, atoi(a), atoi(b)); run(2); }
+        else if (!strcmp(cmd, "power")) {               /* power BITS PERCENT: the surface's report of its power button and battery; power was PERCENT: the host's word before one (713) */
+            const uint8_t R[4][4] = { { 0x04, 0xF0, 0x00, 0x21 }, { 0x04, 0x1D, 0x01, 0x01 }, { 0x04, 0x3A, (uint8_t)atoi(a), (uint8_t)atoi(b) }, { 0x06, 0x00, 0xF7, 0x00 } };
+            if (!strcmp(a, "was")) fd_battery_was(atoi(b));
+            else for (int i = 0; i < 4; i++) fd_midi_in(R[i]);
+            run(2);
+        }
         else if (!strcmp(cmd, "cc")) { midi(0xB0, atoi(a), atoi(b)); run(2); }
         else if (!strcmp(cmd, "tap")) { midi(0xB0, atoi(a), 127); run(30); midi(0xB0, atoi(a), 0); run(30); }
         else if (!strcmp(cmd, "step")) { midi(0x90, 15 + atoi(a), 100); run(40); midi(0x80, 15 + atoi(a), 0); run(40); }

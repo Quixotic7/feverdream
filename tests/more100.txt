@@ -45,7 +45,7 @@ wait 1200
 cc 49 127               # the settings: a count-in, the clock out, and where the page is
 step 2
 cc 49 0
-cc 14 5
+cc 14 6
 said Count in: off
 tap 3
 said Count in: 1 bar
