@@ -19731,3 +19731,23 @@ While Fever Dream runs there was no way to see how much battery is left.
 - Not there: whether it is charging. The report's other bits follow the power source, but which means what is not known for certain, and has not been tried with a cable in.
 Found on the way: the power button opens this list on EXIT TO MOVE, as its code says, and had been landing on the second row, SOUND OUT, since rows were added between them. It is on EXIT TO MOVE again.
 Tests: `battery713`, with the surface's own bytes (`power` in the simulator). The rows after SPEECH are one further on in nine others.
+
+## 714. The lower part's edge can be seen, and is large enough to take hold of (beta 27, the owner's, on an iPad)
+
+By an iPad's trackpad the lower part was hard to resize, and nothing said that it could be. The pointer's shape was the only sign, and an iPad's pointer has one shape.
+- The edge was lit, by a line one dot tall in the track's colour, and the part's own frame was drawn over it in the same frame: it has not been seen since the frame came. It is drawn last now, three dots tall.
+- A handle stands in the free middle of the tab row: three lines, as tall as the row and 64 dots wide, less where the name leaves less, and none under 24. Under the pointer it is framed; held, it is filled with the track's colour.
+  The gaps between the tabs are not a handle, as 60 decided.
+- The strip along the edge is 6 dots tall, from 4.
+- The edge stays lit wherever the drag takes it: it was held to be the mixer's, or nobody's, once it had been dragged past where it was pressed. An edge is known by its name while it is dragged (`edgeOn`). So a loop's end dragged
+  on the timeline no longer lights the browser's edge. The mixer's and the browser's edges are lit as thick.
+Test: `edge714`, with a mouse's pointer, as a trackpad's is.
+
+## 715. Stop pressed again goes back to the start (beta 27, the owner's)
+
+In the arranger it was hard to get back to where the song begins. Stop, pressed while stopped, took the playhead to bar 1, only with the timeline shown, and left the view where it was.
+- Pressed while the song plays, Stop stops, as before. Pressed again, the playhead goes to the loop's start while the loop is on, or to bar 1, and the timeline's view goes with it. The page says where. The button's help says it first.
+- Twice quickly is enough: the second press counts though the engine has not yet said that it stopped, as over a network it may not have. Until it has, the view does not follow the playhead back to where it was.
+- In SESSION and MIX the playhead goes back too, and the view shown stays.
+Space plays and stops, as it did. The Move has no Stop button: Shift + Play there plays from the same place.
+Test: `stop715`.

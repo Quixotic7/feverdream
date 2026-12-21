@@ -176,17 +176,26 @@ function drawBottom() {
   dith(0, TABY + 1, W, TABH - 1, "d25");
   // Its handle is the line along its top, four dots tall, and no more (docs/M0-AUDIT.md 60): it was the whole row of
   // tabs, so the pointer became a resizing one in every gap between and beside the tabs, and flashed as it crossed them.
-  const over = grip(0, TABY - 3, W, 4, { tip: "Drag to resize this part. Double-click for its usual height", cursor: "ns-resize", start: () => BOT - TABY, drag: (d, v0) => { ui.botH = Math.max(60, v0 - d.dy); }, dbl: () => { ui.botH = 212; } });
-  if (over || (drag && drag.r.cursor === "ns-resize" && drag.p.y >= TABY - 3)) rect(0, TABY, W, 1, c);
+  // It is six dots tall since 714, and a handle is drawn in the free middle of the tab row, as tall as the row: an iPad's
+  // pointer never changes its shape, so what can be dragged has to be seen, and be large enough to be hit.
+  const itc = arrChosen(), itw = itc && itc.t === sel.t && itc.clip === sel.c ? itemWords(itc.t, itc) + "  " + (itc.own ? "OWN" : "LINKED") : "";      // an item chosen on the timeline: its name and whether it is linked (the arranger's notes 1)
+  const sized = { id: "lowerEdge", tip: "Drag to resize this part. Double-click for its usual height", cursor: "ns-resize", start: () => BOT - TABY, drag: (d, v0) => { ui.botH = Math.max(60, v0 - d.dy); }, dbl: () => { ui.botH = 212; } };
+  const hx0 = 2 + 3 * 58 + 6, hroom = W - cased(() => tw(itw || what)) - 16 - hx0, hw = Math.min(64, hroom), hx = hx0 + ((hroom - hw) >> 1);      // the handle, between the tabs and the name; no room for one as wide as a finger: none
+  const over = grip(0, TABY - 4, W, 6, sized), overH = hw >= 24 && grip(hx, TABY - 4, hw, TABH + 4, sized), lit = edgeOn(over || overH, "lowerEdge"), held = lit && !!drag;
   ["DEVICES", "CLIP", "ROUTES"].forEach((nm, i) => {
     rect(2 + i * 58, TABY + 1, 56, TABH - 1, PAPER);
     button(2 + i * 58, TABY + 1, 56, TABH - 1, nm, ui.tab === i, { tip: [ui.tab === 0 ? "The chosen track's devices are shown" : "Show the chosen track's devices. Tab", ui.tab === 1 ? (showMaster ? "The chosen clip is shown: its lanes of locks" : "The chosen clip is shown: its notes, or on an audio track its sound") : showMaster ? "Show the chosen clip: its lanes of locks. Tab" : "Show the chosen clip: its notes, or on an audio track its sound. Tab",     // (a return's or the master's: the design session's words, 282)
       ui.tab === 2 ? "Where each track's sound and notes go is shown" : "Show where each track's sound and notes go"][i], click: () => { ui.tab = i; } }, [ACC.dev, ACC.clip, ACC.mix][i]);
   });
   box(0, TABY, W, BOT - TABY + 1, fade([ACC.dev, ACC.clip, ACC.mix][ui.tab] || ACC.dev, 0.45));      // the part's own colour round it
-  const itc = arrChosen(), itw = itc && itc.t === sel.t && itc.clip === sel.c ? itemWords(itc.t, itc) + "  " + (itc.own ? "OWN" : "LINKED") : "";      // an item chosen on the timeline: its name and whether it is linked (the arranger's notes 1)
   if (itw) cased(() => { rect(W - tw(itw) - 10, TABY + 1, tw(itw) + 8, TABH - 1, c); text(W - tw(itw) - 6, TABY + 3, itw, PAPER); });
   else cased(() => { rect(W - tw(what) - 10, TABY + 1, tw(what) + 8, TABH - 1, PAPER); text(W - tw(what) - 6, TABY + 3, what, c); });
+  if (hw >= 24) {                                       // the handle: three lines to hold it by; under the pointer framed, held filled with the track's colour
+    fillr(hx, TABY + 1, hw, TABH - 1, held ? c : lit ? OFF : PAPER);
+    if (lit && !held) box(hx, TABY + 1, hw, TABH - 1, INK);
+    for (let i = 0; i < 3; i++) rect(hx + (hw >> 1) - 9, TABY + 3 + i * 3, 18, 1, held ? PAPER : lit ? INK : DIM);
+  }
+  if (lit) rect(0, TABY - 1, W, 3, c);                  // the whole edge, over the part's own frame, which had covered it (714)
   if (ui.tab === 0) { drawBar(); drawStrip(); } else if (ui.tab === 2) { if (showMaster) text(6, BARY + 8, "A RETURN AND THE MASTER HAVE NO ROUTES OF THEIR OWN: THE TRACKS' SENDS COME TO THE RETURNS, AND EVERYTHING TO THE MASTER.", DIM); else drawRoutes(); }
   else { inkTo(GREY); drawClip(); inkTo(INK); }      // the editor's own lines are quiet; its notes carry the colour
 }

@@ -1095,8 +1095,8 @@ function drawMapList(top, bot, w, max) {                // in the browser's plac
     text(w - 16, y, "X", ox ? INK : GREY);
   });
   if (rows.length > room) text(14, top + 31 + room * RH, "+" + (rows.length - room) + " MORE", DIM);
-  const overS = grip(w - 4, top, 8, bot - top, { tip: "Drag to resize the mappings: the browser keeps the width", cursor: "ew-resize", start: () => w, drag: (d, v0) => { ui.bw2 = Math.max(190, Math.min(max, v0 + d.dx)); } });
-  if (overS || (drag && drag.r.cursor === "ew-resize")) rect(w - 1, top, 1, bot - top, hue);
+  const overS = grip(w - 4, top, 8, bot - top, { id: "sideEdge", tip: "Drag to resize the mappings: the browser keeps the width", cursor: "ew-resize", start: () => w, drag: (d, v0) => { ui.bw2 = Math.max(190, Math.min(max, v0 + d.dx)); } });
+  if (edgeOn(overS, "sideEdge")) rect(w - 2, top, 3, bot - top, hue);
   return w;
 }
 

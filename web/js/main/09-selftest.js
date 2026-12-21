@@ -3610,6 +3610,59 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.pinch700Result = out; console.log("THE PINCH page check", JSON.stringify(out));
     return out;
   },
+  // The lower part's edge (docs/M0-AUDIT.md 714), by a pointer that is a mouse's, as an iPad's trackpad is: its handle seen at rest, lit under the pointer, held while
+  // it is dragged up and down, let go; the strip along the edge too; the tabs beside it still tabs; the mixer's edge and the browser's lit by their own drags alone. -> fdSelfTest.edge714Result
+  edge714: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), hx = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hx(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const F = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true })); frame1(); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    ui.bopen = false; ui.tab = 0; ui.mixH = null; ui.botH = 212; setArrange(true); mouse = { x: -1, y: -1 }; frame1(); await wait(200); frame1();
+    const handle = () => hits.filter((q) => q.id === "lowerEdge").sort((a, b) => b.h - a.h)[0], col = tcol(sel.t), far = () => BWID + W0() - 3, W0 = () => FW - BWID;
+    const q0 = handle(), mid = q0 && q0.x + (q0.w >> 1), t0 = TABY; out.big = !!q0 && q0.w >= 24 && q0.h >= 14; if (!q0) { out.ok = false; out.not = "big"; return out; }
+    out.rest = is(mid, TABY + 6, DIM) && !is(far(), TABY - 1, col);
+    F("pointermove", mid, TABY + 6); out.lit = is(mid, TABY + 6, INK) && is(far(), TABY - 1, col) && is(far(), TABY + 1, col);
+    F("pointermove", far(), TABY - 4); out.strip = is(far() - 40, TABY - 1, col);
+    F("pointermove", mid, TABY + 6); F("pointerdown", mid, TABY + 6); F("pointermove", mid, t0 - 14); F("pointermove", mid, t0 - 34);
+    out.up = Math.abs(t0 - 40 - TABY) <= 1; out.heldUp = is(far(), TABY - 1, col) && is(mid, TABY + 6, PAPER) && is(mid, TABY + 5, col);
+    F("pointermove", mid, t0 + 46); out.down = Math.abs(t0 + 40 - TABY) <= 1; out.heldDown = is(far(), TABY - 1, col);
+    F("pointerup", mid, t0 + 46); F("pointermove", mid, TABY + 60); out.off = is(mid, TABY + 6, DIM) && !is(far(), TABY - 1, col);
+    { const q = handle(); q.dbl(); frame1(); out.usual = TABY === t0; }
+    const tabs = hits.filter((q) => q.y === TABY + 1 && /^(The chosen track's devices are|Show the chosen clip|Show where each)/.test(q.tip || "")); out.tabs = tabs.length === 3 && tabs.every((q) => under({ x: q.x + (q.w >> 1), y: q.y + 5 }, (r) => r.click || r.drag) === q);
+    // a loop's end, or anything else with the same pointer, dragged: no edge of the page is lit by it
+    drag = { r: { cursor: "ew-resize" }, p: { x: 0, y: 0 }, v0: 0 }; ui.bopen = true; frame1(); out.others = !edgeOn(false, "sideEdge") && !edgeOn(true, "lowerEdge"); drag = null; ui.bopen = false;
+    setArrange(false); frame1(); const m = hits.find((q) => q.id === "mixEdge"); if (m) F("pointermove", m.x + 60, m.y + 3); out.mixer = !!m && is(far(), MIXY - 1, col);
+    mouse = { x: -1, y: -1 }; frame1();
+    const want = ["big", "rest", "lit", "strip", "up", "heldUp", "down", "heldDown", "off", "usual", "tabs", "others", "mixer"];
+    out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
+    window.fdSelfTest.edge714Result = out; console.log("THE LOWER PART'S EDGE page check", JSON.stringify(out));
+    return out;
+  },
+  // Stop pressed twice (docs/M0-AUDIT.md 715): the first stops where it is; the next goes back, the view too, to the loop's start or to bar 1; at once after the first, before the
+  // engine has said it stopped, as well; Play in between and Stop only stops; in SESSION the playhead alone. -> fdSelfTest.stop715Result
+  stop715: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", at = () => S.state[9] * 16 + S.state[12] * 16, frame1 = () => draw(performance.now()), x0 = arrX;
+    const stop = () => { frame1(); return hits.find((h) => /^(Stop\. Space\. Press again|Back to )/.test(h.tip || "") && h.y < SY); }, going = () => S.state[0] > 0;
+    if (going()) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 96; setArrange(true); mouse = { x: -1, y: -1 };
+    for (const a of [0, 640, 1200]) send("w_arrlay", 0, a, 64, 0);
+    send("w_arrloop16", 0, 0); send("w_arrseek", 60); await wait(400); send("w_play", 1); await wait(500); frame1(); frame1(); out.far = going() && at() > 959 && arrX > 4000;
+    out.tipPlays = stop().tip === "Stop. Space. Press again to go back to the start"; stop().click(); await wait(400); out.first = !going() && at() > 959; frame1(); out.stays = arrX > 4000; out.tipBack = stop().tip === "Back to the start";
+    stop().click(); await wait(300); frame1(); out.second = !going() && at() === 0 && arrX === 0 && heard() === "THE PLAYHEAD IS AT THE START.";
+    // two presses with nothing heard from the engine between them
+    send("w_arrseek", 60); await wait(300); send("w_play", 1); await wait(400); { const b = stop(); b.click(); b.click(); } await wait(400); frame1(); out.fast = !going() && at() === 0 && arrX === 0;
+    // the loop
+    send("w_arrloop16", 648, 64); send("w_arrseek", 60); await wait(300); frame1(); out.tipLoop = stop().tip === "Back to the loop's start, " + posWords(648);
+    arrX = 0; stop().click(); await wait(300); frame1(); const px = 648 * BWD / 16 - arrX; out.loop = at() === 648 && px >= 0 && px < arrGW / 2 && heard() === "THE PLAYHEAD IS AT THE LOOP'S START, " + posWords(648).toUpperCase() + ".";
+    // stopped, played again at once, and stopped: that is a first press
+    send("w_play", 1); await wait(400); stop().click(); await wait(200); frame1(); send("w_play", 1); await wait(400); stop().click(); await wait(300); out.again = !going() && at() > 648;
+    // in SESSION: the playhead goes back; the view shown stays
+    setArrange(false); frame1(); stop().click(); await wait(300); out.session = at() === 648 && !arrange;
+    send("w_arrloop16", 0, 0); send("w_arrseek", 0); await wait(200); arrX = x0;
+    const want = ["far", "tipPlays", "first", "stays", "tipBack", "second", "fast", "tipLoop", "loop", "again", "session"];
+    out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
+    window.fdSelfTest.stop715Result = out; console.log("STOP TWICE page check", JSON.stringify(out));
+    return out;
+  },
   // The page as a Home Screen app on an iPad (docs/M0-AUDIT.md 701): in a tab nothing is set aside, by a dot; with the class and a status bar of 24 points the page
   // begins under it, a strip of the page's own colour lies behind it, and a finger still finds its dot; taken away, all is as it was. -> fdSelfTest.home701Result
   home701: async () => {
@@ -5195,7 +5248,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

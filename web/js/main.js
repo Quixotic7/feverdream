@@ -349,6 +349,8 @@ function grip(x, y, w, h, o) {
   const mx = mouse.x - OX;
   return mx >= x && mx < x + w && mouse.y >= y && mouse.y < y + h;
 }
+// Is that edge lit: the pointer over it with nothing held, or the edge itself dragged, wherever the drag has taken it (714)
+const edgeOn = (over, id) => (drag ? drag.r.id === id : over && !menu);
 // A value's lock, shown (docs/M0-AUDIT.md 167; the owner: "If I lock a button or enum it needs to visually communicate
 // that it is locked", and of a knob with no step chosen: "no visual communication to say that a knob has a lock on one
 // of the steps in the current clip"). One sign for every kind of control, a square four dots a side in the track's
@@ -1708,8 +1710,8 @@ function drawMapList(top, bot, w, max) {                // in the browser's plac
     text(w - 16, y, "X", ox ? INK : GREY);
   });
   if (rows.length > room) text(14, top + 31 + room * RH, "+" + (rows.length - room) + " MORE", DIM);
-  const overS = grip(w - 4, top, 8, bot - top, { tip: "Drag to resize the mappings: the browser keeps the width", cursor: "ew-resize", start: () => w, drag: (d, v0) => { ui.bw2 = Math.max(190, Math.min(max, v0 + d.dx)); } });
-  if (overS || (drag && drag.r.cursor === "ew-resize")) rect(w - 1, top, 1, bot - top, hue);
+  const overS = grip(w - 4, top, 8, bot - top, { id: "sideEdge", tip: "Drag to resize the mappings: the browser keeps the width", cursor: "ew-resize", start: () => w, drag: (d, v0) => { ui.bw2 = Math.max(190, Math.min(max, v0 + d.dx)); } });
+  if (edgeOn(overS, "sideEdge")) rect(w - 2, top, 3, bot - top, hue);
   return w;
 }
 
@@ -3732,7 +3734,7 @@ function drawTop() {
   });
   dith(167, 5, 1, 13, "hl");
   button(172, 5, 18, 13, (cc) => tri(179, 9, cc), playing, { tip: "Play. Space. With Shift, from the start, or from the loop's start while the loop is on", click: () => (mods.shift ? playFromTop() : send("w_play", 1)) }, ACC.ok);
-  button(192, 5, 18, 13, (cc) => rect(198, 9, 5, 5, cc), false, { tip: arrange && !playing ? "Back to bar 1" : "Stop. Space", click: () => { if (arrange && !playing) send("w_arrseek", 0); else send("w_play", 0); } });
+  button(192, 5, 18, 13, (cc) => rect(198, 9, 5, 5, cc), false, { tip: stopTip(), click: stopPress });
   const ar = tr(sel.t).type === 3, lit = ar ? recOn() && (recState() !== 2 || Math.floor(now / 300) % 2 === 0) : rec;       // on an audio track it records sound
   button(212, 5, 18, 13, (cc) => { rect(219, 9, 3, 5, lit ? PAPER : REC); rect(218, 10, 5, 3, lit ? PAPER : REC); }, lit,
     { tip: ar ? recTip() : (rec ? "Recording: what you play on the keys is written into the chosen track's playing clip, and what reaches a track armed as well from another track into its playing clip" : "Record: write what you play on the keys into the chosen track's playing clip, and what reaches a track armed as well from another track (ROUTES) into its playing clip") + (ui.arm !== false ? ", and a knob turned while its clip plays is written there too, a lock on every step it passes" : ". Knob moves are not written") + (rec ? ". Click to stop recording" : ""), click: recPress }, REC);
@@ -4306,8 +4308,8 @@ function drawSession() {
   }
   // the line between the clips and the mixer is a handle (in MIX the mixer has the whole height: no handle)
   if (mixView) return;
-  const overM = grip(0, MIXY - 3, W, 7, { tip: "Drag to resize the mixer. Double-click to let it size itself", cursor: "ns-resize", start: () => MIXH, drag: (d, v0) => { ui.mixH = Math.max(44, v0 - d.dy); }, dbl: () => { ui.mixH = null; } });
-  if (overM || (drag && drag.r.cursor === "ns-resize" && drag.p.y < TABY)) rect(0, MIXY, W, 1, tcol(sel.t));
+  const overM = grip(0, MIXY - 3, W, 7, { id: "mixEdge", tip: "Drag to resize the mixer. Double-click to let it size itself", cursor: "ns-resize", start: () => MIXH, drag: (d, v0) => { ui.mixH = Math.max(44, v0 - d.dy); }, dbl: () => { ui.mixH = null; } });
+  if (edgeOn(overM, "mixEdge")) rect(0, MIXY - 1, W, 3, tcol(sel.t));
 }
 // What a right-click opens: on a track's header, a scene, a clip. Each begins with its name
 // A return's and the master's column (t below 0) have the track's rows that mean something there (the design session, 276):
@@ -5092,6 +5094,26 @@ function playFromTop() {
   send("w_play", 2);
   say(arrWriting() ? "EVERY PLAYING CLIP BEGINS AGAIN." : S.state[11] > 0 ? "PLAYING FROM THE LOOP'S START, " + posWords(S.state[10] | 0).toUpperCase() + "." : "PLAYING FROM THE START.");
 }
+// Stop, and pressed again, back to where the song begins: the loop's start while the loop is on, else bar 1; the playhead goes there and the timeline's view with
+// it (715). The second press may come before the engine has said it stopped (a Move over the network), so a press just made counts as the first
+let stopSent = 0;                                       // when Stop was pressed while the clock ran; 0 once the clock is seen standing
+const songTop = () => (S.state[11] > 0 ? S.state[10] | 0 : 0);
+function stopTip() {
+  const at = S.state[11] > 0 ? "the loop's start, " + posWords(songTop()) : "the start";
+  if (S.state[0] > 0) return "Stop. Space. Press again to go back to " + at;
+  stopSent = 0;
+  return "Back to " + at;
+}
+const stopping = () => stopSent > 0 && performance.now() - stopSent < 1500;
+function stopPress() {
+  const t = performance.now();
+  if (S.state[0] > 0 && !stopping()) { stopSent = t; send("w_play", 0); return; }
+  const at = songTop();
+  stopSent = S.state[0] > 0 ? t : 0;                    // (not seen standing yet: until it is, the view does not follow the playhead back)
+  send("w_arrseek16", at);
+  arrX = Math.max(0, at * BWD / 16 - arrGW / 8);        // at the view's left eighth, where the view turns to as it plays; held in bounds as it is drawn
+  say(S.state[11] > 0 ? "THE PLAYHEAD IS AT THE LOOP'S START, " + posWords(at).toUpperCase() + "." : "THE PLAYHEAD IS AT THE START.");
+}
 const arrWriting = () => !!(S && (S.state[8] & 8));
 const WRITING_WHY = "The session is being written here: the timeline is for looking until the writing ends (its button in the top bar)";
 function arrParse() {                                   // each track's items: { at, len, clip, off }, in sixteenths (js/view.js)
@@ -5290,7 +5312,7 @@ function drawArrange() {
   proj.arrY = Math.max(0, Math.min(Math.max(0, allH - room), proj.arrY));      // (a fraction kept: a trackpad's small turns add up, 557)
   { let y = top - Math.round(proj.arrY); ARY = lanes.map((l, t) => { const at = y; y += rh[t] + lh[t]; return at; }); }
   const gridH = Math.min(room, ARY[LR] + rh[LR] + lh[LR] - top), last16 = Math.max(256, ...items.flat().map((i) => i.at + i.len), ...[...Array(ANR).keys()].map((t) => { const a = (rowTl(t) && rowTl(t).apts) || []; let m = 0; for (let i = 0; i < a.length; i += 3) m = Math.max(m, a[i]); return m; })) + 256;
-  if (playing && !drag && !two) { const at = (abar + frac) * BWD, px = at - arrX; if (px < 0 || px >= gw) arrX = at - (writing ? gw / 2 : gw / 8); }      // keep the playhead in sight: once it leaves the view, the view turns so it is at its left eighth, as Live turns the page (556; while written, in its middle); not while a hand drags, or two fingers are down (557)
+  if (playing && !drag && !two && !stopping()) { const at = (abar + frac) * BWD, px = at - arrX; if (px < 0 || px >= gw) arrX = at - (writing ? gw / 2 : gw / 8); }      // keep the playhead in sight: once it leaves the view, the view turns so it is at its left eighth, as Live turns the page (556; while written, in its middle); not while a hand drags, or two fingers are down (557)
   arrX = Math.max(0, Math.min(Math.max(0, last16 * pw - gw), arrX));
   const sx = Math.round(arrX), x16 = (p) => gx + Math.round(p * pw) - sx, bx = (b) => x16(b * 16), posAt = (p) => Math.max(0, Math.floor((p.x - ox - gx + sx) / pw));
   const mp = mouse.x - ox >= gx ? posAt(mouse) : -1;
@@ -6463,8 +6485,8 @@ function drawBrowser() {                                // returns its width
   else if (lh - total > 78 && rw >= 100 && !ph) sunset(rx + 2, bot - 74, rw - 6, 70);
   hits.push({ x: rx, y: ly, w: rw, h: lh, list: true, wheel: (dx, dy) => { bscroll += dy; }, pan: { start: () => bscroll, drag: (d, v0) => { bscroll = v0 - d.dy; } } });
   if (ph) drawHear(rx, bot - 2 - ph, rw + 1, ph, c, chosen);
-  const overS = grip(bw - 4, top, 8, bot - top, { tip: "Drag to resize the browser", cursor: "ew-resize", start: () => bw, drag: (d, v0) => { ui.bw2 = Math.max(190, Math.min(max, v0 + d.dx)); } });
-  if (overS || (drag && drag.r.cursor === "ew-resize")) rect(bw - 1, top, 1, bot - top, c);
+  const overS = grip(bw - 4, top, 8, bot - top, { id: "sideEdge", tip: "Drag to resize the browser", cursor: "ew-resize", start: () => bw, drag: (d, v0) => { ui.bw2 = Math.max(190, Math.min(max, v0 + d.dx)); } });
+  if (edgeOn(overS, "sideEdge")) rect(bw - 2, top, 3, bot - top, c);
   return bw;
 }
 
@@ -11452,6 +11474,59 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.pinch700Result = out; console.log("THE PINCH page check", JSON.stringify(out));
     return out;
   },
+  // The lower part's edge (docs/M0-AUDIT.md 714), by a pointer that is a mouse's, as an iPad's trackpad is: its handle seen at rest, lit under the pointer, held while
+  // it is dragged up and down, let go; the strip along the edge too; the tabs beside it still tabs; the mixer's edge and the browser's lit by their own drags alone. -> fdSelfTest.edge714Result
+  edge714: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), hx = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hx(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const F = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true })); frame1(); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    ui.bopen = false; ui.tab = 0; ui.mixH = null; ui.botH = 212; setArrange(true); mouse = { x: -1, y: -1 }; frame1(); await wait(200); frame1();
+    const handle = () => hits.filter((q) => q.id === "lowerEdge").sort((a, b) => b.h - a.h)[0], col = tcol(sel.t), far = () => BWID + W0() - 3, W0 = () => FW - BWID;
+    const q0 = handle(), mid = q0 && q0.x + (q0.w >> 1), t0 = TABY; out.big = !!q0 && q0.w >= 24 && q0.h >= 14; if (!q0) { out.ok = false; out.not = "big"; return out; }
+    out.rest = is(mid, TABY + 6, DIM) && !is(far(), TABY - 1, col);
+    F("pointermove", mid, TABY + 6); out.lit = is(mid, TABY + 6, INK) && is(far(), TABY - 1, col) && is(far(), TABY + 1, col);
+    F("pointermove", far(), TABY - 4); out.strip = is(far() - 40, TABY - 1, col);
+    F("pointermove", mid, TABY + 6); F("pointerdown", mid, TABY + 6); F("pointermove", mid, t0 - 14); F("pointermove", mid, t0 - 34);
+    out.up = Math.abs(t0 - 40 - TABY) <= 1; out.heldUp = is(far(), TABY - 1, col) && is(mid, TABY + 6, PAPER) && is(mid, TABY + 5, col);
+    F("pointermove", mid, t0 + 46); out.down = Math.abs(t0 + 40 - TABY) <= 1; out.heldDown = is(far(), TABY - 1, col);
+    F("pointerup", mid, t0 + 46); F("pointermove", mid, TABY + 60); out.off = is(mid, TABY + 6, DIM) && !is(far(), TABY - 1, col);
+    { const q = handle(); q.dbl(); frame1(); out.usual = TABY === t0; }
+    const tabs = hits.filter((q) => q.y === TABY + 1 && /^(The chosen track's devices are|Show the chosen clip|Show where each)/.test(q.tip || "")); out.tabs = tabs.length === 3 && tabs.every((q) => under({ x: q.x + (q.w >> 1), y: q.y + 5 }, (r) => r.click || r.drag) === q);
+    // a loop's end, or anything else with the same pointer, dragged: no edge of the page is lit by it
+    drag = { r: { cursor: "ew-resize" }, p: { x: 0, y: 0 }, v0: 0 }; ui.bopen = true; frame1(); out.others = !edgeOn(false, "sideEdge") && !edgeOn(true, "lowerEdge"); drag = null; ui.bopen = false;
+    setArrange(false); frame1(); const m = hits.find((q) => q.id === "mixEdge"); if (m) F("pointermove", m.x + 60, m.y + 3); out.mixer = !!m && is(far(), MIXY - 1, col);
+    mouse = { x: -1, y: -1 }; frame1();
+    const want = ["big", "rest", "lit", "strip", "up", "heldUp", "down", "heldDown", "off", "usual", "tabs", "others", "mixer"];
+    out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
+    window.fdSelfTest.edge714Result = out; console.log("THE LOWER PART'S EDGE page check", JSON.stringify(out));
+    return out;
+  },
+  // Stop pressed twice (docs/M0-AUDIT.md 715): the first stops where it is; the next goes back, the view too, to the loop's start or to bar 1; at once after the first, before the
+  // engine has said it stopped, as well; Play in between and Stop only stops; in SESSION the playhead alone. -> fdSelfTest.stop715Result
+  stop715: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, heard = () => (flash && flash.text) || "", at = () => S.state[9] * 16 + S.state[12] * 16, frame1 = () => draw(performance.now()), x0 = arrX;
+    const stop = () => { frame1(); return hits.find((h) => /^(Stop\. Space\. Press again|Back to )/.test(h.tip || "") && h.y < SY); }, going = () => S.state[0] > 0;
+    if (going()) { send("w_play", 0); await wait(300); }
+    ui.bopen = false; ui.abwd = 96; setArrange(true); mouse = { x: -1, y: -1 };
+    for (const a of [0, 640, 1200]) send("w_arrlay", 0, a, 64, 0);
+    send("w_arrloop16", 0, 0); send("w_arrseek", 60); await wait(400); send("w_play", 1); await wait(500); frame1(); frame1(); out.far = going() && at() > 959 && arrX > 4000;
+    out.tipPlays = stop().tip === "Stop. Space. Press again to go back to the start"; stop().click(); await wait(400); out.first = !going() && at() > 959; frame1(); out.stays = arrX > 4000; out.tipBack = stop().tip === "Back to the start";
+    stop().click(); await wait(300); frame1(); out.second = !going() && at() === 0 && arrX === 0 && heard() === "THE PLAYHEAD IS AT THE START.";
+    // two presses with nothing heard from the engine between them
+    send("w_arrseek", 60); await wait(300); send("w_play", 1); await wait(400); { const b = stop(); b.click(); b.click(); } await wait(400); frame1(); out.fast = !going() && at() === 0 && arrX === 0;
+    // the loop
+    send("w_arrloop16", 648, 64); send("w_arrseek", 60); await wait(300); frame1(); out.tipLoop = stop().tip === "Back to the loop's start, " + posWords(648);
+    arrX = 0; stop().click(); await wait(300); frame1(); const px = 648 * BWD / 16 - arrX; out.loop = at() === 648 && px >= 0 && px < arrGW / 2 && heard() === "THE PLAYHEAD IS AT THE LOOP'S START, " + posWords(648).toUpperCase() + ".";
+    // stopped, played again at once, and stopped: that is a first press
+    send("w_play", 1); await wait(400); stop().click(); await wait(200); frame1(); send("w_play", 1); await wait(400); stop().click(); await wait(300); out.again = !going() && at() > 648;
+    // in SESSION: the playhead goes back; the view shown stays
+    setArrange(false); frame1(); stop().click(); await wait(300); out.session = at() === 648 && !arrange;
+    send("w_arrloop16", 0, 0); send("w_arrseek", 0); await wait(200); arrX = x0;
+    const want = ["far", "tipPlays", "first", "stays", "tipBack", "second", "fast", "tipLoop", "loop", "again", "session"];
+    out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
+    window.fdSelfTest.stop715Result = out; console.log("STOP TWICE page check", JSON.stringify(out));
+    return out;
+  },
   // The page as a Home Screen app on an iPad (docs/M0-AUDIT.md 701): in a tab nothing is set aside, by a dot; with the class and a status bar of 24 points the page
   // begins under it, a strip of the page's own colour lies behind it, and a finger still finds its dot; taken away, all is as it was. -> fdSelfTest.home701Result
   home701: async () => {
@@ -13037,7 +13112,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -19761,17 +19836,26 @@ function drawBottom() {
   dith(0, TABY + 1, W, TABH - 1, "d25");
   // Its handle is the line along its top, four dots tall, and no more (docs/M0-AUDIT.md 60): it was the whole row of
   // tabs, so the pointer became a resizing one in every gap between and beside the tabs, and flashed as it crossed them.
-  const over = grip(0, TABY - 3, W, 4, { tip: "Drag to resize this part. Double-click for its usual height", cursor: "ns-resize", start: () => BOT - TABY, drag: (d, v0) => { ui.botH = Math.max(60, v0 - d.dy); }, dbl: () => { ui.botH = 212; } });
-  if (over || (drag && drag.r.cursor === "ns-resize" && drag.p.y >= TABY - 3)) rect(0, TABY, W, 1, c);
+  // It is six dots tall since 714, and a handle is drawn in the free middle of the tab row, as tall as the row: an iPad's
+  // pointer never changes its shape, so what can be dragged has to be seen, and be large enough to be hit.
+  const itc = arrChosen(), itw = itc && itc.t === sel.t && itc.clip === sel.c ? itemWords(itc.t, itc) + "  " + (itc.own ? "OWN" : "LINKED") : "";      // an item chosen on the timeline: its name and whether it is linked (the arranger's notes 1)
+  const sized = { id: "lowerEdge", tip: "Drag to resize this part. Double-click for its usual height", cursor: "ns-resize", start: () => BOT - TABY, drag: (d, v0) => { ui.botH = Math.max(60, v0 - d.dy); }, dbl: () => { ui.botH = 212; } };
+  const hx0 = 2 + 3 * 58 + 6, hroom = W - cased(() => tw(itw || what)) - 16 - hx0, hw = Math.min(64, hroom), hx = hx0 + ((hroom - hw) >> 1);      // the handle, between the tabs and the name; no room for one as wide as a finger: none
+  const over = grip(0, TABY - 4, W, 6, sized), overH = hw >= 24 && grip(hx, TABY - 4, hw, TABH + 4, sized), lit = edgeOn(over || overH, "lowerEdge"), held = lit && !!drag;
   ["DEVICES", "CLIP", "ROUTES"].forEach((nm, i) => {
     rect(2 + i * 58, TABY + 1, 56, TABH - 1, PAPER);
     button(2 + i * 58, TABY + 1, 56, TABH - 1, nm, ui.tab === i, { tip: [ui.tab === 0 ? "The chosen track's devices are shown" : "Show the chosen track's devices. Tab", ui.tab === 1 ? (showMaster ? "The chosen clip is shown: its lanes of locks" : "The chosen clip is shown: its notes, or on an audio track its sound") : showMaster ? "Show the chosen clip: its lanes of locks. Tab" : "Show the chosen clip: its notes, or on an audio track its sound. Tab",     // (a return's or the master's: the design session's words, 282)
       ui.tab === 2 ? "Where each track's sound and notes go is shown" : "Show where each track's sound and notes go"][i], click: () => { ui.tab = i; } }, [ACC.dev, ACC.clip, ACC.mix][i]);
   });
   box(0, TABY, W, BOT - TABY + 1, fade([ACC.dev, ACC.clip, ACC.mix][ui.tab] || ACC.dev, 0.45));      // the part's own colour round it
-  const itc = arrChosen(), itw = itc && itc.t === sel.t && itc.clip === sel.c ? itemWords(itc.t, itc) + "  " + (itc.own ? "OWN" : "LINKED") : "";      // an item chosen on the timeline: its name and whether it is linked (the arranger's notes 1)
   if (itw) cased(() => { rect(W - tw(itw) - 10, TABY + 1, tw(itw) + 8, TABH - 1, c); text(W - tw(itw) - 6, TABY + 3, itw, PAPER); });
   else cased(() => { rect(W - tw(what) - 10, TABY + 1, tw(what) + 8, TABH - 1, PAPER); text(W - tw(what) - 6, TABY + 3, what, c); });
+  if (hw >= 24) {                                       // the handle: three lines to hold it by; under the pointer framed, held filled with the track's colour
+    fillr(hx, TABY + 1, hw, TABH - 1, held ? c : lit ? OFF : PAPER);
+    if (lit && !held) box(hx, TABY + 1, hw, TABH - 1, INK);
+    for (let i = 0; i < 3; i++) rect(hx + (hw >> 1) - 9, TABY + 3 + i * 3, 18, 1, held ? PAPER : lit ? INK : DIM);
+  }
+  if (lit) rect(0, TABY - 1, W, 3, c);                  // the whole edge, over the part's own frame, which had covered it (714)
   if (ui.tab === 0) { drawBar(); drawStrip(); } else if (ui.tab === 2) { if (showMaster) text(6, BARY + 8, "A RETURN AND THE MASTER HAVE NO ROUTES OF THEIR OWN: THE TRACKS' SENDS COME TO THE RETURNS, AND EVERYTHING TO THE MASTER.", DIM); else drawRoutes(); }
   else { inkTo(GREY); drawClip(); inkTo(INK); }      // the editor's own lines are quiet; its notes carry the colour
 }
@@ -20829,7 +20913,7 @@ function drawPhone() {
   const s = S.state, playing = s[0] > 0, rec = (s[8] & 2) > 0, metro = (s[8] & 4) > 0, t = sel.t, T = tr(t), c = tcol(t), cw = Math.floor((W - 34) / 8), ptab = ui.ptab | 0, top = ptab === 0 ? 40 : 58, tabsY = H - STAT - 22, blink = Math.floor(now / 180) % 2;
   // the transport
   button(2, 2, 24, 16, (cc) => tri(12, 8, playing ? cc : ACC.top), playing, { tip: playing ? "Playing. Tap to stop" : "Play", click: () => send("w_play", playing ? 0 : 1) });
-  button(28, 2, 24, 16, (cc) => rect(38, 8, 5, 5, cc), false, { tip: arrange && !playing ? "Back to bar 1" : "Stop", click: () => { if (arrange && !playing) send("w_arrseek", 0); else send("w_play", 0); } });
+  button(28, 2, 24, 16, (cc) => rect(38, 8, 5, 5, cc), false, { tip: stopTip(), click: stopPress });
   button(54, 2, 24, 16, (cc) => { rect(65, 7, 3, 5, rec ? PAPER : REC); rect(64, 8, 5, 3, rec ? PAPER : REC); }, rec || recOn(), { tip: tr(sel.t).type === 3 ? recTip() : rec ? "Recording what the pads play into the playing clip. Tap to stop recording" : "Record what the pads play into the playing clip", click: recPress }, REC);
   const bpm = s[1].toFixed(0);
   button(82, 2, 34, 16, bpm, false, { tip: "Tempo " + bpm + ". Drag up or right for more, down or left for less", start: () => s[1], drag: (d, v0) => send("w_bpm", Math.round(v0 + upOf(d) / 3)) });

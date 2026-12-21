@@ -459,8 +459,8 @@ function drawSession() {
   }
   // the line between the clips and the mixer is a handle (in MIX the mixer has the whole height: no handle)
   if (mixView) return;
-  const overM = grip(0, MIXY - 3, W, 7, { tip: "Drag to resize the mixer. Double-click to let it size itself", cursor: "ns-resize", start: () => MIXH, drag: (d, v0) => { ui.mixH = Math.max(44, v0 - d.dy); }, dbl: () => { ui.mixH = null; } });
-  if (overM || (drag && drag.r.cursor === "ns-resize" && drag.p.y < TABY)) rect(0, MIXY, W, 1, tcol(sel.t));
+  const overM = grip(0, MIXY - 3, W, 7, { id: "mixEdge", tip: "Drag to resize the mixer. Double-click to let it size itself", cursor: "ns-resize", start: () => MIXH, drag: (d, v0) => { ui.mixH = Math.max(44, v0 - d.dy); }, dbl: () => { ui.mixH = null; } });
+  if (edgeOn(overM, "mixEdge")) rect(0, MIXY - 1, W, 3, tcol(sel.t));
 }
 // What a right-click opens: on a track's header, a scene, a clip. Each begins with its name
 // A return's and the master's column (t below 0) have the track's rows that mean something there (the design session, 276):
@@ -1245,6 +1245,26 @@ function playFromTop() {
   send("w_play", 2);
   say(arrWriting() ? "EVERY PLAYING CLIP BEGINS AGAIN." : S.state[11] > 0 ? "PLAYING FROM THE LOOP'S START, " + posWords(S.state[10] | 0).toUpperCase() + "." : "PLAYING FROM THE START.");
 }
+// Stop, and pressed again, back to where the song begins: the loop's start while the loop is on, else bar 1; the playhead goes there and the timeline's view with
+// it (715). The second press may come before the engine has said it stopped (a Move over the network), so a press just made counts as the first
+let stopSent = 0;                                       // when Stop was pressed while the clock ran; 0 once the clock is seen standing
+const songTop = () => (S.state[11] > 0 ? S.state[10] | 0 : 0);
+function stopTip() {
+  const at = S.state[11] > 0 ? "the loop's start, " + posWords(songTop()) : "the start";
+  if (S.state[0] > 0) return "Stop. Space. Press again to go back to " + at;
+  stopSent = 0;
+  return "Back to " + at;
+}
+const stopping = () => stopSent > 0 && performance.now() - stopSent < 1500;
+function stopPress() {
+  const t = performance.now();
+  if (S.state[0] > 0 && !stopping()) { stopSent = t; send("w_play", 0); return; }
+  const at = songTop();
+  stopSent = S.state[0] > 0 ? t : 0;                    // (not seen standing yet: until it is, the view does not follow the playhead back)
+  send("w_arrseek16", at);
+  arrX = Math.max(0, at * BWD / 16 - arrGW / 8);        // at the view's left eighth, where the view turns to as it plays; held in bounds as it is drawn
+  say(S.state[11] > 0 ? "THE PLAYHEAD IS AT THE LOOP'S START, " + posWords(at).toUpperCase() + "." : "THE PLAYHEAD IS AT THE START.");
+}
 const arrWriting = () => !!(S && (S.state[8] & 8));
 const WRITING_WHY = "The session is being written here: the timeline is for looking until the writing ends (its button in the top bar)";
 function arrParse() {                                   // each track's items: { at, len, clip, off }, in sixteenths (js/view.js)
@@ -1443,7 +1463,7 @@ function drawArrange() {
   proj.arrY = Math.max(0, Math.min(Math.max(0, allH - room), proj.arrY));      // (a fraction kept: a trackpad's small turns add up, 557)
   { let y = top - Math.round(proj.arrY); ARY = lanes.map((l, t) => { const at = y; y += rh[t] + lh[t]; return at; }); }
   const gridH = Math.min(room, ARY[LR] + rh[LR] + lh[LR] - top), last16 = Math.max(256, ...items.flat().map((i) => i.at + i.len), ...[...Array(ANR).keys()].map((t) => { const a = (rowTl(t) && rowTl(t).apts) || []; let m = 0; for (let i = 0; i < a.length; i += 3) m = Math.max(m, a[i]); return m; })) + 256;
-  if (playing && !drag && !two) { const at = (abar + frac) * BWD, px = at - arrX; if (px < 0 || px >= gw) arrX = at - (writing ? gw / 2 : gw / 8); }      // keep the playhead in sight: once it leaves the view, the view turns so it is at its left eighth, as Live turns the page (556; while written, in its middle); not while a hand drags, or two fingers are down (557)
+  if (playing && !drag && !two && !stopping()) { const at = (abar + frac) * BWD, px = at - arrX; if (px < 0 || px >= gw) arrX = at - (writing ? gw / 2 : gw / 8); }      // keep the playhead in sight: once it leaves the view, the view turns so it is at its left eighth, as Live turns the page (556; while written, in its middle); not while a hand drags, or two fingers are down (557)
   arrX = Math.max(0, Math.min(Math.max(0, last16 * pw - gw), arrX));
   const sx = Math.round(arrX), x16 = (p) => gx + Math.round(p * pw) - sx, bx = (b) => x16(b * 16), posAt = (p) => Math.max(0, Math.floor((p.x - ox - gx + sx) / pw));
   const mp = mouse.x - ox >= gx ? posAt(mouse) : -1;

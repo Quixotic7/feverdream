@@ -793,8 +793,8 @@ function drawBrowser() {                                // returns its width
   else if (lh - total > 78 && rw >= 100 && !ph) sunset(rx + 2, bot - 74, rw - 6, 70);
   hits.push({ x: rx, y: ly, w: rw, h: lh, list: true, wheel: (dx, dy) => { bscroll += dy; }, pan: { start: () => bscroll, drag: (d, v0) => { bscroll = v0 - d.dy; } } });
   if (ph) drawHear(rx, bot - 2 - ph, rw + 1, ph, c, chosen);
-  const overS = grip(bw - 4, top, 8, bot - top, { tip: "Drag to resize the browser", cursor: "ew-resize", start: () => bw, drag: (d, v0) => { ui.bw2 = Math.max(190, Math.min(max, v0 + d.dx)); } });
-  if (overS || (drag && drag.r.cursor === "ew-resize")) rect(bw - 1, top, 1, bot - top, c);
+  const overS = grip(bw - 4, top, 8, bot - top, { id: "sideEdge", tip: "Drag to resize the browser", cursor: "ew-resize", start: () => bw, drag: (d, v0) => { ui.bw2 = Math.max(190, Math.min(max, v0 + d.dx)); } });
+  if (edgeOn(overS, "sideEdge")) rect(bw - 2, top, 3, bot - top, c);
   return bw;
 }
 

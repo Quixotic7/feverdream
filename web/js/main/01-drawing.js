@@ -349,6 +349,8 @@ function grip(x, y, w, h, o) {
   const mx = mouse.x - OX;
   return mx >= x && mx < x + w && mouse.y >= y && mouse.y < y + h;
 }
+// Is that edge lit: the pointer over it with nothing held, or the edge itself dragged, wherever the drag has taken it (714)
+const edgeOn = (over, id) => (drag ? drag.r.id === id : over && !menu);
 // A value's lock, shown (docs/M0-AUDIT.md 167; the owner: "If I lock a button or enum it needs to visually communicate
 // that it is locked", and of a knob with no step chosen: "no visual communication to say that a knob has a lock on one
 // of the steps in the current clip"). One sign for every kind of control, a square four dots a side in the track's
