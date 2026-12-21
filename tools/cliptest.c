@@ -2856,6 +2856,83 @@ static void test_pins554(void)
     snprintf(why, sizeof why, "its wait's clip moved away %d, its row taken out %d (1: stops)", res[0], res[1]);
     ok("a return left on an emptied own clip of its timeline stops once the launch it waits for is gone (554)", res[0] == 1 && res[1] == 1, why);
 }
+/* a track (or strip) that plays its clip 1 and waits to start another, and what a scene's row does to the slot it waits for (643) */
+static const fd_play *wplay(int h) { return h < FD_NT ? &Q.tr[h] : &Q.sx[h - FD_NT]; }
+static int wstate(int h, int clip, int waits, int then)  /* now it plays `clip` and waits for `waits`; past the next bar it plays `then` */
+{
+    const int now = wplay(h)->clip == clip && wplay(h)->queued == waits;
+    play(2.3);
+    return now && wplay(h)->clip == then && wplay(h)->queued == -1;
+}
+static void wfill(int h, int c, int n)                  /* n steps of clip c hold something */
+{
+    int i;
+    for (i = 0; i < n; i++)
+        if (h < FD_NT) C(FC_NOTE_TOGGLE, h, c, i * 2, 60 + i, 0, 0);
+        else slock(h - FD_NT, c, i * 2, 0, 0.1f + 0.1f * (float)i);
+}
+static int wholds(int h, int c) { return !m_tclips(&P, h)[c].used ? 0 : h < FD_NT ? m_tclips(&P, h)[c].nn : m_tclips(&P, h)[c].nl; }
+static void wstart(int h, int from)                     /* clips 1 and 2 (two and three steps), scene 6 four steps on its slot; scene `from` copied; clip 1 plays */
+{
+    fresh();
+    C(FC_LAUNCH_AT, -1, -1, LAT_BAR, 0, 0, 0);
+    wfill(h, 0, 2), wfill(h, 1, 3), wfill(h, 5, 4);
+    C(FC_SCENE_OP, -1, -1, from, 0, 0, 0);
+    C(FC_LAUNCH, h, 0, 1, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.3);
+}
+static void test_row_waits(void)
+{
+    static const struct { int h; const char *name; } W[3] = { { 1, "a track" }, { FD_NT, "a return" }, { FD_NT + 2, "the master" } };
+    char why[700], nm[260];
+    int i;
+    for (i = 0; i < 3; i++) {
+        const int h = W[i].h;
+        int gone, gundo, gredo, swap, undo, down, up, back, out, ins;
+        /* an empty row pasted over it: the wait dropped, clip 1 goes on; undone and redone, the same */
+        wstart(h, 9), C(FC_LAUNCH, h, 1, 0, 0, 0, 0);
+        gone = wplay(h)->queued == 1;
+        C(FC_SCENE_OP, -1, -1, 1, 1, 0, 0);
+        gone = gone && !wholds(h, 1) && wstate(h, 0, -1, 0);
+        UNDO();
+        gundo = wholds(h, 1) == 3 && wstate(h, 0, -1, 0);
+        C(FC_LAUNCH, h, 1, 0, 0, 0, 0), REDO();         /* (a launch is no step: the redo is still there) */
+        gredo = !wholds(h, 1) && wstate(h, 0, -1, 0);
+        /* a row with a clip there: it waits on, and starts that one */
+        wstart(h, 5), C(FC_LAUNCH, h, 1, 0, 0, 0, 0);
+        C(FC_SCENE_OP, -1, -1, 1, 1, 0, 0);
+        swap = wholds(h, 1) == 4 && wstate(h, 0, 1, 1);
+        wstart(h, 9);                                   /* .. an empty clip with a name is a clip: the wait stays */
+        snprintf(m_tclips(&P, h)[9].name, sizeof m_tclips(&P, h)[9].name, "SILENCE"), m_tclips(&P, h)[9].used = 1;
+        C(FC_SCENE_OP, -1, -1, 9, 0, 0, 0), C(FC_LAUNCH, h, 1, 0, 0, 0, 0), C(FC_SCENE_OP, -1, -1, 1, 1, 0, 0);
+        swap &= wstate(h, 0, 1, 1);
+        /* a clip pasted into an empty slot, launched, the paste undone */
+        wstart(h, 5), C(FC_SCENE_OP, -1, -1, 3, 1, 0, 0), C(FC_LAUNCH, h, 3, 0, 0, 0, 0);
+        UNDO();
+        undo = wstate(h, 0, -1, 0);
+        /* a row put in above it, then taken out: the wait follows its clip; undone too */
+        wstart(h, 5), C(FC_LAUNCH, h, 1, 0, 0, 0, 0);
+        C(FC_SCENE_OP, -1, -1, 0, 2, 0, 0);
+        down = wholds(h, 2) == 3 && wplay(h)->queued == 2;
+        UNDO();
+        back = wholds(h, 1) == 3 && wplay(h)->queued == 1;
+        REDO(), C(FC_SCENE_OP, -1, -1, 1, 3, 0, 0);
+        up = wholds(h, 1) == 3 && wstate(h, 0, 1, 1);
+        /* its own row taken out; and a row put in, launched in, the putting in undone */
+        wstart(h, 5), C(FC_LAUNCH, h, 1, 0, 0, 0, 0);
+        C(FC_SCENE_OP, -1, -1, 1, 3, 0, 0);
+        out = wstate(h, 0, -1, 0);
+        wstart(h, 5), C(FC_SCENE_OP, -1, -1, 1, 2, 0, 0), C(FC_LAUNCH, h, 2, 0, 0, 0, 0);
+        UNDO();
+        ins = wstate(h, 0, -1, 0);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        snprintf(why, sizeof why, "an empty row pasted over it %d, undone %d, redone %d; a row with a clip %d; a pasted clip undone %d; a row put in above %d, undone %d, taken out %d; its own row taken out %d; put in, undone %d (1: right)",
+                 gone, gundo, gredo, swap, undo, down, back, up, out, ins);
+        snprintf(nm, sizeof nm, "643: %s waiting to start a clip: the wait goes with a slot left empty and what plays goes on, stays for a clip put there, and follows a row that moves", W[i].name);
+        ok(nm, gone && gundo && gredo && swap && undo && down && back && up && out && ins, why);
+    }
+}
 static void test_pins546(void)
 {
     char why[200];
@@ -3190,6 +3267,7 @@ int main(void)
     test_pins552();
     test_pins553();
     test_pins554();
+    test_row_waits();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }
