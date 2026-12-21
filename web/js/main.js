@@ -2026,6 +2026,7 @@ async function run() {
       doneWatch(); arrPickWatch();                                   // an item just laid or copied: its clip shown below (582)
       soundLandWatch();                                 // a sound let go on an audio track: its clip made, or asked for again (565)
       bakeWatch(); padBakeWatch(); grabWatch(); kitTryWatch();
+      recNotesWatch();                                  // notes recorded onto the timeline (742)
       recWatch();                                       // a recording that began or ended since the last look
       kitSoundsDue(); projDue();
       if (proj.pendingFit) {                                 // a built-in sound just put in an audio clip: now that its length is known, the clip is made to fit it
@@ -2304,6 +2305,7 @@ function recNoClip() {
   return "RECORD IS ON. " + list + (none.length === 1 ? " PLAYS NO CLIP, SO IT WRITES NOTHING." : " PLAY NO CLIP, SO THEY WRITE NOTHING.");
 }
 function recPress() {                                   // the record button: sound on an audio track, the keys' notes on any other
+  if (S && !recOn() && recNotesPress()) return;        // notes onto the timeline, in the arranger (742)
   if (S && tr(sel.t).type === 3 || recOn()) audioRec();
   else {
     const on = !((S.state[8] & 2) > 0);
@@ -2968,7 +2970,7 @@ function answered(a) {
   if (!p) { if (!a.ok && a.words) say(String(a.words).toUpperCase() + "."); return; }
   const i = proj.landWaits.findIndex((q) => q.id === a.id);
   if (p.f === "w_audiolay") layAnswer(a);
-  if (p.f === "w_arrlay" || p.f === "w_arredit") arrPickAnswer(a);
+  if (p.f === "w_arrlay" || p.f === "w_arredit" || p.f === "w_arrnew") arrPickAnswer(a);
   doneAnswer(a);
   pending.delete(a.id);
   const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
@@ -3012,6 +3014,8 @@ const freshProj = () => ({
   arrCopy: null,                                        // what is copied of the timeline
   arrY: 0,                                              // how far the arranger's rows are scrolled down, in dots (528)
   arrClip: new Array(ANR).fill(-1),                     // each row's clip chosen for laying down
+  arrNew: {},                                           // the rows NEW CLIP is picked on for laying down (740)
+  tlRec: null,                                          // notes being recorded onto the timeline { t, at, len, seen, begun, ending, since, over } (742)
   auLast: {},                                           // an audio track's last clip that held a sound { clip, place }
   // 16: a kit's pad
   padRecAsk: null,                                      // { t, pad, at }: the recording asked for, until the engine says it has begun
@@ -3735,9 +3739,9 @@ function drawTop() {
   dith(167, 5, 1, 13, "hl");
   button(172, 5, 18, 13, (cc) => tri(179, 9, cc), playing, { tip: "Play. Space. With Shift, from the start, or from the loop's start while the loop is on", click: () => (mods.shift ? playFromTop() : send("w_play", 1)) }, ACC.ok);
   button(192, 5, 18, 13, (cc) => rect(198, 9, 5, 5, cc), false, { tip: stopTip(), click: stopPress });
-  const ar = tr(sel.t).type === 3, lit = ar ? recOn() && (recState() !== 2 || Math.floor(now / 300) % 2 === 0) : rec;       // on an audio track it records sound
+  const ar = tr(sel.t).type === 3, ntip = recNotesTip(), lit = recNotes() ? true : ar ? recOn() && (recState() !== 2 || Math.floor(now / 300) % 2 === 0) : rec;       // on an audio track it records sound
   button(212, 5, 18, 13, (cc) => { rect(219, 9, 3, 5, lit ? PAPER : REC); rect(218, 10, 5, 3, lit ? PAPER : REC); }, lit,
-    { tip: ar ? recTip() : (rec ? "Recording: what you play on the keys is written into the chosen track's playing clip, and what reaches a track armed as well from another track into its playing clip" : "Record: write what you play on the keys into the chosen track's playing clip, and what reaches a track armed as well from another track (ROUTES) into its playing clip") + (ui.arm !== false ? ", and a knob turned while its clip plays is written there too, a lock on every step it passes" : ". Knob moves are not written") + (rec ? ". Click to stop recording" : ""), click: recPress }, REC);
+    { tip: ntip ? ntip : ar ? recTip() : (rec ? "Recording: what you play on the keys is written into the chosen track's playing clip, and what reaches a track armed as well from another track into its playing clip" : "Record: write what you play on the keys into the chosen track's playing clip, and what reaches a track armed as well from another track (ROUTES) into its playing clip") + (ui.arm !== false ? ", and a knob turned while its clip plays is written there too, a lock on every step it passes" : ". Knob moves are not written") + (rec ? ". Click to stop recording" : ""), click: recPress }, REC);
   {   // The record buttons (docs/mockups/33-seq-record-buttons.png): beside Record, recording the session to the
       // arrangement (what the Edit menu's row does, which stays), and whether knob moves are written as well as notes
     const arw = (s[8] & 8) > 0, arm = ui.arm !== false, a1 = arw ? PAPER : REC, a2 = arw ? PAPER : INK;
@@ -4927,16 +4931,19 @@ function arrLane(t, id, y, h, gx, gw, x0, pw, from = 0, to = 1e9, writing = null
   const yv = (v) => y + ih - 2 - Math.round(N(v) * (ih - 4));
   const vOf = (py) => V(Math.max(0, Math.min(1, (y + ih - 2 - py) / Math.max(1, ih - 4))));
   const pOf = (px) => asnap((px - x0) / pw);
+  const BL = { t, id, pts, x0, pw, yv, jump: jump || !!writing }, bend = bendLook(BL, mouse.x - OX >= gx && mouse.x - OX < gx + gw && mouse.y >= y && mouse.y < y + ih && (!clip || (mouse.y >= clip.y && mouse.y < clip.y + clip.h)));      // the line about to be bent, or being bent (741)
+  if (bend) bendDraw(bend, BL, y, ih, gx, gw);
   let k = 0;                                            // the last point at or before the column being drawn
   for (let x = Math.max(gx, x0 + from * pw); x < Math.min(gx + gw, x0 + to * pw); x += 2) {
     if (!pts.length) break;
     const p = (x - x0) / pw;
     while (k + 1 < pts.length && pts[k + 1][0] <= p) k++;
     const a0 = pts[k], a1 = pts[k + 1];
-    const v = jump ? (a0[0] <= p || !flip ? a0[1] : 0) : a0[0] > p ? a0[1] : !a1 ? a0[1] : a0[1] + (a1[1] - a0[1]) * (p - a0[0]) / (a1[0] - a0[0]);
+    const bent = bend && p >= bend.p0 && p <= bend.p1;
+    const v = bent ? bendAt(bend, p) : jump ? (a0[0] <= p || !flip ? a0[1] : 0) : a0[0] > p ? a0[1] : !a1 ? a0[1] : a0[1] + (a1[1] - a0[1]) * (p - a0[0]) / (a1[0] - a0[0]);
     const py = yv(v);
     if (py < y + ih - 1) dith(x, py, 2, y + ih - 1 - py, "d25", c);
-    rect(x, py, 2, 2, c);
+    rect(x, py, 2, 2, bent ? INK : c);
   }
   const stroke = (x1) => {                              // the pencil: each grid step from the last passed to the one under x1
     const g = agrid(), s1 = Math.max(from, Math.floor(Math.max(0, (x1 - x0) / pw) / g) * g), s0 = arrPen.last < 0 ? s1 : arrPen.last, dir = s1 >= s0 ? g : -g, v = vOf(mouse.y);
@@ -4944,11 +4951,12 @@ function arrLane(t, id, y, h, gx, gw, x0, pw, from = 0, to = 1e9, writing = null
     arrPen.last = s1;
   };
   const keys = MAC ? "Cmd or Ctrl" : "Ctrl";
-  hit(gx, y, gw, ih, { tip: writing ? writing : nm + " of " + name + " on the timeline: " + pts.length + (pts.length === 1 ? " point" : " points") + ". Click an empty place to put a point there; drag a point to move it; double-click it to take it out" + (flip ? ": low is muted" : ", in a line from point to point") + ". " + keys + " and a drag draws; a drag on an empty place chooses points; Delete takes out the chosen",
-    cursor: cmdHeld && !writing && id >= 0 ? PENCIL : undefined,
-    start: (p) => { if (writing || id < 0) return null; if (cmdHeld) { arrPen = { t, id, last: -1 }; stroke(p.x - OX); return null; } return { x0: p.x - OX, y0: p.y, add: mods.shift }; },
-    drag: (d, b0) => { if (arrPen && arrPen.t === t && arrPen.id === id) return stroke(mouse.x - OX); if (b0) arrBox = { t, id, x0: b0.x0, y0: b0.y0, x1: mouse.x - OX, y1: mouse.y, add: b0.add }; },
-    end: () => {
+  hit(gx, y, gw, ih, { tip: writing ? writing : bend ? bendTip(bend, nm + " of " + name) : nm + " of " + name + " on the timeline: " + pts.length + (pts.length === 1 ? " point" : " points") + ". Click an empty place to put a point there; drag a point to move it; double-click it to take it out" + (flip ? ": low is muted" : ", in a line from point to point") + ". " + keys + " and a drag draws; a drag on an empty place chooses points; Delete takes out the chosen" + (jump ? "" : ". " + (MAC ? "Option" : "Alt") + " and a drag up or down on a line bends it; to bend it again, undo first or draw a new line over it"),
+    cursor: cmdHeld && !writing && id >= 0 ? PENCIL : bend ? "ns-resize" : undefined,
+    start: (p) => { bendTake(null); if (writing || id < 0) return null; if (altHeld && !cmdHeld) { const q = bendSeg(BL, p.x - OX, p.y, 6); if (q) { bendTake(q); return null; } } if (cmdHeld) { arrPen = { t, id, last: -1 }; stroke(p.x - OX); return null; } return { x0: p.x - OX, y0: p.y, add: mods.shift }; },
+    drag: (d, b0) => { if (arrBend) return bendDrag(d); if (arrPen && arrPen.t === t && arrPen.id === id) return stroke(mouse.x - OX); if (b0) arrBox = { t, id, x0: b0.x0, y0: b0.y0, x1: mouse.x - OX, y1: mouse.y, add: b0.add }; },
+    end: (cancelled) => {
+      if (arrBend) return bendEnd(cancelled);
       if (arrPen) { arrPen = null; proj.selPts = null; return; }
       const b = arrBox; arrBox = null;
       if (!b || b.t !== t || b.id !== id) return;
@@ -4957,8 +4965,8 @@ function arrLane(t, id, y, h, gx, gw, x0, pw, from = 0, to = 1e9, writing = null
       const pos = b.add && proj.selPts && proj.selPts.t === t && proj.selPts.id === id ? new Set([...proj.selPts.pos, ...inside]) : new Set(inside);
       proj.selPts = pos.size ? { t, id, pos } : null; proj.selPt = null; lastPick = proj.selPts ? "points" : lastPick;
     },
-    click: (p) => { if (writing) return say(writing.toUpperCase() + "."); const at = pOf(p.x - OX), v = vOf(p.y); if (at < from || at >= to) return; proj.selPts = null; put(at, v); (lastPick = "point", proj.selPt = { t, id, pos: at }); say(nm + " " + laneVal(t, id, v) + " AT " + posWords(at).toUpperCase() + "."); },
-    menu: () => arrLaneMenu(t, id) });
+    click: (p) => { if (writing) return say(writing.toUpperCase() + "."); if (arrBend) return; const at = pOf(p.x - OX), v = vOf(p.y); if (at < from || at >= to) return; proj.selPts = null; put(at, v); (lastPick = "point", proj.selPt = { t, id, pos: at }); say(nm + " " + laneVal(t, id, v) + " AT " + posWords(at).toUpperCase() + "."); },
+    menu: () => arrLaneMenu(t, id, bendRows(BL)) });
   if (arrBox && arrBox.t === t && arrBox.id === id) { const xa = Math.min(arrBox.x0, arrBox.x1), ya = Math.max(y, Math.min(arrBox.y0, arrBox.y1)); box(xa, ya, Math.abs(arrBox.x1 - arrBox.x0) + 1, Math.min(y + ih, Math.max(arrBox.y0, arrBox.y1)) - ya + 1, INK); }      // the box being drawn
   pts.forEach(([p, v], i) => {
     const dx = Math.round(x0 + p * pw) - 2, dy = yv(v) - 1;
@@ -4970,8 +4978,10 @@ function arrLane(t, id, y, h, gx, gw, x0, pw, from = 0, to = 1e9, writing = null
       drag: (d) => { if (writing) return; const np = Math.max(lo, Math.min(hi, asnap(p + d.dx / pw))), nv = vOf(dy + 1 + d.dy); if (np !== cur) send("w_arrlane", t, 1, L.param, cur, 0, id); put(np, nv); cur = np; (lastPick = "point", proj.selPt = { t, id, pos: np }); },
       dbl: () => { if (writing) return say(writing.toUpperCase() + "."); arrPointDel(t, id, p); }, menu: () => arrPointMenu(t, id, p) });
     if (ov || me) box(dx - 2, dy - 2, 9, 9, INK);         // the point under the pointer, in a white box
+    if (!ov && !me && ptHidden(pts, i, pw)) return;       // (close to others on both sides: 741)
     rect(dx + 2, dy, 1, 5, INK); rect(dx + 1, dy + 1, 3, 3, INK); rect(dx, dy + 2, 5, 1, INK);
   });
+  if (bend) bendLabel(bend, y, ih, gx, gw);
 }
 // The timeline's item and point chosen, after any change of the project (an undo among them): a mark whose thing is no longer there, at that
 // very place, is dropped, so Delete never takes an item or point that is not drawn as chosen (BETA-18-REVIEW-6 S4). lastPick stays: the
@@ -5034,7 +5044,7 @@ function arrAddMenu(t, x, y) {
   if (!items.length) return say("EVERY VALUE THAT A STEP CAN LOCK HAS ITS LANE.");
   openMenu(x, y, "ADD A LANE", items);
 }
-function arrLaneMenu(t, id) { openMenu(mouse.x, mouse.y, laneName(t, id) + " OF " + rowName(t).toUpperCase(), arrLaneRows(t, id)); }
+function arrLaneMenu(t, id, first = []) { openMenu(mouse.x, mouse.y, laneName(t, id) + " OF " + rowName(t).toUpperCase(), [...first, ...arrLaneRows(t, id)]); }
 // the lanes button's right-click: the five lanes, each marked when it is shown
 function arrLanesList(t, x, y) {
   const fold = rowFold(t), name = rowName(t).toUpperCase(), shownOf = (id) => { const n = laneOf(t, 0, id); return n >= 0 && alaneAt(t, n).show; };
@@ -5371,8 +5381,9 @@ function drawArrange() {
       ntext(16, y + ty, name, !follows(t) ? DIM : isSel ? PAPER : INK, 36);      // (DIM: it plays its session, 527)
     }
     const by = y + ((ARH - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); }, used3 = isStrip ? st3.used : T.used;
-    put(56, 22, bc < 16 ? "C" + (bc + 1) : (cc) => icon(63, by + 2, "audio", cc), false, { tip: name + " lays down " + (bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc) + ", the sound last used on it,") + " when you drag along its row. Click to choose another",
-      click: () => openMenu(ox + 56, by + 12, "LAY DOWN", Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (used3 >> k & 1 ? "" : "  EMPTY"), on: k === bc, pick: () => { if (!isStrip && T.type === 3 && clipOf(model, t, k).au) auUsed(t, k); else { proj.arrClip[t] = k; delete proj.auLast[t]; } } }))) });
+    const isNew = newPicked(t);                            // (NEW CLIP is what this row lays down: 740)
+    put(56, 22, isNew ? "NEW" : bc < 16 ? "C" + (bc + 1) : (cc) => icon(63, by + 2, "audio", cc), false, { tip: name + " lays down " + (isNew ? "a new empty clip" : bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc) + ", the sound last used on it,") + " when you drag along its row. Click to choose another",
+      click: () => openMenu(ox + 56, by + 12, "LAY DOWN", layDownRows(t).concat(Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (used3 >> k & 1 ? "" : "  EMPTY"), on: k === bc && !isNew, pick: () => { newPick(t, false); if (!isStrip && T.type === 3 && clipOf(model, t, k).au) auUsed(t, k); else { proj.arrClip[t] = k; delete proj.auLast[t]; } } })))) });
     if (isStrip) {                                      // a strip has no solo and no arm; a return has its mute, the master none (526)
       if (sx3 < 2) put(80, 12, "M", st3.mute, { tip: name + (st3.mute ? " is muted. Click to unmute" : ". Click to mute"), click: () => send("w_stripfx", sx3, 4, 0, st3.mute ? 0 : 1) });
     } else {
@@ -5456,17 +5467,17 @@ function drawArrange() {
   for (let t = 0; t < ANR; t++) {                      // the rows of items (the strips' too: 526)
     const y = ARY[t], c = rowCol(t), name = rowName(t), bc = brush(t), AR = rh[t], two = AR >= 22;
     { let ly = y + AR; lanes[t].forEach(({ id, h }) => { arrLane(t, id, ly, h, gx, gw, x16(0), pw, 0, 1e9, writing ? WRITING_WHY : null); ly += h; }); }
-    const paint = (p0) => { const e = afloor(posAt(mouse)), a = Math.min(p0, e), b = Math.max(p0, e) + agrid(); ghost = { t, at: a, len: b - a, clip: bc, off: 0 }; };
+    const paint = (p0) => { const e = afloor(posAt(mouse)), a = Math.min(p0, e), b = Math.max(p0, e) + agrid(); ghost = { t, at: a, len: b - a, clip: bc, off: 0, fresh: newPicked(t) }; };
     const boxOn = (p) => boxStart(p, boxPos), boxHit = { start: boxOn, drag: () => boxTake(boxPos), end: () => boxEnd(false), drop: () => boxEnd(true) };
     hit(gx, y, gw, AR - 1, boxing() && !writing ? { tip: "Draw a box: the clips it covers are chosen. Drag one of them and they all move", cursor: "crosshair", ...boxHit,
       click: () => { if (proj.arrMany.length || proj.selArr) { proj.arrMany = []; proj.selArr = null; say("NO CLIP IS CHOSEN."); } },
-      menu: () => { const at = afloor(mp); openMenu(mouse.x, mouse.y, (name + ", " + posWords(at)).toUpperCase(), [{ label: "PASTE HERE", tip: proj.arrCopy ? "Lay what is copied here, trimming what it covers" : "No item is copied yet", pick: () => arrPaste(t, at) }, ...loopRows]); } }
-      : { tip: writing ? WRITING_WHY : mp >= 0 ? name + ", " + posWords(afloor(mp)) + ", empty. Drag along to lay " + (bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc)) + " here; double-click for " + (rowAudio(t) ? "the whole of it" : "four bars of it") + (proj.arrCopy ? "; right-click to paste the copied item" : "") : "",
+      menu: () => { const at = afloor(mp); openMenu(mouse.x, mouse.y, (name + ", " + posWords(at)).toUpperCase(), [...newHereRow(t, at), { label: "PASTE HERE", tip: proj.arrCopy ? "Lay what is copied here, trimming what it covers" : "No item is copied yet", pick: () => arrPaste(t, at) }, ...(loopRows.length ? [{ sep: true }] : []), ...loopRows]); } }
+      : { tip: writing ? WRITING_WHY : mp >= 0 ? name + ", " + posWords(afloor(mp)) + ", empty. Drag along to lay " + (newPicked(t) ? "a new empty clip" : bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc)) + " here; double-click for " + (rowAudio(t) ? "the whole of it" : "four bars of it") + (proj.arrCopy ? "; right-click to paste the copied item" : "") + (rowAudio(t) ? "" : (proj.arrCopy ? ", or for" : "; right-click for") + " a new clip") : "",
       start: (p) => afloor(posAt(p)), drag: (d, p0) => { if (!writing) paint(p0); }, end: () => { ghost = null; },
-      drop: () => { if (ghost && !writing) { send("w_arrlay", t, ghost.at, ghost.len, ghost.clip, 0); arrPick(t, ghost.at); } },
+      drop: () => { if (ghost && ghost.fresh) return newClipLay(t, ghost.at, ghost.len); if (ghost && !writing) { send("w_arrlay", t, ghost.at, ghost.len, ghost.clip, 0); arrPick(t, ghost.at); } },
       click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); proj.selArr = null; if (t >= 8) { if (!showMaster || strip !== t - 8) selectStrip(t - 8); } else if (t !== sel.t || showMaster) select(t, bc < 16 ? bc : Math.max(0, Math.min(15, tr(t).clip))); },
-      dbl: (p) => { if (writing) return; const b = afloor(posAt(p)), bq = rowAudio(t) ? clipOf(model, t, bc) : null, nx = Math.min(...items[t].filter((i) => i.at > b).map((i) => i.at), b + (bq && bq.len ? Math.max(1, Math.round(bq.len * stepLen16(bq.speed & 7))) : 64)); send("w_arrlay", t, b, nx - b, bc, 0); arrPick(t, b); },
-      menu: () => { const at = afloor(mp); openMenu(mouse.x, mouse.y, (name + ", " + posWords(at)).toUpperCase(), [{ label: "PASTE HERE", tip: proj.arrCopy ? "Lay the copied item here, trimming what it covers" + (proj.arrCopy.t !== t ? ". It is another track's: this track gets its own copy of the clip, notes and all" : "") : "No item is copied yet", pick: () => arrPaste(t, at) }, ...loopRows]); } });
+      dbl: (p) => { if (writing) return; const b = afloor(posAt(p)), bq = rowAudio(t) ? clipOf(model, t, bc) : null, nx = Math.min(...items[t].filter((i) => i.at > b).map((i) => i.at), b + (bq && bq.len ? Math.max(1, Math.round(bq.len * stepLen16(bq.speed & 7))) : 64)); if (newPicked(t)) return newClipLay(t, b, nx - b); send("w_arrlay", t, b, nx - b, bc, 0); arrPick(t, b); },
+      menu: () => { const at = afloor(mp); openMenu(mouse.x, mouse.y, (name + ", " + posWords(at)).toUpperCase(), [...newHereRow(t, at), { label: "PASTE HERE", tip: proj.arrCopy ? "Lay the copied item here, trimming what it covers" + (proj.arrCopy.t !== t ? ". It is another track's: this track gets its own copy of the clip, notes and all" : "") : "No item is copied yet", pick: () => arrPaste(t, at) }, ...(loopRows.length ? [{ sep: true }] : []), ...loopRows]); } });
     for (const it of items[t]) {
       const x = x16(it.at), w = Math.max(2, Math.round(it.len * pw) - 1);
       if (x + w < gx || x > W) continue;
@@ -5509,7 +5520,7 @@ function drawArrange() {
       if (two) { rect(x + 1, y + 11, w - 2, 1, over || me ? c : fade(c, 0.6)); if (AR < ARTALL || !arrMini(t, it, x, w, y + 13, AR - 17, x16, gx, W, c)) dith(x + 2, y + 13, w - 4, AR - 17, APAT[t % 8], c); }
       else if (w - lw > 6) dith(x + lw + 2, y + 3, w - lw - 4, AR - 7, APAT[t % 8], c);
     }
-    { const q = recTl();                                // sound being recorded onto this row (593): where it waits to begin, then as long as it has got
+    { const q = recShown();                             // sound, or notes (742), being recorded onto this row (593): where it waits to begin, then as long as it has got
       if (q && q.t === t && q.st <= 3) {
         const x = x16(q.at), w = Math.max(2, Math.round((q.st === 1 ? 16 : Math.max(0.5, q.len)) * pw) - 1), on = Math.floor(now / 300) % 2 === 0;
         if (q.st === 1) { if (on) box(x, y + 1, w, AR - 3, REC); }
@@ -5517,7 +5528,7 @@ function drawArrange() {
           rect(x, y + 1, w, AR - 3, q.st === 3 && !on ? fade(REC, 0.6) : REC);
           if (w > 8) { rect(x + 3, y + 5, 3, 5, PAPER); rect(x + 2, y + 6, 5, 3, PAPER); }
           if (w > 34) text(x + 11, y + (two ? 4 : (AR - 8) >> 1), "REC", PAPER);
-          if (w > 74) text(x + 33, y + (two ? 4 : (AR - 8) >> 1), (q.len / 16).toFixed(1), PAPER);
+          if (w > 74) text(x + 33, y + (two ? 4 : (AR - 8) >> 1), (q.len / 16).toFixed(q.notes ? 0 : 1), PAPER);
         }
       } }
     if (proj.manyGhost) for (const it of manyItems()) if (it.t + proj.manyGhost.dr === t) {      // .. and where several would (586)
@@ -5527,7 +5538,7 @@ function drawArrange() {
     if (ghost && ghost.t === t) {                       // where a dragged or new item would lie
       const x = x16(ghost.at), w = Math.max(2, Math.round(ghost.len * pw) - 1);
       dith(x, y + 1, w, AR - 3, "d50", c); box(x, y + 1, w, AR - 3, c);
-      const gl = (ghost.copy ? "+ " : "") + "CLIP " + (ghost.clip + 1);      // (a copy's: "+ " before it, as the session's Alt and a drag shows, 524)
+      const gl = ghost.fresh ? "NEW" : (ghost.copy ? "+ " : "") + "CLIP " + (ghost.clip + 1);      // (a copy's: "+ " before it, as the session's Alt and a drag shows, 524)
       rect(x + 2, y + 3, tw(gl) + 4, 9, PAPER); text(x + 4, y + 4, gl, c);
     }
   }
@@ -11140,6 +11151,113 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.rows592Result = out; console.log("ROWS' HEIGHTS page check", JSON.stringify(out));
     return out;
   },
+  // A new empty clip on the timeline (docs/M0-AUDIT.md 740): NEW CLIP HERE in an empty place's list, by the mouse and by a finger; NEW CLIP picked in LAY DOWN, then a drag and a
+  // double-click; the row's button; not on an audio track; a return's row; refused in the engine's words. -> fdSelfTest.new740Result
+  new740: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f) => { for (let i = 0; i < 60 && !f(); i++) await wait(40); await wait(60); frame1(); return !!f(); }, heard = () => (flash && flash.text) || "", touch0 = lastPtr;
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: o.pointerType === "touch" ? 7 : 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); };
+    const pull = async (x0, y0, x1, y1, mid) => { ev("pointermove", x0, y0); frame1(); ev("pointerdown", x0, y0); for (let i = 1; i <= 8; i++) { ev("pointermove", x0 + Math.round((x1 - x0) * i / 8), y0 + Math.round((y1 - y0) * i / 8)); frame1(); } if (mid) mid(); ev("pointerup", x1, y1); frame1(); await wait(40); };
+    if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    const t = 5, bop = ui.bopen, tab0 = ui.tab, arrX0 = arrX; ui.bopen = false; ui.tab = 0; ui.abwd = 24; selMode = false; setArrange(true); send("w_arrgrid", 0, -1); if (rowAudio(t)) send("w_tracktype", t, 0);
+    for (let q = 0; q < 11; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0); await till(() => arrParse().every((q) => !q.length)); arrX = 0; proj.arrY = 0; select(t, 0); frame1(); frame1();
+    const X = (p) => TOPX + TLW + Math.round(p * BWD / 16) - Math.round(arrX), Y = (r) => ARY[r] + 6, its = (r = t) => arrParse()[r].slice().sort((a, b) => a.at - b.at), list = (x, y) => { menu = null; mouse = { x, y }; frame1(); openListAt(mouse); return menu; }, labels = () => (menu ? menu.items.filter((q) => !q.sep).map((q) => q.label) : []);
+    const btn = () => hits.find((h) => h.x === OX + TOPX + 56 && h.y > ARY[t] && h.y < ARY[t] + ARH && / lays down /.test(h.tip || "")) || hits.find((h) => new RegExp("^" + names[t] + " lays down ").test(h.tip || ""));
+    // the list of an empty place
+    list(X(84), Y(t)); out.first = labels()[0] === "NEW CLIP HERE" && labels()[1] === "PASTE HERE"; const row = menu && menu.items[0]; menu = null; if (row) row.pick();
+    out.laid = await till(() => its().length === 1); const a = its()[0]; out.bar = !!a && a.at === 80 && a.len === 16 && a.own && a.clip >= 16; await till(() => ui.tab === 1);
+    out.shown = !!a && sel.t === t && sel.c === a.clip && ui.tab === 1 && !!proj.selArr && proj.selArr.at === 80; out.said = /^CLIP 17 IS NEW ON .*, AT BAR 6: 1 BAR, EMPTY\.$/.test(heard()); out.empty = !!a && !clipOf(model, t, a.clip).notes.length && (tr(t).used | 0) === (tr(t).used & 65535);
+    send("w_undo", 0); out.undo = await till(() => !its().length);
+    // a finger's hold opens the same list
+    ev("pointermove", X(84), Y(t), { pointerType: "touch" }); frame1(); ev("pointerdown", X(84), Y(t), { pointerType: "touch" }); await wait(450); out.finger = labels()[0] === "NEW CLIP HERE"; ev("pointerup", X(84), Y(t), { pointerType: "touch" }); menu = null; lastPtr = "mouse"; frame1();
+    // LAY DOWN
+    ui.tab = 0; frame1(); const b0 = btn(); out.button = !!b0; if (b0) b0.click(); out.lay = labels()[0] === "NEW CLIP" && menu.items[1].sep && labels()[1].startsWith("CLIP 1") && !menu.items[0].on; const n0 = menu && menu.items[0]; menu = null; if (n0) n0.pick(); frame1();
+    out.tip = / lays down a new empty clip when you drag/.test((btn() || {}).tip || ""); let mid = null; await pull(X(64) + 2, Y(t), X(128) - 2, Y(t), () => { mid = ghost && { ...ghost }; });
+    out.ghost = !!mid && mid.fresh && mid.at === 64 && mid.len === 64; out.drag = await till(() => its().length === 1) && its()[0].at === 64 && its()[0].len === 64 && its()[0].own && clipOf(model, t, its()[0].clip).len === 64; out.notes = await till(() => ui.tab === 1 && sel.c === (its()[0] || {}).clip);
+    out.stays = newPicked(t); await pull(X(160) + 2, Y(t), X(176) - 2, Y(t)); out.again = await till(() => its().length === 2) && its()[1].clip !== its()[0].clip;
+    // a double-click: four bars, or up to the next one
+    ev("pointermove", X(136), Y(t)); frame1(); for (let i = 0; i < 2; i++) { ev("pointerdown", X(136), Y(t)); ev("pointerup", X(136), Y(t)); frame1(); } out.dbl = await till(() => its().length === 3) && its()[1].at === 128 && its()[1].len === 32;
+    const b1 = btn(); if (b1) b1.click(); out.on = !!menu && !!menu.items[0].on && !menu.items.slice(1).some((q) => q.on); const c1 = menu && menu.items.find((q) => /^CLIP 1/.test(q.label || "")); menu = null; if (c1) c1.pick(); frame1(); out.back = !newPicked(t) && !/new empty clip/.test((btn() || {}).tip || "");
+    // a return's row has it; an audio track's does not
+    list(X(84), Y(8)); const r1 = menu && menu.items[0]; out.strip = !!r1 && r1.label === "NEW CLIP HERE"; menu = null; if (r1) r1.pick(); out.strip = await till(() => its(8).length === 1) && out.strip; showMaster = false; strip = -1;
+    newPick(t, true); send("w_tracktype", t, 3); await till(() => rowAudio(t)); list(X(20), Y(t)); out.audio = !labels().includes("NEW CLIP HERE") && !newPicked(t); menu = null; const b2 = btn(); if (b2) b2.click(); out.audioLay = !!menu && !labels().includes("NEW CLIP"); menu = null; newPick(t, false);
+    // refused: the engine's words, nothing marked for long
+    send("w_arrnew", t, 0, 16); await till(() => /RECORDED AS SOUND/.test(heard())); out.refused = heard() === "AN AUDIO TRACK'S CLIPS ARE RECORDED AS SOUND.";
+    ui.bopen = bop; ui.tab = tab0; arrX = arrX0; lastPtr = touch0; fingers.clear(); two = null;
+    const want = ["first", "laid", "bar", "shown", "said", "empty", "undo", "finger", "button", "lay", "tip", "ghost", "drag", "notes", "stays", "again", "dbl", "on", "back", "strip", "audio", "audioLay", "refused"]; out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join(); out.heard = heard();
+    window.fdSelfTest.new740Result = out; console.log("NEW CLIPS page check", JSON.stringify(out));
+    return out;
+  },
+  // Lines of a lane bent (docs/M0-AUDIT.md 741): white under the pointer with Alt; a drag, its dashes and its label, one step of undo; it goes with the pointer, on a line that
+  // rises and on one that falls; Escape; a finger's list; what does not bend; the points of a bend without their marks. -> fdSelfTest.bend741Result
+  bend741: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f) => { for (let i = 0; i < 60 && !f(); i++) await wait(40); await wait(60); frame1(); return !!f(); }, heard = () => (flash && flash.text) || "", touch0 = lastPtr;
+    const ev = (type, x, y, o = {}) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: o.pointerType === "touch" ? 7 : 1, pointerType: "mouse", bubbles: true, isPrimary: true, ...o })); }, alt = { altKey: true };
+    if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    const t = 1, bop = ui.bopen, arrX0 = arrX; ui.bopen = false; ui.abwd = 48; setArrange(true); send("w_arrgrid", 0, -1); send("w_arrlane", t, 2, -1); if (rowFold(t)) send("w_arrview", t, 0, 0); send("w_arrview", t, 1, 0, 1); await till(() => laneOf(t, 0, 0) >= 0); const id = laneOf(t, 0, 0);
+    send("w_arrview", t, 2, 0, 60, id); for (const [p, v] of [[32, 0.1], [96, 0.9], [128, 0.5]]) send("w_arrlane", t, 0, 0, p, v, id); await till(() => lanePts(t, id).length === 3 && alaneAt(t, id).h === 60); arrX = 0; proj.arrY = 0; frame1(); frame1();
+    const pw = BWD / 16, X = (p) => TOPX + TLW + Math.round(p * pw), top = () => ARY[t] + arrRowH(t), yv = (v) => top() + 58 - 2 - Math.round(v * 54), at = (p) => { const q = lanePts(t, id), k = q.findIndex((z, i) => z[0] <= p && q[i + 1] && q[i + 1][0] > p), [a, b] = [q[k], q[k + 1]]; return a[1] + (b[1] - a[1]) * (p - a[0]) / (b[0] - a[0]); };
+    const dot = (x, y) => { frame1(); const z = pix(Math.floor((x + 0.5) * cv.width / FW), Math.floor((y + 0.5) * cv.height / H), 1, 1).data; return z[0] > 220 && z[1] > 215 && z[2] > 190; }, n = () => lanePts(t, id).length;
+    // Alt over it: white from point to point, and that line alone; without Alt, or away from the line, not
+    const m = { x: X(64), y: yv(0.5) }; ev("pointermove", m.x, m.y, alt); out.white = dot(X(48), yv(0.3)) && dot(X(80), yv(0.7)) && !dot(X(112), yv(0.7)); ev("pointermove", m.x, m.y - 14, alt); out.near = !dot(X(48), yv(0.3)); ev("pointermove", m.x, m.y); out.noAlt = !dot(X(48), yv(0.3));
+    // dragged down 10 dots: drawn only, the engine told nothing; where it was taken it goes with the pointer
+    ev("pointermove", m.x, m.y, alt); frame1(); ev("pointerdown", m.x, m.y, alt); for (let i = 1; i <= 10; i++) { ev("pointermove", m.x, m.y + i, alt); frame1(); }
+    const b = arrBend && arrBend.b; out.follows = b < -40 && b > -90 && Math.abs(yv(0.1 + 0.8 * bendGone(0.5, b)) - (m.y + 10)) <= 1; out.quiet = n() === 3; out.curve = dot(m.x, m.y + 10);
+    ev("pointerup", m.x, m.y + 10, alt); out.bent = await till(() => n() === 66); out.late = Math.abs(at(64) - (0.1 + 0.8 * bendGone(0.5, b))) < 0.01 && Math.abs(at(32) - 0.1) < 1e-4 && Math.abs(at(95.99) - 0.9) < 0.05; out.said = heard() === "LEVEL OF " + names[t].toUpperCase() + " BENDS BY " + b + ", FROM BAR 3 TO BAR 7.";
+    // its points have no marks but the ends', until the pointer is on one; its own little lines do not bend
+    { const P = lanePts(t, id), hid = P.map((q, i) => ptHidden(P, i, pw)); out.marks = hid.filter((q) => q).length === 63 && !hid[0] && !hid[64] && !hid[65] && !ptHidden(P, 20, 8); } ev("pointermove", X(64), yv(at(64)), alt); frame1(); out.small = !bendSeg({ t, id, pts: lanePts(t, id), x0: X(0), pw, yv, jump: false }, X(63) + 1, yv(at(63)), 6);
+    send("w_undo", 0); out.undo = await till(() => n() === 3); send("w_undo", 1); await till(() => n() === 66); send("w_undo", 0); await till(() => n() === 3);
+    // the falling line taken up: it goes up, as the pointer
+    { const f = { x: X(112), y: yv(0.7) }; ev("pointermove", f.x, f.y, alt); frame1(); ev("pointerdown", f.x, f.y, alt); for (let i = 1; i <= 6; i++) { ev("pointermove", f.x, f.y - i, alt); frame1(); } out.falls = !!arrBend && arrBend.b < 0; ev("pointerup", f.x, f.y - 6, alt); out.up = await till(() => n() === 34) && at(112) > 0.74; send("w_undo", 0); await till(() => n() === 3); }
+    // Escape calls it off; Alt and a click does nothing; back to straight sends nothing
+    const rev = () => model.rev; { const r0 = rev(); ev("pointermove", m.x, m.y, alt); frame1(); ev("pointerdown", m.x, m.y, alt); for (let i = 1; i <= 8; i++) { ev("pointermove", m.x, m.y + i, alt); frame1(); } dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", altKey: true, bubbles: true })); frame1(); out.esc = heard() === "NOT BENT." && !dot(m.x, m.y + 8);
+      ev("pointermove", m.x, m.y + 12, alt); ev("pointerup", m.x, m.y + 12, alt); await wait(250); ev("pointerdown", m.x, m.y, alt); ev("pointerup", m.x, m.y, alt); await wait(250); ev("pointerdown", m.x, m.y, alt); for (const i of [4, 9, 3, 0]) ev("pointermove", m.x, m.y + i, alt); ev("pointerup", m.x, m.y, alt); await wait(250); out.none = n() === 3 && rev() === r0 && !arrBend; }
+    // changed under the hand (an undo at the Move): not bent
+    ev("pointermove", m.x, m.y, alt); frame1(); ev("pointerdown", m.x, m.y, alt); ev("pointermove", m.x, m.y + 8, alt); send("w_arrlane", t, 0, 0, 64, 0.2, id); await till(() => n() === 4); ev("pointerup", m.x, m.y + 8, alt); await wait(250); out.changed = heard() === "THE LINE IS NOT WHAT IT WAS: IT IS NOT BENT." && n() === 4; send("w_arrlane", t, 1, 0, 64, 0, id); await till(() => n() === 3);
+    // a finger holds on the line: EARLY, STRAIGHT and LATE, one tried after the other; away from it, the lane's own list alone
+    const F = { pointerType: "touch" }; ev("pointermove", m.x, m.y + 6, F); frame1(); ev("pointerdown", m.x, m.y + 6, F); await wait(450); ev("pointerup", m.x, m.y + 6, F); frame1(); const q = menu && menu.items[0]; out.list = !!q && q.seg && q.seg.join() === "EARLY,STRAIGHT,LATE" && q.cur === 1 && menu.items[1].sep && menu.items[2].label === "CLEAR THE LANE" && menu.title === "LEVEL OF " + names[t].toUpperCase();
+    if (out.list) { q.pick(0); out.early = await till(() => n() === 66) && Math.abs(at(64) - (0.1 + 0.8 * bendGone(0.5, 70))) < 0.01 && q.cur === 0 && !!menu && / BENDS EARLY, /.test(heard()); q.pick(2); out.late2 = await till(() => at(64) < 0.5) && Math.abs(at(64) - (0.1 + 0.8 * bendGone(0.5, -70))) < 0.01 && q.cur === 2; q.pick(1); out.straight = await till(() => n() === 3) && q.cur === 1 && / IS STRAIGHT, /.test(heard()); }
+    menu = null; lastPtr = "mouse"; mouse = { x: m.x, y: m.y - 20 }; frame1(); openListAt(mouse); out.plain = !!menu && menu.items[0].label === "CLEAR THE LANE"; menu = null;
+    // a level line and a lane in steps do not bend
+    send("w_arrlane", t, 0, 0, 96, 0.1, id); await till(() => Math.abs(lanePts(t, id)[1][1] - 0.1) < 1e-4); ev("pointermove", X(64), yv(0.1), alt); out.level = !dot(X(48), yv(0.1)); out.steps = !bendSeg({ t, id, pts: [[0, 0], [64, 1]], x0: 0, pw: 3, yv: (v) => 50 - v * 50, jump: true }, 96, 25, 6);
+    ui.bopen = bop; arrX = arrX0; lastPtr = touch0; fingers.clear(); two = null; altHeld = false;
+    const want = ["white", "near", "noAlt", "follows", "quiet", "curve", "bent", "late", "said", "marks", "small", "undo", "falls", "up", "esc", "none", "changed", "list", "early", "late2", "straight", "plain", "level", "steps"]; out.ok = want.every((z) => out[z]); out.not = want.filter((z) => !out[z]).join(); out.heard = heard(); out.b = b;
+    window.fdSelfTest.bend741Result = out; console.log("BENT LINES page check", JSON.stringify(out));
+    return out;
+  },
+  // Notes recorded onto the timeline (docs/M0-AUDIT.md 742): Record in the arranger with nothing under the playhead, the clock standing and running; drawn as sound is; ended by
+  // Record, by Stop and by the loop's end; called off; R; chosen, its notes open; what it does elsewhere is as it was. -> fdSelfTest.rec742Result
+  rec742: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 6000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await wait(20); await wait(30); frame1(); return !!f(); }, heard = () => (flash && flash.text) || "";
+    const t = 6, its = () => arrParse()[t].slice().sort((a, b) => a.at - b.at), rec = () => { frame1(); const h = hits.find((q) => q.y === 5 && q.x > 205 && q.x < 215 && q.w === 18 && q.click); if (h) h.click(); return h ? h.tip : ""; }, on = () => (S.state[8] & 2) > 0, key = (k) => dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    if (showMaster) { showMaster = false; strip = -1; } if (on()) send("w_rec", 0); if (S.state[0] > 0) send("w_play", 0); await wait(300);
+    const bop = ui.bopen, tab0 = ui.tab, bpm0 = S.state[1], arrX0 = arrX, nm = trackName(t); ui.bopen = false; ui.tab = 0; ui.abwd = 24; setArrange(true); send("w_arrback"); send("w_bpm", 200); send("w_arrloop", 0, 0); send("w_arrgrid", 0, -1); if (tr(t).type !== 0) send("w_tracktype", t, 0); await wait(300);
+    for (let q = 0; q < 8; q++) for (const i of arrParse()[q].slice()) send("w_arredit", q, i.at, 5, 0); await till(() => !its().length); select(t, 0); arrX = 0; proj.arrY = 0; frame1();
+    const red = (p, dy) => { const x = pix(Math.floor((TOPX + TLW + Math.round(p * BWD / 16) - Math.round(arrX) + 0.5) * cv.width / FW), Math.floor((ARY[t] + dy + 0.5) * cv.height / H), 1, 1).data; return x[0] > 180 && x[1] < 130; };
+    // the clock standing, the playhead at bar 3: it starts, and the clip grows from there, a bar at a time
+    send("w_arrseek16", 32); await wait(250); out.tip = rec() === "Record what you play on the keys onto the timeline of " + nm + ", in a new clip, from the playhead: it starts playing. R"; out.says = heard() === "RECORDING NOTES ONTO THE TIMELINE OF " + nm + " FROM THE PLAYHEAD. PRESS RECORD AGAIN TO END AT A BAR.";
+    out.on = await till(() => recNotes() && recNotes().st === 2) && recNotes().t === t && recNotes().at === 32 && S.state[0] > 0 && on(); send("w_pad", t, 60, 100); await wait(80); send("w_pad", t, 60, 0); frame1(); out.red = red(37, ARH - 5);
+    out.grows = await till(() => recNotes() && recNotes().len === 32); send("w_pad", t, 64, 100); await wait(80); send("w_pad", t, 64, 0); out.endTip = rec() === "Recording notes onto the timeline of " + nm + ". Click to end it at the coming bar"; out.ends = heard() === "THE RECORDING ENDS AT THE COMING BAR. STOP ENDS IT AT ONCE."; await wait(60); rec(); out.twice = heard() === "THE RECORDING ENDS AT THE COMING BAR.";
+    await till(() => !recNotes()); out.landed = await till(() => /^RECORDED /.test(heard())); const a = its()[0]; out.shape = its().length === 1 && a.at === 32 && a.len === 32 && a.own; out.said = heard() === "RECORDED 2 BARS, 2 NOTES, ONTO THE TIMELINE OF " + nm + ", AT BAR 3. UNDO TAKES IT OUT AGAIN."; out.playsOn = S.state[0] > 0 && !on();
+    out.shown = !!a && sel.t === t && sel.c === a.clip && ui.tab === 1 && !!proj.selArr && proj.selArr.at === 32; send("w_play", 0); await wait(200); send("w_undo", 0); out.undo = await till(() => !its().length); send("w_undo", 1); await till(() => its().length === 1);
+    // over a clip, on a track that plays its session, and with the session shown: as ever, into the playing clip
+    send("w_arrseek16", 40); await wait(250); out.over = !recOnto() && /^Record: write what you play/.test(rec()); await till(on); out.over = out.over && on() && !recNotes() && S.state[0] === 0; rec(); await till(() => !on());
+    send("w_arrseek16", 96); await wait(200); out.free = recOnto(); send("w_launch", t, 0); await till(() => !follows(t)); out.session = !follows(t) && !recOnto(); send("w_play", 0); send("w_arrback"); await till(() => follows(t)); setArrange(false); out.away = !recOnto(); setArrange(true);
+    // while it plays: it waits for the next bar, in a box that blinks; called off; then R, and Stop ends it at once
+    send("w_bpm", 90); send("w_arrseek16", 98); send("w_play", 1); await wait(150); rec(); out.waitSays = / FROM THE NEXT BAR\. /.test(heard()); out.waits = await till(() => recNotes() && recNotes().st === 1, 1200) && recNotes().at === 112;
+    { let lit = 0, dark = 0; for (let i = 0; i < 8 && recNotes() && recNotes().st === 1; i++) { frame1(); if (red(118, 1)) lit++; else dark++; await wait(110); } out.blinks = lit > 0 && dark > 0; }
+    rec(); out.off = heard() === "NOT RECORDING AFTER ALL." && await till(() => !recNotes() && !on()) && its().length === 1;
+    send("w_bpm", 200); send("w_play", 0); await wait(200); send("w_arrseek16", 160); await wait(250); ui.tab = 0; key("r"); out.key = await till(() => recNotes() && recNotes().st === 2 && recNotes().at === 160); send("w_play", 0);
+    out.stop = await till(() => heard() === "NOTHING WAS PLAYED: 1 BAR OF SILENCE IS ON THE TIMELINE OF " + nm + ", AT BAR 11. UNDO TAKES IT OUT AGAIN.") && its().some((i) => i.at === 160 && i.len === 16) && ui.tab === 1; out.stopHeard = heard();
+    // the loop's end ends it
+    const quiet = async () => { send("w_play", 0); await wait(150); if (on()) { send("w_rec", 0); await till(() => !on()); } };
+    await quiet(); send("w_arrloop16", 192, 32); send("w_arrseek16", 192); await wait(250); rec(); out.loopSays = / TO END AT A BAR, OR THE LOOP'S END ENDS IT\.$/.test(heard()); out.loop = await till(() => its().some((i) => i.at === 192 && i.len === 32), 8000); out.loop = await till(() => !recNotes()) && out.loop && its().find((i) => i.at === 192).len === 32;
+    // refused, in the engine's words: TUMBLE has no steps
+    await quiet(); send("w_arrloop", 0, 0); send("w_arrseek16", 320); send("w_seqtype", t, 2); await till(() => S.seq[t] === 2); rec(); out.refused = await till(() => heard() === "TUMBLE HAS NO STEPS TO RECORD INTO."); await wait(200); out.onto = proj.tlRec === null; sayNow(""); rec(); out.onto = await till(() => heard() === "TUMBLE HAS NO STEPS TO RECORD INTO.") && out.onto; send("w_seqtype", t, 0);
+    await quiet(); send("w_bpm", bpm0); ui.bopen = bop; ui.tab = tab0; arrX = arrX0; proj.tlRec = null; await wait(200);
+    const want = ["tip", "says", "on", "red", "grows", "endTip", "ends", "twice", "landed", "shape", "said", "playsOn", "shown", "undo", "over", "free", "session", "away", "waitSays", "waits", "blinks", "off", "key", "stop", "loopSays", "loop", "refused", "onto"]; out.ok = want.every((q) => out[q]); out.not = want.filter((q) => !out[q]).join(); out.heard = heard(); out.items = its().map((i) => i.at + "+" + i.len).join(" ");
+    window.fdSelfTest.rec742Result = out; console.log("RECORDING NOTES ONTO THE TIMELINE page check", JSON.stringify(out));
+    return out;
+  },
   // Sound recorded onto the timeline (docs/M0-AUDIT.md 593), from what Feverdream itself plays: the Record button with the arranger shown; from the playhead while the
   // clock stands and from the next bar while it runs; the clip growing on its row; ended at a bar, by the loop's end and by Stop; what was there replaced; undone; with the
   // session shown, into a slot as ever. -> fdSelfTest.record593Result
@@ -13112,7 +13230,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "new740", "bend741", "rec742", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -21338,7 +21456,7 @@ function release(cancelled) {                           // a click, a second cli
     if (r.dbl && lastClick.key === key && t - lastClick.t < 400) { lastClick = { key: "", t: 0 }; r.dbl(d.p); }
     else { lastClick = { key, t }; if (r.click) r.click(d.p); }
   }
-  if (r.end) r.end();
+  if (r.end) r.end(cancelled);
   laneTouch(r, 0);                                      // .. and let go (529)
   if (recTurn) {                                        // values turned while Record was on: their locks are on the steps that played, and each device's own value comes back
     const pc = S ? tr(sel.t).clip : -1;
@@ -21554,6 +21672,7 @@ addEventListener("keyup", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.
 addEventListener("keydown", (e) => {
   if (!drag) gest.begin();                              // (a key while a press is held goes on with the press's step of undo: one press to let-go is one step, BETA-18-REVIEW-6 S3)
   if (e.key === "Escape" && drag && carry && carry.clip) { const q = carry.clip; carryLetGo(); drag.dead = true; say(clipName(q.t, q.k) + " OF " + trackName(q.t) + " STAYS WHERE IT WAS."); return; }      // (a clip carried: nothing moved, 369; the press dead, S1; whatever keys are held, an Alt copy-drag's too, 433)
+  if (e.key === "Escape" && drag && bendOff()) { drag.dead = true; return; }      // (a line being bent: 741)
   if ((e.metaKey || e.ctrlKey) && S && view === "main") {       // Command or Control: undo, redo, save
     const k = e.key.toLowerCase();
     if (k === "z") { e.preventDefault(); gest.begin(); send("w_undo", e.shiftKey ? 1 : 0); resyncSoon(); say(e.shiftKey ? "REDO" : "UNDO"); }
@@ -21590,6 +21709,7 @@ addEventListener("keydown", (e) => {
   const sxOn = showMaster && strip >= 0, sxWho = () => (strip === 2 ? "THE MASTER" : "A RETURN");     // among the strips the keys are the strip's, as a track's; what has no meaning there says so (267)
   if (e.key === " " && e.shiftKey) { e.preventDefault(); if (!e.repeat) playFromTop(); return; }      // (from the top, as the Move's Shift + Play: 567)
   if (e.key === " ") { e.preventDefault(); send("w_play", S.state[0] > 0 ? 0 : 1); return; }
+  if ((e.key === "r" || e.key === "R") && !e.repeat && !recOn() && recNotesPress()) { e.preventDefault(); return; }      // notes onto the timeline, begun or ended (742)
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && sxOn && !recOn()) { e.preventDefault(); say(sxWho() + "'S CLIPS HOLD LOCKS, NOT SOUND: R RECORDS NO SOUND INTO THEM."); return; }      // (a sound being recorded is still stopped by R, below, wherever the page stands: 267)
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && ((!sxOn && tr(sel.t).type === 3) || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip
   if (focusKind === "browser" && !menu && ui.bopen && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); browKey(e.key); return; }
@@ -21720,4 +21840,163 @@ requestAnimationFrame(frame);
 // ?selftest&shots: the devices' pictures taken by themselves once the page is in (fdSelfTest.shots)
 if (window.fdSelfTest && new URLSearchParams(location.search).has("shots")) {
   const go = setInterval(() => { if (S && view === "main" && CAT) { clearInterval(go); setTimeout(() => window.fdSelfTest.shots().then((r) => { window.fdSelfTest.shotsResult = r; console.log("shots", r); }), 1500); } }, 500);
+}
+// ---------------------------------------------------------------- the arranger's gestures (docs/mockups/arranger-page/NOTES.md 2, 3 and 4)
+// New empty clips, bent lines and notes recorded onto the timeline: what only the Move's arranger had. 05-session.js draws the arranger
+// and asks here.
+
+// ---- a new empty clip (740): NEW CLIP HERE in an empty place's list, a bar long; NEW CLIP picked in a row's LAY DOWN, then a drag along the row for its length.
+// It is the timeline's own (ARR_NEW), so it takes no slot of the session. Not on an audio track: its clips are sounds. proj.arrNew: the rows it is picked on
+const newPicked = (t) => !!proj.arrNew[t] && !rowAudio(t);
+function newPick(t, on) { proj.arrNew[t] = on; }
+function newClipLay(t, at, len) {
+  if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
+  send("w_arrnew", t, at, len); arrPick(t, at);
+  whenDone(() => {                                      // laid: chosen, its notes open below, unless something else was chosen meanwhile
+    const it = arrParse()[t].find((i) => i.at === at);
+    if (!it) return;
+    say(rowClip(t, it.clip) + " IS NEW ON " + rowName(t).toUpperCase() + ", AT " + posWords(at).toUpperCase() + ": " + lenWords(it.len) + ", EMPTY.");
+    if (!arrange || !proj.selArr || proj.selArr.t !== t || proj.selArr.at !== at) return;
+    deviceLetGo(); arrShow(t, it); ui.tab = 1; keep();
+  });
+}
+const newHereRow = (t, at) => rowAudio(t) ? [] : [{ label: "NEW CLIP HERE", tip: "Lay a new empty clip here, one bar long, trimming what it covers, and open its notes. It is on the timeline only: it takes no slot of the session", pick: () => newClipLay(t, at, 16) }];
+const layDownRows = (t) => rowAudio(t) ? [] : [{ label: "NEW CLIP", on: newPicked(t), tip: "Drag along the row for a new empty clip, as long as the drag. It is on the timeline only: it takes no slot of the session", pick: () => newPick(t, true) }, { sep: true }];
+
+// ---- a bent line (741): Alt over a line between two points of a lane turns it white; dragged up or down it bends (ARR_RAMP), and goes where the pointer takes it.
+// The bend is only drawn while it is dragged and sent once, as it is let go, so it is one step of undo however long the drag, and Escape leaves
+// nothing behind. The engine writes a point every sixteenth; a line one sixteenth long, a level one, and a lane that moves in steps do not bend.
+// arrBend: the line held: { t, id, p0, v0, p1, v1 (its two points), u (how far along it was taken, 0 to 1), up (rising), h (its height in dots), b (BEND), moved, off (called off), of (the project) }
+let arrBend = null;
+const bendGone = (u, b) => Math.pow(u, Math.pow(4, -b / 100));      // the share of the way gone at u of it, bent by b (core/cmd.c, ARR_RAMP)
+const bendWord = (b) => (b > 0 ? "+" : "") + b;
+const bendFrom = (q) => "FROM " + posWords(q.p0).toUpperCase() + " TO " + posWords(q.p1).toUpperCase();
+// the line at mx, my, within r dots of it, that can bend. L: the lane as it is drawn { t, id, pts, x0, pw, yv, jump }
+function bendSeg(L, mx, my, r) {
+  if (L.id < 0 || L.jump || L.pts.length < 2) return null;
+  const p = (mx - L.x0) / L.pw, k = L.pts.findIndex((q, i) => q[0] <= p && i + 1 < L.pts.length && L.pts[i + 1][0] > p);
+  if (k < 0) return null;
+  const [[p0, v0], [p1, v1]] = [L.pts[k], L.pts[k + 1]];
+  if (p1 - p0 < 2 || Math.abs(v1 - v0) < 0.002) return null;
+  for (const [q, v] of [[p0, v0], [p1, v1]]) { const px = Math.round(L.x0 + q * L.pw), py = L.yv(v); if (mx >= px - 4 && mx < px + 5 && my >= py - 3 && my < py + 6) return null; }      // (on a point: the point is what is taken)
+  for (let dx = -r; dx <= r; dx++) {
+    const u = ((mx + dx - L.x0) / L.pw - p0) / (p1 - p0);
+    if (u >= 0 && u <= 1 && Math.hypot(dx, L.yv(v0 + (v1 - v0) * u) - my) <= r) return { t: L.t, id: L.id, p0, v0, p1, v1, u: Math.max(0.02, Math.min(0.98, (p - p0) / (p1 - p0))), up: L.yv(v1) < L.yv(v0), h: Math.abs(L.yv(v1) - L.yv(v0)), b: 0, moved: false, off: false, of: proj };
+  }
+  return null;
+}
+// what lane L shows of it now: the line held, or the one under the pointer with Alt down
+function bendLook(L, inside) {
+  if (arrBend && (!drag || arrBend.of !== proj)) arrBend = null;      // (another project opened under the hand: its drag is gone, and no end came)
+  if (arrBend) return arrBend.t === L.t && arrBend.id === L.id && !arrBend.off ? arrBend : null;
+  return altHeld && inside && !drag && !menu && !askBox ? bendSeg(L, mouse.x - OX, mouse.y, 6) : null;
+}
+function bendTake(q) { arrBend = q; }
+function bendDrag(d) {                                  // the line goes with the pointer, there where it was taken; on a low one the pointer goes further than it, or a dot would be a big step
+  const q = arrBend; if (!q || q.off) return;
+  q.moved = true;
+  const s = Math.max(1e-4, Math.min(1 - 1e-4, q.u + (q.up ? -d.dy : d.dy) / Math.max(q.h, 36)));
+  q.b = Math.max(-100, Math.min(100, Math.round(-100 * Math.log(Math.log(s) / Math.log(q.u)) / Math.log(4))));
+}
+const bendAt = (q, p) => q.v0 + (q.v1 - q.v0) * bendGone((p - q.p0) / (q.p1 - q.p0), q.b);
+// is the line still what it was: its two points in place, and (whole) none between them
+function bendStill(q, whole) {
+  const pts = q.of === proj && rowTl(q.t) ? lanePts(q.t, q.id).filter((p) => p[0] >= q.p0 && p[0] <= q.p1) : [], a = pts[0], b = pts[pts.length - 1];
+  return pts.length > 1 && (!whole || pts.length === 2) && a[0] === q.p0 && b[0] === q.p1 && Math.abs(a[1] - q.v0) < 1e-4 && Math.abs(b[1] - q.v1) < 1e-4;
+}
+function bendSend(q, b, whole) {
+  if (arrWriting()) { say(WRITING_WHY.toUpperCase() + "."); return false; }
+  if (!bendStill(q, whole)) { say("THE LINE IS NOT WHAT IT WAS: IT IS NOT BENT."); return false; }
+  send("w_arrramp", q.t, q.id, q.p0, q.p1, q.v0, q.v1, b);
+  return true;
+}
+function bendEnd(cancelled) {                           // let go: sent, unless it was called off or never moved off straight
+  const q = arrBend; arrBend = null;
+  if (!q || q.off || cancelled || !q.b) return;
+  if (bendSend(q, q.b, true)) say(laneName(q.t, q.id) + " OF " + rowName(q.t).toUpperCase() + " BENDS BY " + bendWord(q.b) + ", " + bendFrom(q) + ".");
+}
+function bendOff() {                                    // Escape: called off, true if there was one
+  if (!arrBend || arrBend.off) return false;
+  arrBend.off = true; say("NOT BENT."); return true;
+}
+function bendDraw(q, L, y, ih, gx, gw) {                // the straight line it was, in dashes, and BEND's label over the pointer
+  if (!q.moved) return;
+  const a = L.x0 + q.p0 * L.pw, b = L.x0 + q.p1 * L.pw;
+  for (let x = Math.max(gx, Math.round(a) + 3); x < Math.min(gx + gw, b - 2); x++) if ((x - Math.round(a) - 3) % 8 < 4) rect(x, L.yv(q.v0 + (q.v1 - q.v0) * (x - a) / (b - a)), 1, 1, GREY);
+}
+function bendLabel(q, y, ih, gx, gw) {
+  if (!q.moved) return;
+  const w2 = "BEND " + bendWord(q.b), w = tw(w2) + 6, x = Math.max(gx + 1, Math.min(gx + gw - w - 1, mouse.x - OX + 7 - w)), ly = Math.max(y, Math.min(y + ih - 11, mouse.y - 14));
+  rect(x, ly, w, 11, INK); text(x + 3, ly + 2, w2, PAPER);
+}
+const bendTip = (q, what) => "The line of " + what + " from " + posWords(q.p0) + " to " + posWords(q.p1) + ". Drag it up or down to bend it: BEND goes from -100 to +100. Escape calls it off. A bend is written as a point every sixteenth: to bend it again, undo first or draw a new line over it";
+// a finger's way, and in the right-click list too: EARLY, STRAIGHT and LATE for the line the list was opened on. The list stays open, so one can be tried after the other
+const BENDS = [["EARLY", 70], ["STRAIGHT", 0], ["LATE", -70]];
+function bendRows(L) {
+  const q = bendSeg(L, mouse.x - OX, mouse.y, lastPtr === "mouse" ? 6 : 10);
+  if (!q) return [];
+  let last = 1;
+  return [{ seg: BENDS.map((b) => b[0]), tips: ["Bend this line: most of the way is gone early", "This line straight, from point to point", "Bend this line: most of the way is gone late"],
+    get cur() { return q.of === proj && rowTl(q.t) && lanePts(q.t, q.id).some((p) => p[0] > q.p0 && p[0] < q.p1) ? last : 1; },
+    pick: (i) => { if (!bendSend(q, BENDS[i][1], false)) { listLetGo(); return; } last = i; say(laneName(q.t, q.id) + " OF " + rowName(q.t).toUpperCase() + (i === 1 ? " IS STRAIGHT, " : " BENDS " + BENDS[i][0] + ", ") + bendFrom(q) + "."); } }, { sep: true }];
+}
+// a point with others less than 7 dots away on both sides has no mark until the pointer is on it, so a bend reads as a curve
+const ptHidden = (pts, i, pw) => i > 0 && i + 1 < pts.length && (pts[i][0] - pts[i - 1][0]) * pw < 7 && (pts[i + 1][0] - pts[i][0]) * pw < 7;
+
+// ---- notes recorded onto the timeline (742): Record in the arranger, the chosen track following the arrangement, with nothing where the recording would begin. The
+// engine makes the clip and grows it a bar at a time (REC_TL) and says how it stands (S.rtl); this page draws it as sound being recorded is (593), and chooses it when it is done
+const recNotes = () => { const q = S && S.rtl; return q && q[0] >= 0 && q[0] < 8 ? { t: q[0] | 0, at: q[1] | 0, len: q[2] | 0, st: q[3] === 1 ? 1 : proj.tlRec && proj.tlRec.ending ? 3 : 2, notes: true } : null; };
+const recShown = () => recTl() || recNotes();
+function recNotesAt() {                                 // where one would begin: the next bar, round the loop as the playhead goes; the clock standing, the playhead
+  const p = (S.state[9] + S.state[12]) * 16, la = S.state[10], ln = S.state[11];
+  if (!(S.state[0] > 0)) return Math.round(p);
+  const at = Math.ceil(p / 16 - 1e-3) * 16;
+  return ln > 0 && p < la + ln && at >= la + ln ? la : at;
+}
+function recOnto() {                                    // does Record make a clip on the timeline now? Else it does what it does in the session
+  if (!S || !model || !arrange || PHONE || (showMaster && strip >= 0) || rowAudio(sel.t) || !follows(sel.t) || (S.state[8] & 2) > 0) return false;
+  const at = recNotesAt();
+  return !arrParse()[sel.t].some((i) => i.at <= at && i.at + i.len > at);
+}
+function recNotesTip() {
+  const q = recNotes();
+  if (q) return q.st === 1 ? "Waiting for the next bar to record. Click to call it off" : "Recording notes onto the timeline of " + trackName(q.t) + ". Click to end it" + (S.state[0] > 0 ? " at the coming bar" : "");
+  return recOnto() ? "Record what you play on the keys onto the timeline of " + trackName(sel.t) + ", in a new clip" + (S.state[0] > 0 ? ", from the next bar" : ", from the playhead: it starts playing") + ". R" : "";
+}
+function recNotesPress() {                              // Record pressed, or R. true: it was this
+  const q = recNotes(), w = proj.tlRec;
+  if (!q && w && !w.seen) { send("w_rec", 0); proj.tlRec = null; say("NOT RECORDING AFTER ALL."); return true; }      // (pressed again before the engine has said that it began)
+  if (q) {
+    if (q.st === 1 || !(S.state[0] > 0)) { send("w_rec", 0); say(q.st === 1 ? "NOT RECORDING AFTER ALL." : "THE RECORDING HAS ENDED."); }
+    else if (q.st === 3) say("THE RECORDING ENDS AT THE COMING BAR.");
+    else { send("w_rec", 2); if (w) w.ending = true; say("THE RECORDING ENDS AT THE COMING BAR. STOP ENDS IT AT ONCE."); }
+    return true;
+  }
+  if (!recOnto()) return false;
+  send("w_rectl", sel.t);
+  proj.tlRec = { t: sel.t, at: -1, len: 0, seen: false, begun: false, ending: false, since: performance.now() };
+  const mine = proj.tlRec;
+  whenDone(() => { mine.done = true; }); mine.wait = proj.doneWaits[proj.doneWaits.length - 1];
+  say("RECORDING NOTES ONTO THE TIMELINE OF " + trackName(sel.t) + (S.state[0] > 0 ? " FROM THE NEXT BAR" : " FROM THE PLAYHEAD") + ". PRESS RECORD AGAIN TO END AT A BAR" + (S.state[11] > 0 ? ", OR THE LOOP'S END ENDS IT." : "."));
+  return true;
+}
+// Each look at the engine: one that has begun, whoever began it, and its end, whatever ended it
+function recNotesWatch() {
+  const q = recNotes(), w = proj.tlRec;
+  if (q) {
+    if (!w || (w.seen && (w.t !== q.t || (w.begun && w.at !== q.at)))) { proj.tlRec = { t: q.t, at: q.at, len: q.len, seen: true, begun: q.st !== 1, ending: false, since: performance.now() }; return; }
+    w.t = q.t; w.at = q.at; w.len = q.len; w.seen = true; if (q.st !== 1) w.begun = true;
+    return;
+  }
+  if (!w) return;
+  if (!w.seen) { if ((!w.done && !proj.doneWaits.includes(w.wait)) || performance.now() - w.since > 6000) proj.tlRec = null; return; }      // (refused: its words are said by themselves; else not begun yet)
+  if (!w.begun) { proj.tlRec = null; return; }          // (it came to nothing while it waited: called off, or 691 says why)
+  w.over ||= performance.now();
+  const it = arrParse()[w.t].find((i) => i.at === w.at && i.own);
+  if ((!it || it.len !== w.len) && performance.now() - w.over < 1500) return;      // (its last bar, or its notes, are still on their way)
+  proj.tlRec = null;
+  if (!it) return;                                      // (undone already)
+  const n = clipOf(model, w.t, it.clip).notes.length;
+  if (arrange && sel.t === w.t && !(showMaster && strip >= 0)) { deviceLetGo(); arrShow(w.t, it); ui.tab = 1; keep(); }
+  say((n ? "RECORDED " + lenWords(it.len) + ", " + n + (n === 1 ? " NOTE," : " NOTES,") + " ONTO" : "NOTHING WAS PLAYED: " + lenWords(it.len) + " OF SILENCE" + (it.len === 16 ? " IS" : " ARE") + " ON") + " THE TIMELINE OF " + trackName(w.t) + ", AT " + posWords(it.at).toUpperCase() + ". UNDO TAKES IT OUT AGAIN.");
 }

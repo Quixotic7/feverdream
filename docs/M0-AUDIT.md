@@ -19751,3 +19751,34 @@ In the arranger it was hard to get back to where the song begins. Stop, pressed 
 - In SESSION and MIX the playhead goes back too, and the view shown stays.
 Space plays and stops, as it did. The Move has no Stop button: Shift + Play there plays from the same place.
 Test: `stop715`.
+
+## 740. New empty clips on the page's timeline (beta 28)
+
+Only the Move could lay one (`ARR_NEW`, 613). Two ways, as `docs/mockups/arranger-page` 3 shows:
+- **NEW CLIP HERE**, first in an empty place's list (the right button, or a finger held): a bar long from the grid line, trimming what it covers.
+- **NEW CLIP**, first in a row's LAY DOWN: a drag along the row then lays a new clip as long as the drag, and a double-click four bars, or up to the next item. The row's button reads NEW, until a clip is chosen from the list again. It is
+  the page's, not kept with the project (`proj.arrNew`).
+Laid, it is chosen and its notes are open below, unless something else was chosen while it was on its way. It is the timeline's own, so it takes no slot of the session. An audio track has neither row; the returns and the master have both.
+The gestures are in a part of their own, `19-arranger-gestures.js`, for 741 and 742 too. Test: `new740`.
+
+## 741. Bent automation lines on the page (beta 28)
+
+As `docs/mockups/arranger-page` 4 shows. With Alt (Option) down, the line of a lane under the pointer, from point to point, turns white; a drag up or down bends it (`ARR_RAMP`, 612).
+- The line goes with the pointer, there where it was taken, so up is up on a line that rises and on one that falls. BEND, from -100 to +100, is what that comes to. On a line under 36 dots high the pointer goes further than the line does:
+  a dot would be too big a step.
+- While it is dragged it is only drawn: the old line in dashes, a label with BEND. It is sent once, as it is let go: one step of undo however long the drag, and Escape leaves nothing behind. A line changed meanwhile by another hand is
+  not bent, and the page says so.
+- In the lane's list, opened on a line (a finger's way): EARLY, STRAIGHT and LATE, +70, 0 and -70. The list stays open, so one can be tried after the other, each a step of undo.
+- A point with others less than 7 dots away on both sides has no mark until the pointer is on it, or it is chosen: a bend is a point every sixteenth, and reads as a curve. Points drawn close with the pencil are shown so too.
+- Not bent: a lane that moves in steps, a level line, and a line one sixteenth long, as a bend is made of. A finished bend is points like any others: to bend it again, undo first or draw a new line over it.
+`ARR_RAMP` is a step of undo of its own in the page's gestures (`web/js/cmds.js`): it was one of the commands that go on with the step before. Test: `bend741`.
+
+## 742. Notes recorded onto the timeline from the page (beta 28)
+
+As `docs/mockups/arranger-page` 2 shows. Record, or R, makes a new clip on the timeline (`REC_TL`, 616) when the arranger is shown, the chosen track follows its arrangement, Record is off and there is no item where the recording would begin:
+at the playhead with the clock standing, which starts, else at the next bar. Everywhere else Record does what it did: over an item, on a track that plays its session, in the session, on an audio track.
+- How it stands is the engine's (`S.rtl`), whoever began it. It is drawn as sound being recorded is (593): a box that blinks at its bar, then the red block, whole bars.
+- Record, or R, ends it at the coming bar, and Stop, a click on the ruler, the loop's end and sixteen bars end it too. While it waits, Record calls it off, also before the engine has answered.
+- Done, the page says how many bars and notes, the clip is chosen and its notes are open below, if its track is still the one chosen. With nothing played, it says so; the clip stays, and Undo takes it out.
+- A refusal is said in the engine's words.
+Test: `rec742`.

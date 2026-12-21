@@ -212,6 +212,10 @@ export const CALLS = {
   }],
   // several notes at once (585): op 0 moved, 1 copied, 2 taken out, by b parts of a step: list [step, pitch, to pitch]; op 3 put in whole: list [step, nudge, pitch, velocity, length, and a kit's three]
   w_notegroup: ["NOTE_GROUP", (t, c, op, b, list) => F(t, c, op, b, 0, 0, { blob: op === 3 ? Uint8Array.from(list.flatMap((n) => [n[0], n[1] & 255, n[2], n[3], n[4] & 255, n[4] >> 8, n[5] | 0, n[6] | 0, n[7] | 0])) : Uint8Array.from(list.flat()) })],
+  w_arrnew: ["ARR_NEW", (t, at, len) => F(t, -1, at, len)],     // a new empty clip of the timeline's own, laid from sixteenth at for len (613, 740)
+  // lane's points from sixteenth at to sixteenth to, both ends, replaced by a line between the two values: straight, or bent by bend (-100 rises late to +100 rises early) as a point every sixteenth (612, 741)
+  w_arrramp: ["ARR_RAMP", (t, lane, at, to, from, end, bend = 0) => F(t, -1, at, bend, to, end, { pad: lane, blob: new Uint8Array(Float32Array.of(from).buffer) })],
+  w_rectl: ["REC_TL", (t) => F(t)],                      // notes recorded onto track t's timeline, in a new clip of its own (616, 742)
   w_arrgrid: ["ARR_GRID", (grid, zoom) => F(-1, -1, grid, zoom)],     // the arrange view's GRID and zoom, kept with the project (-1: as it is)
   w_alane: ["ARR_ALANE", (t, a, inst = 0, id = 0, lane = -1) => F(t, -1, a, id, inst, 0, { pad: lane })],     // a 0: the lane of device inst's value id (inst 0: the mixer's), shown, made if none; a 1: lane number lane taken out (516)
   w_arrback: ["ARR_BACK", () => F(-1, -1)],             // BACK TO ARRANGEMENT: every track and strip follows its arrangement again (517)
@@ -295,7 +299,7 @@ export function gesture() {
     see: (t, c) => seen.add(t + ":" + c),          // (a clip this gesture has already changed by another way: an item made its own for it)
     // the flags for a record: it goes on with the gesture if this clip was already changed in it
     flags: (name, k) => {
-      if (name === "TRACK_COLOUR" || name === "AUDIO_LAY") return 0;      // (each choice a step of undo of its own: 559; each sound let go: 565)
+      if (name === "TRACK_COLOUR" || name === "AUDIO_LAY" || name === "ARR_RAMP") return 0;      // (each choice a step of undo of its own: 559; each sound let go: 565; each bend: 741)
       if (SEDIT(name, k)) { const key2 = "strip:" + k.a; if (seen.has(key2)) return FLAG_CONT; seen.add(key2); return 0; }
       const clipEdit = (EDITS.has(name) && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || ((k.dv === DV_SEQ || k.dv === 2) && k.c >= 0)));      // (dv 2 with a clip: LOOP's value, the audio clip's own, 589)     // (a zone chosen is no edit: it leaves the gesture's step of undo alone)
       if (!clipEdit) return FLAG_CONT;
