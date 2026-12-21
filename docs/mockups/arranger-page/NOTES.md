@@ -8,6 +8,10 @@ them today.
    BARS. A row under the pointer shows its effect over every row: a white line where bars go in, red over what goes. A loop
    that is not whole bars reads ADD THE LOOP'S LENGTH HERE and CUT WHAT IS IN THE LOOP. Loop off: both dim, and the tip
    says to set it first.
+   The owner's second comment, 21 December 2026: ADD BARS AT THE PLAYHEAD in the ruler's own list, with or without a loop,
+   then how many: 1, 2, 4, 8 or 16. They go in at the start of the bar the playhead is in; the playhead stands on the first
+   of them. A loop that begins there or later moves along, one across it grows. Engine work: ARR_BARS takes a place and a
+   length of its own, not only the loop's.
 2. **Record notes onto the timeline** (`REC_TL`): Record in the arranger, the chosen track following the arrangement, with
    no item where recording would begin. Drawn as sound being recorded is (593). Done, the clip is chosen and its notes open
    below.

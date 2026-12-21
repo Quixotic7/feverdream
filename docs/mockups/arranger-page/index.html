@@ -25,19 +25,22 @@ ul{margin:18px auto 0;padding-left:20px;color:var(--dim)}li{margin-bottom:6px;ma
 @media(max-width:760px){.g{grid-template-columns:minmax(0,1fr)}}
 </style></head><body>
 <header><h1>Six additions to the arranger page</h1>
-<p>The Move already has five of them. Rendering bars to audio is new, from your comment. Each one is drawn on the real page, in the order you would meet it. There are no new buttons: everything is in a list you already open, or a gesture on something already there.</p>
+<p>The Move already has most of this. Rendering bars to audio, and adding bars at the playhead, are new, from your comments. Each one is drawn on the real page, in the order you would meet it. There are no new buttons: everything is in a list you already open, or a gesture on something already there.</p>
 <nav aria-label="Sections" id="n"></nav></header>
 <div id="m"></div>
 <script>{
 const S=[
-["bars","Add and cut bars","#ffaa00","Set the loop over some bars, then right-click it. On an iPad, hold a finger on it.",[
+["bars","Add and cut bars","#ffaa00","Right-click the loop, or the ruler. On an iPad, hold a finger on it.",[
 ["1a","Point at ADD","A white line down every track shows where the empty bars go in."],
 ["1b","After ADD","Four empty bars. Everything after them is four bars later, and the loop stays over the gap."],
 ["1c","Point at CUT","Red covers exactly what will go, on every track at once."],
-["1d","After CUT","The bars are gone, what came after has closed up, and the loop is off."]],[
+["1d","After CUT","The bars are gone, what came after has closed up, and the loop is off."],
+["1e","Or at the playhead","Right-click the ruler. No loop needed: the white line is where the bars go in."],
+["1f","Say how many","1, 2, 4, 8 or 16 bars."]],[
 "<b>All rows, always:</b> eight tracks, both returns and the master, with their automation. A clip across the edge is split.",
 "<b>One undo</b> brings it all back.",
-"<b>With the loop off,</b> both rows are dim and say to set the loop first."]],
+"<b>With the loop off,</b> both of the loop's rows are dim and say to set the loop first. The ruler's row always works.",
+"<b>At the playhead means the start of its bar,</b> so your clips stay on the beat. The loop moves along if it is later in the song."]],
 ["render","Render bars to audio","#8ce626","Set the loop over some bars, then right-click it. It is the same list as adding and cutting bars.",[
 ["6a","Point at RENDER","A frame shows what goes into the sound: these bars, on every track."],
 ["6b","Choose the track","An audio track you have, or a new one. The place it will land lights up."],
