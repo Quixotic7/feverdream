@@ -19311,6 +19311,14 @@ itself, then another project, was right already: a file chosen forgot the zip be
 Test: self-test `zip634`, by the file picker itself: the first zip has its own sounds and none of the refused second's; a refused zip, then a file and then the demo have none of them; NEW and a project opened elsewhere let go what waits.
 On the page before, the first project has the second's sounds. `other600`, which puts a zip's sounds there by hand, does it by that word.
 
+## 635. A part of the frame that breaks off leaves nothing of its own behind (beta 25)
+
+Found by reading, in 632's work. Where a part of the screen cannot be drawn, the frame stops there, and only the clip was put back. The ink stayed the device's own, so until a later picture set it again every shape that names no
+colour was drawn in it; the origin and the width stayed the rack's, and between two frames a press is measured by them; the help stayed the device's, whose words other controls were then looked up under.
+The fault's own path puts back what the frame's end does, and what a device sets round its picture: `inkTo(INK)`, `originTo(0)`, `W`, the faintness, and `deviceLeft()` (07: whose help it is, and the box that measures what a device paints).
+Where the lower part and the browser stand (`TABY`, `BARY`, `BWID`) is laid out anew by every frame, and the letters' face and case put themselves back: nothing to do for them.
+Test: self-test `fault635`, a knob made to throw in a device's picture. On the page before, the ink, the origin, the width and the help are the device's after it.
+
 ## 640. A copied clip or scene keeps its sound through an undo (`clip-fuzz` seeds 1564, 2529, 2669; the owner, 20 December: fix it for beta 25)
 
 A clip was moved or copied to another audio track, copied there (CLIP_HOLD, a scene, items of the timeline), and the move undone. Pasted then, it played nothing, or another sound. Beta 24 has it.

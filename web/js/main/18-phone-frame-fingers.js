@@ -183,7 +183,8 @@ function draw(ts) {
   catch (e) {
     const m = String((e && e.message) || e);
     for (let i = 0; i < 16; i++) g.restore();           // (the clip of whatever part broke: with nothing left to restore this does nothing)
-    clipTo(null);
+    // .. and what a part of the frame had set for itself is put back: the ink, the origin and the width (what a press is measured by, too), the faintness, whose help it is (635)
+    clipTo(null); inkTo(INK); originTo(0); W = FW; g.globalAlpha = 1; deviceLeft();
     if (m !== drawFault) { drawFault = m; drawFaults.push(m + " | " + String((e && e.stack) || "").split("\n").slice(1, 4).map((q) => q.trim()).join(" < ")); if (drawFaults.length > 20) drawFaults.shift(); pageLog("ERROR in the frame: " + ((e && e.stack) || m)); tellWords("PART OF THE SCREEN COULD NOT BE DRAWN. CMD+S STILL SAVES THE PROJECT: SAVE IT, THEN LOAD THE PAGE AGAIN."); }
     try {
       g.setTransform(SS, 0, 0, SS, 0, 0);

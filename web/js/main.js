@@ -6465,6 +6465,7 @@ function drawBrowser() {                                // returns its width
 
 // ---- changed by this part alone, and read by others (docs/M0-AUDIT.md 602)
 let helpDev = "";
+function deviceLeft() { helpDev = ""; paintBox = null; }      // a device whose picture broke off: what is drawn next is not its own
 let devHeadAt = null;      // where the chosen device's header was drawn last: a name asked for from a menu at the top is typed there
 // ---------------------------------------------------------------- the device bar: the chosen track's chain
 const DH = 12, DEVH = 156;                              // a device's header; the height every device is made for
@@ -11362,6 +11363,26 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.zip634Result = out; console.log("A ZIP'S SOUNDS page check", JSON.stringify(out));
     return out;
   },
+  // A part of the frame that breaks off leaves nothing of its own behind (docs/M0-AUDIT.md 635): a knob in a device's picture made to throw, faint and in the
+  // device's ink; after that frame the ink, the clip, the origin, the width, the faintness and the help are the page's own, and a shape in no colour is drawn so.
+  // -> fdSelfTest.fault635Result
+  fault635: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, tab0 = ui.tab, knob0 = knobCell, t = model.tracks.findIndex((q) => q.type === 0);
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); select(t, 0); ui.tab = 0; bigKey = ""; await wait(300);
+    let was = null; const n0 = drawFaults.length;
+    try {
+      knobCell = () => { was = { ink: FG, x: OX, w: W, help: helpDev, box: !!paintBox, clip: !!clip }; g.globalAlpha = 0.3; throw new Error("FAULT635"); };
+      draw(performance.now());
+      out.broke = drawFault === "FAULT635" && !!was; out.inside = !!was && was.ink !== INK && was.x > 0 && was.w < FW && !!was.help && was.box && was.clip;      // (there was something to put back)
+      out.ink = FG === INK; out.clip = clip === null; out.origin = OX === 0 && W === FW; out.help = helpDev === "" && paintBox === null; out.alpha = g.globalAlpha === 1;
+      rect(0, 0, 4, 4); const d = g.getImageData(1, 1, 1, 1).data; out.shape = "#" + [...d.slice(0, 3)].map((q) => q.toString(16).padStart(2, "0")).join("") === INK.toLowerCase();
+    } finally { knobCell = knob0; }
+    draw(performance.now()); out.again = drawFault === "" && FG === INK && OX === 0; drawFaults.length = n0; ui.tab = tab0;
+    const want = ["broke", "inside", "ink", "clip", "origin", "help", "alpha", "shape", "again"]; out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join(); out.was = was;
+    window.fdSelfTest.fault635Result = out; console.log("A PART THAT BREAKS OFF page check", JSON.stringify(out));
+    return out;
+  },
   // Cmd+E and Cmd+D (docs/M0-AUDIT.md 608): Cmd+E splits the chosen item at the playhead, only inside it; several at once in one step of undo, those it is not inside left;
   // Cmd+D duplicates the chosen item, several items, the pressed slot's clip; both refused while the arranger is written, and nothing while a name is typed. -> fdSelfTest.keys608Result
   keys608: async () => {
@@ -12927,7 +12948,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -20867,7 +20888,8 @@ function draw(ts) {
   catch (e) {
     const m = String((e && e.message) || e);
     for (let i = 0; i < 16; i++) g.restore();           // (the clip of whatever part broke: with nothing left to restore this does nothing)
-    clipTo(null);
+    // .. and what a part of the frame had set for itself is put back: the ink, the origin and the width (what a press is measured by, too), the faintness, whose help it is (635)
+    clipTo(null); inkTo(INK); originTo(0); W = FW; g.globalAlpha = 1; deviceLeft();
     if (m !== drawFault) { drawFault = m; drawFaults.push(m + " | " + String((e && e.stack) || "").split("\n").slice(1, 4).map((q) => q.trim()).join(" < ")); if (drawFaults.length > 20) drawFaults.shift(); pageLog("ERROR in the frame: " + ((e && e.stack) || m)); tellWords("PART OF THE SCREEN COULD NOT BE DRAWN. CMD+S STILL SAVES THE PROJECT: SAVE IT, THEN LOAD THE PAGE AGAIN."); }
     try {
       g.setTransform(SS, 0, 0, SS, 0, 0);
