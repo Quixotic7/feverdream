@@ -210,12 +210,16 @@ export const CALLS = {
     list.forEach(([t, at], i) => { blob[i * 5] = t; v.setUint32(i * 5 + 1, at, true); });
     return F(-1, -1, op, b, d, 0, list.length ? { blob } : {});
   }],
+  // the arranger's own (720): bars cut (1: the loop's) or added (0), at sixteenth at for len sixteenths, or with no len as long as the loop, at its start
+  w_arrbars: ["ARR_BARS", (cut, at = 0, len = 0) => F(-1, -1, cut ? 1 : 0, at, len)],
+  w_arrpaste: ["ARR_GROUP", (at, rows = 0, all = false) => F(-1, -1, 6, at, rows, all ? 1 : 0)],     // what is held (w_arrgroup 3) laid, its first at sixteenth at, rows from where it was, with room made for it: on its rows, or on every one (all)
+  w_rectl: ["REC_TL", (t) => F(t, -1)],                 // notes recorded onto track t's timeline where it is empty (616); how it goes is S.rtl
+  w_arrnew: ["ARR_NEW", (t, at, len) => F(t, -1, at, len)],     // a new empty clip of track or strip t's timeline, laid from sixteenth at for len (613)
+  // a ramp in lane number lane of track or strip t (612): from value from at sixteenth at (null: what the lane holds there) to value end at sixteenth to, bent by bend (-100 late .. 100 early). One gesture is one step of undo
+  w_arrramp: ["ARR_RAMP", (t, lane, at, to, from, end, bend = 0) => F(t, -1, at, bend, to, end, { pad: lane, ...(from === null || from === undefined ? {} : { blob: new Uint8Array(new Float32Array([from]).buffer) }) })],
+  w_timeshow: ["TIME_SHOW", (on) => F(-1, -1, on ? 1 : 0)],     // places in the song read in minutes and seconds (1) or bars and beats (0): the project's (610)
   // several notes at once (585): op 0 moved, 1 copied, 2 taken out, by b parts of a step: list [step, pitch, to pitch]; op 3 put in whole: list [step, nudge, pitch, velocity, length, and a kit's three]
   w_notegroup: ["NOTE_GROUP", (t, c, op, b, list) => F(t, c, op, b, 0, 0, { blob: op === 3 ? Uint8Array.from(list.flatMap((n) => [n[0], n[1] & 255, n[2], n[3], n[4] & 255, n[4] >> 8, n[5] | 0, n[6] | 0, n[7] | 0])) : Uint8Array.from(list.flat()) })],
-  w_arrnew: ["ARR_NEW", (t, at, len) => F(t, -1, at, len)],     // a new empty clip of the timeline's own, laid from sixteenth at for len (613, 740)
-  // lane's points from sixteenth at to sixteenth to, both ends, replaced by a line between the two values: straight, or bent by bend (-100 rises late to +100 rises early) as a point every sixteenth (612, 741)
-  w_arrramp: ["ARR_RAMP", (t, lane, at, to, from, end, bend = 0) => F(t, -1, at, bend, to, end, { pad: lane, blob: new Uint8Array(Float32Array.of(from).buffer) })],
-  w_rectl: ["REC_TL", (t) => F(t)],                      // notes recorded onto track t's timeline, in a new clip of its own (616, 742)
   w_arrgrid: ["ARR_GRID", (grid, zoom) => F(-1, -1, grid, zoom)],     // the arrange view's GRID and zoom, kept with the project (-1: as it is)
   w_alane: ["ARR_ALANE", (t, a, inst = 0, id = 0, lane = -1) => F(t, -1, a, id, inst, 0, { pad: lane })],     // a 0: the lane of device inst's value id (inst 0: the mixer's), shown, made if none; a 1: lane number lane taken out (516)
   w_arrback: ["ARR_BACK", () => F(-1, -1)],             // BACK TO ARRANGEMENT: every track and strip follows its arrangement again (517)
@@ -230,7 +234,7 @@ export const CALLS = {
 };
 
 // the commands that change a clip's own content: the first of a gesture is a step for undo, the rest go on with it
-const EDITS = new Set(["ARR_LANE", "ARR_SPAN", "NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_GROUP", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "STEP_CLEAR", "STEP_UNSET", "CLIP_LEN", "CLIP_SPAN", "CLIP_LOOP", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
+const EDITS = new Set(["ARR_LANE", "ARR_SPAN", "ARR_RAMP", "NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_GROUP", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "STEP_CLEAR", "STEP_UNSET", "CLIP_LEN", "CLIP_SPAN", "CLIP_LOOP", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
 export const FLAG_CONT = 1;
 export const FLAG_BACK = 2;                           // a sound put back where it was: no step of undo (core/cmd.h, FD_CF_BACK)
 
@@ -238,7 +242,7 @@ export const FLAG_BACK = 2;                           // a sound put back where 
 // a strip's edits, a step of undo each gesture as a track's (review 6): its effects, its locks, its steps, its clips but for
 // launching, stopping and choosing one (SCLIP ops 0 to 2)
 const SEDIT = (name, k) => name === "STRIP_FX" || name === "SLOCK" || name === "SSTEP" || (name === "SCLIP" && k.b > 2);
-export const isClipEdit = (name, k) => SEDIT(name, k) || (EDITS.has(name) && name !== "ARR_LANE" && name !== "ARR_SPAN" && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));
+export const isClipEdit = (name, k) => SEDIT(name, k) || (EDITS.has(name) && name !== "ARR_LANE" && name !== "ARR_SPAN" && name !== "ARR_RAMP" && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));
 // The commands the engine refuses while REC_CLIP records into their clip (core/rec_rule.c, rec_rule's classes RC_CLIP, RC_SHAPE and RC_PARAM:
 // docs/M0-AUDIT.md 461, 466, 467, 497): the clip such a record would change, else -1. The page sends none of them to a slot being recorded into
 // (BETA-18-REVIEW-6, the design session's rule, 474). It is the engine's rule copied, and web/test.mjs holds the two to each other (503). q is
@@ -299,11 +303,11 @@ export function gesture() {
     see: (t, c) => seen.add(t + ":" + c),          // (a clip this gesture has already changed by another way: an item made its own for it)
     // the flags for a record: it goes on with the gesture if this clip was already changed in it
     flags: (name, k) => {
-      if (name === "TRACK_COLOUR" || name === "AUDIO_LAY" || name === "ARR_RAMP") return 0;      // (each choice a step of undo of its own: 559; each sound let go: 565; each bend: 741)
+      if (name === "TRACK_COLOUR" || name === "AUDIO_LAY") return 0;      // (each choice a step of undo of its own: 559; each sound let go: 565)
       if (SEDIT(name, k)) { const key2 = "strip:" + k.a; if (seen.has(key2)) return FLAG_CONT; seen.add(key2); return 0; }
       const clipEdit = (EDITS.has(name) && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || ((k.dv === DV_SEQ || k.dv === 2) && k.c >= 0)));      // (dv 2 with a clip: LOOP's value, the audio clip's own, 589)     // (a zone chosen is no edit: it leaves the gesture's step of undo alone)
       if (!clipEdit) return FLAG_CONT;
-      const key = k.t + ":" + (name === "ARR_LANE" || name === "ARR_SPAN" ? "timeline" : k.c);      // (a pencil's stroke, the chosen points taken out: one step, 530)
+      const key = k.t + ":" + (name === "ARR_LANE" || name === "ARR_SPAN" || name === "ARR_RAMP" ? "timeline" : k.c);      // (a pencil's stroke, the chosen points taken out: one step, 530)
       if (seen.has(key)) return FLAG_CONT;
       seen.add(key);
       return 0;

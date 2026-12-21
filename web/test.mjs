@@ -219,6 +219,14 @@ function engine() {
   x.play(BAR * 2);
   ok("the session is written into the arrangement, by sixteenths", items(0) === "0+48:0 48+32:1", items(0));
 }
+{ // notes being recorded onto the timeline, as the audio thread tells the page (S.rtl; docs/M0-AUDIT.md 721); and a bend dragged is one step of undo (720)
+  const x = engine(), rtl = () => [...new Float32Array(x.memory.buffer, x.w_rtl(), 4)].join();
+  x.w_new(); const none = rtl(); x.w_arrseek16(160); x.w_play(1); x.play(60); x.w_rectl(1); const w = rtl();
+  x.play(BAR); const r = rtl(); x.play(BAR); const r2 = rtl(); x.w_rec(0); x.w_play(0);
+  ok("notes being recorded onto the timeline: the track, where they begin, how long, waiting or recording", none === "-1,0,0,0" && w === "1,176,0,1" && r === "1,176,16,2" && r2 === "1,176,32,2" && rtl() === none, [none, w, r, r2, rtl()].join("; "));
+  const g = gesture(), k = { t: 1, c: -1 }, f = [g.flags("ARR_RAMP", k), g.flags("ARR_RAMP", k)]; g.begin(); f.push(g.flags("ARR_RAMP", k));
+  ok("a bend dragged is one step of undo, the next drag another", f.join() === "0,1,0", f.join());
+}
 { // the command layer as a client meets it
   const x = engine(), rev = () => x.w_rev();
   const r0 = rev(), t0 = x.text();

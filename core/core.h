@@ -1543,6 +1543,7 @@ int q_own_gone(int t);                                  /* track t still plays a
 int q_rtl_start(int t);                                 /* REC_TL on track t: notes recorded onto its timeline (616); the slot of its clip, -1 none free */
 void q_rtl_end(void);                                   /* .. ended at once where it got to, Record as it is */
 int q_rtl_track(void);                                  /* the track notes are being recorded onto the timeline of (waiting or begun), -1 none */
+void q_rtl_now(float *o);                               /* .. four numbers for a page (view.c, w_rtl: 721) */
 int q_rtl_clip(void);                                   /* .. the slot of the clip it grows, once begun; -1 none */
 void fd_own_name(int t, int cl);                        /* a new clip of the timeline's own named CLIP n, from 17 up (cmd.c, 613) */
 void q_arr_jump(int pos);                               /* the playhead to sixteenth pos on the launch quantize's next line while playing, else at once (ARR_SEEK b 1, 611) */

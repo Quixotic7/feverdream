@@ -28,7 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms) { if (f()) return true; await sleep(15); } return false; };
 const utf8 = new TextDecoder();
 
-const host = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT), "--www", web, "--seconds", "60", "--devices", join(web, "../build/devices")], { stdio: ["ignore", "pipe", "inherit"] });
+const host = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT), "--www", web, "--seconds", "90", "--devices", join(web, "../build/devices")], { stdio: ["ignore", "pipe", "inherit"] });
 let alive = true;
 host.on("exit", () => { alive = false; });
 await new Promise((r) => host.stdout.once("data", r));
@@ -414,6 +414,49 @@ try {
     C2.send("w_play", 0); C2.send("w_bpm", 120); await sleep(100);
     C2.close();
     PA.ws.close(), PB.ws.close();
+  }
+  // ---- the arranger's commands of beta 28 (docs/M0-AUDIT.md 720, 721), by the page's own calls, to a page that takes only what changed: its copy is what the host has
+  // after each, and after its undo. What moves tells of notes being recorded onto the timeline
+  {
+    const D = client(); await until(() => D.model && D.tele);
+    D.port.onmessage = ((was) => (e) => { if (e.data.answer) D.last = e.data.answer; if (e.data.snapshot) D.whole = (D.whole || 0) + 1; was(e); })(D.port.onmessage);
+    D.send("w_new"); await until(() => D.whole); await sleep(150); D.whole = 0;
+    const say = async (f, ...a) => { D.last = null; const m = command(f, a, null), { t, c, dv, pad, a: ka, b, d, v } = m.k; D.port.postMessage({ name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 0, id: 7000 }); await until(() => D.last); return D.last || {}; };
+    const fileOf = async () => { D.got.length = 0; D.port.postMessage({ save: "file" }); await until(() => D.got.length); return JSON.parse(utf8.decode(D.got[0].project)); };
+    const wrong = [], right = async (what) => { const f = await fileOf(); await until(() => canon(f) === canon(D.model), 1000); if (canon(f) !== canon(D.model)) { const keys = Object.keys({ ...f, ...D.model }).filter((k) => canon(f[k] ?? null) !== canon(D.model[k] ?? null)); wrong.push(what + " (" + keys + ")"); } };
+    const items = (t) => { const l = (t < 8 ? D.model.tracks[t].items : D.model.stl ? D.model.stl[t - 8].items : []) || [], o = []; for (let i = 0; i + 3 < l.length; i += 4) o.push([l[i], l[i + 1], l[i + 2], l[i + 3]]); return o.sort((a, b) => a[0] - b[0]); };
+    const undo = async (again, what) => { await say("w_undo", again); await right(what); if (D.whole) D.whole--; };      // (an undo is told as the whole project)
+    const at = (t) => items(t).map((i) => i[0] + "+" + i[1]).join(" ");
+    await say("w_toggle", 1, 0, 0, 60);
+    await say("w_timeshow", 1); await right("w_timeshow 1"); const s1 = D.model.tsec; await say("w_timeshow", 0); await right("w_timeshow 0"); const s0 = D.model.tsec;
+    const a1 = await say("w_arrnew", 1, 16, 32); await right("w_arrnew"); await say("w_arrnew", 9, 0, 16); await right("w_arrnew of a strip");
+    await say("w_arrlay", 2, 0, 16, 0); const ln = await say("w_alane", 1, 0, 0, 1);
+    const rp = await say("w_arrramp", 1, ln.result, 0, 64, 0, 1, 70); await right("w_arrramp"); await say("w_arrramp", 1, ln.result, 64, 96, null, 0); await right("w_arrramp from what is there");
+    ok("TIME, a new empty clip and a ramp, by the page's calls: a page that takes only what changed has them", !wrong.length && s1 === 1 && s0 === undefined && a1.ok && a1.result === 16 && rp.ok && rp.result === 65 && at(1) === "16+32" && at(9) === "0+16" && !D.whole, wrong.join("; ") || "tsec " + s1 + " then " + s0 + "; items " + at(1) + "; points " + rp.result + "; whole projects sent " + (D.whole | 0));
+    await say("w_arrloop16", 0, 32);
+    const b1 = await say("w_arrbars", 0, 24, 16); await right("w_arrbars with a place"); const g1 = at(1) + " | " + D.model.loop.join(); await undo(0, "its undo"); const g2 = at(1); await undo(1, "its redo");
+    const c1 = await say("w_arrbars", 1, 24, 16), b2 = await say("w_arrbars", 0); await right("w_arrbars over the loop");
+    ok("bars added at a place: the items and the loop go along; undone; cut with a place refused; and over the loop as before", !wrong.length && b1.ok && g1 === "16+8 40+24 | 0,48" && g2 === "16+32" && !c1.ok && c1.words === "Cut takes the loop's bars" && b2.ok && at(1) === "64+8 88+24" && !D.whole,
+      wrong.join("; ") || g1 + "; undone " + g2 + "; " + at(1) + "; \"" + c1.words + "\"");
+    await say("w_arrloop16", 96, 16);
+    await say("w_arrgroup", 3, 0, 0, [[1, 88]]);
+    const p1 = await say("w_arrpaste", 64, 0, false); await right("w_arrpaste"); const h1 = at(1) + " | " + at(2) + " | " + D.model.loop.join(); await undo(0, "its undo");
+    const p2 = await say("w_arrpaste", 48, 1, true); await right("w_arrpaste all"); const h2 = at(1) + " | " + at(2) + " | " + at(9) + " | " + D.model.loop.join();
+    ok("what is held laid with room made for it, on its row, and on every row a row down", !wrong.length && p1.ok && p1.result === 1 && h1 === "64+24 96+8 120+24 | 48+16 | 96,16" && p2.ok && p2.result === 1 && h2 === "96+8 120+24 | 48+24 80+16 | 80+16 | 128,16" && !D.whole, wrong.join("; ") || h1 + "; then " + h2 + "; " + (p1.words || p2.words || ""));
+    // notes onto the timeline: waiting for its bar, recording, a bar longer; gone when it ends. The same with a strip chosen, whose own bytes come before it
+    const rtl = () => [...D.tele.rtl].join();
+    const none = rtl(); D.send("w_arrloop16", 0, 0); D.send("w_bpm", 200); D.send("w_arrseek16", 320); D.send("w_play", 1); await sleep(300);
+    D.port.postMessage({ fxw: [], fxt: 10 }); await sleep(150);
+    const r1 = await say("w_rectl", 1); await until(() => D.tele.rtl[3] === 1, 1000); const w = rtl(), strip = !!D.tele.snow && !!D.tele.smv;
+    await until(() => D.tele.rtl[3] === 2, 3000); const r = rtl(); await until(() => D.tele.rtl[2] === 32, 3000); const r2 = rtl(); await right("a take growing"); D.port.postMessage({ fxw: [], fxt: -1 });
+    await sleep(100); const r3 = rtl(); D.send("w_rec", 0); D.send("w_play", 0); const end = await until(() => D.tele.rtl[0] === -1, 2000); await right("w_rectl");
+    ok("notes being recorded onto the timeline: the track, where, how long, waiting or recording; with a strip chosen too", r1.ok && none === "-1,0,0,0" && w === "1,336,0,1" && r === "1,336,16,2" && r2 === "1,336,32,2" && r3 === "1,336,32,2" && strip && end && !wrong.length,
+      [none, w, r, r2, r3, rtl()].join("; ") + (wrong.length ? "; " + wrong : ""));
+    // a host from before sends none: read as nothing being recorded, everything else as it was
+    const raw = await new Promise((res) => { const ws = new WebSocket("ws://127.0.0.1:" + PORT + "/ws"); ws.binaryType = "arraybuffer"; ws.onmessage = ({ data }) => { const b = typeof data === "string" ? [] : new Uint8Array(data); if (b[0] === 132) { ws.close(); res(b); } }; });
+    const now = D.port.tele(raw), then = D.port.tele(raw.slice(0, raw.length - 16));
+    ok("what moves without its last sixteen bytes, as a host from before sends it, is read as it was, nothing being recorded", now.rtl.length === 4 && [...then.rtl].join() === "-1,0,0,0" && now.state.join() === then.state.join() && Object.keys(then.fxv).length === 0 && then.snow === null && now.snow === null, raw.length + " bytes");
+    D.close();
   }
 } catch (e) { ok("the checks ran to the end", false, String(e && e.stack || e)); }
 async function findEngineAt() { const r = await fetch(base + "/engine"); return (await r.json()).host; }

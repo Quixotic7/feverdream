@@ -189,6 +189,7 @@ void fd_cross_run(void)
             if (tele++ >= XB_TELE)
                 break;
             j->n = w_tele(j->t, j->c, j->wa, j->wb, j->load, j->out, j->cap);
+            memcpy(j->rtl, w_rtl(), sizeof j->rtl);
             /* the effects' pictures: not here. A transform of 16384 points took this thread a millisecond on a desk
              * computer, a third of a block, for each one asked for (docs/M0-AUDIT.md 159). The asker works them out */
             if (j->n > 0 && j->nfx > 0 && !g_hold && x_plan_current())      /* (not in a block where a device may be about to be given back: the next) */
