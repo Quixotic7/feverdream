@@ -100,7 +100,7 @@ typedef struct ec_fx_params {
     float bh_short;                      /* BLACKHOLE: 0..1, how far under bh_gravity's least (1: about a second) */
     float flanger_centre;                /* 0..1 = 0.1..10 ms: the shortest the sweep goes */
     float modfx_spread;                  /* FLANGER / PHASER: 0..1 = 0..360 degrees, the right side's sweep behind the left's */
-    int   cass_gate;                     /* CASSETTE: 1, the hiss only while sound passes */
+    int   cass_gate;                     /* CASSETTE: 1, the hiss only while sound passes, and the crackle fades out after it */
     float motion_spread;                 /* MOTION: 0..1 = the right side up to half a cycle behind */
     int   motion_free;                   /* MOTION: 1, RATE in Hz (motion_hz), off the clock */
     float motion_hz;

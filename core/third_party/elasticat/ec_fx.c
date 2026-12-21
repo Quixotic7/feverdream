@@ -1214,7 +1214,23 @@ static void m_cassette(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
     float scale = c->dens > 0.f ? 2.f / c->dens : 0.f;
     /* Feverdream (docs/mockups/fx/NOTES.md): HISS GATE. The hiss only while sound passes: the gate opens in 5 ms on
      * anything over -66 dBFS coming in, stays open 150 ms after the last of it, and shuts over 80 ms */
-    float gs[EC_FX_KR];
+    float gs[EC_FX_KR], cs[EC_FX_KR];
+    /* Feverdream (docs/M0-AUDIT.md 712): and the crackle follows the sound at the same level, slowly: a second after the
+     * last of it the clicks to come get softer, over 4 s, to none; with sound again they are back in 50 ms. Counted by
+     * the frame, so a block's length does not matter. A click that has begun rings out (it is what sets one off that
+     * is turned down). On ALWAYS it stands open */
+    if (c->gated) {
+        const float up = 1.f / (0.05f * fs), down = 1.f / (4.f * fs);
+        for (int i = 0; i < n; ++i) {
+            if (fabsf(in[0][i]) > 0.0005f || fabsf(in[1][i]) > 0.0005f) c->chold = (int32_t)fs;
+            else if (c->chold > 0) --c->chold;
+            c->cgate = fx_clip(c->cgate + (c->chold > 0 ? up : -down), 0.f, 1.f);
+            cs[i] = c->cgate * c->cgate;
+        }
+    } else {
+        c->cgate = 1.f; c->chold = (int32_t)fs;
+        for (int i = 0; i < n; ++i) cs[i] = 1.f;
+    }
     if (c->gated && hiss) {
         float pk = 0.f, g = c->gate;
         for (int i = 0; i < n; ++i) pk = fmaxf(pk, fmaxf(fabsf(in[0][i]), fabsf(in[1][i])));
@@ -1236,7 +1252,7 @@ static void m_cassette(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
             if (crack) {
                 /* Dust2 -> Decay(2 ms) -> BPF(2500, rq 1.5) * 0.4 */
                 float z = (float)(ec_xorshift(&fx->rng) & 0xFFFFFFu) * (1.f / 16777216.f);
-                dec = (z < c->dens ? z * scale - 1.f : 0.f) + fx->dec002 * dec;
+                dec = (z < c->dens ? (z * scale - 1.f) * cs[i] : 0.f) + fx->dec002 * dec;
                 y += bpf_tick(&c->bp, &c->bps[ch], dec) * 0.4f;
             }
             wet[ch][i] = y;
@@ -1451,6 +1467,15 @@ static int32_t sleep_window(const ec_fx_t *fx)
     }
 }
 
+/* Feverdream (docs/M0-AUDIT.md 712): CASSETTE makes sound with none coming in: on ALWAYS its hiss and its crackle, and on
+ * GATE the crackle until it has faded. It is not put to sleep then, or the first tenth of a second between two clicks was
+ * the end of them; and asleep, it wakes when it is turned to ALWAYS */
+static int sounds_alone(const ec_fx_t *fx)
+{
+    const ec_fxm_cass_t *c = &fx->u.cs;
+    return fx->running == EC_FX_CASSETTE && (c->gated ? c->dens > 0.f && c->cgate > 0.f : c->dens > 0.f || c->noise > 0.f);
+}
+
 static void run_machine(ec_fx_t *fx, float bpm, const float *kl, const float *kr,
                         const float *in[2], float *wet[2], int n)
 {
@@ -1503,7 +1528,7 @@ static void chunk(ec_fx_t *fx, float bpm, const float *kl, const float *kr, floa
         if (b > pk) pk = b;
     }
     if (fx->asleep) {
-        if (fx->fdir == 0 && pk < FX_QUIET) {
+        if (fx->fdir == 0 && pk < FX_QUIET && !sounds_alone(fx)) {
             memset(L, 0, (size_t)n * sizeof(float)); memset(R, 0, (size_t)n * sizeof(float));
             return;
         }
@@ -1547,7 +1572,7 @@ static void chunk(ec_fx_t *fx, float bpm, const float *kl, const float *kr, floa
         int32_t win = sleep_window(fx);
         if (win >= 0) {
             float op = 0.f;
-            if (pk < FX_QUIET && (!mixm || fx->gw_t > 1e-6f)) {
+            if (pk < FX_QUIET && (!mixm || fx->gw_t > 1e-6f) && !sounds_alone(fx)) {
                 for (int i = 0; i < n; ++i) { op = fmaxf(op, fabsf(L[i])); op = fmaxf(op, fabsf(R[i])); }
                 if (op < FX_QUIET) {
                     fx->quiet += n;

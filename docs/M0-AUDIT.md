@@ -19680,3 +19680,17 @@ In a song: a chord note longer than the first of its chord now sounds on under t
 Songs with chords on TRIG sound different: right, where the added notes were off, and with the held notes of 711. One note at a time, the first note of a chord, and LOOP, SLICE and S.POLY are as they were. `golden` has no ELASTICAT in it.
 Tests, by what is heard, in `elastitest`: 19 chords of two, three and eight keys, the first below, on and above middle C, pressed at once and apart, and again with the first let go; 120 keys pressed and let go by chance, up to eight held;
 five warps; PITCH before a chord and turned under one; the machine turned. The first four fail without 710, the second also with 710 alone, and the last with 710 alone.
+
+## 712. CASSETTE's crackle fades out when no sound comes in (beta 27, the owner's)
+
+HISS on GATE shut the hiss and not the crackle: a song left open and stopped, with CRACKLE on its master, clicked on by itself.
+- **GATE**: a second after the last sound over the hiss gate's own level (-66 dBFS) the clicks to come get softer, over 4 seconds, to none. With sound again they are back in 50 ms. A gap shorter than the second changes no click. It is
+  counted by the frame, so a block's length does not matter, and it turns down what sets a click off, so one that has begun rings out. New on a stopped track, it is silent until the first sound.
+- **ALWAYS**: hiss and crackle all the time. A project from before GATE was made opens on ALWAYS, and crackles on as it did.
+- The hiss's gate is as it was.
+Found on the way: the effect was put to sleep after a tenth of a second of silence, and with no hiss the gap between two clicks was enough. With NOISE at 0 the crackle stopped at the first such gap, on ALWAYS too (CRACKLE at 20 %: 0.1 s
+after the sound). And turned to ALWAYS while asleep, it neither hissed nor crackled until sound came. It stays awake now while it has a sound of its own to make (`sounds_alone`), and sleeps as the others do after that; on ALWAYS with
+NOISE or CRACKLE up, never.
+The help of HISS and CRACKLE says it, in the design session's words.
+Tests, in `ecfxtest`: there with sound and for a second after; lower each second and nothing at all after 6; the same with few clicks; no click changed by a gap of half a second; back within a tenth of a second; ALWAYS; blocks of 32 and of
+441; asleep and turned to ALWAYS; and through the engine on a track, a return and the master. All but the first fail without it.

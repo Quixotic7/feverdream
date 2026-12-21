@@ -53,11 +53,12 @@ static void defaults(int k)                             /* an Elasticat effect a
     KC = fx_class(IN_ECF + k), KIND_ = k;
     memset(ST_, 0, sizeof ST_);
 }
-static void run(int from, int to)                       /* the input from..to through it, in blocks of 64, at 120, the clock moving */
+static int BLK = 64;
+static void run(int from, int to)                       /* the input from..to through it, in blocks of 64 (BLK), at 120, the clock moving */
 {
     int i;
-    for (i = from; i < to; i += 64) {
-        const int n = to - i < 64 ? to - i : 64;
+    for (i = from; i < to; i += BLK) {
+        const int n = to - i < BLK ? to - i : BLK;
         const fd_fxctx x = { 44100, 120, i / SR * 2, 0, 0, 0 };
         memcpy(OL + i, IL + i, n * sizeof(float)), memcpy(OR + i, IR + i, n * sizeof(float));
         KC->process(ST, PV, &x, OL + i, OR + i, n);
@@ -257,6 +258,89 @@ static void cassette(void)
     ok("CASSETTE's DROP at full reaches silence", db(least, 0.177) < -60, "the quietest 10 ms in 8.5 s: %.0f dB", db(least, 0.177));
 }
 
+/* CASSETTE's crackle and HISS GATE (docs/M0-AUDIT.md 712). The sound coming in is one the tape does not let by (12 Hz,
+ * under its 60 Hz filter, and little of it), so what comes out over 0.002 is the crackle; many runs one after another, or what
+ * chance does with forty clicks a second is all that would be measured */
+#define CRF 30
+static double CRL[90];                                  /* how loud the crackle is in each tenth of a second of the run, over all of them */
+static void crackle(int gate, float amt, float noise, double off, double on)      /* the sound: from the start to off, and from on */
+{
+    int i, q;
+    memset(CRL, 0, sizeof CRL);
+    defaults(13), PV[0] = PV[1] = 0, PV[2] = noise, PV[3] = amt, PV[7] = (float)gate;
+    for (i = 0; i < N; i++)
+        IL[i] = IR[i] = i < S(off) || i >= S(on) ? (float)(0.004 * sin(2 * M_PI * 12 * i / SR)) : 0;
+    for (q = 0; q < CRF; q++) {
+        run(0, N);
+        for (i = 0; i < 90; i++)
+            CRL[i] += rms(OL, S(i * 0.1), S(i * 0.1 + 0.1)) * rms(OL, S(i * 0.1), S(i * 0.1 + 0.1)) / CRF;
+    }
+}
+static double crl(double a, double z)                   /* its level from a to z seconds */
+{
+    double e = 0;
+    int i, n = 0;
+    for (i = (int)(a * 10 + 0.5); i < (int)(z * 10 + 0.5); i++, n++)
+        e += CRL[i];
+    return sqrt(e / n);
+}
+static void crackles(void)
+{
+    static float KEEP[N];
+    double in, a, b, c, fade[2][5];
+    int k, i, d;
+    crackle(1, 1, 0, 1.0, 9.0);
+    in = crl(0.2, 1), a = crl(1, 2), b = crl(3, 4), c = crl(7, 9);
+    ok("CASSETTE's crackle on GATE: there with sound in, and as loud for a second after it", in > 0.002 && fabs(db(a, in)) < 1.5, "%.4f with sound, %.4f the second after", in, a);
+    ok(".. then it fades: lower at each second, and gone, to nothing, 6 seconds after the sound", db(crl(2, 3), in) < -0.5 && db(b, crl(2, 3)) < -1.5 && db(crl(4, 5), b) < -3 && c == 0,
+       "%.1f, %.1f, %.1f, %.1f dB, then %.2g", db(crl(2, 3), in), db(b, in), db(crl(4, 5), in), db(crl(5, 6), in), c);
+    crackle(1, 0.1f, 0, 1.0, 9.0);                      /* four clicks a second: the gaps between them are no end */
+    ok(".. and with few clicks it lasts as long", crl(1, 2) > 0 && fabs(db(crl(1, 2), crl(0.2, 1))) < 3 && crl(2, 4) > 0 && crl(7, 9) == 0, "%.5f with sound, %.5f the second after, %.5f, then %.2g", crl(0.2, 1), crl(1, 2), crl(2, 4), crl(7, 9));
+    crackle(1, 0.1f, 0, 1.0, 1.5), memcpy(KEEP, OL, sizeof OL);
+    crackle(1, 0.1f, 0, 9.0, 9.0);
+    for (i = d = 0; i < N; i++)
+        d += fabsf(OL[i] - KEEP[i]) > 0.0005f;
+    ok(".. a gap of half a second changes no click", d == 0, "%d frames differ", d);
+    crackle(1, 1, 0, 1.0, 8.0);
+    ok(".. and it is back within a tenth of a second of the sound", crl(7, 8) == 0 && fabs(db(crl(8.1, 9), in)) < 1.5, "%.2g before, %.4f from a tenth after it on", crl(7, 8), crl(8.1, 9));
+    crackle(0, 1, 0, 1.0, 9.0), a = crl(5, 9), crackle(0, 0.1f, 0, 1.0, 9.0), b = crl(5, 9), c = crl(0.2, 1);
+    ok(".. on ALWAYS it goes on without sound, few clicks or many", fabs(db(a, in)) < 1.5 && fabs(db(b, c)) < 3, "%.4f; few: %.5f, %.5f with sound", a, b, c);
+    for (k = 0; k < 2; k++) {
+        BLK = k ? 441 : 32;
+        crackle(1, 1, 0, 1.0, 9.0);
+        for (i = 0; i < 5; i++)
+            fade[k][i] = crl(1 + i, 2 + i);
+        fade[k][4] = crl(6.1, 9);
+    }
+    BLK = 64;
+    ok(".. the same in blocks of 32 and of 441", fabs(db(fade[0][0], fade[1][0])) < 1.5 && fabs(db(fade[0][1], fade[1][1])) < 1.5 && fabs(db(fade[0][2], fade[1][2])) < 2 && fabs(db(fade[0][3], fade[1][3])) < 3 && fade[0][4] == 0 && fade[1][4] == 0,
+       "%.4f %.4f %.4f %.4f and %.4f %.4f %.4f %.4f", fade[0][0], fade[0][1], fade[0][2], fade[0][3], fade[1][0], fade[1][1], fade[1][2], fade[1][3]);
+    for (k = 0; k < 3; k++) {                           /* in the engine: on a track, on return A, on the master */
+        static const char *const AT[] = { "a track", "a return", "the master" };
+        double e[3] = { 0, 0, 0 };
+        int b2;
+        w_new();
+        if (k == 0) w_insadd(1, -1, IN_ECF + 13);
+        if (k == 1) K(FC_RETURN_SET, -1, -1, -1, 0, FD_RET_INS + IN_ECF + 13, 0, 0), w_set(1, DV_MIX, MX_S1, 0.8f);
+        if (k == 2) K(FC_STRIP_FX, -1, -1, -1, 2, 0, IN_ECF + 13, 0);
+        if (k == 0) w_set(1, DV_INS1, 3, 1);
+        else K(FC_PARAM_SET, 0, -1, k == 1 ? DV_RETA : DV_SFX(2, 0), 3, -1, 0, 1);
+        K(FC_PAD, 1, -1, -1, 48, 100, 0, 0);
+        for (b2 = 0; b2 < 345; b2++) w_render(128);
+        K(FC_PAD, 1, -1, -1, 48, 0, 0, 0);
+        for (b2 = 0; b2 < 345 * 12; b2++) {             /* twelve seconds: the third, the last two */
+            const float *o = w_render(128);
+            const int w = b2 >= 345 * 2 && b2 < 345 * 3 ? 0 : b2 >= 345 * 10 ? 1 : 2;
+            for (i = 0; i < 256; i++) e[w] = fmax(e[w], fabs(o[i]));
+        }
+        ok(".. it goes quiet by itself wherever it sits", e[0] > 1e-3 && e[1] == 0, "on %s: %.4f in the third second after the note, %.2g in the last two of twelve", AT[k], e[0], e[1]);
+    }
+    w_new();
+    /* the effect asleep, and HISS turned to ALWAYS: it hisses, with nothing in */
+    silence(), defaults(13), run(0, S(2)), a = peak(OL, S(1), S(2)), PV[7] = 0, run(S(2), S(4)), b = rms(OL, S(3), S(4));
+    ok(".. and HISS turned from GATE to ALWAYS in silence hisses at once", a == 0 && b > 1e-4, "%.2g, then %.5f", a, b);
+}
+
 /* 7. MOTION's SPREAD and FREE */
 static double dip(const float *a, int from, int to)     /* where the level is least, in seconds */
 {
@@ -407,6 +491,7 @@ int main(void)
     blackhole();
     sweeps();
     cassette();
+    crackles();
     motion();
     rings();
     destroy();
