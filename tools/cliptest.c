@@ -2312,6 +2312,412 @@ static void test_bars26(void)
     }
     ok("ADD BARS and CUT BARS in front of a REC_TL that records: it ends where it got to, its item moved with its notes; a step of undo each", !bad, why);
 }
+/* Bars put in at a place, and a paste that makes room (720). What each row plays at every sixteenth, by its clip's content and how far into it, and what each lane holds there */
+#define SP_N 1400
+typedef struct { uint32_t ev[FD_NT + 3][SP_N]; float ln[FD_NT + 3][4][SP_N]; } sp_song;
+static uint32_t sp_clip(const fd_clip *c)               /* what is in a clip, whichever slot holds it */
+{
+    uint32_t h = 2166136261u;
+    const uint8_t *p = (const uint8_t *)c->n;
+    size_t i;
+    for (i = 0; i < sizeof c->n[0] * (size_t)c->nn; i++)
+        h = (h ^ p[i]) * 16777619u;
+    for (i = 0; i < (size_t)c->nl; i++)                 /* (a lock's step and value: its device is another on another strip) */
+        h = (h ^ (uint32_t)(c->l[i].step * 1000 + (int)(c->l[i].v * 997))) * 16777619u;
+    return (h ^ (uint32_t)(c->len * 7 + c->au)) * 16777619u;
+}
+static void sp_take(sp_song *s)
+{
+    int h, i, l, p;
+    memset(s, 0, sizeof *s);
+    for (h = 0; h < FD_NT + 3; h++) {
+        const fd_tline *tl = m_tl(&P, h);
+        for (i = 0; i < tl->na; i++) {
+            const uint32_t c = sp_clip(&m_tclips(&P, h)[tl->arr[i].clip]);
+            for (p = 0; p < tl->arr[i].len; p++)
+                if ((int)tl->arr[i].at + p < SP_N)
+                    s->ev[h][tl->arr[i].at + (uint32_t)p] = c + (uint32_t)(tl->arr[i].off + p) * 2654435761u + 1u;
+        }
+        for (l = 0; l < tl->nal && l < 4; l++)
+            for (p = 0; p < SP_N; p++) {
+                int has;
+                const float v = m_apt_value(tl, l, (float)p, tl->al[l].inst ? tl->al[l].jump : tl->al[l].param == MX_LMUTE, &has);
+                s->ln[h][l][p] = has ? v : -9;
+            }
+    }
+}
+/* is it now as `was`, with n sixteenths put in at a on the rows of `rows`? g: what was laid in them (its first at a), dr rows from where it was; how many places are wrong */
+static int sp_bad(const sp_song *was, uint32_t rows, int a, int n, const sp_song *g, int base, uint32_t names, int dr, char *why, size_t cap)
+{
+    static sp_song now;
+    int h, p, l, bad = 0;
+    sp_take(&now);
+    for (h = 0; h < FD_NT + 3; h++)
+        for (p = 0; p < SP_N; p++) {
+            const int on = rows >> h & 1, from = !on || p < a ? p : p < a + n ? -1 : p - n;
+            uint32_t want = from < 0 ? 0 : was->ev[h][from];
+            if (g && from < 0 && h - dr >= 0 && h - dr < FD_NT + 3 && names >> (h - dr) & 1 && p - a + base < SP_N)
+                want = g->ev[h - dr][p - a + base];
+            if (now.ev[h][p] != want && ++bad == 1)
+                snprintf(why, cap, "row %d at %d plays %08x, not %08x", h, p, now.ev[h][p], want);
+            for (l = 0; l < 4; l++) {
+                const float v = was->ln[h][l][from < 0 ? a : from];
+                if (fabsf(now.ln[h][l][p] - v) > 2e-4f && ++bad == 1)
+                    snprintf(why, cap, "row %d's lane %d at %d holds %g, not %g", h, l, p, (double)now.ln[h][l][p], (double)v);
+            }
+        }
+    return bad;
+}
+/* the command, then undone and redone: exact, but for the loop, which no step of undo has. Each row it changed is a step of the journal, joined to one */
+static int sp_round(const fd_cmd *k, char *why, size_t cap)
+{
+    char *before = text(), *after, *u, *rd;
+    const uint32_t a0 = P.loop_a, n0 = P.loop_n;
+    const int d0 = u_depth(), res = fd_cmd_apply(k, 0, 0, &R) ? R.result : -1000;
+    uint32_t a1, n1;
+    int good, rest;
+    after = text();
+    if (res == -1000) {
+        good = same(before, after) && u_depth() == d0;
+        if (!good)
+            snprintf(why, cap, "refused (%s) and something changed", R.err);
+        free(before), free(after);
+        return good ? -1000 : -2000;
+    }
+    a1 = P.loop_a, n1 = P.loop_n;
+    if (res > 0)
+        UNDO();
+    rest = d0 < 16 ? u_depth() : d0;                    /* (a full journal let its oldest go) */
+    P.loop_a = a0, P.loop_n = n0;
+    u = text();
+    P.loop_a = a1, P.loop_n = n1;
+    if (res > 0)
+        REDO();
+    rd = text();
+    good = rest == d0 && same(before, u) && same(after, rd);
+    if (!good)
+        snprintf(why, cap, "undone %s, redone %s, the journal %d then %d", same(before, u) ? "exactly" : "OTHERWISE", same(after, rd) ? "exactly" : "OTHERWISE", d0, rest);
+    free(before), free(after), free(u), free(rd);
+    return good ? res : -2000;
+}
+static int sp_loop(int a, int n) { return (int)P.loop_a == a && (int)P.loop_n == n; }
+static fd_cmd bars_at(int b, int d) { const fd_cmd k = { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 0, b, d, 0 }; return k; }
+static fd_cmd paste_at(int b, int d, int all) { const fd_cmd k = { FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 6, b, d, (float)all }; return k; }
+static void test_place(void)
+{
+    static sp_song was;
+    static const struct { int la, ln, b, d, a1, n1; const char *what; } L[] = {
+        { 0, 0, 32, 16, 0, 0, "no loop" }, { 0, 16, 32, 16, 0, 16, "one before it" }, { 16, 16, 32, 16, 16, 16, "one that ends there" }, { 32, 16, 32, 16, 48, 16, "one that begins there" },
+        { 64, 16, 32, 16, 80, 16, "one after it" }, { 16, 32, 32, 16, 16, 48, "one across it" }, { 48, 0, 32, 16, 64, 0, "one after it that is off" }, { 16, 0, 32, 16, 16, 0, "one before it that is off" },
+        { 0, 16, 0, 32, 32, 16, "one at the start, at 0" }, { 31, 2, 32, 5, 31, 7, "one a sixteenth across it, five sixteenths" } };
+    char why[1500] = "", *det = why, w[300] = "";
+    size_t nd = sizeof why;
+    int i, k, r, bad = 0, u0, a, b, c, d;
+    fd_cmd q;
+    for (i = 0; i < (int)(sizeof L / sizeof L[0]); i++) {
+        bars_song();                                    /* (track 2: clip 1, 0 to 64 and a lane; track 3: an item of its own, 16 to 48; return A: 40 to 48) */
+        C(FC_ARR_LOOP, -1, -1, L[i].la, L[i].ln, 1, 0), C(FC_ARR_SEEK, -1, -1, 36, 0, 1, 0);
+        sp_take(&was);
+        q = bars_at(L[i].b, L[i].d), r = sp_round(&q, w, sizeof w), k = sp_bad(&was, 0x7ff, L[i].b, L[i].d, 0, 0, 0, 0, w, sizeof w);
+        if (r != 3 || k || !sp_loop(L[i].a1, L[i].n1) || Q.apos != 36) {
+            bad++;
+            k = snprintf(det, nd, "%s: rows %d, %d wrong, the loop %d for %d (%d for %d), the playhead %d; %s; ", L[i].what, r, k, (int)P.loop_a, (int)P.loop_n, L[i].a1, L[i].n1, Q.apos, w);
+            det += k, nd -= (size_t)k;
+        }
+    }
+    ok("ARR_BARS at a place, with no loop and with one before, after, across, touching or off: every row and lane plays what it did, later from there; the loop goes along; the playhead stays; one step of undo, exact", !bad, why);
+    /* the split: an item of a session clip keeps it, one with a clip of its own gets another */
+    bars_song();
+    q = bars_at(24, 16), r = sp_round(&q, w, sizeof w);
+    a = item_of(1, 40, &c, &d), k = a == 0 && c == 40 && d == 24;
+    a = item_of(2, 16, &c, &d), b = item_of(2, 40, &c, &d);
+    snprintf(why, sizeof why, "rows %d; the first's second piece %d; the other's pieces play %d and %d, the second %d long, %d in", r, k, a, b, c, d);
+    ok(".. inside an item: its second piece goes on where it was cut, on the same session clip, or on a clip of its own where it had one", r == 3 && k && a >= FD_NC && b >= FD_NC && a != b && c == 24 && d == 8, why);
+    /* the ends of the timeline */
+    bars_song();
+    sp_take(&was), u0 = u_depth();
+    q = bars_at(64, 16), a = sp_round(&q, w, sizeof w), i = sp_bad(&was, 0x7ff, 64, 16, 0, 0, 0, 0, w, sizeof w);      /* (the song's end: the lane's last point alone is at 64) */
+    q = bars_at(900, 16), b = sp_round(&q, w, sizeof w), k = u_depth() - u0;
+    C(FC_ARR_LAY, 1, -1, FD_ARR_END - 16, 16, 0, 0);
+    q = bars_at(FD_ARR_END, 16), c = sp_round(&q, w, sizeof w);
+    q = bars_at(0, 16), d = sp_round(&q, w, sizeof w);      /* (its last item to the end itself) */
+    r = item_of(1, FD_ARR_END, &(int){ 0 }, &(int){ 0 });
+    q = bars_at(0, 1);
+    u0 = sp_round(&q, w, sizeof w) == -1000 && !strcmp(R.err, "That does not fit on the timeline");
+    snprintf(why, sizeof why, "at the song's end %d (1: the lane), %d wrong; past it %d (0 rows), steps %d; at the timeline's end %d (0); the last item to the end %d, there %d; past it refused %d (%s)", a, i, b, k, c, d, r, u0, R.err);
+    ok(".. at the song's end, past it, and at the timeline's: nothing there to go later; what would pass the timeline's end refuses it all", a == 1 && !i && b == 0 && k == 1 && c == 0 && d == 3 && r == 0 && u0, why);
+    /* the refusals */
+    {
+        static const struct { fd_cmd k; const char *say; } B[] = {
+            { { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 1, 16, 16, 0 }, "Cut takes the loop's bars" }, { { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 0, -1, 16, 0 }, "No such place on the timeline, or no length" },
+            { { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 0, 16, -16, 0 }, "No such place on the timeline, or no length" }, { { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 0, FD_ARR_END + 1, 16, 0 }, "No such place on the timeline, or no length" },
+            { { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 0, 0, 0x7fffffff, 0 }, "That does not fit on the timeline" }, { { FC_ARR_BARS, 0, 0, -1, -1, -1, -1, 0, 600, 999 * 16, 0 }, "That does not fit on the timeline" } };
+        bars_song();
+        C(FC_ARR_LOOP, -1, -1, 590, 32, 1, 0);          /* (the last: nothing is there but the loop, which would grow past what one can be) */
+        for (i = bad = 0; i < 6; i++) {
+            r = sp_round(&B[i].k, w, sizeof w);
+            if (r != -1000 || strcmp(R.err, B[i].say))
+                bad++, snprintf(why, sizeof why, "number %d: %d \"%s\" %s", i, r, R.err, w);
+        }
+        ok(".. a cut at a place, a place or a length there is none of, a loop that would be longer than one can be: refused, nothing changed", !bad, bad ? why : "6 of 6");
+    }
+    /* no room: 64 items, one of them to be split; 64 clips of its own */
+    fresh();
+    for (i = 0; i < FD_NARR; i++)
+        C(FC_ARR_LAY, 1, -1, 16 * i, 16, 0, 0);
+    q = bars_at(16 * 5 + 8, 16), a = sp_round(&q, w, sizeof w), b = !strcmp(R.err, "That does not fit on the timeline");
+    q = bars_at(16 * 5, 16), c = sp_round(&q, w, sizeof w);
+    for (i = 0; i < FD_NARR; i++)
+        C(FC_ARR_EDIT, 1, -1, 16 * i + (i > 4 ? 16 : 0), 6, 0, 0);
+    C(FC_ARR_DEL, 1, -1, 0, 0, 0, 0), C(FC_ARR_NEW, 1, -1, 0, 16, 0, 0), C(FC_ARR_EDIT, 1, -1, 16, 1, 0, 0);
+    snprintf(why, sizeof why, "within an item %d (%d), between two %d; %s", a, b, c, w);
+    ok(".. on a row that holds 64 items: refused inside one, done between two", a == -1000 && b && c == 1, why);
+    /* the clock running, and Record on: every player on what the timeline holds after it */
+    for (k = bad = 0, det = why, nd = sizeof why; k < 6; k++) {
+        const int rec = k & 1, b2 = k < 2 ? 16 : k < 4 ? 36 : 56;      /* before the playhead, about at it, after it */
+        int pos, want;
+        bars_song();
+        C(FC_ARR_LOOP, -1, -1, 0, 0, 0, 0);
+        if (rec)
+            C(FC_ARR_EDIT, 1, -1, 0, 6, 0, 0);
+        C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0), C(FC_ARR_SEEK, -1, -1, 36, 0, 1, 0);
+        if (rec)
+            C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0), play(0.3);
+        sp_take(&was), pos = Q.apos;
+        q = bars_at(b2, 32), r = sp_round(&q, w, sizeof w), a = sp_bad(&was, 0x7ff, b2, 32, 0, 0, 0, 0, w, sizeof w), b = Q.apos == pos;
+        play(0.3);
+        i = m_arr_at(&P.t[1].tl, Q.apos), want = i < 0 ? -1 : P.t[1].arr[i].clip;
+        if (r != (b2 < 48 ? 3 : 1) || a || !b || !Q.playing || Q.rec != rec || Q.tr[1].clip != want || Q.apos <= pos) {
+            bad++, i = snprintf(det, nd, "%s at %d: rows %d, %d wrong, the playhead kept %d, plays %d (%d); %s; ", rec ? "recording" : "playing", b2, r, a, b, Q.tr[1].clip, want, w);
+            det += i, nd -= (size_t)i;
+        }
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    ok(".. while playing and while recording, before the playhead, at it and after it: the clock and Record go on, the playhead stays, the player on what is there now", !bad, why);
+    /* REC_TL: bars put in behind the playhead's take move it; waiting, it waits for its own place */
+    fresh();
+    C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0), C(FC_ARR_SEEK, -1, -1, 32, 0, 1, 0), C(FC_REC_TL, 1, -1, 0, 0, 0, 0), play(0.5);
+    C(FC_PAD, 1, -1, 60, 100, 0, 0), play(0.1), C(FC_PAD, 1, -1, 60, 0, 0, 0);
+    a = q_rtl_clip(), q = bars_at(0, 16), r = fd_cmd_apply(&q, 0, 0, &R) ? R.result : -1000, play(0.3);
+    b = item_of(1, 48, &c, &d), k = q_rtl_track();
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "rows %d; the take, clip %d, is at 48: %d, %d long, %d notes; still recording on %d (-1)", r, a, b, c, a >= 0 ? P.t[1].clip[a].nn : -1, k);
+    ok(".. in front of notes being recorded onto the timeline: the take ends where it got to and goes later with its notes", r == 1 && a >= FD_NC && b == a && c == 16 && k == -1 && P.t[1].clip[a].nn == 1, why);
+}
+static void sp_hold(const int (*it)[2], int n)
+{
+    uint8_t b[5 * 32];
+    const fd_cmd h = { FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 3, 0, 0, 0 };
+    int i, m = 0;
+    for (i = 0; i < n; i++)
+        m = put5(b, m, it[i][0], it[i][1]);
+    fd_cmd_apply(&h, b, n * 5, &R);
+}
+static void test_room(void)
+{
+    static sp_song was;
+    static const struct { const char *what; int it[4][2], n, base, span, b, d, all; uint32_t names; } T[] = {
+        { "one item, its row", { { 1, 0 } }, 1, 0, 64, 32, 0, 0, 1u << 1 },
+        { "one item, every row", { { 1, 0 } }, 1, 0, 64, 32, 0, 1, 1u << 1 },
+        { "one with a clip of its own, a row down", { { 2, 16 } }, 1, 16, 32, 24, 1, 0, 1u << 2 },
+        { "two rows, not whole bars", { { 1, 0 }, { 2, 16 } }, 2, 0, 64, 40, 0, 0, 3u << 1 },
+        { "two rows a row down, every row", { { 1, 0 }, { 2, 16 } }, 2, 0, 64, 8, 1, 1, 3u << 1 },
+        { "a return's onto the master", { { FD_NT, 40 } }, 1, 40, 16, 44, 2, 0, 1u << FD_NT },
+        { "a return's onto return B, every row", { { FD_NT, 40 } }, 1, 40, 16, 0, 1, 1, 1u << FD_NT },
+        { "one at the song's end", { { 2, 16 } }, 1, 16, 32, 64, 0, 1, 1u << 2 },
+    };
+    char why[1500] = "", *det = why, w[300] = "";
+    size_t nd = sizeof why;
+    int i, k, r, bad = 0, a, b, c, u0;
+    fd_cmd q;
+    for (i = 0; i < (int)(sizeof T / sizeof T[0]); i++)
+        for (c = 0; c < 2; c++) {                       /* (c 1: cut first, so the clips of their own are only held) */
+            uint32_t to = T[i].d >= 0 ? T[i].names << T[i].d : 0;
+            static sp_song held;
+            bars_song();
+            C(FC_ARR_LOOP, -1, -1, 16, 32, 1, 0);
+            sp_take(&held), sp_hold(T[i].it, T[i].n);
+            if (c) {
+                uint8_t bl[20];
+                const fd_cmd out = { FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 2, 0, 0, 0 };
+                int m = 0;
+                for (k = 0; k < T[i].n; k++)
+                    m = put5(bl, m, T[i].it[k][0], T[i].it[k][1]);
+                fd_cmd_apply(&out, bl, m * 5, &R);
+            }
+            sp_take(&was);
+            q = paste_at(T[i].b, T[i].d, T[i].all), r = sp_round(&q, w, sizeof w);
+            k = sp_bad(&was, T[i].all ? 0x7ff : to, T[i].b, T[i].span, &held, T[i].base, T[i].names, T[i].d, w, sizeof w);
+            a = !T[i].all ? sp_loop(16, 32) : T[i].b <= 16 ? sp_loop(16 + T[i].span, 32) : T[i].b < 48 ? sp_loop(16, 32 + T[i].span) : sp_loop(16, 32);
+            if (r != T[i].n || k || !a || !tl_sound()) {
+                bad++, k = snprintf(det, nd, "%s%s: %d laid, %d wrong, the loop %d for %d (%d), sound %d; %s %s; ", T[i].what, c ? ", cut" : "", r, k, (int)P.loop_a, (int)P.loop_n, a, tl_sound(), w, R.err);
+                det += k, nd -= (size_t)k;
+            }
+        }
+    ok("ARR_GROUP 6: what is held laid with room made for it, on its rows or on every one, the same rows or others, copied or cut: nothing lost, all later by whole bars, lanes too; with every row the loop along; one step of undo, exact", !bad, why);
+    /* a held span that is not whole bars: rounded up; the gap after it stays empty */
+    bars_song();
+    C(FC_ARR_LAY, 5, -1, 3, 18, 0, 0), C(FC_ARR_LAY, 5, -1, 40, 4, 0, 0);
+    { static const int it[1][2] = { { 5, 3 } }; sp_hold(it, 1); }
+    q = paste_at(40, 0, 0), r = sp_round(&q, w, sizeof w), a = item_of(5, 40, &k, &c), b = item_of(5, 72, &c, &u0);
+    snprintf(why, sizeof why, "%d laid; at 40 clip %d for %d (18); what was at 40 is at 72: clip %d", r, a, k, b);
+    ok(".. eighteen sixteenths make room for two bars", r == 1 && a == 0 && k == 18 && b == 0 && c == 4, why);
+    /* the refusals: nothing held, before bar 1, off the rows, another kind, neither 0 nor 1, no room for the pieces, past the end, the loop */
+    {
+        int no = 0;
+        const char *say[9];
+        int got[9];
+        fresh(), q = paste_at(0, 0, 0), got[0] = sp_round(&q, w, sizeof w), say[0] = "No clips are copied", no += !!strcmp(R.err, say[0]);
+        bars_song();
+        { static const int it[1][2] = { { 1, 0 } }; sp_hold(it, 1); }
+        q = paste_at(-1, 0, 0), got[1] = sp_round(&q, w, sizeof w), no += !!strcmp(R.err, "An item cannot start before bar 1, or past the timeline's end");
+        q = paste_at(0, 7, 0), got[2] = sp_round(&q, w, sizeof w), no += !!strcmp(R.err, "Clips move between tracks, or between returns and master");
+        q = paste_at(0, 0, 2), got[3] = sp_round(&q, w, sizeof w), no += !!strcmp(R.err, "No such change to items");
+        q = paste_at(0, 0, 0), q.v = NAN, got[4] = sp_round(&q, w, sizeof w), no += !!strcmp(R.err, "No such change to items");
+        C(FC_ARR_LAY, 6, -1, FD_ARR_END - 16, 16, 0, 0);
+        q = paste_at(0, 0, 1), got[5] = sp_round(&q, w, sizeof w), no += !!strcmp(R.err, "That does not fit on the timeline");
+        q = paste_at(0, 0, 0), got[6] = sp_round(&q, w, sizeof w) == 1 ? -1000 : 0;      /* (that row is not of these: done) */
+        C(FC_ARR_LOOP, -1, -1, 0, 999 * 16, 1, 0), C(FC_ARR_DEL, 6, -1, (FD_ARR_END - 16) / 16, 0, 0, 0);
+        q = paste_at(8, 0, 1), got[7] = sp_round(&q, w, sizeof w), no += !!strcmp(R.err, "That does not fit on the timeline");
+        fresh();
+        for (i = 0; i < FD_NARR - 1; i++)
+            C(FC_ARR_LAY, 1, -1, 16 * i, 16, 0, 0);
+        { static const int it[1][2] = { { 1, 0 } }; sp_hold(it, 1); }
+        q = paste_at(24, 0, 0), got[8] = sp_round(&q, w, sizeof w), no += !!strcmp(R.err, "No room: a timeline row holds 64 items");     /* (63, a piece more and the one laid) */
+        a = sp_round(&(fd_cmd){ FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 6, 32, 0, 0 }, w, sizeof w);      /* (between two: the 64th) */
+        for (i = bad = 0; i < 9; i++)
+            bad += got[i] != -1000;
+        snprintf(why, sizeof why, "%d %d %d %d %d %d %d %d %d; words wrong %d; the 64th item %d; %s", got[0], got[1], got[2], got[3], got[4], got[5], got[6], got[7], got[8], no, a, w);
+        ok(".. refused whole, nothing changed: nothing held, before bar 1, off the rows, neither its rows nor every one, no room in the row, past the timeline's end, a loop too long", !bad && !no && a == 1, why);
+    }
+    /* room for clips of its own: one for the piece the split makes and one for what is laid */
+    fresh();
+    for (i = 0; i < 31; i++)
+        C(FC_ARR_LAY, 1, -1, 32 * i, 32, 0, 0), C(FC_ARR_EDIT, 1, -1, 32 * i, 6, 0, 0);
+    for (i = 0; i < 31; i++)
+        C(FC_ARR_EDIT, 1, -1, 32 * i, 3, 32 * i + 16, 0);      /* 62 items, 62 clips of their own */
+    { static const int it[1][2] = { { 1, 0 } }; sp_hold(it, 1); }
+    u0 = P.t[1].na;
+    q = paste_at(8, 0, 0), a = sp_round(&q, w, sizeof w), b = tl_sound(), k = P.t[1].na;      /* the two last: 64 */
+    q = paste_at(16, 0, 0), c = sp_round(&q, w, sizeof w);
+    snprintf(why, sizeof why, "%d items of their own; one more inside another: %d, then %d items, sound %d; the next %d (%s); %s", u0, a, k, b, c, R.err, w);
+    ok(".. with 62 clips of its own on the row, the split's and the pasted one's are the last two; the next is refused", u0 == 62 && a == 1 && k == 64 && b && c == -1000, why);
+    /* by chance: any song, any hold, any place; the same rule, and the project saved and opened again as it is */
+    {
+        int done_ = 0, no = 0, files = 0, sound = 1;
+        g_gr = 720720u;
+        for (i = bad = 0; i < 3000 && bad < 3; i++) {
+            static sp_song held;
+            static fd_project *other;
+            int it[12][2], n = 0, h, t0 = 0, base = 1 << 30, top = 0, all = rnd(2), b2 = rnd(5) ? rnd(60) * 4 : rnd(400), dr = rnd(3) - 1;
+            uint32_t names = 0, to = 0;
+            const int strips = rnd(4) == 0;
+            if (i % 30 == 0) {
+                fresh();
+                for (h = 0; h < 6; h++)
+                    notes(h, h % 3, 1 + h);
+                for (h = 0; h < 3; h++)
+                    slock(h, 0, h, 0, 0.2f * (float)h), slock(h, 1, 2 * h, 0, 0.7f);
+            }
+            h = rnd(11);
+            CX(FC_ARR_LAY, h, -1, -1, rnd(60) * 4, 4 + rnd(10) * 4, h < 8 ? h % 3 : rnd(2), 0);
+            if (rnd(2))
+                CX(FC_ARR_EDIT, h, -1, -1, rnd(60) * 4, 6, 0, 0);
+            if (rnd(2))
+                C(FC_ARR_LANE, h < 8 ? h : rnd(8), -1, 0, rnd(2) ? MX_LEVEL : MX_LMUTE, rnd(70) * 4, 0.1f * (float)rnd(11));
+            C(FC_ARR_LOOP, -1, -1, rnd(60) * 4, rnd(4) ? 8 * rnd(12) : 0, 1, 0);
+            if (rnd(3) == 0) {                          /* bars at a place */
+                const int d = 1 + rnd(48), la = (int)P.loop_a, ln = (int)P.loop_n;
+                sp_take(&was), q = bars_at(b2, d), r = sp_round(&q, w, sizeof w);
+                if (r >= 0)
+                    r = sp_bad(&was, 0x7ff, b2, d, 0, 0, 0, 0, w, sizeof w) || !sp_loop(la >= b2 ? la + d : la, la < b2 && la + ln > b2 ? ln + d : ln) ? -3000 : r;
+            } else {
+                for (h = strips ? 8 : 0; h < (strips ? 11 : 8); h++)
+                    for (k = 0; k < m_tl(&P, h)->na && n < 12; k++)
+                        if (rnd(4) == 0 && (int)m_tl(&P, h)->arr[k].at + m_tl(&P, h)->arr[k].len < SP_N) {
+                            const fd_arr *q2 = &m_tl(&P, h)->arr[k];
+                            it[n][0] = h, it[n++][1] = (int)q2->at, names |= 1u << h;
+                            base = (int)q2->at < base ? (int)q2->at : base, top = (int)q2->at + q2->len > top ? (int)q2->at + q2->len : top;
+                        }
+                if (!n)
+                    continue;
+                sp_take(&held), memset(&was, 0, sizeof was);
+                for (h = 0; h < n; h++) {               /* (what is held alone: the others of its rows are not) */
+                    const fd_arr *q2 = &m_tl(&P, it[h][0])->arr[m_arr_at(m_tl(&P, it[h][0]), it[h][1])];
+                    memcpy(&was.ev[it[h][0]][it[h][1]], &held.ev[it[h][0]][it[h][1]], 4u * q2->len);
+                }
+                held = was, sp_hold((const int (*)[2])it, n);
+                sp_take(&was), t0 = (top - base + 15) / 16 * 16;
+                for (h = 0; h < 11; h++)
+                    if (names >> h & 1 && h + dr >= 0)
+                        to |= 1u << (h + dr);
+                q = paste_at(b2, dr, all), r = sp_round(&q, w, sizeof w);
+                if (r >= 0)
+                    r = r != n || sp_bad(&was, all ? 0x7ff : to, b2, t0, &held, base, names, dr, w, sizeof w) ? -3000 : r;
+            }
+            done_ += r >= 0, no += r == -1000, bad += r < -1000, sound &= tl_sound();
+            if (r < -1000)
+                k = snprintf(det = why, nd = sizeof why, "number %d, at %d, %d rows down, all %d: %d; %s", i, b2, dr, all, r, w);
+            if (r >= 0 && i % 20 == 0) {                /* saved and opened */
+                char *a1 = text(), *b1;
+                size_t len = 0;
+                other = other ? other : malloc(sizeof *other);
+                if (st_from_text(other, a1, strlen(a1))) {
+                    b1 = st_to_text(other, &len), files += same(a1, b1), bad += !same(a1, b1), free(b1);
+                    if (!files)
+                        snprintf(why, sizeof why, "opened again it is another");
+                } else
+                    bad++;
+                free(a1);
+            }
+        }
+        if (!bad)
+            snprintf(why, sizeof why, "%d done, %d refused, %d saved and opened as they were", done_, no, files);
+        ok(".. and ARR_BARS at a place, three thousand by chance: every sixteenth of every row and lane as it was or later, undo and redo exact, saved and opened again the same", !bad && sound && done_ > 1000 && files > 40, why);
+    }
+}
+static void snds(char *out, size_t cap);
+static void au_setup(void);
+static int plays(int t, int c, const char *name);
+static void test_room_sound(void)                       /* an audio item, onto another audio track with room made: its sound with it; a cut undone meanwhile */
+{
+    static char s0[8000], s1[8000];
+    static const int one[1][2] = { { 3, 0 } }, two[2][2] = { { 3, 0 }, { 3, 32 } };
+    char why[700], w[300] = "", *a0, *a1;
+    int r, r2, c1, c2, c3, k, ex;
+    fd_cmd q;
+    au_setup();
+    C(FC_AUDIO_CLIP, 3, 1, 0, 0, 0, 0);
+    C(FC_ARR_PUT, 3, -1, 0, 1, 0, 0), C(FC_ARR_PUT, 3, -1, 2, 1, 1, 0);
+    sp_hold(two, 2);
+    snds(s0, sizeof s0), a0 = text();
+    q = paste_at(16, 1, 1), r = fd_cmd_apply(&q, 0, 0, &R) ? R.result : -1000;
+    k = P.t[4].na;
+    c1 = k == 2 ? P.t[4].arr[m_arr_at(&P.t[4].tl, 16)].clip : 0, c2 = k == 2 ? P.t[4].arr[m_arr_at(&P.t[4].tl, 48)].clip : 0;
+    ex = plays(4, c1, "TWO") && plays(4, c2, "ONE") && m_arr_at(&P.t[3].tl, 80) >= 0 && P.t[3].na == 2;
+    UNDO();
+    a1 = text(), snds(s1, sizeof s1);
+    ex = ex && same(a0, a1) && same(s0, s1);
+    REDO();
+    ex = ex && plays(4, c1, "TWO") && plays(4, c2, "ONE");
+    free(a0), free(a1);
+    snprintf(why, sizeof why, "%d laid; track 5 holds %d, clips %d and %d; %d; \"%s\"", r, k, c1, c2, ex, R.err);
+    ok("ARR_GROUP 6 with audio items a track down: their sounds with them, one step of undo, sounds and all", r == 2 && ex, why);
+    q = paste_at(0, 2, 0), r2 = sp_round(&q, w, sizeof w);
+    ok(".. onto a track of another kind: refused, nothing changed", r2 == -1000 && !strcmp(R.err, "Audio clips go on audio tracks, note clips on the others"), R.err);
+    {   /* cut, the cut undone and the sound's place emptied of its clip: pasted, it plays the sound it had */
+        const uint8_t bl[5] = { 3, 0, 0, 0, 0 };
+        const fd_cmd out = { FC_ARR_GROUP, 0, 0, -1, -1, -1, -1, 2, 0, 0, 0 };
+        au_setup();
+        C(FC_AUDIO_CLIP, 3, 1, 0, 0, 0, 0), C(FC_ARR_PUT, 3, -1, 0, 1, 0, 0), C(FC_LAUNCH, 3, 1, 4, 0, 0, 0);      /* (another clip chosen: a chosen slot stays a clip, empty) */
+        sp_hold(one, 1), fd_cmd_apply(&out, bl, 5, &R), C(FC_CLIP_OP, 3, 0, 0, 0, 0, 0), C(FC_SOUNDS_CLEAN, -1, -1, 0, 0, 0, 0);
+        q = paste_at(32, 0, 0), r = fd_cmd_apply(&q, 0, 0, &R) ? R.result : -1000;
+        k = m_arr_at(&P.t[3].tl, 32), c3 = k < 0 ? 0 : P.t[3].arr[k].clip;
+        snprintf(why, sizeof why, "%d laid; clip %d plays %s; \"%s\"", r, c3, k < 0 || !P.t[3].clip[c3].au ? "nothing" : d_sample_name(3, P.t[3].clip[c3].au - 1), R.err);
+        ok(".. an audio item cut, its clip deleted and unused sounds cleaned out, then pasted: a clip of its own with its sound", r == 1 && c3 >= FD_NC && plays(3, c3, "TWO"), why);
+    }
+}
 /* 684: a value without end is no value: refused by the ramp and the lane's points before anything is cleared or kept */
 static void test_points_finite(void)
 {
@@ -3745,6 +4151,9 @@ int main(void)
     test_bars();
     test_bars26();
     test_points_finite();
+    test_place();
+    test_room();
+    test_room_sound();
     test_shape();
     test_heard();
     test_pins519();

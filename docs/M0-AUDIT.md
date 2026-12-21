@@ -19774,6 +19774,9 @@ is left whether they are there, and with a host from before shows nothing being 
 Found by 720's checks. The project asked for as a file (message 4, FILE > SAVE and what the page keeps by itself) first brings what has changed into the server's copy. The engine says once what has changed, and that bringing told no page: what one had changed in the
 thirtieth of a second before was then missing from every page's copy until that piece changed again. Whoever brings it now tells it (`changes_out`).
 
+Tests of 720 in `clip-test`, each row and lane read at every sixteenth before and after: ARR_BARS at a place with no loop and a loop before, after, across, touching and off; inside an item with and without a clip of its own; at 0, at the song's end, past it and at the timeline's
+end; the refusals; a full row; while playing and recording, and in front of REC_TL. ARR_GROUP 6: one item and several, its rows and every row, a row down, onto a strip, copied and cut, a span that is not whole bars, the refusals, room for clips of its own; audio items with
+their sounds, and one cut whose clip was then deleted. Three thousand of both by chance, every one undone and redone, saved and opened again. `clip-fuzz` has both among its steps.
 Tests of the three: `host-test`, with a page that takes only what changed, its copy held to the host's file after each command and its undo; `web-test` for the browser's own engine.
 
 ## 723. Nothing a program on the network sends stops the host (beta 28)
