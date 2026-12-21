@@ -2288,11 +2288,15 @@ static int bars_row(fd_tline *tl, int t, int a, int n, int add, int own, int *no
                 x.at = (uint32_t)(at + n), out[no++] = x;
             } else if (end > a) {                       /* across the edge: split there, the second piece moved */
                 int cl = it.clip;
+                if (a + n > FD_ARR_END)
+                    return 0;
                 x.len = (uint16_t)(a - at), out[no++] = x;
                 if (cl >= FD_NC) {
                     (*nown)++;
                     if (own && (cl = m_own_copy(tl, m_tclips(&P, t), cl)) < 0)
                         return 0;
+                    if (own)                            /* (among what changed: touch_arr sees a slot already in use, 680) */
+                        touch_clip(t, cl);
                 }
                 x.at = (uint32_t)(a + n), x.len = (uint16_t)(end - a), x.off = (uint16_t)(it.off + a - at > 65535 ? 65535 : it.off + a - at), x.clip = (uint8_t)cl;
                 out[no++] = x;
@@ -2311,6 +2315,8 @@ static int bars_row(fd_tline *tl, int t, int a, int n, int add, int own, int *no
                     (*nown)++;
                     if (own && (cl = m_own_copy(tl, m_tclips(&P, t), cl)) < 0)
                         return 0;
+                    if (own)                            /* (among what changed: touch_arr sees a slot already in use, 680) */
+                        touch_clip(t, cl);
                 }
                 x.at = (uint32_t)a, x.len = (uint16_t)(end - b), x.off = (uint16_t)(it.off + b - at > 65535 ? 65535 : it.off + b - at), x.clip = (uint8_t)cl;
                 out[no++] = x;
@@ -6136,7 +6142,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (k->a != 2 && (k->d < 0 || k->d > 65535))
             return refuse(r, "No such place on the timeline");
         if (k->a == 0) {                                /* (every refusal before anything is kept or changed) */
-            if (!(pv == pv))
+            if (!isfinite(pv))
                 return refuse(r, "That is not a number");
             if (lane < 0 && tr->nal >= FD_NAL)
                 return refuse(r, NO_LANE_ROOM);
@@ -6232,7 +6238,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (!has)
                 return refuse(r, "The lane has no value there: give the ramp its start");
         }
-        if (!(s == s) || !(e == e))
+        if (!isfinite(s) || !isfinite(e))
             return refuse(r, "That is not a number");
         for (i2 = 0; i2 < tr->napt; i2++)               /* (the points it replaces, for the room) */
             n += tr->apt[i2].lane == lane && tr->apt[i2].pos >= a && tr->apt[i2].pos <= d;

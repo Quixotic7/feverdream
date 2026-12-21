@@ -19428,3 +19428,25 @@ Test: `tests/arrcost.txt` (no such frame takes more than four times the one at r
 Undo with an item's list open took the item away, the list became the song's under the same cursor, and a press ran ADD BARS. The list is an item's or the song's from its opening to its closing (`C.ai_item`), and closes when its item
 goes: `That item is gone from the timeline`. A name being written for it closes too, with nothing kept.
 Test: `tests/arr658.txt` (no bars added).
+
+## 680. The clips ADD BARS and CUT BARS make reach a page that takes only the changes (beta 26)
+
+680 to 686 are the engine's part of a review of beta 25's arranger. Each fault was read from the code there and reproduced with a failing test here before anything was changed.
+
+An item with a clip of its own, across an edge of the bars added or cut, is split, and its second piece plays a copy of the clip. The copy was not marked as changed: `touch_arr` marks a slot only as it comes into use, and this one
+was in use already. A page beside the Move was told of the item and not of its clip, until it next took the whole project.
+Now the copy is marked where it is made (`bars_row`), as `ARR_EDIT` marks its own.
+Test: `cliptest`, what a client is sent after ADD and CUT BARS: a track's new clip, whole, and a return's by its mark.
+
+## 684. A value without end is refused by the lanes (beta 26)
+
+`ARR_RAMP` refused a value that is no number and let an infinite one by. It cleared the points under the ramp, and what it then put there was wrong or nothing. `ARR_LANE` let one by too: it was kept as the value's end, and in a lane
+whose device is gone, as it was.
+Both refuse it now, before anything is cleared or kept for undo: `That is not a number`. `ARR_SPAN` and `ARR_ALANE` take no value.
+Test: `cliptest`, no number and both infinities, as a ramp's end and start, straight and bent, and as a point by the lane and by the mixer's value: 18 refusals, nothing changed.
+
+## 685. ADD BARS refuses what would begin past the timeline's end (beta 26)
+
+An item after the loop's start was checked against the timeline's end (`FD_ARR_END`), the second piece of one across it was not, so it could be laid where no command reaches. It is checked the same way, on the copies tried first, so a
+refusal changes nothing: `That does not fit on the timeline`. A piece that begins at the end itself is laid, as `ARR_LAY` lays one there.
+Test: `cliptest`, both.

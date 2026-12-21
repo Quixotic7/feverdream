@@ -2108,6 +2108,239 @@ static void test_bars(void)
     ok("CUT BARS: an item of its own across the whole cut is split and joined up, each piece with a clip of its own", own1 >= FD_NC && own2 >= FD_NC && own1 != own2 && l2 == 16 && lo == 16 && pos == 32, why);
     (void)g_btl, (void)g_bcl, (void)bars_keep;
 }
+/* ADD and CUT BARS (beta 26: 680, 685, 686): a client that takes only what changed gets the clips they make; nothing is laid past the timeline's end; no loop, a
+ * loop from 0, a lane that jumps, while playing and while recording */
+static int delta_clip(const char *d, int t, int c)      /* 1: the changes give clip c of track t, whole */
+{
+    char at[40], in[16];
+    const char *p = d, *q;
+    snprintf(at, sizeof at, "{\"t\":%d,\"clip\":{\"name\":", t), snprintf(in, sizeof in, "\"i\":%d,", c);
+    while (p && (p = strstr(p, at)))
+        if ((q = strstr(p, "\"i\":")) && !strncmp(q, in, strlen(in)))
+            return 1;
+        else
+            p++;
+    return 0;
+}
+static void test_bars26(void)
+{
+    static fd_tline t0[FD_NT + 3], t1[FD_NT + 3];
+    static fd_clip c0[FD_NT + 3][FD_NCA], c1[FD_NT + 3][FD_NCA];
+    char why[1200], *det = why;
+    size_t nd = sizeof why, n = 0;
+    int k, bad = 0, i, l, o, l2, o2, own, own2, got, mute, step, ex, u0, a, b, r;
+    /* 680: the second pieces' own clips are among what changed */
+    for (k = 0; k < 2; k++) {
+        char *d;
+        fd_dirty dirt;
+        fresh();
+        C(FC_ARR_LAY, 2, -1, 16, 48, 0, 0);
+        C(FC_ARR_EDIT, 2, -1, 16, 6, 0, 0);             /* track 3's item 16 to 64, its own */
+        C(FC_SCLIP, -1, -1, 0, 3, 12, 0);
+        C(FC_ARR_LAY, FD_NT, -1, 16, 48, 0, 0);
+        C(FC_ARR_EDIT, FD_NT, -1, 16, 6, 0, 0);         /* and return A's */
+        C(FC_ARR_LOOP, -1, -1, 32, 16, 1, 0);
+        fd_dirty_take(&dirt);                           /* (the client has all of it) */
+        C(FC_ARR_BARS, -1, -1, k, 0, 0, 0);
+        d = fd_delta_text(&n);
+        own = item_of(2, k ? 32 : 48, &l, &o), own2 = item_of(FD_NT, k ? 32 : 48, &l2, &o2);
+        got = delta_clip(d, 2, own);
+        fd_dirty_take(&dirt);
+        bad += !(own > FD_NC && own2 > FD_NC && got == 1);
+        i = snprintf(det, nd, "%s: track 3's second piece plays clip %d, among the changes %d (1); ", k ? "cut" : "added", own, got);
+        det += i, nd -= (size_t)i;
+        free(d);
+        /* .. a strip's by its own mark */
+        C(FC_ARR_LOOP, -1, -1, 32, 16, 1, 0);
+        UNDO();
+        fd_dirty_take(&dirt);
+        C(FC_ARR_BARS, -1, -1, k, 0, 0, 0);
+        fd_dirty_take(&dirt);
+        own2 = item_of(FD_NT, k ? 32 : 48, &l2, &o2);
+        got = own2 >= FD_NC && (dirt.sown[0] >> (own2 - FD_NC) & 1);
+        bad += !(got && dirt.project);
+        i = snprintf(det, nd, "return A's plays %d, marked %d (1); ", own2, got);
+        det += i, nd -= (size_t)i;
+    }
+    ok("ADD BARS and CUT BARS: the clips made for the second pieces are among what changed, a track's and a strip's, so a client that takes only the changes gets them", !bad, why);
+    /* 685: a piece that would begin past the timeline's end: refused, nothing changed */
+    fresh();
+    C(FC_ARR_LAY, 1, -1, FD_ARR_END - 32, 64, 0, 0);
+    C(FC_ARR_LOOP, -1, -1, FD_ARR_END - 8, 16, 1, 0);
+    bars_keep(t0, c0), u0 = u_depth();
+    r = C(FC_ARR_BARS, -1, -1, 0, 0, 0, 0);
+    ex = bars_same(t0, c0) && u_depth() == u0;
+    a = item_of(1, FD_ARR_END + 8, &l, &o);
+    snprintf(why, sizeof why, "result %d (-1000: %s), nothing changed %d, an item at the end + 8: %d (-1)", r, R.err, ex, a);
+    b = r == -1000 && ex && a == -1;
+    C(FC_ARR_LOOP, -1, -1, FD_ARR_END - 16, 16, 1, 0);  /* (its second piece at the end itself: as far as ARR_LAY lays one) */
+    r = C(FC_ARR_BARS, -1, -1, 0, 0, 0, 0);
+    a = item_of(1, FD_ARR_END, &l, &o);
+    ok("ADD BARS: refused, nothing changed, where the second piece of an item across the loop's start would begin past the timeline's end; at the end itself it is laid", b && r == 1 && a == 0 && l == 48, why);
+    /* no loop, a loop at 0 */
+    bars_song();
+    C(FC_ARR_LOOP, -1, -1, 0, 0, 0, 0);
+    bars_keep(t0, c0), u0 = u_depth();
+    a = C(FC_ARR_BARS, -1, -1, 0, 0, 0, 0), i = !strcmp(R.err, "Set the loop over the bars first");
+    b = C(FC_ARR_BARS, -1, -1, 1, 0, 0, 0), i += !strcmp(R.err, "Set the loop over the bars first");
+    ex = bars_same(t0, c0) && u_depth() == u0;
+    snprintf(why, sizeof why, "add %d, cut %d (-1000), its words %d of 2, nothing changed %d", a, b, i, ex);
+    ok("ADD BARS and CUT BARS with no loop: refused, nothing changed", a == -1000 && b == -1000 && i == 2 && ex, why);
+    for (k = 0, bad = 0, det = why, nd = sizeof why; k < 2; k++) {
+        float v0, v1;
+        int lv, own1;
+        bars_song();
+        C(FC_ARR_LOOP, -1, -1, 0, 24, 1, 0);            /* (a bar and a half from the start: across track 3's own item at 16) */
+        lv = m_al_find(&P.t[1].tl, 0, MX_LEVEL);
+        bars_keep(t0, c0), u0 = u_depth();
+        r = C(FC_ARR_BARS, -1, -1, k, 0, 0, 0);
+        bars_keep(t1, c1);
+        a = item_of(1, k ? 0 : 24, &l, &o), own1 = item_of(2, k ? 0 : 40, &l2, &o2);
+        v0 = lane_at(1, lv, k ? 0 : 24), v1 = lane_at(1, lv, k ? 40 : 88);
+        UNDO();
+        ex = bars_same(t0, c0);
+        REDO();
+        ex = ex && bars_same(t1, c1);
+        bad += !(r == 3 && a == 0 && l == (k ? 40 : 64) && o == (k ? 24 : 0) && own1 >= FD_NC && l2 == (k ? 24 : 32) && o2 == (k ? 8 : 0) && fabsf(v0 - (k ? 0.375f : 0.0f)) < 1e-4f && fabsf(v1 - 1.0f) < 1e-4f
+                 && P.t[1].na == 1 && P.t[2].na == 1 && P.stl[0].na == 1 && ex);
+        i = snprintf(det, nd, "%s: rows %d; track 2: clip %d, %d long, %d in; track 3: clip %d, %d long, %d in; the lane %.4f and %.4f; exact %d; ", k ? "cut" : "add", r, a, l, o, own1, l2, o2, (double)v0, (double)v1, ex);
+        det += i, nd -= (size_t)i;
+    }
+    ok("ADD BARS and CUT BARS under a loop from the timeline's start: nothing is split by an add, a cut keeps what lies after it, the lanes with them; exact both ways", !bad, why);
+    /* a lane that jumps: the mute, and a device's stepped value. Nothing in between comes of an edge */
+    for (k = 0, bad = 0, det = why, nd = sizeof why; k < 2; k++) {
+        const fd_track *tr;
+        uint32_t ii = 0;
+        int id = -1, has, w, x, hi = 0;
+        float was[96], now;
+        fresh();
+        tr = &P.t[1];
+        for (w = 0; w < 4 && id < 0; w++) {             /* (a synth's first value that steps) */
+            const fd_param *q;
+            ii = m_src_inst(tr, m_cur_slot(tr));
+            for (x = 0; x < 64; x++)
+                if ((q = m_lane_param(&P, 1, ii, x)) && q->kind != K_CONT && q->max - q->min >= 1) {
+                    id = x, hi = (int)q->max;
+                    break;
+                }
+        }
+        mute = C(FC_ARR_ALANE, 1, -1, 0, MX_LMUTE, 0, 0), step = id < 0 ? -1 : C(FC_ARR_ALANE, 1, -1, 0, id, (int)ii, 0);
+        for (x = 0; x < 6; x++) {                       /* points at 4, 16, 28, 40, 52, 64: on and off */
+            const fd_cmd p0 = { FC_ARR_LANE, 0, 0, 1, -1, -1, (int16_t)mute, 0, 0, 4 + 12 * x, (float)(x & 1) };
+            const fd_cmd p1 = { FC_ARR_LANE, 0, 0, 1, -1, -1, (int16_t)step, 0, 0, 4 + 12 * x, (float)(x & 1 ? hi : 0) };
+            fd_cmd_apply(&p0, 0, 0, &R), fd_cmd_apply(&p1, 0, 0, &R);
+        }
+        for (w = 0, ex = 1; w < 2; w++) {
+            const int ln = w ? step : mute;
+            int y;
+            for (y = 0; y < 96; y++)
+                was[y] = m_apt_value(&P.t[1].tl, ln, (float)y, 1, &has) + (has ? 0 : 1000);
+            C(FC_ARR_LOOP, -1, -1, 20, 16, 1, 0);
+            C(FC_ARR_BARS, -1, -1, k, 0, 0, 0);
+            for (y = 0; y < 76; y++) {                  /* before the edge as before; after it what was there, moved; under the new bars what stood at the edge */
+                const int from = k ? (y < 20 ? y : y + 16) : y < 20 ? y : y < 36 ? 20 : y - 16;
+                now = m_apt_value(&P.t[1].tl, ln, (float)y, 1, &has) + (has ? 0 : 1000);
+                if (from < 96 && now != was[from] && ex)
+                    ex = 0, i = snprintf(det, nd, "%s lane at %d: %.2f, was %.2f; ", w ? "the stepped" : "the mute's", y, (double)now, (double)was[from]), det += i, nd -= (size_t)i;
+            }
+            UNDO();
+        }
+        bad += !(ex && mute >= 0 && step >= 0);
+        i = snprintf(det, nd, "%s: lanes %d and %d (value %d, 0 to %d), each sixteenth as it was %d; ", k ? "cut" : "add", mute, step, id, hi, ex);
+        det += i, nd -= (size_t)i;
+    }
+    ok("ADD BARS and CUT BARS with a mute's lane and a stepped one: every sixteenth on both sides plays what it did, nothing in between made at the edges", !bad, why);
+    /* while playing, and while recording onto the timeline and into an item */
+    for (k = 0, bad = 0, det = why, nd = sizeof why; k < 4; k++) {
+        const int cut = k & 1, rec = k >> 1;
+        int pos, cl0, cl1, w, want;
+        bars_song();                                    /* (track 2: clip 1, 0 to 64; the loop 32 to 48) */
+        if (rec)
+            C(FC_ARR_EDIT, 1, -1, 0, 6, 0, 0);          /* (an own one, so what is recorded has its place) */
+        C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0);
+        C(FC_ARR_SEEK, -1, -1, 36, 0, 1, 0);
+        if (rec)
+            C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        play(0.3);
+        pos = Q.apos, cl0 = Q.tr[1].clip;
+        bars_keep(t0, c0), u0 = u_depth();
+        r = C(FC_ARR_BARS, -1, -1, cut, 0, 0, 0);
+        bars_keep(t1, c1);
+        w = Q.apos;
+        play(0.13);
+        cl1 = Q.tr[1].clip, i = m_arr_at(&P.t[1].tl, Q.apos), want = i < 0 ? -1 : P.t[1].arr[i].clip;
+        ex = cl1 == want && Q.playing && Q.rec == rec && P.loop_n == (uint32_t)(cut ? 0 : 16) && w == (cut ? 32 : pos);
+        UNDO();
+        ex = ex && bars_same(t0, c0);
+        play(0.13);
+        i = m_arr_at(&P.t[1].tl, Q.apos);
+        ex = ex && Q.tr[1].clip == (i < 0 ? -1 : P.t[1].arr[i].clip);
+        REDO();
+        ex = ex && bars_same(t1, c1);
+        play(0.3);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        bad += !(r == 3 && ex && (cut ? want >= 0 : want == -1));
+        l = snprintf(det, nd, "%s, %s: from %d to %d, played %d then %d (%d), exact and followed %d; ", rec ? "recording" : "playing", cut ? "cut" : "add", pos, w, cl0, cl1, want, ex);
+        det += l, nd -= (size_t)l;
+    }
+    ok("ADD BARS and CUT BARS while playing and while recording: the clock and Record go on, a playhead in the cut goes to its place, each player on what the timeline now holds; undone and redone exactly", !bad, why);
+    /* .. while REC_TL records: bars added before the bar it is in end it where it got to; nothing is lost, one undo each */
+    for (k = 0, bad = 0, det = why, nd = sizeof why; k < 2; k++) {
+        static fd_tline w0;
+        fresh();
+        C(FC_TRACK_CHOOSE, -1, -1, 1, 0, 0, 0);
+        C(FC_ARR_SEEK, -1, -1, 32, 0, 1, 0);
+        w0 = P.t[1].tl, u0 = u_depth();
+        C(FC_REC_TL, 1, -1, 0, 0, 0, 0);
+        play(0.5);
+        C(FC_PAD, 1, -1, 60, 100, 0, 0);
+        play(0.1);
+        C(FC_PAD, 1, -1, 60, 0, 0, 0);
+        own = q_rtl_clip();
+        C(FC_ARR_LOOP, -1, -1, 0, 16, 1, 0);
+        r = C(FC_ARR_BARS, -1, -1, k, 0, 0, 0);
+        play(0.3);
+        a = item_of(1, k ? 16 : 48, &l, &o), b = q_rtl_track();
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        got = own >= FD_NC ? P.t[1].clip[own].nn : -1;
+        UNDO(), UNDO();
+        ex = !memcmp(&w0, &P.t[1].tl, sizeof w0) && (own < 0 || !P.t[1].clip[own].used);
+        bad += !(r == 1 && a == own && own >= FD_NC && l == 16 && b == -1 && got == 1 && ex);
+        i = snprintf(det, nd, "%s: rows %d, its item clip %d (%d), %d long, %d notes, still recording on %d (-1); two undos as before %d; ", k ? "cut" : "add", r, a, own, l, got, b, ex);
+        det += i, nd -= (size_t)i;
+    }
+    ok("ADD BARS and CUT BARS in front of a REC_TL that records: it ends where it got to, its item moved with its notes; a step of undo each", !bad, why);
+}
+/* 684: a value without end is no value: refused by the ramp and the lane's points before anything is cleared or kept */
+static void test_points_finite(void)
+{
+    static const float BADV[3] = { INFINITY, -INFINITY, NAN };
+    static fd_tline w0;
+    char why[900], *det = why;
+    size_t nd = sizeof why;
+    int i, k, ln, r, u0, bad = 0, ex;
+    const float zero = 0.0f;
+    fresh();
+    ln = C(FC_ARR_ALANE, 1, -1, 0, MX_LEVEL, 0, 0);
+    for (i = 0; i < 4; i++)
+        C(FC_ARR_LANE, 1, -1, 0, MX_LEVEL, 16 * i, 0.25f * (float)i);
+    w0 = P.t[1].tl, u0 = u_depth();
+    for (i = 0; i < 3; i++)
+        for (k = 0; k < 6; k++) {                       /* the end, bent and straight; the start, both; a point, by the lane and by the mixer's value */
+            const fd_cmd p = { FC_ARR_LANE, 0, 0, 1, -1, -1, (int16_t)(k == 5 ? -1 : ln), 0, k == 5 ? MX_PAN : 0, 24, BADV[i] };
+            r = k < 2 ? ramp(1, ln, 8, 40, k ? 50 : 0, BADV[i], &zero, 0) : k < 4 ? ramp(1, ln, 8, 40, k == 3 ? 50 : 0, 0.5f, &BADV[i], 0) : fd_cmd_apply(&p, 0, 0, &R) ? R.result : -1000;
+            ex = !memcmp(&w0, &P.t[1].tl, sizeof w0) && u_depth() == u0;
+            if (r != -1000 || strcmp(R.err, "That is not a number") || !ex) {
+                bad++;
+                if (nd > 200)
+                    r = snprintf(det, nd, "%s %f: result %d (-1000), nothing changed %d; ", k < 2 ? "a ramp to" : k < 4 ? "a ramp from" : "a point at", (double)BADV[i], r, ex), det += r, nd -= (size_t)r;
+            }
+            while (u_depth() > u0)
+                UNDO();
+        }
+    ok("ARR_RAMP and ARR_LANE: an infinite value, or none, is refused before anything is cleared or kept for undo", !bad, bad ? why : "18 of 18 refused");
+}
 static void test_touch(void)
 {
     char why[400];
@@ -3257,6 +3490,8 @@ int main(void)
     test_ramp();
     test_arr_new();
     test_bars();
+    test_bars26();
+    test_points_finite();
     test_heard();
     test_pins519();
     test_sclip_own();
