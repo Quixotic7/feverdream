@@ -78,3 +78,58 @@ said Split at bar 9
 pad 19 0
 itemlen 2 96 32
 itemlen 2 128 96
+tap 56
+tap 56
+itemlen 2 64 128
+wait 1100
+pad 1 100               # (nothing chosen)
+pad 1 0
+wait 340
+cc 50 127               # two chosen: both move, the held one gets its new end, one step
+pad 19 100
+pad 19 0
+pad 13 100
+pad 13 0
+cc 50 0
+said 2 items
+wait 400
+pad 19 100
+wait 350
+cc 14 1
+said Sub 1, bar 6
+pad 24 100
+pad 24 0
+said Sub 1, 11 bars
+pad 19 0
+wait 20
+itemlen 2 80 176
+itemlen 3 144 96
+note 9 127
+wait 20
+said 2 items chosen
+note 9 0
+tap 56
+itemlen 2 64 128
+itemlen 3 128 96
+wait 1100
+pad 1 100               # (nothing chosen)
+pad 1 0
+wait 340
+cc 50 127               # it would lie over the other chosen one: refused in the engine's words, and everything where it was
+pad 25 100
+pad 25 0
+pad 27 100
+pad 27 0
+cc 50 0
+said 2 items
+wait 400
+pad 25 100
+wait 350
+cc 14 1
+pad 29 100
+pad 29 0
+pad 25 0
+wait 20
+said Those clips would lie over each other
+itemlen 1 0 64
+itemlen 1 64 128

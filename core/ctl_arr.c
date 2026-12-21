@@ -207,6 +207,7 @@ void arr_tick(void)
         if (C.ak_on)                                              /* a knob of the chosen item still held: its change is sent (655) */
             arri_knob_touch(C.ak_on - 1, 0);
         g_trk = C.trk, C.acb_wait = 0;
+        memset(C.arr_btn, 0, sizeof C.arr_btn);
         C.arr_pdown = 0, C.ah_on = C.ah_cancel = C.ak_on = 0, C.ln_hs = C.ln_hp = -1, C.rp_on = 0;
         return;
     }

@@ -31,3 +31,18 @@ tap 54
 cc 42 0
 wait 20
 expect trk=2
+tap 55
+wait 340
+cc 41 127               # one held as the arranger is left, and one pressed in the track's pads: neither is the arranger's afterwards
+tap 50
+expect mode=note
+cc 41 0
+wait 340
+cc 41 127
+tap 50
+expect mode=session
+page track 1
+wait 340
+cc 41 0
+wait 20
+expect trk=1
