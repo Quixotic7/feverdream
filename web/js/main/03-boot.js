@@ -648,13 +648,15 @@ function recordEnd(q, why) {                            // one this page began h
     : "NOTHING WAS PLAYED: CLIP " + (q.c + 1) + " OF " + trackName(q.t) + " IS KEPT, " + bars + (bars === 1 ? " BAR" : " BARS") + " OF SILENCE" + (why ? ". " + why : ". IT PLAYS ON. DELETE IT IF IT IS NOT WANTED."));
 }
 // notes played while Record was on that found no room for a clip of their track's own (S.state 8's bits 20 to 22 count such takes; 617): said once each. (Another
-// engine's count is its own: taken as it is)
+// engine's count is its own: taken as it is.) Why the last one was is on number 15, bits 12 and 13, over the key's notes, of the same message (691): 0 no room, or an
+// older engine that does not say; two lost between two looks, the last one's; 3 is not used, and is read as 0
+const REC_LOST = ["THIS TRACK HAS NO ROOM FOR ANOTHER CLIP OF ITS OWN.", "THIS TRACK WENT TO ITS SESSION.", "THE LOOP NO LONGER REACHES THAT BAR."];
 const recLostSeen = { of: undefined, n: 0 };
 function recLostWatch() {
   const n = (S.state[8] >> 20) & 7, told = recLostSeen.of === engine && recLostSeen.n === n, same = recLostSeen.of === engine;
   if (told) return;
   recLostSeen.of = engine; recLostSeen.n = n;
-  if (same) say("NOT RECORDED: THIS TRACK HAS NO ROOM FOR ANOTHER CLIP OF ITS OWN.");
+  if (same) say("NOT RECORDED: " + (REC_LOST[(S.state[15] >> 12) & 3] || REC_LOST[0]));
 }
 function newWatch() {                                   // each look at what the engine is doing: the bars reached, and the end of each this page began
   if (!proj.recNews.length || !model) return;

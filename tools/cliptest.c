@@ -3352,6 +3352,73 @@ static void test_row_waits(void)
         ok(nm, gone && gundo && gredo && swap && undo && down && back && up && out && ins, why);
     }
 }
+/* 690: a track plays on a slot emptied under it while another clip waits, and an undo that gives a row back pushes that clip's row off the session: the wait
+ * was all that kept it, so it stops at its launch time. One that plays a clip that is there goes on (clip-fuzz's seed 1014 of c38b0fd) */
+static void test_row_off(void)
+{
+    char why[400], *det = why;
+    size_t nd = sizeof why;
+    int k, bad = 0, i;
+    for (k = 0; k < 2; k++) {                           /* 0: the clip that plays moved to another track; 1: there */
+        int waits, stops, then;
+        wstart(1, 9);
+        if (!k)
+            C(FC_CLIP_MOVE, 1, 0, 4, 2, 0, 0);
+        C(FC_SCENE_OP, -1, -1, 14, 3, 0, 0);
+        C(FC_LAUNCH, 1, 15, 0, 0, 0, 0);
+        waits = Q.tr[1].queued == 15 && Q.tr[1].clip == 0;
+        UNDO();
+        stops = Q.tr[1].queued;
+        play(2.2);
+        then = Q.tr[1].clip;
+        bad += !(waits && (k ? stops == -1 && then == 0 : stops == -2 && then == -1));
+        i = snprintf(det, nd, "its clip %s: waited %d, then waits for %d, plays %d; ", k ? "there" : "gone", waits, stops, then);
+        det += i, nd -= (size_t)i;
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    ok("690: a wait pushed off the session by a row an undo gives back: a track left on an emptied slot stops at its launch time, one that plays a clip goes on", !bad, why);
+}
+/* 689: an item whose clip has gone since it was taken out, brought back by an undo: its slot is an empty clip again; the redo takes that back */
+static void test_item_back(void)
+{
+    char why[500], *det = why;
+    size_t nd = sizeof why;
+    int k, bad = 0, i;
+    for (k = 0; k < 4; k++) {                           /* the item deleted; its bars cut; moved to another row's timeline; a slot chosen meanwhile */
+        char *a, *b, *c, *d;
+        int back, nn, gone;
+        fresh();
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        C(FC_REC_CLIP, 2, 3, 0, 0, 0, 0);               /* a new clip that waits to be recorded, laid on the timeline */
+        C(FC_ARR_LAY, 2, -1, 112, 16, 3, 0);
+        if (k == 1)
+            C(FC_ARR_LOOP, -1, -1, 112, 16, 1, 0), C(FC_ARR_BARS, -1, -1, 1, 0, 0, 0);
+        else if (k == 2) {
+            const fd_cmd m = { FC_ARR_EDIT, 0, 0, 2, -1, -1, 3, 112, 8, 32, 0 };
+            fd_cmd_apply(&m, 0, 0, &R);
+        } else
+            C(FC_ARR_EDIT, 2, -1, 112, 5, 0, 0);
+        C(FC_RECORD, -1, -1, 0, 0, 0, 0);               /* withdrawn before it began: the slot is no clip again */
+        gone = !P.t[2].clip[3].used;
+        a = text();
+        UNDO();
+        i = m_arr_at(m_tl(&P, 2), 112);
+        back = i >= 0 && P.t[2].arr[i].clip == 3 && P.t[2].clip[3].used, nn = P.t[2].clip[3].nn;
+        b = text();
+        if (k == 3)
+            C(FC_LAUNCH, 2, 3, 0, 0, 0, 0);
+        REDO();
+        c = text();
+        i = k == 3 ? P.t[2].clip[3].used : same(a, c);  /* (chosen since: it stays one of the track's clips) */
+        UNDO();
+        d = text();
+        bad += !(gone && back && !nn && i && (k == 3 || same(b, d)));
+        i = snprintf(det, nd, "%s: gone %d, back with an empty clip %d (%d notes), redone %d, undone again %d; ", k == 0 ? "deleted" : k == 1 ? "cut" : k == 2 ? "moved" : "chosen since", gone, back, nn, i, same(b, d));
+        det += i, nd -= (size_t)i;
+        free(a), free(b), free(c), free(d);
+    }
+    ok("689: an undo brings back an item whose clip has gone: its slot is an empty clip again, and the redo takes that back exactly", !bad, why);
+}
 static void test_pins546(void)
 {
     char why[200];
@@ -3690,6 +3757,8 @@ int main(void)
     test_pins553();
     test_pins554();
     test_row_waits();
+    test_row_off();
+    test_item_back();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

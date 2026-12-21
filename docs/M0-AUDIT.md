@@ -19604,6 +19604,15 @@ Test: `cliptest`, both.
 - `seqtest tlmean`: `REC_TL` undone while it records, and redone; a project opened while it waits and while it records; a project with an `ARR_NEW` and a `REC_TL` clip saved and opened again; a jump that waits, with a second one, with
   the loop switched under it, and with a project opened.
 
+## 687. A recording undone, and played on (beta 26)
+
+Found by 686's test. Undo while `REC_TL` records takes its item and its clip away, and the track plays the emptied slot until its launch time, up to a bar later. A note played in that time was written into it, and so was a knob turned,
+as a lock, with a step of undo of its own. The slot was then in use with no item: one of the track's 64 gone, and nothing to show it.
+Nothing is recorded now into one of the timeline's own slots that is no longer in use (`q_own_gone`), a note or a lock. The note sounds, and the knob turns its device's own value, as where no clip plays. The player is not told, having
+just undone it. Session slots are as they were.
+Test: `seqtest recundo`, a synth's note, its knob, a kit's pad with its knob, each at once and a tenth of a second after the undo: the own slots in use counted before, while it records and after, the slot as it was, no step of undo, and
+the redo whole.
+
 ## 688. Items moved, and one of them given a start and a length of its own, in one step (beta 26)
 
 The owner's decision 19 (`docs/mockups/arranger-move/NOTES.md`): an item held, moved with the wheel, then ended at another pad, is one step of undo. `ARR_EDIT` always keeps a step, and a move sent first lays the item at its full length,
@@ -19618,3 +19627,33 @@ over neighbours it does not cover in the end.
 - `pad` -1 or 0, and every other op: as before.
 Tests: `cliptest`, a neighbour only the old length would have covered, on the same row and another; both ends at once, each sixteenth compared; three named; 14 refusals with nothing changed; 6,000 moves by chance on tracks and strips,
 what is heard compared with what was, undone and redone exactly. `clip-fuzz` draws it, with an undo right after that gives the text before it back.
+
+## 689. An undo does not bring back an item whose clip is gone (`clip-fuzz` seed 3688; beta 26)
+
+A new clip waited to be recorded, and its slot was laid on the timeline. The item was taken out (deleted, moved to another row, or its bars cut), and Record went off before the clip began, so its slot was no clip again. Undo gave back
+the item, which named a slot not in use. Beta 25 has it.
+By the rule there is already for a slot emptied under its items (500, 520), the item comes back with an empty clip in its slot. It is seen to when all the steps of an undo or a redo are done (`u_items_kept`), so a clip that comes back
+with its item in the same step is not touched. It is no step of its own: the redo takes the mark back, unless the slot has been chosen or filled since.
+Tests: `cliptest`, the item deleted, cut, moved, and its slot chosen before the redo; both `clip-fuzz` pins, by a cut and by a delete. They fail without it.
+
+## 690. A track left on an emptied slot as a row pushes its wait off the session (`clip-fuzz` seed 1014 as drawn at `c38b0fd`; beta 26)
+
+A clip that plays is moved to another track, and its own track plays the emptied slot until its launch time. A row was taken out, the last slot launched, and the undo gave the row back: the launched slot went off the session, its wait
+with it, and nothing was left to stop the track. It played on an empty slot until something else was launched. Beta 25 has it.
+The track stops at its launch time now, as where any other wait it hung on is dropped (533, `row_head`). A track that plays a clip that is there plays on.
+Tests: `cliptest`, both; a `clip-fuzz` pin. They fail without it; the seed as it was drawn then passes with it.
+
+## 691. Why a recording onto the timeline came to nothing (beta 26)
+
+681 and 682 are counted for the player with 617's count, and its words, `this track has no room for another clip of its own`, are not true of them. The words, the design session's:
+- `Not recorded: this track went to its session` (681)
+- `Not recorded: the loop no longer reaches that bar` (682)
+
+The engine keeps why the last of them was (`q_rec_lost_why`: `RL_ROOM` 0, `RL_SESSION` 1, `RL_LOOP` 2), set before the count goes up. The Move reads it there; its toast and spoken words are the Move builder's.
+For the page it is on `w_state` 15, bits 12 and 13, over the twelve notes of the key, as number 8, which has the count, has one bit left that a float holds exactly. The count is written first and the reason after it, in the same
+message, so a count that has gone up never comes with an older reason. Two lost between two looks: the last one's is enough. 3 is not used, and is read as 0. The message is as long as it was.
+An older page reads the number in one place, `phoneNotes`, and only the key's bits of it: it says the old words. A newer page with an older engine reads 0, and says them too. `phoneNotes` takes the low twelve bits first now, so a reason
+alone never stands for the key's notes.
+Each `REC_TL` that waited and came to nothing is told, also a second one in the same Record pass; notes that found no room are told once a pass, as before.
+Tests: `seqtest recwait` (the reason in the engine and in the state, the key's bits as they were, a second one in one pass); self-test `lost617` (each reason's words, 3 and 0 the old ones, nothing said until the count moves, the key's
+notes the same).
