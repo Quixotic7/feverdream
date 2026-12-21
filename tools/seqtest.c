@@ -1869,6 +1869,7 @@ static void test_rec_lost(void)
     snprintf(why, sizeof why, "told %d; the row filled while it waited %d, nothing laid %d; a pass of three notes %d, another %d; the session clip untouched %d; the page's bits %d", n0, n1, d3, n2, n3, nn, bits);
     ok("notes that found no room for a clip of their own are not written and are told once a Record pass, to the Move and the page", n1 == n0 + 1 && d3 && n2 == n1 + 1 && n3 == n2 + 1 && nn && bits == (n3 & 7), why);
 }
+float *w_state(void);
 /* a REC_TL that waits, and what happens to its track, its bar and its slot meanwhile (beta 26: 681 to 683) */
 static int rtl_wait(int from)                           /* playing, REC_TL asked for on track 2 at sixteenth `from`: the times told so far */
 {
@@ -1882,7 +1883,7 @@ static void test_rec_wait(void)
     char why[900];
     static fd_tline tl0, tl1;
     static fd_clip c1;
-    int i, k, n0, d0, r0, bad = 0, len, it, told, on, ex, cl;
+    int i, k, n0, d0, r0, bad = 0, len, it, told, on, ex, cl, key;
     char *det = why;
     size_t nd = sizeof why;
     /* 681: its track taken to its session: nothing of it, no step, told */
@@ -1903,12 +1904,14 @@ static void test_rec_wait(void)
         w = snprintf(det, nd, "%s: items as they were %d, its slot in use %d, steps %d (0), to redo %d (%d), told %d (1), waiting on %d (-1), Record %d; ", k == 0 ? "ARR_MODE 0" : k == 1 ? "LAUNCH" : "STOP_ALL",
                      ex, P.t[1].clip[FD_NC].used, u_depth() - d0, u_redo_depth(), r0, told, q_rtl_track(), Q.rec);
         det += w, nd -= (size_t)w;
-        bad += !(ex && !P.t[1].clip[FD_NC].used && u_depth() == d0 && u_redo_depth() == r0 && told == 1 && q_rtl_track() == -1 && Q.rec);
+        bad += !(ex && !P.t[1].clip[FD_NC].used && u_depth() == d0 && u_redo_depth() == r0 && told == 1 && q_rec_lost_why() == RL_SESSION && ((int)w_state()[15] >> 12) == RL_SESSION && q_rtl_track() == -1 && Q.rec);
         C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     }
     ok("a REC_TL that waits, its track taken to its session (ARR_MODE, a launch, STOP_ALL): nothing laid, no step of undo, what could be redone still can, told once, Record as it is", !bad, why);
     /* 682: its bar can no longer come: ended there and told, and it does not begin later by itself */
     rtl_fresh();
+    for (i = 0, key = 0; i < 12; i++)
+        key |= (m_in_scale(60 + i) != 0) << i;
     n0 = rtl_wait(4), d0 = u_depth();                   /* (for bar 2, sixteenth 16) */
     C(FC_ARR_LOOP, -1, -1, 0, 12, 1, 0);                /* a loop that ends before it */
     until16(6);
@@ -1916,7 +1919,11 @@ static void test_rec_wait(void)
     C(FC_ARR_LOOP, -1, -1, 0, 0, 0, 0);
     until16(20);
     it = P.t[1].tl.na;
-    bad = !(told == 1 && on == -1 && it == 0 && u_depth() == d0 && Q.rec && q_rec_lost() == n0 + 1);
+    bad = !(told == 1 && on == -1 && it == 0 && u_depth() == d0 && Q.rec && q_rec_lost() == n0 + 1 && q_rec_lost_why() == RL_LOOP && ((int)w_state()[15] >> 12) == RL_LOOP && ((int)w_state()[15] & 4095) == key);
+    C(FC_REC_TL, 1, -1, 0, 0, 0, 0);                    /* asked for again in the same pass, and lost another way: told again, and why */
+    C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
+    until16(36);
+    bad += !(q_rec_lost() == n0 + 2 && q_rec_lost_why() == RL_SESSION && Q.rec);
     det = why, nd = sizeof why;
     i = snprintf(det, nd, "a loop in front of it: told %d (1), waiting on %d (-1); the loop off again: items %d (0), steps %d; ", told, on, it, u_depth() - d0);
     det += i, nd -= (size_t)i;
@@ -1977,7 +1984,7 @@ static void test_rec_wait(void)
         P.t[1].clip[i].used = 1;                        /* (every slot marked by hand: no command can, 617) */
     until16(20);
     told = q_rec_lost() - n0;
-    bad += !(P.t[1].tl.na == 0 && told == 1 && q_rtl_track() == -1 && u_depth() == d0);
+    bad += !(P.t[1].tl.na == 0 && told == 1 && q_rec_lost_why() == RL_ROOM && (int)w_state()[15] < 4096 && q_rtl_track() == -1 && u_depth() == d0);
     snprintf(det, nd, "a full track: items %d (0), told %d (1)", P.t[1].tl.na, told);
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     ok("a REC_TL that waits, its slot taken by another clip: it takes the next free one, one step of undo, exact; a track with none free: nothing laid, and told", !bad, why);

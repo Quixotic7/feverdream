@@ -3490,10 +3490,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     up(1); recLostWatch(); out.said = heard() === words;
     say("LOST617"); recLostWatch(); out.once = heard() === "LOST617";
     up(2); recLostWatch(); out.again = heard() === words;
+    { const k15 = st[15], why = (w) => { st[15] = (k15 & 4095) | w << 12; }, n0 = phoneNotes().join(); out.key = true;      // why it was (691), over the key's notes: they stay as they are
+      for (const [w, s] of [[1, "NOT RECORDED: THIS TRACK WENT TO ITS SESSION."], [2, "NOT RECORDED: THE LOOP NO LONGER REACHES THAT BAR."], [3, words], [0, words]]) {
+        say("LOST617"); why(w); recLostWatch(); out["still" + w] = heard() === "LOST617"; up(w % 2 ? 3 : 4); recLostWatch(); out["why" + w] = heard() === s; out.key = out.key && phoneNotes().join() === n0;
+      }
+      st[15] = 4096; out.alone = phoneNotes().length > 0; st[15] = k15; }
     say("LOST617"); recLostSeen.of = undefined; up(5); recLostWatch(); out.other = heard() === "LOST617";
     out.rest = gridI() === Math.min(4, (was >> 15) & 7) && zoomI() === ((was >> 18) & 3) && projCol() === ((was >> 8) & 15);
     st[8] = was; recLostSeen.of = undefined; recLostWatch();
-    out.ok = ["quiet", "said", "once", "again", "other", "rest"].every((q) => out[q]);
+    out.ok = ["quiet", "said", "once", "again", "other", "rest", "key", "alone", ...[0, 1, 2, 3].flatMap((w) => ["still" + w, "why" + w])].every((q) => out[q]);
     window.fdSelfTest.lost617Result = out; console.log("NOTES THAT FOUND NO ROOM page check", JSON.stringify(out));
     return out;
   },

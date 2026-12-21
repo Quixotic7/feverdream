@@ -342,7 +342,7 @@ void q_hush(int t)
 static void rn_reset(void), rn_stopped(void), rn_before(int64_t t1), rn_after(int t), rn_began(int t, int64_t at);      /* (a new clip being recorded: below, 365, 383) */
 static void rt_step(int wrapped), rt_begin(void), rt_end_now(void);      /* (.. and onto the timeline: 616) */
 static struct { int8_t t, cl; uint8_t st; int at, len, end16; } RT;      /* st: 0 none, 1 waiting to begin, 2 recording */
-static void rn_off(void), rn_off_at(int64_t at), rec_lost(void);
+static void rn_off(void), rn_off_at(int64_t at), rec_lost(int why, int again);
 static void start_head(int t, int64_t at)
 {
     fd_play *p = &Q.tr[t];
@@ -2048,10 +2048,10 @@ static void rt_end_now(void)
     if (RT.st)
         RT.st = 0;
 }
-static void rt_lost(void)                              /* ended while it waited, with nothing of it, and the player told (617) */
+static void rt_lost(int why)                           /* ended while it waited, with nothing of it, and the player told (617), of each one asked for, and why (691) */
 {
     RT.st = 0;
-    rec_lost();
+    rec_lost(why, 1);
 }
 static void rt_begin(void)
 {
@@ -2060,7 +2060,7 @@ static void rt_begin(void)
     const int cl = m_own_slot(tl, P.t[t].clip);         /* (the one free now: the one it was told may have been taken while it waited, 683) */
     fd_clip *c;
     if (!fol(t) || cl < 0 || !m_arr_fits(tl, RT.at, 16) || P.t[t].type == TY_AUDIO) {     /* (its track taken to its session, 681, or no room any more) */
-        rt_lost();
+        rt_lost(!fol(t) ? RL_SESSION : RL_ROOM);
         return;
     }
     RT.cl = (int8_t)cl, c = &P.t[t].clip[cl];
@@ -2108,7 +2108,7 @@ static void rt_step(int wrapped)                       /* the playhead has just 
     if (RT.st == 1 && Q.apos == RT.at)
         rt_begin();
     else if (RT.st == 1 && !rt_comes(RT.at))            /* (the loop set in front of its bar, or taken elsewhere, while it waited: 682) */
-        rt_lost();
+        rt_lost(RL_LOOP);
 }
 /* REC_TL asked for on track t (cmd.c has refused what it refuses): it begins on the timeline's next bar
  * while playing (at once on one), at the playhead when the clock starts. Result: the slot its clip will take */
@@ -2346,10 +2346,12 @@ static int rec_ok(int t)
 }
 static int g_rlost, g_rlostp;                           /* the passes with notes lost for want of a clip of their own, and the last of them (617) */
 int q_rec_lost(void) { return g_rlost; }
-static void rec_lost(void)
+static int g_rlwhy;                                     /* .. and why the last of them was (RL_*: 691) */
+int q_rec_lost_why(void) { return g_rlwhy; }
+static void rec_lost(int why, int again)               /* again: also where this pass was told of already */
 {
-    if (g_rlostp != g_rpass)
-        g_rlostp = g_rpass, g_rlost++;
+    if (g_rlostp != g_rpass || again)
+        g_rlwhy = why, g_rlostp = g_rpass, g_rlost++;   /* (the reason first: who sees the count go up finds it there) */
 }
 /* A note recorded into an item of the timeline that plays a session clip (the arranger on the Move, engine work 2: 615): the item is made its own
  * first, as ARR_EDIT 6 makes it, and its player goes on in the copy from where it is, so the session clip and the other items linked to it stay as they
@@ -2364,7 +2366,7 @@ static int rec_own(int t)
     if (!fol(t) || p->clip < 0 || p->clip >= FD_NC || i < 0 || tl->arr[i].clip != p->clip)
         return 1;
     if (m_own_slot(tl, P.t[t].clip) < 0) {
-        rec_lost();                                     /* (told once a pass: 617) */
+        rec_lost(RL_ROOM, 0);                           /* (told once a pass: 617) */
         return 0;
     }
     u_push_arr_rec(t, g_rpass);

@@ -19517,3 +19517,18 @@ A clip that plays is moved to another track, and its own track plays the emptied
 with it, and nothing was left to stop the track. It played on an empty slot until something else was launched. Beta 25 has it.
 The track stops at its launch time now, as where any other wait it hung on is dropped (533, `row_head`). A track that plays a clip that is there plays on.
 Tests: `cliptest`, both; a `clip-fuzz` pin. They fail without it; the seed as it was drawn then passes with it.
+
+## 691. Why a recording onto the timeline came to nothing (beta 26)
+
+681 and 682 are counted for the player with 617's count, and its words, `this track has no room for another clip of its own`, are not true of them. The words, the design session's:
+- `Not recorded: this track went to its session` (681)
+- `Not recorded: the loop no longer reaches that bar` (682)
+
+The engine keeps why the last of them was (`q_rec_lost_why`: `RL_ROOM` 0, `RL_SESSION` 1, `RL_LOOP` 2), set before the count goes up. The Move reads it there; its toast and spoken words are the Move builder's.
+For the page it is on `w_state` 15, bits 12 and 13, over the twelve notes of the key, as number 8, which has the count, has one bit left that a float holds exactly. The count is written first and the reason after it, in the same
+message, so a count that has gone up never comes with an older reason. Two lost between two looks: the last one's is enough. 3 is not used, and is read as 0. The message is as long as it was.
+An older page reads the number in one place, `phoneNotes`, and only the key's bits of it: it says the old words. A newer page with an older engine reads 0, and says them too. `phoneNotes` takes the low twelve bits first now, so a reason
+alone never stands for the key's notes.
+Each `REC_TL` that waited and came to nothing is told, also a second one in the same Record pass; notes that found no room are told once a pass, as before.
+Tests: `seqtest recwait` (the reason in the engine and in the state, the key's bits as they were, a second one in one pass); self-test `lost617` (each reason's words, 3 and 0 the old ones, nothing said until the count moves, the key's
+notes the same).

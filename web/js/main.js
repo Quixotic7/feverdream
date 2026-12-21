@@ -2398,13 +2398,15 @@ function recordEnd(q, why) {                            // one this page began h
     : "NOTHING WAS PLAYED: CLIP " + (q.c + 1) + " OF " + trackName(q.t) + " IS KEPT, " + bars + (bars === 1 ? " BAR" : " BARS") + " OF SILENCE" + (why ? ". " + why : ". IT PLAYS ON. DELETE IT IF IT IS NOT WANTED."));
 }
 // notes played while Record was on that found no room for a clip of their track's own (S.state 8's bits 20 to 22 count such takes; 617): said once each. (Another
-// engine's count is its own: taken as it is)
+// engine's count is its own: taken as it is.) Why the last one was is on number 15, bits 12 and 13, over the key's notes, of the same message (691): 0 no room, or an
+// older engine that does not say; two lost between two looks, the last one's; 3 is not used, and is read as 0
+const REC_LOST = ["THIS TRACK HAS NO ROOM FOR ANOTHER CLIP OF ITS OWN.", "THIS TRACK WENT TO ITS SESSION.", "THE LOOP NO LONGER REACHES THAT BAR."];
 const recLostSeen = { of: undefined, n: 0 };
 function recLostWatch() {
   const n = (S.state[8] >> 20) & 7, told = recLostSeen.of === engine && recLostSeen.n === n, same = recLostSeen.of === engine;
   if (told) return;
   recLostSeen.of = engine; recLostSeen.n = n;
-  if (same) say("NOT RECORDED: THIS TRACK HAS NO ROOM FOR ANOTHER CLIP OF ITS OWN.");
+  if (same) say("NOT RECORDED: " + (REC_LOST[(S.state[15] >> 12) & 3] || REC_LOST[0]));
 }
 function newWatch() {                                   // each look at what the engine is doing: the bars reached, and the end of each this page began
   if (!proj.recNews.length || !model) return;
@@ -11327,10 +11329,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     up(1); recLostWatch(); out.said = heard() === words;
     say("LOST617"); recLostWatch(); out.once = heard() === "LOST617";
     up(2); recLostWatch(); out.again = heard() === words;
+    { const k15 = st[15], why = (w) => { st[15] = (k15 & 4095) | w << 12; }, n0 = phoneNotes().join(); out.key = true;      // why it was (691), over the key's notes: they stay as they are
+      for (const [w, s] of [[1, "NOT RECORDED: THIS TRACK WENT TO ITS SESSION."], [2, "NOT RECORDED: THE LOOP NO LONGER REACHES THAT BAR."], [3, words], [0, words]]) {
+        say("LOST617"); why(w); recLostWatch(); out["still" + w] = heard() === "LOST617"; up(w % 2 ? 3 : 4); recLostWatch(); out["why" + w] = heard() === s; out.key = out.key && phoneNotes().join() === n0;
+      }
+      st[15] = 4096; out.alone = phoneNotes().length > 0; st[15] = k15; }
     say("LOST617"); recLostSeen.of = undefined; up(5); recLostWatch(); out.other = heard() === "LOST617";
     out.rest = gridI() === Math.min(4, (was >> 15) & 7) && zoomI() === ((was >> 18) & 3) && projCol() === ((was >> 8) & 15);
     st[8] = was; recLostSeen.of = undefined; recLostWatch();
-    out.ok = ["quiet", "said", "once", "again", "other", "rest"].every((q) => out[q]);
+    out.ok = ["quiet", "said", "once", "again", "other", "rest", "key", "alone", ...[0, 1, 2, 3].flatMap((w) => ["still" + w, "why" + w])].every((q) => out[q]);
     window.fdSelfTest.lost617Result = out; console.log("NOTES THAT FOUND NO ROOM page check", JSON.stringify(out));
     return out;
   },
@@ -20730,7 +20737,7 @@ let altHeld = false, cmdHeld = false, shiftHeld = false;
 // clip editor. There is no browser here: a device's swap list and its add list stand in for it.
 let PHONE = false;
 function phoneNotes() {                                 // the notes a synth's touch pads play: the key's own, upward from its note in octave 3
-  const mask = S.state[15] || 4095, out = [];
+  const mask = S.state[15] & 4095 || 4095, out = [];
   for (let p = 48 + (S.state[13] | 0); out.length < 24 && p < 120; p++) if (mask >> (p % 12) & 1) out.push(p);
   return out;
 }
