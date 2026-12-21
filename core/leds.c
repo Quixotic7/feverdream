@@ -505,26 +505,60 @@ static void arr_pad_led(int i, int blink)
 {
     const int r = 3 - i / 8, col = i % 8, row = C.arr_row + r, st = c_arr_step();
     const int a = C.arr_at + col * 2 * st, b = a + 2 * st, ph = Q.apos * 4;
-    const fd_tline *tl;
+    arr_vi v[FD_NARR * 2];
     const uint8_t *c;
-    int k, hit = -1, head = 0, away;
-    if (C.arr_pdown >> i & 1) {                         /* a press shows as a press */
+    int k, n, hit = -1, head = 0, away;
+    if (C.arr_pdown >> i & 1 && !(C.ah_on == 1 && C.ah_held)) {      /* a press shows as a press */
         led_send(0, N_PAD0 + i, C_WHITE);
+        return;
+    }
+    if (c_arr_laning()) {                               /* a lane open: a column lit up to the height it holds there, the top one bright (623) */
+        arr_lane l;
+        int has, up;
+        c_arr_lane(&l), c = arr_rgb(C.arr_ch);
+        up = (int)(c_arr_lane_at(&l, (float)a / 4.0f, &has) * 4.0f);
+        up = up > 3 ? 3 : up < 0 ? 0 : up;
+        if (!has || i / 8 > up) led_send(0, N_PAD0 + i, C_OFF);
+        else if (i / 8 == up) led_rgb(0, N_PAD0 + i, c[0], c[1], c[2]);
+        else led_rgb(0, N_PAD0 + i, c[0] * 34 / 100, c[1] * 34 / 100, c[2] * 34 / 100);
         return;
     }
     if (row > FD_NT + 2) {
         led_send(0, N_PAD0 + i, C_OFF);
         return;
     }
-    tl = c_arr_tl(row), c = arr_rgb(row), away = c_arr_away(row);
-    for (k = 0; k < tl->na; k++) {
-        const int i0 = (int)tl->arr[k].at * 4, i1 = (int)(tl->arr[k].at + tl->arr[k].len) * 4;
+    n = c_arr_items(row, v, FD_NARR * 2), c = arr_rgb(row), away = c_arr_away(row);
+    for (k = 0; k < n; k++) {
+        const int i0 = v[k].at * 4, i1 = (v[k].at + v[k].len) * 4;
+        if (v[k].flags & VI_GHOST)
+            continue;
+        if ((v[k].flags & VI_REC) && i0 < b && a < i1) {     /* being recorded: red (624) */
+            led_send(0, N_PAD0 + i, C_RED);
+            return;
+        }
         if (a <= i0 && i0 < b) {
             hit = k, head = 1;
             break;
         }
         if (i0 < a && a < i1)
             hit = k;
+    }
+    if (C.ah_on == 2 && C.ah_held && row == C.ah_row && hit < 0 && a / 4 >= C.ah_at) {     /* laying: the held pad white, the empty pads after it it can fill to grey */
+        int k2, free = 1;
+        for (k2 = 0; k2 < n; k2++)
+            if (!(v[k2].flags & VI_GHOST) && v[k2].at >= C.ah_at && v[k2].at * 4 < a)
+                free = 0;
+        if (a / 4 == C.ah_at) { led_send(0, N_PAD0 + i, C_WHITE); return; }
+        if (free) { led_send(0, N_PAD0 + i, C_GREY); return; }
+    }
+    if (hit >= 0 && c_arr_copied(v[hit].row0, v[hit].at)) {        /* copied: it blinks white */
+        if (blink) led_send(0, N_PAD0 + i, C_WHITE);
+        else led_rgb(0, N_PAD0 + i, c[0], c[1], c[2]);
+        return;
+    }
+    if (hit >= 0 && (v[hit].flags & VI_SEL)) {                    /* chosen: white */
+        led_send(0, N_PAD0 + i, C_WHITE);
+        return;
     }
     if (Q.playing && a <= ph && ph < b) {               /* the playhead's pad */
         if (hit < 0) { led_send(0, N_PAD0 + i, C_DGREEN); return; }
@@ -546,7 +580,7 @@ static void arr_pad_led(int i, int blink)
         led_rgb(0, N_PAD0 + i, c[0] / 5, c[1] / 5, c[2] / 5);
     else if (!head)
         led_rgb(0, N_PAD0 + i, c[0] * 34 / 100, c[1] * 34 / 100, c[2] * 34 / 100);
-    else if (tl->arr[hit].clip >= FD_NC)                /* its own clip: its colour halfway to white, never as white as chosen */
+    else if (v[hit].flags & VI_OWN)                     /* its own clip: its colour halfway to white, never as white as chosen */
         led_rgb(0, N_PAD0 + i, c[0] * 55 / 100 + 115, c[1] * 55 / 100 + 115, c[2] * 55 / 100 + 115);
     else
         led_rgb(0, N_PAD0 + i, c[0], c[1], c[2]);
@@ -559,6 +593,8 @@ static void arr_step_led(int i)
     int v;
     if (C.step[i].down)
         v = C_WHITE;
+    else if (c_arr_holding())                           /* an item held: the steps inside it amber, the places it can be cut; the rest dark */
+        v = c_arr_cut_step(i) ? C_AMBER : C_OFF;
     else if (c_arr_pages()) {
         const int a = i * sp, end = c_arr_songlen() * 4;
         v = a <= ph && ph < a + sp ? C_GREEN : a == C.arr_at / sp * sp ? C_WHITE : a < end ? C_GREY : a < end + sp ? C_DGREY : C_OFF;
@@ -569,6 +605,30 @@ static void arr_step_led(int i)
             v = a == l0 || a + st >= l1 ? C_WHITE : C_LGREY;
         if (a <= ph && ph < a + st)
             v = C_GREEN;
+        {
+            int jp;
+            if (q_arr_jump_wait(&jp) && jp >= 0 && a <= jp * 4 && jp * 4 < a + st && (C.now / 125u) & 1u)     /* a jump waiting for the launch quantize: its step blinks (decided 12) */
+                v = C_WHITE;
+        }
+        if (c_arr_laning()) {                           /* a lane's points in the row's colour; a ramp's ends white, the steps between dim (623) */
+            const uint8_t *c = arr_rgb(C.arr_ch);
+            const int p0 = a / 4, p1 = (a + st) / 4 > p0 ? (a + st) / 4 : p0 + 1;
+            arr_lane l;
+            int at[64], n, k, on = 0;
+            float pv[64];
+            if (C.rp_on && p1 > C.rp_a && p0 <= C.rp_d) {
+                if (p0 <= C.rp_a || p1 > C.rp_d) led_send(0, N_STEP0 + i, C_WHITE);
+                else led_rgb(0, N_STEP0 + i, c[0] * 34 / 100, c[1] * 34 / 100, c[2] * 34 / 100);
+                return;
+            }
+            c_arr_lane(&l), n = c_arr_lane_pts(&l, at, pv, 64);
+            for (k = 0; k < n; k++)
+                on |= at[k] >= p0 && at[k] < p1;
+            if (on && v != C_GREEN) {
+                led_rgb(0, N_STEP0 + i, c[0], c[1], c[2]);
+                return;
+            }
+        }
     }
     led_send(0, N_STEP0 + i, v);
 }
@@ -596,7 +656,14 @@ static void arr_knob_led(int i)                         /* knobs 5 to 8 always l
     const float sl = (float)c_arr_songlen();
     float v = -1;
     int k;
-    if (i == 4) v = P.loop_n ? (float)P.loop_a / sl : 0;
+    if (c_arr_laning()) {                               /* a lane takes all eight: knob 1 its value, knob 2 a ramp's BEND (623; R3) */
+        arr_lane l;
+        int has;
+        c_arr_lane(&l);
+        if (i == 0) v = c_arr_lane_at(&l, (float)Q.apos, &has), v = has ? v : 0;
+        else if (i == 1 && C.rp_on) v = (float)(C.rp_bend + 100) / 200.0f;
+    } else if (i < 4 && C.arr_nsel == 1) v = (float)(4 - i) / 4.0f;     /* the chosen item's: lit (622) */
+    else if (i == 4) v = P.loop_n ? (float)P.loop_a / sl : 0;
     else if (i == 5) v = P.loop_n ? (float)P.loop_n / sl : 0;
     else if (i == 6) v = (P.bpm - 40) / 200;
     else if (i == 7) v = (float)C.arr_zoom / (AZ_N - 1);
@@ -775,11 +842,11 @@ void leds_update(uint32_t now)
         led_send(1, CC_LEFT, (uint8_t)(C.arr_at > 0 ? 16 : 0));
         led_send(1, CC_RIGHT, 16);
         led_send(1, CC_PLAY, (uint8_t)(Q.playing ? C_GREEN : C_GREY));
-        led_send(1, CC_REC, (uint8_t)(Q.rec ? C_RED : C_DRED));
+        led_send(1, CC_REC, (uint8_t)((Q.rec || Q.arec || (c_rec_busy() && rc_get()->c < 0)) ? C_RED : C_DRED));
         return;
     }
     led_send(1, CC_LEFT, (uint8_t)(C.mode == MODE_SESSION ? (t > 0 ? 16 : 0) : C.spage[t] > 0 ? 16 : 0));
     led_send(1, CC_RIGHT, (uint8_t)(C.mode == MODE_SESSION ? (t < FD_NT - 1 ? 16 : 0) : C.spage[t] < FD_NPAGE - 1 ? 16 : 0));
     led_send(1, CC_PLAY, (uint8_t)(Q.playing ? C_GREEN : C_GREY));
-    led_send(1, CC_REC, (uint8_t)(Q.rec ? C_RED : C_DRED));
+    led_send(1, CC_REC, (uint8_t)(Q.rec || Q.arec ? C_RED : C_DRED));
 }

@@ -11,7 +11,7 @@
 typedef struct { uint8_t down, held, used; uint32_t t; } btn;
 
 enum { MODE_NOTE, MODE_SESSION };
-enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME, OV_ADDI, OV_TRACK, OV_TRKTO, OV_MACRO, OV_ROUTE, OV_MFX, OV_MFXOPT, OV_MOD, OV_MODOPT, OV_MODMAP, OV_PATCH, OV_WTAB, OV_PAGES, OV_RECM };
+enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME, OV_ADDI, OV_TRACK, OV_TRKTO, OV_MACRO, OV_ROUTE, OV_MFX, OV_MFXOPT, OV_MOD, OV_MODOPT, OV_MODMAP, OV_PATCH, OV_WTAB, OV_PAGES, OV_RECM, OV_ARRI };     /* OV_ARRI: an arranger item's list, Shift + a press (622) */
 /* what a click on a list's row does, which the cursor at its left shows (docs/M0-AUDIT.md 89) */
 enum { CUR_BACK, CUR_OPEN, CUR_NEW, CUR_USE, CUR_DO, CUR_CHOICE, CUR_VALUE, CUR_SOUND, CUR_PRESS, CUR_READ };
 /* what the controls ask of app.c about the person's own presets and kits, which are files (docs/M0-AUDIT.md 44) */
@@ -227,7 +227,28 @@ typedef struct {
      * and where the shortcut came from, to go back to: its mode, whether Session Mode showed the arranger, the returns, a mixer, the belt */
     uint32_t sm_up;
     int sm_wait, sm_eat, sm_from, sm_mode, sm_arr, sm_sview, sm_mixer, sm_spg;
-    uint32_t arr_pdown;                 /* the arranger's pads down, a bit a pad: white while pressed */
+    uint32_t arr_pdown;
+    /* the arranger's items (622): the chosen ones, by row and first sixteenth; the header's name for a second; an item or an empty pad held
+     * (ah_on 1, 2): its pad, row, place, how far the wheel and Plus / Minus have taken it, whether the hold window passed, called off by Back;
+     * a knob of the chosen item turned and not let go (ak_on 1 START .. 4 CLIP) and its value; the clipboard ARR_GROUP holds (acb), its first
+     * row, the item copied (blinking) and a paste waiting; an empty pad's clips to lay (al_*); a track's own clip open in Note Mode (oclip,
+     * one more than it); what a CLIP card draws */
+    struct { int8_t row; int at; } arr_sel[256];
+    int arr_nsel;
+    char arr_tag[16];
+    uint32_t arr_tag_until, ah_t, acb_t;
+    int ah_on, ah_pad, ah_row, ah_at, ah_dt, ah_dr, ah_used, ah_held, ah_cancel, ak_on, ak_val;
+    int acb_fresh, acb, acb_row, acb_wait, acb_mrow, acb_mat;
+    int al_n, al_cur, al_len;
+    uint8_t al_list[16], oclip[FD_NT];
+    int arr_cpic, arr_cpicn, arr_cpicat, arr_cpicrow, arr_nmrow, arr_nmclip;
+    char arr_cname[16];
+    /* the chosen row's lanes (623): open, the one shown; a step or a pad held (ln_hs, ln_hp: which, -1 none), whether this hold has changed
+     * anything yet (its first change is the step of undo), and the ramp under way: from, to, their values, BEND */
+    int al_new;                         /* the lay list ends with NEW CLIP */
+    int set_song, rtl_t, rtl_c;         /* SONG in the RECORD list at WRITE; the track a clip grows on the timeline of, one more, and its slot (624) */
+    int ln_on, ln_sel, ln_hs, ln_hp, ln_did, rp_on, rp_a, rp_d, rp_bend;
+    float rp_v0, rp_v1;                 /* the arranger's pads down, a bit a pad: white while pressed */
     char arr_card[3][16];               /* POP_ARR: the card's name, its value, and its picture (AC_*) in [2][0] */
     int ntap;
 } fd_ctl;
@@ -353,6 +374,20 @@ int c_scene_playing(int scene);
 enum { AZ_8, AZ_4, AZ_2, AZ_1, AZ_H, AZ_Q, AZ_E, AZ_S, AZ_T, AZ_N };     /* the arranger's zoom: what a pad is, 8 bars to 1/32; AZ_2 the start */
 enum { AC_NONE, AC_TEMPO, AC_ZOOM, AC_LOOP, AC_LOOPOFF, AC_START, AC_LEN, AC_LEFT, AC_CLIP, AC_MOVE, AC_LANE, AC_BEND };      /* an arranger card's picture (ui.c) */
 extern const char *const AZ_NAME[AZ_N];
+#define ARR_NSEL 256
+typedef struct { int at, len, clip, idx, row0; uint8_t flags; } arr_vi;     /* an item as the arranger shows it now, what is held applied */
+enum { VI_SEL = 1, VI_OWN = 2, VI_GHOST = 4, VI_REC = 8 };     /* VI_REC: being recorded; clip -1: sound, which has no clip until it ends */
+int c_arr_recording(int row, int clip);
+int c_arr_items(int row, arr_vi *out, int max);  /* a row's items as they would be: moved, trimmed, a ghost where a moved one was */
+int c_arr_copied(int row, int at);              /* that item was copied: it blinks while Copy is held or its paste waits */
+int c_arr_cut_step(int i);                      /* step i is a place the held item can be cut: amber */
+int c_arr_holding(void);                        /* an item held past the window */
+typedef struct { uint32_t inst; int param, lane, jump; const fd_param *p; char name[12], say[32]; } arr_lane;     /* lane: its number on the timeline, -1 none yet; p: 0 for the mute */
+void c_arr_clock(int p16, int tenths, char *out, int cap);       /* a place in the song as minutes and seconds */
+int c_arr_laning(void);                         /* the chosen row's lanes are open */
+int c_arr_lane(arr_lane *o);                    /* the one shown; 0 none */
+float c_arr_lane_at(const arr_lane *l, float p16, int *has);     /* what it holds there, 0..1 of its range */
+int c_arr_lane_pts(const arr_lane *l, int *at, float *v, int max);       /* its points in order: the last before the pads' bars to the first after */
 int c_arr(void);                                /* 1: the arranger has the surface (Session Mode's page, nothing over it) */
 int c_arr_pages(void);                          /* 1: Loop held in the arranger: the steps are the whole song, a screenful each */
 void c_arr_words(char *out, int cap);           /* the arranger at rest, in words */

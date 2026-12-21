@@ -29,7 +29,7 @@ cc 49 127               # Shift + Record: RECORD, its last row
 tap 86
 cc 49 0
 said Record settings
-cc 14 3
+cc 14 4
 said 1 track plays its session. Press to take it back to the arrangement
 drewbig 1 SESSION
 tap 3

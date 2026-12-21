@@ -572,8 +572,10 @@ void wheel_press(void)
         arr_enter();
         return;
     }
-    if (c_arr())                                        /* the arranger: its own press (items' notes, the row's lanes) comes with its stages */
+    if (c_arr()) {                                      /* the arranger: the chosen item's notes, its list; Copy and Delete held, what is chosen (622) */
+        arri_press();
         return;
+    }
     if (c_mfx_front(t, MZ_RAKE)) {                      /* RAKE: stopped dead */
         rake_stop();
         return;
@@ -898,8 +900,10 @@ int lo_plays(int lo, int c) { return c >= 0 && lo_clip(lo) == c && ((lo < FD_NT 
 static int lo_playing(int lo) { return lo_clip(lo) >= 0; }
 static void clip_step(int d)                            /* Shift + Left/Right: the lane owner's clip before or after, a track's or a strip's (259) */
 {
-    const int t = c_lo(), was = c_lo_sel(t);
+    const int t = c_lo(), was = t < FD_NT && C.oclip[t] ? P.t[t].clip_sel : c_lo_sel(t);
     int i;
+    if (t < FD_NT)
+        C.oclip[t] = 0;                                 /* (an own clip opened from the arranger: back among the session's, 622) */
     for (i = was + d; i >= 0 && i < FD_NC; i += d)
         if (lo_has(t, i))
             break;

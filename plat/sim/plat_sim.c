@@ -272,6 +272,13 @@ int main(int argc, char **argv)
             else if (!strcmp(a, "loop")) fd_test_cmd(FC_ARR_LOOP, -1, -1, atoi(b) - 1, atoi(c));     /* page loop BAR N: the loop from that bar, N bars; 0 off (567) */
             else if (!strcmp(a, "back")) fd_test_cmd(FC_ARR_BACK, -1, -1, 0, 0);
             else if (!strcmp(a, "seek")) fd_test_cmd2(FC_ARR_SEEK, -1, -1, atoi(b), 0, 1, 0, 0);     /* page seek N: the arrangement's playhead to sixteenth N (from 0: 620) */
+            else if (!strcmp(a, "dlane")) fd_test_cmd2(FC_ARR_ALANE, atoi(b) - 1, -1, 0, atoi(c), (int)m_src_inst(&P.t[atoi(b) - 1], -1), 0, 0);      /* page dlane T PARAM: a lane of T's instrument's value PARAM (623) */
+            else if (!strcmp(a, "point")) {              /* page point T PARAM POS V: a point of T's mixer lane PARAM (0 level ..) at sixteenth POS (623) */
+                int pos = 0;
+                float pv = 0;
+                sscanf(line, "%*s %*s %*s %*s %d %f", &pos, &pv);
+                fd_test_cmd2(FC_ARR_LANE, atoi(b) - 1, -1, 0, atoi(c), pos, pv, 0);
+            }
             else if (!strcmp(a, "type")) fd_test_cmd(FC_TRACK_TYPE, atoi(b) - 1, -1, atoi(c), 0);      /* page type T A: track T made a 0 synth, 1 sampler, 2 kit, 3 audio (620) */
             else if (!strcmp(a, "arr") || !strcmp(a, "own")) {      /* page arr T C BAR BARS NAME: clip C of T (9 to 11 the returns and the master) named and laid from that bar; page own T BAR: the item there made its own (620) */
                 char d4[32] = "", e4[32] = "", n4[32] = "";
@@ -280,6 +287,7 @@ int main(int argc, char **argv)
                 if (!strcmp(a, "own")) fd_test_cmd2(FC_ARR_EDIT, tt, -1, (atoi(c) - 1) * 16, 6, 0, 0, 0);
                 else {
                     fd_test_cmd2(FC_CLIP_NAME, tt, atoi(c) - 1, 0, 0, 0, 0, n4);
+                    fd_test_cmd2(FC_CLIP_LEN, tt, atoi(c) - 1, atoi(e4) * 16 > 256 ? 256 : atoi(e4) * 16, 0, 0, 0, 0);      /* (as long as it is laid the first time) */
                     fd_test_cmd2(FC_ARR_LAY, tt, -1, (atoi(d4) - 1) * 16, atoi(e4) * 16, atoi(c) - 1, 0, 0);
                 }
             }                     /* page back: BACK TO ARRANGEMENT (563) */

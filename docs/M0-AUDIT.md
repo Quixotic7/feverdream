@@ -19047,7 +19047,7 @@ own first, as an edit from the page makes it, and it is how Live treats a clip o
 - One step of undo with the pass's notes (`u_push_arr_rec`: the timeline before it, joined to the pass's steps as the clips' are, the copy's slot kept with it as 595 keeps one): one undo gives back
   the linked item and the session clip as they were, one redo the item of its own with its notes.
 - A track playing its session, a clip being recorded by `REC_CLIP`, and an item that has a clip of its own already, are as before.
-- With all 64 own clips of the track in use the item cannot become its own, and the note is not written: writing it would change the other items.
+- With no slot free for the copy the item cannot become its own, and the note is not written: writing it would change the other items. It is told, and can hardly come about (617).
 - The page says nothing when an item becomes its own this way; its corner mark shows it (the design session's answer).
 Tests: `seqtest recown` (two items of one clip; two notes recorded into the first: it plays a clip of its own with both, the session clip and the second item untouched; one undo and one redo exact;
 linked again after). `cliptest`, `rectest`, `cmdtest` as before. `clip-fuzz` as in 614.
@@ -19066,7 +19066,7 @@ new clip of the timeline's own there.
   going off with it (the design session's answers). Ended before it began, nothing of it is laid. One at a time.
 - Notes reach it as Record writes them: the chosen track's and the armed tracks' (`q_armed`).
 - One step of undo for it all, joined to the Record pass's notes on every track (`u_push_arr_rec`, `u_push_rec`): one undo takes the timeline and the slot back as they were, one redo gives them again.
-  Ended before it began, its step is still kept and gives back what was there, which is nothing changed.
+  The step is kept as it begins; ended before it began, it leaves none (617).
 - Refused on a strip, an audio track (it records sound: `AUDIO_REC` -1), TUMBLE, while a `RECORD` 2 end waits, while the session is written into the arrangement, and with all 64 own clips in use.
 - For the Move: `q_rtl_track` (the track, waiting or begun) and `q_rtl_clip` (the slot it grows, once begun).
 - The page does not send it; `web/js/cmds.js` is unchanged.
@@ -19080,6 +19080,24 @@ Both pinned in `clip-fuzz` (`46`, `1478`).
 Tests: `seqtest rectl` (while playing from the next bar, a bar at a time, grown over an item, a note in it, one step exact both ways; `RECORD` 2 at its line; the loop's end; the clock stopped; a
 stop; ended before it began; sixteen bars full; refusals), `cmdtest`'s session, `clip-fuzz`'s draw `REC_TL`. A run of 4,000 seeds besides finds only faults of older commands (the sound of 614;
 `CLIP_LOOP` from step 256 on an audio track: seeds 2644, 3454, 3512, 3673).
+
+## 617. Notes that found no room are told; an empty REC_TL leaves no step of undo (the arranger on the Move)
+
+From the design session's review of 613 to 616.
+- A full row lost work in silence. A row holds 64 items. On one that had them all, `REC_TL` said it was done, with Record on, and recorded nothing; `ARR_NEW` said it was done and laid nothing. Both are refused now, before
+  anything changes: `No room on the timeline: a track has 64 items`, unless what they lay covers an item whole, which gives up its place (`m_arr_fits`).
+- 615 said a note into a linked item is not written when all 64 own clips are in use. That cannot come about by itself: 64 own clips are 64 items, so no linked one is left. It stays as a guard, for a slot still marked in
+  use after recording grew over its item.
+- What can still be lost is told: `q_rec_lost` counts the Record passes that had notes with no room for a clip of their own, once a pass. A pass counts when the guard above drops a note, or when a `REC_TL` that waited
+  finds its row filled, or its slot taken, as it comes to begin.
+  The words: `Not recorded: this track has no room for another clip of its own`.
+- The page reads the count's low three bits in the state it is sent already (`w_state` 8, bits 20 to 22, free until now and masked off by every reader: no change of the protocol), and says the words once for each
+  (`recLostWatch`). Another engine's count is taken as it is.
+- The Move: `q_rec_lost()` is there to read, kept beside the last value seen. Its toast and its spoken words are the Move builder's, not in this entry.
+- `REC_TL`'s step of undo is kept as it begins, not when it is asked for (616). Ended before it began, it leaves no step, and what could be redone still can. An edit of the row made while it waits is a step of its own
+  before it.
+Tests: `seqtest reclost` (no step left, the redo kept; a full row refused with nothing changed, taken over an item; the row filled while it waits; two passes of three notes with no slot, counted once each, the session clip
+untouched, the page's bits), self-test `lost617` (said, once, again for the next, not for another engine's; the grid, zoom and colour on the same number as before). `docs/WEB.md`: the ordered run is 91.
 
 ## 620. The arranger on the Move, stage 1: getting there and seeing it (beta 25)
 
@@ -19136,6 +19154,94 @@ Tests: `tests/arr621.txt` (a click and its double click, the loop by two steps a
 
 Waits on the engine (`claude/b25-arr-engine`, ARR_SEEK b 1, its audit 611): a step clicked while playing lands on the project's launch quantize, the step blinking until then (decided 12). Until it is merged the
 jump is at once.
+
+## 622. The arranger on the Move, stage 3: items; the row back and the waiting jump wired (beta 25)
+
+The third stage of 620 (`docs/mockups/arranger-move`, "Choose, move, trim, split, delete" and "Lay a clip, copy a clip"), with the design session's answers of 20 December. New part `core/ctl_arri.c`.
+
+- **What waited on the engine, wired** (its 609, 611 merged): a second click of a chosen row's button brings that row back to the arrangement from the playhead (`ARR_BACK` t; `TRACK 3` / `ARRANGE`,
+  `Track 3 plays the arrangement`). A step clicked while playing lands on the project's launch quantize (`ARR_SEEK` b 1); its step blinks white until then (`q_arr_jump_wait`).
+- **The answers**: a clip on an empty track has an outline for its tab, no instrument. The Session button with a return or the master chosen opens the returns and the master as a track, that one chosen;
+  Session from there comes back to the arranger. Shift + a track button goes to the other bank of tracks; from the third bank to tracks 1 to 4, that button's row.
+- **Choosing.** A pad on an item chooses it at its press (its double click starts with the same: rule 2): white on the pads, filled on the screen with its name cut out, the name in the header for a
+  second, knobs 1 to 4 lit; said `Sub 1, linked, bars 5 to 12` (`its own` for an item with a clip of its own). An empty pad lets it go; so does Back. With the Session button held each tap adds an
+  item or takes it out (`3 ITEMS`). A chosen item the timeline no longer has (Undo, a page) is let go.
+- **Held** (past the hold window, when its card shows): the wheel moves it a step a click, Left / Right too, Plus / Minus to the row above or below (a track to a track, a strip to a strip). The
+  lights and the screen show where it would land and, dotted, where it was; the card is its name, the moving item and its place. It moves at the let go, one step of undo (`ARR_EDIT` 0, or 8 to
+  another row; several chosen and one of them held: `ARR_GROUP` 0); Back before that calls it off (`Not moved`). A second pad sets its end there (`ARR_EDIT` 1), or one before it its left edge (2).
+  A step cuts it there (3): the steps inside it light amber, the rest dark.
+- **Its notes**: its double click, or a press of the wheel. Note Mode on the item's clip; one with a clip of its own shows that clip (16 to 79, `C.oclip`): the steps, the notes, a step put in go
+  there, not into the session clip. Choosing a track or another clip lets it go.
+- **Laying a clip**: an empty pad held. After the window the row's clips that hold something, its chosen one first, on the wheel, each with its card (its name, a box for each clip, its notes);
+  the empty pads it can fill to grey; a later pad pressed sets the length; let go, laid (`ARR_LAY`), linked, chosen: `Stabs laid, bar 1`. Back while held: not laid.
+- **Copy, cut, paste**: Copy held + an item copies it (`ARR_GROUP` 3: the engine holds it, clips and all); it blinks white while Copy is held and while its paste waits. Copy held + an empty pad pastes
+  there (`ARR_GROUP` 4, again and again); Copy let go, the next empty pad pastes. Delete held + an item takes it out, cut; Delete held + a press takes out what is chosen, Copy held + a press copies it
+  (one hand each). A clip copied in Session Mode pastes here as itself (`ARR_LAY`), until an item is copied.
+- **Knobs 1 to 4**: START, LENGTH, LEFT EDGE, CLIP (the row's clips that hold something, six clicks a clip), their cards as drawn; turned, the screen and the lights show the change, which is sent when
+  the knob is let go, one step of undo. CLIP lays the other clip over the same bars.
+- **Shift + a press**: the item's list (answer 5): ITS NOTES, DUPLICATE, SPLIT (at the playhead; outside the item `The playhead is not inside this item`), MAKE IT ITS OWN or LINK IT TO ITS CLIP AGAIN
+  (none once its session clip is gone, as the page), RENAME, written with the wheel as a track's name is (`NM_CLIP`, `CLIP_NAME`).
+- **Shift + steps** (answer 6): 1, 2, 3, 5, 6 and 12 as today; 15 the chosen item again after itself; 14 dark until the engine has a new clip on the timeline; the other eight say their job and where it
+  is: `Pad layout: in Note Mode, not in the arranger`.
+
+Built screens beside the mockup's: chosen, moving, several, laid and the START, LENGTH and LEFT EDGE cards match dot for dot. The LENGTH and SPLIT cards differ by the name in the box (the item's
+own; the mockup's said SUB 2 on each); the CLIP card draws the row's clips and the clip's real notes where the mockup drew four boxes and made-up notes; the list and the messages are drawn as every
+list and message on the Move.
+
+Tests: `tests/arr622.txt` (each gesture, its lights, its screen, its words and the timeline after; undo of a move; a step put into an own clip's notes and not the session's).
+
+Waits on the engine: NEW CLIP at the end of the lay list and Shift + step 14 (engine work 4).
+
+## 623. The arranger on the Move, stage 4: lanes; TIME; an own clip's edits kept in it (beta 25)
+
+The fourth stage of 620 (`docs/mockups/arranger-move` "Automation lanes: the first version", decided 5 and 17), and TIME from the fifth (decided 6). New part `core/ctl_arrl.c`.
+
+- **In and out.** A press of the wheel with nothing chosen opens the chosen row's lanes, one large over the pads' bars, LEVEL first: `Level, track 2, 3 points`. The wheel walks LEVEL, PAN, SEND A, SEND B, MUTE, with
+  points or without, then every device value that has a lane; a return has LEVEL, PAN and MUTE, the master LEVEL. Back closes them. A lane takes all eight knobs (R3); Shift + the wheel still zooms.
+- **A step held + knob 1**: a point there (`ARR_LANE` 0), the card its value (`-9.5 DB`), said `Level, bar 7, minus 9.5 decibels`. Steps with a point are in the row's colour. A step's click is still the playhead. Delete
+  held + a step takes its points out (`ARR_SPAN`), Delete held + a press clears the lane (`ARR_LANE` 2).
+- **A ramp**: a step held and another pressed, from the earlier to the later (`ARR_RAMP`), its ends at what the lane holds there. Knob 1 is its end, knob 2 BEND, -100 to +100; its ends light white, the steps between dim.
+- **The pads draw**: a column is a pad's time, a row a quarter of the range, how hard the press the height inside it. One held and another pressed: a ramp, which knob 2 bends. A column lights up to its height, the top
+  pad bright.
+- **One step of undo a hold**: the first change begins it, the rest go on with it (`FD_CF_CONT`), so what is held is heard as it turns.
+- **Nothing held, knob 1** is the value itself; with Record on and KNOBS on LANES it is recorded (`LANE_TOUCH`), as any knob is.
+- **Nothing chosen, Shift + a press**: LANES, TAKE LOOP (every item that starts in the loop, on all eleven rows, chosen), ALL BACK, TIME.
+- **TIME** (`TIME_SHOW`, 610): the header, the cards, the song pages and the words read minutes and seconds (`0:11`, `0:32.0`, `16.0 SEC`, `Start, 32 seconds`). The places and lengths have one set of words now.
+
+Mended in 622 on the way:
+- With an item's own clip open in Note Mode, a value locked on a step, a note's pitch lock, Capture, an audition, the clip tools' reading and the FM-1's steps went to the session's chosen clip. They go to the clip that is open,
+  and the clip's own values (speed, length) are read from it.
+- Copy held before anything was copied made the item at bar 1 of track 1 blink; several copied by a press now wait to be pasted as one does. A clip copied in Session Mode after an item is the one pasted, a strip's too.
+- A pad let go after the arranger was left stayed lit as pressed. A clip laid is as long as it plays, whatever its speed.
+- As many as 256 items can be chosen (16 before).
+
+Built beside the mockup's: the lane and the seconds screens match dot for dot. The BEND card draws the curve the engine plays; the lists are drawn as every list on the Move.
+
+Tests: `tests/arr623.txt`.
+
+Waits on the engine: ADD BARS and CUT BARS (before TIME in the list), NEW CLIP and Shift + step 14, notes recorded onto the timeline.
+
+## 624. The arranger on the Move, stage 5: Record onto the timeline, NEW CLIP, ADD BARS and CUT BARS (beta 25)
+
+The last stage of 620, on the engine's 613 to 616. New part `core/ctl_arrr.c`.
+
+- **Where a recording lands** is the page's rule: come from the arranger (it, or the pads its Session button went to: `C.arr`) and it lands on the timeline; come from the clips and Record is as it was.
+- **Notes.** With the clock running, Record over nothing grows a new clip from the next bar (`REC_TL`), said `Recording onto the timeline, bar 13`; over an item it goes into the item (`Recording into the item`), which the
+  engine makes its own first (615), the track taken back to the arrangement if it played its session. From a stop Record waits, as ever, and Play begins it at the playhead. Whether there is an item is asked of the
+  place it would begin at. Record again ends a growing clip at its bar line, once more at once; when it ends, by whatever ended it: `Clip 17 recorded, 2 bars`.
+- **Sound.** On an audio track Record records right there (`AUDIO_REC` -1), from what the track takes in, and Record again ends it at the bar. A stopped clock starts with it, as the notes' does.
+- **In the arranger** what is being recorded is red on its row and filled on the screen, sound too, which has no clip until it ends (`NEW`). The wheel touched: `Arranger, recording, bar 14`. A return's or the
+  master's row: Record on or off, for its knobs and lanes.
+- **SONG** in the RECORD list (Shift + Record), OFF or WRITE, the Move's own, kept with its settings. At WRITE, Record in Session Mode writes what is launched onto the timeline (`ARR_REC`), and Record again ends that.
+- **NEW CLIP** ends the row's clips when an empty pad is held (not on an audio track): an empty clip, a bar or up to a later pad (`ARR_NEW`). **Shift + step 14**: the same, a bar, at the playhead on the chosen row.
+- **ADD BARS, CUT BARS** before TIME in the list for nothing chosen, over the loop's bars on every row (`ARR_BARS`): `Add bars, 4`, then `ADDED` / `4 BARS`. With no loop the engine's words. After a cut the loop is off and
+  Loop's click puts it on again over the same bars.
+- The list's rows are said as words (`Take loop`), not as they are written.
+
+Tests: `tests/arr624.txt` (a clip grown from a stop with a note in it, ended at its bar, one undo; into a linked item; sound; NEW CLIP both ways; ADD and CUT BARS and the loop after; SONG writing one row and leaving the
+others). `recm19`, `open599`: the RECORD list's new row.
+
+Not checked: any of it on the unit; sound recorded with a real input (the simulator's is silent).
 
 ## 630. What is chosen is changed by its home alone (refactor phase 3b, step 3, group 2)
 

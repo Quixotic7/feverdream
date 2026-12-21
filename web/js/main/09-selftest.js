@@ -3482,6 +3482,21 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.names608Result = out; console.log("AN AUDIO CLIP NAMED BY ITS SOUND page check", JSON.stringify(out));
     return out;
   },
+  // Notes that found no room for a clip of their track's own (617): the engine's count of such takes goes up, and it is said, once; another engine's count is taken
+  // as it is. (The count is moved here by hand, on what the page was last sent: the row full enough for it is seqtest's.) -> fdSelfTest.lost617Result
+  lost617: async () => {
+    const out = {}, words = "NOT RECORDED: THIS TRACK HAS NO ROOM FOR ANOTHER CLIP OF ITS OWN.", heard = () => (flash && flash.text) || "", st = S.state, was = st[8], up = (n) => { st[8] = (was & ~(7 << 20)) | (((was >> 20) + n) & 7) << 20; };
+    recLostWatch(); say("LOST617"); recLostWatch(); out.quiet = heard() === "LOST617";
+    up(1); recLostWatch(); out.said = heard() === words;
+    say("LOST617"); recLostWatch(); out.once = heard() === "LOST617";
+    up(2); recLostWatch(); out.again = heard() === words;
+    say("LOST617"); recLostSeen.of = undefined; up(5); recLostWatch(); out.other = heard() === "LOST617";
+    out.rest = gridI() === Math.min(4, (was >> 15) & 7) && zoomI() === ((was >> 18) & 3) && projCol() === ((was >> 8) & 15);
+    st[8] = was; recLostSeen.of = undefined; recLostWatch();
+    out.ok = ["quiet", "said", "once", "again", "other", "rest"].every((q) => out[q]);
+    window.fdSelfTest.lost617Result = out; console.log("NOTES THAT FOUND NO ROOM page check", JSON.stringify(out));
+    return out;
+  },
   // Cmd+E and Cmd+D (docs/M0-AUDIT.md 608): Cmd+E splits the chosen item at the playhead, only inside it; several at once in one step of undo, those it is not inside left;
   // Cmd+D duplicates the chosen item, several items, the pressed slot's clip; both refused while the arranger is written, and nothing while a name is typed. -> fdSelfTest.keys608Result
   keys608: async () => {
@@ -5047,7 +5062,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

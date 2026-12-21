@@ -26,7 +26,7 @@ void c_tool_text(int tool, char *out, int cap)
  * that holds nothing becomes a kit; a kit's first pads are given the slices, and what they held is replaced */
 static int slice_ok(int n)
 {
-    const fd_clip *cl = &T()->clip[T()->clip_sel];
+    const fd_clip *cl = c_trk_clip();
     if (T()->type != TY_AUDIO || !cl->au) {
         toast("NO SOUND", "IN THE CLIP");
         say("The chosen clip holds no sound to slice");
@@ -41,7 +41,7 @@ static int slice_ok(int n)
 }
 void slice_to_kit(int n, int to)
 {
-    const int t = C.trk, c = T()->clip_sel, was = P.t[to].type;
+    const int t = C.trk, c = c_lo_sel(C.trk), was = P.t[to].type;
     const fd_clip *cl = &T()->clip[c];
     int c2 = c, i;
     if (!slice_ok(n))
@@ -602,6 +602,15 @@ void name_done(void)                             /* the tick, or Capture: the na
             snprintf(a, sizeof a, "MACRO %d", m + 1);
             msg(a, C.nm);
         } else
+            refused();
+        return;
+    }
+    if (C.nm_for == NM_CLIP) {                          /* an arranger item's clip (622): a command, as a page's renaming is */
+        const int h = C.arr_nmrow < FD_NT ? C.arr_nmrow : FD_NT + (C.arr_nmrow - FD_NT) % 3;
+        C.ov = OV_NONE;
+        if (cmdq(FC_CLIP_NAME, h, C.arr_nmclip, -1, 0, 0, 0, 0, C.nm, (int)strlen(C.nm)))
+            msg("CLIP", C.nm);
+        else
             refused();
         return;
     }

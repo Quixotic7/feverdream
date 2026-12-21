@@ -70,7 +70,7 @@ void sampling_toggle(void)
 }
 /* An audio track that another track is sent to, or that takes its input from one, records that: what comes into it
  * (docs/M0-AUDIT.md 126). Any other records what the wheel chose here */
-static int rec_track_in(int t)
+int rec_track_in(int t)
 {
     int u;
     if (P.t[t].type != TY_AUDIO)
@@ -89,6 +89,10 @@ void c_rec_asked(int ok, const char *err)
         C.rec_pad = -1;
         toast("NOT DONE", "");
         say("%s", err && err[0] ? err : "The recording could not be begun");
+        return;
+    }
+    if (C.rec_c < 0 && C.rec_slot < 0) {                /* onto the timeline, from the arranger (624) */
+        arrr_sound_begun();
         return;
     }
     if (C.rec_slot >= 0) say("Recording %s into pad %d, %s", c_rec_say(C.rec_src), C.rec_slot + 1, c_pad_name(C.rec_t, C.rec_slot));
@@ -211,7 +215,7 @@ void rec_watch(void)
     char b[20];
     if (c_rec_busy()) {
         if (!C.rec_seen)
-            C.rec_seen = 1, C.rec_wt = q->t & (FD_NT - 1), C.rec_wc = q->c & (FD_NC - 1), C.rec_au = P.t[C.rec_wt].clip[C.rec_wc].au;
+            C.rec_seen = 1, C.rec_wt = q->t & (FD_NT - 1), C.rec_wc = q->c < 0 ? -1 : q->c & (FD_NC - 1), C.rec_au = C.rec_wc < 0 ? 0 : P.t[C.rec_wt].clip[C.rec_wc].au;
         return;
     }
     if (!C.rec_seen)
@@ -226,6 +230,11 @@ void rec_watch(void)
         snprintf(b, sizeof b, "%.10s", c_pad_name(C.rec_wt, kp));
         toast("RECORDED", b);
         say("Recorded into pad %d, %s", kp + 1, b);
+        return;
+    }
+    if (C.rec_wc < 0) {                                 /* the timeline's: its item is there, or nothing was (624) */
+        if (q->dead) msg("NOTHING", "RECORDED");
+        else toast("RECORDED", ""), say("%s recorded onto the timeline", P.t[C.rec_wt].name);
         return;
     }
     cl = &P.t[C.rec_wt].clip[C.rec_wc];
@@ -954,7 +963,7 @@ static void enc_turned(int i, int d)
                         C.edit_open = 1;
                     g_keep = 0;
                 }
-            } else if (g.dv == DV_STRIP ? !cmdq(FC_PARAM_SET, g.track, P.t[g.track].clip_sel, -1, g.p->id - KP, hs[k], (int)P.t[g.track].slot[P.t[g.track].pad_sel & (FD_NPAD - 1)].sid, nv, 0, 0)
+            } else if (g.dv == DV_STRIP ? !cmdq(FC_PARAM_SET, g.track, c_lo_sel(g.track), -1, g.p->id - KP, hs[k], (int)P.t[g.track].slot[P.t[g.track].pad_sel & (FD_NPAD - 1)].sid, nv, 0, 0)
                      : !param(g.track, g.dv, g.p->id, nv, hs[k])) {
                 if (fd_cmd_rec_busy(&R)) {              /* (its clip being recorded into: said, at most once a second, and the turn stops: 465, 470) */
                     refused();

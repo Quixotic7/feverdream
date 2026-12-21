@@ -58,8 +58,8 @@ int c_step_semis(int t, const fd_clip *c, int s, int pad)
 void step_semis(int s, int pad, int semis)
 {
     const int t = C.trk, sid = (int)T()->slot[pad & (FD_NPAD - 1)].sid;
-    if (semis) cmdq(FC_PARAM_SET, t, T()->clip_sel, -1, PS_PITCH, s, sid, (float)semis, 0, 0);
-    else if (m_lock_get(c_clip(), s, (uint32_t)sid, PS_PITCH)) cmdq(FC_PARAM_UNLOCK, t, T()->clip_sel, -1, PS_PITCH, s, sid, 0, 0, 0);
+    if (semis) cmdq(FC_PARAM_SET, t, c_lo_sel(t), -1, PS_PITCH, s, sid, (float)semis, 0, 0);
+    else if (m_lock_get(c_clip(), s, (uint32_t)sid, PS_PITCH)) cmdq(FC_PARAM_UNLOCK, t, c_lo_sel(t), -1, PS_PITCH, s, sid, 0, 0, 0);
 }
 void last_default(void)
 {
@@ -187,7 +187,20 @@ const char *c_idle(const fd_target *g, const char **why)
         *why = s;
     return w;
 }
+static float target_get(const fd_target *g);
+/* a clip's own value (its speed, its length, an audio clip's) is read from the clip the track has chosen: with an item's own clip open
+ * (C.oclip, 622) that one stands in for it while it is read */
 float c_target_get(const fd_target *g)
+{
+    const int t = g->track, own = t >= 0 && t < FD_NT && C.oclip[t];
+    const uint8_t was = own ? P.t[t].clip_sel : 0;
+    float v;
+    if (own) P.t[t].clip_sel = (uint8_t)c_lo_sel(t);
+    v = target_get(g);
+    if (own) P.t[t].clip_sel = was;
+    return v;
+}
+static float target_get(const fd_target *g)
 {
     int hs[16];
     const int nh = c_held_steps(hs);
@@ -828,12 +841,12 @@ const char *const GRAB_NAME[4] = { "1 BAR", "2 BARS", "4 BARS", "8 BARS" }, *con
 int setup_do(int row) { return row >= ST_PAGE; }  /* a row a press does something on, not a choice: the page, SAVE REPORT, the version, EXIT */
 const char *const COUNT_NAME[3] = { "OFF", "1", "2" };
 void fd_page_addr(const char *s) { snprintf(C.page_addr, sizeof C.page_addr, "%s", s ? s : ""); }
-int c_more_pack(void) { return (C.set_grab & 3) | (C.set_recq & 1) << 2 | (C.set_metro & 3) << 3 | (C.set_count & 3) << 5 | (C.set_clock & 1) << 7 | 1 << 8 | (C.set_fm1 & 1) << 9 | (C.set_wheel & 1) << 10; }
+int c_more_pack(void) { return (C.set_grab & 3) | (C.set_recq & 1) << 2 | (C.set_metro & 3) << 3 | (C.set_count & 3) << 5 | (C.set_clock & 1) << 7 | 1 << 8 | (C.set_fm1 & 1) << 9 | (C.set_wheel & 1) << 10 | (C.set_song & 1) << 11; }
 void c_more_set(int v)
 {
     if (v < 0 || !(v >> 8 & 1))
         v = 2 | 1 << 3 | 1 << 8;                        /* four bars, notes as played, the metronome as it was */
-    C.set_grab = v & 3, C.set_recq = v >> 2 & 1, C.set_metro = (v >> 3 & 3) % 3, C.set_count = (v >> 5 & 3) % 3, C.set_clock = v >> 7 & 1, C.set_fm1 = v >> 9 & 1, C.set_wheel = v >> 10 & 1;
+    C.set_grab = v & 3, C.set_recq = v >> 2 & 1, C.set_metro = (v >> 3 & 3) % 3, C.set_count = (v >> 5 & 3) % 3, C.set_clock = v >> 7 & 1, C.set_fm1 = v >> 9 & 1, C.set_wheel = v >> 10 & 1, C.set_song = v >> 11 & 1;
     q_rec_quant(C.set_recq), d_click_level(C.set_metro), q_count_in(C.set_count), q_clock_out(C.set_clock), fd_host_fm1 = C.set_fm1;
 }
 int setup_read(int row) { return row == ST_ABOUT || row == ST_BETA || (row == ST_SOUND && !fd_sound_held()); }     /* only a reading (SOUND while nothing keeps the Move quiet: a press then lets nothing go) */
@@ -906,7 +919,7 @@ int c_on_session(void)
         n += !(P.afol >> h & 1);
     return n;
 }
-int recm_get(int row) { return row == RM_TRACKS ? !c_on_session() : recm_row(row) >= 0 ? setup_get(recm_row(row)) : P.rlanes != 0; }
+int recm_get(int row) { return row == RM_SONG ? C.set_song : row == RM_TRACKS ? !c_on_session() : recm_row(row) >= 0 ? setup_get(recm_row(row)) : P.rlanes != 0; }
 int recm_n(int row) { return recm_row(row) >= 0 ? setup_n(recm_row(row)) : 2; }
 void recm_say(int row)
 {
@@ -914,7 +927,9 @@ void recm_say(int row)
         const int n = c_on_session();
         if (!n) say("Every track plays the arrangement");
         else say("%d track%s %s session. Press to take %s back to the arrangement", n, n == 1 ? "" : "s", n == 1 ? "plays its" : "play their", n == 1 ? "it" : "them");
-    } else if (recm_row(row) >= 0)
+    } else if (row == RM_SONG)
+        say(C.set_song ? "Song: write what the session plays" : "Song: off. Record in Session Mode writes nothing onto the timeline");
+    else if (recm_row(row) >= 0)
         setup_say(recm_row(row));
     else
         say(P.rlanes ? "Knob moves recorded into the arrangement's lanes" : "Knob moves recorded into the clips");
@@ -929,6 +944,11 @@ void recm_put(int row, int v)
     }
     if (v == recm_get(row))
         return;
+    if (row == RM_SONG) {                               /* (624) */
+        C.set_song = v != 0;
+        recm_say(row);
+        return;
+    }
     if (recm_row(row) >= 0) {
         setup_put(recm_row(row), v);
         return;

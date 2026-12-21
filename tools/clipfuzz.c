@@ -307,7 +307,7 @@ static int run(const step *seq, int n, int *rule, char *why, size_t nwhy)
                 for (k = 0; k < d1 - d0 && nr > 0; k++)
                     ust[nu++] = rst[--nr];
             else if (d1 != d0 || rd1 != rd0 || (took && d0 == d1 && rd1 == 0 && !onto_itself(s) && (s->kind == S_MOVE || s->kind == S_COPY || s->kind == S_PUT
-                     || s->kind == S_DELETE || s->kind == S_CROP || s->kind == S_NEWLOOP || s->kind == S_REC_START || (s->kind == S_SCENE && s->b) || s->kind == S_LAY || s->kind == S_EDIT || s->kind == S_COLOUR || s->kind == S_NEW || s->kind == S_BARS || s->kind == S_RECTL)))
+                     || s->kind == S_DELETE || s->kind == S_CROP || s->kind == S_NEWLOOP || s->kind == S_REC_START || (s->kind == S_SCENE && s->b) || s->kind == S_LAY || s->kind == S_EDIT || s->kind == S_COLOUR || s->kind == S_NEW || s->kind == S_BARS || (s->kind == S_RECTL && q_rtl_clip() >= 0))))
             {
                 int add = d1 - d0 + (d0 == d1 ? 1 : 0), drop;
                 if (d1 < d0)
