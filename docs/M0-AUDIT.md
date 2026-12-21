@@ -19751,3 +19751,41 @@ In the arranger it was hard to get back to where the song begins. Stop, pressed 
 - In SESSION and MIX the playhead goes back too, and the view shown stays.
 Space plays and stops, as it did. The Move has no Stop button: Shift + Play there plays from the same place.
 Test: `stop715`.
+
+## 730. The loop's list and the ruler's are two lists; bars added and cut from the page (beta 28)
+
+By the mock-up `docs/mockups/arranger-page`, its sections 1 and 7.
+- THE LOOP, over the loop strip: ADD n BARS HERE and CUT THESE n BARS; the two renders (732); the loop's three rows as they were. A loop that is not whole bars reads ADD THE LOOP'S LENGTH HERE and CUT WHAT IS IN THE LOOP.
+- THE RULER: BARS or MIN:SEC (733), ADD BARS AT THE PLAYHEAD, the two shifting pastes (734), the loop's three rows. The bars go in at the start of the bar the playhead is in, 1, 2, 4, 8 or 16 of them.
+- With the loop off, its own four rows are dim, and pressed they say to set it first. A list left open while the loop is moved elsewhere cuts nothing: it says so.
+- The loop turned off is remembered by the page alone, so it goes along or grows by the engine's rule here.
+Test: `lists730`.
+
+## 731. A row of a list shows what it would do (beta 28)
+
+With a mouse on it: a white line down the rows where bars or clips go in, red over what is cut, a frame round what is rendered, the place on a track where the sound lands. It goes with the pointer. A finger has none: the row acts
+at once. A list's row may have `show` and `off` (`drawMenu`, `drawMenuShow`).
+Test: `lists730`.
+
+## 732. The loop's bars rendered to sound (beta 28)
+
+By a second engine that plays the song from bar 1, as FILE > EXPORT does, so what rings into the bars is in them; only the loop's frames are kept, exactly as many as it is long. Mutes and solos count.
+- To a WAV file: the way out, at full level, stereo, 16 bits, named by the project and the bars. The way out is 64 frames late (its limiter looks ahead): taken off, so the file begins on its bar.
+- To an audio track: what the eight tracks and the two returns give the master, before its effects. Such a track plays one channel, so the two are made one, and as loud as they were: a sound far to one side gets back what the sum takes from it, at most
+  twice as high. Measured with both tracks at the left and at full level: within 0.03 dB. The numbers are kept as they are, also over full scale: nothing is cut off. The clip is named BARS 5-8, chosen, its sound open below. Over sixteen bars it is
+  several clips end to end, as any long sound is (565).
+- What was asked for is held as it was asked: the loop moved changes nothing; another project opened, a tempo changed or the track made another kind meanwhile, and nothing is put anywhere, in words. A file is saved all the same.
+- Over four minutes: refused for a track. Esc or the FILE menu calls it off. Silence is not laid or saved.
+Test: `render732`.
+
+## 733. Minutes and seconds in the page's arranger (beta 28)
+
+`TIME_SHOW`, the project's, one with the Move's TIME. The ruler has a number wherever there is room for one, every 1, 2, 5, 10, 15, 30 seconds and up, and lines between them down to a tenth of a second; the lines down the rows stay on the bars. The position in
+the top bar, the tips, the lists' names and what is said of a place, a clip or the loop read time too (0:12.5). Counts of bars stay in bars, as does a rendered clip's name.
+Test: `time733`.
+
+## 734. Paste and shift (beta 28)
+
+PASTE AND SHIFT TRACK (TRACKS for several clips) and PASTE AND SHIFT ALL (`ARR_GROUP` 6), after PASTE HERE in the list of an empty place, of a clip and of several chosen, and in the ruler's, there at the playhead's bar on the rows copied from. A clip's list has PASTE HERE too. Dim with
+nothing copied. One clip copied is held by the engine as several are, so it pastes as it was copied when its own is changed or gone. Cmd+X with one item chosen cuts it, as it cut several.
+Test: `paste734`.
