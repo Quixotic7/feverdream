@@ -759,11 +759,11 @@ const lackWords = (lost) => lost.length ? " " + lost.length + (lost.length === 1
 // The loop's bars as sound (docs/M0-AUDIT.md 732): played from bar 1 by a second engine, so what rings into them is in them, and only their own frames kept: no tail. To a file:
 // the way out, stereo, at full level. To an audio track: what every track and return gives the master, before the master's effects, in the one channel such a track plays, as loud as
 // the two were. What was asked for is held here as it was asked (q), so a loop moved or another project opened meanwhile changes nothing of it
-const OUTLATE = 64, RENDER_WS = 23 * 1048576;           // the way out is that many frames late (core/core.h FD_OUT_LATE); the longest message a host takes is 24 megabytes (plat/net/net.c)
+const OUTLATE = 64, HOST_TAKES = 24 * 1048576 - 4096;    // the way out is that many frames late (core/core.h FD_OUT_LATE); the longest message a host takes (plat/net/net.c MSG_MAX), less what goes before the sound: the one place this page holds it
 let renderQ = null;                                     // asked for, its project's text not here yet: { to, a, n, t, fresh, proj, name, since }
 function renderAsk(q) {
   if (rendering || (renderQ && performance.now() - renderQ.since < 10000)) return say("A RENDER IS ALREADY BEING MADE. ESC, OR THE FILE MENU, CALLS IT OFF.");
-  if (engine && q.to === "track" && secOf(q.n) * 44100 * 4 > RENDER_WS) return say("THAT IS MORE SOUND THAN " + engineName() + " TAKES IN ONE PIECE: UP TO " + Math.floor(RENDER_WS / 176400) + " SECONDS. MAKE THE LOOP SHORTER, OR RENDER IT TO A WAV FILE.");
+  if (engine && q.to === "track" && secOf(q.n) * 44100 * 4 > HOST_TAKES) return say("THAT IS MORE SOUND THAN " + engineName() + " TAKES IN ONE PIECE: UP TO " + Math.floor(HOST_TAKES / 176400) + " SECONDS. MAKE THE LOOP SHORTER, OR RENDER IT TO A WAV FILE.");
   renderQ = { ...q, proj, name: stretchName(q.a, q.n), since: performance.now() };
   say("RENDERING " + renderQ.name + "...");
   node.port.postMessage({ save: "render" });
@@ -790,10 +790,10 @@ async function renderFrames({ x, run, song }, q, words, sink = null) {
   }
   return { L, R, peak, all, n };
 }
-function oneChannel({ L, R, all }) {                    // the two as one, as loud as they were: a sound far to one side loses half its loudness in the sum, and gets it back (at most twice as high)
+function oneChannel({ L, R, all }) {                    // the two as one, as loud as they were: a sound far to one side loses half its loudness in the sum, and gets it back; at most four times as high, so what all but cancels is not blown up
   const M = new Float32Array(L.length); let one = 0;
   for (let i = 0; i < M.length; i++) { M[i] = (L[i] + R[i]) / 2; one += 2 * M[i] * M[i]; }
-  const g = one > 0 ? Math.min(2, Math.sqrt(all / one)) : 1;
+  const g = one > 0 ? Math.min(4, Math.sqrt(all / one)) : 1;
   for (let i = 0; i < M.length; i++) M[i] *= g;
   return M;
 }
@@ -830,10 +830,10 @@ function renderLand(q, M, bpm, many, lack) {            // the sound onto its tr
   if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ". NOTHING WAS PUT ON THE TRACK.");
   if (Math.abs(S.state[1] - bpm) > 0.01) return say("THE TEMPO WAS CHANGED WHILE " + q.name + (many ? " WERE" : " WAS") + " RENDERED: THE SOUND NO LONGER FITS. RENDER AGAIN.");
   if (q.fresh ? tr(t).type !== 4 : tr(t).type !== 3) return no(q.fresh ? "TRACK " + (t + 1) + " IS NOT EMPTY ANY MORE." : trackName(t) + " IS NOT AN AUDIO TRACK ANY MORE.");
-  const lay = () => audioInto(t, { c: -1, why: "line", at: q.a }, q.name, (place) => putSound(t, place, M, q.name), "") && Object.assign(proj.layWaits[proj.layWaits.length - 1], { then: (w) => {
+  const lay = () => audioInto(t, { c: -1, why: "line", at: q.a, join: q.fresh ? 1 : 0 }, q.name, (place) => putSound(t, place, M, q.name), "") && Object.assign(proj.layWaits[proj.layWaits.length - 1], { then: (w) => {
     const k = arrParse()[t].filter((i) => i.at >= q.a && i.own).sort((a, b) => a.at - b.at).slice(0, w.ans.result);
-    itemsLetGo(); if (k[0]) { arrShow(t, k[0]); auUsed(t, k[0].clip); ui.tab = 1; }
-    say(q.name + (many ? " ARE" : " IS") + " ONE SOUND ON " + trackName(t) + (k.length > 1 ? ", IN " + k.length + " CLIPS" : "") + ". MUTE OR CUT THE CLIPS IT WAS MADE FROM, OR YOU HEAR THEM TWICE." + lack);
+    manySet(k.map((i) => ({ t, at: i.at }))); if (k[0]) { auUsed(t, k[0].clip); ui.tab = 1; }
+    say(q.name + (many ? " ARE" : " IS") + " ONE SOUND ON " + trackName(t) + (k.length > 1 ? ", IN " + k.length + " CLIPS" : "") + ", IN ONE CHANNEL. MUTE OR CUT THE CLIPS IT WAS MADE FROM, OR YOU HEAR THEM TWICE." + lack);
   } });
   gest.begin();
   if (!q.fresh) return void lay();

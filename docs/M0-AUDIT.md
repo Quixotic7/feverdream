@@ -19772,7 +19772,7 @@ Test: `lists730`.
 By a second engine that plays the song from bar 1, as FILE > EXPORT does, so what rings into the bars is in them; only the loop's frames are kept, exactly as many as it is long. Mutes and solos count.
 - To a WAV file: the way out, at full level, stereo, 16 bits, named by the project and the bars. The way out is 64 frames late (its limiter looks ahead): taken off, so the file begins on its bar.
 - To an audio track: what the eight tracks and the two returns give the master, before its effects. Such a track plays one channel, so the two are made one, and as loud as they were: a sound far to one side gets back what the sum takes from it, at most
-  twice as high. Measured with both tracks at the left and at full level: within 0.03 dB. The numbers are kept as they are, also over full scale: nothing is cut off. The clip is named BARS 5-8, chosen, its sound open below. Over sixteen bars it is
+  four times as high. Measured with both tracks at the left and at full level: within 0.03 dB. The numbers are kept as they are, also over full scale: nothing is cut off. The clip is named BARS 5-8, chosen, its sound open below. Over sixteen bars it is
   several clips end to end, as any long sound is (565).
 - What was asked for is held as it was asked: the loop moved changes nothing; another project opened, a tempo changed or the track made another kind meanwhile, and nothing is put anywhere, in words. A file is saved all the same.
 - Over four minutes: refused for a track. Esc or the FILE menu calls it off. Silence is not laid or saved.

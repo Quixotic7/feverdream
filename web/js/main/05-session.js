@@ -748,7 +748,7 @@ function audioInto(t, spot, name, put, path = "") {
   proj.layWaits.push(q); layAsk(q);
   return true;
 }
-function layAsk(q) { const s0 = sentId; q.again = 0; send("w_audiolay", q.t, q.spot.c, q.spot.at | 0, q.place); if (sentId !== s0) q.id = sentId; }
+function layAsk(q) { const s0 = sentId; q.again = 0; send("w_audiolay", q.t, q.spot.c, q.spot.at | 0, q.place, q.spot.join); if (sentId !== s0) q.id = sentId; }
 function layAnswer(a) {                                 // the engine's answer to one of them: done, how many clips play it; 0: not read yet; refused: its words are said as any refusal's
   const i = proj.layWaits.findIndex((q) => q.id && q.id === a.id); if (i < 0) return;
   const q = proj.layWaits[i]; q.id = 0;

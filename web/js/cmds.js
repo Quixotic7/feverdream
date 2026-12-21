@@ -109,7 +109,8 @@ export const CALLS = {
   w_grab: ["GRAB", (t, slot, bars) => F(t, -1, slot, bars)],
   w_trackcol: ["TRACK_COLOUR", (t, col) => F(t, -1, col)],      // track t's colour, 0 to 7 in the Move's order; -1 its default, its number's
   w_projcol: ["PROJECT_COLOUR", (col) => F(-1, -1, col)],
-  w_audiolay: ["AUDIO_LAY", (t, c, at, place) => F(t, c, at, place)],      // the sound in a place into clip c, or (c -1) on the timeline from sixteenth at (565)
+  w_audiolay: ["AUDIO_LAY", (t, c, at, place, join = 0) => F(t, c, at, place, join ? 1 : 0)],     // join: one step of undo with the track made an audio track just before the sound, too (732)
+       // the sound in a place into clip c, or (c -1) on the timeline from sixteenth at (565)
   w_audioclip: ["AUDIO_CLIP", (t, c, part, slot, v) => F(t, c, part, slot, 0, v)],
   w_audiotrim: ["AUDIO_CLIP", (t, c, as, ae, len) => F(t, c, 3, Math.round(ae * 16777216), len, as)],      // the stretch from as to ae of the sound (past 1: silence), len steps long, at once (590)
   // a preset into track t: a synth's makes it the track's instrument; an effect's goes into the effect at place at, or with at -1 is added
