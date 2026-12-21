@@ -6,6 +6,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+  // opened from an iPad's Home Screen: iPadOS draws its status bar over the page there, so the page is told the safe area
+  // and keeps below it (docs/M0-AUDIT.md 701). Not in a browser's tab, and not on a phone.
+  if ((navigator.standalone === true || matchMedia("(display-mode: standalone)").matches) && Math.min(screen.width, screen.height) >= 600) {
+    document.documentElement.classList.add("home");
+    document.querySelector("meta[name=viewport]").content += ", viewport-fit=cover";
+  }
+</script>
 <title>Feverdream</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0f1219; overflow: hidden; }
@@ -15,10 +23,17 @@
   input, textarea { -webkit-user-select: text; user-select: text; }      /* (a name or a search is still typed) */
   /* drawn once in chunky dots, shown at two points a dot: js/main.js sizes it to fill the window */
   #screen { image-rendering: pixelated; display: block; touch-action: none; outline: none; }
+  /* a Home Screen app: the page begins just below the status bar, and an opaque strip of the page's own colour, fixed
+     there and taking the touches, lies behind the bar, so that nothing under it is drawn to be blurred */
+  #edge { display: none; }
+  .home { --top: env(safe-area-inset-top, 0px); }
+  .home body { box-sizing: border-box; padding: var(--top) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+  .home #edge { display: block; position: fixed; z-index: 1; top: 0; left: 0; right: 0; height: var(--top); background: #0f1219; touch-action: none; }
   #words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>
 </head>
 <body>
+<div id="edge" aria-hidden="true"></div>
 <canvas id="screen" width="640" height="400" tabindex="0" aria-label="Feverdream"></canvas>
 <!-- what the screen says, for a screen reader: the status line, as it changes -->
 <p id="words" role="status" aria-live="polite"></p>

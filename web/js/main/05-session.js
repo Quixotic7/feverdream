@@ -999,6 +999,7 @@ function arrWheelZoom(dy, at, ax) {
   arrZoomAt(arrWheel.f, at, ax);
   clearTimeout(arrWheel.t); arrWheel.t = setTimeout(() => { const w = arrWheel; arrWheel = null; if (w) arrZoomEnd(w.bw0); }, 300);
 }
+const pinchTip = (where) => lastPtr === "mouse" ? "" : ". Pinch two fingers anywhere over " + where + " to zoom too";      // (told to a finger alone, 700)
 const posWords = (p) => "bar " + (Math.floor(p / 16) + 1) + (p % 16 ? ", sixteenth " + (p % 16 + 1) : "");
 function pickIs(what) { lastPick = what; }
 let lastPick = "";                                     // what a press or a list's row chose last, where Delete looks first: "point" (a timeline lane's point), "item" (a timeline item), or "" (the design session's P1, P2: docs/M0-AUDIT.md 358)
@@ -1578,7 +1579,7 @@ function drawArrange() {
   if (loopRows.length) for (const h of hits) if (h.y === SY && h.h === LSH && h.x >= ox + gx - 1 && !h.menu && (h.tip || "").length) h.menu = () => openMenu(mouse.x, mouse.y, "THE LOOP", loopRows);
   const zStart = (p) => (arrZ0 = { bw: BWD, at: (p.x - ox - gx + arrX) / BWD }), zDrag = (d, z0) => arrZoomAt(z0.bw * Math.exp(-d.dy * 0.02), z0.at, mouse.x - ox - gx);
   const zEnd = () => { const z0 = arrZ0; arrZ0 = null; if (z0) arrZoomEnd(z0.bw); };
-  hit(gx, RY, gw - 132, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" : "",
+  hit(gx, RY, gw - 132, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" + pinchTip("the timeline") : "",
     start: zStart, drag: zDrag, end: zEnd, click: (p) => send("w_arrseek16", asnap(posAt(p))), ...(loopRows.length ? { menu: () => openMenu(mouse.x, mouse.y, "THE LOOP", loopRows) } : {}) });
   const boxPos = (mx) => Math.max(0, (mx - ox - gx + Math.round(arrX)) / pw);      // (a box's edges: anywhere, off the grid)
   const clip0 = clipTo({ x: gx, y: top, w: gw, h: room });      // the rows: clipped to their room, which scrolls (528)
@@ -1688,7 +1689,9 @@ function drawArrange() {
   const pan = { start: () => [arrX, proj.arrY], drag: (d, v0) => { arrX = v0[0] - d.dx; proj.arrY = v0[1] - d.dy; } };      // the middle button, or two fingers: both ways (557)
   hits.push({ x: ox, y: top, w: gx, h: room, wheel: (dx, dy) => { proj.arrY += dy; }, pan });      // the track list: the wheel scrolls the rows up and down (answer 16)
   const atX = () => (mouse.x - ox - gx + arrX) / BWD;     // (the time under the pointer, in bars)
-  hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else if (e && e.shiftKey) arrX += dy; else proj.arrY += dy; }, pan });      // the timeline, Live's way: the wheel scrolls the rows; with Shift, or sideways, it moves time (557)
+  // two fingers pinched over the timeline, its rows, lanes, ruler or loop strip (700): the time zooms, and the bar and the row that were under the fingers stay under them
+  const pinch = { start: (x, y) => ({ bw: BWD, at: (x - ox - gx + arrX) / BWD, row: y + proj.arrY }), to: (v, k, x, y) => { arrZoomAt(v.bw * k, v.at, x - ox - gx); proj.arrY = v.row - y; }, end: (bw0) => arrZoomEnd(bw0) };
+  hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else if (e && e.shiftKey) arrX += dy; else proj.arrY += dy; }, pan, pinch });      // the timeline, Live's way: the wheel scrolls the rows; with Shift, or sideways, it moves time (557)
   hits.push({ x: ox + gx, y: RY, w: gw - 132, h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
     pan: { cursor: "move", start: () => zStart(mouse), drag: zDrag, end: zEnd } });
 }

@@ -249,9 +249,17 @@ function drawAll(ts) {
 // passes 800 dots high); on a window too small for 640 x 412 dots at that size, the dots shrink until they fit. The
 // boot screen is a picture 512 dots across with a frame round it (256 on a small window), so its dots are as large
 // as the window allows.
+// As a Home Screen app on an iPad (web/index.html sets the class "home") the page keeps off the display's edges, the
+// status bar's strip above all: the body is padded by the safe area there, and the room is what is left (701). Anywhere
+// else there is no padding, and the window is the room.
+function homeEdges() {
+  if (!document.documentElement.classList.contains("home")) return [0, 0];
+  const q = getComputedStyle(document.body), n = (v) => parseFloat(v) || 0;
+  return [n(q.paddingLeft) + n(q.paddingRight), n(q.paddingTop) + n(q.paddingBottom)];
+}
 let SS = 1;                                             // the canvas's pixels a dot
 function fit() {
-  const iw = innerWidth, ih = innerHeight, dpr = devicePixelRatio || 1, boot = view === "boot" || !S;
+  const [mw, mh] = homeEdges(), iw = innerWidth - mw, ih = innerHeight - mh, dpr = devicePixelRatio || 1, boot = view === "boot" || !S;
   PHONE = !boot && iw < 600 && ih > iw;                 // a phone held upright: its own layout, 260 dots across
   if ((PHONE || boot) && zoom.z !== 1) setZoom(1, 0, 0);     // (the desk's layout pinched larger: not on these)
   SY = PHONE ? 56 : 24;
@@ -283,8 +291,9 @@ const under = (p, f) => [...hits].reverse().find((r) => f(r) && p.x >= r.x && p.
 // - a small thing answers a finger that lands just beside it.
 // A second finger held down while the first works is Cmd (snapping, more layers for a carried pad). Two fingers put
 // down together: a tap opens the list of the thing under the first, with Alt's actions in it (REMOVE LOCK); moved,
-// they scroll the view under them; pinched, on the desk's layout, they zoom the whole screen, and moved while zoomed
-// they move round it. A second two-finger tap soon after zooms back out.
+// they scroll the view under them. Pinched, on the desk's layout, they zoom the time of what the pinch began over, the
+// timeline's or the notes' (a hit's own `pinch`), else the whole screen (700): settled where it begins, until both are up.
+// Moved while the screen is zoomed they move round it. A second two-finger tap soon after zooms the screen back out.
 let lastPtr = "mouse";
 const fingers = new Map();                              // the fingers down: pointer id -> where, in the window's points
 let two = null, cmdFinger = -1, lastTwoTap = 0;
@@ -305,11 +314,13 @@ function setZoom(z, tx, ty) {
   cv.style.transform = z === 1 ? "" : "translate(" + zoom.tx + "px," + zoom.ty + "px) scale(" + z + ")";
 }
 function twoMid() { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) }; }
+function dotsAt(m) { const r = cv.getBoundingClientRect(); return [(m.x - r.left) * FW / r.width, (m.y - r.top) * H / r.height]; }      // a place in the window, in the screen's dots and parts of one
 function touchDown(e) {                                 // true: this finger is not a press of its own
   if (e.pointerType !== "touch") return false;
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 1) return false;
   try { cv.setPointerCapture(e.pointerId); } catch {}
+  if (two && two.time && fingers.size === 2) { two.m0 = twoMid(); two.tv = two.tz.start(...dotsAt(two.m0)); two.seen = null; }      // (one finger lifted and put back: the same pinch goes on from there, with no jump)
   if (fingers.size > 2 || two || cmdFinger >= 0) return true;      // a third finger is not heard
   if (drag && drag.finger && (drag.moved || performance.now() - drag.t0 > 250)) {     // the first is at work already: this one is Cmd, held
     cmdFinger = e.pointerId; cmdHeld = true; mods.cmd = true;
@@ -321,8 +332,10 @@ function touchDown(e) {                                 // true: this finger is 
   const m = twoMid(), p = at({ clientX: m.x, clientY: m.y }), rc = cv.getBoundingClientRect();
   // the views under them that can be carried, the front one first: one that cannot move (it all fits) passes them to the one behind
   const views = [...hits].reverse().filter((q) => q.pan && p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h), wheel = views.length ? null : hits.filter((q) => q.wheel && p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];
+  const tzHit = PHONE || menu ? null : under(p, (q) => q.pinch);      // what a pinch begun here zooms the time of; none: the whole screen (700)
   two = { t0: performance.now(), m0: m, last: m, moved: false, pinch: false, p0, views, vi: 0, base: m, v0: views.length ? views[0].pan.start() : 0, wheel,
-    z0: zoom.z, tx0: zoom.tx, ty0: zoom.ty, ox: rc.left - zoom.tx, oy: rc.top - zoom.ty };
+    tz: tzHit ? tzHit.pinch : null, tv: null, bw0: 0, time: false, z0: zoom.z, tx0: zoom.tx, ty0: zoom.ty, ox: rc.left - zoom.tx, oy: rc.top - zoom.ty };
+  if (two.tz) { two.tv = two.tz.start(...dotsAt(m)); two.bw0 = two.tv.bw; }
   return true;
 }
 function touchMove(e) {                                 // true: this move is the gesture's, not a drag's
@@ -335,10 +348,11 @@ function touchMove(e) {                                 // true: this move is th
   if (two.seen.size < 2) return true;                   // both fingers' moves, as one step: one a little ahead of the other is not a pinch
   two.seen.clear();
   const m = twoMid(), spread = Math.abs(m.d - two.m0.d), went = Math.hypot(m.x - two.m0.x, m.y - two.m0.y);
-  if (!two.moved && (spread > 24 || went > 10)) { two.moved = true; two.pinch = !PHONE && (zoom.z > 1 || spread > went); }
+  if (!two.moved && (spread > 24 || went > 10)) { two.moved = true; two.time = !!two.tz && spread > went; two.pinch = !PHONE && (zoom.z > 1 || spread > went); }
   if (!two.moved) return true;
-  if (two.pinch) {                                      // the screen's point under the fingers stays under them
-    const z = Math.max(1, Math.min(4, two.z0 * m.d / two.m0.d)), cx = (two.m0.x - two.ox - two.tx0) / two.z0, cy = (two.m0.y - two.oy - two.ty0) / two.z0;
+  if (two.time) two.tz.to(two.tv, m.d / two.m0.d, ...dotsAt(m));      // the timeline's or the notes' time (700)
+  else if (two.pinch) {                                 // the screen's point under the fingers stays under them
+    const z = Math.max(1, Math.min(4, two.tz ? two.z0 : two.z0 * m.d / two.m0.d)), cx = (two.m0.x - two.ox - two.tx0) / two.z0, cy = (two.m0.y - two.oy - two.ty0) / two.z0;
     setZoom(z, m.x - two.ox - cx * z, m.y - two.oy - cy * z);
   } else {                                              // the view under them is carried along, as the middle button carries it
     const k = FW / cv.getBoundingClientRect().width;
@@ -361,6 +375,7 @@ function touchUp(e, cancelled) {                        // true: this lift ends 
   if (!two) return false;
   if (!fingers.size) {
     const t = performance.now();
+    if (two.time) two.tz.end(two.bw0);                  // (kept, and said, as the ruler's drag is at its end)
     if (!two.moved && !cancelled && t - two.t0 < 400) {
       if (zoom.z > 1 && t - lastTwoTap < 450) { setZoom(1, 0, 0); listLetGo(); lastTwoTap = 0; }
       else { lastTwoTap = t; if (S && view === "main" && !edit) { mouse = two.p0; openListAt(two.p0); } }
@@ -818,6 +833,7 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("keyup", (e) => { const h = held.get(e.code || e.key); if (h) { held.delete(e.code || e.key); handUp(h[0], h[1]); send("w_pad", h[0], h[1], 0); } });
 addEventListener("resize", fit);
+if (document.documentElement.classList.contains("home")) new ResizeObserver(() => fit()).observe(document.body);      // (the safe area may change a moment after the window has: the iPad turned, 701)
 fit();
 requestAnimationFrame(frame);
 

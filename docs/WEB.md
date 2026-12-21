@@ -50,9 +50,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 
 `?fresh&vol=0&selftest` gives the page `window.fdSelfTest`: one check a function, each answering an object with `ok`
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
-without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541`, `menu542`, `zoom556`, `pan557`, `colour558`, `colour559`, `tall560`, `sound561`, `sess564`, `drop565`, `top567`, `audio574`, `render579`, `many587`, `four588`, `rows592`, `record593`, `other600`, `shut605`, `audio604`, `file606`, `safe607`, `names608`, `keys608`, `lost617`, `zip634` and `fault635`, in the order they are
+without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541`, `menu542`, `zoom556`, `pan557`, `colour558`, `colour559`, `tall560`, `sound561`, `sess564`, `drop565`, `top567`, `audio574`, `render579`, `many587`, `four588`, `rows592`, `record593`, `other600`, `shut605`, `audio604`, `file606`, `safe607`, `names608`, `keys608`, `lost617`, `zip634`, `fault635`, `pinch700` and `home701`, in the order they are
 written in `web/js/main/09-selftest.js`, then `strips()` (the order of `stKeepNames` there); a change lands when two
-such runs, one after the other on one freshly loaded page, both pass, 93 of 93, every `restored.ok` true.
+such runs, one after the other on one freshly loaded page, both pass, 95 of 95, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -69,10 +69,10 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
    (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 93 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+5. With `Runtime.evaluate`, run the 95 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 93 takes about 7 minutes.
+A run of the 95 takes about 7 minutes.
 
 ## How it is built
 
@@ -195,7 +195,11 @@ the pointer stays under it. The wheel over a ruler zooms too (sideways, it moves
 held it zooms anywhere over the arranger's timeline or the clip editor's notes; without, over the notes it scrolls, and
 over the timeline it scrolls the rows up and down, with Shift, or turned sideways, it moves along the time (Live's way,
 557). The middle button dragged over the timeline or the track list, or two fingers there, carry both ways; over the
-ruler the middle button zooms and moves along. Another project opened begins at the top of the rows. A
+ruler the middle button zooms and moves along. On the desk's layout two fingers pinched over the timeline (its rows,
+lanes, ruler or loop strip) or over the notes or their ruler zoom that time, what is under the fingers staying under
+them, also as they move along; pinched anywhere else, the track list and the notes' keys included, they zoom the whole
+screen. What a pinch zooms is settled where it begins, until both fingers are up; two fingers tapped twice put the
+screen back (700). A finger's rulers say so in the Info box. Another project opened begins at the top of the rows. A
 click on a ruler does what it did, and the clip editor's loop marks are still dragged where they stand. The arranger:
 a bar any whole number of dots wide from 12 until one bar fills the timeline (never under 96), kept by the page; `-` and
 `+` go to the next of 12, 24, 48 and 96, and past 96 `+` goes to the bar that fills the view; the project keeps the nearest of those, from which a project opened or a page loaded starts. The clip editor: a
@@ -313,6 +317,10 @@ devices, sixteen steps, and pads or the notes of the key to play) and NOTES (the
 
 **Playing it.** The keys A to K, MIDI keyboards (under the MOVE button, where the browser has Web MIDI), record,
 a metronome, undo and redo for clip edits.
+
+**On an iPad's Home Screen.** Added there from Safari and opened from it, the page has no browser round it, and iPadOS
+draws its status bar over the top. The page then begins just below the bar, and a strip of the page's own colour lies
+behind it (701). In a browser's tab, on the desk and on a phone nothing is different.
 
 ## What is not there yet
 

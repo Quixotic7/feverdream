@@ -4846,6 +4846,7 @@ function arrWheelZoom(dy, at, ax) {
   arrZoomAt(arrWheel.f, at, ax);
   clearTimeout(arrWheel.t); arrWheel.t = setTimeout(() => { const w = arrWheel; arrWheel = null; if (w) arrZoomEnd(w.bw0); }, 300);
 }
+const pinchTip = (where) => lastPtr === "mouse" ? "" : ". Pinch two fingers anywhere over " + where + " to zoom too";      // (told to a finger alone, 700)
 const posWords = (p) => "bar " + (Math.floor(p / 16) + 1) + (p % 16 ? ", sixteenth " + (p % 16 + 1) : "");
 function pickIs(what) { lastPick = what; }
 let lastPick = "";                                     // what a press or a list's row chose last, where Delete looks first: "point" (a timeline lane's point), "item" (a timeline item), or "" (the design session's P1, P2: docs/M0-AUDIT.md 358)
@@ -5425,7 +5426,7 @@ function drawArrange() {
   if (loopRows.length) for (const h of hits) if (h.y === SY && h.h === LSH && h.x >= ox + gx - 1 && !h.menu && (h.tip || "").length) h.menu = () => openMenu(mouse.x, mouse.y, "THE LOOP", loopRows);
   const zStart = (p) => (arrZ0 = { bw: BWD, at: (p.x - ox - gx + arrX) / BWD }), zDrag = (d, z0) => arrZoomAt(z0.bw * Math.exp(-d.dy * 0.02), z0.at, mouse.x - ox - gx);
   const zEnd = () => { const z0 = arrZ0; arrZ0 = null; if (z0) arrZoomEnd(z0.bw); };
-  hit(gx, RY, gw - 132, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" : "",
+  hit(gx, RY, gw - 132, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" + pinchTip("the timeline") : "",
     start: zStart, drag: zDrag, end: zEnd, click: (p) => send("w_arrseek16", asnap(posAt(p))), ...(loopRows.length ? { menu: () => openMenu(mouse.x, mouse.y, "THE LOOP", loopRows) } : {}) });
   const boxPos = (mx) => Math.max(0, (mx - ox - gx + Math.round(arrX)) / pw);      // (a box's edges: anywhere, off the grid)
   const clip0 = clipTo({ x: gx, y: top, w: gw, h: room });      // the rows: clipped to their room, which scrolls (528)
@@ -5535,7 +5536,9 @@ function drawArrange() {
   const pan = { start: () => [arrX, proj.arrY], drag: (d, v0) => { arrX = v0[0] - d.dx; proj.arrY = v0[1] - d.dy; } };      // the middle button, or two fingers: both ways (557)
   hits.push({ x: ox, y: top, w: gx, h: room, wheel: (dx, dy) => { proj.arrY += dy; }, pan });      // the track list: the wheel scrolls the rows up and down (answer 16)
   const atX = () => (mouse.x - ox - gx + arrX) / BWD;     // (the time under the pointer, in bars)
-  hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else if (e && e.shiftKey) arrX += dy; else proj.arrY += dy; }, pan });      // the timeline, Live's way: the wheel scrolls the rows; with Shift, or sideways, it moves time (557)
+  // two fingers pinched over the timeline, its rows, lanes, ruler or loop strip (700): the time zooms, and the bar and the row that were under the fingers stay under them
+  const pinch = { start: (x, y) => ({ bw: BWD, at: (x - ox - gx + arrX) / BWD, row: y + proj.arrY }), to: (v, k, x, y) => { arrZoomAt(v.bw * k, v.at, x - ox - gx); proj.arrY = v.row - y; }, end: (bw0) => arrZoomEnd(bw0) };
+  hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else if (e && e.shiftKey) arrX += dy; else proj.arrY += dy; }, pan, pinch });      // the timeline, Live's way: the wheel scrolls the rows; with Shift, or sideways, it moves time (557)
   hits.push({ x: ox + gx, y: RY, w: gw - 132, h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
     pan: { cursor: "move", start: () => zStart(mouse), drag: zDrag, end: zEnd } });
 }
@@ -11390,6 +11393,85 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.fault635Result = out; console.log("A PART THAT BREAKS OFF page check", JSON.stringify(out));
     return out;
   },
+  // Two fingers pinched (docs/M0-AUDIT.md 700): over the timeline (its rows, ruler and loop strip) the song's time zooms and over a clip's notes and their ruler
+  // the notes' time does, what was under the fingers staying under them as they move; over the track lists, and anywhere else, the whole screen. Settled where it
+  // begins, until both fingers are up; with the screen zoomed too; two fingers moved without a pinch still scroll; no step of undo. -> fdSelfTest.pinch700Result
+  pinch700: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), heard = () => (flash && flash.text) || "", ptr0 = lastPtr, bop = ui.bopen, y0 = proj.arrY, x0 = arrX;
+    // the fingers are put at places in the window, so a screen zoomed meanwhile does not move them
+    const F = (id, type, q) => cv.dispatchEvent(new PointerEvent(type, { clientX: q[0], clientY: q[1], button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: id, pointerType: "touch", isPrimary: id === 71, bubbles: true }));
+    const win = (x, y) => { const r = cv.getBoundingClientRect(); return [r.left + x * r.width / FW, r.top + y * r.height / H]; };
+    const down = (a, b) => { F(71, "pointerdown", a); F(72, "pointerdown", b); }, up = async () => { F(71, "pointerup", [0, 0]); F(72, "pointerup", [0, 0]); await wait(300); frame1(); };
+    const move = (a, b, c, d, n = 10) => { for (let i = 1; i <= n; i++) { const at = (p, q) => [p[0] + (q[0] - p[0]) * i / n, p[1] + (q[1] - p[1]) * i / n]; F(71, "pointermove", at(a, c)); F(72, "pointermove", at(b, d)); frame1(); } };
+    // a pinch about m, from g to h points between the fingers, its middle carried by (dx, dy): a long way, once they are apart
+    const pinch = async (m, g, h, dx = 0, dy = 0, mid = null) => { const a = [m[0] - g / 2, m[1]], b = [m[0] + g / 2, m[1]]; down(a, b); if (Math.abs(dx) > 70) move(a, b, [m[0] - h / 2, m[1]], [m[0] + h / 2, m[1]]); move(Math.abs(dx) > 70 ? [m[0] - h / 2, m[1]] : a, Math.abs(dx) > 70 ? [m[0] + h / 2, m[1]] : b, [m[0] + dx - h / 2, m[1] + dy], [m[0] + dx + h / 2, m[1] + dy]); if (mid) mid(); await up(); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    setZoom(1, 0, 0); ui.bopen = false; ui.abwd = 40; setArrange(true); send("w_arrgrid", 0, 1); await wait(500); frame1(); frame1();
+    const k = () => cv.getBoundingClientRect().width / FW, gx = () => TOPX + TLW, atA = (wx) => (dotsAt({ x: wx, y: 0 })[0] - gx() + arrX) / BWD, from = () => { ui.abwd = 40; arrX = 400; frame1(); }, px = gx() + 260;
+    // the rows, the ruler, the loop strip: the bar under the fingers stays, carried along too
+    for (const [n, y] of [["rows", SY + LSH + HEAD + 20], ["ruler", SY + LSH + 5], ["strip", SY + 4]]) {
+      from(); const m = win(px, y), t0 = atA(m[0]); let held = 0;
+      await pinch(m, 100, 220, 60, 0, () => { held = atA(m[0] + 60); });
+      out[n] = BWD > 70 && ui.abwd === BWD && Math.abs(held - t0) < 2 / BWD && Math.abs(atA(m[0] + 60) - t0) < 2 / BWD && zoom.z === 1;
+      out[n + "Said"] = heard() === "A BAR IS " + BWD + " DOTS WIDE." && zoomI() === arrZStep();
+    }
+    { from(); ui.abwd = 80; frame1(); const m = win(px, SY + LSH + HEAD + 20), t0 = atA(m[0]); await pinch(m, 240, 130); out.rowsOut = BWD < 50 && BWD > 40 && Math.abs(atA(m[0]) - t0) < 2 / BWD; }
+    { from(); const m = win(px, SY + LSH + HEAD + 20); await pinch(m, 60, 3000); out.most = BWD === arrZMax(); from(); await pinch(m, 300, 6); out.least = BWD === 12; }
+    // two fingers moved without a pinch: the view is carried, nothing zooms
+    { from(); const m = win(px, SY + LSH + HEAD + 20); await pinch(m, 100, 100, -80, 0); out.scrolls = BWD === 40 && Math.abs(arrX - 400 - 80 / k()) < 3 && zoom.z === 1; }
+    // settled where it begins: carried out over the track list it is the time still; begun over the track list, the screen
+    { from(); const m = win(gx() + 90, SY + LSH + HEAD + 20), out0 = win(gx() - 60, 0)[0] - m[0]; await pinch(m, 100, 200, out0, 0); out.settledTime = BWD > 60 && zoom.z === 1; }
+    { from(); const m = win(gx() - 70, SY + LSH + HEAD + 20), t = win(px, 0)[0] - m[0]; await pinch(m, 90, 190, t, 0); out.settledScreen = zoom.z > 1.5 && BWD === 40; }
+    // the screen zoomed: over the timeline the time zooms still, and moved without a pinch the screen moves round, as large as it was
+    { const z = zoom.z; setZoom(z, -200, 0); from(); const r = cv.getBoundingClientRect(), m = [Math.max(r.left + 400, win(px, 0)[0]), win(0, SY + LSH + HEAD + 20)[1]], t0 = atA(m[0]); await pinch(m, 100, 200); out.zoomedTime = BWD > 60 && zoom.z === z && Math.abs(atA(m[0]) - t0) < 2 / BWD;
+      const tx = zoom.tx, b = BWD; await pinch(m, 100, 100, -50, 0); out.zoomedMoves = zoom.z === z && BWD === b && Math.abs(zoom.tx - tx + 50) < 2;
+      for (let i = 0; i < 2; i++) { down([m[0] - 50, m[1]], [m[0] + 50, m[1]]); F(71, "pointerup", m); F(72, "pointerup", m); } await wait(100); listLetGo(); out.tapsBack = zoom.z === 1; }
+    // one finger lifted and put back goes on with no jump; a finger left alone does nothing
+    { from(); const m = win(px, SY + LSH + HEAD + 20), a = [m[0] - 50, m[1]], b = [m[0] + 50, m[1]], c = [m[0] + 100, m[1]]; down(a, b); move(a, b, a, c); const bw = BWD; F(72, "pointerup", c); F(71, "pointermove", [a[0] - 90, a[1]]); frame1(); out.oneWaits = BWD === bw && bw > 40;
+      F(72, "pointerdown", [m[0] + 300, m[1]]); F(71, "pointermove", [a[0] - 91, a[1]]); F(72, "pointermove", [m[0] + 301, m[1]]); frame1(); out.noJump = Math.abs(BWD - bw) < 3; await up(); }
+    // the pointer is a finger's: the ruler says so in the Info box
+    { from(); mouse = { x: px, y: SY + LSH + 5 }; frame1(); lastPtr = "touch"; frame1(); const r = hits.find((q) => q.y === SY + LSH && q.x === gx() && q.click && q.drag); out.told = !!r && r.tip.endsWith("sideways to move along. Pinch two fingers anywhere over the timeline to zoom too"); }
+    // the clip editor's notes and their ruler; its keys at the left: the screen
+    setArrange(false); ui.cw = null;
+    const t = 1, k2 = [...Array(8).keys()].find((q) => q > 0 && !((tr(t).used | madeOf(t)) >> q & 1));
+    newClip(t, k2); await wait(400); select(t, k2); ui.tab = 1; await wait(500); clipEnd(t, k2, 128); await wait(500); ui.cw = 16; frame1(); frame1();
+    const area = () => hits.find((q) => q.pinch), A = area(), atN = (wx) => (dotsAt({ x: wx, y: 0 })[0] - loopGeo.ox - loopGeo.gx) / loopGeo.cw + loopGeo.sx; out.area = !!A;
+    if (A) for (const [n, y] of [["notes", A.y + 40], ["noteRuler", A.y + 4]]) {
+      ui.cw = 16; rollX = 20; frame1(); const m = win(A.x + A.w * 0.5, y), s0 = atN(m[0]); await pinch(m, 100, 200, 40, 0);
+      out[n] = loopGeo.cw > 24 && Math.abs(atN(m[0] + 40) - s0) <= 1 && zoom.z === 1; out[n + "Said"] = heard() === "A STEP IS " + loopGeo.cw + " DOTS WIDE.";
+    }
+    if (A) { ui.cw = 16; rollX = 20; frame1(); const m = win(A.x - 12, A.y + 40), c = loopGeo.cw; await pinch(m, 60, 150); out.keys = zoom.z > 1.5 && loopGeo.cw === c; setZoom(1, 0, 0); }
+    { const m = win(FW / 2, 10); await pinch(m, 80, 200); out.elsewhere = zoom.z > 2; setZoom(1, 0, 0); }
+    // no step of undo: a clip's end was changed last, and one undo takes that back
+    send("w_undo"); await wait(500); frame1(); out.noUndo = Math.max(1, clipOf(model, t, k2).pages | 0) < 8; out.pagesAfter = clipOf(model, t, k2).pages;
+    send("w_clipop", t, k2, 0); await wait(300);
+    ui.cw = null; ui.bopen = bop; lastPtr = ptr0; fingers.clear(); two = null; proj.arrY = y0; arrX = x0; delete ui.abwd; frame1();
+    const want = ["rows", "rowsSaid", "ruler", "rulerSaid", "strip", "stripSaid", "rowsOut", "most", "least", "scrolls", "settledTime", "settledScreen", "zoomedTime", "zoomedMoves", "tapsBack", "oneWaits", "noJump", "told", "area", "notes", "notesSaid", "noteRuler", "noteRulerSaid", "keys", "elsewhere", "noUndo"];
+    out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
+    window.fdSelfTest.pinch700Result = out; console.log("THE PINCH page check", JSON.stringify(out));
+    return out;
+  },
+  // The page as a Home Screen app on an iPad (docs/M0-AUDIT.md 701): in a tab nothing is set aside, by a dot; with the class and a status bar of 24 points the page
+  // begins under it, a strip of the page's own colour lies behind it, and a finger still finds its dot; taken away, all is as it was. -> fdSelfTest.home701Result
+  home701: async () => {
+    const out = {}, root = document.documentElement, edge = document.getElementById("edge"), pads = () => { const c = getComputedStyle(document.body); return [c.paddingTop, c.paddingRight, c.paddingBottom, c.paddingLeft].join(" "); };
+    const rect0 = () => { const r = cv.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, FW, H, SS].join(); };
+    setZoom(1, 0, 0); fit(); const a = rect0(), r = cv.getBoundingClientRect();
+    out.tab = !root.classList.contains("home") && pads() === "0px 0px 0px 0px" && homeEdges().join() === "0,0" && getComputedStyle(edge).display === "none" && !/viewport-fit/.test(document.querySelector("meta[name=viewport]").content);
+    out.middle = Math.abs(r.left * 2 + r.width - innerWidth) < 1.1 && Math.abs(r.top * 2 + r.height - innerHeight) < 1.1;      // (in the middle of the whole window, as before)
+    root.classList.add("home"); root.style.setProperty("--top", "24px");
+    try {
+      fit(); const q = cv.getBoundingClientRect(), e = edge.getBoundingClientRect(), c = getComputedStyle(edge);
+      out.below = q.top >= 24 && q.bottom <= innerHeight + 0.5 && q.left >= -0.5 && q.right <= innerWidth + 0.5 && homeEdges().join() === "0,24"; out.home = [q.top, q.height, FW, H].join();
+      out.strip = e.top === 0 && e.left === 0 && e.width === innerWidth && e.height === 24 && c.position === "fixed" && c.backgroundColor === "rgb(15, 18, 25)" && c.pointerEvents !== "none" && document.elementFromPoint(innerWidth / 2, 12) === edge;
+      out.dots = [[0, 0], [FW >> 1, H >> 1], [FW - 1, H - 1]].every(([x, y]) => { const p = at({ clientX: q.left + (x + 0.5) * q.width / FW, clientY: q.top + (y + 0.5) * q.height / H }); return p.x === x && p.y === y; });
+    } finally { root.classList.remove("home"); root.style.removeProperty("--top"); fit(); }
+    out.back = rect0() === a;
+    const want = ["tab", "middle", "below", "strip", "dots", "back"]; out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
+    window.fdSelfTest.home701Result = out; console.log("THE HOME SCREEN APP page check", JSON.stringify(out));
+    return out;
+  },
   // Cmd+E and Cmd+D (docs/M0-AUDIT.md 608): Cmd+E splits the chosen item at the playhead, only inside it; several at once in one step of undo, those it is not inside left;
   // Cmd+D duplicates the chosen item, several items, the pressed slot's clip; both refused while the arranger is written, and nothing while a name is typed. -> fdSelfTest.keys608Result
   keys608: async () => {
@@ -12955,7 +13037,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -20040,7 +20122,7 @@ function drawClip() {
     const ps = notes.map((n) => n.p), mid = ps.length ? (Math.min(...ps) + Math.max(...ps)) / 2 : 60;
     rollTop = isKit ? 0 : rowOf(Math.round(mid)) - vis / 2;
   }
-  if (play >= 0 && cols < vlen && !drag && (play < Math.round(rollX) || play >= Math.round(rollX) + cols)) rollX = Math.floor(play / cols) * cols;    // follow the playing step
+  if (play >= 0 && cols < vlen && !drag && !(two && two.time) && (play < Math.round(rollX) || play >= Math.round(rollX) + cols)) rollX = Math.floor(play / cols) * cols;    // follow the playing step
   rollTop = Math.max(0, Math.min(rows - vis, rollTop)); rollX = Math.max(0, Math.min(vlen - cols, rollX));
   const top = Math.round(rollTop), sx = Math.round(rollX), gwid = cols * cw, ghei = vis * RH;
   for (let i = 0; i < vis; i++) {                       // the rows: keys, or a kit's pads
@@ -20089,7 +20171,7 @@ function drawClip() {
     noteWheel.f = Math.max(2, Math.min(48, noteWheel.f * Math.exp(-dy * 0.004))); noteWheel.now = noteZoomAt(noteWheel.f, nAt(mouse.x), mouse.x - ox - gx);
     clearTimeout(noteWheel.t); noteWheel.t = setTimeout(() => { const w = noteWheel; noteWheel = null; if (w) noteZoomEnd(w.c0, w.now); }, 300);
   };
-  hit(gx, yg, gwid, RUL, { tip: "Drag up or down to zoom, sideways to move along; double-click to fit the clip", cursor: "move",
+  hit(gx, yg, gwid, RUL, { tip: "Drag up or down to zoom, sideways to move along; double-click to fit the clip" + pinchTip("the notes"), cursor: "move",
     start: nStart, drag: nDrag, end: nEnd, dbl: () => { const c0 = cw; ui.cw = null; noteZoomEnd(c0, cwFit); },
     menu: () => { const st = Math.floor(nAt(mouse.x)); if (st >= lpA && st < lpB) loopMenu(t, c); } });     // (between the loop's marks: its list, 542)
   {   // the loop's two marks, dragged along the ruler, each by bar or by step as the editor's zoom has it (a step under 8 dots wide: by bar; 8 or
@@ -20301,6 +20383,8 @@ function drawClip() {
     pan: { start: () => [rollX, rollTop], drag: (d, v0) => { rollX = v0[0] - d.dx / cw; rollTop = v0[1] - d.dy / RH; } } });
   hits.push({ x: ox + gx, y: yg, w: gwid, h: RUL, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) rollX += dx / cw; else nWheel(dy); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
     pan: { cursor: "move", start: () => nStart(mouse), drag: nDrag, end: nEnd } });
+  // two fingers pinched over the notes or their ruler (700): the notes' time zooms, and the step and the row that were under the fingers stay under them
+  hits.push({ x: ox + gx, y: yg, w: gwid, h: RUL + ghei, pinch: { start: (x, y) => ({ bw: cw, at: (x - ox - gx) / cw + sx, row: top + y / RH }), to: (v, k, x, y) => { noteZoomAt(v.bw * k, v.at, x - ox - gx); rollTop = v.row - y / RH; }, end: (c0) => noteZoomEnd(c0, ui.cw || c0) } });
 }
 // The lanes under a clip's notes: each shows one thing about every step, and its button chooses which. G says where
 // the steps are: n of them, each cw wide from x0 (nothing is drawn left of G.left), the i-th being the clip's step
@@ -20961,9 +21045,17 @@ function drawAll(ts) {
 // passes 800 dots high); on a window too small for 640 x 412 dots at that size, the dots shrink until they fit. The
 // boot screen is a picture 512 dots across with a frame round it (256 on a small window), so its dots are as large
 // as the window allows.
+// As a Home Screen app on an iPad (web/index.html sets the class "home") the page keeps off the display's edges, the
+// status bar's strip above all: the body is padded by the safe area there, and the room is what is left (701). Anywhere
+// else there is no padding, and the window is the room.
+function homeEdges() {
+  if (!document.documentElement.classList.contains("home")) return [0, 0];
+  const q = getComputedStyle(document.body), n = (v) => parseFloat(v) || 0;
+  return [n(q.paddingLeft) + n(q.paddingRight), n(q.paddingTop) + n(q.paddingBottom)];
+}
 let SS = 1;                                             // the canvas's pixels a dot
 function fit() {
-  const iw = innerWidth, ih = innerHeight, dpr = devicePixelRatio || 1, boot = view === "boot" || !S;
+  const [mw, mh] = homeEdges(), iw = innerWidth - mw, ih = innerHeight - mh, dpr = devicePixelRatio || 1, boot = view === "boot" || !S;
   PHONE = !boot && iw < 600 && ih > iw;                 // a phone held upright: its own layout, 260 dots across
   if ((PHONE || boot) && zoom.z !== 1) setZoom(1, 0, 0);     // (the desk's layout pinched larger: not on these)
   SY = PHONE ? 56 : 24;
@@ -20995,8 +21087,9 @@ const under = (p, f) => [...hits].reverse().find((r) => f(r) && p.x >= r.x && p.
 // - a small thing answers a finger that lands just beside it.
 // A second finger held down while the first works is Cmd (snapping, more layers for a carried pad). Two fingers put
 // down together: a tap opens the list of the thing under the first, with Alt's actions in it (REMOVE LOCK); moved,
-// they scroll the view under them; pinched, on the desk's layout, they zoom the whole screen, and moved while zoomed
-// they move round it. A second two-finger tap soon after zooms back out.
+// they scroll the view under them. Pinched, on the desk's layout, they zoom the time of what the pinch began over, the
+// timeline's or the notes' (a hit's own `pinch`), else the whole screen (700): settled where it begins, until both are up.
+// Moved while the screen is zoomed they move round it. A second two-finger tap soon after zooms the screen back out.
 let lastPtr = "mouse";
 const fingers = new Map();                              // the fingers down: pointer id -> where, in the window's points
 let two = null, cmdFinger = -1, lastTwoTap = 0;
@@ -21017,11 +21110,13 @@ function setZoom(z, tx, ty) {
   cv.style.transform = z === 1 ? "" : "translate(" + zoom.tx + "px," + zoom.ty + "px) scale(" + z + ")";
 }
 function twoMid() { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) }; }
+function dotsAt(m) { const r = cv.getBoundingClientRect(); return [(m.x - r.left) * FW / r.width, (m.y - r.top) * H / r.height]; }      // a place in the window, in the screen's dots and parts of one
 function touchDown(e) {                                 // true: this finger is not a press of its own
   if (e.pointerType !== "touch") return false;
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 1) return false;
   try { cv.setPointerCapture(e.pointerId); } catch {}
+  if (two && two.time && fingers.size === 2) { two.m0 = twoMid(); two.tv = two.tz.start(...dotsAt(two.m0)); two.seen = null; }      // (one finger lifted and put back: the same pinch goes on from there, with no jump)
   if (fingers.size > 2 || two || cmdFinger >= 0) return true;      // a third finger is not heard
   if (drag && drag.finger && (drag.moved || performance.now() - drag.t0 > 250)) {     // the first is at work already: this one is Cmd, held
     cmdFinger = e.pointerId; cmdHeld = true; mods.cmd = true;
@@ -21033,8 +21128,10 @@ function touchDown(e) {                                 // true: this finger is 
   const m = twoMid(), p = at({ clientX: m.x, clientY: m.y }), rc = cv.getBoundingClientRect();
   // the views under them that can be carried, the front one first: one that cannot move (it all fits) passes them to the one behind
   const views = [...hits].reverse().filter((q) => q.pan && p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h), wheel = views.length ? null : hits.filter((q) => q.wheel && p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];
+  const tzHit = PHONE || menu ? null : under(p, (q) => q.pinch);      // what a pinch begun here zooms the time of; none: the whole screen (700)
   two = { t0: performance.now(), m0: m, last: m, moved: false, pinch: false, p0, views, vi: 0, base: m, v0: views.length ? views[0].pan.start() : 0, wheel,
-    z0: zoom.z, tx0: zoom.tx, ty0: zoom.ty, ox: rc.left - zoom.tx, oy: rc.top - zoom.ty };
+    tz: tzHit ? tzHit.pinch : null, tv: null, bw0: 0, time: false, z0: zoom.z, tx0: zoom.tx, ty0: zoom.ty, ox: rc.left - zoom.tx, oy: rc.top - zoom.ty };
+  if (two.tz) { two.tv = two.tz.start(...dotsAt(m)); two.bw0 = two.tv.bw; }
   return true;
 }
 function touchMove(e) {                                 // true: this move is the gesture's, not a drag's
@@ -21047,10 +21144,11 @@ function touchMove(e) {                                 // true: this move is th
   if (two.seen.size < 2) return true;                   // both fingers' moves, as one step: one a little ahead of the other is not a pinch
   two.seen.clear();
   const m = twoMid(), spread = Math.abs(m.d - two.m0.d), went = Math.hypot(m.x - two.m0.x, m.y - two.m0.y);
-  if (!two.moved && (spread > 24 || went > 10)) { two.moved = true; two.pinch = !PHONE && (zoom.z > 1 || spread > went); }
+  if (!two.moved && (spread > 24 || went > 10)) { two.moved = true; two.time = !!two.tz && spread > went; two.pinch = !PHONE && (zoom.z > 1 || spread > went); }
   if (!two.moved) return true;
-  if (two.pinch) {                                      // the screen's point under the fingers stays under them
-    const z = Math.max(1, Math.min(4, two.z0 * m.d / two.m0.d)), cx = (two.m0.x - two.ox - two.tx0) / two.z0, cy = (two.m0.y - two.oy - two.ty0) / two.z0;
+  if (two.time) two.tz.to(two.tv, m.d / two.m0.d, ...dotsAt(m));      // the timeline's or the notes' time (700)
+  else if (two.pinch) {                                 // the screen's point under the fingers stays under them
+    const z = Math.max(1, Math.min(4, two.tz ? two.z0 : two.z0 * m.d / two.m0.d)), cx = (two.m0.x - two.ox - two.tx0) / two.z0, cy = (two.m0.y - two.oy - two.ty0) / two.z0;
     setZoom(z, m.x - two.ox - cx * z, m.y - two.oy - cy * z);
   } else {                                              // the view under them is carried along, as the middle button carries it
     const k = FW / cv.getBoundingClientRect().width;
@@ -21073,6 +21171,7 @@ function touchUp(e, cancelled) {                        // true: this lift ends 
   if (!two) return false;
   if (!fingers.size) {
     const t = performance.now();
+    if (two.time) two.tz.end(two.bw0);                  // (kept, and said, as the ruler's drag is at its end)
     if (!two.moved && !cancelled && t - two.t0 < 400) {
       if (zoom.z > 1 && t - lastTwoTap < 450) { setZoom(1, 0, 0); listLetGo(); lastTwoTap = 0; }
       else { lastTwoTap = t; if (S && view === "main" && !edit) { mouse = two.p0; openListAt(two.p0); } }
@@ -21530,6 +21629,7 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("keyup", (e) => { const h = held.get(e.code || e.key); if (h) { held.delete(e.code || e.key); handUp(h[0], h[1]); send("w_pad", h[0], h[1], 0); } });
 addEventListener("resize", fit);
+if (document.documentElement.classList.contains("home")) new ResizeObserver(() => fit()).observe(document.body);      // (the safe area may change a moment after the window has: the iPad turned, 701)
 fit();
 requestAnimationFrame(frame);
 
