@@ -1869,6 +1869,262 @@ static void test_rec_lost(void)
     snprintf(why, sizeof why, "told %d; the row filled while it waited %d, nothing laid %d; a pass of three notes %d, another %d; the session clip untouched %d; the page's bits %d", n0, n1, d3, n2, n3, nn, bits);
     ok("notes that found no room for a clip of their own are not written and are told once a Record pass, to the Move and the page", n1 == n0 + 1 && d3 && n2 == n1 + 1 && n3 == n2 + 1 && nn && bits == (n3 & 7), why);
 }
+/* a REC_TL that waits, and what happens to its track, its bar and its slot meanwhile (beta 26: 681 to 683) */
+static int rtl_wait(int from)                           /* playing, REC_TL asked for on track 2 at sixteenth `from`: the times told so far */
+{
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    until16(from);
+    C(FC_REC_TL, 1, -1, 0, 0, 0, 0);
+    return q_rec_lost();
+}
+static void test_rec_wait(void)
+{
+    char why[900];
+    static fd_tline tl0, tl1;
+    static fd_clip c1;
+    int i, k, n0, d0, r0, bad = 0, len, it, told, on, ex, cl;
+    char *det = why;
+    size_t nd = sizeof why;
+    /* 681: its track taken to its session: nothing of it, no step, told */
+    for (k = 0; k < 3; k++) {
+        int w;
+        rtl_fresh();
+        C(FC_ARR_NEW, 1, -1, 160, 16, 0, 0);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);                 /* (something to redo) */
+        n0 = rtl_wait(4), d0 = u_depth(), r0 = u_redo_depth(), tl0 = P.t[1].tl;
+        if (k == 0)
+            C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
+        else if (k == 1)
+            C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+        else
+            C(FC_STOP_ALL, -1, -1, 0, 0, 0, 0);
+        until16(20);
+        told = q_rec_lost() - n0, ex = !memcmp(&tl0, &P.t[1].tl, sizeof tl0);
+        w = snprintf(det, nd, "%s: items as they were %d, its slot in use %d, steps %d (0), to redo %d (%d), told %d (1), waiting on %d (-1), Record %d; ", k == 0 ? "ARR_MODE 0" : k == 1 ? "LAUNCH" : "STOP_ALL",
+                     ex, P.t[1].clip[FD_NC].used, u_depth() - d0, u_redo_depth(), r0, told, q_rtl_track(), Q.rec);
+        det += w, nd -= (size_t)w;
+        bad += !(ex && !P.t[1].clip[FD_NC].used && u_depth() == d0 && u_redo_depth() == r0 && told == 1 && q_rtl_track() == -1 && Q.rec);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    ok("a REC_TL that waits, its track taken to its session (ARR_MODE, a launch, STOP_ALL): nothing laid, no step of undo, what could be redone still can, told once, Record as it is", !bad, why);
+    /* 682: its bar can no longer come: ended there and told, and it does not begin later by itself */
+    rtl_fresh();
+    n0 = rtl_wait(4), d0 = u_depth();                   /* (for bar 2, sixteenth 16) */
+    C(FC_ARR_LOOP, -1, -1, 0, 12, 1, 0);                /* a loop that ends before it */
+    until16(6);
+    told = q_rec_lost() - n0, on = q_rtl_track();
+    C(FC_ARR_LOOP, -1, -1, 0, 0, 0, 0);
+    until16(20);
+    it = P.t[1].tl.na;
+    bad = !(told == 1 && on == -1 && it == 0 && u_depth() == d0 && Q.rec && q_rec_lost() == n0 + 1);
+    det = why, nd = sizeof why;
+    i = snprintf(det, nd, "a loop in front of it: told %d (1), waiting on %d (-1); the loop off again: items %d (0), steps %d; ", told, on, it, u_depth() - d0);
+    det += i, nd -= (size_t)i;
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    rtl_fresh();
+    C(FC_ARR_LOOP, -1, -1, 0, 24, 1, 0);
+    n0 = rtl_wait(20), d0 = u_depth();                  /* (for the loop's first bar, round its end at 24) */
+    C(FC_ARR_LOOP, -1, -1, 32, 16, 1, 0);               /* the loop round another place: 0 does not come again */
+    until16(22);
+    told = q_rec_lost() - n0, on = q_rtl_track();
+    until16(34);
+    C(FC_ARR_LOOP, -1, -1, 0, 48, 1, 0);
+    until16(4);
+    it = P.t[1].tl.na;
+    bad += !(told == 1 && on == -1 && it == 0 && u_depth() == d0 && q_rec_lost() == n0 + 1);
+    i = snprintf(det, nd, "the loop taken elsewhere: told %d (1), waiting on %d (-1); brought back and gone round: items %d (0); ", told, on, it);
+    det += i, nd -= (size_t)i;
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* .. and where the bar still comes, it begins there: a loop set after it, round it, or its own loop made longer */
+    for (k = 0; k < 3; k++) {
+        const int at = k == 2 ? 0 : 16;
+        rtl_fresh();
+        if (k == 2)
+            C(FC_ARR_LOOP, -1, -1, 0, 24, 1, 0);
+        n0 = rtl_wait(k == 2 ? 20 : 4);
+        C(FC_ARR_LOOP, -1, -1, k == 0 ? 32 : k == 1 ? 8 : 0, k == 0 ? 16 : k == 1 ? 40 : 32, 1, 0);
+        until16(at + 4);
+        it = item_at(1, at, &len);
+        bad += !(it == FD_NC && len == 16 && q_rec_lost() == n0 && q_rtl_track() == 1);
+        i = snprintf(det, nd, "%s: at %d clip %d (16); ", k == 0 ? "a loop after it" : k == 1 ? "a loop round it" : "its loop longer", at, it);
+        det += i, nd -= (size_t)i;
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    }
+    ok("a REC_TL that waits, its bar gone from the playhead's way (the loop set in front of it, or taken elsewhere): it ends there, told once, and does not begin later; where the bar still comes, it begins", !bad, why);
+    /* 683: its slot taken while it waits: another free one; only a full track is no room */
+    rtl_fresh();
+    n0 = rtl_wait(4);
+    cl = C(FC_ARR_NEW, 1, -1, 160, 16, 0, 0);
+    tl0 = P.t[1].tl, d0 = u_depth();
+    until16(20);
+    it = item_at(1, 16, &len), told = q_rec_lost() - n0, on = q_rtl_clip();
+    C(FC_PAD, 1, -1, 60, 100, 0, 0);
+    play(0.1, 0);
+    C(FC_PAD, 1, -1, 60, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    tl1 = P.t[1].tl, c1 = P.t[1].clip[FD_NC + 1];
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    ex = !memcmp(&tl0, &P.t[1].tl, sizeof tl0) && P.t[1].clip[FD_NC].used && !P.t[1].clip[FD_NC + 1].used;
+    C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    ex = ex && !memcmp(&tl1, &P.t[1].tl, sizeof tl1) && !memcmp(&c1, &P.t[1].clip[FD_NC + 1], sizeof c1);
+    bad = !(cl == FD_NC && it == FD_NC + 1 && on == FD_NC + 1 && len == 16 && !told && c1.nn == 1 && !strcmp(c1.name, "CLIP 18") && ex);
+    det = why, nd = sizeof why;
+    i = snprintf(det, nd, "ARR_NEW took slot %d (16); it took %d (17), %d long, called %s, %d notes, told %d (0); undone and redone exactly %d; ", cl, it, len, c1.name, c1.nn, told, ex);
+    det += i, nd -= (size_t)i;
+    rtl_fresh();
+    n0 = rtl_wait(4), d0 = u_depth();
+    for (i = FD_NC; i < FD_NCA; i++)
+        P.t[1].clip[i].used = 1;                        /* (every slot marked by hand: no command can, 617) */
+    until16(20);
+    told = q_rec_lost() - n0;
+    bad += !(P.t[1].tl.na == 0 && told == 1 && q_rtl_track() == -1 && u_depth() == d0);
+    snprintf(det, nd, "a full track: items %d (0), told %d (1)", P.t[1].tl.na, told);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    ok("a REC_TL that waits, its slot taken by another clip: it takes the next free one, one step of undo, exact; a track with none free: nothing laid, and told", !bad, why);
+}
+/* what else can happen while REC_TL records, or a jump waits (beta 26: 686) */
+static void opened(void)                                /* this project written out and opened again, as a client opens one */
+{
+    size_t n = 0;
+    char *txt = st_to_text(&P, &n);
+    fd_reply r;
+    const fd_cmd kk = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+    fd_cmd_apply(&kk, (const uint8_t *)txt, (int)n, &r);
+    free(txt);
+}
+static void test_tl_meanwhile(void)
+{
+    char why[900];
+    static fd_tline tl0, tl1;
+    static fd_clip c0, c1;
+    int k, bad = 0, it, len, n0, d0, wait, at, a, b, c, d, i, na;
+    char *det = why;
+    size_t nd = sizeof why;
+    /* undo while it records: the item and its clip gone, it ends, and nothing of it comes back by itself; a redo gives what there was */
+    rtl_fresh();
+    C(FC_ARR_NEW, 1, -1, 160, 16, 0, 0);
+    tl0 = P.t[1].tl, d0 = u_depth();
+    n0 = rtl_wait(4);
+    until16(20);
+    C(FC_PAD, 1, -1, 60, 100, 0, 0);
+    play(0.1, 0);
+    C(FC_PAD, 1, -1, 60, 0, 0, 0);
+    until16(36);
+    tl1 = P.t[1].tl, c1 = P.t[1].clip[FD_NC + 1];
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    a = !memcmp(&tl0, &P.t[1].tl, sizeof tl0) && !P.t[1].clip[FD_NC + 1].used;
+    until16(50);                                        /* (its track has stopped, at its launch time) */
+    C(FC_PAD, 1, -1, 64, 100, 0, 0);                    /* (played on: it lands nowhere) */
+    play(0.1, 0);
+    C(FC_PAD, 1, -1, 64, 0, 0, 0);
+    until16(70);
+    b = !memcmp(&tl0, &P.t[1].tl, sizeof tl0) && !P.t[1].clip[FD_NC + 1].used && q_rtl_track() == -1;
+    C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    c = !memcmp(&tl1, &P.t[1].tl, sizeof tl1) && !memcmp(&c1, &P.t[1].clip[FD_NC + 1], sizeof c1);
+    until16(100);
+    d = !memcmp(&tl1, &P.t[1].tl, sizeof tl1);
+    snprintf(why, sizeof why, "undone at 36: as it was %d; a note played on and two bars more: still %d; redone: as it was recorded %d, and it grows no more %d; steps %d; told %d", a, b, c, d, u_depth() - d0, q_rec_lost() - n0);
+    ok("REC_TL undone while it records: its item and clip gone at once, it ends and nothing comes back by itself; a redo gives what was recorded, exactly", a && b && c && d && c1.nn == 1, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* a project opened while it waits (k 0) and while it records (k 1): the one opened is as it was written, and stays so */
+    for (k = 0; k < 2; k++) {
+        rtl_fresh();
+        n0 = rtl_wait(4);
+        if (k)
+            until16(20);
+        opened();
+        a = q_rtl_track(), b = Q.rec, c = Q.playing;
+        tl0 = P.t[1].tl, c0 = P.t[1].clip[FD_NC], d0 = u_depth();
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        until16(40);
+        d = !memcmp(&tl0, &P.t[1].tl, sizeof tl0) && !memcmp(&c0, &P.t[1].clip[FD_NC], sizeof c0) && u_depth() == d0;
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        bad += !(a == -1 && !b && !c && d && tl0.na == k && q_rec_lost() == n0);
+        i = snprintf(det, nd, "%s: recording on %d (-1), Record %d, playing %d, items %d (%d); played on, unchanged %d; ", k ? "while it recorded" : "while it waited", a, b, c, tl0.na, k, d);
+        det += i, nd -= (size_t)i;
+    }
+    ok("a project opened while REC_TL waits, and while it records: the recording is forgotten, Record off, and nothing is laid in the one opened", !bad, why);
+    /* the clips ARR_NEW and REC_TL make, saved and opened again: the same text, the same names, lengths, items and notes */
+    rtl_fresh();
+    C(FC_ARR_NEW, 1, -1, 160, 48, 0, 0);
+    C(FC_ARR_NEW, FD_NT, -1, 32, 16, 0, 0);
+    rtl_wait(4);
+    until16(20);
+    C(FC_PAD, 1, -1, 60, 100, 0, 0);
+    play(0.1, 0);
+    C(FC_PAD, 1, -1, 60, 0, 0, 0);
+    until16(36);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    tl0 = P.t[1].tl, c0 = P.t[1].clip[FD_NC], c1 = P.t[1].clip[FD_NC + 1], tl1 = P.stl[0];
+    {
+        size_t m = 0;
+        char *t0 = st_to_text(&P, &m), *t1;
+        opened();
+        t1 = st_to_text(&P, &m);
+        a = !strcmp(t0, t1);
+        free(t0), free(t1);
+    }
+    b = !memcmp(&tl0, &P.t[1].tl, sizeof tl0) && !memcmp(&tl1, &P.stl[0], sizeof tl1);
+    c = !memcmp(&c0, &P.t[1].clip[FD_NC], sizeof c0) && !memcmp(&c1, &P.t[1].clip[FD_NC + 1], sizeof c1);
+    it = item_at(1, 16, &len), na = P.t[1].tl.na;
+    i = C(FC_ARR_NEW, 1, -1, 300, 16, 0, 0);
+    snprintf(why, sizeof why, "the same text %d; timelines the same %d, clips the same %d; %s and %s, %d notes; from 16: clip %d, %d long; %d items; the next is %s", a, b, c, P.t[1].clip[FD_NC].name, P.t[1].clip[FD_NC + 1].name,
+             c1.nn, it, len, na, i >= 0 ? P.t[1].clip[i].name : "-");
+    ok("a project with an ARR_NEW clip, a return's too, and a REC_TL clip, saved and opened again: the same", a && b && c && c1.nn == 1 && it == FD_NC + 1 && len == 32 && i == FD_NC + 2 && !strcmp(P.t[1].clip[FD_NC + 2].name, "CLIP 19"), why);
+    /* a jump that waits: a second in its place, the loop switched under it, a project opened */
+    fresh();
+    C(FC_LAUNCH_AT, -1, -1, LAT_BAR, 0, 0, 0);
+    C(FC_ARR_SEEK, -1, -1, 0, 0, 1, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    until16(4);
+    C(FC_ARR_SEEK, -1, -1, 64, 1, 1, 0);
+    until16(8);
+    C(FC_ARR_SEEK, -1, -1, 128, 1, 1, 0);
+    wait = q_arr_jump_wait(&at);
+    until16(15);
+    play(0.2, 0);
+    a = Q.apos, b = q_arr_jump_wait(0);
+    snprintf(why, sizeof why, "waits %d for %d (128); past the line at %d (128), waits %d", wait, at, a, b);
+    ok("a jump that waits, and a second: the second in its place, on the same line, and once", wait == 1 && at == 128 && a >= 128 && a < 131 && !b, why);
+    det = why, nd = sizeof why, bad = 0;
+    for (k = 0; k < 3; k++) {                           /* the loop on in front of the line, on round the place it goes to, or off */
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        fresh();
+        C(FC_LAUNCH_AT, -1, -1, LAT_BAR, 0, 0, 0);
+        C(FC_ARR_SEEK, -1, -1, 0, 0, 1, 0);
+        if (k == 2)
+            C(FC_ARR_LOOP, -1, -1, 0, 8, 1, 0);
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        until16(4);
+        C(FC_ARR_SEEK, -1, -1, 64, 1, 1, 0);
+        C(FC_ARR_LOOP, -1, -1, k == 1 ? 64 : 0, k == 0 ? 8 : k == 1 ? 4 : 0, 1, 0);
+        play(1.4, 0);                                   /* (from 0.5 s to 1.9: the line is at 2) */
+        a = Q.apos;
+        play(0.2, 0);
+        b = Q.apos;
+        play(0.5, 0);
+        c = Q.apos;
+        d = k == 0 ? a < 8 : a >= 12 && a < 16;
+        bad += !(d && b >= 64 && b < 66 && (k == 1 ? c >= 64 && c < 68 : c >= 68 && c < 71) && !q_arr_jump_wait(0));
+        i = snprintf(det, nd, "%s: before the line %d, past it %d (64), half a second on %d; ", k == 0 ? "a loop of 0 to 8 set" : k == 1 ? "a loop of 64 to 68 set" : "the loop off", a, b, c);
+        det += i, nd -= (size_t)i;
+    }
+    ok("a jump that waits, the loop switched under it: the loop plays until the line, and the jump lands on it all the same", !bad, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    fresh();
+    C(FC_LAUNCH_AT, -1, -1, LAT_BAR, 0, 0, 0);
+    C(FC_ARR_SEEK, -1, -1, 0, 0, 1, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    until16(4);
+    C(FC_ARR_SEEK, -1, -1, 64, 1, 1, 0);
+    opened();
+    a = q_arr_jump_wait(0), b = Q.apos;
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(2.2, 0);
+    snprintf(why, sizeof why, "opened: waits %d (0), the playhead at %d (0); played on past the line: %d (17)", a, b, Q.apos);
+    ok("a jump that waits, a project opened: it is the other project's, and is forgotten", !a && b == 0 && Q.apos >= 16 && Q.apos < 20, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+}
 static void test_arm(void)
 {
     char why[600];
@@ -3904,6 +4160,8 @@ static const struct { const char *name; void (*fn)(void); } TESTS[] = {
     { "recown", test_rec_own },
     { "rectl", test_rec_tl },
     { "reclost", test_rec_lost },
+    { "recwait", test_rec_wait },
+    { "tlmean", test_tl_meanwhile },
     { "own", test_own },
     { "lanes_own", test_lanes_own },
     { "bake_fx", test_bake_fx },

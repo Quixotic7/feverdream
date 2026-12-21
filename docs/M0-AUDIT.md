@@ -19438,6 +19438,25 @@ was in use already. A page beside the Move was told of the item and not of its c
 Now the copy is marked where it is made (`bars_row`), as `ARR_EDIT` marks its own.
 Test: `cliptest`, what a client is sent after ADD and CUT BARS: a track's new clip, whole, and a return's by its mark.
 
+## 681. A REC_TL that waits, its track taken to its session (beta 26)
+
+It was laid all the same as its bar came, on a track that no longer followed the timeline: a bar with nothing in it, and a step of undo. Now nothing is laid, no step is kept, what could be redone still can, and it is counted for the
+player (`q_rec_lost`). Record stays as it is, as where a full track ends it (617). A track brought back to its arrangement before the bar comes is recorded.
+Test: `seqtest recwait`, by `ARR_MODE` 0, a launch and `STOP_ALL`.
+
+## 682. A REC_TL that waits for a bar that can no longer come (beta 26)
+
+With the loop set in front of its bar, or taken to another place, the playhead never came to it. `REC_TL` went on waiting, and began by itself much later, when the loop was moved again. At each sixteenth it is asked whether the playhead,
+going on as the loop is now, still comes there (`rt_comes`); if not, it ends, and is counted for the player.
+A bar that still comes is waited for: a loop set after it or round it, and a loop whose first bar it waits for, made longer (it comes later then, at the new end).
+Test: `seqtest recwait`, two loops that end it, brought back after, and three that do not.
+
+## 683. A REC_TL that waits, its slot taken (beta 26)
+
+Its slot was chosen as it was asked for. Another new clip on the track before its bar came took the same one, and the recording was given up with 63 slots free. It takes the next free slot as it begins now; only a track with none, or a
+row with all its items, ends it. The slot in `REC_TL`'s answer is the one it takes if nothing else does first; `q_rtl_clip` gives the one it has.
+Test: `seqtest recwait`, an `ARR_NEW` while it waits, with a note, undone and redone exactly; every slot in use.
+
 ## 684. A value without end is refused by the lanes (beta 26)
 
 `ARR_RAMP` refused a value that is no number and let an infinite one by. It cleared the points under the ramp, and what it then put there was wrong or nothing. `ARR_LANE` let one by too: it was kept as the value's end, and in a lane
