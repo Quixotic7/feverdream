@@ -1859,16 +1859,21 @@ static int row_moves(int c, int from) { return c >= from && c < FD_NC; }
 static void row_head(int h, int from, int by)
 {
     fd_play *p = h < FD_NT ? &Q.tr[h] : &Q.sx[(h - FD_NT) % 3];
+    int off = 0;
     if (h < FD_NT)
         q_rec_shift(h, from, by);                       /* a new clip being recorded goes on in its clip, which moved (383) */
-    if (row_moves(p->queued, from))
-        p->queued = (int8_t)(p->queued + by >= 0 && p->queued + by < FD_NC ? p->queued + by : -1);
+    if (row_moves(p->queued, from)) {
+        off = p->queued + by < 0 || p->queued + by >= FD_NC;
+        p->queued = (int8_t)(off ? -1 : p->queued + by);
+    }
     if (row_moves(p->clip, from)) {
         if (p->clip + by >= 0 && p->clip + by < FD_NC)
             p->clip = (int8_t)(p->clip + by);
         else
             q_stop_now(h);
     }
+    if (off && p->clip >= (h < FD_NT ? 0 : FD_NC) && p->clip < FD_NCA && !m_tclips(&P, h)[p->clip].used)
+        launch_at(h, -1, q_when(h, -1));                /* (that wait was all that let it play on a slot emptied before: it stops at its launch time, as row_unwait has it, 690) */
 }
 static void row_tl(int t, int from, int by)             /* .. its timeline's: its items and its own clips' session clips (a strip's too, FD_NT + s: 515) */
 {

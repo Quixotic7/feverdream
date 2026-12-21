@@ -19502,3 +19502,18 @@ over neighbours it does not cover in the end.
 - `pad` -1 or 0, and every other op: as before.
 Tests: `cliptest`, a neighbour only the old length would have covered, on the same row and another; both ends at once, each sixteenth compared; three named; 14 refusals with nothing changed; 6,000 moves by chance on tracks and strips,
 what is heard compared with what was, undone and redone exactly. `clip-fuzz` draws it, with an undo right after that gives the text before it back.
+
+## 689. An undo does not bring back an item whose clip is gone (`clip-fuzz` seed 3688; beta 26)
+
+A new clip waited to be recorded, and its slot was laid on the timeline. The item was taken out (deleted, moved to another row, or its bars cut), and Record went off before the clip began, so its slot was no clip again. Undo gave back
+the item, which named a slot not in use. Beta 25 has it.
+By the rule there is already for a slot emptied under its items (500, 520), the item comes back with an empty clip in its slot. It is seen to when all the steps of an undo or a redo are done (`u_items_kept`), so a clip that comes back
+with its item in the same step is not touched. It is no step of its own: the redo takes the mark back, unless the slot has been chosen or filled since.
+Tests: `cliptest`, the item deleted, cut, moved, and its slot chosen before the redo; both `clip-fuzz` pins, by a cut and by a delete. They fail without it.
+
+## 690. A track left on an emptied slot as a row pushes its wait off the session (`clip-fuzz` seed 1014 as drawn at `c38b0fd`; beta 26)
+
+A clip that plays is moved to another track, and its own track plays the emptied slot until its launch time. A row was taken out, the last slot launched, and the undo gave the row back: the launched slot went off the session, its wait
+with it, and nothing was left to stop the track. It played on an empty slot until something else was launched. Beta 25 has it.
+The track stops at its launch time now, as where any other wait it hung on is dropped (533, `row_head`). A track that plays a clip that is there plays on.
+Tests: `cliptest`, both; a `clip-fuzz` pin. They fail without it; the seed as it was drawn then passes with it.

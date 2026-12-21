@@ -656,9 +656,14 @@ static const step PIN4569[] = { { S_MOVE, 8, 0, 10, 11, 0 }, { S_TIME, 0, 0, 0, 
 /* a new empty clip laid over an item of its own that its track plays from the session (613): the let-go clip's player stopped with it */
 static const step PIN1478[] = { { S_MOVE, 5, 0, 1, 2, 0 }, { S_COPY, 4, 1, 4, 0, 0 }, { S_MODE, 0, 0, 0, 0, 0 }, { S_NEW, 5, 0, 0, 1, 0 } };
 static const step PIN46[] = { { S_ALOOP, 0, 32, 0, 0, 32 }, { S_BARS, 0, 0, 1, 0, 0 }, { S_RECTL, 5, 0, 0, 0, 0 } };
+/* an undo brings back an item whose clip was withdrawn meanwhile (689) */
+static const step PIN3688[] = { { S_REC_START, 2, 3, 0, 0, 0 }, { S_LAY, 2, 3, -1, 0, 112 }, { S_ALOOP, 0, 32, 0, 0, 112 }, { S_BARS, 0, 0, 1, 0, 0 }, { S_REC_NOW, 0, 0, 0, 0, 0 }, { S_UNDO, 0, 0, 0, 0, 0 } };
+static const step PIN3688B[] = { { S_REC_START, 2, 3, 0, 0, 0 }, { S_LAY, 2, 3, -1, 0, 112 }, { S_EDIT, 2, 0, 0, 5, 112 }, { S_REC_NOW, 0, 0, 0, 0, 0 }, { S_UNDO, 0, 0, 0, 0, 0 } };
+/* a wait pushed off the session by a row an undo gives back, its track on a slot emptied before (690; seed 1014 of the draws of 686) */
+static const step PIN1014[] = { { S_MODE, 0, 0, 0, 0, 0 }, { S_LAUNCH, 5, 0, 1, 0, 0 }, { S_TIME, 0, 0, 0, 0, 2 }, { S_MOVE, 5, 0, 6, 9, 0 }, { S_SCENE, 0, 0, 14, 3, 0 }, { S_LAUNCH, 5, 15, 0, 0, 0 }, { S_UNDO, 0, 0, 0, 0, 0 } };
 static int pins(void)
 {
-    static const struct { const char *name; const step *seq; int n; } PIN[] = { { "720", PIN720, 4 }, { "933", PIN933, 6 }, { "827", PIN827, 3 }, { "83", PIN83, 3 }, { "846", PIN846, 3 }, { "2295", PIN2295, 5 }, { "3165", PIN3165, 4 }, { "4569", PIN4569, 5 }, { "46", PIN46, 3 }, { "1478", PIN1478, 4 } };
+    static const struct { const char *name; const step *seq; int n; } PIN[] = { { "720", PIN720, 4 }, { "933", PIN933, 6 }, { "827", PIN827, 3 }, { "83", PIN83, 3 }, { "846", PIN846, 3 }, { "2295", PIN2295, 5 }, { "3165", PIN3165, 4 }, { "4569", PIN4569, 5 }, { "46", PIN46, 3 }, { "1478", PIN1478, 4 }, { "3688", PIN3688, 6 }, { "3688 by a delete", PIN3688B, 5 }, { "1014", PIN1014, 7 } };
     int i, k, rule, fails = 0;
     char why[600];
     for (i = 0; i < (int)(sizeof PIN / sizeof PIN[0]); i++)
