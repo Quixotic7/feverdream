@@ -3787,8 +3787,20 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_arrlay", 1, 0, 24, 0); await till(() => items(1) === "0+24,64+64"); const r3 = all(); manySet([{ t: 1, at: 0 }, { t: 2, at: 0 }]); manyCopy(false); await till(() => proj.arrCopy && proj.arrCopy.many === 2); list(200, SY + LSH + 5); out.names = !!row("PASTE AND SHIFT TRACKS") && !row("PASTE AND SHIFT TRACK") && row("PASTE AND SHIFT TRACKS").show.rows.join() === "1,2";
     await pick("PASTE AND SHIFT TRACKS"); out.many = await till(() => items(1) === "0+24,64+24,96+64") && items(2) === "0+16,64+16,96+64" && items(0) === "0+128"; out.manySaid = /^2 CLIPS ARE PASTED AT BAR 5\. .* AND .* ARE 2 BARS LATER FROM THERE\.$/.test(heard()); out.manyChosen = manyItems().length === 2; out.manyAt = all() + heard();
     list(66, ARY[1] + 5); out.onChosen = /CLIPS$/.test(menu.title) && !!row("PASTE AND SHIFT ALL"); listLetGo(); out.manyUndo = await undo(r3);
+    // a clip of the timeline's own, copied, is laid as it was copied by PASTE HERE and Cmd+V too: after its notes changed, on its own row and on another; and after it is gone and its slot is
+    // another clip's (the engine gives a new one the first free slot)
+    { const it = (t, a) => arrParse()[t].find((i) => i.at === a), nn = (t, a) => (it(t, a) ? clipOf(model, t, it(t, a).clip).notes.length : -1), wipe = async (t) => { for (const i of arrParse()[t].slice()) send("w_arredit", t, i.at, 5, 0); await till(() => !arrParse()[t].length); };
+      await wipe(1); await wipe(2); send("w_arrlay", 1, 0, 16, 0); await till(() => it(1, 0)); send("w_arredit", 1, 0, 6, 0); await till(() => it(1, 0) && it(1, 0).own);
+      const k1 = it(1, 0).clip, n0 = nn(1, 0); itemMenu(1, it(1, 0), 0); await pick("COPY"); await till(() => proj.arrCopy && proj.arrCopy.held);
+      send("w_noteput", 1, k1, 3, 40, 100, 24); send("w_noteput", 1, k1, 5, 41, 100, 24); await till(() => nn(1, 0) === n0 + 2); const nm = proj.arrCopy.name;
+      list(64, ARY[1] + 5); await pick("PASTE HERE"); out.ownChanged = await till(() => nn(1, 64) === n0) && heard() === nm + " IS PASTED AT BAR 5."; out.ownChangedAt = nn(1, 64) + " " + heard();
+      list(64, ARY[2] + 5); await pick("PASTE HERE"); out.ownOther = await till(() => nn(2, 64) === n0) && heard() === nm + " OF " + trackName(1) + " IS PASTED AT BAR 5, ITS OWN COPY ON " + trackName(2) + "."; out.ownOtherAt = nn(2, 64) + " " + heard();
+      select(1, 0); lastPick = "item"; proj.selArr = { t: 1, at: 64 }; send("w_arrseek16", 128); await wait(300); gest.begin(); pasteChosen(); out.ownKey = await till(() => nn(1, 128) === n0); out.ownKeyAt = nn(1, 128) + " " + heard();
+      await wipe(1); send("w_arrlay", 1, 0, 16, 0); await till(() => it(1, 0)); send("w_arredit", 1, 0, 6, 0); await till(() => it(1, 0) && it(1, 0).own); send("w_noteput", 1, it(1, 0).clip, 7, 42, 100, 24); await till(() => nn(1, 0) === n0 + 1);
+      out.slotTaken = it(1, 0).clip === k1; list(64, ARY[1] + 5); await pick("PASTE HERE"); out.ownGone = await till(() => nn(1, 64) === n0) && nn(1, 0) === n0 + 1; out.ownGoneAt = out.slotTaken + " " + nn(1, 64) + " " + heard();
+      await wipe(1); await wipe(2); }
     proj.arrCopy = null; proj.arrMany = []; proj.selArr = null; send("w_arrseek", 0); await wait(200);
-    const want = ["dim", "clip", "show", "one", "words", "chosen", "oneUndo", "cut", "all", "loopGoes", "allSaid", "allUndo", "here", "names", "many", "manySaid", "manyChosen", "onChosen", "manyUndo"];
+    const want = ["dim", "clip", "show", "one", "words", "chosen", "oneUndo", "cut", "all", "loopGoes", "allSaid", "allUndo", "here", "names", "many", "manySaid", "manyChosen", "onChosen", "manyUndo", "ownChanged", "ownOther", "ownKey", "ownGone"];
     out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
     window.fdSelfTest.paste734Result = out; console.log("PASTE AND SHIFT page check", JSON.stringify(out));
     return out;

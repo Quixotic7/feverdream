@@ -19811,5 +19811,6 @@ Test: `time733`.
 ## 734. Paste and shift (beta 28)
 
 PASTE AND SHIFT TRACK (TRACKS for several clips) and PASTE AND SHIFT ALL (`ARR_GROUP` 6), after PASTE HERE in the list of an empty place, of a clip and of several chosen, and in the ruler's, there at the playhead's bar on the rows copied from. A clip's list has PASTE HERE too. Dim with
-nothing copied. One clip copied is held by the engine as several are, so it pastes as it was copied when its own is changed or gone. Cmd+X with one item chosen cuts it, as it cut several.
+nothing copied. One clip copied is held by the engine as several are, so it pastes as it was copied when its own is changed or gone. A clip of the timeline's own is laid as it was copied by PASTE HERE and Cmd+V too, on its own row and on another, with the words they had: its slot may hold
+changed notes, or another clip, since the engine gives a new clip the first free slot (the design session's review). A linked item is laid as before. Cmd+X with one item chosen cuts it, as it cut several.
 Test: `paste734`.

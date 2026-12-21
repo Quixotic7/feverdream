@@ -4772,8 +4772,9 @@ function manyCopy(cut, its = manyItems()) {              // held by the engine, 
     say((its.length > 1 ? its.length + " CLIPS ARE " : name + " IS ") + (cut ? "CUT." : "COPIED."));
   });
 }
-function manyPaste(at, dr) {                            // the first at sixteenth at, dr rows from where they were
+function manyPaste(at, dr, quiet = false) {             // the first at sixteenth at, dr rows from where they were. quiet: its words are the caller's
   const q = proj.arrCopy; send("w_arrgroup", 4, at, dr);
+  if (quiet) { soundsGo(q.shape.map((i) => ({ t: i.t, snd: i.snd, to: i.t + dr, at: () => itemAt(i.t + dr, i.at - q.base + at) }))); return whenDone(() => manySet(q.shape.map((i) => ({ t: i.t + dr, at: i.at - q.base + at })))); }
   soundsGo(q.shape.map((i) => ({ t: i.t, snd: i.snd, to: i.t + dr, at: () => itemAt(i.t + dr, i.at - q.base + at) })));
   whenDone(() => manySet(q.shape.map((i) => ({ t: i.t + dr, at: i.at - q.base + at }))));
   say((q.many > 1 ? q.many + " CLIPS ARE" : q.name + " IS") + " PASTED AT " + posWords(at).toUpperCase() + ".");
@@ -5288,8 +5289,14 @@ function arrCopyItem(t, it) {                           // (and held by the engi
 function arrPaste(t, at) {                              // the copied item laid there, trimming what it covers
   if (!proj.arrCopy) return say("NO ITEM IS COPIED YET.");
   if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
-  if (proj.arrCopy.many || (proj.arrCopy.held && proj.arrCopy.clip >= 16 && !arrParse()[proj.arrCopy.t].some((i) => i.clip === proj.arrCopy.clip))) return manyPaste(at, t - proj.arrCopy.t);      // (several: the topmost on this row, 586; one whose own clip is gone with its item: as it was held, 734)
+  if (proj.arrCopy.many) return manyPaste(at, t - proj.arrCopy.t);      // (several: the topmost on this row, 586)
   if (rowKind(proj.arrCopy.t) !== rowKind(t)) return say("CLIPS PASTE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.");      // (never between a track and a strip: the engine's words, 526)
+  if (proj.arrCopy.held && proj.arrCopy.clip >= 16) {      // a clip of the timeline's own: laid as it was copied, whatever its slot holds now (its notes changed, or it gone and the slot another's: 734)
+    const q = proj.arrCopy;
+    if (rowAudio(t) !== rowAudio(q.t)) return say(AU_KIND);
+    manyPaste(at, t - q.t, true);
+    return say(q.name + (q.t !== t ? " OF " + trackName(rowPT(q.t)) : "") + " IS PASTED AT " + posWords(at).toUpperCase() + (q.t !== t ? ", ITS OWN COPY ON " + trackName(rowPT(t)) : "") + ".");
+  }
   if (proj.arrCopy.t !== t) {                                // another track's (the owner, audit 183): an own copy of its clip, notes and all
     const from = trackName(rowPT(proj.arrCopy.t));
     if (rowAudio(t) !== rowAudio(proj.arrCopy.t)) return say(AU_KIND);
@@ -11849,8 +11856,20 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_arrlay", 1, 0, 24, 0); await till(() => items(1) === "0+24,64+64"); const r3 = all(); manySet([{ t: 1, at: 0 }, { t: 2, at: 0 }]); manyCopy(false); await till(() => proj.arrCopy && proj.arrCopy.many === 2); list(200, SY + LSH + 5); out.names = !!row("PASTE AND SHIFT TRACKS") && !row("PASTE AND SHIFT TRACK") && row("PASTE AND SHIFT TRACKS").show.rows.join() === "1,2";
     await pick("PASTE AND SHIFT TRACKS"); out.many = await till(() => items(1) === "0+24,64+24,96+64") && items(2) === "0+16,64+16,96+64" && items(0) === "0+128"; out.manySaid = /^2 CLIPS ARE PASTED AT BAR 5\. .* AND .* ARE 2 BARS LATER FROM THERE\.$/.test(heard()); out.manyChosen = manyItems().length === 2; out.manyAt = all() + heard();
     list(66, ARY[1] + 5); out.onChosen = /CLIPS$/.test(menu.title) && !!row("PASTE AND SHIFT ALL"); listLetGo(); out.manyUndo = await undo(r3);
+    // a clip of the timeline's own, copied, is laid as it was copied by PASTE HERE and Cmd+V too: after its notes changed, on its own row and on another; and after it is gone and its slot is
+    // another clip's (the engine gives a new one the first free slot)
+    { const it = (t, a) => arrParse()[t].find((i) => i.at === a), nn = (t, a) => (it(t, a) ? clipOf(model, t, it(t, a).clip).notes.length : -1), wipe = async (t) => { for (const i of arrParse()[t].slice()) send("w_arredit", t, i.at, 5, 0); await till(() => !arrParse()[t].length); };
+      await wipe(1); await wipe(2); send("w_arrlay", 1, 0, 16, 0); await till(() => it(1, 0)); send("w_arredit", 1, 0, 6, 0); await till(() => it(1, 0) && it(1, 0).own);
+      const k1 = it(1, 0).clip, n0 = nn(1, 0); itemMenu(1, it(1, 0), 0); await pick("COPY"); await till(() => proj.arrCopy && proj.arrCopy.held);
+      send("w_noteput", 1, k1, 3, 40, 100, 24); send("w_noteput", 1, k1, 5, 41, 100, 24); await till(() => nn(1, 0) === n0 + 2); const nm = proj.arrCopy.name;
+      list(64, ARY[1] + 5); await pick("PASTE HERE"); out.ownChanged = await till(() => nn(1, 64) === n0) && heard() === nm + " IS PASTED AT BAR 5."; out.ownChangedAt = nn(1, 64) + " " + heard();
+      list(64, ARY[2] + 5); await pick("PASTE HERE"); out.ownOther = await till(() => nn(2, 64) === n0) && heard() === nm + " OF " + trackName(1) + " IS PASTED AT BAR 5, ITS OWN COPY ON " + trackName(2) + "."; out.ownOtherAt = nn(2, 64) + " " + heard();
+      select(1, 0); lastPick = "item"; proj.selArr = { t: 1, at: 64 }; send("w_arrseek16", 128); await wait(300); gest.begin(); pasteChosen(); out.ownKey = await till(() => nn(1, 128) === n0); out.ownKeyAt = nn(1, 128) + " " + heard();
+      await wipe(1); send("w_arrlay", 1, 0, 16, 0); await till(() => it(1, 0)); send("w_arredit", 1, 0, 6, 0); await till(() => it(1, 0) && it(1, 0).own); send("w_noteput", 1, it(1, 0).clip, 7, 42, 100, 24); await till(() => nn(1, 0) === n0 + 1);
+      out.slotTaken = it(1, 0).clip === k1; list(64, ARY[1] + 5); await pick("PASTE HERE"); out.ownGone = await till(() => nn(1, 64) === n0) && nn(1, 0) === n0 + 1; out.ownGoneAt = out.slotTaken + " " + nn(1, 64) + " " + heard();
+      await wipe(1); await wipe(2); }
     proj.arrCopy = null; proj.arrMany = []; proj.selArr = null; send("w_arrseek", 0); await wait(200);
-    const want = ["dim", "clip", "show", "one", "words", "chosen", "oneUndo", "cut", "all", "loopGoes", "allSaid", "allUndo", "here", "names", "many", "manySaid", "manyChosen", "onChosen", "manyUndo"];
+    const want = ["dim", "clip", "show", "one", "words", "chosen", "oneUndo", "cut", "all", "loopGoes", "allSaid", "allUndo", "here", "names", "many", "manySaid", "manyChosen", "onChosen", "manyUndo", "ownChanged", "ownOther", "ownKey", "ownGone"];
     out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
     window.fdSelfTest.paste734Result = out; console.log("PASTE AND SHIFT page check", JSON.stringify(out));
     return out;

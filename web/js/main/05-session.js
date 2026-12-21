@@ -833,8 +833,9 @@ function manyCopy(cut, its = manyItems()) {              // held by the engine, 
     say((its.length > 1 ? its.length + " CLIPS ARE " : name + " IS ") + (cut ? "CUT." : "COPIED."));
   });
 }
-function manyPaste(at, dr) {                            // the first at sixteenth at, dr rows from where they were
+function manyPaste(at, dr, quiet = false) {             // the first at sixteenth at, dr rows from where they were. quiet: its words are the caller's
   const q = proj.arrCopy; send("w_arrgroup", 4, at, dr);
+  if (quiet) { soundsGo(q.shape.map((i) => ({ t: i.t, snd: i.snd, to: i.t + dr, at: () => itemAt(i.t + dr, i.at - q.base + at) }))); return whenDone(() => manySet(q.shape.map((i) => ({ t: i.t + dr, at: i.at - q.base + at })))); }
   soundsGo(q.shape.map((i) => ({ t: i.t, snd: i.snd, to: i.t + dr, at: () => itemAt(i.t + dr, i.at - q.base + at) })));
   whenDone(() => manySet(q.shape.map((i) => ({ t: i.t + dr, at: i.at - q.base + at }))));
   say((q.many > 1 ? q.many + " CLIPS ARE" : q.name + " IS") + " PASTED AT " + posWords(at).toUpperCase() + ".");
@@ -1349,8 +1350,14 @@ function arrCopyItem(t, it) {                           // (and held by the engi
 function arrPaste(t, at) {                              // the copied item laid there, trimming what it covers
   if (!proj.arrCopy) return say("NO ITEM IS COPIED YET.");
   if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
-  if (proj.arrCopy.many || (proj.arrCopy.held && proj.arrCopy.clip >= 16 && !arrParse()[proj.arrCopy.t].some((i) => i.clip === proj.arrCopy.clip))) return manyPaste(at, t - proj.arrCopy.t);      // (several: the topmost on this row, 586; one whose own clip is gone with its item: as it was held, 734)
+  if (proj.arrCopy.many) return manyPaste(at, t - proj.arrCopy.t);      // (several: the topmost on this row, 586)
   if (rowKind(proj.arrCopy.t) !== rowKind(t)) return say("CLIPS PASTE BETWEEN TRACKS, OR BETWEEN RETURNS AND MASTER.");      // (never between a track and a strip: the engine's words, 526)
+  if (proj.arrCopy.held && proj.arrCopy.clip >= 16) {      // a clip of the timeline's own: laid as it was copied, whatever its slot holds now (its notes changed, or it gone and the slot another's: 734)
+    const q = proj.arrCopy;
+    if (rowAudio(t) !== rowAudio(q.t)) return say(AU_KIND);
+    manyPaste(at, t - q.t, true);
+    return say(q.name + (q.t !== t ? " OF " + trackName(rowPT(q.t)) : "") + " IS PASTED AT " + posWords(at).toUpperCase() + (q.t !== t ? ", ITS OWN COPY ON " + trackName(rowPT(t)) : "") + ".");
+  }
   if (proj.arrCopy.t !== t) {                                // another track's (the owner, audit 183): an own copy of its clip, notes and all
     const from = trackName(rowPT(proj.arrCopy.t));
     if (rowAudio(t) !== rowAudio(proj.arrCopy.t)) return say(AU_KIND);
