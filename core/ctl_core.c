@@ -990,7 +990,7 @@ int sx_fx(int s, int op, int pl, float v)
  * what a refusal means */
 int param(int t, int dv, int id, float v, int step)
 {
-    const int clipval = (dv == DV_SEQ && id >= CL_SPEED) || (dv == DV_SOUND && P.t[t & (FD_NT - 1)].type == TY_AUDIO), ok = cmdq(FC_PARAM_SET, t, step >= 0 ? P.t[t].clip_sel : -1, dv, id, step, 0, v, 0, 0);
+    const int clipval = (dv == DV_SEQ && id >= CL_SPEED) || (dv == DV_SOUND && P.t[t & (FD_NT - 1)].type == TY_AUDIO), ok = cmdq(FC_PARAM_SET, t, step >= 0 || (clipval && t < FD_NT && C.oclip[t]) ? c_lo_sel(t) : -1, dv, id, step, 0, v, 0, 0);
     if (ok && g_keep && (step >= 0 || clipval)) {
         if (g_keep_once)
             C.edit_open = 1;

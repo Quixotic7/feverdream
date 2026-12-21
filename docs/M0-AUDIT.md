@@ -19092,3 +19092,32 @@ list and message on the Move.
 Tests: `tests/arr622.txt` (each gesture, its lights, its screen, its words and the timeline after; undo of a move; a step put into an own clip's notes and not the session's).
 
 Waits on the engine: NEW CLIP at the end of the lay list and Shift + step 14 (engine work 4).
+
+## 623. The arranger on the Move, stage 4: lanes; TIME; an own clip's edits kept in it (beta 25)
+
+The fourth stage of 620 (`docs/mockups/arranger-move` "Automation lanes: the first version", decided 5 and 17), and TIME from the fifth (decided 6). New part `core/ctl_arrl.c`.
+
+- **In and out.** A press of the wheel with nothing chosen opens the chosen row's lanes, one large over the pads' bars, LEVEL first: `Level, track 2, 3 points`. The wheel walks LEVEL, PAN, SEND A, SEND B, MUTE, with
+  points or without, then every device value that has a lane; a return has LEVEL, PAN and MUTE, the master LEVEL. Back closes them. A lane takes all eight knobs (R3); Shift + the wheel still zooms.
+- **A step held + knob 1**: a point there (`ARR_LANE` 0), the card its value (`-9.5 DB`), said `Level, bar 7, minus 9.5 decibels`. Steps with a point are in the row's colour. A step's click is still the playhead. Delete
+  held + a step takes its points out (`ARR_SPAN`), Delete held + a press clears the lane (`ARR_LANE` 2).
+- **A ramp**: a step held and another pressed, from the earlier to the later (`ARR_RAMP`), its ends at what the lane holds there. Knob 1 is its end, knob 2 BEND, -100 to +100; its ends light white, the steps between dim.
+- **The pads draw**: a column is a pad's time, a row a quarter of the range, how hard the press the height inside it. One held and another pressed: a ramp, which knob 2 bends. A column lights up to its height, the top
+  pad bright.
+- **One step of undo a hold**: the first change begins it, the rest go on with it (`FD_CF_CONT`), so what is held is heard as it turns.
+- **Nothing held, knob 1** is the value itself; with Record on and KNOBS on LANES it is recorded (`LANE_TOUCH`), as any knob is.
+- **Nothing chosen, Shift + a press**: LANES, TAKE LOOP (every item that starts in the loop, on all eleven rows, chosen), ALL BACK, TIME.
+- **TIME** (`TIME_SHOW`, 610): the header, the cards, the song pages and the words read minutes and seconds (`0:11`, `0:32.0`, `16.0 SEC`, `Start, 32 seconds`). The places and lengths have one set of words now.
+
+Mended in 622 on the way:
+- With an item's own clip open in Note Mode, a value locked on a step, a note's pitch lock, Capture, an audition, the clip tools' reading and the FM-1's steps went to the session's chosen clip. They go to the clip that is open,
+  and the clip's own values (speed, length) are read from it.
+- Copy held before anything was copied made the item at bar 1 of track 1 blink; several copied by a press now wait to be pasted as one does. A clip copied in Session Mode after an item is the one pasted, a strip's too.
+- A pad let go after the arranger was left stayed lit as pressed. A clip laid is as long as it plays, whatever its speed.
+- As many as 256 items can be chosen (16 before).
+
+Built beside the mockup's: the lane and the seconds screens match dot for dot. The BEND card draws the curve the engine plays; the lists are drawn as every list on the Move.
+
+Tests: `tests/arr623.txt`.
+
+Waits on the engine: ADD BARS and CUT BARS (before TIME in the list), NEW CLIP and Shift + step 14, notes recorded onto the timeline.

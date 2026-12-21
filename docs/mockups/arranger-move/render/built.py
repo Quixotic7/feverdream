@@ -57,6 +57,12 @@ CASES = [
     ("arr-cut", lambda: toast("SUB 1", "CUT"), "Delete held + a press: the house message, a line higher than the mockup's"),
     ("arr-copied", lambda: toast("CHORDS", "COPIED"), "Copy held + an item: the house message"),
     ("arr-undo-move", lambda: toast("UNDO", "MOVE ITEM"), "Undo names what it undid: the house message"),
+    ("arr-lane", lambda: lane("LEVEL", [(3, .8), (7, .35), (13, .7)], V(play=5, trk=1)), "A press with nothing chosen: the row's lanes, LEVEL"),
+    ("arr-bend", lambda: card("BEND", p_bend(.5), "+50"), "A ramp, knob 2: BEND. The curve is the one the engine plays (4 to the power of -BEND / 100); the mockup drew another of the same sense"),
+    ("arr-rest-sec", lambda: rest(V(play=6.5, loop=LOOP, trk=1), secs=True), "TIME at seconds: at rest"),
+    ("arr-start-sec", lambda: card("START", p_start, secs_text(17, 1)), "TIME at seconds: START"),
+    ("arr-len-sec", lambda: card("LENGTH", p_len, "16.0 SEC"), "TIME at seconds: LENGTH"),
+    ("arr-time", lambda: opts_time(1), "TIME in the list for nothing chosen, drawn as every list on the Move is"),
 ]
 
 

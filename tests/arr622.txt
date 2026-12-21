@@ -190,6 +190,11 @@ said Stabs's notes
 expect mode=note
 step 1                  # a step put in: into its own clip
 expect nn=1
+hold 1 350              # .. and a value locked on it (623)
+cc 71 20
+wait 20
+note 16 0
+expect nl=1
 tap 50
 said Arranger
 pad 13 100              # STABS on bar 17, linked: its session clip, which has no note
@@ -199,6 +204,7 @@ pad 13 0
 wait 20
 said Stabs's notes
 expect nn=0
+expect nl=0
 tap 50
 pad 21 100              # Shift + step 15: the chosen item again after itself
 pad 21 0

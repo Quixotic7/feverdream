@@ -99,11 +99,12 @@ static void track_btn(int row, int down)
 static void capture_now(void)                          /* what was just played, into the chosen clip */
 {
     keep("CAPTURE");
-    if (cmdq(FC_CAPTURE, C.trk, T()->clip_sel, -1, 0, 0, 0, 0, 0, 0)) {
+    if (cmdq(FC_CAPTURE, C.trk, c_lo_sel(C.trk), -1, 0, 0, 0, 0, 0, 0)) {
         char b[16];
         snprintf(b, sizeof b, "%d NOTE%s", (int)R.result, R.result == 1 ? "" : "S");
         toast("CAPTURED", b);
-        say("Captured %d note%s into clip %d", (int)R.result, R.result == 1 ? "" : "s", T()->clip_sel + 1);
+        if (c_lo_sel(C.trk) >= FD_NC) say("Captured %d note%s into its own clip", (int)R.result, R.result == 1 ? "" : "s");
+        else say("Captured %d note%s into clip %d", (int)R.result, R.result == 1 ? "" : "s", T()->clip_sel + 1);
         if (C.spage[C.trk] >= c_clip()->pages)
             C.spage[C.trk] = c_clip()->la;
     } else if (R.code == FD_E_NOTHING_CAPTURED) {
@@ -383,7 +384,7 @@ static void on_cc(int cc, int v)
                 move_launch_empty(2);
             cmd(FC_PLAY, -1, -1, !Q.playing, 0, 0, 0);
             if (q_counting()) say("Count in, %d bar%s", C.set_count, C.set_count == 1 ? "" : "s");
-            else if (c_arr() && Q.playing) say("Playing, bar %d", Q.apos / 16 + 1);     /* the arranger: where (M0-AUDIT 620) */
+            else if (c_arr() && Q.playing) { char w[48]; arr_bar_say(Q.apos, w, sizeof w); say("Playing, %s", w); }     /* the arranger: where (M0-AUDIT 620) */
             else say(Q.playing ? "Playing" : "Stopped");
         }
         break;
@@ -526,7 +527,7 @@ static void on_cc(int cc, int v)
         else if (down && C.ov == OV_PAGES && C.pl_pin)  /* the list pinned: closed, and nothing captured */
             pl_close();
         else if (down && !C.ov && c_shift()) {
-            cmd(FC_CAPTURE, C.trk, T()->clip_sel, 1, 0, 0, 0);
+            cmd(FC_CAPTURE, C.trk, c_lo_sel(C.trk), 1, 0, 0, 0);
             toast("CAPTURE", "CLEARED");
             say("What was played is forgotten");
         } else if (down && !C.ov) {
@@ -583,7 +584,7 @@ static void on_note(int n, int vel)
     if (C.shift.down)
         C.shift.used = 1;
     if (n >= N_PAD0 && n < N_PAD0 + 32) {
-        if (c_arr() && !C.ov) {                         /* the arranger: the map (M0-AUDIT 620) */
+        if (c_arr() && (!C.ov || !vel)) {               /* the arranger: the map (M0-AUDIT 620); a pad let go under a list too */
             if (vel) arr_pad(n - N_PAD0, vel);
             else arr_pad_up(n - N_PAD0);
             return;
@@ -985,7 +986,7 @@ void c_tick(uint32_t now)
                 const fd_clip *c = c_clip();
                 const int s = C.spage[C.trk] * 16 + i;
                 if (!Q.playing && m_step_notes(c, s, 0))
-                    cmd(FC_AUDITION, C.trk, T()->clip_sel, s, T()->type == TY_KIT ? kit_pitch() : 0, 0, 0);     /* a kit's steps are the chosen pad's: that pad alone */
+                    cmd(FC_AUDITION, C.trk, c_lo_sel(C.trk), s, T()->type == TY_KIT ? kit_pitch() : 0, 0, 0);     /* a kit's steps are the chosen pad's: that pad alone */
                 if (m_step_notes(c, s, 0))
                     set_last(c, s);
                 say_view();
@@ -1062,7 +1063,7 @@ void c_init(void)
     C.load_all = -1;
     C.rec_pad = -1;
     C.ov_step = -1;
-    C.arr_zoom = AZ_2, C.arr_fol = 1;                   /* the arranger: 2 bars a pad, a bar a step, following the playhead (620) */
+    C.arr_zoom = AZ_2, C.arr_fol = 1, C.acb_mrow = -1, C.ln_hs = C.ln_hp = -1;                   /* the arranger: 2 bars a pad, a bar a step, following the playhead (620) */
     c_padfn_set(100 << 1 | 1 << 8 | 1 << 10);           /* played, 100 when fixed, linear, medium: until the settings file says otherwise */
 }
 

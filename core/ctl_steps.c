@@ -58,8 +58,8 @@ int c_step_semis(int t, const fd_clip *c, int s, int pad)
 void step_semis(int s, int pad, int semis)
 {
     const int t = C.trk, sid = (int)T()->slot[pad & (FD_NPAD - 1)].sid;
-    if (semis) cmdq(FC_PARAM_SET, t, T()->clip_sel, -1, PS_PITCH, s, sid, (float)semis, 0, 0);
-    else if (m_lock_get(c_clip(), s, (uint32_t)sid, PS_PITCH)) cmdq(FC_PARAM_UNLOCK, t, T()->clip_sel, -1, PS_PITCH, s, sid, 0, 0, 0);
+    if (semis) cmdq(FC_PARAM_SET, t, c_lo_sel(t), -1, PS_PITCH, s, sid, (float)semis, 0, 0);
+    else if (m_lock_get(c_clip(), s, (uint32_t)sid, PS_PITCH)) cmdq(FC_PARAM_UNLOCK, t, c_lo_sel(t), -1, PS_PITCH, s, sid, 0, 0, 0);
 }
 void last_default(void)
 {
@@ -187,7 +187,20 @@ const char *c_idle(const fd_target *g, const char **why)
         *why = s;
     return w;
 }
+static float target_get(const fd_target *g);
+/* a clip's own value (its speed, its length, an audio clip's) is read from the clip the track has chosen: with an item's own clip open
+ * (C.oclip, 622) that one stands in for it while it is read */
 float c_target_get(const fd_target *g)
+{
+    const int t = g->track, own = t >= 0 && t < FD_NT && C.oclip[t];
+    const uint8_t was = own ? P.t[t].clip_sel : 0;
+    float v;
+    if (own) P.t[t].clip_sel = (uint8_t)c_lo_sel(t);
+    v = target_get(g);
+    if (own) P.t[t].clip_sel = was;
+    return v;
+}
+static float target_get(const fd_target *g)
 {
     int hs[16];
     const int nh = c_held_steps(hs);

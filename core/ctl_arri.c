@@ -69,6 +69,8 @@ int c_arr_items(int row, arr_vi *out, int max)
     int n = 0, r, i;
     for (r = 0; r < FD_NT + 3 && n < max; r++) {
         const fd_tline *tl = c_arr_tl(r);
+        if (r != row && !(C.ah_on == 1 && C.ah_dr && r + C.ah_dr == row))     /* (another row's: only one on its way here) */
+            continue;
         for (i = 0; i < tl->na && n < max; i++) {
             const fd_arr *a = &tl->arr[i];
             const int mv = moving(r, (int)a->at), sel = is_sel(r, (int)a->at);
@@ -135,30 +137,6 @@ static void name_said(const char *nm, char *out, int cap)       /* SUB 1 -> Sub 
     for (i = 1; out[i]; i++)
         out[i] = (char)tolower((unsigned char)out[i]);
 }
-static void place_words(int p16, char *out, int cap)            /* "bar 9", "bar 9, beat 3" */
-{
-    if (p16 % 16 == 0) snprintf(out, (size_t)cap, "bar %d", p16 / 16 + 1);
-    else if (p16 % 4 == 0) snprintf(out, (size_t)cap, "bar %d, beat %d", p16 / 16 + 1, p16 % 16 / 4 + 1);
-    else snprintf(out, (size_t)cap, "bar %d, beat %d, sixteenth %d", p16 / 16 + 1, p16 % 16 / 4 + 1, p16 % 4 + 1);
-}
-static void place_card(int p16, char *out, int cap)             /* BAR 17, 17.3, 17.3.2 */
-{
-    if (p16 % 16 == 0) snprintf(out, (size_t)cap, "BAR %d", p16 / 16 + 1);
-    else if (p16 % 4 == 0) snprintf(out, (size_t)cap, "%d.%d", p16 / 16 + 1, p16 % 16 / 4 + 1);
-    else snprintf(out, (size_t)cap, "%d.%d.%d", p16 / 16 + 1, p16 % 16 / 4 + 1, p16 % 4 + 1);
-}
-static void len_card(int n16, char *out, int cap)
-{
-    if (n16 % 16 == 0) snprintf(out, (size_t)cap, n16 == 16 ? "1 BAR" : "%d BARS", n16 / 16);
-    else if (n16 % 4 == 0) snprintf(out, (size_t)cap, n16 == 4 ? "1 BEAT" : "%d BEATS", n16 / 4);
-    else snprintf(out, (size_t)cap, "%d/16", n16);
-}
-static void len_words(int n16, char *out, int cap)
-{
-    if (n16 % 16 == 0) snprintf(out, (size_t)cap, n16 == 16 ? "1 bar" : "%d bars", n16 / 16);
-    else if (n16 % 4 == 0) snprintf(out, (size_t)cap, n16 == 4 ? "1 beat" : "%d beats", n16 / 4);
-    else snprintf(out, (size_t)cap, "%d sixteenths", n16);
-}
 static void card(const char *name, int pic, const char *value)
 {
     snprintf(C.arr_card[0], sizeof C.arr_card[0], "%s", name);
@@ -196,7 +174,7 @@ static void sel_toggle(int row, int at)
 }
 static void chosen_said(void)
 {
-    char nm[16], w[16], b[64];
+    char nm[16], w[16], b[96];
     const int row = C.arr_sel[0].row, at = C.arr_sel[0].at, i = item_idx(row, at);
     const fd_tline *tl = c_arr_tl(row);
     if (C.arr_nsel != 1 || i < 0) {
@@ -210,8 +188,12 @@ static void chosen_said(void)
     tag(nm);
     {
         const int e = (int)(tl->arr[i].at + tl->arr[i].len);
-        if (at % 16 == 0 && e % 16 == 0) snprintf(b, sizeof b, e - at == 16 ? "bar %d" : "bars %d to %d", at / 16 + 1, e / 16);
-        else place_words(at, b, sizeof b);
+        if (P.tsec) {
+            char x[40], y[40];
+            arr_place_say(at, x, sizeof x), arr_place_say(e, y, sizeof y);
+            snprintf(b, sizeof b, "%s to %s", x, y);
+        } else if (at % 16 == 0 && e % 16 == 0) snprintf(b, sizeof b, e - at == 16 ? "bar %d" : "bars %d to %d", at / 16 + 1, e / 16);
+        else arr_place_say(at, b, sizeof b);
     }
     say("%s, %s, %s", w, tl->arr[i].clip >= FD_NC ? "its own" : "linked", b);
 }
@@ -247,7 +229,7 @@ static void copy_items(const uint8_t *b, int n, int row0, const char *nm, int cu
 {
     if (!arrcmd(FC_ARR_GROUP, -1, 3, 0, 0, 0, -1, b, n * 5))
         return;
-    C.acb = 1, C.acb_row = row0, C.acb_t = C.now, C.ccb_has = 0;
+    C.acb = 1, C.acb_row = row0, C.acb_t = C.now, C.ccb_has = 0, C.ccb_wait = 0, C.acb_fresh = !cut, C.acb_mrow = cut ? -1 : -2, C.acb_wait = 0;     /* (-2: the chosen ones were copied) */
     if (!cut) {
         char w[16];
         toast(nm, "COPIED");
@@ -255,14 +237,17 @@ static void copy_items(const uint8_t *b, int n, int row0, const char *nm, int cu
         say("%s copied. Press an empty pad to put it there", w);
     }
 }
+static int clip_len16(int row, int c);
 static void paste_at(int row, int at)
 {
     char a[16];
-    if (!C.acb && C.ccb_has && C.ccb_t < FD_NT && row < FD_NT) {  /* a clip copied in Session Mode pastes here too: laid as its clip */
-        const int len = (P.t[C.ccb_t].clip[C.ccb_c].len + 15) / 16 * 16;
-        if (arrcmd(FC_ARR_LAY, row, at, len > 0 ? len : 16, C.ccb_c, 0, C.ccb_t == row ? -1 : C.ccb_t, 0, 0)) {
+    if (C.ccb_has) {                                              /* a clip copied in Session Mode since pastes here too: laid as its clip */
+        const int len = clip_len16(C.ccb_t, C.ccb_c);
+        if (arrcmd(FC_ARR_LAY, rowh(row), at, len, C.ccb_c, 0, C.ccb_t == rowh(row) ? -1 : C.ccb_t, 0, 0)) {
             snprintf(a, sizeof a, "CLIP %d", C.ccb_c + 1);
-            toast(a, "PASTED"), say("Clip %d pasted, %s", C.ccb_c + 1, (place_words(at, a, sizeof a), a));
+            toast(a, "PASTED");
+            char p[48];
+            arr_place_say(at, p, sizeof p), say("Clip %d pasted, %s", C.ccb_c + 1, p);
         }
         return;
     }
@@ -272,8 +257,8 @@ static void paste_at(int row, int at)
         return;
     }
     if (arrcmd(FC_ARR_GROUP, -1, 4, at, row - C.acb_row, 0, -1, 0, 0)) {
-        char w[40];
-        place_words(at, w, sizeof w);
+        char w[48];
+        arr_place_say(at, w, sizeof w);
         toast("PASTED", "");
         say("Pasted, %s", w);
     }
@@ -308,12 +293,12 @@ static void lay_list(int row)                                   /* the row's cli
 static int clip_len16(int row, int c)
 {
     const fd_clip *k = &m_tclips(&P, rowh(row))[c % FD_NCA];
-    const int n = (k->len * (k->speed == 5 ? 1 : 1) + 15) / 16 * 16;     /* (in whole bars, as laid) */
+    const int n = (int)(((int64_t)k->len * q_step_ticks(k, 0) + FD_STEP / 2) / FD_STEP);     /* (once through, at its own speed) */
     return n > 0 ? n : 16;
 }
 static void lay_show(int speak)
 {
-    char nm[16], v[16], w[16], l[24];
+    char nm[16], v[16], w[16], l[48];
     const int c = C.al_list[C.al_cur % (C.al_n ? C.al_n : 1)];
     const fd_clip *k = &m_tclips(&P, rowh(C.ah_row))[c];
     if (!C.al_n) {
@@ -323,12 +308,12 @@ static void lay_show(int speak)
     }
     if (k->name[0]) snprintf(nm, sizeof nm, "%.11s", k->name);
     else snprintf(nm, sizeof nm, "CLIP %d", c + 1);
-    len_card(C.al_len, v, sizeof v);
+    arr_len_card(C.al_len, v, sizeof v);
     C.arr_cpic = c, C.arr_cpicn = C.al_n, C.arr_cpicat = C.al_cur, C.arr_cpicrow = C.ah_row;
     card(nm, AC_CLIP, v);
     C.pop_until = C.now + 100000u;
     if (speak) {
-        name_said(nm, w, sizeof w), len_words(C.al_len, l, sizeof l);
+        name_said(nm, w, sizeof w), arr_len_say(C.al_len, l, sizeof l);
         say("%s, clip %d of %d, %s", w, C.al_cur + 1, C.al_n, l);
     }
 }
@@ -336,11 +321,11 @@ static void hold_card(int speak)                                /* the held item
 {
     char nm[16], v[16], w[16], p[40];
     item_name(C.ah_row, C.ah_at, nm, sizeof nm);
-    place_card(C.ah_at + C.ah_dt, v, sizeof v);
+    arr_place_card(C.ah_at + C.ah_dt, v, sizeof v);
     card(nm, AC_MOVE, v);
     C.pop_until = C.now + 100000u;
     if (speak) {
-        name_said(nm, w, sizeof w), place_words(C.ah_at + C.ah_dt, p, sizeof p);
+        name_said(nm, w, sizeof w), arr_place_say(C.ah_at + C.ah_dt, p, sizeof p);
         if (C.ah_dr) {
             const int r2 = C.ah_row + C.ah_dr;
             char rw[16];
@@ -361,7 +346,7 @@ void arri_pad(int pad)
     i = pad_item(pad);
     if (C.ah_on == 1 && C.ah_pad != pad) {                        /* an item held, another pad: its end there; one before it, its left edge (decided 3) */
         const int it = item_idx(C.ah_row, C.ah_at);
-        char nm[16], v[16], w[16], l[24];
+        char nm[16], v[16], w[16], l[48];
         C.ah_used = 1;
         if (it < 0 || row != C.ah_row)
             return;
@@ -370,7 +355,7 @@ void arri_pad(int pad)
         if (a >= C.ah_at) {
             const int len = b - C.ah_at;
             if (arrcmd(FC_ARR_EDIT, rowh(row), C.ah_at, 1, len, 0, -1, 0, 0)) {
-                len_card(len, v, sizeof v), len_words(len, l, sizeof l);
+                arr_len_card(len, v, sizeof v), arr_len_say(len, l, sizeof l);
                 card(nm, AC_LEN, v), say("%s, %s", w, l);
             }
         } else if (arrcmd(FC_ARR_EDIT, rowh(row), C.ah_at, 2, a, 0, -1, 0, 0)) {
@@ -379,7 +364,7 @@ void arri_pad(int pad)
             for (i = 0; i < C.arr_nsel; i++)
                 if (C.arr_sel[i].row == row && C.arr_sel[i].at == was)
                     C.arr_sel[i].at = a;
-            place_card(a, v, sizeof v), place_words(a, l, sizeof l);
+            arr_place_card(a, v, sizeof v), arr_place_say(a, l, sizeof l);
             card("LEFT EDGE", AC_LEFT, v), say("%s starts at %s", w, l);
         }
         return;
@@ -437,9 +422,9 @@ void arri_pad(int pad)
         C.ah_on = 1, C.ah_pad = pad, C.ah_row = row, C.ah_at = at, C.ah_dt = C.ah_dr = 0, C.ah_used = 0, C.ah_held = 0, C.ah_t = C.now;
         return;
     }
-    if (C.acb_wait) {                                             /* a paste waits: here */
+    if (C.acb_wait || (C.ccb_wait && C.ccb_has)) {                /* a paste waits: here */
         paste_at(row, a);
-        C.acb_wait = 0;
+        C.acb_wait = 0, C.ccb_wait = 0;
         return;
     }
     if (C.arr_nsel) {                                             /* an empty place: what is chosen is let go */
@@ -484,7 +469,7 @@ void arri_pad_up(int pad)
         char nm[16], w[16], p[40];
         if (arrcmd(FC_ARR_LAY, rowh(C.ah_row), C.ah_at, C.al_len, c, 0, -1, 0, 0)) {
             sel_one(C.ah_row, C.ah_at);
-            item_name(C.ah_row, C.ah_at, nm, sizeof nm), name_said(nm, w, sizeof w), place_words(C.ah_at, p, sizeof p);
+            item_name(C.ah_row, C.ah_at, nm, sizeof nm), name_said(nm, w, sizeof w), arr_place_say(C.ah_at, p, sizeof p);
             tag(nm);
             say("%s laid, %s", w, p);
         }
@@ -569,7 +554,7 @@ int arri_step(int i)                                            /* an item held 
     }
     item_name(C.ah_row, C.ah_at, C.arr_cname, sizeof C.arr_cname);
     if (arrcmd(FC_ARR_EDIT, rowh(C.ah_row), C.ah_at, 3, p, 0, -1, 0, 0)) {
-        place_card(p, v, sizeof v), place_words(p, w, sizeof w);
+        arr_place_card(p, v, sizeof v), arr_place_say(p, w, sizeof w);
         card("SPLIT", AC_LEFT, v);
         say("Split at %s", w);
     }
@@ -590,6 +575,8 @@ int arri_press(void)                                            /* 1: taken */
     uint8_t nb[ARR_NSEL * 5];
     char nm[16];
     const int n = names(nb, 0);
+    if (arrl_press())                                             /* a lane open (623) */
+        return 1;
     if (C.del.down) {                                             /* Delete held + a press: what is chosen, cut */
         C.del.used = 1;
         if (!n) { say("Nothing chosen to delete"); return 1; }
@@ -606,7 +593,11 @@ int arri_press(void)                                            /* 1: taken */
         copy_items(nb, n, C.arr_sel[0].row, nm, 0);
         return 1;
     }
-    if (c_shift() && C.arr_nsel == 1) {                           /* Shift + a press: all the item can do, as the page's right-click */
+    if (C.arr_nsel > 1) {                                         /* (several have no notes and no list of their own) */
+        chosen_said();
+        return 1;
+    }
+    if (c_shift()) {                                              /* Shift + a press: all the item can do, as the page's right-click; nothing chosen, the song's list (623) */
         if (C.shift.down) C.shift.used = 1;
         ov_open(OV_ARRI);
         return 1;
@@ -615,7 +606,8 @@ int arri_press(void)                                            /* 1: taken */
         arri_notes(C.arr_sel[0].row, C.arr_sel[0].at);
         return 1;
     }
-    return 0;
+    arrl_open();                                                  /* nothing chosen: the row's lanes (623) */
+    return 1;
 }
 int arri_back(void)                                             /* Back: a hold under way, a paste that waits, what is chosen */
 {
@@ -644,10 +636,11 @@ int arri_back(void)                                             /* Back: a hold 
 }
 void arri_copy_up(void)                                         /* Copy let go after an item was copied: the paste waits for an empty pad */
 {
-    if (C.acb && C.acb_mrow >= 0)
+    if (C.acb && C.acb_fresh)
         C.acb_wait = 1;
+    C.acb_fresh = 0;
 }
-int c_arr_copied(int row, int at) { return (C.copy.down || C.acb_wait) && C.acb_mrow == row && C.acb_mat == at; }     /* it blinks white */
+int c_arr_copied(int row, int at) { return C.acb && !C.ccb_has && (C.copy.down || C.acb_wait) && (C.acb_mrow == -2 ? is_sel(row, at) : C.acb_mrow == row && C.acb_mat == at); }     /* it blinks white */
 
 /* ------------------------------------------------------------------ knobs 1 to 4: START, LENGTH, LEFT EDGE, CLIP of the chosen item, sent when let go */
 static int ak_item(void) { return C.arr_nsel == 1 ? item_idx(C.arr_sel[0].row, C.arr_sel[0].at) : -1; }
@@ -662,9 +655,9 @@ static void ak_show(int i, int speak)
     val = C.ak_on == i + 1 ? C.ak_val : i == 0 || i == 2 ? (int)tl->arr[it].at : i == 1 ? tl->arr[it].len : tl->arr[it].clip;
     c_arr_name(row, it, nm, sizeof nm);
     snprintf(C.arr_cname, sizeof C.arr_cname, "%s", nm);
-    if (i == 0) place_card(val, v, sizeof v), card("START", AC_START, v);
-    else if (i == 1) len_card(val, v, sizeof v), card("LENGTH", AC_LEN, v);
-    else if (i == 2) place_card(val, v, sizeof v), card("LEFT EDGE", AC_LEFT, v);
+    if (i == 0) arr_place_card(val, v, sizeof v), card("START", AC_START, v);
+    else if (i == 1) arr_len_card(val, v, sizeof v), card("LENGTH", AC_LEN, v);
+    else if (i == 2) arr_place_card(val, v, sizeof v), card("LEFT EDGE", AC_LEFT, v);
     else {
         const fd_clip *k = &m_tclips(&P, rowh(row))[val % FD_NCA];
         if (k->name[0]) snprintf(v, sizeof v, "%.10s", k->name);
@@ -680,9 +673,9 @@ static void ak_show(int i, int speak)
         card("CLIP", AC_CLIP, v);
     }
     if (speak) {
-        if (i == 0) place_words(val, w, sizeof w), say("Start, %s", w);
-        else if (i == 1) len_words(val, w, sizeof w), say("Length, %s", w);
-        else if (i == 2) place_words(val, w, sizeof w), say("Left edge, %s", w);
+        if (i == 0) arr_place_say(val, w, sizeof w), say("Start, %s", w);
+        else if (i == 1) arr_len_say(val, w, sizeof w), say("Length, %s", w);
+        else if (i == 2) arr_place_say(val, w, sizeof w), say("Left edge, %s", w);
         else name_said(v, w, sizeof w), say("Clip, %s", w);
     }
 }
@@ -745,8 +738,8 @@ int arri_knob(int i, int d)
     }
     C.ak_val = val;
     ak_show(i, 0);
-    if (i == 0 || i == 2) place_words(val, w, sizeof w), say("%s", (w[0] = (char)toupper((unsigned char)w[0]), w));
-    else if (i == 1) len_words(val, w, sizeof w), say("%s", w);
+    if (i == 0 || i == 2) arr_place_say(val, w, sizeof w), say("%s", (w[0] = (char)toupper((unsigned char)w[0]), w));
+    else if (i == 1) arr_len_say(val, w, sizeof w), say("%s", w);
     else {
         const fd_clip *k = &m_tclips(&P, rowh(row))[val % FD_NCA];
         if (k->name[0]) snprintf(v, sizeof v, "%.11s", k->name);
@@ -758,11 +751,15 @@ int arri_knob(int i, int d)
 
 /* ------------------------------------------------------------------ Shift + a press with an item chosen: all it can do (answer 5): ITS NOTES, DUPLICATE, SPLIT (at the
  * playhead), MAKE IT ITS OWN or LINK IT TO ITS CLIP AGAIN, RENAME. COPY and DELETE are Copy and Delete held with a press */
-enum { AI_NOTES, AI_DUP, AI_SPLIT, AI_OWN, AI_LINK, AI_NAME };
+enum { AI_NOTES, AI_DUP, AI_SPLIT, AI_OWN, AI_LINK, AI_NAME, AI_LANES, AI_TAKE, AI_BACK, AI_TIME, AI_N };     /* (from AI_LANES on, the song's: nothing chosen, 623) */
 static int ai_rows(uint8_t *r)
 {
     const int row = C.arr_sel[0].row, it = C.arr_nsel == 1 ? item_idx(row, C.arr_sel[0].at) : -1;
     int n = 0;
+    if (!C.arr_nsel) {
+        r[n++] = AI_LANES, r[n++] = AI_TAKE, r[n++] = AI_BACK, r[n++] = AI_TIME;     /* (ADD BARS and CUT BARS before TIME: the engine's, to come) */
+        return n;
+    }
     if (it < 0)
         return 0;
     r[n++] = AI_NOTES, r[n++] = AI_DUP, r[n++] = AI_SPLIT;
@@ -775,10 +772,40 @@ static int ai_rows(uint8_t *r)
     r[n++] = AI_NAME;
     return n;
 }
+static void song_press(int what)                                /* the song's list: nothing chosen (623) */
+{
+    int i, k;
+    if (what == AI_TIME) {                                        /* a choice: it turns where it stands, and the list stays (610) */
+        if (cmd(FC_TIME_SHOW, -1, -1, !P.tsec, 0, 0, 0))
+            say(P.tsec ? "Time, seconds" : "Time, beats");
+        return;
+    }
+    C.ov = OV_NONE;
+    if (what == AI_LANES)
+        arrl_open();
+    else if (what == AI_TAKE) {                                   /* every item that starts in the loop, on all eleven rows */
+        if (!P.loop_n) {
+            say("The loop is off. Set it over the bars to take");
+            return;
+        }
+        sel_none();
+        for (i = 0; i < FD_NT + 3; i++) {
+            const fd_tline *tl = c_arr_tl(i);
+            for (k = 0; k < tl->na; k++)
+                if (tl->arr[k].at >= P.loop_a && tl->arr[k].at < P.loop_a + P.loop_n)
+                    sel_toggle(i, (int)tl->arr[k].at);
+        }
+        C.ln_on = 0;
+        chosen_said();
+    } else if (what == AI_BACK && cmd(FC_ARR_BACK, -1, -1, 0, 0, 0, 0)) {
+        toast("ALL TRACKS", "ARRANGE");
+        say("Every track plays the arrangement");
+    }
+}
 int arri_list_n(void) { uint8_t r[8]; return ai_rows(r); }
 void arri_list_item(int i, char *out, int cap)
 {
-    static const char *const W[6] = { "ITS NOTES", "DUPLICATE", "SPLIT", "MAKE IT ITS OWN", "LINK IT TO ITS CLIP AGAIN", "RENAME" };
+    static const char *const W[AI_N] = { "ITS NOTES", "DUPLICATE", "SPLIT", "MAKE IT ITS OWN", "LINK IT TO ITS CLIP AGAIN", "RENAME", "LANES", "TAKE LOOP", "ALL BACK", "TIME" };
     uint8_t r[8];
     const int n = ai_rows(r);
     snprintf(out, (size_t)cap, "%s", i >= 0 && i < n ? W[r[i]] : "");
@@ -789,6 +816,10 @@ void arri_list_press(void)
     const int n = ai_rows(r), row = C.arr_sel[0].row, at = C.arr_sel[0].at, it = item_idx(row, at);
     const fd_tline *tl = c_arr_tl(row);
     char nm[16], w[16], p[40];
+    if (!C.arr_nsel && C.ov_sel >= 0 && C.ov_sel < n) {
+        song_press(r[C.ov_sel]);
+        return;
+    }
     if (C.ov_sel < 0 || C.ov_sel >= n || it < 0)
         return;
     c_arr_name(row, it, nm, sizeof nm), name_said(nm, w, sizeof w);
@@ -811,7 +842,7 @@ void arri_list_press(void)
             break;
         }
         if (arrcmd(FC_ARR_EDIT, rowh(row), at, 3, Q.apos, 0, -1, 0, 0)) {
-            place_words(Q.apos, p, sizeof p);
+            arr_place_say(Q.apos, p, sizeof p);
             toast(nm, "SPLIT");
             say("%s split at %s", w, p);
         }
@@ -867,4 +898,10 @@ int arri_shift_step(int i)
         return 1;
     }
     return 0;
+}
+int arri_list_time(int i)                                       /* that row is TIME, a choice: its name small, its value large */
+{
+    uint8_t r[8];
+    const int n = ai_rows(r);
+    return i >= 0 && i < n && r[i] == AI_TIME;
 }

@@ -331,6 +331,10 @@ int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
         else snprintf(val, (size_t)vcap, "%s", PF_SENS[C.pf_sens % 3]);
         return 1;
     }
+    if (C.ov == OV_ARRI && arri_list_time(i)) {         /* the arranger's TIME (623) */
+        snprintf(lab, (size_t)lcap, "TIME"), snprintf(val, (size_t)vcap, "%s", P.tsec ? "SEC" : "BEATS");
+        return 1;
+    }
     if (C.ov == OV_RECM) {                              /* as the settings' rows: the name small, the value large (docs/BETA19-SPEC.md 6) */
         static const char *const L[RM_N] = { "KNOBS", "REC QUANT", "COUNT IN", "TRACKS" };     /* (KNOBS, so its value is large: answer 13) */
         snprintf(lab, (size_t)lcap, "%s", L[i >= 0 && i < RM_N ? i : 0]);
@@ -439,7 +443,7 @@ const char *c_ov_title(void)
     if (C.ov == OV_RECM)
         return "RECORD";
     if (C.ov == OV_ARRI)
-        return "ITEM";
+        return C.arr_nsel ? "ITEM" : "ARRANGER";
     if (C.ov == OV_NAME && C.nm_for == NM_CLIP)
         return "CLIP NAME";
     static const char *const N[] = { "", "SETTINGS", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "CLIP TOOLS", "PAD SOUND", "", "", "PROJECTS", "PAD LAYOUT", "INSTRUMENT", "TOOLS", "PAD FUNCTIONS", "PROJECT", "NAME", "ADD DEVICE", "TRACK", "COPY TO" };
@@ -547,6 +551,7 @@ int c_ov_cur(int row)
     case OV_PADFN: return row == 1 ? CUR_VALUE : CUR_CHOICE;
     case OV_ROUTE: return CUR_CHOICE;
     case OV_RECM: return CUR_CHOICE;
+    case OV_ARRI: return arri_list_time(row) ? CUR_CHOICE : CUR_DO;
     default: return CUR_DO;
     }
 }
@@ -578,6 +583,8 @@ void ov_say(void)
         setup_say(C.ov_sel);
     else if (C.ov == OV_RECM)
         recm_say(C.ov_sel);
+    else if (C.ov == OV_ARRI && arri_list_time(C.ov_sel))
+        say(P.tsec ? "Time, seconds" : "Time, beats");
     else if (C.ov == OV_PATCH && C.ov_edit == 1)
         say("%s", C.ov_sel ? QT_OUT_SAY[C.ov_sel % QO_N] : "Pull the cable out");
     else if (C.ov == OV_PATCH && C.ov_edit == 2)

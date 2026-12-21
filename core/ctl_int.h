@@ -353,5 +353,23 @@ int arri_list_n(void);
 void arri_list_item(int i, char *out, int cap);
 void arri_list_press(void);
 int arri_shift_step(int i);
+/* ctl_arrl.c: the arranger's lanes (623) */
+void arr_place_card(int p16, char *out, int cap);       /* (ctl_arr.c: places and lengths, in bars and beats or in seconds) */
+void arr_place_say(int p16, char *out, int cap);
+void arr_bar_say(int p16, char *out, int cap);
+void arr_len_card(int n16, char *out, int cap);
+void arr_len_say(int n16, char *out, int cap);
+int arri_list_time(int i);
+void arrl_words(char *out, int cap);
+void arrl_open(void);
+int arrl_back(void);
+void arrl_wheel(int d);
+int arrl_press(void);
+int arrl_step(int i);
+void arrl_step_up(int i);
+void arrl_pad(int pad, int vel);
+void arrl_pad_up(int pad);
+void arrl_knob_touch(int i, int on);
+void arrl_knob(int i, int d);
 
 #endif

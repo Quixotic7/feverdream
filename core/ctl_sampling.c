@@ -954,7 +954,7 @@ static void enc_turned(int i, int d)
                         C.edit_open = 1;
                     g_keep = 0;
                 }
-            } else if (g.dv == DV_STRIP ? !cmdq(FC_PARAM_SET, g.track, P.t[g.track].clip_sel, -1, g.p->id - KP, hs[k], (int)P.t[g.track].slot[P.t[g.track].pad_sel & (FD_NPAD - 1)].sid, nv, 0, 0)
+            } else if (g.dv == DV_STRIP ? !cmdq(FC_PARAM_SET, g.track, c_lo_sel(g.track), -1, g.p->id - KP, hs[k], (int)P.t[g.track].slot[P.t[g.track].pad_sel & (FD_NPAD - 1)].sid, nv, 0, 0)
                      : !param(g.track, g.dv, g.p->id, nv, hs[k])) {
                 if (fd_cmd_rec_busy(&R)) {              /* (its clip being recorded into: said, at most once a second, and the turn stops: 465, 470) */
                     refused();

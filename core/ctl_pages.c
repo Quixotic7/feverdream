@@ -554,7 +554,7 @@ void ov_press(void)
         if (t->type == TY_AUDIO) {                      /* an audio track: the chosen clip's sound (docs/M0-AUDIT.md 121) */
             if (what != PT_TRIM && what != PT_NORM)
                 return;
-            if (cmd(FC_SAMPLE_EDIT, C.trk, t->clip_sel, 0, what == PT_NORM, 0, 0)) {
+            if (cmd(FC_SAMPLE_EDIT, C.trk, c_lo_sel(C.trk), 0, what == PT_NORM, 0, 0)) {
                 toast(PT_NAME[what], "DONE");
                 say(what == PT_NORM ? "The clip's sound, made as loud as it can be" : "The clip's sound, trimmed to the stretch it plays");
             }
@@ -731,7 +731,7 @@ void ov_press(void)
                 refused();
                 return;
             }
-            c_snd_lay(C.trk, T()->clip_sel, place, b);
+            c_snd_lay(C.trk, c_lo_sel(C.trk), place, b);
             return;
         }
         if (C.br.zones && !strncmp(path, "builtin:", 8)) {     /* (a starter sound is in the program, not a file a zone can read) */
