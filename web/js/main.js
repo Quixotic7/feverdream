@@ -4462,7 +4462,7 @@ function sceneMenu(k) {
     ...(ROWS > NROW ? [{ label: "TAKE EMPTY ROWS AWAY", tip: "Show eight rows again, or as many as hold a clip. Nothing is deleted: a row is only hidden", pick: () => { ui.rows = NROW; keep(); if (sel.c >= NROW) { if (showMaster && strip >= 0) selHidden(sel.t, 0); else select(sel.t, 0); } if (showMaster && strip >= 0 && sselOf(strip) >= NROW && !(tr(sxT(strip)).used >> sselOf(strip) & 1)) selectStrip(strip, 0); rowTop = 0; say("THE EMPTY ROWS AT THE END ARE PUT AWAY."); } }] : [])]);     // (a return's chosen empty slot as the track's: Z6, 347)
 }
 // A new clip in an empty slot (docs/M0-AUDIT.md 111): a bar long, with nothing in it yet, as a double click makes one in Live
-const madeOf = (t) => { let m = 0; if (model && model.tracks[t]) for (const q of model.tracks[t].clips) if (q.name) m |= 1 << q.i; return m; };      // the slots a clip was made in by hand, with nothing in it yet: it has its name
+const madeOf = (t) => { let m = 0; if (model && model.tracks[t]) for (const q of model.tracks[t].clips) if (q.name && q.i < 16) m |= 1 << q.i; return m; };      // the slots a clip was made in by hand, with nothing in it yet: it has its name
 function newClip(t, k) {
   if (tr(t).type === 3) return say(trackName(t) + " IS AN AUDIO TRACK: ITS CLIPS ARE RECORDED, OR A SOUND IS DROPPED ON A SLOT.");
   send("w_cliplen", t, k, 16); send("w_clipname", t, k, "CLIP " + (k + 1));      // (named, which is what tells an empty clip from an empty slot)
@@ -4915,7 +4915,8 @@ nameIn.addEventListener("blur", () => renameEnd(true));
 // trimming, splitting, the loop, the playhead's click and a lane's points land on. BWD: a bar's width in dots, any
 // whole number from what shows the whole song (743; 12 where it fits so) to the timeline's whole width, never under 96 (513, 556): the page's own (ui.abwd), the project keeping the nearest of the four steps. The track list is 14 dots wider than it was, for each track's lanes button (5).
 const LSH = 10;                                         // the loop strip's height, over the ruler (512; 10 dots with its handles, 523)
-const TLW = 135, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
+let TLW = 135;                                          // the width of the timeline's heads: narrow on a phone, where the arrow over them opens them (20-phone-layout.js)
+const APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
 const AGRID = [16, 8, 4, 2, 1], AGRIDW = ["BAR", "HALF BAR", "BEAT", "1/8", "1/16"], AZOOM = [12, 24, 48, 96];
 let BWD = 24, arrGW = 421, arrSong = 16;                // arrGW: the timeline's width in dots, arrSong: the bars up to the end of what lies on it, both as last drawn (556, 743)
 // The zoom's one clamp: in until one bar fills the timeline (556); out until the whole song shows, a bar 12 dots wide or less, down to 1 (743). A song made shorter while it is further out than that stays as it is
@@ -5530,20 +5531,24 @@ function drawArrange() {
   const sx = Math.round(arrX), x16 = (p) => gx + Math.round(p * pw) - sx, bx = (b) => x16(b * 16), posAt = (p) => Math.max(0, Math.floor((p.x - ox - gx + sx) / pw));
   const mp = mouse.x - ox >= gx ? posAt(mouse) : -1;
   // the corner: the loop, or while the session is written here WRITING; and the way to the master's devices
-  if (writing) { rect(3, RY + 4, 5, 5, REC); text(10, RY + 3, "WRITING", REC); hit(0, RY, 54, HEAD, { tip: WRITING_WHY }); }
+  if (PHONE) {                                          // (its tools are in a row of their own: phoneArrTools) the arrow that opens the heads, and folds them again
+    const wide = !!ui.phHeads, ov = hit(0, SY, TLW - 1, LSH + HEAD, { tip: wide ? "Make the tracks' heads narrow, for more of the timeline" : "Open the tracks' heads: each track's own buttons", click: () => { ui.phHeads = !wide; keep(); say(wide ? "THE TRACKS' HEADS ARE NARROW." : "THE TRACKS' HEADS ARE OPEN."); } });
+    if (writing) { rect(3, RY + 4, 5, 5, REC); } else for (let i = 0; i < 4; i++) rect(TLW - 11 + i, RY + (wide ? 3 - i : i), 1, 1 + 2 * (wide ? i : 3 - i), ov ? INK : DIM);
+    text(3, RY + 1, wide ? "TRACKS" : "TRK", ov ? INK : DIM);
+  } else if (writing) { rect(3, RY + 4, 5, 5, REC); text(10, RY + 3, "WRITING", REC); hit(0, RY, 54, HEAD, { tip: WRITING_WHY }); }
   else {                                                // the LOOP switch: a block of the loop's colour while it is on, dark while it is off (512)
     const ol = hit(0, RY, 54, HEAD, { tip: "The loop is " + (ln ? "on" : "off") + ". Click to turn it " + (ln ? "off" : "on"), click: () => loopTurn(la, ln) });
     fillr(2, RY + 1, 50, 11, ln ? HEADC : OFF); if (ol) box(2, RY + 1, 50, 11, INK);
     text(2 + ((50 - tw("LOOP")) >> 1), RY + 3, "LOOP", ln ? PAPER : INK);
   }
-  {                                                     // BACK TO ARRANGEMENT, beside LOOP and MASTER (527): lit while any row plays its session
+  if (!PHONE) {                                         // BACK TO ARRANGEMENT, beside LOOP and MASTER (527): lit while any row plays its session
     const n = onSession(), bo = hit(94, RY + 1, 18, 11, { tip: n ? n + " TRACKS PLAY THEIR SESSION. Click: every track plays the arrangement again" : "Every track plays the arrangement",
       click: () => { if (!onSession()) return; send("w_arrback"); say("EVERY TRACK PLAYS THE ARRANGEMENT AGAIN."); } });
     fillr(94, RY + 1, 18, 11, n ? HEADC : OFF); if (bo) box(94, RY + 1, 18, 11, INK);
     backSign(100, RY + 3, n ? PAPER : DIM);
   }
-  { const tall = rowsTall(); button(114, RY + 1, 18, 11, (cc) => rowsSign(120, RY + 3, cc, !tall), tall, { tip: tall ? "Every track is tall. Click: all of them small again, the returns and the master too" : "Make every track tall enough to show its notes or its sound. Click again for small. One track alone: drag its lower edge, or with a finger its name, up or down", click: rowsAll }); }
-  button(54, RY + 1, 38, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
+  if (!PHONE) { const tall = rowsTall(); button(114, RY + 1, 18, 11, (cc) => rowsSign(120, RY + 3, cc, !tall), tall, { tip: tall ? "Every track is tall. Click: all of them small again, the returns and the master too" : "Make every track tall enough to show its notes or its sound. Click again for small. One track alone: drag its lower edge, or with a finger its name, up or down", click: rowsAll }); }
+  if (!PHONE) button(54, RY + 1, 38, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
     click: () => { if (showMaster) select(sel.t, sel.c); else { selectStrip(2); ui.tab = 0; } } });
   rect(0, RY + HEAD - 1, W, 1, LINE);
   rect(gx - 1, SY, 1, TABY - SY, LINE);
@@ -5561,8 +5566,8 @@ function drawArrange() {
       const nm = laneName(t, id), gone = laneGone(t, id);
       const ov = hit(0, ly, TLW - 1, h - 3, { tip: nm + " of " + name + " on the timeline: the mixer's moves, written while the session was recorded into the arrangement, or drawn by hand\n- Right-click: clear the lane" + (byFinger ? "\n- Drag it up or down: its height" : ""), menu: () => arrLaneMenu(t, id),
         ...(byFinger ? { start: () => h, drag: (d, h0) => { const nh = Math.max(18, Math.min(ALHMAX, Math.round(h0 + d.dy))); if (nh !== alaneAt(t, id).h) send("w_arrview", t, 2, param, nh, id); } } : {}) });
-      text(16, ly + Math.min(5, (h - 8) >> 1), fitw(nm, TLW - 32), ov && !gone ? c : DIM);
-      if (li === 0) {                                   // the first lane's: + for ADD A LANE (answer 16)
+      text(TLW < 100 ? 3 : 16, ly + Math.min(5, (h - 8) >> 1), fitw(nm, TLW - (TLW < 100 ? 5 : 32)), ov && !gone ? c : DIM);
+      if (li === 0 && TLW >= 100) {                                   // the first lane's: + for ADD A LANE (answer 16)
         const py = ly + Math.max(0, Math.min(3, (h - 13) >> 1));
         button(TLW - 15, py, 12, 11, "+", false, { tip: "Add an automation lane to " + name, click: () => arrAddMenu(t, ox + TLW - 15, py + 12) }, c);
       }
@@ -5571,7 +5576,8 @@ function drawArrange() {
       rect(0, hy, W, 1, hov || (drag && drag.r.cursor === "ns-resize" && Math.abs(drag.p.y - hy) < 3) ? INK : t === LR && id === lanes[t][lanes[t].length - 1].id ? INK : GREY);
       ly += h;
     });
-    if (isStrip) {                                      // a strip's: as the session's column header has it, its name with no box, its words as the tip, no renaming (answers 11)
+    if (TLW < 100) arrSlimHead(t, y, AR, byFinger ? high : {});
+    else if (isStrip) {                                 // a strip's: as the session's column header has it, its name with no box, its words as the tip, no renaming (answers 11)
       hit(0, y, TLW - 1, AR, { tip: SNAME[sx3] + ": " + stripName(sx3) + ". Click for its devices and its clips below" + (sx3 < 2 ? ". What the tracks send to " + "AB"[sx3] + " comes here" : ": every track and both returns come here") + fTip, ...(byFinger ? high : {}),
         click: () => { proj.selArr = null; selectStrip(sx3); say(SNAME[sx3] + ". ITS DEVICES AND ITS CLIPS ARE BELOW."); }, menu: () => trackMenu(sxT(sx3)) });
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
@@ -5585,6 +5591,7 @@ function drawArrange() {
     }
     const by = y + ((ARH - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); }, used3 = isStrip ? st3.used : T.used;
     const isNew = newPicked(t);                            // (NEW CLIP is what this row lays down: 740)
+    if (TLW >= 100) {
     put(56, 22, isNew ? "NEW" : bc < 16 ? "C" + (bc + 1) : (cc) => icon(63, by + 2, "audio", cc), false, { tip: name + " lays down " + (isNew ? "a new empty clip" : bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc) + ", the sound last used on it,") + " when you drag along its row. Click to choose another",
       click: () => openMenu(ox + 56, by + 12, "LAY DOWN", layDownRows(t).concat(Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (used3 >> k & 1 ? "" : "  EMPTY"), on: k === bc && !isNew, pick: () => { newPick(t, false); if (!isStrip && T.type === 3 && clipOf(model, t, k).au) auUsed(t, k); else { proj.arrClip[t] = k; delete proj.auLast[t]; } } })))) });
     if (isStrip) {                                      // a strip has no solo and no arm; a return has its mute, the master none (526)
@@ -5605,10 +5612,11 @@ function drawArrange() {
       const bg = pts ? (isSel ? PAPER : c) : OFF, fg = pts ? (isSel ? c : PAPER) : c;
       rect(119, by, 12, 11, PAPER); fillr(119, by, 12, 11, bg); if (lo) box(119, by, 12, 11, INK); laneSign(121, by + 2, fg, shown);
     }
+    }
     const he = edge(y + AR - 2, TLW - 1, 3, { tip: name + " is " + AR + " dots tall. Drag its lower edge for its height, up to 432; double-click for small", cursor: "ns-resize",
       ...high, dbl: () => { send("w_arrview", t, 3, 0, 0); say(name.toUpperCase() + " IS SMALL AGAIN."); } });
     rect(0, y + AR - 1, W, 1, t === LR && !shown ? INK : GREY); if (he) rect(0, y + AR - 1, TLW - 1, 1, INK);
-    if (byFinger && AR >= 30) { const gc = isSel ? PAPER : GREY; rect(28, y + AR - 4, 14, 1, gc); rect(28, y + AR - 2, 14, 1, gc); }      // where a finger may pull: two short lines under the name
+    if (byFinger && AR >= 30 && TLW >= 100) { const gc = isSel ? PAPER : GREY; rect(28, y + AR - 4, 14, 1, gc); rect(28, y + AR - 2, 14, 1, gc); }      // where a finger may pull: two short lines under the name
   }
   g.restore(); clipTo(null);
   // the timeline: clipped to its own part of the screen
@@ -5665,7 +5673,7 @@ function drawArrange() {
   if (loopRows.length) for (const h of hits) if (h.y === SY && h.h === LSH && h.x >= ox + gx - 1 && !h.menu && (h.tip || "").length) h.menu = () => loopStripMenu(lA, lN, ln > 0, loopRows);
   const zStart = (p) => (arrZ0 = { bw: BWD, at: (p.x - ox - gx + arrX) / BWD }), zDrag = (d, z0) => arrZoomAt(z0.bw * Math.exp(-d.dy * 0.02), z0.at, mouse.x - ox - gx);
   const zEnd = () => { const z0 = arrZ0; arrZ0 = null; if (z0) arrZoomEnd(z0.bw); };
-  hit(gx, RY, gw - 132, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" + pinchTip("the timeline") : "",
+  hit(gx, RY, gw - (PHONE ? 0 : 132), HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" + pinchTip("the timeline") : "",
     start: zStart, drag: zDrag, end: zEnd, click: (p) => send("w_arrseek16", asnap(posAt(p))), menu: () => rulerMenu(loopRows) });
   const boxPos = (mx) => Math.max(0, (mx - ox - gx + Math.round(arrX)) / pw);      // (a box's edges: anywhere, off the grid)
   const clip0 = clipTo({ x: gx, y: top, w: gw, h: room });      // the rows: clipped to their room, which scrolls (528)
@@ -5762,7 +5770,7 @@ function drawArrange() {
   const px = Math.round(bx(abar) + frac * BWD), pc = writing ? REC : HEADC;      // the playhead: red while the session is written here
   rect(px, RY, 1, gridH + HEAD, pc); rect(px - 3, RY, 7, 4, pc);
   g.restore(); clipTo(null);
-  { // GRID and the zoom, over the ruler's right end (answer 3)
+  if (!PHONE) { // GRID and the zoom, over the ruler's right end (answer 3)
     const x = W - 86, gi = gridI(), zi = zoomI();
     rect(x - 46, RY, 132, HEAD - 1, PAPER);
     button(x - 44, RY + 1, 42, 11, "SELECT", selMode, { tip: "Select: " + (selMode ? "on. A drag draws a box and the clips it covers are chosen; a click adds one or lets it go. Click for laying clips down again" : "off. Click, and a drag draws a box to choose clips. With a mouse, Shift and a drag does it without this"),
@@ -5782,7 +5790,7 @@ function drawArrange() {
   // two fingers pinched over the timeline, its rows, lanes, ruler or loop strip (700): the time zooms, and the bar and the row that were under the fingers stay under them
   const pinch = { start: (x, y) => ({ bw: BWD, at: (x - ox - gx + arrX) / BWD, row: y + proj.arrY }), to: (v, k, x, y) => { arrZoomAt(v.bw * k, v.at, x - ox - gx); proj.arrY = v.row - y; }, end: (bw0) => arrZoomEnd(bw0) };
   hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else if (e && e.shiftKey) arrX += dy; else proj.arrY += dy; }, pan, pinch });      // the timeline, Live's way: the wheel scrolls the rows; with Shift, or sideways, it moves time (557)
-  hits.push({ x: ox + gx, y: RY, w: gw - 132, h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
+  hits.push({ x: ox + gx, y: RY, w: gw - (PHONE ? 0 : 132), h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
     pan: { cursor: "move", start: () => zStart(mouse), drag: zDrag, end: zEnd } });
 }
 
@@ -19990,7 +19998,7 @@ function drawBarIn() {
   // Every device is made for one height, DEVH, and keeps it: a taller panel does not stretch them. A panel tall
   // enough for two of them or more wraps: a device that would pass the right edge starts the next row instead
   // (docs/M0-AUDIT.md 83). A panel lower than one device squeezes it, as before.
-  const t = sel.t, T = tr(t), room = STRIPY - BARY - 14, h = Math.min(room, DEVH), rows = Math.max(1, Math.floor((room + 4) / (DEVH + 4))), name = names[t] || "", ox = OX, c = tcol(t);
+  const t = sel.t, T = tr(t), room = STRIPY - BARY - (PHONE ? 6 : 14), h = Math.min(room, DEVH), rows = Math.max(1, Math.floor((room + 4) / (DEVH + 4))), name = names[t] || "", ox = OX, c = tcol(t);
   let y = BARY + 3, row = 0, widest = 0;
   clipTo({ x: 0, y: BARY, w: W, h: STRIPY - BARY });
   g.save(); g.beginPath(); g.rect(0, BARY, W, STRIPY - BARY); g.clip();
@@ -20188,6 +20196,7 @@ function drawBarIn() {
   barW = Math.max(widest, x + scrollX);
   const sy = STRIPY - 9, max = Math.max(0, barW - W);
   scrollX = Math.max(0, Math.min(max, scrollX));
+  if (!PHONE) {                                         // (a phone has the devices' map over them: phoneDevices)
   rect(0, sy - 1, W, 10, PAPER);                       // the bar's own ground, over the devices: a clean box, nothing showing through (the owner, 7 December 2026)
   rect(0, sy - 1, W, 1, LINE);
   dith(0, sy, W, 8, "d25");
@@ -20195,6 +20204,7 @@ function drawBarIn() {
     const tw2 = Math.round(W * W / barW), tx = Math.round(scrollX / max * (W - tw2));
     fillr(tx, sy + 1, tw2, 6, GREY);
     hit(0, sy, W, 8, { tip: "Scroll the devices. Or turn the wheel, or drag with the middle button", start: () => scrollX, drag: (d, v0) => { scrollX = v0 + d.dx * barW / W; } });
+  }
   }
   hits.push({ x: OX, y: BARY, w: W, h: STRIPY - BARY, wheel: (dx, dy) => { scrollX += Math.abs(dx) > Math.abs(dy) ? dx : dy; }, pan: { start: () => scrollX, drag: (d, v0) => { scrollX = v0 - d.dx; } } });
 }
@@ -21480,7 +21490,7 @@ function drawPhone() {
     ntext(x + 3, 26, (k + 1) + name, PAPER, cw - 4);
   }
   const pick = (k) => (bank ? selectStrip(strip, k) : select(t, k));
-  for (let k = 0; k < 8 && ptab !== 0; k++) {           // the chosen track's clips (a return's or the master's, in that bank): tap to choose, tap the chosen one to play or stop it
+  for (let k = 0; k < 8 && ptab !== 0 && ptab !== 1; k++) {           // the chosen track's clips (a return's or the master's, in that bank): tap to choose, tap the chosen one to play or stop it
     const x = k * cw, T = LT, t = LO, c = lc, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = LC === k, lit = on || (cue && blink);
     hit(x, 38, cw, 18, { tip: (used ? clipName(t, k) : "Empty slot") + (me ? (used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ", chosen") : ". Tap to choose it"),
       click: () => { if (me && used) pressOf(t, k).click(); else pick(k); }, start: () => { if (me && used) pressOf(t, k).start(); }, end: () => { if (me && used) send("w_press", t, k, 1); }, dbl: () => { pick(k); ui.ptab = 3; if (arrange) setArrange(false); }, menu: () => clipMenu(t, k) });
@@ -21491,13 +21501,18 @@ function drawPhone() {
   }
   rect(0, top - 2, W, 1, LINE);
   footAt(tabsY); stepsPads(kit);
-  if (ptab === 0) { lowerAt(H); phoneClips(top, tabsY); }
-  else if (ptab === 1) { lowerAt(tabsY); drawArrange(); }
-  else if (ptab === 2) {
-    lowerAt(top - 2, top, top + 170);
-    drawBar();
-    if (!showMaster) { phoneSteps(STRIPY + 3); phoneKeys(STRIPY + 46, tabsY - STRIPY - 48); }
-    else if (bank) phoneSteps(STRIPY + 3);              // (a return's steps, by the track's step code on its address; no keys: it plays no notes, 279)
+  TLW = ptab === 1 && arrSlim() ? TLSLIM : 135;
+  if (ptab === 0) { lowerAt(H); phoneClipsPage(top, tabsY); }
+  else if (ptab === 1) { lowerAt(tabsY - 23); drawArrange(); rect(0, 20, W, SY - 20, PAPER); phoneArrTools(21); phoneSongMap(39, 16); phoneArrStrip(tabsY - 22, 22); }
+  else if (ptab === 2) {                                // the devices, the steps, the keys: each folds, and what is left takes the room
+    const dev = !folded("dev"), stp = !folded("steps"), kys = !folded("keys") && !showMaster, d0 = top + MAPH, all = tabsY - 1 - d0 - FHH - (showMaster ? 0 : FHH), devH = 162;
+    let dh = dev ? devH : 0, sh = stp ? 44 : 0;
+    const spare = all - dh - sh;
+    if (!kys) { if (dev && spare + dh >= 2 * DEVH + 10) dh = all - sh; else if (stp) sh = Math.min(170, sh + Math.max(0, spare)); }
+    lowerAt(top - 2, d0, d0 + dh);
+    phoneDevices(top);
+    phoneStepsPage(d0 + dh, sh);
+    if (!showMaster) phoneKeysPage(d0 + dh + FHH + sh, tabsY - 1);
   } else { lowerAt(top - 2, top); inkTo(GREY); drawClip(); inkTo(INK); }
   drawEdit();
   rect(0, tabsY, W, 1, LINE);
@@ -21535,9 +21550,9 @@ function phoneClips(y0, y1) {                           // every track's clips i
   fillr(x + 11, my + mh - 5 - Math.round(S.state[7] * (mh - 5)), W - x - 13, 5, ov ? ACC.top : INK);
   button(x, y1 - 17, W - x - 1, 15, (cc) => rect(x + ((W - x - 6) >> 1), y1 - 12, 5, 5, cc), false, { tip: "Stop every clip", click: () => send("w_stopall") });
 }
-function phoneStripCol(s, x, cw, y0, rh, my, mh, y1, blink) {     // a return's or the master's column of the CLIPS grid: its clips by the track's press and slot menu, its meter, level and mute (279)
+function phoneStripCol(s, x, cw, y0, rh, my, mh, y1, blink, mixOnly = false) {     // a return's or the master's column of the CLIPS grid: its clips by the track's press and slot menu, its meter, level and mute (279)
   const t = sxT(s), T = tr(t), c = SCOL[s], st = stripSt(s);
-  for (let k = 0; k < 8; k++) {
+  for (let k = 0; k < 8 && !mixOnly; k++) {
     const y = y0 + k * rh, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = strip === s && sselOf(s) === k, lit = on || (cue && blink);
     hit(x, y, cw, rh, { tip: (used ? clipName(t, k) + " of " + SNAME[s].toLowerCase() : "Empty slot") + (me && used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ". Tap to choose it"),
       click: () => { if (me && used) pressOf(t, k).click(); else selectStrip(s, k); }, start: () => { if (me && used) pressOf(t, k).start(); }, end: () => { if (me && used) send("w_press", t, k, 1); }, menu: () => clipMenu(t, k) });
@@ -21553,16 +21568,17 @@ function phoneStripCol(s, x, cw, y0, rh, my, mh, y1, blink) {     // a return's 
   fillr(x + 11, my + mh - 5 - Math.round(st.level * (mh - 5)), cw - 13, 5, over ? c : INK);
   if (s < 2) button(x + 1, y1 - 17, cw - 2, 15, "AB"[s], !st.mute, { tip: SNAME[s] + (st.mute ? " is muted. Tap to unmute" : " is on. Tap to mute"), click: () => send("w_stripfx", s, 4, 0, st.mute ? 0 : 1) }, c);
 }
-function phoneSteps(y) {                                // the chosen clip's first sixteen steps, in two rows of eight (a return's or the master's too: 279)
+function phoneSteps(y, sh2 = 18, n = 16) {                                // the chosen clip's first sixteen steps, in two rows of eight (a return's or the master's too: 279)
   const isx = showMaster && strip >= 0, G = isx ? seqG() : null, V = isx ? sxView(strip) : S, lt = isx ? sxT(strip) : sel.t, lc = isx ? sselOf(strip) : sel.c;
   const T = tr(lt), c = isx ? SCOL[strip] : tcol(sel.t), len = isx ? G.len : S.steps[0] | S.steps[1] << 8, play = isx ? G.play : T.clip === sel.c ? T.step : -1, cw = Math.floor(W / 8), isKit = !isx && T.type === 2, row = Math.max(0, Math.min(NPAD - 1, lastPitch - 36));
   if (!isx && S.seq[sel.t] === 2) { text(4, y + 14, "TUMBLE PLAYS THIS CLIP'S POLYGON. ITS STEPS REST.", DIM); return; }
-  for (let st = 0; st < 16; st++) {
-    const x = (st % 8) * cw, yy = y + (st >> 3) * 20, o = 4 + st * 4, dead = st >= len, on = !dead && (isKit ? S.rows[row * 16 + st] : V.steps[o]);
-    if (dead) { fillr(x + 1, yy, cw - 2, 18, WELL); continue; }
-    hit(x, yy, cw, 20, { tip: "Step " + (st + 1) + (on ? ", on" : ", off") + ". Tap to turn it " + (on ? "off, its locks with it" : "on"), click: () => send("w_toggle", lt, lc, st, isx ? 60 : isKit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch) });
-    fillr(x + 1, yy, cw - 2, 18, on ? (st === play ? INK : c) : st === play ? DIM : st % 4 ? OFF : GREY);
-    text(x + 4, yy + 6, st + 1, on || st === play ? PAPER : st % 4 ? DIM : INK);
+  const p0 = isx ? 0 : Math.min(stepPage(len, play) * 16, Math.max(0, Math.ceil(len / 16) * 16 - n));      // (the bar chosen, or the one playing)
+  for (let i = 0; i < n; i++) {
+    const st = p0 + i, x = (i % 8) * cw, yy = y + (i >> 3) * (sh2 + 2), o = 4 + st * 4, dead = st >= len, on = !dead && (isKit ? padAt16(row, st) : V.steps[o]);
+    if (dead) { fillr(x + 1, yy, cw - 2, sh2, WELL); continue; }
+    hit(x, yy, cw, sh2 + 2, { tip: "Step " + (st + 1) + (on ? ", on" : ", off") + ". Tap to turn it " + (on ? "off, its locks with it" : "on"), click: () => send("w_toggle", lt, lc, st, isx ? 60 : isKit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch) });
+    fillr(x + 1, yy, cw - 2, sh2, on ? (st === play ? INK : c) : st === play ? DIM : st % 4 ? OFF : GREY);
+    text(x + 4, yy + ((sh2 - 6) >> 1), st + 1, on || st === play ? PAPER : st % 4 ? DIM : INK);
   }
 }
 function phoneKeys(y, h) {                              // something to play the chosen track with: a kit's pads, or the notes of the key
@@ -21734,6 +21750,7 @@ function twoMid() { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x
 function dotsAt(m) { const r = cv.getBoundingClientRect(); return [(m.x - r.left) * FW / r.width, (m.y - r.top) * H / r.height]; }      // a place in the window, in the screen's dots and parts of one
 function touchDown(e) {                                 // true: this finger is not a press of its own
   if (e.pointerType !== "touch") return false;
+  if (keyTouchDown(e)) return true;                     // a finger on a phone's keys is a press of its own, however many are down
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 1) return false;
   try { cv.setPointerCapture(e.pointerId); } catch {}
@@ -21749,13 +21766,14 @@ function touchDown(e) {                                 // true: this finger is 
   const m = twoMid(), p = at({ clientX: m.x, clientY: m.y }), rc = cv.getBoundingClientRect();
   // the views under them that can be carried, the front one first: one that cannot move (it all fits) passes them to the one behind
   const views = [...hits].reverse().filter((q) => q.pan && p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h), wheel = views.length ? null : hits.filter((q) => q.wheel && p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];
-  const tzHit = PHONE || menu ? null : under(p, (q) => q.pinch);      // what a pinch begun here zooms the time of; none: the whole screen (700)
+  const tzHit = menu ? null : under(p, (q) => q.pinch);      // what a pinch begun here zooms the time of; none: the whole screen (700)
   two = { t0: performance.now(), m0: m, last: m, moved: false, pinch: false, p0, views, vi: 0, base: m, v0: views.length ? views[0].pan.start() : 0, wheel,
     tz: tzHit ? tzHit.pinch : null, tv: null, bw0: 0, time: false, z0: zoom.z, tx0: zoom.tx, ty0: zoom.ty, ox: rc.left - zoom.tx, oy: rc.top - zoom.ty };
   if (two.tz) { two.tv = two.tz.start(...dotsAt(m)); two.bw0 = two.tv.bw; }
   return true;
 }
 function touchMove(e) {                                 // true: this move is the gesture's, not a drag's
+  if (keyTouchMove(e)) return true;
   if (e.pointerType !== "touch" || !fingers.has(e.pointerId)) return false;
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (cmdFinger >= 0) return e.pointerId === cmdFinger;     // the Cmd finger's moves mean nothing
@@ -21786,6 +21804,7 @@ function touchMove(e) {                                 // true: this move is th
   return true;
 }
 function touchUp(e, cancelled) {                        // true: this lift ends no press
+  if (keyTouchUp(e)) return true;
   if (e.pointerType !== "touch") return false;
   fingers.delete(e.pointerId);
   if (e.pointerId === cmdFinger) { cmdFinger = -1; cmdHeld = false; mods.cmd = false; return true; }
@@ -22422,3 +22441,304 @@ function recNotesWatch() {
   if (arrange && sel.t === w.t && !(showMaster && strip >= 0)) { deviceLetGo(); arrShow(w.t, it); ui.tab = 1; keep(); }
   say((n ? "RECORDED " + lenWords(it.len) + ", " + n + (n === 1 ? " NOTE," : " NOTES,") + " ONTO" : "NOTHING WAS PLAYED: " + lenWords(it.len) + " OF SILENCE" + (it.len === 16 ? " IS" : " ARE") + " ON") + " THE TIMELINE OF " + trackName(w.t) + ", AT " + posWords(it.at).toUpperCase() + ". UNDO TAKES IT OUT AGAIN.");
 }
+// ---------------------------------------------------------------- a phone held upright: what folds, the maps, the keys
+// Every part of a phone's page has the same head, FHH dots high: an arrow and its name. A tap on it folds the part away or brings it back, and what is
+// left takes the room. A folded part's head shows a little of what is in it. What is folded is kept with the page's layout (ui.fold)
+const FHH = 17, MAPH = 30;
+const folded = (k) => !!(ui.fold && ui.fold[k]);
+function foldTurn(k, name) {
+  const f = { ...(ui.fold || {}) }; f[k] = !f[k]; ui.fold = f; keep();
+  say(name + (f[k] ? " FOLDED AWAY. TAP ITS NAME TO BRING IT BACK." : " IS OPEN."));
+}
+function foldArrow(x, y, open, c) { for (let i = 0; i < 4; i++) { if (open) rect(x + i, y + 1 + i, 7 - 2 * i, 1, c); else rect(x + 1 + i, y + i, 1, 7 - 2 * i, c); } }
+function foldHead(y, k, name, wide) {                   // wide: how much of the head is the fold's own; the rest is for what the part has there
+  const open = !folded(k), over = hit(0, y, open ? wide : W, FHH, { tip: name + ". Tap to " + (open ? "fold it away" : "bring it back"), click: () => foldTurn(k, name) });
+  rect(0, y, W, FHH, PANEL); rect(0, y, W, 1, LINE);
+  foldArrow(5, y + 6, open, over ? INK : DIM); text(16, y + 6, name, over ? INK : DIM);
+}
+// ---- CLIPS
+function phoneClipsPage(y0, y1) {
+  const bank = showMaster && strip >= 0, cOpen = !folded("clips"), mOpen = !folded("mix"), cw = Math.floor((W - 34) / 8);
+  foldHead(y0, "clips", "CLIPS", 90);
+  let y = y0 + FHH + 1;
+  if (cOpen) {
+    const room = (mOpen ? 8 * 20 : y1 - y - FHH - 3), most = Math.max(8, ...Array.from({ length: 8 }, (_, t) => 32 - Math.clz32(tr(t).used & 0xffff))), n = mOpen ? 8 : Math.min(16, Math.max(8, Math.min(most, Math.floor(room / 20)))), rh = Math.min(48, Math.floor(room / n));
+    phoneGrid(y, cw, rh, n, bank);
+    y += mOpen ? n * rh + 2 : room + 1;
+  }
+  foldHead(y, "mix", "MIXER", 90);
+  if (!mOpen) for (let t = 0; t < 8 && !bank; t++) { const T = tr(t); rect(70 + t * 22, y + 7, 18, 4, WELL); rect(70 + t * 22, y + 7, Math.round(18 * T.level), 4, T.mute ? GREY : fade(tcol(t), 0.8)); }      // (folded: the eight levels, small)
+  y += FHH + 3;
+  if (mOpen) phoneMixer(y, y1, cw, bank);
+}
+function phoneGrid(y0, cw, rh, n, bank) {               // every track's clips, the scenes down the right
+  const blink = Math.floor(now / 180) % 2, big = rh >= 30;
+  for (let col = 0; col < 8; col++) {
+    if (bank && col > 2) continue;
+    const s = col, t = bank ? sxT(s) : col, T = tr(t), c = bank ? SCOL[s] : tcol(t), x = col * cw, choose = (k) => (bank ? selectStrip(s, k) : select(t, k)), chosen = (k) => (bank ? strip === s && sselOf(s) === k : sel.t === t && sel.c === k), nm = (k) => String((bank ? sclipName(s, k) : slotName(t, k)) || k + 1);
+    for (let k = 0; k < n; k++) {
+      const y = y0 + k * rh, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = chosen(k), lit = on || (cue && blink);
+      hit(x, y, cw, rh, { tip: (used ? clipName(t, k) + " of " + (bank ? SNAME[s].toLowerCase() : names[t] || "") : "Empty slot") + (me && used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ". Tap to choose it"),
+        click: () => { if (me && used) pressOf(t, k).click(); else choose(k); }, start: () => { if (me && used) pressOf(t, k).start(); }, end: () => { if (me && used) send("w_press", t, k, 1); }, menu: () => clipMenu(t, k) });
+      fillr(x + 1, y + 1, cw - 2, rh - 2, used ? (lit ? c : fade(c, 0.68)) : OFF);
+      if (on && used) box(x + 1, y + 1, cw - 2, rh - 2, INK);
+      if (me) { box(x, y, cw, rh, INK); box(x + 1, y + 1, cw - 2, rh - 2, INK); }
+      if (!used) continue;
+      const word = nm(k), a = fitw(word, cw - 4), b = big ? fitw(word.slice(a.length).trim(), cw - 4) : "";      // (tall: a long name goes on under itself)
+      ntext(x + 3, y + (b ? (rh >> 1) - 8 : (rh - 7) >> 1), a, PAPER, cw - 4); if (b) ntext(x + 3, y + (rh >> 1) + 2, b, PAPER, cw - 4);
+    }
+  }
+  const x = 8 * cw + 1;
+  for (let k = 0; k < n; k++) button(x, y0 + k * rh + 1, W - x - 1, rh - 2, (cc) => { const m = y0 + k * rh + ((rh - 5) >> 1); tri(x + 4, m, cc); ntext(x + 12, m - 1, String(snames[k] || k + 1).slice(0, 3), cc); }, false, { tip: "Launch scene " + (k + 1) + (snames[k] ? ", " + snames[k] : ""), click: () => send("w_scene", k), menu: () => sceneMenu(k) }, ACC.top);
+}
+function phoneMixer(my, y1, cw, bank) {
+  const x = 8 * cw + 1, solo = !bank && y1 - my > 200, mh = y1 - my - (solo ? 38 : 20);
+  if (mh < 30) return;
+  for (let col = 0; col < 8; col++) {
+    if (bank) { if (col < 3) phoneStripCol(col, col * cw, cw, 0, 0, my, mh, y1, 0, true); continue; }
+    const t = col, T = tr(t), c = tcol(t), x = t * cw;
+    meter(x + 2, my, 7, mh, T.meter * 1.4, unheard(t));
+    const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + (names[t] || "") + " " + Math.round(T.level * 100) + ". Drag up or down", start: () => T.level, drag: (d, v0) => send("w_set", t, 3, 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
+    rect(x + 9 + ((cw - 11) >> 1), my, 3, mh, WELL);
+    fillr(x + 11, my + mh - 5 - Math.round(T.level * (mh - 5)), cw - 13, 5, over ? c : INK);
+    if (solo) button(x + 1, y1 - 35, cw - 2, 16, "S", !!T.solo, { tip: (names[t] || "") + (T.solo ? " is soloed. Tap to let the others back in" : ". Tap to hear it alone"), click: () => send("w_solo", t, T.solo ? 0 : 1) }, c);
+    button(x + 1, y1 - 17, cw - 2, 15, String(t + 1), !T.mute, { tip: (names[t] || "") + (T.mute ? " is muted. Tap to unmute" : " is on. Tap to mute"), click: () => send("w_mute", t, T.mute ? 0 : 1) }, c);
+  }
+  meter(x + 2, my, 7, mh, S.state[5] * 1.4);
+  const ov = hit(x + 10, my, W - x - 11, mh, { tip: "Volume " + Math.round(S.state[7] * 100) + ". Drag up or down", start: () => S.state[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
+  rect(x + 9 + ((W - x - 11) >> 1), my, 3, mh, WELL);
+  fillr(x + 11, my + mh - 5 - Math.round(S.state[7] * (mh - 5)), W - x - 13, 5, ov ? ACC.top : INK);
+  button(x, y1 - 17, W - x - 1, 15, (cc) => rect(x + ((W - x - 6) >> 1), y1 - 12, 5, 5, cc), false, { tip: "Stop every clip", click: () => send("w_stopall") });
+}
+// ---- ARRANGE: the tools in a row of their own, the whole song as a map, the tracks' heads narrow (or whole, by the arrow over them), and the chosen track's buttons
+// in one strip over the pages' tabs
+const TLSLIM = 42;
+function arrSlim() { return PHONE && !ui.phHeads; }
+function phoneArrTools(y) {
+  const s = S.state, la = s[10], ln = s[11], h = 16, writing = arrWriting(), n = onSession(), tall = rowsTall(), gi = gridI(), zi = zoomI(), gw = W - TLW;
+  button(1, y, 40, h, "LOOP", ln > 0, { tip: "The loop is " + (ln ? "on" : "off") + ". Tap to turn it " + (ln ? "off" : "on"), click: () => { if (!writing) loopTurn(la, ln); } }, HEADC);
+  button(43, y, 23, h, (cc) => backSign(51, y + 5, cc), n > 0, { tip: n ? n + " tracks play their session. Tap: every track plays the arrangement again" : "Every track plays the arrangement", click: () => { if (!onSession()) return; send("w_arrback"); say("EVERY TRACK PLAYS THE ARRANGEMENT AGAIN."); } }, HEADC);
+  button(68, y, 23, h, (cc) => rowsSign(76, y + 5, cc, !tall), tall, { tip: tall ? "Every track is tall. Tap: all of them small again" : "Make every track tall enough to show its notes or its sound", click: rowsAll });
+  button(93, y, 46, h, "SELECT", selMode, { tip: "Select: " + (selMode ? "on. A drag draws a box and the clips it covers are chosen" : "off. Tap, and a drag draws a box to choose clips"), click: () => { selMode = !selMode; say(selMode ? "SELECT IS ON: DRAW A BOX OVER CLIPS, THEN DRAG ONE OF THEM." : "SELECT IS OFF: A DRAG LAYS A CLIP DOWN."); } });
+  const go = hit(141, y, 64, h, { tip: "Grid: " + AGRIDW[gi].toLowerCase() + ". Tap to choose", click: () => openMenu(120, y + h, "GRID", AGRIDW.map((w, i) => ({ label: w, on: i === gi, pick: () => { send("w_arrgrid", i, -1); say("THE TIMELINE'S GRID: " + w + "."); } }))) });
+  fillr(141, y, 64, h, OFF); if (go) box(141, y, 64, h, INK); text(146, y + 5, "GRID", DIM); text(173, y + 5, fitw(AGRIDW[gi], 31), INK);
+  const zFar = arrZMin(), zOut = [...AZOOM].reverse().find((z) => z < BWD) || Math.min(BWD, zFar), zIn = AZOOM.find((z) => z > BWD) || arrZMax();
+  const zoom = (z) => { if (z === BWD) return; const mid = (arrX + gw / 2) / BWD; ui.abwd = z; keep(); BWD = z; if (arrZStep() !== zi) send("w_arrgrid", -1, arrZStep()); arrX = arrWhole() ? 0 : Math.max(0, mid * z - gw / 2); arrZSaid(); };
+  button(207, y, 25, h, "-", false, { tip: "Zoom out. Or pinch two fingers", click: () => zoom(zOut) });
+  button(234, y, 25, h, "+", false, { tip: "Zoom in. Or spread two fingers", click: () => zoom(zIn) });
+}
+function phoneSongMap(y, h) {                           // the whole song, small: each track's clips a line of its colour, a frame round what is shown below. A drag moves the frame
+  const items = arrParse(), gw = W - TLW, pw = BWD / 16, end = Math.max(16, arrSong * 16, (arrX + gw) / pw), k = (W - 2) / end, X = (p) => 1 + Math.round(p * k), fx = X(arrX / pw), fw = Math.max(9, Math.round(gw / pw * k)), rh = Math.floor((h - 2) / 8);
+  rect(0, y, W, h, WELL);
+  for (let t = 0; t < 8; t++) for (const it of items[t]) { const x = X(it.at), w = Math.max(1, X(it.at + it.len) - x - (it.len * k > 3 ? 1 : 0)); rect(x, y + 1 + t * rh, w, Math.max(1, rh - (rh > 2 ? 1 : 0)), rowCol(t)); }
+  g.globalAlpha = 0.55; rect(0, y, fx, h, PAPER); rect(fx + fw, y, W - fx - fw, h, PAPER); g.globalAlpha = 1;
+  const over = hit(0, y - 1, W, h + 2, { tip: "The whole song. Drag the frame to move along it, or tap a place to go there", start: (p) => { const at = p.x - 0; if (at < fx || at > fx + fw) arrX = Math.max(0, ((at - fw / 2) / k) * pw); return arrX; }, drag: (d, v0) => { arrX = Math.max(0, v0 + d.dx / k * pw); } });
+  box(fx, y, fw, h, over ? INK : DIM); box(fx + 1, y + 1, fw - 2, h - 2, over ? INK : DIM);
+  rect(X((S.state[9] + S.state[12]) * 16), y, 1, h, HEADC);
+}
+function phoneArrStrip(y, h) {                          // the chosen row's buttons, large enough for a thumb
+  const isS = showMaster && strip >= 0, t = isS ? 8 + strip : sel.t, T = isS ? null : tr(t), st = isS ? stripSt(strip) : null, c = rowCol(t), name = rowName(t), bc = brush(t), isNew = newPicked(t), shown = arrLanes(t).length > 0, pts = aPoints(t), used3 = isS ? st.used : T.used;
+  rect(0, y, W, h, PANEL); rect(0, y, W, 1, LINE);
+  fillr(3, y + 4, 13, h - 7, c); text(7, y + ((h - 6) >> 1), isS ? "AB*"[strip] : t + 1, PAPER);
+  hit(0, y, 76, h, { tip: name + ", chosen. Hold for its list", click: () => {}, dbl: () => { if (!isS) rename(t, 0, y); }, menu: () => trackMenu(isS ? sxT(strip) : t) });
+  ntext(20, y + ((h - 6) >> 1), name, INK, 54);
+  const by = y + 3, bh = h - 5, b = (x, w, label, on, o, cc = c) => button(x, by, w, bh, label, on, o, cc);
+  b(78, 36, isNew ? "NEW" : bc < 16 ? "C" + (bc + 1) : (cc) => icon(92, by + ((bh - 7) >> 1), "audio", cc), false, { tip: name + " lays down " + (isNew ? "a new empty clip" : bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc)) + " when you drag along its row. Tap to choose another",
+    click: () => openMenu(78, y - 60, "LAY DOWN", layDownRows(t).concat(Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (used3 >> k & 1 ? "" : "  EMPTY"), on: k === bc && !isNew, pick: () => { newPick(t, false); if (!isS && T.type === 3 && clipOf(model, t, k).au) auUsed(t, k); else { proj.arrClip[t] = k; delete proj.auLast[t]; } } })))) });
+  if (!isS || strip < 2) b(116, 28, "M", isS ? st.mute : !!T.mute, { tip: name + ((isS ? st.mute : T.mute) ? " is muted. Tap to unmute" : ". Tap to mute"), click: () => (isS ? send("w_stripfx", strip, 4, 0, st.mute ? 0 : 1) : send("w_mute", t, T.mute ? 0 : 1)) });
+  if (!isS) {
+    b(146, 28, "S", !!T.solo, { tip: name + (T.solo ? " is soloed. Tap to let the others back in" : ". Tap to hear it alone"), click: () => send("w_solo", t, T.solo ? 0 : 1) });
+    b(176, 28, (cc) => { const m = by + (bh >> 1); rect(188, m - 2, 3, 5, cc); rect(187, m - 1, 5, 3, cc); }, isArmed(t), { tip: armTip(t, name), click: () => armAsWell(t) }, (S.state[8] & 2) > 0 ? REC : c);
+  }
+  b(206, 53, (cc) => { laneSign(210, by + ((bh - 7) >> 1), cc, shown); text(221, by + ((bh - 7) >> 1), "LANES", cc); }, pts > 0, { tip: (shown ? name + "'s lanes show" : name + "'s lanes are folded away") + ". Tap to " + (shown ? "fold them away: they still play" : "show them") + ". Hold: which lanes show",
+    click: () => { send("w_arrview", t, 0, shown ? 1 : 0); say(name.toUpperCase() + (shown ? "'S LANES ARE FOLDED AWAY. THEY STILL PLAY." : "'S LANES ARE SHOWN.")); }, menu: () => arrLanesList(t, 130, y - 70) });
+}
+function arrSlimHead(t, y, AR, o) {                     // one row's head, narrow: its number, four letters of its name, and what is worth knowing at a glance
+  const isS = t >= 8, sx3 = t - 8, T = isS ? null : tr(t), st = isS ? stripSt(sx3) : null, c = rowCol(t), me = isS ? showMaster && strip === sx3 : t === sel.t && !showMaster, name = isS ? ["A", "B", "MASTER"][sx3] : rowName(t), mute = isS ? sx3 < 2 && st.mute : T.mute, ty = Math.min((AR - 8) >> 1, 12);
+  hit(0, y, TLW - 1, AR, { tip: (isS ? SNAME[sx3] : "Track " + (t + 1)) + " " + rowName(t) + (mute ? ", muted" : "") + ". Its buttons are in the strip below. Hold for its list. Drag up or down for its height", ...o,
+    click: () => { proj.selArr = null; if (isS) selectStrip(sx3); else select(t, t === sel.t ? sel.c : Math.max(0, Math.min(15, brush(t)))); }, menu: () => trackMenu(isS ? sxT(sx3) : t) });
+  if (me) rect(0, y, TLW - 1, AR - 1, c);
+  if (!isS) { if (mute) box(2, y + ty - 1, 11, 9, me ? PAPER : c); else rect(2, y + ty - 1, 11, 9, me ? PAPER : c); text(5, y + ty, t + 1, mute ? (me ? PAPER : c) : me ? c : PAPER); }
+  ntext(isS ? 3 : 15, y + ty, name, !follows(t) || mute ? (me ? PAPER : DIM) : me ? PAPER : isS ? c : INK, TLW - (isS ? 5 : 17));
+  if (!isS && T.solo) { rect(TLW - 7, y + 2, 4, 4, me ? PAPER : HEADC); }
+  if (AR >= 30) { const gc = me ? PAPER : GREY; rect(14, y + AR - 6, 14, 1, gc); rect(14, y + AR - 4, 14, 1, gc); }
+}
+// ---- SOUND: the map of the track's devices. Each is the device's own picture made small: of each patch of its dots the one colour that stands out most. A device
+// is looked at as it is drawn; the ones out of sight are drawn once, a screen at a time, when the chain changes
+const mapV = document.createElement("canvas"), mapVg = mapV.getContext("2d", { willReadFrequently: true }), mapPics = new Map();
+let mapSig = "", mapWant = 0, mapAt = 0, mapFx = 6, mapHeld = false;
+const mapFy = 6, mapLum = (r, gg, b) => r * 0.3 + gg * 0.59 + b * 0.11;
+function mapName(q, i) { return sel.t + ":" + (showMaster ? strip : -1) + ":" + q.kind + ":" + q.slot + ":" + q.w + ":" + i; }
+function mapGrab() {                                    // what is in sight of the rack just drawn goes into the devices' small pictures
+  const y = BARY + 3, h = Math.min(DEVH, STRIPY - BARY - 6); if (h < DEVH) return;
+  if (mapV.width !== W || mapV.height !== h) { mapV.width = W; mapV.height = h; mapVg.imageSmoothingEnabled = false; }
+  mapVg.drawImage(cv, 0, y * SS, W * SS, h * SS, 0, 0, W, h);
+  const px = mapVg.getImageData(0, 0, W, h).data;
+  devRects.forEach((q, i) => {
+    if (q.y !== y) return;
+    const cols = Math.max(2, Math.round(q.w / mapFx)), rows = Math.floor(h / mapFy), key = mapName(q, i);
+    let m = mapPics.get(key);
+    if (!m || m.cols !== cols) { const c = document.createElement("canvas"); c.width = cols; c.height = rows; m = { cols, rows, c, g: c.getContext("2d"), seen: 0 }; m.im = m.g.createImageData(cols, rows); mapPics.set(key, m); }
+    const d = m.im.data, fx = q.w / cols, x0 = q.x - OX;
+    for (let j = 0; j < cols; j++) {
+      const a = Math.round(x0 + j * fx), b = Math.round(x0 + (j + 1) * fx); if (a < 0 || b > W) continue;
+      m.seen |= 1;
+      for (let r = 0; r < rows; r++) {
+        const n = new Map(); let lit = 0, all = 0;
+        for (let yy = r * mapFy; yy < (r + 1) * mapFy; yy++) for (let xx = a; xx < b; xx++) { const o = (yy * W + xx) * 4, v = px[o] << 16 | px[o + 1] << 8 | px[o + 2]; all++; if (mapLum(px[o], px[o + 1], px[o + 2]) > 56) lit++; n.set(v, (n.get(v) || 0) + 1); }
+        let best = 0x1a1e2a, most = -1;
+        const want = lit > all * 0.12;
+        for (const [v, k] of n) { const R = v >> 16, G = v >> 8 & 255, B = v & 255, l = mapLum(R, G, B); if (want !== l > 56) continue; const s = k * (want ? 1 + (Math.max(R, G, B) - Math.min(R, G, B)) / 64 : 1); if (s > most) { most = s; best = v; } }
+        const o = (r * cols + j) * 4; d[o] = best >> 16; d[o + 1] = best >> 8 & 255; d[o + 2] = best & 255; d[o + 3] = 255;
+      }
+    }
+    m.g.putImageData(m.im, 0, 0);
+  });
+}
+function phoneDevices(y) {                              // the map, then the devices. Returns nothing: where they stand is BARY and STRIPY, set before
+  const open = !folded("dev"), sig = sel.t + ":" + (showMaster ? strip : -1) + ":" + devRects.map((q) => q.kind + q.slot + "," + q.w).join(";");
+  if (open) {
+    if (mapWant === 1 && barW > 0) {                    // the devices out of sight, looked at once: drawn over by the true picture in this same frame
+      mapWant = 0; mapPics.clear(); const x = scrollX, hs = hits, gr = grips; mapFx = Math.max(3, barW / (W - 22));
+      for (let at = 0; at < barW; at += W - 12) { scrollX = at; drawBar(); mapGrab(); if (at + W >= barW) break; }
+      scrollX = x; hits = hs; grips = gr;
+    }
+    const n0 = hits.length; void n0;
+    drawBar();
+    const nowSig = sel.t + ":" + (showMaster ? strip : -1) + ":" + devRects.map((q) => q.kind + q.slot + "," + q.w).join(";");
+    if (nowSig !== mapSig) { mapSig = nowSig; mapWant = 2; }
+    else if (mapWant === 2) mapWant = 1;
+    else if (now - mapAt > 220 && !mapWant) { mapAt = now; mapGrab(); }
+  }
+  void sig;
+  // the map
+  rect(0, y, W, MAPH, PANEL); rect(0, y, W, 1, LINE);
+  const fo = hit(0, y, 20, MAPH, { tip: "The devices. Tap the arrow to " + (open ? "fold them away" : "bring them back"), click: () => foldTurn("dev", "THE DEVICES") });
+  foldArrow(6, y + 12, open, fo ? INK : DIM);
+  const mx = 20, mw = W - mx - 2, k = barW > 0 ? mw / barW : 1, my = y + 2, mh = MAPH - 4;
+  rect(mx, my, mw, mh, WELL);
+  devRects.forEach((q, i) => {
+    const m = mapPics.get(mapName(q, i)), x = mx + Math.round((q.x - OX + (open ? scrollX : mapHad)) * k), w = Math.max(2, Math.round(q.w * k)), empty = q.kind === "madd" || q.kind === "add";
+    if (empty) { const c = q.kind === "madd" ? MIDIC : GREY; for (let i2 = 0; i2 < mh; i2 += 3) { rect(x, my + i2, 1, 1, c); rect(x + w - 1, my + i2, 1, 1, c); } text(x + ((w - 5) >> 1), my + 9, "+", c); return; }
+    if (m) g.drawImage(m.c, 0, 0, m.cols, m.rows, x, my, w, mh); else rect(x, my, w, mh, OFF);
+  });
+  if (open) mapHad = scrollX;
+  const max = Math.max(0, barW - W), fx = mx + Math.round((open ? scrollX : mapHad) * k), fw = Math.min(mw, Math.max(12, Math.round(W * k)));
+  if (open && max > 0) { g.globalAlpha = 0.5; rect(mx, my, fx - mx, mh, PAPER); rect(fx + fw, my, mx + mw - fx - fw, mh, PAPER); g.globalAlpha = 1; }
+  const over = hit(mx, y, mw + 2, MAPH, { tip: "The track's devices, small. Drag the frame along them, or tap one to go to it",
+    start: (p) => { const at = p.x, inside = at >= fx && at <= fx + fw; if (!open) return -1; if (!inside) scrollX = Math.max(0, Math.min(max, (at - fw / 2 - mx) / k)); return scrollX; },
+    drag: (d, v0) => { if (v0 >= 0) scrollX = Math.max(0, Math.min(max, v0 + d.dx / k)); },
+    click: (p) => { const at = (p.x - mx) / k, q = devRects.find((r) => { const a = r.x - OX + (open ? mapGone : mapHad); return at >= a && at <= a + r.w + 4; }); if (!open) foldTurn("dev", "THE DEVICES"); if (q) scrollX = Math.max(0, Math.min(max, q.x - OX + (open ? mapGone : mapHad) - 4)); } });
+  mapGone = open ? scrollX : mapHad;
+  if (open && max > 0) { box(fx, y + 1, fw, MAPH - 2, over ? INK : DIM); box(fx + 1, y + 2, fw - 2, MAPH - 4, over ? INK : DIM); }
+}
+let mapHad = 0, mapGone = 0;                            // where the rack was drawn from when it was last seen, and in the frame before
+// ---- the steps: sixteen in two rows, thirty-two in four where there is room for them
+function phoneStepsPage(y, room) {
+  const isx = showMaster && strip >= 0, T = tr(isx ? sxT(strip) : sel.t), c = isx ? SCOL[strip] : tcol(sel.t), len = isx ? seqG().len : S.steps[0] | S.steps[1] << 8, isKit = !isx && T.type === 2, row = Math.max(0, Math.min(NPAD - 1, lastPitch - 36));
+  foldHead(y, "steps", "STEPS", 66);
+  if (folded("steps")) { for (let s = 0; s < 16; s++) { const on = s < len && (isKit ? padAt16(row, s) : (isx ? sxView(strip) : S).steps[4 + s * 4]); rect(70 + s * 11 + (s >> 2) * 2, y + 6, 8, 5, s >= len ? WELL : on ? c : s % 4 ? OFF : GREY); } return; }
+  const pages = isx ? 1 : Math.max(1, Math.ceil(len / 16)), rows4 = room >= 120 && pages > 1, sz = Math.max(18, Math.min(40, Math.floor(room / (rows4 ? 4 : 2)) - 2));
+  if (pages > 1) {                                      // a clip of more than a bar: which bar, and a step back and on
+    const go = (d) => { const pg = Math.max(0, Math.min(pages - 1, stepPg + d)); pageTo(pg); say("BAR " + (pg + 1) + " OF " + pages + "."); };
+    button(188, y + 2, 20, 13, (cc) => { for (let i = 0; i < 4; i++) rect(196 + i, y + 8 - i, 1, 1 + 2 * i, cc); }, false, { tip: "The bar before", click: () => go(-1) });
+    { const w = stepPg + 1 + "/" + pages; text(224 - (tw(w) >> 1), y + 6, w, INK); }
+    button(238, y + 2, 20, 13, (cc) => { for (let i = 0; i < 4; i++) rect(246 + i, y + 5 + i, 1, 7 - 2 * i, cc); }, false, { tip: "The next bar", click: () => go(1) });
+  }
+  ntext(70, y + 6, isKit ? padLabel(row) : String((isx ? sclipName(strip, sselOf(strip)) : slotName(sel.t, sel.c)) || "CLIP " + (sel.c + 1)), DIM, pages > 1 ? 112 : 180);
+  phoneSteps(y + FHH + 2, sz, rows4 ? 32 : 16);
+}
+// ---- the keys: ISO or PIANO, IN KEY or CHROMATIC. Four layouts; three of them are the track's own pad layout, the one the Move's pads have, so the two agree.
+// The fourth, the piano's keys with only the scale's notes, is the page's (ui.phKey)
+const PKIN = "IN KEY", PKALL = "CHROM";
+function phoneKeyLay(t) {
+  const lay = ((model && model.tracks[t] && model.tracks[t].layout) | 0), piano = lay >= 2, scale = trackScale(t).ivs;
+  return { piano, key: !!scale && (piano ? !!ui.phKey : lay === 0), can: !!scale };
+}
+function phoneKeyLaySet(t, piano, key) {
+  ui.phKey = piano && key; keep();
+  send("w_set", t, 0, 0, piano ? 2 : key ? 0 : 1);
+  say((piano ? "A PIANO" : "ISOMORPHIC") + (key ? ", ONLY THE NOTES OF " + trackScale(t).name : ", EVERY NOTE") + ".");
+}
+const pads2 = (x, y, w, a, b, isB, pickA, pickB, tips, c) => {      // a pick-one of two: one bar, round only at its outer ends
+  const hw = w >> 1;
+  fillr(x, y, w, 13, OFF);
+  [[x, a, !isB, pickA, tips[0]], [x + hw, b, isB, pickB, tips[1]]].forEach(([bx, l, on, f, tip], i) => { const o = hit(bx, y - 2, hw, 17, { tip, click: f }); if (on) { fillr(bx, y, hw, 13, c); rect(i ? bx : bx + hw - 1, y, 1, 13, c); } if (o) box(bx, y, hw, 13, INK); text(bx + ((hw - tw(l)) >> 1), y + 3, l, on ? PAPER : c); });
+};
+function phoneKeysPage(y, y1) {
+  const t = sel.t, T = tr(t), c = tcol(t), kit = T.type === 2, open = !folded("keys"), name = kit ? "PADS" : "KEYS";
+  foldHead(y, "keys", name, 48);
+  if (T.type === 3 || T.type === 4) { text(60, y + 6, T.type === 3 ? "AN AUDIO TRACK HAS NO KEYS" : "NO INSTRUMENT YET", DIM); return; }
+  const L = phoneKeyLay(t), sc = trackScale(t);
+  if (!open) { text(60, y + 6, kit ? "FOR " + (names[t] || "") : (L.piano ? "PIANO" : "ISO") + ", " + (L.key ? sc.name : "EVERY NOTE"), GREY === DIM ? INK : DIM); return; }
+  const top = y + FHH + 2, h = y1 - top;
+  if (kit) {
+    if (h < 8 * 34) pads2(56, y + 2, 92, "1-16", "17-32", curPad() >= 16, () => send("w_padsel", t, curPad() & 15), () => send("w_padsel", t, (curPad() & 15) + 16), ["The kit's first sixteen pads", "The kit's second sixteen pads"], c);
+    if (h >= 40) phoneKitPads(top, h, t, c);
+    return;
+  }
+  pads2(48, y + 2, 72, "ISO", "PIANO", L.piano, () => phoneKeyLaySet(t, false, L.key), () => phoneKeyLaySet(t, true, L.key), ["Isomorphic: the same shape is the same chord anywhere", "A piano's keys"], c);
+  pads2(123, y + 2, 86, PKIN, PKALL, !L.key, () => (L.can ? phoneKeyLaySet(t, L.piano, true) : say("THIS TRACK FOLLOWS NO SCALE: EVERY NOTE IS SHOWN.")), () => phoneKeyLaySet(t, L.piano, false), ["Only the notes of " + (sc.name || "the scale") + ": no wrong note to hit", "Chromatic: every note, the scale's lighter"], c);
+  const oct = (d) => { octBy(d); say("THE KEYS MOVED AN OCTAVE " + (d < 0 ? "DOWN." : "UP.")); };
+  button(212, y + 2, 22, 13, "-", false, { tip: "The keys an octave down", click: () => oct(-1) }); button(236, y + 2, 22, 13, "+", false, { tip: "The keys an octave up", click: () => oct(1) });
+  if (h < 26) return;
+  const now2 = new Set([...keyFinger.values()].map((q) => q.p)); { const hd = hands.get(t); if (hd) for (const p of hd.down) now2.add(p); }
+  { const play = T.clip === sel.c && S.state[0] > 0 ? T.step : -1; if (play >= 0) for (const n of clipOf(model, t, sel.c).notes) if (n[0] <= play && play < n[0] + Math.max(1, Math.ceil(n[4] / 24))) now2.add(n[2]); }
+  const cell = (x, yy, w, hh, p, black) => {
+    if (p < 0 || p > 127) return;
+    const pc = p % 12, ins = !sc.ivs || (sc.mask >> pc & 1) > 0, root = sc.ivs ? pc === sc.root : pc === 0, on = now2.has(p), flat = L.piano && !L.key;
+    hit(x, yy, w, hh, { tip: noteName(p) + (sc.ivs ? (root ? ", the root of " : ins ? ", in " : ", outside ") + sc.name : "") + ". Press to play it, slide to the next", key: p, start: () => { keyDown(t, p); return 0; }, drag: () => {}, end: () => keyUp(t, p) });
+    if (black) rect(x - 1, yy, w + 2, hh + 1, PAPER);
+    fillr(x, yy, w, hh, on ? INK : flat ? (black ? PANEL : ins ? OFF : fade(OFF, 0.6)) : root ? GREY : ins ? OFF : PANEL);
+    if (root && !on) rect(x + 2, yy + (black ? 2 : hh - 4), w - 4, 2, c); else if (black && ins && !on) rect(x + 4, yy + hh - 5, w - 8, 2, GREY);
+    if (!black && (ins || on)) text(x + 4, yy + hh - 14, NOTEN[pc] + (root ? Math.floor(p / 12) - 1 : ""), on ? PAPER : root ? INK : DIM);
+  };
+  const m = sc.ivs ? sc.ivs.length : 12;
+  if (!L.piano) {                                       // rows of eight: a row three of the scale's steps above the one below, or a fourth
+    const n = Math.max(2, Math.min(6, Math.floor(h / 36))), ch = Math.min(56, Math.floor(h / n)), cw = W / 8, base = (n > 3 ? 36 : 48) + 12 * kbOct + (L.key ? sc.root : 0);
+    for (let r = 0; r < n; r++) for (let k = 0; k < 8; k++) { const d = r * 3 + k, x = Math.round(k * cw); cell(x + 1, y1 - (r + 1) * ch, Math.round((k + 1) * cw) - x - 2, ch - 2, L.key ? base + 12 * Math.floor(d / m) + sc.ivs[d % m] : base + r * 5 + k); }
+    return;
+  }
+  // a piano: one octave a row, the higher above, as many rows as stay tall enough to play
+  const n = Math.max(1, Math.min(3, Math.floor(h / 52))), ch = Math.min(118, Math.floor(h / n)), base = (n > 2 ? 36 : 48) + 12 * kbOct;
+  for (let r = 0; r < n; r++) {
+    const yy = y1 - (r + 1) * ch, hh = ch - 3;
+    if (L.key) { const nk = m + 1, cw = W / nk; for (let k = 0; k < nk; k++) { const x = Math.round(k * cw); cell(x + 1, yy, Math.round((k + 1) * cw) - x - 2, hh, base + sc.root + 12 * (r + Math.floor(k / m)) + sc.ivs[k % m]); } continue; }
+    const nat = [0, 2, 4, 5, 7, 9, 11, 12], cw = W / 8, bh = Math.round(hh * 0.58);
+    nat.forEach((v, k) => { const x = Math.round(k * cw); cell(x + 1, yy, Math.round((k + 1) * cw) - x - 2, hh, base + 12 * r + v); });
+    [1, 3, 6, 8, 10].forEach((v) => { const k = nat.filter((q) => q < v).length; cell(Math.round(k * cw) - 11, yy, 22, bh, base + 12 * r + v, true); });
+  }
+}
+function phoneKitPads(y, h, t, c) {
+  const all = h >= 8 * 34, rows = all ? 8 : 4, cw = W / 4, ch = Math.min(60, Math.floor(h / rows)), y0 = y + h - rows * ch;      // (room enough: all thirty-two at once)
+  for (let i = 0; i < rows * 4; i++) {
+    const p = 36 + (all ? 0 : curPad() & 16) + i, k = i % 4, x = Math.round(k * cw), w = Math.round((k + 1) * cw) - x - 2, yy = y0 + (rows - 1 - (i >> 2)) * ch, down = [...keyFinger.values()].some((q) => q.p === p) || (lastPitch === p && now - trig < 120), nm = padLabel(p - 36);
+    hit(x, yy, w + 2, ch, { tip: nm + ". Press to play it", key: p, start: () => { keyDown(t, p); return 0; }, drag: () => {}, end: () => keyUp(t, p) });
+    fillr(x + 1, yy, w, ch - 2, down ? c : lastPitch === p ? fade(c, 0.45) : OFF);
+    if (lastPitch === p) box(x + 1, yy, w, ch - 2, c);
+    text(x + 5, yy + 4, p - 35, down ? PAPER : DIM); text(x + 5, yy + ch - 13, fitw(nm, w - 6), down ? PAPER : INK);
+  }
+}
+// ---- fingers on keys: each is a press of its own, as many as are put down, and one drawn along plays each key it comes to
+const keyFinger = new Map();                            // pointer id -> the key it holds { t, p }
+function keyDown(t, p) {
+  notePlayed(p);
+  if (tr(t).type === 2) send("w_padsel", t, p - 36); else handDown(t, p);
+  if (S.seq[t] === 2) dropNote(t, p); else send("w_pad", t, p, 100);
+}
+function keyUp(t, p) { if ([...keyFinger.values()].some((q) => q.t === t && q.p === p)) return; if (tr(t).type !== 2) handUp(t, p); if (S.seq[t] !== 2) send("w_pad", t, p, 0); }      // (two fingers on one note: it sounds until the last is lifted)
+const keyUnder = (e) => { const p = at(e), q = under(p, () => true); return q && q.key !== undefined ? q : null; };
+function keyTouchDown(e) {
+  if (!PHONE || menu || !S || view !== "main") return false;
+  const q = keyUnder(e); if (!q || (fingers.size && !keyFinger.size)) return false;
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  keyFinger.set(e.pointerId, { t: sel.t, p: q.key }); keyDown(sel.t, q.key);
+  return true;
+}
+function keyTouchMove(e) {
+  const had = keyFinger.get(e.pointerId); if (!had) return false;
+  const q = keyUnder(e); if (!q || q.key === had.p || tr(had.t).type === 2) return true;      // (a kit's pads: no sliding from one to the next)
+  keyFinger.set(e.pointerId, { t: had.t, p: q.key }); keyUp(had.t, had.p); keyDown(had.t, q.key);
+  return true;
+}
+function keyTouchUp(e) { const had = keyFinger.get(e.pointerId); if (!had) return false; keyFinger.delete(e.pointerId); keyUp(had.t, had.p); return true; }

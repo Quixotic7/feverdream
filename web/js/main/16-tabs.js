@@ -966,7 +966,7 @@ function drawBarIn() {
   // Every device is made for one height, DEVH, and keeps it: a taller panel does not stretch them. A panel tall
   // enough for two of them or more wraps: a device that would pass the right edge starts the next row instead
   // (docs/M0-AUDIT.md 83). A panel lower than one device squeezes it, as before.
-  const t = sel.t, T = tr(t), room = STRIPY - BARY - 14, h = Math.min(room, DEVH), rows = Math.max(1, Math.floor((room + 4) / (DEVH + 4))), name = names[t] || "", ox = OX, c = tcol(t);
+  const t = sel.t, T = tr(t), room = STRIPY - BARY - (PHONE ? 6 : 14), h = Math.min(room, DEVH), rows = Math.max(1, Math.floor((room + 4) / (DEVH + 4))), name = names[t] || "", ox = OX, c = tcol(t);
   let y = BARY + 3, row = 0, widest = 0;
   clipTo({ x: 0, y: BARY, w: W, h: STRIPY - BARY });
   g.save(); g.beginPath(); g.rect(0, BARY, W, STRIPY - BARY); g.clip();
@@ -1164,6 +1164,7 @@ function drawBarIn() {
   barW = Math.max(widest, x + scrollX);
   const sy = STRIPY - 9, max = Math.max(0, barW - W);
   scrollX = Math.max(0, Math.min(max, scrollX));
+  if (!PHONE) {                                         // (a phone has the devices' map over them: phoneDevices)
   rect(0, sy - 1, W, 10, PAPER);                       // the bar's own ground, over the devices: a clean box, nothing showing through (the owner, 7 December 2026)
   rect(0, sy - 1, W, 1, LINE);
   dith(0, sy, W, 8, "d25");
@@ -1171,6 +1172,7 @@ function drawBarIn() {
     const tw2 = Math.round(W * W / barW), tx = Math.round(scrollX / max * (W - tw2));
     fillr(tx, sy + 1, tw2, 6, GREY);
     hit(0, sy, W, 8, { tip: "Scroll the devices. Or turn the wheel, or drag with the middle button", start: () => scrollX, drag: (d, v0) => { scrollX = v0 + d.dx * barW / W; } });
+  }
   }
   hits.push({ x: OX, y: BARY, w: W, h: STRIPY - BARY, wheel: (dx, dy) => { scrollX += Math.abs(dx) > Math.abs(dy) ? dx : dy; }, pan: { start: () => scrollX, drag: (d, v0) => { scrollX = v0 - d.dx; } } });
 }

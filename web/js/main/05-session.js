@@ -519,7 +519,7 @@ function sceneMenu(k) {
     ...(ROWS > NROW ? [{ label: "TAKE EMPTY ROWS AWAY", tip: "Show eight rows again, or as many as hold a clip. Nothing is deleted: a row is only hidden", pick: () => { ui.rows = NROW; keep(); if (sel.c >= NROW) { if (showMaster && strip >= 0) selHidden(sel.t, 0); else select(sel.t, 0); } if (showMaster && strip >= 0 && sselOf(strip) >= NROW && !(tr(sxT(strip)).used >> sselOf(strip) & 1)) selectStrip(strip, 0); rowTop = 0; say("THE EMPTY ROWS AT THE END ARE PUT AWAY."); } }] : [])]);     // (a return's chosen empty slot as the track's: Z6, 347)
 }
 // A new clip in an empty slot (docs/M0-AUDIT.md 111): a bar long, with nothing in it yet, as a double click makes one in Live
-const madeOf = (t) => { let m = 0; if (model && model.tracks[t]) for (const q of model.tracks[t].clips) if (q.name) m |= 1 << q.i; return m; };      // the slots a clip was made in by hand, with nothing in it yet: it has its name
+const madeOf = (t) => { let m = 0; if (model && model.tracks[t]) for (const q of model.tracks[t].clips) if (q.name && q.i < 16) m |= 1 << q.i; return m; };      // the slots a clip was made in by hand, with nothing in it yet: it has its name
 function newClip(t, k) {
   if (tr(t).type === 3) return say(trackName(t) + " IS AN AUDIO TRACK: ITS CLIPS ARE RECORDED, OR A SOUND IS DROPPED ON A SLOT.");
   send("w_cliplen", t, k, 16); send("w_clipname", t, k, "CLIP " + (k + 1));      // (named, which is what tells an empty clip from an empty slot)
@@ -972,7 +972,8 @@ nameIn.addEventListener("blur", () => renameEnd(true));
 // trimming, splitting, the loop, the playhead's click and a lane's points land on. BWD: a bar's width in dots, any
 // whole number from what shows the whole song (743; 12 where it fits so) to the timeline's whole width, never under 96 (513, 556): the page's own (ui.abwd), the project keeping the nearest of the four steps. The track list is 14 dots wider than it was, for each track's lanes button (5).
 const LSH = 10;                                         // the loop strip's height, over the ruler (512; 10 dots with its handles, 523)
-const TLW = 135, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
+let TLW = 135;                                          // the width of the timeline's heads: narrow on a phone, where the arrow over them opens them (20-phone-layout.js)
+const APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
 const AGRID = [16, 8, 4, 2, 1], AGRIDW = ["BAR", "HALF BAR", "BEAT", "1/8", "1/16"], AZOOM = [12, 24, 48, 96];
 let BWD = 24, arrGW = 421, arrSong = 16;                // arrGW: the timeline's width in dots, arrSong: the bars up to the end of what lies on it, both as last drawn (556, 743)
 // The zoom's one clamp: in until one bar fills the timeline (556); out until the whole song shows, a bar 12 dots wide or less, down to 1 (743). A song made shorter while it is further out than that stays as it is
@@ -1587,20 +1588,24 @@ function drawArrange() {
   const sx = Math.round(arrX), x16 = (p) => gx + Math.round(p * pw) - sx, bx = (b) => x16(b * 16), posAt = (p) => Math.max(0, Math.floor((p.x - ox - gx + sx) / pw));
   const mp = mouse.x - ox >= gx ? posAt(mouse) : -1;
   // the corner: the loop, or while the session is written here WRITING; and the way to the master's devices
-  if (writing) { rect(3, RY + 4, 5, 5, REC); text(10, RY + 3, "WRITING", REC); hit(0, RY, 54, HEAD, { tip: WRITING_WHY }); }
+  if (PHONE) {                                          // (its tools are in a row of their own: phoneArrTools) the arrow that opens the heads, and folds them again
+    const wide = !!ui.phHeads, ov = hit(0, SY, TLW - 1, LSH + HEAD, { tip: wide ? "Make the tracks' heads narrow, for more of the timeline" : "Open the tracks' heads: each track's own buttons", click: () => { ui.phHeads = !wide; keep(); say(wide ? "THE TRACKS' HEADS ARE NARROW." : "THE TRACKS' HEADS ARE OPEN."); } });
+    if (writing) { rect(3, RY + 4, 5, 5, REC); } else for (let i = 0; i < 4; i++) rect(TLW - 11 + i, RY + (wide ? 3 - i : i), 1, 1 + 2 * (wide ? i : 3 - i), ov ? INK : DIM);
+    text(3, RY + 1, wide ? "TRACKS" : "TRK", ov ? INK : DIM);
+  } else if (writing) { rect(3, RY + 4, 5, 5, REC); text(10, RY + 3, "WRITING", REC); hit(0, RY, 54, HEAD, { tip: WRITING_WHY }); }
   else {                                                // the LOOP switch: a block of the loop's colour while it is on, dark while it is off (512)
     const ol = hit(0, RY, 54, HEAD, { tip: "The loop is " + (ln ? "on" : "off") + ". Click to turn it " + (ln ? "off" : "on"), click: () => loopTurn(la, ln) });
     fillr(2, RY + 1, 50, 11, ln ? HEADC : OFF); if (ol) box(2, RY + 1, 50, 11, INK);
     text(2 + ((50 - tw("LOOP")) >> 1), RY + 3, "LOOP", ln ? PAPER : INK);
   }
-  {                                                     // BACK TO ARRANGEMENT, beside LOOP and MASTER (527): lit while any row plays its session
+  if (!PHONE) {                                         // BACK TO ARRANGEMENT, beside LOOP and MASTER (527): lit while any row plays its session
     const n = onSession(), bo = hit(94, RY + 1, 18, 11, { tip: n ? n + " TRACKS PLAY THEIR SESSION. Click: every track plays the arrangement again" : "Every track plays the arrangement",
       click: () => { if (!onSession()) return; send("w_arrback"); say("EVERY TRACK PLAYS THE ARRANGEMENT AGAIN."); } });
     fillr(94, RY + 1, 18, 11, n ? HEADC : OFF); if (bo) box(94, RY + 1, 18, 11, INK);
     backSign(100, RY + 3, n ? PAPER : DIM);
   }
-  { const tall = rowsTall(); button(114, RY + 1, 18, 11, (cc) => rowsSign(120, RY + 3, cc, !tall), tall, { tip: tall ? "Every track is tall. Click: all of them small again, the returns and the master too" : "Make every track tall enough to show its notes or its sound. Click again for small. One track alone: drag its lower edge, or with a finger its name, up or down", click: rowsAll }); }
-  button(54, RY + 1, 38, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
+  if (!PHONE) { const tall = rowsTall(); button(114, RY + 1, 18, 11, (cc) => rowsSign(120, RY + 3, cc, !tall), tall, { tip: tall ? "Every track is tall. Click: all of them small again, the returns and the master too" : "Make every track tall enough to show its notes or its sound. Click again for small. One track alone: drag its lower edge, or with a finger its name, up or down", click: rowsAll }); }
+  if (!PHONE) button(54, RY + 1, 38, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
     click: () => { if (showMaster) select(sel.t, sel.c); else { selectStrip(2); ui.tab = 0; } } });
   rect(0, RY + HEAD - 1, W, 1, LINE);
   rect(gx - 1, SY, 1, TABY - SY, LINE);
@@ -1618,8 +1623,8 @@ function drawArrange() {
       const nm = laneName(t, id), gone = laneGone(t, id);
       const ov = hit(0, ly, TLW - 1, h - 3, { tip: nm + " of " + name + " on the timeline: the mixer's moves, written while the session was recorded into the arrangement, or drawn by hand\n- Right-click: clear the lane" + (byFinger ? "\n- Drag it up or down: its height" : ""), menu: () => arrLaneMenu(t, id),
         ...(byFinger ? { start: () => h, drag: (d, h0) => { const nh = Math.max(18, Math.min(ALHMAX, Math.round(h0 + d.dy))); if (nh !== alaneAt(t, id).h) send("w_arrview", t, 2, param, nh, id); } } : {}) });
-      text(16, ly + Math.min(5, (h - 8) >> 1), fitw(nm, TLW - 32), ov && !gone ? c : DIM);
-      if (li === 0) {                                   // the first lane's: + for ADD A LANE (answer 16)
+      text(TLW < 100 ? 3 : 16, ly + Math.min(5, (h - 8) >> 1), fitw(nm, TLW - (TLW < 100 ? 5 : 32)), ov && !gone ? c : DIM);
+      if (li === 0 && TLW >= 100) {                                   // the first lane's: + for ADD A LANE (answer 16)
         const py = ly + Math.max(0, Math.min(3, (h - 13) >> 1));
         button(TLW - 15, py, 12, 11, "+", false, { tip: "Add an automation lane to " + name, click: () => arrAddMenu(t, ox + TLW - 15, py + 12) }, c);
       }
@@ -1628,7 +1633,8 @@ function drawArrange() {
       rect(0, hy, W, 1, hov || (drag && drag.r.cursor === "ns-resize" && Math.abs(drag.p.y - hy) < 3) ? INK : t === LR && id === lanes[t][lanes[t].length - 1].id ? INK : GREY);
       ly += h;
     });
-    if (isStrip) {                                      // a strip's: as the session's column header has it, its name with no box, its words as the tip, no renaming (answers 11)
+    if (TLW < 100) arrSlimHead(t, y, AR, byFinger ? high : {});
+    else if (isStrip) {                                 // a strip's: as the session's column header has it, its name with no box, its words as the tip, no renaming (answers 11)
       hit(0, y, TLW - 1, AR, { tip: SNAME[sx3] + ": " + stripName(sx3) + ". Click for its devices and its clips below" + (sx3 < 2 ? ". What the tracks send to " + "AB"[sx3] + " comes here" : ": every track and both returns come here") + fTip, ...(byFinger ? high : {}),
         click: () => { proj.selArr = null; selectStrip(sx3); say(SNAME[sx3] + ". ITS DEVICES AND ITS CLIPS ARE BELOW."); }, menu: () => trackMenu(sxT(sx3)) });
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
@@ -1642,6 +1648,7 @@ function drawArrange() {
     }
     const by = y + ((ARH - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); }, used3 = isStrip ? st3.used : T.used;
     const isNew = newPicked(t);                            // (NEW CLIP is what this row lays down: 740)
+    if (TLW >= 100) {
     put(56, 22, isNew ? "NEW" : bc < 16 ? "C" + (bc + 1) : (cc) => icon(63, by + 2, "audio", cc), false, { tip: name + " lays down " + (isNew ? "a new empty clip" : bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc) + ", the sound last used on it,") + " when you drag along its row. Click to choose another",
       click: () => openMenu(ox + 56, by + 12, "LAY DOWN", layDownRows(t).concat(Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (used3 >> k & 1 ? "" : "  EMPTY"), on: k === bc && !isNew, pick: () => { newPick(t, false); if (!isStrip && T.type === 3 && clipOf(model, t, k).au) auUsed(t, k); else { proj.arrClip[t] = k; delete proj.auLast[t]; } } })))) });
     if (isStrip) {                                      // a strip has no solo and no arm; a return has its mute, the master none (526)
@@ -1662,10 +1669,11 @@ function drawArrange() {
       const bg = pts ? (isSel ? PAPER : c) : OFF, fg = pts ? (isSel ? c : PAPER) : c;
       rect(119, by, 12, 11, PAPER); fillr(119, by, 12, 11, bg); if (lo) box(119, by, 12, 11, INK); laneSign(121, by + 2, fg, shown);
     }
+    }
     const he = edge(y + AR - 2, TLW - 1, 3, { tip: name + " is " + AR + " dots tall. Drag its lower edge for its height, up to 432; double-click for small", cursor: "ns-resize",
       ...high, dbl: () => { send("w_arrview", t, 3, 0, 0); say(name.toUpperCase() + " IS SMALL AGAIN."); } });
     rect(0, y + AR - 1, W, 1, t === LR && !shown ? INK : GREY); if (he) rect(0, y + AR - 1, TLW - 1, 1, INK);
-    if (byFinger && AR >= 30) { const gc = isSel ? PAPER : GREY; rect(28, y + AR - 4, 14, 1, gc); rect(28, y + AR - 2, 14, 1, gc); }      // where a finger may pull: two short lines under the name
+    if (byFinger && AR >= 30 && TLW >= 100) { const gc = isSel ? PAPER : GREY; rect(28, y + AR - 4, 14, 1, gc); rect(28, y + AR - 2, 14, 1, gc); }      // where a finger may pull: two short lines under the name
   }
   g.restore(); clipTo(null);
   // the timeline: clipped to its own part of the screen
@@ -1722,7 +1730,7 @@ function drawArrange() {
   if (loopRows.length) for (const h of hits) if (h.y === SY && h.h === LSH && h.x >= ox + gx - 1 && !h.menu && (h.tip || "").length) h.menu = () => loopStripMenu(lA, lN, ln > 0, loopRows);
   const zStart = (p) => (arrZ0 = { bw: BWD, at: (p.x - ox - gx + arrX) / BWD }), zDrag = (d, z0) => arrZoomAt(z0.bw * Math.exp(-d.dy * 0.02), z0.at, mouse.x - ox - gx);
   const zEnd = () => { const z0 = arrZ0; arrZ0 = null; if (z0) arrZoomEnd(z0.bw); };
-  hit(gx, RY, gw - 132, HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" + pinchTip("the timeline") : "",
+  hit(gx, RY, gw - (PHONE ? 0 : 132), HEAD, { tip: mp >= 0 ? posWords(asnap(mp)).replace(/^b/, "B") + ". Click to move the playhead here. Drag up or down to zoom, sideways to move along" + pinchTip("the timeline") : "",
     start: zStart, drag: zDrag, end: zEnd, click: (p) => send("w_arrseek16", asnap(posAt(p))), menu: () => rulerMenu(loopRows) });
   const boxPos = (mx) => Math.max(0, (mx - ox - gx + Math.round(arrX)) / pw);      // (a box's edges: anywhere, off the grid)
   const clip0 = clipTo({ x: gx, y: top, w: gw, h: room });      // the rows: clipped to their room, which scrolls (528)
@@ -1819,7 +1827,7 @@ function drawArrange() {
   const px = Math.round(bx(abar) + frac * BWD), pc = writing ? REC : HEADC;      // the playhead: red while the session is written here
   rect(px, RY, 1, gridH + HEAD, pc); rect(px - 3, RY, 7, 4, pc);
   g.restore(); clipTo(null);
-  { // GRID and the zoom, over the ruler's right end (answer 3)
+  if (!PHONE) { // GRID and the zoom, over the ruler's right end (answer 3)
     const x = W - 86, gi = gridI(), zi = zoomI();
     rect(x - 46, RY, 132, HEAD - 1, PAPER);
     button(x - 44, RY + 1, 42, 11, "SELECT", selMode, { tip: "Select: " + (selMode ? "on. A drag draws a box and the clips it covers are chosen; a click adds one or lets it go. Click for laying clips down again" : "off. Click, and a drag draws a box to choose clips. With a mouse, Shift and a drag does it without this"),
@@ -1839,7 +1847,7 @@ function drawArrange() {
   // two fingers pinched over the timeline, its rows, lanes, ruler or loop strip (700): the time zooms, and the bar and the row that were under the fingers stay under them
   const pinch = { start: (x, y) => ({ bw: BWD, at: (x - ox - gx + arrX) / BWD, row: y + proj.arrY }), to: (v, k, x, y) => { arrZoomAt(v.bw * k, v.at, x - ox - gx); proj.arrY = v.row - y; }, end: (bw0) => arrZoomEnd(bw0) };
   hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else if (e && e.shiftKey) arrX += dy; else proj.arrY += dy; }, pan, pinch });      // the timeline, Live's way: the wheel scrolls the rows; with Shift, or sideways, it moves time (557)
-  hits.push({ x: ox + gx, y: RY, w: gw - 132, h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
+  hits.push({ x: ox + gx, y: RY, w: gw - (PHONE ? 0 : 132), h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
     pan: { cursor: "move", start: () => zStart(mouse), drag: zDrag, end: zEnd } });
 }
 

@@ -63,7 +63,7 @@ function drawPhone() {
     ntext(x + 3, 26, (k + 1) + name, PAPER, cw - 4);
   }
   const pick = (k) => (bank ? selectStrip(strip, k) : select(t, k));
-  for (let k = 0; k < 8 && ptab !== 0; k++) {           // the chosen track's clips (a return's or the master's, in that bank): tap to choose, tap the chosen one to play or stop it
+  for (let k = 0; k < 8 && ptab !== 0 && ptab !== 1; k++) {           // the chosen track's clips (a return's or the master's, in that bank): tap to choose, tap the chosen one to play or stop it
     const x = k * cw, T = LT, t = LO, c = lc, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = LC === k, lit = on || (cue && blink);
     hit(x, 38, cw, 18, { tip: (used ? clipName(t, k) : "Empty slot") + (me ? (used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ", chosen") : ". Tap to choose it"),
       click: () => { if (me && used) pressOf(t, k).click(); else pick(k); }, start: () => { if (me && used) pressOf(t, k).start(); }, end: () => { if (me && used) send("w_press", t, k, 1); }, dbl: () => { pick(k); ui.ptab = 3; if (arrange) setArrange(false); }, menu: () => clipMenu(t, k) });
@@ -74,13 +74,18 @@ function drawPhone() {
   }
   rect(0, top - 2, W, 1, LINE);
   footAt(tabsY); stepsPads(kit);
-  if (ptab === 0) { lowerAt(H); phoneClips(top, tabsY); }
-  else if (ptab === 1) { lowerAt(tabsY); drawArrange(); }
-  else if (ptab === 2) {
-    lowerAt(top - 2, top, top + 170);
-    drawBar();
-    if (!showMaster) { phoneSteps(STRIPY + 3); phoneKeys(STRIPY + 46, tabsY - STRIPY - 48); }
-    else if (bank) phoneSteps(STRIPY + 3);              // (a return's steps, by the track's step code on its address; no keys: it plays no notes, 279)
+  TLW = ptab === 1 && arrSlim() ? TLSLIM : 135;
+  if (ptab === 0) { lowerAt(H); phoneClipsPage(top, tabsY); }
+  else if (ptab === 1) { lowerAt(tabsY - 23); drawArrange(); rect(0, 20, W, SY - 20, PAPER); phoneArrTools(21); phoneSongMap(39, 16); phoneArrStrip(tabsY - 22, 22); }
+  else if (ptab === 2) {                                // the devices, the steps, the keys: each folds, and what is left takes the room
+    const dev = !folded("dev"), stp = !folded("steps"), kys = !folded("keys") && !showMaster, d0 = top + MAPH, all = tabsY - 1 - d0 - FHH - (showMaster ? 0 : FHH), devH = 162;
+    let dh = dev ? devH : 0, sh = stp ? 44 : 0;
+    const spare = all - dh - sh;
+    if (!kys) { if (dev && spare + dh >= 2 * DEVH + 10) dh = all - sh; else if (stp) sh = Math.min(170, sh + Math.max(0, spare)); }
+    lowerAt(top - 2, d0, d0 + dh);
+    phoneDevices(top);
+    phoneStepsPage(d0 + dh, sh);
+    if (!showMaster) phoneKeysPage(d0 + dh + FHH + sh, tabsY - 1);
   } else { lowerAt(top - 2, top); inkTo(GREY); drawClip(); inkTo(INK); }
   drawEdit();
   rect(0, tabsY, W, 1, LINE);
@@ -118,9 +123,9 @@ function phoneClips(y0, y1) {                           // every track's clips i
   fillr(x + 11, my + mh - 5 - Math.round(S.state[7] * (mh - 5)), W - x - 13, 5, ov ? ACC.top : INK);
   button(x, y1 - 17, W - x - 1, 15, (cc) => rect(x + ((W - x - 6) >> 1), y1 - 12, 5, 5, cc), false, { tip: "Stop every clip", click: () => send("w_stopall") });
 }
-function phoneStripCol(s, x, cw, y0, rh, my, mh, y1, blink) {     // a return's or the master's column of the CLIPS grid: its clips by the track's press and slot menu, its meter, level and mute (279)
+function phoneStripCol(s, x, cw, y0, rh, my, mh, y1, blink, mixOnly = false) {     // a return's or the master's column of the CLIPS grid: its clips by the track's press and slot menu, its meter, level and mute (279)
   const t = sxT(s), T = tr(t), c = SCOL[s], st = stripSt(s);
-  for (let k = 0; k < 8; k++) {
+  for (let k = 0; k < 8 && !mixOnly; k++) {
     const y = y0 + k * rh, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = strip === s && sselOf(s) === k, lit = on || (cue && blink);
     hit(x, y, cw, rh, { tip: (used ? clipName(t, k) + " of " + SNAME[s].toLowerCase() : "Empty slot") + (me && used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ". Tap to choose it"),
       click: () => { if (me && used) pressOf(t, k).click(); else selectStrip(s, k); }, start: () => { if (me && used) pressOf(t, k).start(); }, end: () => { if (me && used) send("w_press", t, k, 1); }, menu: () => clipMenu(t, k) });
@@ -136,16 +141,17 @@ function phoneStripCol(s, x, cw, y0, rh, my, mh, y1, blink) {     // a return's 
   fillr(x + 11, my + mh - 5 - Math.round(st.level * (mh - 5)), cw - 13, 5, over ? c : INK);
   if (s < 2) button(x + 1, y1 - 17, cw - 2, 15, "AB"[s], !st.mute, { tip: SNAME[s] + (st.mute ? " is muted. Tap to unmute" : " is on. Tap to mute"), click: () => send("w_stripfx", s, 4, 0, st.mute ? 0 : 1) }, c);
 }
-function phoneSteps(y) {                                // the chosen clip's first sixteen steps, in two rows of eight (a return's or the master's too: 279)
+function phoneSteps(y, sh2 = 18, n = 16) {                                // the chosen clip's first sixteen steps, in two rows of eight (a return's or the master's too: 279)
   const isx = showMaster && strip >= 0, G = isx ? seqG() : null, V = isx ? sxView(strip) : S, lt = isx ? sxT(strip) : sel.t, lc = isx ? sselOf(strip) : sel.c;
   const T = tr(lt), c = isx ? SCOL[strip] : tcol(sel.t), len = isx ? G.len : S.steps[0] | S.steps[1] << 8, play = isx ? G.play : T.clip === sel.c ? T.step : -1, cw = Math.floor(W / 8), isKit = !isx && T.type === 2, row = Math.max(0, Math.min(NPAD - 1, lastPitch - 36));
   if (!isx && S.seq[sel.t] === 2) { text(4, y + 14, "TUMBLE PLAYS THIS CLIP'S POLYGON. ITS STEPS REST.", DIM); return; }
-  for (let st = 0; st < 16; st++) {
-    const x = (st % 8) * cw, yy = y + (st >> 3) * 20, o = 4 + st * 4, dead = st >= len, on = !dead && (isKit ? S.rows[row * 16 + st] : V.steps[o]);
-    if (dead) { fillr(x + 1, yy, cw - 2, 18, WELL); continue; }
-    hit(x, yy, cw, 20, { tip: "Step " + (st + 1) + (on ? ", on" : ", off") + ". Tap to turn it " + (on ? "off, its locks with it" : "on"), click: () => send("w_toggle", lt, lc, st, isx ? 60 : isKit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch) });
-    fillr(x + 1, yy, cw - 2, 18, on ? (st === play ? INK : c) : st === play ? DIM : st % 4 ? OFF : GREY);
-    text(x + 4, yy + 6, st + 1, on || st === play ? PAPER : st % 4 ? DIM : INK);
+  const p0 = isx ? 0 : Math.min(stepPage(len, play) * 16, Math.max(0, Math.ceil(len / 16) * 16 - n));      // (the bar chosen, or the one playing)
+  for (let i = 0; i < n; i++) {
+    const st = p0 + i, x = (i % 8) * cw, yy = y + (i >> 3) * (sh2 + 2), o = 4 + st * 4, dead = st >= len, on = !dead && (isKit ? padAt16(row, st) : V.steps[o]);
+    if (dead) { fillr(x + 1, yy, cw - 2, sh2, WELL); continue; }
+    hit(x, yy, cw, sh2 + 2, { tip: "Step " + (st + 1) + (on ? ", on" : ", off") + ". Tap to turn it " + (on ? "off, its locks with it" : "on"), click: () => send("w_toggle", lt, lc, st, isx ? 60 : isKit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch) });
+    fillr(x + 1, yy, cw - 2, sh2, on ? (st === play ? INK : c) : st === play ? DIM : st % 4 ? OFF : GREY);
+    text(x + 4, yy + ((sh2 - 6) >> 1), st + 1, on || st === play ? PAPER : st % 4 ? DIM : INK);
   }
 }
 function phoneKeys(y, h) {                              // something to play the chosen track with: a kit's pads, or the notes of the key
@@ -317,6 +323,7 @@ function twoMid() { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x
 function dotsAt(m) { const r = cv.getBoundingClientRect(); return [(m.x - r.left) * FW / r.width, (m.y - r.top) * H / r.height]; }      // a place in the window, in the screen's dots and parts of one
 function touchDown(e) {                                 // true: this finger is not a press of its own
   if (e.pointerType !== "touch") return false;
+  if (keyTouchDown(e)) return true;                     // a finger on a phone's keys is a press of its own, however many are down
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 1) return false;
   try { cv.setPointerCapture(e.pointerId); } catch {}
@@ -332,13 +339,14 @@ function touchDown(e) {                                 // true: this finger is 
   const m = twoMid(), p = at({ clientX: m.x, clientY: m.y }), rc = cv.getBoundingClientRect();
   // the views under them that can be carried, the front one first: one that cannot move (it all fits) passes them to the one behind
   const views = [...hits].reverse().filter((q) => q.pan && p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h), wheel = views.length ? null : hits.filter((q) => q.wheel && p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];
-  const tzHit = PHONE || menu ? null : under(p, (q) => q.pinch);      // what a pinch begun here zooms the time of; none: the whole screen (700)
+  const tzHit = menu ? null : under(p, (q) => q.pinch);      // what a pinch begun here zooms the time of; none: the whole screen (700)
   two = { t0: performance.now(), m0: m, last: m, moved: false, pinch: false, p0, views, vi: 0, base: m, v0: views.length ? views[0].pan.start() : 0, wheel,
     tz: tzHit ? tzHit.pinch : null, tv: null, bw0: 0, time: false, z0: zoom.z, tx0: zoom.tx, ty0: zoom.ty, ox: rc.left - zoom.tx, oy: rc.top - zoom.ty };
   if (two.tz) { two.tv = two.tz.start(...dotsAt(m)); two.bw0 = two.tv.bw; }
   return true;
 }
 function touchMove(e) {                                 // true: this move is the gesture's, not a drag's
+  if (keyTouchMove(e)) return true;
   if (e.pointerType !== "touch" || !fingers.has(e.pointerId)) return false;
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (cmdFinger >= 0) return e.pointerId === cmdFinger;     // the Cmd finger's moves mean nothing
@@ -369,6 +377,7 @@ function touchMove(e) {                                 // true: this move is th
   return true;
 }
 function touchUp(e, cancelled) {                        // true: this lift ends no press
+  if (keyTouchUp(e)) return true;
   if (e.pointerType !== "touch") return false;
   fingers.delete(e.pointerId);
   if (e.pointerId === cmdFinger) { cmdFinger = -1; cmdHeld = false; mods.cmd = false; return true; }
