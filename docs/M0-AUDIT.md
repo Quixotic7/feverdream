@@ -20146,3 +20146,12 @@ The owner tried the page on an iPhone (21 December): in the timeline the tracks'
 - It is one layout with the tracks as numbers only (791), which is the desk's and leaves a phone alone.
 Not there: on the smallest phones, in Safari with its bars, the keys have no room until the devices or the steps are folded. No browser and no step-lock tabs, as before.
 Test: `phone799`; `bend797` has the phone's strip. Looked at with touches at 393 by 700 and 375 by 553.
+
+## 800. A release is checked in six parts at once, and not twice
+
+The owner, 22 December: "Why does a release take so long on Github? initially it only took a few minutes." Betas 13 to 18 took one to two minutes and ran no checks; from beta 20 on `make check` came first (481), 20 to 31 minutes, one check after another on one machine, and all of it twice: by hand before the tag, and for the tag. In beta 27's run 1585 of 1689 seconds were the checks, most of that the engine compiled again for each.
+- **`scripts/checks.sh PARTS PART`** runs one part of `make check`. The list is the Makefile's own, shared out by about how long each takes, so a check added there is in a part from then on; if the parts do not add up to the list it stops. One that fails must pass twice running, as before (599), alone now and not with all the others.
+- **`.github/workflows/release.yml`**: six machines with a part each, at the same time as the build. Nothing is published before all six and the build are done.
+- **A tag asks first** whether a run of this same workflow on this same commit has passed. If so only the build is made and published: it is made anew, since it says which beta it is. If not, or if the asking fails, the checks are run.
+So: `gh workflow run release.yml --ref engine-rework` before the tag, as always, and the tag's own run is the build alone.
+Tried here: the parts of 1, 5, 6 and 28 have each of the 56 checks once; a check that always fails, and one that fails every other time, stop a part; one that failed once and then passed twice does not.

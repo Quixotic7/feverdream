@@ -8,6 +8,10 @@ name: Release
 # The build is the one a computer here makes with `make web` and `make package`: the page's engine with Emscripten,
 # the Move's programs with the cross compiler in docker/Dockerfile. A push that changes this file, and a run started
 # by hand, build the module without publishing anything (it is kept with the run for a week).
+#
+# The checks (make check) run at the same time as the build, in six parts on six machines (scripts/checks.sh). Nothing is
+# published until all of them have passed. For a tag they are not run again where a run of this same workflow on this same
+# commit has passed already: a run by hand before the tag, as docs/M0-AUDIT.md 800 says, and the tag then only builds.
 on:
   push:
     tags: ['beta-*']
@@ -23,6 +27,53 @@ env:
   EMSDK_VERSION: 6.0.13
 
 jobs:
+  # has this commit passed already? Only a tag asks. Whatever goes wrong with the asking, the answer is no
+  before:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.ask.outputs.passed }}
+    steps:
+      - id: ask
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=50" \
+            --jq "[.workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .id != $GITHUB_RUN_ID)] | length")" || n=0
+          case "$n" in ''|0|*[!0-9]*) echo "not yet: the checks are run";; *) echo "passed=1" >> "$GITHUB_OUTPUT"; echo "this commit has passed them already";; esac
+
+  # nothing is published that fails its checks (docs/M0-AUDIT.md 481). Some of them time things: a busy runner may fail
+  # one, and it must then pass twice running (599)
+  checks:
+    needs: before
+    if: needs.before.outputs.passed != '1'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tags as they are
+        run: git fetch --force --tags origin
+      - name: Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+      - name: The page (make web)
+        run: |
+          . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          make web
+      - name: The checks, this part of them
+        run: |
+          . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          scripts/checks.sh 6 ${{ matrix.part }}
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -56,13 +107,6 @@ jobs:
           # the build must leave the tree as it was: a changed file would make this "beta N+", not beta N
           git diff --quiet HEAD -- || { echo "::error::make web changed files that are in the repository"; git status --short; exit 1; }
 
-      # nothing is packaged that fails its checks (docs/M0-AUDIT.md 481). Some of them time things: a busy runner may
-      # fail one. After a failure they must pass twice running: a fault that comes and goes is not let by on one good run (599)
-      - name: The checks (make check)
-        run: |
-          . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
-          make check || { echo "::warning::make check failed; it must now pass twice running"; make check && make check; }
-
       - name: The Move's programs and the module (make package)
         run: make package
 
@@ -83,9 +127,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # the build done, and the checks passed: in this run, or in an earlier one of this commit
   release:
-    if: startsWith(github.ref, 'refs/tags/beta-')
-    needs: build
+    if: >-
+      !cancelled() && startsWith(github.ref, 'refs/tags/beta-') && needs.before.result == 'success' && needs.build.result == 'success' &&
+      (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && needs.before.outputs.passed == '1'))
+    needs: [before, checks, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
