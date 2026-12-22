@@ -319,6 +319,41 @@ static void lanes(void)
     }
 }
 
+/* The two values in a project's file (793): written only when they are not what a new track has, so that a file without them is as it was; read back as they
+ * were; a file from before them, and one with a number that is none of theirs, opens with OFF and 2 */
+static int kept(const fd_project *p, int t, int on, int range) { return p->t[t].bend == on && p->t[t].brange == range; }
+static void saved(void)
+{
+    static fd_project q;
+    static char old[1 << 20];
+    size_t n = 0, m = 0;
+    char *s, *w;
+    FILE *f;
+    int t, same = 1;
+    w_init();
+    s = st_to_text(&P, &n);
+    ok("a project that uses neither has no word of them in its file", s && !strstr(s, "\"bend\"") && !strstr(s, "\"brange\""), "");
+    free(s);
+    K(FC_PARAM_SET, 1, -1, DV_PADS, PD_BEND, -1, 0, 1), K(FC_PARAM_SET, 1, -1, DV_PADS, PD_RANGE, -1, 0, 24), K(FC_PARAM_SET, 2, -1, DV_PADS, PD_RANGE, -1, 0, 7);
+    s = st_to_text(&P, &n);
+    memset(&q, 0, sizeof q);
+    ok("both are read back as they were saved, on and off", s && st_from_text(&q, s, n) == 1 && kept(&q, 1, 1, 24) && kept(&q, 2, 0, 7) && kept(&q, 3, 0, 2), "");
+    w = s ? strstr(s, "\"brange\":24") : 0;
+    if (w)
+        memcpy(w, "\"brange\":99", 11);
+    memset(&q, 0, sizeof q);
+    ok("a range that is none of the thirteen becomes one of them", w && st_from_text(&q, s, n) == 1 && q.t[1].brange >= 1 && q.t[1].brange <= 24, "");
+    free(s);
+    f = fopen("tests/fixtures/demo.v1.json", "rb"), m = f ? fread(old, 1, sizeof old, f) : 0;
+    if (f)
+        fclose(f);
+    memset(&q, 1, sizeof q);
+    m = m && st_from_text(&q, old, m) == 1;
+    for (t = 0; t < FD_NT; t++)
+        same &= kept(&q, t, 0, 2);
+    ok("a project from before them opens with PAD BEND off and a range of 2 on every track", m && same, "");
+}
+
 int main(int argc, char **argv)
 {
     char d[400], n[200], p[700];
@@ -330,7 +365,7 @@ int main(int argc, char **argv)
     DIR = argv[1];
     snprintf(p, sizeof p, "%s/sine.wav", DIR), wav(p);
     if (argc > 2)                                       /* the lane alone */
-        return lanes(), failed != 0;
+        return saved(), lanes(), failed != 0;
     for (e = SAMPLER; e < EN_N; e++) {
         static const struct { int st, range; float to; } B[] = { { 2, 2, 1 }, { -2, 2, 0 }, { 12, 12, 1 }, { 12, 24, 0.75f }, { -5, 10, 0.25f } };
         const char *const name = e == SAMPLER ? "SAMPLER" : FD_ENGINE_NAME[e];
@@ -369,7 +404,7 @@ int main(int argc, char **argv)
         snprintf(d, sizeof d, "the sharpest corner %.6f moving, %.6f standing", move, still);
         ok(n, still > 0 && move < 1.3 * still, d);
     }
-    lanes();
+    saved(), lanes();
     printf("%s\n", failed ? "bend: something is wrong" : "bend: all as it should be");
     return failed != 0;
 }
