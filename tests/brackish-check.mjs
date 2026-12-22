@@ -4,13 +4,15 @@
 /* BRACKISH's sound against the approved one (docs/M0-AUDIT.md 753): tests/brackish/ref.mjs plays its 118 cases and sets
  * each beside what the engine made of it (build/tools/fd-brackishtest --cases DIR). The same as `ref.mjs check DIR`, by
  * several workers at once; first, that the approved files are the approved ones; and beside the sound its picture, every
- * number of it, two to four times a second (DIR/<name>.see) against the mockup's own view(). node tests/brackish-check.mjs DIR [-v] */
+ * number of it, four times a second (DIR/<name>.see) against the mockup's own view(). Three cases are compared with the
+ * approved sound without its click (brackish-fade.mjs, docs/M0-AUDIT.md 754). node tests/brackish-check.mjs DIR [-v] */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
+import { FADED, FadedRef } from "./brackish-fade.mjs";
 import { cases, differ, LIMIT, Ref, render, WORST } from "./brackish/ref.mjs";
 
 const APPROVED = {
@@ -35,7 +37,7 @@ const more = (T) => {
   return o;
 };
 // the sound as `render` makes it, and what is seen after every 86 blocks
-const seeing = (list) => class extends Ref {
+const seeing = (list, R) => class extends R {
   render(l, r, n) { super.render(l, r, n); this.blocks = (this.blocks || 0) + 1; if (this.blocks % 86) return; for (const T of this.tanks) T.mid = null; /* (it keeps a LAUNCH's marks from the strike before, which was as hard or not) */ list.push(this.view().map((T) => [flat(T), more(T)])); }
 };
 function look(f, seen) {                                // how many numbers, how many of them not the same, and the first of those
@@ -62,7 +64,7 @@ if (isMainThread) {
   const line = (q) => `${q.name}  ${q.all.toFixed(1)} dB, worst ${q.worst.toFixed(1)} dB at ${q.at.toFixed(1)} s`;
   for (const q of process.argv[3] === "-v" ? all.sort((a, b) => b.all - a.all) : bad) console.log(`${q.ok ? "ok  " : "FAIL"} ${line(q)}`);
   const a = by("all"), w = by("worst");
-  say(!bad.length && all.length === 118, `its sound is the approved one: ${all.length} cases, ${bad.length} too far off. The furthest ${a.all.toFixed(1)} dB under the case (${a.name}; at most ${LIMIT}), and ${w.worst.toFixed(1)} in its worst tenth of a second (${w.name}; at most ${WORST})`);
+  say(!bad.length && all.length === 118, `its sound is the approved one: ${all.length} cases, ${bad.length} too far off, ${FADED.length} of them without its click (${FADED.join(", ")}). The furthest ${a.all.toFixed(1)} dB under the case (${a.name}; at most ${LIMIT}), and ${w.worst.toFixed(1)} in its worst tenth of a second (${w.name}; at most ${WORST})`);
   const blind = all.filter((q) => q.see.off);
   for (const q of blind.sort((x, y) => y.see.off - x.see.off).slice(0, 12)) console.log(`     ${q.name}: ${q.see.off} of ${q.see.n}, ${q.see.first}`);
   say(!blind.length && all.length === 118, `and it is seen as the approved one is: ${all.reduce((k, q) => k + q.see.n, 0)} numbers of its picture, ${all.reduce((k, q) => k + q.see.off, 0)} not the same`);
@@ -72,7 +74,7 @@ if (isMainThread) {
   parentPort.postMessage(cases().filter((_, k) => k % n === i).map((c) => {
     const f = join(dir, c.name + ".f32");
     if (!existsSync(f)) return { name: c.name + " (not there)", ok: false, all: 0, worst: 0, at: 0, see: { n: 0, off: 0 } };
-    const b = readFileSync(f), seen = [], q = differ(render(c, seeing(seen)), new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
+    const b = readFileSync(f), seen = [], q = differ(render(c, seeing(seen, FADED.includes(c.name) ? FadedRef : Ref)), new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
     return { name: c.name, ok: !q.bad && q.all <= LIMIT && q.worst <= WORST, all: q.all, worst: q.worst, at: q.at, see: look(join(dir, c.name + ".see"), seen) };
   }));
 }

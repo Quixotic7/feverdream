@@ -216,7 +216,7 @@ static inline v4 through(pole_t *p, v4 x)
 /* ------------------------------------------------------------------ what it is made of (tank.js, in its own order and with its own names) */
 #define TAU 6.283185307179586
 #define NEVER (-1e18)                                   /* a moment that has not been */
-enum { TICK = 64, NT = BK_NT, NM = 8, NR = 12, NPING = 24, NBUB = 16, NSONG = 8, MAXC = 6, NST = 6, SOFT = 16, FADE = 4,
+enum { TICK = 64, NT = BK_NT, NM = 8, NR = 12, NPING = 24, NBUB = 16, NSONG = 8, MAXC = 6, NST = 6, SOFT = 16, FADE = 4, CFADE = 1,
        NEV = 32, NRAIN = 28, NKNOCK = 96, NFADE = 96, NLATER = 64, NTHROWN = 16, NSRC = 16 };
 static const int8_t RK[NR] = { 0, 0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7 }, RA[NR] = { 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1 };      /* a resonator's mode, and which side it stands */
 static const uint8_t TURNS[12] = { 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 1, 0 };       /* 1: let go, it ends the movement it is in. 0: let go, it dies away */
@@ -256,10 +256,11 @@ typedef struct {                                        /* what the sound's valu
 typedef struct {                                        /* a tank */
     float V[BK_NP], base[BK_NP], lock[BK_NP];           /* its values: the device's, or its own copy of what was thrown (bid), and a step's locks over them for as long as the note rings */
     uint32_t lockw[2], bid;
-    int i, note, count, locked, held, ghost, up, dry, haspg, hascl, hasfrom, hasbumps;
+    int i, note, count;
+    int8_t locked, held, ghost, up, dry, haspg, hascl, hasfrom, hasbumps;
     double used, loud, vel, s1, v1, s2, v2, side, nz, nl, wet, f, hit, hitx, bubT, lift, land, fallT, shake, fed, fedx, slow, wg, ck, dropE, fc, ed, wetEar, phi, lean, rainT, spl, spa, rip, swell, swellT, px, dr;
     int bubN, rainN, lside;
-    float re[NR], im[NR], c[NR], s[NR], ex[NR], eg[NM], pg[4], cl[2];
+    float re[NR], im[NR], c[NR], s[NR], ex[NR], eg[NM], pg[4], cl[2], cv[2];     /* (cl, cv: where what CRACK made of it is, and how far it went in its last frame) */
     uint32_t rng;
     double m0, mp, ma, mf, mv, msd, fromT;              /* how it moves */
     int mk, mw, mn, mi, nme;
@@ -277,7 +278,7 @@ typedef struct { double t, amp; float l, hard, x, tick, fall; int16_t note; int8
 typedef struct { int8_t on, T, kind, hi, off; int note; uint32_t rng; double a, h0, f, fall, age, r1, d[2]; float h1, gl, gr, tn, tl, td, g[2], re[2], im[2], c[2], s[2], tick, lp; } ping_t;
 typedef struct { int on, T, kind, end, t, n; double f0, f1, amp, ph, g, e, q; float gl, gr; } song_t;
 typedef struct { int on, T, off, life, age; float x, g, gl, gr; double f, ph, a, die, rise, up; } bub_t;     /* ph its place in its wave, in turns */
-typedef struct { float re, im, c, s, gl, gr; int n; } fade_t;
+typedef struct { float re, im, c, s, gl, gr; int16_t n, of; } fade_t;                 /* n ticks left of so many */
 typedef struct { double t, vel; float x; int16_t note; int8_t src; } later_t;           /* a ripple's note, waiting. src: whose sound it has, -1 the device's as it is */
 typedef struct { float base[BK_NP], lock[BK_NP]; uint32_t lockw[2], bid; int uses; } src_t;
 typedef struct { float v[BK_NP]; int side, nudges; uint32_t bid; } thrown_t;
@@ -497,7 +498,7 @@ static void begin(brack_t *z)
         if (!(O.held || O.loud >= STILL))
             continue;
         memcpy(T->re, O.re, sizeof T->re), memcpy(T->im, O.im, sizeof T->im), memcpy(T->c, O.c, sizeof T->c), memcpy(T->s, O.s, sizeof T->s), memcpy(T->ex, O.ex, sizeof T->ex), memcpy(T->eg, O.eg, sizeof T->eg);
-        memcpy(T->pg, O.pg, sizeof T->pg), memcpy(T->cl, O.cl, sizeof T->cl), T->haspg = O.haspg, T->hascl = O.hascl, T->rng = O.rng;
+        memcpy(T->pg, O.pg, sizeof T->pg), memcpy(T->cl, O.cl, sizeof T->cl), memcpy(T->cv, O.cv, sizeof T->cv), T->haspg = O.haspg, T->hascl = O.hascl, T->rng = O.rng;
         T->loud = O.loud, T->note = O.note, T->held = O.held, T->vel = O.vel, T->s1 = O.s1, T->v1 = O.v1, T->s2 = O.s2, T->v2 = O.v2, T->nz = O.nz, T->nl = O.nl, T->wet = O.wet, T->wg = O.wg, T->ck = O.ck;
         T->dropE = O.dropE, T->ed = O.ed, T->wetEar = O.wetEar, T->fc = O.fc, T->dry = O.dry, T->phi = O.phi, T->lean = O.lean, T->lside = O.lside, T->lift = O.lift, T->up = O.up, T->used = O.used - t0;
         over(z, T, O.locked ? O.lockw : 0, O.lock, O.base, O.bid);
@@ -617,10 +618,10 @@ static void strike(brack_t *z, tank_t *T, double amp, double hard, double vel, d
         T->ex[j] += (float)(k < 4 ? a * (RA[j] ? s0 * CS[k] + c0 * SN[k] : c0 * CS[k] - s0 * SN[k]) : a);
     }
 }
-static void fade(brack_t *z, float re, float im, float c, float s, double gl, double gr)
+static void fade(brack_t *z, float re, float im, float c, float s, double gl, double gr, int n)
 {
     if (z->nfade < NFADE)
-        z->fades[z->nfade++] = (fade_t){ re, im, c, s, (float)gl, (float)gr, FADE };
+        z->fades[z->nfade++] = (fade_t){ re, im, c, s, (float)gl, (float)gr, (int16_t)n, (int16_t)n };
 }
 
 /* ------------------------------------------------------------------ knocks, songs, bubbles */
@@ -694,7 +695,7 @@ static void sound(brack_t *z, const knock_t *q, int off)
             return;
         p = low;
         for (i = 0; i < 2; i++)
-            fade(z, p->re[i], p->im[i], p->c[i], p->s[i], p->gl * p->g[i], p->gr * p->g[i]);
+            fade(z, p->re[i], p->im[i], p->c[i], p->s[i], p->gl * p->g[i], p->gr * p->g[i], FADE);
         p->on = 0;
     }
     const double hard = Q ? fmin(1, q->hard + STONE[Q].hard) : q->hard, f = fmin(hz(q->note), sr * 0.4), tc = 0.0032 * pow(0.045, hard),
@@ -1163,14 +1164,17 @@ static void fire(brack_t *z, tank_t *T, int at, double off)
 }
 
 /* ------------------------------------------------------------------ what is played */
-static void retune(brack_t *z, tank_t *T, int note)     /* a tank lent to another note: what it was ringing is let go softly */
+static void retune(brack_t *z, tank_t *T, int note)     /* a tank lent to another note: what it was ringing is let go softly, and what CRACK made of it, from where that is */
 {
+    const double mix = T->hascl ? fmin(1, 4 * T->ck) : 0;
     int j;
     T->note = note;
-    for (j = 0; j < NR && T->haspg; j++)
+    for (j = 0; j < NR && T->haspg && mix < 1; j++)
         if (fabsf(T->re[j]) + fabsf(T->im[j]) > 0.00003f)
-            fade(z, T->re[j], T->im[j], T->c[j], T->s[j], T->pg[RA[j] ? 2 : 0] * T->eg[RK[j]], T->pg[RA[j] ? 3 : 1] * T->eg[RK[j]]);
-    memset(T->re, 0, sizeof T->re), memset(T->im, 0, sizeof T->im), memset(T->ex, 0, sizeof T->ex);
+            fade(z, T->re[j], T->im[j], T->c[j], T->s[j], (1 - mix) * T->pg[RA[j] ? 2 : 0] * T->eg[RK[j]], (1 - mix) * T->pg[RA[j] ? 3 : 1] * T->eg[RK[j]], FADE);
+    for (j = 0; j < 2 && T->haspg && mix > 0; j++)      /* (it goes on from its place at the speed it had, or the ear hears the corner: a wave of 0.31 a frame, about 2.2 kHz) */
+        fade(z, (float)(T->cv[j] / 0.3050586), T->cl[j], 0.9523336f, 0.3050586f, mix * T->pg[2 * j], mix * T->pg[2 * j + 1], CFADE);
+    memset(T->re, 0, sizeof T->re), memset(T->im, 0, sizeof T->im), memset(T->ex, 0, sizeof T->ex), memset(T->cl, 0, sizeof T->cl), memset(T->cv, 0, sizeof T->cv);
 }
 static tank_t *tank_for(brack_t *z, int note, int ghost)               /* the tank whose own note it is comes first */
 {
@@ -1402,7 +1406,7 @@ static void crackle(const brack_t *z, tank_t *T, float *S, double ck0)  /* crack
     const double dc = (T->ck - ck0) / TICK, g0 = 0.22 / (1 + 0.9 * ck0), dg = (0.22 / (1 + 0.9 * T->ck) - g0) / TICK;
     pole_t p[2] = { pole(T->hascl ? T->cl[0] : 0, z->cf), pole(T->hascl ? T->cl[1] : 0, z->cf) };
     u4 n[2] = { dust4(x), dust4(DUST(x, TICK)) };
-    v4 c = vline(ck0, dc), g = vline(g0, dg);
+    v4 c = vline(ck0, dc), g = vline(g0, dg), last[2] = { V4(0), V4(0) };
     int i, k;
     for (i = 0; i < TICK; i += 4) {
         const v4 cc = vmul(c, c), push = vadd(V4(1), vmul(V4(70), cc)), folds = vadd(V4(0.5), vmul(V4(1.7), cc)), mix = vlow(V4(1), vmul(V4(4), c)), dry = vsub(V4(1), mix), rattle = vmul(V4(0.24), vtop(V4(0), vsub(c, V4(0.5))));
@@ -1411,14 +1415,16 @@ static void crackle(const brack_t *z, tank_t *T, float *S, double ck0)  /* crack
         vsides(S + 2 * i, &o[0], &o[1]);
         for (k = 0; k < 2; k++) {
             const v4 q = vmul(o[k], push), s = vdiv(q, vroot(vadd(V4(1), vmul(q, q)))), y = vsine(vmul(s, folds)), r = vmul(vmul(GRAINS(n[k]), rattle), vtop(V4(0), vsub(vsize(s), V4(0.5))));
-            DUSTS(n[k]), o[k] = vadd(vmul(o[k], dry), vmul(mix, through(&p[k], vadd(vmul(y, g), r)))), vto(t[k], o[k]);
+            DUSTS(n[k]), last[k] = through(&p[k], vadd(vmul(y, g), r)), o[k] = vadd(vmul(o[k], dry), vmul(mix, last[k])), vto(t[k], o[k]);
         }
         for (k = 0; k < 4; k++)
             S[2 * (i + k)] = t[0][k], S[2 * (i + k) + 1] = t[1][k];
         c = vadd(c, V4(4 * dc)), g = vadd(g, V4(4 * dg));
     }
-    for (k = 0; k < 2; k++)
-        T->cl[k] = vsum(p[k].z) / 4;
+    for (k = 0; k < 2; k++) {
+        float y[4];
+        vto(y, last[k]), T->cl[k] = y[3], T->cv[k] = y[3] - y[2];
+    }
     T->rng = DUST(x, 2 * TICK), T->hascl = 1;
 }
 static void tank_tick(brack_t *z, tank_t *T)
@@ -1763,21 +1769,21 @@ static void pings(brack_t *z)                          /* the knocks that ring, 
     for (i = 0; i < TICK; i++)
         z->L[i] += vsum(SL[i]), z->R[i] += vsum(SR[i]);
 }
-static void fades(brack_t *z)                           /* what was let go of softly, four at a time: gone in four of these */
+static void fades(brack_t *z)                           /* what was let go of softly, four at a time */
 {
     int i, k, q, n = 0;
     for (q = 0; q < z->nfade; q += 4) {
         const int m = z->nfade - q < 4 ? z->nfade - q : 4;
-        float G[7][4] = { { 0 } };
-        v4 re, im, c, s, gl, gr, g;
+        float G[8][4] = { { 0 } };
+        v4 re, im, c, s, gl, gr, g, d;
         for (k = 0; k < m; k++) {
             const fade_t *f = &z->fades[q + k];
-            G[0][k] = f->re, G[1][k] = f->im, G[2][k] = f->c, G[3][k] = f->s, G[4][k] = f->gl, G[5][k] = f->gr, G[6][k] = (float)f->n / FADE;
+            G[0][k] = f->re, G[1][k] = f->im, G[2][k] = f->c, G[3][k] = f->s, G[4][k] = f->gl, G[5][k] = f->gr, G[6][k] = (float)f->n / f->of, G[7][k] = 1.0f / (TICK * f->of);
         }
-        re = vat(G[0]), im = vat(G[1]), c = vat(G[2]), s = vat(G[3]), gl = vat(G[4]), gr = vat(G[5]), g = vat(G[6]);
+        re = vat(G[0]), im = vat(G[1]), c = vat(G[2]), s = vat(G[3]), gl = vat(G[4]), gr = vat(G[5]), g = vat(G[6]), d = vat(G[7]);
         for (i = 0; i < TICK; i++) {
             const v4 a = vsub(vmul(re, c), vmul(im, s)), o = vmul(im = vadd(vmul(re, s), vmul(im, c)), g);
-            re = a, g = vsub(g, V4(1.0 / (TICK * FADE))), z->L[i] += vsum(vmul(o, gl)), z->R[i] += vsum(vmul(o, gr));
+            re = a, g = vsub(g, d), z->L[i] += vsum(vmul(o, gl)), z->R[i] += vsum(vmul(o, gr));
         }
         vto(G[0], re), vto(G[1], im);
         for (k = 0; k < m; k++)

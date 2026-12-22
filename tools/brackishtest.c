@@ -468,7 +468,7 @@ static void t_stop(void)                                /* every preset and 200 
 }
 static uint32_t g_r = 1;
 static double any(void) { g_r = g_r * 1664525u + 1013904223u; return (double)(g_r >> 8) / 16777216.0; }
-static void t_random(void)                              /* ten minutes of anything at all. A click is a corner at the edge of a tick or of what was played, far sharper than any in the 64 on each side of it */
+static void t_random(uint32_t from, const char *name)                              /* ten minutes of anything at all. A click is a corner at the edge of a tick or of what was played, far sharper than any in the 64 on each side of it */
 {
     enum { MIN = 60 * 44100 };
     static float o[2 * MIN + 512];
@@ -477,7 +477,7 @@ static void t_random(void)                              /* ten minutes of anythi
     int m, held[8] = { 0 }, i, k, clicks = 0, broken = 0;
     double peak = 0, sharp = 0;
     long q;
-    g->playing = 1;
+    g_r = from, g->playing = 1, memset(o, 0, 256 * sizeof(float));
     for (m = 0; m < 10; m++) {
         for (q = 0; q < MIN;) {
             const long n = 64 * (1 + (long)(any() * 200));
@@ -540,7 +540,7 @@ static void t_random(void)                              /* ten minutes of anythi
     }
     rig_free(g);
     snprintf(d, sizeof d, "%d broken numbers, the peak %.3f, %d clicks%s", broken, peak, clicks, first);
-    ok("ten minutes of any notes, values, locks and presets: no broken number, nothing over 1, no click", !broken && peak <= 1 && !clicks, d);
+    ok(name, !broken && peak <= 1 && !clicks, d);
 }
 static void t_size(void)
 {
@@ -706,7 +706,8 @@ int main(int argc, char **argv)
     if (argc > 1)
         g_dir = argv[1], t_words(), t_dice();
     t_file(), t_name(), t_layout(), t_views(), t_act(), t_onhit();
-    t_size(), t_tune(), t_bits(), t_stop(), t_random();
+    t_size(), t_tune(), t_bits(), t_stop();
+    t_random(1, "ten minutes of any notes, values, locks and presets: no broken number, nothing over 1, no click"), t_random(1015568748, "ten minutes of others");
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }

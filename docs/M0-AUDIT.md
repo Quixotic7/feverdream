@@ -19925,9 +19925,16 @@ So side 417 is the same sound on the Move, in the page and in the mockup. ON HIT
 - **Close to the model.** `make brackish-test` plays the 118 cases of `tests/brackish/ref.mjs` and compares: at most -40 dB of the case left over, -30 dB in the worst tenth of a second. The furthest is MUSIC BOX, -64.1 and -49.4; most are 80 to 105 dB down.
 - **A tie hangs on a last bit.** Two knocks of the same loudness in one tick: the model lets the one give way that is smaller in the last bits of a `double`. So a knock's loudness, its thump and a ripple's velocity stay `double`; as `float`, side 595 was 32 dB off.
 - **Four at a time.** The inner loops are written once, on four floats: NEON where there is one, else the same steps one by one, as in the browser and with `-DBK_PLAIN`. Both give the same bits in all 118 cases, and blocks of 32, 37, 128 and 512 do too.
-- **Cost.** `fd-bench --devices` times the class itself: about 9 us a block as it comes on the development machine, 19.0 the longest at its worst (all eight tanks, everything on; 22 allowed). On the Move it is not measured yet. Its state is 64,672 bytes of the 65,536 allowed.
+- **Cost.** `fd-bench --devices` times the class itself: about 9 us a block as it comes on the development machine, 19.0 the longest at its worst (all eight tanks, everything on; 22 allowed). On the Move it is not measured yet. Its state is 64,544 bytes of the 65,536 allowed.
 - **Its picture** (751) comes out of the tanks: every number of it is compared with the mockup's own `view()`, 2.7 million in the 118 cases. It looks at a copy, so to look changes no bit of the sound. Marks of a LAUNCH are those of the strike that is heard; the mockup keeps the ones of the strike before.
 - **STOP ends the motions too.** In the model one that dies away goes on stirring the creatures, which sang on for over six seconds in 35 of 434 sounds. No case has a STOP in it.
 - `out_trim` 0.841: six notes held were -5.0 dBFS, over the -6 `inst-test` allows.
-Not decided: a tank with CRACK up that is lent to another note ends its cracked part in a step, as the model does. `fd-brackishtest` counts 13 such clicks in ten minutes of random playing and FAILS for it.
 Tests: `make brackish-test`; BRACKISH is in `clean-test`, `held-test`, `inst-test`, `same-test` and `fd-bench`. `fd-brackishtest --riff DIR` writes each preset over the mockup's RIFF as a WAV file.
+
+## 754. BRACKISH: a cracked tank lent to another note does not click
+
+In the approved model a tank with CRACK up that is lent to another note lets go softly of its modes as if there were no crack, and drops what the crack made of them: a step, heard as a click, 13 in ten minutes of random playing.
+Now `retune` lets go of what is heard. The modes fade over four ticks by as much of them as was not cracked. The cracked part fades over one (`CFADE`, 1.5 ms), the shortest there is, from its place and at the speed it had: standing still it would still leave a corner to hear.
+- **Three of the 118 cases are compared with a copy of the model that has the same fade: `dice-926`, `dice-595` and `dice-419`.** In those a cracked tank is lent while it is loud, and against the model as approved they leave the limits (-28.0, -31.2 and -44.3 dB, the last by its worst tenth of a second), for the few milliseconds of the fade alone. Against the copy they are 87 to 101 dB down. The other 115 are compared with the model as it was approved.
+- The approved files are not touched. `tests/brackish-fade.mjs` reads `tank.js`, changes four places in it as it loads and stops if one of them is not there.
+Test: `make brackish-test`, two runs of ten minutes, no click in either.
