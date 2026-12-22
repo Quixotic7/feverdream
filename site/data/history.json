@@ -2,6 +2,35 @@
  "repo": "Quixotic7/feverdream",
  "betas": [
   {
+   "n": 27,
+   "tag": "beta-27",
+   "day": "2026-12-21",
+   "title": "Easier to use on an iPad, a battery level on the Move, and Elasticat chords in tune.",
+   "summary": [
+    "Easier to use on an iPad",
+    "a battery level on the Move",
+    "and Elasticat chords in tune."
+   ],
+   "points": [
+    "On an iPad, pinch over the timeline or a clip's notes to zoom in time. Anywhere else, a pinch still zooms the whole page.",
+    "As a Home Screen app on an iPad, the page starts below the clock and battery bar.",
+    "The devices and clip panel has a handle in the middle of its row of tabs. Its edge lights up when you point at it, and stays lit while you drag. The mixer's and the browser's edges light up as clearly.",
+    "Click Stop again once it has stopped, and the playhead and the arranger's view go back to the loop's start, or to bar 1 with the loop off. Two quick clicks work too.",
+    "Shift + Step 2 shows the battery level, in its second row. Speech says it.",
+    "The power button opens that same list on EXIT TO MOVE again. It had been landing on another row.",
+    "ELASTICAT on TRIG: every note of a chord is in tune, whichever key you press first.",
+    "ELASTICAT on TRIG: keys you still hold keep sounding when you let go of the first one and press another.",
+    "CASSETTE with HISS on GATE: the crackle fades out once the sound has died away, instead of crackling on by itself. With HISS on ALWAYS it goes on as before.",
+    "Songs with chords on ELASTICAT's TRIG can sound different from beta 26, because the added notes were out of tune.",
+    "A project saved with CASSETTE's HISS on ALWAYS still crackles while stopped. Turn HISS to GATE to let it fade.",
+    "The battery row shows the level, not whether the Move is charging.",
+    "If the iPad's Home Screen app looks the same at the top, close it fully and open it again. If that does not help, remove its icon and add it again.",
+    "Choosing a heavy instrument, such as Quartet or Waves, while the song plays can make a very short gap in the sound.",
+    "Projects stay in format 6, as in beta 26."
+   ],
+   "download": true
+  },
+  {
    "n": 26,
    "tag": "beta-26",
    "day": "2026-12-21",
