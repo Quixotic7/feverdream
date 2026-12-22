@@ -96,7 +96,7 @@ void d_trash_release(void);
 #define TICK_MS 33
 #define SLOW (512 * 1024)       /* a client this far behind is sent no telemetry until it catches up */
 
-typedef struct { int on, fresh; uint32_t seen; int16_t t, c, wa, wb; int listen, spk; long heard; uint32_t lseq; int nfx, fxs[FD_TELE_FX], fxn[FD_TELE_FX], fxt; } client;     /* fxt: a strip the page has chosen, FD_PT_STRIP, or -1 (240) */     /* nfx..: the effects' pictures on its screen (8) */     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
+typedef struct { int on, fresh; uint32_t seen; int16_t t, c, wa, wb; int listen, spk; long heard; uint32_t lseq; int nfx, fxs[FD_TELE_FX], fxn[FD_TELE_FX], fxt; unsigned bends; } client;     /* bends: the tracks whose pitch it holds bent, a bit each (797) */     /* fxt: a strip the page has chosen, FD_PT_STRIP, or -1 (240) */     /* nfx..: the effects' pictures on its screen (8) */     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
 static client K[MAXC];
 static struct { char name[64]; long until; } FORGET[MAXC];     /* a project a page asked to forget, and how long it may confirm it (message 10, 569) */
 static long now_ms(void);
@@ -305,6 +305,26 @@ static void send_cmd(int cl, const fd_cmd *k, const uint8_t *blob, int nblob)
         return;
     }
     q->used = 1, g_cjn++;
+    if (k->op == FC_EXPR && k->a == XS_BEND && k->t >= 0 && k->t < FD_NT)     /* (its places, and the let-go: a half, or b below 0: core/cmd.h) */
+        K[cl].bends = k->b < 0 || (k->b == 0 && k->v == 0.5f) ? K[cl].bends & ~(1u << k->t) : K[cl].bends | 1u << k->t;
+}
+/* A page gone while it held a track's pitch bent (its window shut, its link lost) lets it go: a bend is never left hanging (797). A track after the other */
+static unsigned g_unbend;
+static void bends_settle(void)
+{
+    static fd_job j;
+    static int out;
+    int t;
+    if (out && !j.done)
+        return;
+    for (out = 0, t = 0; t < FD_NT && !(g_unbend >> t & 1); t++) ;
+    if (t >= FD_NT)
+        return;
+    memset(&j, 0, sizeof j);
+    j.kind = XJ_CMD;
+    j.cmd.op = FC_EXPR, j.cmd.flags = FD_CF_CONT, j.cmd.t = (int16_t)t, j.cmd.c = j.cmd.dv = j.cmd.pad = -1, j.cmd.a = XS_BEND, j.cmd.b = -1, j.cmd.v = 0.5f;
+    if (fd_post(&j))
+        g_unbend &= ~(1u << t), out = 1;
 }
 /* A recording that has ended waits to be put away (core/rec.c): its copy is made and stored here, on this thread,
  * and the command that hands it over crosses like any other. One at a time */
@@ -417,6 +437,7 @@ static void on_close(int cl)
     if (cl >= 0 && cl < MAXC && K[cl].on) {
         const int was = K[cl].listen;
         K[cl].on = 0, K[cl].listen = 0, g_nclients--;
+        g_unbend |= K[cl].bends, K[cl].bends = 0;
         peaks_forget(cl);
         if (FW.cl == cl)
             FW.cl = -1;
@@ -747,6 +768,7 @@ static void *run(void *arg)
         peaks_pump();
         x_provide();                                    /* a large effect's memory, made ready here for the audio thread to take: never made there */
         rec_settle();
+        bends_settle();
         if (H.idle)
             H.idle(g_have ? &g_copy : 0, g_copyrev);
     }

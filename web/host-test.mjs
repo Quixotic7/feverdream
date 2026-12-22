@@ -137,6 +137,15 @@ try {
     ok("TUMBLE runs in the engine: its notes are the project's, and its picture reaches a client", A.tele.tum[1] === 1 && A.tele.tum[4] === 60 && A.tele.tum[3] !== y0 && JSON.stringify(clip.tum) === "[0,60]",
       "one note of pitch " + A.tele.tum[4] + ", fallen from " + y0.toFixed(3) + " to " + A.tele.tum[3].toFixed(3) + "; the other client's copy holds " + JSON.stringify(clip.tum));
   }
+  { // a page gone while it holds a pitch bent: the bend is let go, never left hanging; one that let it go itself, or never bent, changes nothing (797)
+    const E = client(), D = client(); await until(() => E.model && D.model && E.tele && D.tele); E.port.postMessage({ sel: { t: 1, c: 0 } });
+    const at = () => E.tele.live[17]; await until(() => Math.abs(at() - 0.5) < 0.002);
+    D.send("w_expr", 1, 1, 0.9); const bent = await until(() => at() > 0.89); await sleep(400); const stays = at() > 0.89;
+    D.close(); const back = await until(() => Math.abs(at() - 0.5) < 0.002);
+    A.send("w_expr", 1, 1, 0.2); await until(() => at() < 0.21); const F = client(); await until(() => F.model); F.close(); await sleep(400); const others = at() < 0.21; A.send("w_expr", 1, 1, 0.5, -1);
+    ok("a page that goes while it bends a track lets the bend go, and only its own", bent && stays && back && others && await until(() => Math.abs(at() - 0.5) < 0.002), "bent " + bent + ", held " + stays + ", back " + back + ", another page's stays " + others);
+    E.close();
+  }
   const rev = A.model.rev;
   A.close(); B.close();
   await sleep(2600);                                    // more than a bar at 137, with nobody connected
