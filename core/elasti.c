@@ -735,6 +735,7 @@ static int el_render(void *state, const fd_inctx *x, float *l, float *r, int n)
         ec_dsp_set_tempo(s->d, x->bpm), s->bpm = x->bpm;
     params(s, x);
     transport(s);
+    ec_dsp_bend(s->d, 0, md_st[1]);                     /* (794) */
     while (i < n) {
         const int m = n - i < EL_CHUNK ? n - i : EL_CHUNK;
         ec_dsp_process(s->d, s->buf, m);

@@ -74,7 +74,7 @@ typedef struct {
     int fx;                                             /* the kind (SFX_*), kept inside what there is */
     long t;                                             /* frames since the note began */
     double life;                                        /* played out with the LOOP effect: frames it has left; 0: it ends where its sound does */
-    double gb[2];                                       /* STRETCH: where each of its two grains began reading */
+    double gb[2], gx[2];                                /* STRETCH: where each of its two grains began reading; how far the bend has moved it since (794) */
     float gph, glen;                                    /* .. how far through the first grain is (the second is half a grain on), and a grain's frames */
     float pun, punc;                                    /* PUNCH: how much louder it is now, and what is left of that a frame later */
     float shc, shr, shv, shq;                           /* 8-BIT: its clock, the clock's step, the frame it holds, and how many levels a side */
@@ -161,6 +161,7 @@ static int syn_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     lfo = lwave == 0 ? sinf(2 * PI * s->lfo_ph) : lwave == 1 ? 4 * fabsf(s->lfo_ph - 0.5f) - 1
           : lwave == 2 ? (s->lfo_ph < 0.5f ? 1.0f : -1.0f) : s->sh;
     s->lfo = lfo;
+    const float bm0 = exp2f(md_st[0] / 12), bmd = (exp2f(md_st[1] / 12) - bm0) / (float)n;     /* the bend, from this stretch's first frame to its last (1 and 0 with none: 794) */
     for (k = 0; k <= NSV; k++) {                        /* (and the one fading out) */
         syn_voice *v = &s->v[k];
         float fa, fd, fs, fr, aa, ad, as, ar, cut, res, g, kq, a1, a2, a3, amp, mix, sub, noise, det, pw, glide, pitchmod, spread, gl1 = 1, gr1 = 1, gl2 = 1, gr2 = 1;
@@ -202,10 +203,11 @@ static int syn_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             gl1 = cosf((0.5f - spread * 0.5f) * PI * 0.5f) * 1.41421356f, gr1 = sinf((0.5f - spread * 0.5f) * PI * 0.5f) * 1.41421356f;
             gl2 = gr1, gr2 = gl1;
         }
-        for (i = 0; i < n; i++) {
+        float bm = bm0;
+        for (i = 0; i < n; i++, bm += bmd) {
             float f, dt, x, v1, v2, v3, o1, o2, xr = 0;
             v->freq += (v->target - v->freq) * glide;
-            f = v->freq * pitchmod;
+            f = v->freq * pitchmod * bm;
             dt = f / FD_SR;
             v->ph1 += dt;
             if (v->ph1 >= 1) v->ph1 -= 1;
@@ -779,9 +781,11 @@ static void smp_render(int t, float *l, float *r, int n)
 {
     smp_t *s = &SMP[t];
     const int kit = P.t[t].type == TY_KIT;
+    const double bm0 = kit ? 1 : pow(2.0, (double)md_st[0] / 12.0), bmd = kit ? 0 : (pow(2.0, (double)md_st[1] / 12.0) - bm0) / (double)n;      /* the bend, a sampler's (794): 1 and 0 with none */
     int k, i;
     for (k = 0; k < NMV; k++) {
         smp_voice *v = &s->v[k];
+        double bm = bm0;
         const sample_t *sm;
         const float *sr;
         double adv, gstep = 0;                          /* how far its reading place goes a frame over this stretch; under STRETCH, how far a grain's does */
@@ -850,9 +854,11 @@ static void smp_render(int t, float *l, float *r, int n)
             if (v->fx == SFX_STRETCH)                   /* the reading place goes slower; the grains read at the sound's own speed */
                 gstep = adv, adv /= 1.0 + (double)(v->p[SM_FXA] * v->p[SM_FXA]) * 7.0;
         }
-        for (i = 0; i < n; i++) {
+        const double adv1 = adv;
+        for (i = 0; i < n; i++, bm += bmd) {
             const int ip = (int)v->pos;
             float x, y = 0;
+            adv = adv1 * bm;
             v->vel += (v->velt - v->vel) * 0.004f, v->gl += (v->glt - v->gl) * 0.004f, v->gr += (v->grt - v->gr) * 0.004f;
             if (ip < v->start || ip >= v->end - 1 || (v->life > 0 && (v->life -= 1) <= 0)) {
                 v->on = 0;
@@ -873,8 +879,9 @@ static void smp_render(int t, float *l, float *r, int n)
                     if (ph >= 1)
                         ph -= 1;
                     if (ph < 1.0f / v->glen)            /* a grain begins: from the reading place as it is now */
-                        v->gb[gi] = v->pos;
-                    rd = v->gb[gi] + (v->rev ? -1.0 : 1.0) * (double)(ph * v->glen) * gstep;
+                        v->gb[gi] = v->pos, v->gx[gi] = 0;
+                    v->gx[gi] += (v->rev ? -gstep : gstep) * (bm - 1);
+                    rd = v->gb[gi] + (v->rev ? -1.0 : 1.0) * (double)(ph * v->glen) * gstep + v->gx[gi];
                     rd = rd < 0 ? 0 : rd > sm->n - 2 ? sm->n - 2 : rd, ir = (int)rd;
                     x += rd4(sm->d, sm->n, ir, (float)(rd - ir)) * (1.0f - fabsf(2 * ph - 1));
                     if (sr)
@@ -2008,7 +2015,9 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
             {
                 const fd_noteon on = { pitch, vel, slide, lm, lv, lw };
                 const fd_inctx x = ctx_of(t);
+                md_bend_for(t);                         /* (a string is struck at the length the bend gives it: 794) */
                 q->cls->note_on(q->st, &x, &on);
+                md_bend_for(-1);
             }
         }
     } else if (tr->type == TY_KIT) {
@@ -2507,7 +2516,9 @@ void d_render(float *l, float *r, int n)
             if (q->cls == &E_QUARTET)
                 x.ain[0] = AIN[0], x.ain[1] = AIN[1], ain_taken = 1;
             if (q->st) {
+                md_bend_for(t);
                 g_voices += q->cls->render(q->st, &x, tl, tr, n);
+                md_bend_for(-1);
                 {
                     const float tg = out_trim(k->engine);
                     if (tg != 1.0f)
@@ -2522,7 +2533,7 @@ void d_render(float *l, float *r, int n)
         } else if (k->type == TY_AUDIO)
             lp_render(t, tl, tr, n);
         else
-            smp_render(t, tl, tr, n);
+            md_bend_for(t), smp_render(t, tl, tr, n), md_bend_for(-1);
         if (k->type == TY_KIT)
             g_voices += e_render(t, tl, tr, n);         /* its pads' drum synths */
         g_voices += xp_render(t, n);                    /* .. and its pads' instruments from outside (on another kind of track: their states given back) */

@@ -7,6 +7,7 @@
  * are not here: a macro writes the values it holds (model.c, m_mac_apply), so a voice hears them as it hears a knob.
  *
  * All of it is the audio thread's. Nothing here takes memory or a lock. */
+#include <math.h>
 #include <string.h>
 
 #include "core.h"
@@ -25,9 +26,55 @@ static float rnd01(void)
     return (float)(g_rng >> 8) * (1.0f / 16777216.0f);
 }
 
+/* The bend (docs/M0-AUDIT.md 794). The pitch wheel's place is moved here, a stretch of sound at a time, so nothing that hears it jumps: a hand on the pads
+ * sets where it goes and how fast, a keyboard's wheel is a hand that is there in WHEEL_MS, a hand let go lets it spring back, and with no hand on it it
+ * is where the clip's lane BEND has it, or at rest. g_x[t][XS_BEND] is always where it is now */
+#define WHEEL_MS 10.0f          /* from one of a wheel's places to the next */
+#define SPRING_MS 80.0f         /* let go: back in so long, from wherever it was */
+#define LANE_MS 6.0f            /* a lane's own step: from an end to the other in so long */
+static struct { float to, rate, from, st; int left; uint8_t hand; } g_b[FD_NT];     /* rate: a frame, of 0..1; left: frames still to go, where the time is what is set; from, st: in semitones, as this stretch begins and as it ends */
+float md_st[2];
+void md_bend_go(int t, float to, float ms, int how)
+{
+    if (t < 0 || t >= FD_NT)
+        return;
+    to = to < 0 ? 0 : to > 1 ? 1 : to;
+    g_b[t].hand = how != BEND_FREE, g_b[t].to = to;
+    if (how == BEND_PAD)                                /* so fast that it takes ms from rest to an end */
+        g_b[t].left = 0, g_b[t].rate = 0.5f / ((ms < 1 ? 1 : ms) * 0.001f * (float)FD_SR);
+    else
+        g_b[t].left = (int)((ms > 0 ? ms : how == BEND_FREE ? SPRING_MS : WHEEL_MS) * 0.001f * (float)FD_SR);
+}
+int md_bend_hand(int t) { return t >= 0 && t < FD_NT && g_b[t].hand; }
+void md_bend_run(int n)
+{
+    int t;
+    for (t = 0; t < FD_NT; t++) {
+        const fd_track *k = &P.t[t];
+        float now = g_x[t][XS_BEND], to = g_b[t].to, lane, by;
+        if (!g_b[t].hand)
+            to = x_bend_held(t, &lane) ? (lane < 0 ? 0 : lane > 1 ? 1 : lane) : 0.5f;
+        if (now != to) {
+            if (g_b[t].left > 0)
+                by = g_b[t].left > n ? fabsf(to - now) * (float)n / (float)g_b[t].left : 1;
+            else
+                by = (float)n * (g_b[t].hand ? g_b[t].rate : 1.0f / (LANE_MS * 0.001f * (float)FD_SR));
+            g_x[t][XS_BEND] = fabsf(to - now) <= by ? to : to > now ? now + by : now - by;
+        }
+        g_b[t].left = g_b[t].left > n ? g_b[t].left - n : 0;
+        g_b[t].from = g_b[t].st;
+        g_b[t].st = m_bends(k) ? (2 * g_x[t][XS_BEND] - 1) * (float)m_bend_range(k) : 0;
+    }
+}
+void md_bend_for(int t)
+{
+    md_st[0] = t >= 0 && t < FD_NT ? g_b[t].from : 0, md_st[1] = t >= 0 && t < FD_NT ? g_b[t].st : 0;
+}
+
 void md_init(void)
 {
     int t;
+    memset(g_b, 0, sizeof g_b), memset(md_st, 0, sizeof md_st);
     memset(g_x, 0, sizeof g_x), memset(g_roll, 0, sizeof g_roll), memset(g_pre, 0, sizeof g_pre), memset(g_froll, 0, sizeof g_froll);
     for (t = 0; t < FD_NT; t++)
         g_x[t][XS_BEND] = 0.5f;
@@ -41,7 +88,9 @@ float md_cc11(int t) { return t >= 0 && t < FD_NT ? g_cc11[t] : 0; }
 void md_cc11_set(int t, float v) { if (t >= 0 && t < FD_NT) g_cc11[t] = v < 0 ? 0 : v > 1 ? 1 : v; }
 void md_expr_set(int t, int src, float v)
 {
-    if (t >= 0 && t < FD_NT && src > XS_VEL && src < XS_N)
+    if (src == XS_BEND)                                 /* a wheel, or a page's strip: held while it is away from the middle */
+        md_bend_go(t, v, WHEEL_MS, v == 0.5f ? BEND_FREE : BEND_WHEEL);
+    else if (t >= 0 && t < FD_NT && src > XS_VEL && src < XS_N)
         g_x[t][src] = v < 0 ? 0 : v > 1 ? 1 : v;
 }
 float md_expr(int t, int src) { return t >= 0 && t < FD_NT && src >= 0 && src < XS_N ? g_x[t][src] : 0; }

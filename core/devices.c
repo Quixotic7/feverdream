@@ -736,19 +736,24 @@ static const fd_dev SMP_DEV = { "SAMPLER", "Sampler", SMP_PAR, SM_NP, SMP_PAGE, 
 static const fd_dev KIT_DEV = { "KIT", "Sample kit", SMP_PAR, SM_NP, SMP_PAGE, 5, 1 };
 
 static const char *const SCALE_SRC[SS_N] = { "GLOBAL", "NONE", "TRACK" };
-static const fd_param PAD_PAR[PD_NP] = {
-    { PD_LAYOUT, "Pad Layout", "LAYOUT", K_CHOICE, 0, LY_N - 1, 0, 0, 0, PIC_LAYOUT, 0, FD_LAYOUT_NAME },
-    { PD_ROOT, "Key", "KEY", K_CHOICE, 0, 11, 0, 0, 0, PIC_KEY, 0, FD_NOTE_NAME },
-    { PD_SCALE, "Scale", "SCALE", K_CHOICE, 0, FD_NSCALE - 1, 1, 0, 0, PIC_SCALE, 0, FD_SCALE_NAME },
-    { PD_OCT, "Octave", "OCTAVE", K_INT, -3, 4, 0, 0, U_NONE, PIC_OCTAVE, 0, 0 },
-    { PD_SRC, "Scale From", "SCALE OF", K_CHOICE, 0, SS_N - 1, 0, 0, 0, PIC_MODE, 0, SCALE_SRC },
-};
+#define PAD_PARS(lo, hi) { \
+    { PD_LAYOUT, "Pad Layout", "LAYOUT", K_CHOICE, 0, LY_N - 1, 0, 0, 0, PIC_LAYOUT, 0, FD_LAYOUT_NAME }, \
+    { PD_ROOT, "Key", "KEY", K_CHOICE, 0, 11, 0, 0, 0, PIC_KEY, 0, FD_NOTE_NAME }, \
+    { PD_SCALE, "Scale", "SCALE", K_CHOICE, 0, FD_NSCALE - 1, 1, 0, 0, PIC_SCALE, 0, FD_SCALE_NAME }, \
+    { PD_OCT, "Octave", "OCTAVE", K_INT, -3, 4, 0, 0, U_NONE, PIC_OCTAVE, 0, 0 }, \
+    { PD_SRC, "Scale From", "SCALE OF", K_CHOICE, 0, SS_N - 1, 0, 0, 0, PIC_MODE, 0, SCALE_SRC }, \
+    { PD_BEND, "Pad bend", "PAD BEND", K_TOGGLE, 0, 1, 0, 0, 0, PIC_LAYOUT, 0, 0 }, \
+    { PD_RANGE, "Bend range", "BEND RANGE", K_INT, lo, hi, 2, 0, U_WAYS, PIC_TUNE, 0, 0 }, \
+}
+/* (the last two are the pad layouts' list's, not the pads' page's: docs/M0-AUDIT.md 793. A JUNE's range is its own BEND, 0 to 12) */
+static const fd_param PAD_PAR[PD_NP] = PAD_PARS(1, FD_BEND_TOP), PADJ_PAR[PD_NP] = PAD_PARS(0, 12);
 static const fd_param KITPAD_PAR[1] = {
     { PD_LAYOUT, "Pad Layout", "LAYOUT", K_CHOICE, 0, LK_N - 1, 0, 0, 0, PIC_KITLAY, 0, KITLAY },
 };
 static const fd_page PAD_PAGE[] = { { "LAYOUT", 5, { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT, PD_SRC } } };
 static const fd_page KITPAD_PAGE[] = { { "LAYOUT", 1, { PD_LAYOUT } } };
 static const fd_dev PAD_DEV = { "PADS", "Pads", PAD_PAR, PD_NP, PAD_PAGE, 1, 0 };
+static const fd_dev PADJ_DEV = { "PADS", "Pads", PADJ_PAR, PD_NP, PAD_PAGE, 1, 0 };
 static const fd_dev KITPAD_DEV = { "PADS", "Pads", KITPAD_PAR, 1, KITPAD_PAGE, 1, 0 };
 
 static const fd_param SEQ_PAR[SQ_NP] = {
@@ -1864,11 +1869,12 @@ const fd_dev *dev_insert(int kind) { return kind >= IN_N && kind < IN_N + g_next
 const fd_dev *dev_drum(void) { return &DR_DEV; }
 const fd_dev *dev_fx(int dv) { return dv == DV_DELAY ? &DELAY_DEV : dv == DV_REVERB ? &REVERB_DEV : dv == DV_CHORUS ? &CHORUS_DEV : dv == DV_MASTER ? &MASTER_DEV : &NONE_DEV; }
 
+const fd_dev *dev_pads_keys(int track) { return P.t[track].type == TY_SYNTH && P.t[track].engine == EN_JUNE ? &PADJ_DEV : &PAD_DEV; }     /* the pads of a track with notes: the list's greyed cards on a kit are of these too (793) */
 const fd_dev *dev_of(int track, int dv)
 {
     const int ty = P.t[track].type;
     switch (dv) {
-    case DV_PADS: return ty == TY_KIT ? &KITPAD_DEV : &PAD_DEV;
+    case DV_PADS: return ty == TY_KIT ? &KITPAD_DEV : dev_pads_keys(track);
     case DV_SEQ: return &SEQ_DEV;
     case DV_SOUND:
         if (ty == TY_SYNTH)
@@ -1907,7 +1913,8 @@ float dev_get(int track, int dv, int id)
     const fd_clip *c = &t->clip[t->clip_sel];
     switch (dv) {
     case DV_PADS:
-        return id == PD_LAYOUT ? (t->type == TY_KIT ? (t->layout < LK_N ? t->layout : LK_VEL) : t->layout) : id == PD_ROOT ? (float)m_t_root(t) : id == PD_SCALE ? (float)(t->ssrc == SS_TRACK ? t->sscale % FD_NSCALE : P.scale) : id == PD_SRC ? (float)(t->ssrc % SS_N) : (float)t->oct;
+        return id == PD_LAYOUT ? (t->type == TY_KIT ? (t->layout < LK_N ? t->layout : LK_VEL) : t->layout) : id == PD_ROOT ? (float)m_t_root(t) : id == PD_SCALE ? (float)(t->ssrc == SS_TRACK ? t->sscale % FD_NSCALE : P.scale) : id == PD_SRC ? (float)(t->ssrc % SS_N)
+               : id == PD_BEND ? (float)(t->bend != 0) : id == PD_RANGE ? (float)m_bend_range(t) : (float)t->oct;
     case DV_SEQ:
         switch (id) {
         case TG_MICRO: return 0;
@@ -1998,6 +2005,10 @@ void dev_set(int track, int dv, int id, float v)
         else if (id == PD_SCALE && t->ssrc == SS_TRACK) t->sscale = (uint8_t)((i % FD_NSCALE + FD_NSCALE) % FD_NSCALE);
         else if (id == PD_ROOT) P.root = (uint8_t)i;
         else if (id == PD_SCALE) P.scale = (uint8_t)i;
+        else if (id == PD_BEND) t->bend = i != 0;
+        else if (id == PD_RANGE && t->type == TY_SYNTH && t->engine == EN_JUNE) t->synth[JU_BEND] = (float)(i < 0 ? 0 : i > 12 ? 12 : i);     /* (one value in two places: 793) */
+        else if (id == PD_RANGE)                        /* 1 to 12, then 24: what lies between is the next place in the way it is turned */
+            t->brange = (uint8_t)(i < 1 ? 1 : i <= 12 ? i : i < FD_BEND_TOP && t->brange > 12 ? 12 : FD_BEND_TOP);
         else t->oct = (int8_t)i;
         break;
     case DV_SEQ:
@@ -2324,6 +2335,10 @@ void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
         }
         snprintf(num, 16, "%+.0f", r), strcpy(unit, "ST");
         snprintf(spoken, 64, "%s: %.0f semitones", p->name, r);
+        break;
+    case U_WAYS:                                        /* (it goes both ways: no plus) */
+        snprintf(num, 16, "%d", i), strcpy(unit, "ST");
+        snprintf(spoken, 64, i == 1 ? "%s: %d semitone" : "%s: %d semitones", p->name, i);
         break;
     case U_CENT:
         snprintf(num, 16, "%.0f", r), strcpy(unit, "CT");

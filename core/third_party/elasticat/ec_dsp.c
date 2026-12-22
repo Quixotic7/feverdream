@@ -961,6 +961,7 @@ static void chord_render(ec_dsp_t *d, int ti, float *L, float *R, int n)
         c->rate_lag = t->rate_lag; c->gsize_lag = t->gsize_lag; c->gspread_lag = t->gspread_lag;
         c->gspeed_lag = t->gspeed_lag;
         memcpy(c->mods, t->mods, sizeof c->mods);
+        c->bend = t->bend;                             /* Feverdream: the bend moves a chord's notes with it */
         c->pitch_lag = ec_lag(c->pitch_lag, ec_clampf(c->p.pitch, -48.f, 48.f), d->lag03, n);
         if (d->cvm[k].on && d->cvm[k].left > 0 && (d->cvm[k].left -= n) <= 0)
             d->cvm[k].on = 0;                      /* its length over */

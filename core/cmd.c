@@ -16,6 +16,7 @@
 #include "elasti.h"
 #include "evil.h"
 #include "brackish.h"
+#include "june.h"
 #include "multi.h"
 
 char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t *n);      /* store.c */
@@ -4702,7 +4703,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No such source");
         if (!(k->v == k->v))
             return refuse(r, "That is not a number");
-        md_expr_set(t, k->a, k->v);
+        if (k->a == XS_BEND && k->b)                    /* the pads' left column (794) */
+            md_bend_go(t, k->v, k->b < 0 ? 0 : (float)k->b, k->b < 0 ? BEND_FREE : BEND_PAD);
+        else
+            md_expr_set(t, k->a, k->v);
         break;
     case FC_MAP: {
         fd_mm *tr = m_mm(&P, t);                        /* (a track's, or a strip's: 248) */
@@ -4967,7 +4971,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             tr->pad_sel = (uint8_t)(pad & (FD_NPAD - 1)), tr->lay_sel = (uint8_t)(lay < 0 ? 0 : lay);
         dev = dev_of(t, dv);
         p = dev ? dev_param(dev, k->a) : 0;
-        if (dv == DV_MIX && k->a == MX_LMUTE)           /* the mixer's mute is no step lock (the owner: "Mutes should only be available as an arranger lane", 265) */
+        if (dv == DV_PADS && (k->a == PD_BEND || k->a == PD_RANGE) && !m_bends(tr))     /* (793) */
+            ok = refuse(r, tr->type == TY_KIT ? "A kit does not bend" : tr->type == TY_SYNTH ? "This device does not bend" : "No notes to bend on that track");
+        else if (dv == DV_PADS && k->a == PD_RANGE && tr->type == TY_SYNTH && tr->engine == EN_JUNE && m_map_held(tr, tr->id_src, JU_BEND))
+            return refuse_code(r, FD_E_HELD_BY_MACRO, "A macro holds that value: turn the macro");
+        else if (dv == DV_MIX && k->a == MX_LMUTE)           /* the mixer's mute is no step lock (the owner: "Mutes should only be available as an arranger lane", 265) */
             ok = refuse(r, "No such value on that device");
         else if (!p)
             ok = refuse(r, "No such value on that device");
@@ -5014,6 +5022,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     tr->clip_sel = (uint8_t)c;
                 if (dv == DV_MIX && g_name && !(k->flags & FD_CF_CONT))     /* a pad held as a fader: its hold is a step of undo. A knob's turn, which names none, is not */
                     u_push_mix(g_name, t, k->a);
+                if (dv == DV_PADS && (k->a == PD_LAYOUT || k->a == PD_BEND || k->a == PD_RANGE) && !(k->flags & FD_CF_CONT) && dev_get(t, dv, k->a) != v)
+                    u_push_pads(g_name ? g_name : "PADS", t);   /* how its pads are laid out: a step of undo (793) */
                 if (dv == DV_MIX && k->b == -1 && c < 0)        /* a move of its mixer, while the session is written into the arrangement: a point on the timeline */
                     arr_write(t, k->a, v);
                 if (DV_SMIX_S(dv) >= 0 && k->b == -1 && c < 0 && sx_lane_of(DV_SMIX_S(dv), k->a) >= 0)    /* .. a strip's (515) */

@@ -1671,8 +1671,16 @@ static uint32_t LNM[FD_NT][FD_NINS];
 static uint8_t MKM[FD_NT], MLM[FD_NT], MAM[FD_NT];      /* (MAM: what its lanes on the timeline hold, under the other two) */
 static float MXV[FD_NT][8], MAV[FD_NT][8], MXO[FD_NT][8];
 static uint32_t TLM[FD_NT][FD_NINS];
+static uint8_t BKH[FD_NT], BLH[FD_NT];                  /* the pitch wheel, held by a step's lock and by the lane BEND (796) */
+static float BKV[FD_NT], BLV[FD_NT];
+int x_bend_held(int t, float *v)
+{
+    t &= FD_NT - 1;
+    *v = BKH[t] ? BKV[t] : BLV[t];
+    return BKH[t] || BLH[t];
+}
 void x_insert_reset(int t) { memset(LKM[t], 0, sizeof LKM[t]), memset(LNM[t], 0, sizeof LNM[t]), memset(TLM[t], 0, sizeof TLM[t]); }       /* after the chain is changed: no step's hold is left on a place that now holds another effect */
-void x_lock_clear(int t) { memset(LKM[t], 0, sizeof LKM[t]), MKM[t] = 0; }
+void x_lock_clear(int t) { memset(LKM[t], 0, sizeof LKM[t]), MKM[t] = 0, BKH[t] = 0; }
 /* what the timeline's lanes hold on a track's effects (516): a layer of its own, under a step's lock and a clip's own lane (TLM above) */
 static float TLV[FD_NT][FD_NINS][FD_INSP], XHV[FD_NT][FD_NINS][FD_INSP];
 static float LNV[FD_NT][FD_NINS][FD_INSP];              /* what a clip's own lanes hold on the effects (LNM), apart from a step's locks (LKV): 519 */
@@ -1723,10 +1731,14 @@ void x_lanes(int t, const fd_lock *k, const uint8_t *rel, int n)
     int i, s, nx_was = 0;
     for (s = 0; s < FD_NINS; s++)
         nx_was |= (tr->ins[s] == IN_SCOPE && ((LNM[t][s] >> SC_SHAPE) & 1u) && (int)lroundf(LNV[t][s][SC_SHAPE]) == 1) << s;
-    memset(LNM[t], 0, sizeof LNM[t]), MLM[t] = 0;
+    memset(LNM[t], 0, sizeof LNM[t]), MLM[t] = 0, BLH[t] = 0;
     for (i = 0; i < n; i++, k++) {
         if (rel[i])
             continue;
+        if (k->inst == tr->id_mix && k->param == MX_BEND) {
+            BLH[t] = 1, BLV[t] = k->v;
+            continue;
+        }
         if (k->inst == tr->id_mix && k->param < MX_LMUTE) {     /* (a mute is no lock: one left in a clip plays nothing, 265) */
             MLM[t] |= (uint8_t)(1u << k->param), MXV[t][k->param] = k->v;
             continue;
@@ -1749,9 +1761,13 @@ void x_locks(int t, const fd_clip *c, int step)
     fd_lock ek[FD_NL];
     const int en = m_locks_at(c, step, ek, 0);          /* (the step's own: what a lane that plays by itself holds is x_lanes') */
     int i, s;
-    memset(LKM[t], 0, sizeof LKM[t]), MKM[t] = 0;
+    memset(LKM[t], 0, sizeof LKM[t]), MKM[t] = 0, BKH[t] = 0;
     for (i = 0; i < en; i++) {
         const fd_lock *k = &ek[i];
+        if (k->inst == tr->id_mix && k->param == MX_BEND) {
+            BKH[t] = 1, BKV[t] = k->v;
+            continue;
+        }
         if (k->inst == tr->id_mix && k->param < MX_LMUTE) {     /* a lock on its mixer: level, pan, a send (a mute is no lock: 265) */
             MKM[t] |= (uint8_t)(1u << k->param), MXV[t][k->param] = k->v;
             continue;

@@ -50,7 +50,8 @@ enum { C_OFF = 0, C_DGREY = 124, C_GREY = 119, C_LGREY = 118, C_WHITE = 120, C_G
 enum { K_CONT, K_INT, K_CHOICE, K_TOGGLE };
 enum { CV_LIN, CV_EXP, CV_BI, CV_GAIN };
 enum { U_NONE, U_HZ, U_MS, U_DB, U_PCT, U_SEMI, U_STEPS, U_CENT, U_BPM, U_LEN, U_MICRO, U_COND, U_PAN, U_X, U_RPM, U_NUM, U_HUND, U_DBV, U_FADE, U_TIMES,
-       U_BSHAPE, U_BHARD, U_BHEAT, U_BEAR, U_BTILT, U_BRIP, U_BOCT };       /* BRACKISH's, which say words (brackish.h): TUBE+, MALLET, ICY, R94, L40, UP 3, +1 (and 0, where another device says +0) */
+       U_BSHAPE, U_BHARD, U_BHEAT, U_BEAR, U_BTILT, U_BRIP, U_BOCT, U_WAYS };       /* BRACKISH's, which say words (brackish.h): TUBE+, MALLET, ICY, R94, L40, UP 3, +1 (and 0, where another device says +0) */
+/* U_WAYS: semitones both ways (BEND RANGE): "2 ST", with no plus */
 /* U_DBV: a value that is decibels already (ZONES' zone level), where U_DB is a gain; U_FADE: ms, IN below 0, OUT above (EVIL's FADE); U_TIMES: X1, X2.5 (SCOPE's GAIN) */
 /* each parameter's icon (core/icons.c, docs/DESIGN.md 3.1): what it does, drawn */
 enum { PIC_BAR, PIC_CUTOFF, PIC_RES, PIC_ENVAMT, PIC_KEYTRK, PIC_FA, PIC_FD, PIC_FS, PIC_FR, PIC_AA, PIC_AD, PIC_AS,
@@ -156,13 +157,15 @@ enum { SM_START, SM_END, SM_TUNE, SM_ATT, SM_DEC, SM_CUT, SM_PAN, SM_LEVEL, SM_M
 enum { SFX_OFF, SFX_STRETCH, SFX_LOOP, SFX_PITCH, SFX_PUNCH, SFX_8BIT, SFX_FM, SFX_RING, SFX_SUB, SFX_NOISE, SFX_N };
 extern const char *const FD_SFX_AB[SFX_N][4];           /* what an effect's two values are called, kind by kind (devices.c) */
 void m_sampler_old(float *p, int ver);                  /* model.c: a sampler's values as an earlier version wrote them, made what they mean now */
-enum { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT, PD_SRC, PD_NP };
+enum { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT, PD_SRC, PD_BEND, PD_RANGE, PD_NP };       /* PD_BEND: the left column bends; PD_RANGE: how far the track bends, in semitones (docs/M0-AUDIT.md 793) */
+#define FD_BEND_TOP 24          /* BEND RANGE's last place, after 12 */
 /* where a track's pads take their scale from (docs/M0-AUDIT.md 89): the project's; none, every semitone; or the track's own */
 enum { SS_GLOBAL, SS_NONE, SS_TRACK, SS_N };
 enum { TG_MICRO, TG_RATCH, TG_CHANCE, TG_COND, TG_FUNC, TG_AMOUNT, TG_LENGTH, TG_SLIDE, CL_SPEED, CL_FEEL, CL_LEN,
        CL_DIR, SQ_NP };
 enum { MX_LEVEL, MX_PAN, MX_S1, MX_S2, MX_NP };      /* the two sends: to return A and to return B */
 #define MX_LMUTE MX_NP          /* the mixer's mute as a step locks it (1: muted). Only ever a lock: the mute itself is the track's */
+#define MX_BEND (MX_NP + 1)     /* the pitch wheel as a clip's lane BEND keeps it, 0..1, a half at rest: only ever a lock, on the track's mixer because every track has one (docs/M0-AUDIT.md 796) */
 /* the starter sounds. A synth track's engine chooses which of these its values (fd_track.synth) mean */
 enum { EN_SUB, EN_FM, EN_PLUCK, EN_MULTI, EN_TONE, EN_ELASTI, EN_ZONES, EN_JUNE, EN_QUARTET, EN_WAVES, EN_STRUM, EN_EVIL, EN_BRACKISH, EN_N };
 /* MULTI's values (multi.c, docs/M0-AUDIT.md 101): its level; semitones up or down; time added to every region's attack;
@@ -483,6 +486,7 @@ typedef struct {
     float insp[FD_NINS][FD_INSP];
     int8_t oct;
     uint8_t ssrc, sroot, sscale;        /* its pads' scale: where from (SS_*), and the track's own root and scale, used with SS_TRACK */
+    uint8_t bend, brange;       /* PAD BEND: the pads' left column bends; BEND RANGE: how many semitones the whole track bends either way, 1 to 12 or 24 (a JUNE's is its own BEND: m_bend_range). docs/M0-AUDIT.md 793 */
     uint8_t col;                /* its colour: 0 its number's, else 1 + one of the eight (m_track_colour; docs/M0-AUDIT.md 548) */
     char name[12];
     char dname[12];             /* what its instrument holds is called, where that has a name of its own (docs/M0-AUDIT.md 64): the kit
@@ -625,6 +629,10 @@ const float *m_au_vals(const fd_track *k, int c);       /* LOOP's values as clip
 int m_preset_n(int engine);
 const char *m_preset_name(int engine, int i);
 void m_engine_set(fd_track *t, int engine, int preset);
+int m_bends(const fd_track *k);                         /* its sound bends: a sampler's and every instrument's of the engine's own; not a kit's, an audio track's or an outside device's (793) */
+int m_pad_bend(const fd_track *k);                      /* PAD BEND is on and the layout has the column */
+int m_bend_range(const fd_track *k);                    /* BEND RANGE in semitones, a JUNE's its own BEND */
+int m_own_layout(const fd_track *k);                    /* the pads are laid out as the instrument's own (STRUM, TANKS): the left column has a job */
 void m_engine_layout(fd_track *t, int was);            /* STRUM brings its own pad layout, and another instrument after it leaves it */
 void m_zone_default(float *z, int lo, int hi, int root);       /* ZONES: a new zone's numbers */
 void m_zones_clear(fd_track *t);                       /* .. and a track with none */
@@ -851,6 +859,7 @@ void u_push_sclip(const char *what, int s, int ci);
 void u_push_strip_whole(const char *what, int s);       /* a strip whole, as it was: a step of undo (276) */
 void u_undo_drop(void);                                 /* the newest step put back and forgotten (276) */     /* a strip's clip, as it was: a step of undo (230) */
 void u_push_mix(const char *what, int t, int id);      /* one value of track t's mixer (MX_LEVEL ..), as one step of undo */
+void u_push_pads(const char *what, int t);            /* track t's pads as they are laid out, their bend and its range too, as one step of undo (793) */
 void u_push_colour(const char *what, int t);          /* track t's colour kept, as one step of undo (548) */
 void u_push_launch(const char *what);                   /* the project's LAUNCH AT kept, as one step of undo */
 void u_push_row(const char *what, int rs);              /* a scene's row as cmd.c keeps it (rs), as one step of undo */
@@ -1098,6 +1107,7 @@ int r_dv(const fd_inst *in);                                    /* the DV_* that
 char *r_catalog(size_t *n);                                     /* every type, as JSON text from malloc: what a client is sent once */
 
 const fd_dev *dev_of(int track, int dv);
+const fd_dev *dev_pads_keys(int track);                 /* the pads' values as a track with notes has them, whatever the track (793) */
 const fd_dev *dev_engine(int engine);
 const fd_dev *dev_insert(int kind);
 const fd_dev *dev_drum(void);
@@ -1404,6 +1414,15 @@ int md_late(int t, int pitch);
 float md_cc11(int t);                                   /* MIDI expression (controller 11) as it last arrived on track t, 0..1; 0 none (9.17 #14) */
 void md_cc11_set(int t, float v);
 void md_expr_set(int t, int src, float v);              /* XS_BEND (0.5: at rest), XS_WHEEL, XS_PRESS: where the hand has it, 0..1 */
+/* The bend (docs/M0-AUDIT.md 794): track t's pitch wheel moved smoothly. how: BEND_PAD to `to` at the speed that takes ms from rest to an end; BEND_WHEEL there
+ * in ms (0: a wheel's); BEND_FREE the hand let go, back to rest (or to the lane BEND) in ms (0: 80) */
+enum { BEND_FREE, BEND_WHEEL, BEND_PAD };
+void md_bend_go(int t, float to, float ms, int how);
+int md_bend_hand(int t);                                /* a hand is on it */
+void md_bend_run(int n);                                /* every track's, n frames on: before they are rendered */
+void md_bend_for(int t);                                /* md_st is track t's from now; -1: no track's */
+extern float md_st[2];                                  /* the bend of the track being rendered, in semitones: at this stretch's first frame, and at the next one's */
+int x_bend_held(int t, float *v);                       /* 1: a step's lock or the lane BEND holds track t's pitch wheel, at *v (fx.c) */
 float md_expr(int t, int src);
 const float *md_rolled(int t, int slot);                /* that device's random sources as its newest note found them, FD_NRND of them */
 float md_far_rnd(int t, int src);                      /* the track's random source as its newest note found it, for a device no note carries (review B6) */

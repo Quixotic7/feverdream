@@ -288,6 +288,7 @@ typedef struct {
     int place;                                          /* where the next strike lands, 1..100 across the tank; 0 not said */
     int ready, playing, was, loose, last, dared;        /* (dared: the dice were thrown by hand, and are heard if nothing plays) */
     double sr, bpm, beats, anchor, now, acted, actAt, press, lv, cf, fl;       /* (cf, fl: what the crack and the wash are smoothed by) */
+    double bent, bent0;                                 /* the bend (794): how much more than its own pitch everything sounds at, 0 none; and at the tick before */
     int hasact, at, seed;
     int home[NT], hkey, scale;                          /* the eight tanks' own notes; the scale, a bit a note of the twelve, 0 none */
     float v[BK_NP];                                     /* the device's values, as the last stretch had them */
@@ -690,7 +691,7 @@ static void turn(const brack_t *z, ping_t *p)
     const double falls = p->fall != 0 && p->age < 0.6 ? 1 + p->fall * exp(-p->age / 0.028) : 1;
     int i;
     for (i = 0; i < 2; i++) {
-        const double w = TAU * fmin(p->f * (i ? p->r1 : 1) * falls, z->sr * 0.45) / z->sr;
+        const double w = TAU * fmin(p->f * (i ? p->r1 : 1) * falls * (1 + z->bent), z->sr * 0.45) / z->sr;
         p->c[i] = (float)(p->d[i] * cos(w)), p->s[i] = (float)(p->d[i] * sin(w));
     }
 }
@@ -1655,7 +1656,8 @@ static void tank_tick(brack_t *z, tank_t *T)
                      turnA = 1 + glide + shiver + MATS[m].drop * T->dropE * T->dropE, turnB = turnA - 2 * shiver, bendA = bend * (b1 + 0.2 * T->s2), bendB = bend * (0.75 * b1 - 0.5 * T->s2);
         picks(T, eg);
         for (k = 0; k < NM; k += 4) {
-            const float hzs[4] = { (float)(f0 * sh->r[k]), (float)(f0 * sh->r[k + 1]), (float)(f0 * sh->r[k + 2]), (float)(f0 * sh->r[k + 3]) };
+            const double fb = f0 * (1 + z->bent);
+            const float hzs[4] = { (float)(fb * sh->r[k]), (float)(fb * sh->r[k + 1]), (float)(fb * sh->r[k + 2]), (float)(fb * sh->r[k + 3]) };
             vto(eg + k, vmul(vat(eg + k), hears(vlow(vat(hzs), V4(sr * 0.45)), V4(e.fc), V4(e.a), V4(e.b), V4(e.c))));
         }
         if (T->dry)                                     /* (from silence: heard at once from where the ear is) */
@@ -1666,7 +1668,7 @@ static void tank_tick(brack_t *z, tank_t *T)
         for (j = 0; j < NR; j++) {
             const int ab = RA[j];
             k = RK[j];
-            const double fr = f0 * sh->r[k] * ((ab ? turnB : turnA) + (ab ? -1 : 1) * MATS[m].split * (1 + 0.7 * k) + (ab ? bendB : bendA) * (k ? 0.6 : 1));
+            const double fr = f0 * sh->r[k] * ((ab ? turnB : turnA) + (ab ? -1 : 1) * MATS[m].split * (1 + 0.7 * k) + (ab ? bendB : bendA) * (k ? 0.6 : 1)) * (1 + z->bent);
             if (fr > sr * 0.45) {
                 T->re[j] = T->im[j] = T->ex[j] = cs[j] = sn[j] = 0;
                 continue;
@@ -1754,6 +1756,8 @@ static void pings(brack_t *z)                          /* the knocks that ring, 
             ping_t *p = &z->pings[on[q + k]];
             if (p->fall != 0)
                 turn(z, p), p->age += TICK / z->sr;
+            else if (z->bent != 0 || z->bent0 != 0)
+                turn(z, p);
             G[0][k] = p->re[0], G[1][k] = p->im[0], G[2][k] = p->re[1], G[3][k] = p->im[1], G[4][k] = p->c[0], G[5][k] = p->s[0], G[6][k] = p->c[1], G[7][k] = p->s[1], G[8][k] = (float)p->h0, G[9][k] = p->h1, G[10][k] = p->tn, G[11][k] = p->tl,
             G[12][k] = p->td, G[13][k] = p->tick, G[14][k] = p->lp, G[15][k] = p->g[0], G[16][k] = p->g[1], G[17][k] = p->gl, G[21][k] = p->gr, X[k] = p->rng;
             G[18][k] = (float)p->f, G[19][k] = (float)(p->f * p->r1), G[20][k] = e[p->T].fc;
@@ -1849,7 +1853,7 @@ static void song_tick(brack_t *z, song_t *p)
         e1 = u < 1 ? (0.35 + 0.65 * sq(1 - v)) * (1 - 0.7 * u) : 0, f = p->f1 * bent;
     }
     {
-        const double w = 2 * f / sr, de = (e1 - p->e) / TICK, dg = (g1 - p->g) / TICK;         /* (its place in its wave, ph, in half turns and kept under four: the eel hears half of it) */
+        const double w = 2 * f * (1 + z->bent) / sr, de = (e1 - p->e) / TICK, dg = (g1 - p->g) / TICK;         /* (its place in its wave, ph, in half turns and kept under four: the eel hears half of it) */
         const v4 gl = V4(p->gl * p->amp), gr = V4(p->gr * p->amp);
         v4 h = vline(p->ph + w, w), e = vline(p->e + de, de), a = vline(p->g + dg, dg);
         for (i = 0; i < TICK; i += 4) {
@@ -1875,7 +1879,7 @@ static void bub_tick(brack_t *z, bub_t *p)              /* a sine that rises as 
     const float g1 = hear(&z->T[p->T], p->f);
     int i = from & ~3;
     if (n) {
-        const double w = 2 * p->f / z->sr, k = i + 1 - from, dg = (g1 - p->g) / TICK;          /* k: how many it has sounded for at the first of the four, under 1 before it begins */
+        const double w = 2 * p->f * (1 + z->bent) / z->sr, k = i + 1 - from, dg = (g1 - p->g) / TICK;          /* k: how many it has sounded for at the first of the four, under 1 before it begins */
         const float a4[4] = { (float)(p->a * fall(p->die * k)), (float)(p->a * fall(p->die * (k + 1))), (float)(p->a * fall(p->die * (k + 2))), (float)(p->a * fall(p->die * (k + 3))) };
         const v4 d = V4(fall(4 * p->die)), up = V4(w * (p->up - p->rise / 2)), rise = V4(w * p->rise / 2), ph = V4(p->ph), age = V4(p->age), gl = V4(p->gl), gr = V4(p->gr), g0 = V4(p->g), dg4 = V4(dg);
         v4 m = vline(k, 1), a = vat(a4);
@@ -2052,7 +2056,7 @@ static int bk_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         show(z);
     for (i = 0; i < n; i++) {
         if (z->at >= TICK)
-            tick(z), z->at = 0;
+            z->bent0 = z->bent, z->bent = md_st[1] != 0 ? exp2(md_st[1] / 12) - 1 : 0, tick(z), z->at = 0;
         l[i] += z->L[z->at], r[i] += z->R[z->at++];
     }
     for (i = 0; i < NT; i++)

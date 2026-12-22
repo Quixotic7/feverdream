@@ -230,6 +230,19 @@ void m_engine_layout(fd_track *t, int was)
         if (t->engine == OWN[i].engine && was != OWN[i].engine)
             t->layout = OWN[i].layout;
 }
+/* The bend (docs/M0-AUDIT.md 793): what bends, whether the pads' left column does it, and how far */
+int m_bends(const fd_track *k) { return k->type == TY_SAMPLER || (k->type == TY_SYNTH && k->engine < EN_N); }
+int m_own_layout(const fd_track *k)
+{
+    return k->type == TY_SYNTH && ((k->engine == EN_STRUM && k->layout == LY_STRUM) || (k->engine == EN_BRACKISH && k->layout == LY_TANKS));
+}
+int m_pad_bend(const fd_track *k) { return k->bend && m_bends(k) && !m_own_layout(k); }
+int m_bend_range(const fd_track *k)
+{
+    if (k->type == TY_SYNTH && k->engine == EN_JUNE)
+        return (int)lroundf(k->synth[JU_BEND]);
+    return k->brange < 1 ? 2 : k->brange > 12 ? FD_BEND_TOP : k->brange;
+}
 /* ZONES (docs/DEVICES-PLAN.md 4): a zone as a new one is, over the keys lo to hi, played as recorded at root */
 static int zclamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 void m_zone_default(float *z, int lo, int hi, int root)
@@ -1351,7 +1364,7 @@ void m_track_init(fd_track *t, int idx, int type)
     t->seq = type == TY_AUDIO ? SQ_AUDIO : type == TY_KIT ? SQ_LANES : SQ_STEP;     /* LANES is the same as STEP until a lane is given a length, rate or direction of its own */
     dev_defaults(dev_tumble(), t->seqp, TB_NP);         /* TUMBLE's shape, for when it is chosen */
     t->level = 0.72f, t->pan = 0.5f, t->send[0] = t->send[1] = 0;
-    t->layout = LY_INKEY;
+    t->layout = LY_INKEY, t->brange = 2;
     t->nal = 0;                                         /* its lanes on the timeline: none until one is added (516) */
     /* as Live's: a track with notes hears MIDI from every device and channel while it is chosen (its monitor AUTO), and
      * takes no sound from outside until one is chosen for it; an audio track takes the input, heard only when asked */
@@ -2800,6 +2813,16 @@ void u_push_colour(const char *what, int t)             /* -15: track t's colour
     U[u_room(what, t, -15)].ps = (int8_t)P.t[t].col;
     u_n++, u_r = 0;
 }
+static void pads_take(int i, const fd_track *k)
+{
+    U[i].ps = (int8_t)k->layout, U[i].pb = (int8_t)((k->bend != 0) | k->brange << 1);
+    U[i].bpm = k->type == TY_SYNTH && k->engine == EN_JUNE ? k->synth[JU_BEND] : -1;
+}
+void u_push_pads(const char *what, int t)               /* -16: how track t's pads are laid out: their layout, PAD BEND and BEND RANGE (793), as ps and pb, and a JUNE's own BEND as bpm */
+{
+    pads_take(u_room(what, t, -16), &P.t[t]);
+    u_n++, u_r = 0;
+}
 static void tl_take(int t, fd_tl *o)                   /* t: a track, or FD_NT + s a strip (515) */
 {
     const fd_tline *k = m_tl(&P, t);
@@ -3228,7 +3251,7 @@ void u_push_chain(const char *what, int t)
 
 static const char *u_swap(int i)
 {
-    u_was_chain = U[i].c < 0 && U[i].c != -7 && U[i].c != -8 && U[i].c != -9 && U[i].c != -10 && U[i].c != -11 && U[i].c != -12 && U[i].c != -13 && U[i].c != -14 && U[i].c != -15, u_was_track = U[i].t;
+    u_was_chain = U[i].c < 0 && U[i].c != -7 && U[i].c != -8 && U[i].c != -9 && U[i].c != -10 && U[i].c != -11 && U[i].c != -12 && U[i].c != -13 && U[i].c != -14 && U[i].c != -15 && U[i].c != -16, u_was_track = U[i].t;
     u_was_what = U[i].what;
     ownk_swap(U[i].id);
     if (U[i].mt >= 0)
@@ -3258,6 +3281,15 @@ static const char *u_swap(int i)
     else if (U[i].c == -15) {                           /* a track's colour (548) */
         const int8_t w = (int8_t)P.t[U[i].t].col;
         P.t[U[i].t].col = (uint8_t)U[i].ps, U[i].ps = w;
+    }
+    else if (U[i].c == -16) {                           /* how a track's pads are laid out (793) */
+        fd_track *k = &P.t[U[i].t];
+        const int8_t ps = U[i].ps, pb = U[i].pb;
+        const float jb = U[i].bpm;
+        pads_take(i, k);
+        k->layout = (uint8_t)ps, k->bend = pb & 1, k->brange = (uint8_t)(pb >> 1);
+        if (jb >= 0 && k->type == TY_SYNTH && k->engine == EN_JUNE)
+            k->synth[JU_BEND] = jb;
     }
     else if (U[i].c == -9)
         u_row_swap(U[i].ps);

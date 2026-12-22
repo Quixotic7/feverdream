@@ -37,7 +37,7 @@ vpath %.c core plat/move plat/sim plat/net plat/fm1
 griii-maps-test:
 	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
 
-.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test brackish-test evil-test cmd-test clip-test clip-fuzz seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
+.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test sel-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test brackish-test evil-test bend-test cmd-test clip-test clip-fuzz seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -240,6 +240,13 @@ build/tools/fd-multitest: tools/multitest.c tools/scenes.h $(ENGINE_SRC) $(wildc
 	$(TOOL_CC) -o $@ tools/multitest.c $(filter-out core/multi.c,$(ENGINE_SRC)) build/tools/multi-fs.o -lm
 multi-test: build/tools/fd-multitest
 	@d=$(CURDIR)/build/multitest-$$$$; mkdir -p $$d && build/tools/fd-multitest $$d tests/multi/tone660.flac     # (an absolute folder, as the Move's: docs/M0-AUDIT.md 485)
+# The pitch bend (docs/M0-AUDIT.md 793 on): every instrument in tune when bent, smooth, back again, and the bend kept in a clip
+build/tools/fd-bendtest: tools/bendtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -Icore -c core/multi.c -o build/tools/bend-multi-fs.o
+	$(TOOL_CC) -o $@ tools/bendtest.c $(filter-out core/multi.c,$(ENGINE_SRC)) build/tools/bend-multi-fs.o -lm
+bend-test: build/tools/fd-bendtest
+	@d=$(CURDIR)/build/bendtest-$$$$; mkdir -p $$d && build/tools/fd-bendtest $$d
 build/tools/fd-laytest: tools/laytest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/laytest.c $(ENGINE_SRC) -lm
@@ -490,4 +497,4 @@ main-check:
 part-check:
 	@node web/partcheck-test.mjs
 	@node web/partcheck.mjs
-check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test brackish-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test host-test app-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test
+check: main-check part-check test web-test sel-test golden cmd-test clip-test clip-fuzz seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test brackish-test evil-test bend-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test host-test app-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test

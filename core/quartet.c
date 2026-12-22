@@ -648,7 +648,7 @@ static int qt_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     for (i0 = 0; i0 < n; i0 += SUBN) {
         const int m = n - i0 < SUBN ? n - i0 : SUBN;
         const int fmode = (int)V(QT_FMODE), l1w = (int)V(QT_L1WAVE);
-        const float bend = t >= 0 ? (md_expr(t, XS_BEND) * 2 - 1) * 2 : 0, press = t >= 0 ? md_expr(t, XS_PRESS) : 0;
+        const float bend = md_st[0] + (md_st[1] - md_st[0]) * (float)(i0 + m) / (float)n, press     /* (by the track's BEND RANGE: 794) */ = t >= 0 ? md_expr(t, XS_PRESS) : 0;
         const float gms = V(QT_GLIDE) * QT_GLIDE_HI, glide = gms > 1 || z->slid ? coef(z->slid && gms < 60 ? 60 : gms, sr / (float)m, 3) : 1;
         /* CUTOFF is filter 2's; SPACING moves filter 1 above or below it (9.17 item 1); RES is filter 1's, RES 2 filter 2's */
         const float cut = expmap(QT_CUT_LO, QT_CUT_HI, V(QT_CUT)), kres = 4.2f * V(QT_RES), kres2 = 4.2f * V(QT_RES2), space = (V(QT_SPACE) * 2 - 1) * 3;

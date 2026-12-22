@@ -1085,7 +1085,7 @@ static int wv_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     const float *b = x->v;
     const float sr = x->rate > 0 ? x->rate : (float)FD_SR;
     const int t = z->track - 1;
-    const float bend = t >= 0 ? (md_expr(t, XS_BEND) * 2 - 1) * 2 : 0;
+
     const float wheel = t >= 0 ? md_expr(t, XS_WHEEL) : 0, press = t >= 0 ? md_expr(t, XS_PRESS) : 0;
     const wv_tab *tb[2];
     int i0, k, j, voices = 0, readers = 0, cap = NUNI;
@@ -1195,6 +1195,7 @@ static int wv_run(void *state, const fd_inctx *x, float *l, float *r, int n)
                     v->slid = 0;
                 v->semi += (v->target - v->semi) * g;
             }
+            const float bend = md_st[0] + (md_st[1] - md_st[0]) * (float)(i0 + m) / (float)n;     /* (by the track's BEND RANGE: 794) */
             const float key = 440.0f * exp2f((v->semi + bend + 24 * v->mod[WT_PITCH] - 69) / 12.0f) / sr;     /* the key's speed, bent and moved */
             for (o = 0; o < 2; o++) {                   /* each oscillator: where it reads, how, how many readers and where they sit */
                 const int B = o * WV_OSCN, nu0 = (int)SP(B + WV_UNI) < 1 ? 1 : (int)SP(B + WV_UNI) > NUNI ? NUNI : (int)SP(B + WV_UNI);

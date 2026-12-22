@@ -371,6 +371,7 @@ static void block(tn_state *s, const fd_inctx *x)
             s->patch[i] = now[i];
         }
     s->owner.bpm = (int16_t)clampi((int)lroundf(x->bpm), 20, 300);
+    s->owner.bendm = md_st[1] != 0 ? (uint32_t)lround(65536.0 * exp2((double)md_st[1] / 12.0)) : 0;       /* (794) */
     qd_pool_block_begin(&s->pool);
     for (k = 0; k < s->pool.nvoice; k++) {              /* a unison note's voices: their detune and pan from the values now */
         qd_pool_voice_t *pv = &s->pool.v[k];

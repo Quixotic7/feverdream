@@ -417,6 +417,8 @@ static void write_track(FILE *f, const fd_project *p, int t)
         fprintf(f, ",\"ssrc\":%d,\"sroot\":%d,\"sscale\":%d", k->ssrc, k->sroot, k->sscale);
     fprintf(f, ",\"layout\":%d,\"oct\":%d,\"mute\":%d,\"solo\":%d,\"pad\":%d,\"clip\":%d,\"dev\":%d,\"out\":%d,\"evto\":%d,", k->layout, k->oct, k->mute, k->solo, k->pad_sel, k->clip_sel, k->dev_sel,
             k->nomst ? m_route_first(k->outs) : 0, m_route_first(k->evs));    /* (the first of each, for files read by an older engine) */
+    if (k->bend || k->brange != 2)                      /* its pads' bend column and how far it bends, where they are not as a new track has them (793) */
+        fprintf(f, "\"bend\":%d,\"brange\":%d,", k->bend, k->brange);
     if (k->outs || k->evs)                              /* where its sound and notes go, a bit a track (docs/M0-AUDIT.md 136) */
         fprintf(f, "\"outs\":%u,\"nomst\":%d,\"evs\":%u,", (unsigned)k->outs, k->nomst, (unsigned)k->evs);
     if (k->pmute || k->psolo)                           /* a kit's pads muted and soloed, a bit a pad: a file without them is as it always was */
@@ -2060,6 +2062,7 @@ static int parse(fd_project *p, char *text, long sz)
         jstr(tk, "dname", k->dname, sizeof k->dname);
         i = (int)jnum(tk, "col", -1), k->col = (uint8_t)(i >= 0 && i < FD_NTCOL && i != t ? 1 + i : 0);      /* (548) */
         k->layout = (uint8_t)jnum(tk, "layout", 0) % LY_N, k->oct = (int8_t)jnum(tk, "oct", 1);
+        k->bend = jnum(tk, "bend", 0) != 0, i = (int)jnum(tk, "brange", 2), k->brange = (uint8_t)(i < 1 ? 1 : i <= 12 ? i : FD_BEND_TOP);      /* (793) */
         k->ssrc = (uint8_t)jnum(tk, "ssrc", 0) % SS_N, k->sroot = (uint8_t)jnum(tk, "sroot", 0) % 12, k->sscale = (uint8_t)jnum(tk, "sscale", 0) % FD_NSCALE;
         if (fmt == 1) {
             k->level = (float)jnum(tk, "level", 0.72), k->pan = (float)jnum(tk, "pan", 0.5);

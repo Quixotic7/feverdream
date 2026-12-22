@@ -1669,6 +1669,7 @@ void q_process(float *l, float *r, int frames)
                 x_smix_arr(t, on && fol(FD_NT + t) && P.stl[t].napt ? m_apt_all(&P.stl[t], ap, av) & ~mix_touched(FD_NT + t) : 0, av);
         }
         z_tick(Q.tick, t1);                             /* the MIDI effects that play by themselves: an arp, a repeat, a late note (docs/DEVICES-PLAN.md 1.1) */
+        md_bend_run(n);                                 /* the pitch wheels, before what hears them (794) */
         mods_tick(n);                                   /* the modulators, once the stretch's notes have begun (1.2) */
         d_render(l + done, r + done, n);
         Q.tick = t1;
@@ -2469,7 +2470,8 @@ void q_midi_in(int chosen, int st, int d1, int d2, const char *src)
     const int kind = st & 0xF0, ch = (st & 15) + 1, vel = kind == 0x90 ? d2 & 127 : 0;
     /* what the hand does besides notes (docs/M0-AUDIT.md 80): the pitch wheel, the mod wheel, pressure on the keys or on one of them */
     const int xs = kind == 0xE0 ? XS_BEND : kind == 0xB0 && (d1 & 127) == 1 ? XS_WHEEL : kind == 0xD0 || kind == 0xA0 ? XS_PRESS : -1;
-    const float xv = kind == 0xE0 ? (float)(((d2 & 127) << 7) | (d1 & 127)) / 16383.0f : (float)((kind == 0xD0 ? d1 : d2) & 127) / 127.0f;
+    const int w14 = ((d2 & 127) << 7) | (d1 & 127);     /* (the wheel's middle is 8192, and is a half exactly: at rest there is no bend at all, 794) */
+    const float xv = kind == 0xE0 ? (w14 > 8192 ? 0.5f + (float)(w14 - 8192) / 16382.0f : (float)w14 / 16384.0f) : (float)((kind == 0xD0 ? d1 : d2) & 127) / 127.0f;
     int t;
     if (kind == 0xB0 && (d1 & 127) == 11) {             /* expression, controller 11: kept for QUARTET's EXP point (9.17 #14) */
         for (t = 0; t < FD_NT; t++) {

@@ -138,6 +138,7 @@ typedef struct qd_quad_owner {
     uint8_t cc_held;                    /* .. a voice of the track was in gate when it started (PORT LEGATO glides) */
     uint8_t mw, at, br;                 /* E4: the track's MIDI state: CC 1, channel pressure, CC 2 (0..127) .. */
     int16_t pb;                         /* .. the pitch bend (-8192..8191) */
+    uint32_t bendm;                     /* Feverdream: what its voices' pitch is bent by, x / 65536 (0: none) */
     uint32_t nserial;                   /* .. the notes struck (the RANDOM source's seed) */
     qd_lfo_cache_t lfc[3];              /* P2.6c: the FREE LFOs' steps (quad_block), worked out again on a change */
     uint8_t defer_off;                  /* P2.6: the split block (app.h qd_app_block_voices): a voice's render writes
