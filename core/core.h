@@ -1116,6 +1116,7 @@ const fd_dev *dev_loop(void);
 const fd_dev *dev_fx(int dv);
 void dev_defaults(const fd_dev *d, float *out, int cap);
 const fd_param *dev_param(const fd_dev *d, int id);
+extern const fd_param M_BEND_LANE;                      /* the lane BEND's value, MX_BEND (796) */
 float m_par_norm(const fd_param *q, float stored);   /* model.c: a value as 0..1 of its range (a macro's MIN and MAX), and back */
 float m_par_stored(const fd_param *q, float n);
 float dev_get(int track, int dv, int id);
@@ -1423,6 +1424,7 @@ void md_bend_run(int n);                                /* every track's, n fram
 void md_bend_for(int t);                                /* md_st is track t's from now; -1: no track's */
 extern float md_st[2];                                  /* the bend of the track being rendered, in semitones: at this stretch's first frame, and at the next one's */
 int x_bend_held(int t, float *v);                       /* 1: a step's lock or the lane BEND holds track t's pitch wheel, at *v (fx.c) */
+void x_bend_lane(int t, int held, float v);             /* what the lane BEND holds it at instead, said each stretch by the one who records it: 1 at v, 0 nowhere, -1 as the lane has it (796) */
 float md_expr(int t, int src);
 const float *md_rolled(int t, int slot);                /* that device's random sources as its newest note found them, FD_NRND of them */
 float md_far_rnd(int t, int src);                      /* the track's random source as its newest note found it, for a device no note carries (review B6) */

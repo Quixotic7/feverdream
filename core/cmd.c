@@ -4971,7 +4971,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             tr->pad_sel = (uint8_t)(pad & (FD_NPAD - 1)), tr->lay_sel = (uint8_t)(lay < 0 ? 0 : lay);
         dev = dev_of(t, dv);
         p = dev ? dev_param(dev, k->a) : 0;
-        if (dv == DV_PADS && (k->a == PD_BEND || k->a == PD_RANGE) && !m_bends(tr))     /* (793) */
+        if (dv == DV_MIX && k->a == MX_BEND)            /* the lane BEND: a clip's, and only ever a step's (796) */
+            p = &M_BEND_LANE;
+        if (dv == DV_MIX && k->a == MX_BEND && (live || lc < 0 || lc >= FD_NCA || ls < 0 || ls >= FD_NS || !m_bends(tr)))
+            ok = refuse(r, m_bends(tr) ? "The bend is kept on a clip's steps" : "That track does not bend");
+        else if (dv == DV_PADS && (k->a == PD_BEND || k->a == PD_RANGE) && !m_bends(tr))     /* (793) */
             ok = refuse(r, tr->type == TY_KIT ? "A kit does not bend" : tr->type == TY_SYNTH ? "This device does not bend" : "No notes to bend on that track");
         else if (dv == DV_PADS && k->a == PD_RANGE && tr->type == TY_SYNTH && tr->engine == EN_JUNE && m_map_held(tr, tr->id_src, JU_BEND))
             return refuse_code(r, FD_E_HELD_BY_MACRO, "A macro holds that value: turn the macro");

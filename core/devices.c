@@ -820,6 +820,7 @@ static const fd_param MIX_PAR[MX_NP] = {
     { MX_S1, "Send A", "SEND A", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND1, PF_LOCK, 0 },
     { MX_S2, "Send B", "SEND B", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND2, PF_LOCK, 0 },
 };
+const fd_param M_BEND_LANE = { MX_BEND, "Bend", "BEND", K_CONT, -100, 100, 0.5f, CV_BI, U_PCT, PIC_LPITCH, PF_LOCK, 0 };     /* a clip's lane BEND: no value of the mixer's, only ever a lock on it (796) */
 static const fd_page MIX_PAGE[] = { { "MIX", 4, { MX_LEVEL, MX_PAN, MX_S1, MX_S2 } } };
 static const fd_dev MIX_DEV = { "MIX", "Mix", MIX_PAR, MX_NP, MIX_PAGE, 1, 0 };
 

@@ -1703,7 +1703,8 @@ static void locks_fix(fd_project *p)
             for (i = 0; i < q->nl && i < FD_NL; i++) {
                 fd_lock *l = &q->l[i];
                 fd_inst in;
-                const fd_param *pr = l->inst && r_find(p, t, l->inst, &in) && in.ty && in.ty->dev ? dev_param(in.ty->dev, l->param) : 0;
+                const fd_param *pr = l->inst && l->inst == p->t[t].id_mix && l->param == MX_BEND ? &M_BEND_LANE
+                    : l->inst && r_find(p, t, l->inst, &in) && in.ty && in.ty->dev ? dev_param(in.ty->dev, l->param) : 0;
                 float v = l->v;
                 if (!pr) {
                     if (!(v == v) || v > 1e6f || v < -1e6f)

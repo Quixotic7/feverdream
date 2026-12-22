@@ -171,6 +171,154 @@ static double corner(double a, double b)
 }
 static double cents(double f, double g) { return f > 0 && g > 0 ? 1200 * log2(f / g) : 9999; }
 
+/* ------------------------------------------------ the lane BEND: recorded, played, drawn, cleared (796)
+ * SUB on track 1, a clip of sixteen steps playing at 120, a step 125 ms long; at `pos` steps from its start */
+static int64_t T0;
+static void upto(double pos) { while ((double)(Q.tick - T0) < pos * FD_STEP) nout = 0, blocks(1); }
+static float at(int step) { const fd_lock *l = m_lock_get(&P.t[0].clip[0], step, P.t[0].id_mix, MX_BEND); return l ? l->v : -1; }
+static int nat(void) { int i, k = 0; for (i = 0; i < FD_NS; i++) k += at(i) >= 0; return k; }
+static int way(void) { return m_lmode_get(&P.t[0].clip[0], P.t[0].id_mix, MX_BEND); }
+static float wheel(void) { return md_expr(0, XS_BEND); }
+static const char *lane(char *o)                        /* the lane in words: "4:.50 5:1.00" */
+{
+    int i, k = 0;
+    for (o[0] = 0, i = 0; i < 64 && k < 300; i++)
+        if (at(i) >= 0)
+            k += sprintf(o + k, "%d:%.2f ", i, (double)at(i));
+    return o;
+}
+static int is(const char *want)                         /* "4 .5, 5 1": those steps and no others */
+{
+    int s, n = 0;
+    float v;
+    for (; *want; want += strcspn(want, ",") + (strchr(want, ',') != 0)) {
+        if (sscanf(want, " %d %f", &s, &v) != 2 || fabsf(at(s) - v) > 0.02f)
+            return 0;
+        n++;
+    }
+    return n == nat();
+}
+static void clip16(int record)
+{
+    setup(0);
+    w_toggle(0, 0, 0, KEY), K(FC_CLIP_LEN, 0, 0, -1, 16, 0, 0, 0);
+    K(FC_LAUNCH, 0, 0, -1, 1, 0, 0, 0);
+    if (record)
+        C(FC_RECORD, -1, 1, 0, 0, 0);
+    w_play(1);
+    T0 = Q.tick;
+}
+static void put(int step, float v) { K(FC_PARAM_SET, 0, 0, -1, MX_BEND, step, (int)P.t[0].id_mix, v); }
+static void lanes(void)
+{
+    char d[400];
+    int i, bad;
+    static float A[2048], B[2048];
+
+    clip16(1), upto(4.5), bend(1, 40), upto(8.5), bend(0.5f, -1), upto(12);
+    ok("a bend with Record on is kept in the clip, a lock a step, from its first step to where it rests", is("4 .5, 5 1, 6 1, 7 1, 8 1, 9 .62, 10 .5"), lane(d));     /* (let go half a step before 9: 62 of its 80 ms on) */
+    ok("its lane plays by itself, in a line", way() == LANE_GLIDE, "");
+    for (upto(16), i = 0; Q.tick - T0 < 32 * FD_STEP && i < 2048; i++)
+        nout = 0, blocks(1), A[i] = wheel();
+    C(FC_RECORD, -1, 0, 0, 0, 0);
+    ok("the next time round it is heard: bent, and back", A[(int)(6.5 * i / 16)] > 0.98f && fabsf(A[(int)(2.0 * i / 16)] - 0.5f) < 0.01f && fabsf(A[(int)(12.0 * i / 16)] - 0.5f) < 0.01f, "");
+    ok("and nothing more is written by its playing", is("4 .5, 5 1, 6 1, 7 1, 8 1, 9 .62, 10 .5"), lane(d));
+    w_play(0), rec(0.2);
+    ok("stopped, it rests", fabsf(wheel() - 0.5f) < 0.001f, "");
+    C(FC_UNDO, -1, 0, 0, 0, 0);
+    ok("one undo takes it all out", nat() == 0 && way() == LANE_TRIG, lane(d));
+    C(FC_UNDO, -1, 1, 0, 0, 0);
+    ok("and a redo brings it back", nat() > 5 && way() == LANE_GLIDE, lane(d));
+
+    clip16(0), upto(4.5), bend(1, 40), upto(8.5);
+    bad = wheel() < 0.99f, bend(0.5f, -1), upto(12);
+    ok("without Record a bend is played and gone", !bad && nat() == 0, lane(d));
+
+    clip16(1), upto(4.2), bend(0, 40), upto(4.45), bend(0.5f, -1), upto(12);      /* 31 ms down of 40, and back */
+    ok("a bend between two steps is kept, its furthest point on the nearer step, and at rest before and after", is("3 .5, 4 .1, 5 .44, 6 .5"), lane(d));
+    clip16(1), upto(4.05), bend(0, 40), upto(4.35), bend(0.5f, -1), upto(12);
+    ok(".. early in it too", at(4) >= 0 && at(4) < 0.2f && at(3) == 0.5f && at(5) == 0.5f && nat() == 3, lane(d));
+
+    clip16(1), put(0, 0.75f), put(8, 0.75f), K(FC_LANE_MODE, 0, 0, -1, MX_BEND, LANE_GLIDE, (int)P.t[0].id_mix, 0);
+    upto(3.5);
+    bad = fabsf(wheel() - 0.75f) > 0.01f;
+    bend(0, 40), upto(6.5), bend(0.5f, -1), upto(7.6);
+    ok("over a lane that is there the hand is heard, and let go it goes back to the lane, not to rest", !bad && fabsf(wheel() - 0.75f) < 0.01f, "");
+    upto(12);
+    ok("and only the steps it passed are written over", at(0) == 0.75f && fabsf(at(3) - 0.75f) < 0.01f && at(4) < 0.01f && at(5) < 0.01f && at(6) < 0.01f && fabsf(at(8) - 0.75f) < 0.01f && fabsf(at(7) - 0.58f) < 0.02f, lane(d));
+
+    clip16(1), upto(6.5), bend(1, 40), upto(9.5), C(FC_RECORD, -1, 0, 0, 0, 0), upto(10.5);
+    bad = nat(), bend(0.5f, -1), upto(12);
+    ok("Record off while it is bent: at rest from the next step", is("6 .5, 7 1, 8 1, 9 1, 10 .5") && bad == nat(), lane(d));
+    clip16(1), upto(6.5), bend(1, 40), upto(9.5), w_play(0), rec(0.1), bend(0.5f, -1), rec(0.2);
+    ok(".. and the clock stopped", is("6 .5, 7 1, 8 1, 9 1, 10 .5"), lane(d));
+    clip16(1), upto(6.5), bend(1, 40), upto(9.5), C(FC_RECORD, -1, 0, 0, 0, 0), C(FC_UNDO, -1, 0, 0, 0, 0), upto(12), bend(0.5f, -1);
+    ok(".. and undone at once: nothing comes after it", nat() == 0, lane(d));
+    clip16(0), upto(6.2), bend(1, 40), upto(6.9), C(FC_RECORD, -1, 1, 0, 0, 0), upto(8.5), bend(0.5f, -1), upto(12);
+    ok("Record on while it is bent: from where it is", at(6) > 0.98f && at(7) > 0.98f && at(8) > 0.98f && at(10) == 0.5f, lane(d));
+
+    clip16(1), upto(14.5), bend(1, 40), upto(18.5), bend(0.5f, -1), upto(24);
+    ok("over the loop's end", at(14) == 0.5f && at(15) == 1 && at(0) == 1 && at(1) == 1 && at(2) == 1 && at(4) == 0.5f && at(13) < 0, lane(d));
+    clip16(1), upto(4.5), bend(1, 40), upto(16 + 10.5), bend(0.5f, -1), upto(31);
+    for (bad = 0, i = 0; i < 16; i++)
+        bad += fabsf(at(i) - 1) > 0.02f;
+    ok("held for longer than the loop: let go, it is where it was the time before", bad == 0 && fabsf(wheel() - 1) < 0.02f, lane(d));
+
+    clip16(1), upto(2.5);
+    for (i = 0; i < 2048 && Q.tick - T0 < 14 * FD_STEP; i++) {
+        const double x = (double)(Q.tick - T0) / FD_STEP;
+        C(FC_EXPR, 0, XS_BEND, 0, 0, x > 12.5 ? 0.5f : 0.5f + 0.5f * (float)sin(2 * M_PI * (x - 2.5) / 10));
+        nout = 0, blocks(1), A[i] = wheel();
+    }
+    bad = i, C(FC_RECORD, -1, 0, 0, 0, 0), upto(18.5);
+    for (i = 0; i < bad; i++)
+        nout = 0, blocks(1), B[i] = wheel();
+    {
+        float m = 0;
+        for (i = 0; i < bad; i++)
+            m = fabsf(A[i] - B[i]) > m ? fabsf(A[i] - B[i]) : m;
+        snprintf(d, sizeof d, "at most %.3f of the wheel's way apart", (double)m);
+        ok("a slow bend by a wheel is heard again as it was played, when it was played", m < 0.08f, d);     /* (a line from step to step: a corner between two is cut) */
+    }
+
+    clip16(1), upto(4.5);
+    K(FC_MIDI_IN, 0, -1, -1, 0xE0, 127, 127, 0), upto(6.5), K(FC_MIDI_IN, 0, -1, -1, 0xE0, 0, 64, 0), upto(9);
+    ok("a keyboard's wheel is recorded in the same way", at(4) == 0.5f && at(5) == 1 && at(6) == 1 && at(7) == 0.5f && nat() == 4, lane(d));
+
+    clip16(0), put(4, 1), put(8, 0);
+    ok("it is drawn as any lane: a lock on a step", is("4 1, 8 0") && way() == LANE_TRIG, lane(d));
+    K(FC_PARAM_UNLOCK, 0, 0, -1, MX_BEND, 4, (int)P.t[0].id_mix, 0);
+    ok("and a lock is taken off", is("8 0"), lane(d));
+    put(8, 7), put(9, -3);
+    ok("kept inside what it can be", is("8 1, 9 0"), lane(d));
+    {
+        const fd_cmd k = { FC_PARAM_SET, 0, 0, 0, -1, DV_MIX, -1, MX_BEND, -1, 0, 0.7f };
+        fd_reply r;
+        bad = fd_cmd_apply(&k, 0, 0, &r);
+        ok("without a step it is no value to set", !bad && !strcmp(r.err, "The bend is kept on a clip's steps"), r.err);
+    }
+    clip16(0), w_toggle(0, 0, 4, KEY), put(4, 1), upto(4.5), bad = wheel() > 0.98f, upto(8);
+    ok("TRIG: a step's lock holds until the next note", bad && wheel() > 0.98f, "");
+    upto(16.5);
+    ok(".. and is let go by it", fabsf(wheel() - 0.5f) < 0.01f, "");
+    clip16(0), put(4, 1), put(8, 0), K(FC_LANE_MODE, 0, 0, -1, MX_BEND, LANE_HOLD, (int)P.t[0].id_mix, 0), upto(6);
+    bad = wheel() > 0.98f, upto(10);
+    ok("HOLD: until the next lock", bad && wheel() < 0.02f, "");
+    clip16(0), put(4, 1), K(FC_LANE_MODE, 0, 0, -1, MX_BEND, LANE_STEP, (int)P.t[0].id_mix, 0), upto(4.8);
+    bad = wheel() > 0.98f, upto(6);
+    ok("STEP: for its own step", bad && fabsf(wheel() - 0.5f) < 0.01f, "");
+    clip16(0), put(4, 1), K(FC_LANE_MODE, 0, 0, -1, MX_BEND, LANE_HOLD, (int)P.t[0].id_mix, 0), upto(6), bend(0, 40), upto(7);
+    ok("a hand is heard over the lane", wheel() < 0.02f, "");
+    K(FC_LAUNCH, 0, -1, -1, 1, 0, 0, 0), bend(0.5f, -1), upto(12);
+    ok("the clip stopped: the lane holds nothing", fabsf(wheel() - 0.5f) < 0.01f, "");
+    {
+        uint32_t oi;
+        int op;
+        C(FC_TRACK_TYPE, 1, TY_SYNTH, 0, 0, 0);
+        ok("a clip copied to another track takes it along", r_lock_carry(&P, 0, 1, P.t[0].id_mix, MX_BEND, &oi, &op) && oi == P.t[1].id_mix && op == MX_BEND && !r_lock_carry(&P, 0, FD_NT, P.t[0].id_mix, MX_BEND, &oi, &op), "");
+    }
+}
+
 int main(int argc, char **argv)
 {
     char d[400], n[200], p[700];
@@ -181,6 +329,8 @@ int main(int argc, char **argv)
     }
     DIR = argv[1];
     snprintf(p, sizeof p, "%s/sine.wav", DIR), wav(p);
+    if (argc > 2)                                       /* the lane alone */
+        return lanes(), failed != 0;
     for (e = SAMPLER; e < EN_N; e++) {
         static const struct { int st, range; float to; } B[] = { { 2, 2, 1 }, { -2, 2, 0 }, { 12, 12, 1 }, { 12, 24, 0.75f }, { -5, 10, 0.25f } };
         const char *const name = e == SAMPLER ? "SAMPLER" : FD_ENGINE_NAME[e];
@@ -219,6 +369,7 @@ int main(int argc, char **argv)
         snprintf(d, sizeof d, "the sharpest corner %.6f moving, %.6f standing", move, still);
         ok(n, still > 0 && move < 1.3 * still, d);
     }
+    lanes();
     printf("%s\n", failed ? "bend: something is wrong" : "bend: all as it should be");
     return failed != 0;
 }

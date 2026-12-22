@@ -142,17 +142,19 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
  * device of a type, counted along its chain, gives the target's nth of that type, the same value. A lock on the MIX goes
  * to the target's MIX for a value both have: level, pan, mute, the sends, DRIVE, GLUE, by what each is. from and to:
  * a track, or FD_NT + s a strip. 1: carried, its device and value in *oi, *op; 0: dropped, the target has none */
-enum { MS_LEVEL, MS_PAN, MS_SA, MS_SB, MS_MUTE, MS_DRIVE, MS_GLUE, MS_N };
+enum { MS_LEVEL, MS_PAN, MS_SA, MS_SB, MS_MUTE, MS_DRIVE, MS_GLUE, MS_BEND, MS_N };
 static int mix_sem(int lo, int param)                  /* a MIX value by what it is */
 {
     static const int8_t TR[5] = { MS_LEVEL, MS_PAN, MS_SA, MS_SB, -1 }, RET[4] = { MS_LEVEL, MS_PAN, -1, -1 }, MST[3] = { MS_LEVEL, MS_DRIVE, MS_GLUE };     /* (a mute is not carried: no lock, 265) */
-    if (lo < FD_NT) return param >= 0 && param <= MX_LMUTE ? TR[param] : -1;
+    if (lo < FD_NT) return param == MX_BEND ? MS_BEND : param >= 0 && param <= MX_LMUTE ? TR[param] : -1;     /* (the lane BEND is a track's, and only a track's: 796) */
     if (lo < FD_NT + 2) return param >= 0 && param < 4 ? RET[param] : -1;
     return param >= 0 && param < 3 ? MST[param] : -1;
 }
 static int mix_param(int lo, int sem)                  /* .. and back: that value's number on lo's MIX, -1: it has none */
 {
     int i;
+    if (sem == MS_BEND)
+        return lo < FD_NT ? MX_BEND : -1;
     for (i = 0; i <= MX_LMUTE; i++)
         if (sem >= 0 && mix_sem(lo, i) == sem)
             return i;

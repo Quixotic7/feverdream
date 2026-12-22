@@ -1673,11 +1673,18 @@ static float MXV[FD_NT][8], MAV[FD_NT][8], MXO[FD_NT][8];
 static uint32_t TLM[FD_NT][FD_NINS];
 static uint8_t BKH[FD_NT], BLH[FD_NT];                  /* the pitch wheel, held by a step's lock and by the lane BEND (796) */
 static float BKV[FD_NT], BLV[FD_NT];
+static int8_t BWH[FD_NT];                               /* .. or, this stretch, by what a bend being recorded goes back to: 0 no bend is, 1 nothing holds it, 2 a place */
+static float BWV[FD_NT];
 int x_bend_held(int t, float *v)
 {
     t &= FD_NT - 1;
-    *v = BKH[t] ? BKV[t] : BLV[t];
-    return BKH[t] || BLH[t];
+    *v = BWH[t] ? BWV[t] : BKH[t] ? BKV[t] : BLV[t];
+    return BWH[t] ? BWH[t] == 2 : BKH[t] || BLH[t];
+}
+void x_bend_lane(int t, int held, float v)              /* while a bend is recorded: the lane as it was before it, which a hand let go goes back to (796) */
+{
+    t &= FD_NT - 1;
+    BWH[t] = (int8_t)(held < 0 ? 0 : held ? 2 : 1), BWV[t] = v;
 }
 void x_insert_reset(int t) { memset(LKM[t], 0, sizeof LKM[t]), memset(LNM[t], 0, sizeof LNM[t]), memset(TLM[t], 0, sizeof TLM[t]); }       /* after the chain is changed: no step's hold is left on a place that now holds another effect */
 void x_lock_clear(int t) { memset(LKM[t], 0, sizeof LKM[t]), MKM[t] = 0, BKH[t] = 0; }

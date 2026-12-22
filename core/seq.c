@@ -8,6 +8,7 @@
  * This file is two things. First the host of every sequencer (core.h's contract): the clock, launching, the queue of
  * notes, their ends, and the rules no sequencer can break (q_emit, fire, q_hush). Then two sequencers of its own,
  * STEP and LANES, which play a clip's steps. A third, TUMBLE, is in tumble.c. */
+#include <math.h>
 #include <string.h>
 
 #include "core.h"
@@ -246,6 +247,7 @@ int q_midi_page_take(fd_mev *out, int max)
  * would go to its instrument, the other tracks and out, with the tick it left at */
 static struct { int on, t, n, cap; fd_bk *out; int64_t at, on_at[128]; int on_i[128]; } g_fx;
 static int rec_ok(int t);
+static void bend_rec(int t, int64_t t1);
 static void rec_take(int t, int pitch, int vel);
 static void rec_let(int t, int pitch);
 void q_deliver(int t, int pitch, int vel, int clip, int step, int slide, int own, unsigned fars, int out)
@@ -1633,6 +1635,7 @@ void q_process(float *l, float *r, int frames)
                 d_lanes(t, c, X[t].cur, f);
             } else
                 d_lanes(t, 0, 0, 0);
+            bend_rec(t, t1);
         }
         for (t = 0; t < 3; t++) {                       /* .. and a strip's, as a track's (271) */
             const fd_play *p = &Q.sx[t];
@@ -2386,16 +2389,20 @@ static int rec_own(int t)
     Q.touched_arr |= (uint16_t)(1u << t);
     return 1;
 }
+static void rec_kept(int t, int c)                      /* that clip as it was, kept for undo before the pass's first write into it */
+{
+    if (c >= 0 && c < FD_NCA && !(g_rkept[t][c >> 6] >> (c & 63) & 1)) {
+        g_rkept[t][c >> 6] |= 1ull << (c & 63);
+        u_push_rec(t, c, g_rpass);                      /* (a new clip being recorded: the step's shape is the recording's when undone, 453) */
+    }
+}
 static void rec_take(int t, int pitch, int vel)
 {
     fd_play *p = &Q.tr[t];
     int k;
     if (!rec_own(t))
         return;
-    if (p->clip >= 0 && p->clip < FD_NCA && !(g_rkept[t][p->clip >> 6] >> (p->clip & 63) & 1)) {
-        g_rkept[t][p->clip >> 6] |= 1ull << (p->clip & 63);
-        u_push_rec(t, p->clip, g_rpass);                /* (a new clip being recorded: the step's shape is the recording's when undone, 453) */
-    }
+    rec_kept(t, p->clip);
     {
             fd_clip *c = &P.t[t].clip[p->clip];
             const int a = m_clip_start(c);
@@ -2436,6 +2443,117 @@ static void rec_let(int t, int pitch)
                     c->n[i].len = (uint16_t)len;
             R[k].on = 0;
         }
+}
+/* The bend recorded (docs/M0-AUDIT.md 796): the pads' left column, a keyboard's wheel or the page's strip, into the clip's lane BEND, where a played note
+ * would be written. The lane has one lock a step and plays in a line from each to the next, so a step is given what was heard as it began: from the step
+ * the hand came in, to the one after it has let go and the pitch is back. A bend that came and went between two steps is kept too, its furthest point on
+ * the nearer of them. While it goes on, the lane as it was before is what the hand lets go to (`was`), not what has just been written; a step written
+ * a second time (the loop has come round) makes what was written the lane as it was */
+static struct {
+    uint8_t on, put[FD_NS / 8];                         /* put: the steps this bend has written */
+    int16_t clip, step;                                 /* the step written last, and what is on it */
+    float v, lo, hi;                                    /* .. and the lowest and the highest since */
+    int64_t at, lo_at, hi_at;
+    fd_clip was;                                        /* of the clip only its lane BEND, and its loop */
+} BR[FD_NT];
+static void br_was(int t, const fd_clip *c)
+{
+    fd_clip *w = &BR[t].was;
+    const int mode = m_lmode_get(c, P.t[t].id_mix, MX_BEND);
+    int i;
+    memset(BR[t].put, 0, sizeof BR[t].put);
+    for (w->nl = 0, i = 0; i < c->nl; i++)
+        if (c->l[i].inst == P.t[t].id_mix && c->l[i].param == MX_BEND)
+            w->l[w->nl++] = c->l[i];
+    w->nlm = 1, w->lm[0].inst = P.t[t].id_mix, w->lm[0].param = MX_BEND, w->lm[0].mode = (uint8_t)(mode == LANE_TRIG ? LANE_GLIDE : mode);
+}
+static int br_held(int t, const fd_clip *c, int step, float frac, float *v)      /* where the lane as it was has it; 0: it has it nowhere, and it rests */
+{
+    fd_lock k[FD_NLM];
+    uint8_t rel[FD_NLM];
+    fd_clip *w = &BR[t].was;
+    int n;
+    w->la = c->la, w->len = c->len, w->pages = c->pages;
+    n = m_lanes_at(w, step, frac, k, rel);
+    *v = n && !rel[0] ? k[0].v : 0.5f;
+    return n && !rel[0];
+}
+static void br_put(int t, fd_clip *c, int step, float v)
+{
+    if (!m_lock_set(c, step, P.t[t].id_mix, MX_BEND, v))
+        return;                                         /* (no room for another: as a knob's) */
+    if (m_lmode_get(c, P.t[t].id_mix, MX_BEND) == LANE_TRIG)
+        m_lmode_set(c, P.t[t].id_mix, MX_BEND, LANE_GLIDE);
+    BR[t].put[step >> 3] |= (uint8_t)(1 << (step & 7));
+    fd_touch_clip(t, BR[t].clip);
+}
+static int br_next(const fd_clip *c, int step, int by) { const int a = m_clip_start(c), n = c->len < 1 ? 1 : c->len; return a + ((step - a + by) % n + n) % n; }
+static void bend_rec(int t, int64_t t1)
+{
+    const fd_play *p = &Q.tr[t];
+    const int s = X[t].cur, ok = rec_ok(t) && m_bends(&P.t[t]) && seq_of(t) == &Q_STEP && s >= 0 && s < FD_NS;
+    const float now = md_expr(t, XS_BEND);              /* (where it is as this stretch begins) */
+    fd_clip *c;
+    float f = 0, v;                                     /* f: how far the playhead is into its step as this stretch ends, as the lanes have it */
+    int i;
+    x_bend_lane(t, -1, 0);
+    if (!BR[t].on && !(ok && md_bend_hand(t)))
+        return;
+    if (s >= 0 && p->clip >= 0 && p->clip < FD_NCA && P.t[t].clip[p->clip].dir == DIR_FWD && p->dir > 0 && X[t].dur > 0)
+        f = (float)(t1 - X[t].cur_t) / (float)X[t].dur;
+    if (BR[t].on && (!ok || p->clip != BR[t].clip)) {   /* Record off, the clock stopped, another clip: what was bent is let go on the next step */
+        const fd_lock *l;
+        int n;
+        c = &P.t[t].clip[BR[t].clip];
+        l = m_lock_get(c, BR[t].step, P.t[t].id_mix, MX_BEND), n = br_next(c, BR[t].step, 1);
+        BR[t].on = 0;
+        if (Q.playing && p->started && p->clip == BR[t].clip && s >= 0)     /* (this stretch's lane was read before that) */
+            i = br_held(t, c, s, f, &v), x_bend_lane(t, i, v);
+        if (l && l->v == BR[t].v && n != BR[t].step && !(BR[t].put[n >> 3] >> (n & 7) & 1))     /* (undone since: nothing) */
+            br_held(t, c, n, 0, &v), br_put(t, c, n, v);
+    }
+    if (!BR[t].on) {
+        if (!ok || !md_bend_hand(t) || !rec_own(t))
+            return;
+        rec_kept(t, p->clip);
+        c = &P.t[t].clip[p->clip];
+        br_was(t, c);
+        BR[t].on = 1, BR[t].clip = p->clip, BR[t].step = (int16_t)s, BR[t].at = X[t].cur_t;
+        br_held(t, c, s, f, &v);
+        if (fabsf(now - v) < 0.01f)                     /* the hand has just come in: what this step began with (Record pressed in the middle of a bend: where it is) */
+            br_held(t, c, s, 0, &v);
+        else
+            v = now;
+        br_put(t, c, s, v);
+        BR[t].v = v, BR[t].lo = BR[t].hi = now, BR[t].lo_at = BR[t].hi_at = Q.tick;
+    }
+    c = &P.t[t].clip[BR[t].clip];
+    if (now < BR[t].lo) BR[t].lo = now, BR[t].lo_at = Q.tick;
+    if (now > BR[t].hi) BR[t].hi = now, BR[t].hi_at = Q.tick;
+    if (X[t].cur_t != BR[t].at) {                       /* the next step has begun */
+        const float a = BR[t].v, up = BR[t].hi - (a > now ? a : now), down = (a < now ? a : now) - BR[t].lo;
+        const float pk = up >= down ? BR[t].hi : BR[t].lo;
+        const int64_t pat = up >= down ? BR[t].hi_at : BR[t].lo_at;
+        const int far = (up > down ? up : down) > 0.05f, late = far && 2 * (pat - BR[t].at) >= X[t].cur_t - BR[t].at, was = BR[t].step;
+        const int rests = !md_bend_hand(t) && (br_held(t, c, s, 0, &v), fabsf(now - v) < 0.01f);
+        if (far && !late) {
+            i = br_next(c, was, -1);
+            if (!m_lock_get(c, i, P.t[t].id_mix, MX_BEND) && i != s)     /* (its first step's: nothing leads up to it from further back) */
+                br_held(t, c, i, 0, &v), br_put(t, c, i, v);
+            br_put(t, c, was, pk);
+        }
+        if (BR[t].put[s >> 3] >> (s & 7) & 1)
+            br_was(t, c);
+        if (rests && !late)
+            br_held(t, c, s, 0, &v);
+        else
+            v = late ? pk : now;
+        br_put(t, c, s, v);
+        BR[t].step = (int16_t)s, BR[t].at = X[t].cur_t, BR[t].v = v, BR[t].lo = BR[t].hi = now, BR[t].lo_at = BR[t].hi_at = Q.tick;
+        if (rests && !late)
+            BR[t].on = 0;
+    }
+    i = br_held(t, c, s, f, &v), x_bend_lane(t, i, v);
 }
 
 void q_audition(int t, const fd_clip *c, int step, int pitch)    /* pitch: that note of the step alone (a kit's lane), or -1 for all of them */
