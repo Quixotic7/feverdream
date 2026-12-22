@@ -48,6 +48,9 @@
 #include "waves.h"
 #include "strum.h"
 #include "evil.h"
+#include "brackish.h"
+#include "device.h"
+extern const fd_inclass E_BRACKISH;
 #include "evilhash.h"
 #include "elasti.h"
 
@@ -135,6 +138,7 @@ static int instruments(double seconds)
     static const struct { int en; const char *name; } EN[] = {
         { EN_SUB, "SUB" }, { EN_FM, "FM" }, { EN_PLUCK, "PLUCK" }, { EN_TONE, "FM TONE" }, { EN_ELASTI, "ELASTICAT" },
         { EN_JUNE, "JUNE" }, { EN_QUARTET, "QUARTET" }, { EN_WAVES, "WAVES" }, { EN_STRUM, "STRUM" }, { EN_EVIL, "EVIL GENIUS" },
+        { EN_BRACKISH, "BRACKISH" },
     };
     static const int KEYS[8] = { 48, 52, 55, 59, 62, 64, 67, 71 };
     const long blocks = (long)(seconds * FD_SR / 128);
@@ -292,6 +296,43 @@ static int devices(double scale)
             w_set(1, DV_SOUND, ST_AMP, 1), w_set(1, DV_SOUND, ST_DRIVE, 1), w_set(1, DV_SOUND, ST_STIFF, 1), w_set(1, DV_SOUND, ST_DECAY, 1);
             us = block_us(blocks, strike) - quiet;
             printf("(STRUM, the chord strummed over and over: %.1f us as it comes; %.1f us at its worst, sympathy, body and amp full)\n", plain, us);
+        } else if (y->category == CAT_INSTRUMENT && y->kind == EN_BRACKISH) {        /* the whole instrument: eight tanks struck again every 32 blocks, as it comes; then its worst: CRACK full and boiling, six eels and six stones a tank on a rolling road, in the rain, each strike with five ripples (docs/BRACKISH-SPEC.md 2.3) */
+            double plain;
+            session(1, 8, 48);
+            w_engine(1, y->kind, 0);
+            plain = block_us(blocks, strike) - quiet;
+            {                                           /* on the instrument itself, its notes timed with the block they fall in; the same playing nine times and each block's least time kept, so that the longest is its own and not something else the computer did */
+                static float least[2000], v[FD_NINSTV], l[128], r[128];
+                static const float WORST[][2] = { { BK_WATER, 0.7f }, { BK_SPLASH, 1 }, { BK_NERVES, 1 }, { BK_CREATURE, 5 }, { BK_COUNT, 6 }, { BK_STONES, 3 }, { BK_MANY, 6 }, { BK_MOTION, 6 }, { BK_SPEED, 4 }, { BK_FORCE, 1 }, { BK_CRACK, 1 }, { BK_HEAT, 1 }, { BK_RAIN, 1 }, { BK_RUB, 1 }, { BK_RING, 1 }, { BK_RIPPLE, 5 } };
+                const long n = blocks < 2000 ? blocks : 2000;
+                long i;
+                for (i = 0; i < n; i++)
+                    least[i] = 1e9f;
+                bk_preset(0, v);
+                for (k = 0; k < (int)(sizeof WORST / sizeof WORST[0]); k++)
+                    v[(int)WORST[k][0]] = WORST[k][1];
+                for (j = 0; j < 9; j++) {
+                    void *z = calloc(1, E_BRACKISH.state_size);
+                    for (i = 0; i < n; i++) {
+                        const fd_inctx x = { FD_SR, 120, (double)i * 128 / FD_SR * 2, v, { 0, 0 }, 1, 0 };
+                        const double t0 = now_us();
+                        float t;
+                        for (k = 0; k < 8 && i % 32 == 16; k++)
+                            E_BRACKISH.note_off(z, &x, 48 + 3 * k);
+                        for (k = 0; k < 8 && i % 32 == 0; k++) {
+                            const fd_noteon q = { 48 + 3 * k, 100, 0, 0, 0, 0 };
+                            E_BRACKISH.note_on(z, &x, &q);
+                        }
+                        E_BRACKISH.render(z, &x, l, r, 128), t = (float)(now_us() - t0);
+                        least[i] = t < least[i] ? t : least[i];
+                    }
+                    free(z);
+                }
+                for (i = 0, us = 0; i < n; i++)
+                    us += (double)least[i] / (double)n;
+                qsort(least, (size_t)n, sizeof(float), cmp);
+                printf("(BRACKISH, eight tanks struck over and over: %.1f us as it comes; %.1f us at its worst, 99 blocks in 100 under %.1f us, the longest %.1f us)\n", plain, us, (double)least[n * 99 / 100], (double)least[n - 1]);
+            }
         } else if (y->category == CAT_INSTRUMENT && y->kind == EN_EVIL) {   /* eight keys, a chip each, as it comes; then its worst: UNISON 8 (every chip on, whatever is held), all three oscillators on with sync and ring, the filter on all three as the notch, the 8580, the frames at 200 a second with all three PAL modulators moving (docs/DEVICES-PLAN.md 5.5) */
             const uint32_t h = ev_selftest(0), h26 = ev_selftest(ev_preset_n() > 26 ? 26 : 1);
             double plain;

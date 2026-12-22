@@ -428,6 +428,7 @@ static float out_trim(int engine)
     case EN_EVIL: return 0.923f;        /* -0.7 dB: six notes were -5.9 */
     case EN_QUARTET: return 1.585f;     /* +4.0 dB: one voice for all its keys, it was -19.3 */
     case EN_STRUM: return 3.126f;       /* +9.9 dB: six notes were -16.4, the quietest instrument by far (docs/M0-AUDIT.md 173) */
+    case EN_BRACKISH: return 0.841f;    /* -1.5 dB: six notes were -5.0 */
     default: return 1.0f;
     }
 }

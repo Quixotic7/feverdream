@@ -3,7 +3,7 @@
  * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The instruments' faults a review of them found, and their mending (docs/M0-AUDIT.md 173): the sampler's reading
  * between samples, the string's tuning at the top, the drum synth's edges and its pad struck again, FM's stray tones
- * up high, and STRUM's level. Notes are played as the page plays them, or on the instrument's own calls with a state
+ * up high, and STRUM's and BRACKISH's level. Notes are played as the page plays them, or on the instrument's own calls with a state
  * of its own, and what comes out is measured. Nothing is heard.
  *
  *   fd-insttest */
@@ -431,11 +431,12 @@ int main(void)
         ok("PLUCK: an old project's opens with WIDTH and V>TONE at 0, as it sounded", at && P.t[1].synth[PL_WIDTH] == 0 && P.t[1].synth[PL_VTONE] == 0,
            "read as version 1: WIDTH %.2f, V>TONE %.2f", (double)P.t[1].synth[PL_WIDTH], (double)P.t[1].synth[PL_VTONE]);
     }
-    {   /* STRUM: as loud as the others (docs/DEVICES-PLAN.md 7.5: six keys at 127 peak near -6.5 dB) */
+    int e;
+    for (e = 0; e < 2; e++) {   /* STRUM and BRACKISH: as loud as the others (docs/DEVICES-PLAN.md 7.5: six keys at 127 peak near -6.5 dB) */
         static const int keys[6] = { 40, 47, 52, 56, 59, 64 };
         double p = 0;
         w_new();
-        w_engine(1, EN_STRUM, 0);
+        w_engine(1, e ? EN_BRACKISH : EN_STRUM, 0);
         nout = 0, rec(0.3), nout = 0;
         for (k = 0; k < 6; k++)
             K(FC_PAD, 1, -1, -1, keys[k], 127, 0, 0);
@@ -443,7 +444,7 @@ int main(void)
         for (i = 0; i < nout; i++)
             p = fabs(OUT[i]) > p ? fabs(OUT[i]) : p, p = fabs(OUTR[i]) > p ? fabs(OUTR[i]) : p;
         snprintf(d, sizeof d, "%.1f dBFS", 20 * log10(p + 1e-9));
-        ok("STRUM: six keys at full strength peak between -9 and -4 dBFS", 20 * log10(p + 1e-9) > -9 && 20 * log10(p + 1e-9) < -4, "%s", d);
+        ok(e ? "BRACKISH: six keys at full strength peak between -9 and -4 dBFS" : "STRUM: six keys at full strength peak between -9 and -4 dBFS", 20 * log10(p + 1e-9) > -9 && 20 * log10(p + 1e-9) < -4, "%s", d);
     }
 
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);

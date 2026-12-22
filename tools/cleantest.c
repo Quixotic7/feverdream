@@ -31,6 +31,7 @@ static int C(int op, int t, int a, int b, float v)
 static const struct { int en; const char *name; } EN[] = {
     { EN_SUB, "SUB" }, { EN_FM, "FM" }, { EN_PLUCK, "PLUCK" }, { EN_TONE, "FM TONE" }, { EN_ELASTI, "ELASTICAT" },
     { EN_JUNE, "JUNE" }, { EN_QUARTET, "QUARTET" }, { EN_WAVES, "WAVES" }, { EN_STRUM, "STRUM" }, { EN_EVIL, "EVIL GENIUS" },
+    { EN_BRACKISH, "BRACKISH" },
 };
 #define NEN ((int)(sizeof EN / sizeof EN[0]))
 

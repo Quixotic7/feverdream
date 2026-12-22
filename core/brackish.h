@@ -49,7 +49,8 @@ enum { BKT_NOTE, BKT_HELD, BKT_LOUD, BKT_LOCKED, BKT_ANG, BKT_UP, BKT_X, BKT_Y, 
        BKT_PHI, BKT_S2, BKT_SPL, BKT_SPA, BKT_SPN, BKT_RIP, BKT_ASP, BKT_HS,
        BKT_SHAPE, BKT_WATER, BKT_LIQUID, BKT_MATERIAL, BKT_CREATURE, BKT_HEAT, BKT_CRACK, BKT_EARX, BKT_EARY, BKT_UNDER, BKT_FC, BKT_STONES, BKT_RUB, BKT_HIT,
        BKT_NST, BKT_NFISH, BKT_ST, BKT_FISH = BKT_ST + 6 * 3, BK_VTANK = BKT_FISH + 6 * 13 };
-#define BK_VIEW (BKV_WHOLE + BK_VTANK + 1 + 2 * BK_VMARKS + 1 + 3 * BK_VRAIN + 1 + 3 * BK_VBUBS + BK_VBUMPS)
+#define BK_VMORE (1 + 2 * BK_VMARKS + 1 + 3 * BK_VRAIN + 1 + 3 * BK_VBUBS + BK_VBUMPS)     /* what only the tank in front has */
+#define BK_VIEW (BKV_WHOLE + BK_VTANK + BK_VMORE)
 #define BK_VIEW_ALL (BK_NT * BK_VTANK)
 #define BK_NEVER 99.0f          /* an age in seconds is this at most; what never was, this too */
 

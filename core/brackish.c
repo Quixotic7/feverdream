@@ -731,7 +731,7 @@ static void bubble(brack_t *z, tank_t *T, double after, double amp, double h, in
     while (f < 650 * big) f *= 2;
     while (f > 4200 * big) f /= 2;
     r = 3.26 / f, d = 0.13 / r + 0.0072 * pow(r, -1.5);
-    p->on = 1, p->age = 0, p->off = p->life = (int)rnd(after * z->sr), p->f = f, p->ph = 0, p->a = amp * 0.3, p->die = d * 0.6 / z->sr, p->rise = d * 0.035 / z->sr, p->up = 1, p->x = (float)(0.2 + 0.6 * h), p->T = T->i, p->g = hear(T, f);
+    p->on = 1, p->age = 0, p->off = p->life = (int)fmax(0, rnd(after * z->sr)), p->f = f, p->ph = 0, p->a = amp * 0.3, p->die = d * 0.6 / z->sr, p->rise = d * 0.035 / z->sr, p->up = 1, p->x = (float)(0.2 + 0.6 * h), p->T = T->i, p->g = hear(T, f);
     {
         const double pan = 0.5 + ((double)p->x - 0.5) * (double)T->V[BK_SPREAD], lv = lift(z, T);
         p->gl = (float)(lv * cos(pan * M_PI / 2)), p->gr = (float)(lv * sin(pan * M_PI / 2));
@@ -1311,8 +1311,11 @@ static void calm(brack_t *z)                            /* everything let go: wh
 static void hush(brack_t *z)                            /* STOP */
 {
     int i;
-    for (i = 0; i < NT; i++)
+    for (i = 0; i < NT; i++) {
         z->T[i].held = z->T[i].up = 0, z->T[i].shake = 0;
+        if (z->T[i].mk)                                 /* (its motion ends too, or it would stir what swims there to go on) */
+            rest(z, &z->T[i]);
+    }
     for (i = 0; i < NSRC; i++)
         z->src[i].uses = 0;
     z->nlater = z->noff = 0, calm(z), own(z, 0);
@@ -2033,10 +2036,11 @@ void bk_preset(int i, float *v) { memcpy(v, BK_PRE[(i % BK_NPRE + BK_NPRE) % BK_
 void bk_title(int t, int heard, char *out, int cap)
 {
     const fd_track *k = &P.t[t & (FD_NT - 1)];
-    const int side = k->sblob[BKB_SIDE], more = k->sblob[BKB_NUDGES];
+    const brack_t *z = BST[t & (FD_NT - 1)];
+    const thrown_t *q = heard && z && z->ready && z->nthrown ? &z->thrown[z->nthrown - 1] : 0;
+    const int thrown = q && q->side, side = thrown ? q->side : k->sblob[BKB_SIDE], more = thrown ? q->nudges : k->sblob[BKB_NUDGES] + (q ? q->nudges : 0);
     int n;
-    (void)heard;
-    if (k->dname[0]) n = snprintf(out, (size_t)cap, "%s", k->dname);
+    if (k->dname[0] && !thrown) n = snprintf(out, (size_t)cap, "%s", k->dname);
     else if (side > 0 && side <= BK_SIDES) n = snprintf(out, (size_t)cap, "DICE %d", side - 1);
     else n = snprintf(out, (size_t)cap, "%s", bk_preset_name(k->preset));
     if (more > 0 && n >= 0 && n < cap)
@@ -2044,38 +2048,123 @@ void bk_title(int t, int heard, char *out, int cap)
 }
 
 /* ------------------------------------------------------------------ the picture (brackish.h, BKV_* and BKT_*) */
-static void tank_view(int t, int i, const float *v, float *o)
+static float ago(double t, double sr) { return (float)fmin(BK_NEVER, t / sr); }         /* seconds, not over 99. What is still to come is under 0 */
+static const brack_t *seen(int t) { const brack_t *z = BST[t & (FD_NT - 1)]; return z && z->ready ? z : 0; }
+/* a tank whole. T is a copy: to look is to change nothing. z 0: it has made no sound yet, and is as its values have it */
+static void tank_view(const brack_t *z, int t, int i, tank_t *T, const float *v, float *o)
 {
+    int k;
     memset(o, 0, sizeof(float) * BK_VTANK);
-    o[BKT_NOTE] = (float)home_of(t, i), o[BKT_Z] = 1;
-    o[BKT_SPL] = o[BKT_RIP] = o[BKT_HIT] = BK_NEVER;
+    if (!z) {
+        o[BKT_NOTE] = (float)home_of(t, i), o[BKT_Z] = 1, o[BKT_FC] = 9000;
+        o[BKT_SPL] = o[BKT_RIP] = o[BKT_HIT] = BK_NEVER;
+    } else {
+        const double now = z->now, sr = z->sr, ice = 1 - sq(cold_of(T));
+        const pose_t P = pose(T, now, 0, sr);
+        const form_t *q = form(T);
+        const int many = (int)clamp(T->V[BK_MANY], 0, NST), fish = kinds(T);
+        o[BKT_NOTE] = (float)T->note, o[BKT_HELD] = T->held != 0, o[BKT_LOUD] = (float)T->loud, o[BKT_LOCKED] = T->locked && (T->held || T->loud > 0.001);
+        o[BKT_ANG] = (float)P.ang, o[BKT_UP] = (float)P.phi, o[BKT_X] = (float)P.x, o[BKT_Y] = (float)P.y, o[BKT_Z] = (float)P.z, o[BKT_AIR] = (float)clamp(P.air, 0, 1);
+        o[BKT_K] = (float)P.k, o[BKT_P] = (float)P.p, o[BKT_A] = T->mk ? (float)T->ma : 0, o[BKT_N] = (float)T->mn;
+        o[BKT_PHI] = (float)(P.phi + clamp(T->s1 - T->dr, -1, 1) * (P.k == 8 ? 0.15 : 0.38) * ice), o[BKT_S2] = (float)(T->s2 * ice);
+        o[BKT_SPL] = ago(now - T->spl, sr), o[BKT_SPA] = (float)T->spa, o[BKT_SPN] = (float)T->mn, o[BKT_RIP] = ago(now - T->rip, sr), o[BKT_HIT] = ago(now - T->hit, sr);
+        o[BKT_ASP] = (float)q->asp, o[BKT_HS] = (float)q->hs, o[BKT_UNDER] = (float)T->wetEar, o[BKT_FC] = (float)T->fc;
+        o[BKT_RUB] = T->held ? (float)fmin(1, (double)T->V[BK_RUB] + 0.6 * z->press) : 0, o[BKT_NST] = (float)many, o[BKT_NFISH] = (float)fish;
+        for (k = 0; k < many; k++) {
+            const stone_t *c = &T->st[k];
+            double x = c->x, y = c->y, up = 0;
+            if (c->next >= 0 && T->mk) {                /* on its way to where it knocks next: it slides, or hops */
+                const ev_t *e = &T->me[c->next];
+                const double go = fmax(c->p0, e->p - 0.32 * sr / T->mp), u = clamp((P.p - go) / fmax(1e-6, e->p - go), 0, 1);
+                x += ((double)e->x - x) * u, y += ((double)e->y - y) * u, up = 0.22 * 4 * u * (1 - u) * fmin(1, 0.4 + T->ma);
+            } else if (c->t1 > now)
+                x = (double)c->x0 + ((double)c->x1 - (double)c->x0) * sq(clamp((now - c->t0) / (c->t1 - c->t0), 0, 1));
+            o[BKT_ST + 3 * k] = (float)x, o[BKT_ST + 3 * k + 1] = (float)clamp(y + up, 0, 1), o[BKT_ST + 3 * k + 2] = ago(now - c->flash, sr);
+        }
+        for (k = 0; k < fish; k++) {
+            const cr_t *c = &T->c0[k];
+            const double u = c->t1 > c->t0 ? clamp((now - c->t0) / (c->t1 - c->t0), 0, 1) : 1, e = (1 - exp(-2.2 * u)) / (1 - exp(-2.2));
+            float *b = o + BKT_FISH + 13 * k;
+            b[0] = (float)(c->x0 + (c->x1 - c->x0) * e), b[1] = (float)(c->y0 + (c->y1 - c->y0) * e), b[2] = (float)(c->kind == 8 ? c->dir : c->x1 >= c->x0 ? 1 : -1);
+            b[3] = (float)c->f, b[4] = (float)u, b[5] = ago(now - c->flash, sr), b[6] = (float)c->atx, b[7] = (float)c->aty, b[8] = c->runs ? c->runs : 1, b[9] = c->rot;
+            b[10] = c->kind == 8 ? (float)(c->n + (c->knock > 0 ? u : 0)) : 0;
+            b[11] = c->lure == NEVER ? -1 : ago(now - c->lure, sr), b[12] = c->bite == NEVER ? -1 : ago(now - c->bite, sr);
+        }
+        v = T->V;
+    }
     o[BKT_SHAPE] = v[BK_SHAPE], o[BKT_WATER] = v[BK_WATER], o[BKT_LIQUID] = v[BK_LIQUID], o[BKT_MATERIAL] = v[BK_MATERIAL], o[BKT_CREATURE] = v[BK_CREATURE];
     o[BKT_HEAT] = v[BK_HEAT], o[BKT_CRACK] = v[BK_CRACK], o[BKT_EARX] = v[BK_EARX], o[BKT_EARY] = v[BK_EARY], o[BKT_STONES] = v[BK_STONES];
 }
+/* what only the tank in front shows: the marks along its movement, the rain, the bubbles, the road's bumps */
+static void tank_more(const brack_t *z, tank_t *T, float *o)
+{
+    const int k = T->mk ? T->mk : (int)lroundf(T->V[BK_MOTION]);
+    static ev_t ev[NEV];
+    float *b = o + 1;
+    int i, n, m = 0;
+    n = k ? events(z, T, k, T->mk ? T->mn : 0, span(z, T, k), ev, o + BK_VMORE - BK_VBUMPS) : 0;      /* (the road is there at rest too) */
+    for (i = 0; i < n && m < BK_VMARKS; i++)
+        if ((ev[i].j >= 0 && ev[i].a > 0) || ev[i].s > 0)
+            b[2 * m] = (float)ev[i].p, b[2 * m++ + 1] = (float)clamp(fmax(ev[i].s, ev[i].a * 4.5), 0.15, 1);
+    b[-1] = (float)m, b += 2 * BK_VMARKS + 1;
+    for (m = i = 0; i < T->nrq && m < BK_VRAIN; i++, m++)
+        b[3 * m] = T->rq[i].x, b[3 * m + 1] = ago(z->now - T->rq[i].t, z->sr), b[3 * m + 2] = (float)T->rq[i].n;
+    b[-1] = (float)m, b += 3 * BK_VRAIN + 1;
+    for (m = i = 0; i < NBUB && m < BK_VBUBS; i++)
+        if (z->bubs[i].on && z->bubs[i].T == T->i)
+            b[3 * m] = z->bubs[i].x, b[3 * m + 1] = z->bubs[i].off > 0 ? 1 - (float)z->bubs[i].off / (float)(z->bubs[i].life > 1 ? z->bubs[i].life : 1) : 1, b[3 * m++ + 2] = z->bubs[i].off <= 0;
+    b[-1] = (float)m;
+}
+static tank_t LOOK;                                     /* (the copy looked at; too large for the stack of a small machine) */
 int bk_view(int t, int front, float *o)
 {
+    const brack_t *z;
     const float *v;
-    int i;
+    int i, k;
     if (!is_brackish(t))
         return 0;
-    v = P.t[t].synth;
+    z = seen(t), v = z ? heard(z) : P.t[t].synth;
     memset(o, 0, sizeof(float) * BK_VIEW);
-    o[BKV_LAYOUT] = 1, o[BKV_FRONT] = (float)(front >= 1 && front <= BK_NT ? front - 1 : 0);
+    o[BKV_LAYOUT] = 1, o[BKV_FRONT] = (float)(front >= 1 && front <= BK_NT ? front - 1 : z ? z->last : 0);
     o[BKV_SIDE] = o[BKV_OWNSIDE] = P.t[t].sblob[BKB_SIDE], o[BKV_NUDGES] = o[BKV_OWNNUDGES] = P.t[t].sblob[BKB_NUDGES];
+    if (z) {
+        o[BKV_DID] = (float)z->did.n, o[BKV_WHAT] = (float)z->did.k, o[BKV_MOVED] = (float)z->did.moved;
+        if (z->nthrown) {                               /* (nudged with no dice before: the player's own side, and its nudges with these added) */
+            const thrown_t *q = &z->thrown[z->nthrown - 1];
+            o[BKV_THROWN] = 1, o[BKV_SIDE] = q->side ? (float)q->side : o[BKV_OWNSIDE], o[BKV_NUDGES] = (float)q->nudges + (q->side ? 0 : o[BKV_OWNNUDGES]);
+        }
+    }
     memcpy(o + BKV_VAL, v, sizeof(float) * BK_NP);
     for (i = 0; i < BK_NT; i++) {
         float *b = o + BKV_TANKS + i * BK_VBRIEF;
-        b[0] = (float)home_of(t, i), b[4] = b[5] = b[6] = BK_NEVER;
+        const tank_t *T = z ? &z->T[i] : 0;
+        b[0] = (float)(T ? T->note : home_of(t, i)), b[4] = b[5] = b[6] = BK_NEVER;
+        if (!T)
+            continue;
+        b[1] = T->held != 0, b[2] = (float)T->loud, b[3] = T->locked && (T->held || T->loud > 0.001), b[4] = ago(z->now - T->hit, z->sr);
+        for (k = 0; k < kinds(T); k++)
+            if (T->c0[k].flash <= z->now)
+                b[5] = fminf(b[5], ago(z->now - T->c0[k].flash, z->sr));
+        if (T->used >= 0)
+            b[6] = ago(z->now - T->used, z->sr);
     }
-    tank_view(t, (int)o[BKV_FRONT], v, o + BKV_WHOLE);
+    if (z)
+        LOOK = z->T[(int)o[BKV_FRONT]];
+    tank_view(z, t, (int)o[BKV_FRONT], &LOOK, P.t[t].synth, o + BKV_WHOLE);
+    if (z)
+        tank_more(z, &LOOK, o + BKV_WHOLE + BK_VTANK);
     return BK_VIEW;
 }
 int bk_view_all(int t, float *o)
 {
+    const brack_t *z;
     int i;
     if (!is_brackish(t))
         return 0;
-    for (i = 0; i < BK_NT; i++)
-        tank_view(t, i, P.t[t].synth, o + i * BK_VTANK);
+    for (z = seen(t), i = 0; i < BK_NT; i++) {
+        if (z)
+            LOOK = z->T[i];
+        tank_view(z, t, i, &LOOK, P.t[t].synth, o + i * BK_VTANK);
+    }
     return BK_VIEW_ALL;
 }

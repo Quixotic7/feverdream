@@ -27,10 +27,11 @@ static int C(int op, int t, int a, int b, int dd, float v)
 /* what a value needs before it can be heard: the value (by its spoken name), when it is turned, then up to four
  * others and what each is set to first (a K_CONT one as 0..1, a stepped one as itself). WHEN: W_HELD, the note held
  * a while; W_ATTACK, two blocks after the key (an attack's time is judged in the attack, set long first); W_RELEASE,
- * two blocks after the key is let go (a release's in the release). A name of "@bend", "@wheel" or "@press" is the
+ * two blocks after the key is let go (a release's in the release); W_SLOW, the note held, and listened to for two
+ * seconds (what a thing does in its own time: a creature's next knock, a stone's, a drop of rain). A name of "@bend", "@wheel" or "@press" is the
  * hand's (0..1; the bend at rest is 0.5); "@sound" N puts a sound of two seconds, a rising sweep, into the track's
  * place N (1 to 16) */
-enum { W_HELD, W_ATTACK, W_RELEASE };
+enum { W_HELD, W_ATTACK, W_RELEASE, W_SLOW };
 typedef struct { int en; const char *val; int when; struct { const char *n; float v; } dep[4]; } fd_dep;
 static const fd_dep DEPS[] = {
     { EN_JUNE, "L F O Delay", W_HELD, { { "Vibrato", 0.8f }, { "L F O Delay", 0.08f } } },    /* (240 ms: turned in its fade-in) */
@@ -273,6 +274,16 @@ static const fd_dep DEPS[] = {
     { EN_STRUM, "Own Tuning String 4", W_HELD, { { "Tuning", 7 } } },
     { EN_STRUM, "Own Tuning String 5", W_HELD, { { "Tuning", 7 } } },
     { EN_STRUM, "Own Tuning String 6", W_HELD, { { "Tuning", 7 }, { "String", 3 } } },
+    { EN_BRACKISH, "Damp", W_RELEASE, { { "Damp", 0.2f } } },
+    { EN_BRACKISH, "Focus", W_HELD, { { "Water", 0.9f }, { "Ear height", 0.1f } } },      /* (what the ear hears of the water: under it) */
+    { EN_BRACKISH, "Rain", W_SLOW, { { 0, 0 } } },
+    { EN_BRACKISH, "Stones", W_SLOW, { { "Motion", 3 } } },
+    { EN_BRACKISH, "How many", W_SLOW, { { "Motion", 3 } } },
+    { EN_BRACKISH, "Creature", W_SLOW, { { 0, 0 } } },
+    { EN_BRACKISH, "Count", W_SLOW, { { 0, 0 } } },
+    { EN_BRACKISH, "Nerves", W_SLOW, { { 0, 0 } } },
+    { EN_BRACKISH, "Notes", W_SLOW, { { 0, 0 } } },
+    { EN_BRACKISH, "Grid", W_SLOW, { { 0, 0 } } },
     { EN_EVIL, "PAL Clock", W_HELD, { { "PAL 1 Depth", 0.9f } } },
     { EN_EVIL, "PAL 1 Wave", W_HELD, { { "PAL 1 Depth", 0.9f } } },
     { EN_EVIL, "PAL 1 To", W_HELD, { { "PAL 1 Depth", 0.9f } } },
@@ -461,6 +472,9 @@ static const fd_excuse EXCUSED[] = {
     { EN_STRUM, "Human", "a strum's unevenness: when and how hard each string is struck" },
     { EN_STRUM, "Velocity", "a velocity amount: read at the strike" },
     { EN_STRUM, "String", "which string a note is given: the voice it takes, chosen at the strike" },
+    { EN_BRACKISH, "Hardness", "how hard the hand is: it shapes the blow, at the strike" },
+    { EN_BRACKISH, "Ripple", "a strike's ripples: which notes follow it, chosen at the strike" },
+    { EN_BRACKISH, "Ripple time", "a strike's ripples: when each comes, chosen at the strike" },
     { EN_EVIL, "PAL 3 Trigger", "a trigger mode: where its shape starts, free or from the note" },
     { EN_EVIL, "Hard Restart", "a retrigger mode: acts only when a sounding chip is struck again" },
     { EN_EVIL, "Voice Mode", "the voice mode: poly or mono, chosen as keys come" },
@@ -477,12 +491,14 @@ static const fd_excuse EXCUSED[] = {
     { -1, 0, 0 },
 };
 
-static const int EN[] = { EN_SUB, EN_FM, EN_PLUCK, EN_TONE, EN_ELASTI, EN_JUNE, EN_QUARTET, EN_WAVES, EN_STRUM, EN_EVIL };
+static const int EN[] = { EN_SUB, EN_FM, EN_PLUCK, EN_TONE, EN_ELASTI, EN_JUNE, EN_QUARTET, EN_WAVES, EN_STRUM, EN_EVIL, EN_BRACKISH };
 #define NEN ((int)(sizeof EN / sizeof EN[0]))
 #define KEY 67                          /* G above middle C: off the pivot a key follow turns about */
 #define HALF 60                         /* blocks before the turn */
 #define AFTER 4                         /* blocks judged after it: about 12 ms */
-static float A[(HALF + AFTER) * 256], B[(HALF + AFTER) * 256];
+#define SLOW 689                        /* .. and with W_SLOW: two seconds */
+static float A[(HALF + SLOW) * 256], B[(HALF + SLOW) * 256];
+static int g_after = AFTER;
 
 static int pid(const fd_dev *d, const char *name)
 {
@@ -514,6 +530,7 @@ static void sound_at(int place)         /* a sweep from 220 Hz up, into one of t
 static void run(int e, const fd_dev *d, const fd_dep *dp, int id, int up, float *o)
 {
     int i, k;
+    g_after = dp && dp->when == W_SLOW ? SLOW : AFTER;
     srand(1), w_init(), w_new(), w_bpm(120);
     C(FC_TRACK_TYPE, 0, TY_SYNTH, 0, 0, 0);
     C(FC_ENGINE, 0, e, 0, 0, 0);
@@ -530,13 +547,13 @@ static void run(int e, const fd_dev *d, const fd_dep *dp, int id, int up, float 
     if (!dp || dp->when != W_ATTACK)
         C(FC_PAD, 0, KEY, 100, 0, 0);
     for (i = 0; i < HALF; i++) {
-        if (dp && dp->when != W_HELD && i == HALF - 2)
+        if (dp && (dp->when == W_ATTACK || dp->when == W_RELEASE) && i == HALF - 2)
             C(FC_PAD, 0, KEY, dp->when == W_ATTACK ? 100 : 0, 0, 0);
         memcpy(o + i * 256, w_render(128), 256 * sizeof(float));
     }
     if (id >= 0)
         C(FC_PARAM_SET, 0, id, -2, (int)P.t[0].id_src, wire(dev_param(d, id), up));
-    for (i = HALF; i < HALF + AFTER; i++)
+    for (i = HALF; i < HALF + g_after; i++)
         memcpy(o + i * 256, w_render(128), 256 * sizeof(float));
 }
 /* The other hands (7.1): one value of the instrument, near its top or its bottom, given by a macro turned from its
@@ -549,7 +566,7 @@ static void route(int e, const fd_dev *d, int id, int how, int act, float *o)
     const float to = p->def < 0.5f ? 0.95f : 0.05f;
     uint32_t inst;
     int i;
-    srand(1), w_init(), w_new(), w_bpm(120);
+    g_after = AFTER, srand(1), w_init(), w_new(), w_bpm(120);
     C(FC_TRACK_TYPE, 0, TY_SYNTH, 0, 0, 0);
     C(FC_ENGINE, 0, e, 0, 0, 0);
     inst = P.t[0].id_src;
@@ -569,14 +586,14 @@ static void route(int e, const fd_dev *d, int id, int how, int act, float *o)
         C(FC_MAP, 0, id, ML_MOD, (int)inst, to < p->def ? -0.8f : 0.8f);      /* (the same way as the macro and the lock go) */
     if (how == 2)
         K(FC_LAUNCH, 0, 0, -1, 1, 0, 0, 0), w_play(1);
-    for (i = HALF; i < HALF + AFTER; i++)
+    for (i = HALF; i < HALF + g_after; i++)
         memcpy(o + i * 256, w_render(128), 256 * sizeof(float));
 }
 static double moved(void)               /* how far the blocks after the turn are from the untouched run's */
 {
     double s = 0;
     int i;
-    for (i = HALF * 256; i < (HALF + AFTER) * 256; i++)
+    for (i = HALF * 256; i < (HALF + g_after) * 256; i++)
         s += fabs((double)A[i] - B[i]);
     return s;
 }
@@ -600,6 +617,8 @@ int main(int argc, char **argv)
             const fd_dep *dp = 0;
             const fd_excuse *xc = 0;
             double base, g1, g2;
+            if (EN[e] == EN_BRACKISH && !strcmp(p->name, "On hit"))      /* (not a value of the sound: what a step does to it, docs/M0-AUDIT.md 751) */
+                continue;
             for (i = 0; DEPS[i].val; i++)
                 if (DEPS[i].en == EN[e] && !strcmp(DEPS[i].val, p->name))
                     dp = &DEPS[i];

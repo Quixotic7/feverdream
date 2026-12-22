@@ -207,11 +207,17 @@ strum-test: build/tools/fd-strumtest
 build/tools/fd-brackishtest: tools/brackishtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/brackishtest.c $(ENGINE_SRC) -lm
-brackish-test: build/tools/fd-brackishtest
+# the same with its inner loops one by one, as the browser has them
+build/tools/fd-brackishtest-plain: tools/brackishtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -DBK_PLAIN -o $@ tools/brackishtest.c $(ENGINE_SRC) -lm
+brackish-test: build/tools/fd-brackishtest build/tools/fd-brackishtest-plain
 	@node tests/brackish-tables.mjs --check
 	@mkdir -p build/brackish && node tests/brackish-words.mjs > build/brackish/words.txt
 	@node tests/brackish/ref.mjs throws build/brackish/throws.txt && node tests/brackish/ref.mjs hash build/brackish/hash.txt
-	@build/tools/fd-brackishtest build/brackish
+	@node tests/brackish/ref.mjs cases build/brackish/cases > /dev/null
+	@build/tools/fd-brackishtest --cases build/brackish/cases
+	@node tests/brackish-check.mjs build/brackish/cases & a=$$!; build/tools/fd-brackishtest-plain --same build/brackish/cases & b=$$!; build/tools/fd-brackishtest build/brackish; c=$$?; wait $$a && wait $$b && exit $$c
 build/tools/fd-eviltest: tools/eviltest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/sid/*.[ch]) tools/evilhash.h core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/eviltest.c $(ENGINE_SRC) -lm
