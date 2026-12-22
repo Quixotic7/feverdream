@@ -24,11 +24,7 @@ let altHeld = false, cmdHeld = false, shiftHeld = false;
 // ARRANGE the timeline; SOUND the chosen track's devices, its clip's steps and something to play it with; NOTES the
 // clip editor. There is no browser here: a device's swap list and its add list stand in for it.
 let PHONE = false;
-function phoneNotes() {                                 // the notes a synth's touch pads play: the key's own, upward from its note in octave 3
-  const mask = S.state[15] & 4095 || 4095, out = [];
-  for (let p = 48 + (S.state[13] | 0); out.length < 24 && p < 120; p++) if (mask >> (p % 12) & 1) out.push(p);
-  return out;
-}
+function hitsAs(h, gr) { hits = h; grips = gr; }      // (the rack drawn where it is not seen: what is under a finger stays as it was, 20-phone-layout.js)
 function drawPhone() {
   const s = S.state, playing = s[0] > 0, rec = (s[8] & 2) > 0, metro = (s[8] & 4) > 0, t = sel.t, T = tr(t), c = tcol(t), cw = Math.floor((W - 34) / 8), ptab = ui.ptab | 0, top = ptab === 0 ? 40 : 58, tabsY = H - STAT - 22, blink = Math.floor(now / 180) % 2;
   // the transport
@@ -46,7 +42,7 @@ function drawPhone() {
       { label: "HELP", pick: () => helpMenu(W - 150) }]) });
   rect(0, 19, W, 1, LINE);
   const bank = showMaster && strip >= 0, LO = bank ? sxT(strip) : t, LC = bank ? sselOf(strip) : sel.c, LT = tr(LO), lc = bank ? SCOL[strip] : c;     // (RETURNS AND MASTER on: every view's columns are A, B, MASTER, then five empty, as the Move's second bank: 279)
-  for (let k = 0; k < 8 && bank; k++) {                 // the returns and the master: chosen by a tap, the track's column menu on a right-click
+  for (let k = 0; k < 8 && bank && ptab !== 1; k++) {   // (not over the timeline, which has its own heads, and its tools here: 799) the returns and the master: chosen by a tap, the track's column menu on a right-click
     const x = k * cw;
     if (k > 2) { fillr(x + 1, 21, cw - 2, 16, OFF); continue; }
     const me = k === strip;
@@ -55,7 +51,7 @@ function drawPhone() {
     if (me) box(x, 20, cw, 18, INK);
     ntext(x + 3, 26, k === 2 ? "MASTER" : "AB"[k], PAPER, cw - 4);
   }
-  for (let k = 0; k < 8 && !bank; k++) {                // the tracks
+  for (let k = 0; k < 8 && !bank && ptab !== 1; k++) {  // the tracks
     const x = k * cw, K = tr(k), me = k === t && !showMaster, name = names[k] || "";
     hit(x, 20, cw, 18, { tip: "Track " + (k + 1) + " " + name, click: () => select(k, K.clip >= 0 ? K.clip : k === t ? sel.c : 0), dbl: () => rename(k, Math.min(x, W - 88), 21), menu: () => trackMenu(k) });
     fillr(x + 1, 21, cw - 2, 16, me ? tcol(k) : fade(tcol(k), 0.45));
@@ -63,7 +59,7 @@ function drawPhone() {
     ntext(x + 3, 26, (k + 1) + name, PAPER, cw - 4);
   }
   const pick = (k) => (bank ? selectStrip(strip, k) : select(t, k));
-  for (let k = 0; k < 8 && ptab !== 0; k++) {           // the chosen track's clips (a return's or the master's, in that bank): tap to choose, tap the chosen one to play or stop it
+  for (let k = 0; k < 8 && ptab !== 0 && ptab !== 1; k++) {           // the chosen track's clips (a return's or the master's, in that bank): tap to choose, tap the chosen one to play or stop it
     const x = k * cw, T = LT, t = LO, c = lc, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = LC === k, lit = on || (cue && blink);
     hit(x, 38, cw, 18, { tip: (used ? clipName(t, k) : "Empty slot") + (me ? (used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ", chosen") : ". Tap to choose it"),
       click: () => { if (me && used) pressOf(t, k).click(); else pick(k); }, start: () => { if (me && used) pressOf(t, k).start(); }, end: () => { if (me && used) send("w_press", t, k, 1); }, dbl: () => { pick(k); ui.ptab = 3; if (arrange) setArrange(false); }, menu: () => clipMenu(t, k) });
@@ -74,13 +70,18 @@ function drawPhone() {
   }
   rect(0, top - 2, W, 1, LINE);
   footAt(tabsY); stepsPads(kit);
-  if (ptab === 0) { lowerAt(H); phoneClips(top, tabsY); }
-  else if (ptab === 1) { lowerAt(tabsY); drawArrange(); }
-  else if (ptab === 2) {
-    lowerAt(top - 2, top, top + 170);
-    drawBar();
-    if (!showMaster) { phoneSteps(STRIPY + 3); const bh = phoneBend(STRIPY + 46, tabsY - STRIPY - 48); phoneKeys(STRIPY + 46 + bh, tabsY - STRIPY - 48 - bh); }
-    else if (bank) phoneSteps(STRIPY + 3);              // (a return's steps, by the track's step code on its address; no keys: it plays no notes, 279)
+  headsWide(ptab === 1 && arrSlim() ? TLSLIM : 135);
+  if (ptab === 0) { lowerAt(H); phoneClipsPage(top, tabsY); }
+  else if (ptab === 1) { lowerAt(tabsY - 23); drawArrange(); rect(0, 20, W, SY - 20, PAPER); phoneArrTools(21); phoneSongMap(39, 16); phoneArrStrip(tabsY - 22, 22); }
+  else if (ptab === 2) {                                // the devices, the steps, the keys: each folds, and what is left takes the room
+    const dev = !folded("dev"), stp = !folded("steps"), kys = !folded("keys") && !showMaster, d0 = top + MAPH, all = tabsY - 1 - d0 - FHH - (showMaster ? 0 : FHH), devH = 162;
+    let dh = dev ? devH : 0, sh = stp ? 44 : 0;
+    const spare = all - dh - sh;
+    if (!kys) { if (dev && spare + dh >= 2 * DEVH + 10) dh = all - sh; else if (stp) sh = Math.min(170, sh + Math.max(0, spare)); }
+    lowerAt(top - 2, d0, d0 + dh);
+    phoneDevices(top);
+    phoneStepsPage(d0 + dh, sh);
+    if (!showMaster) phoneKeysPage(d0 + dh + FHH + sh, tabsY - 1);
   } else { lowerAt(top - 2, top); inkTo(GREY); drawClip(); inkTo(INK); }
   drawEdit();
   rect(0, tabsY, W, 1, LINE);
@@ -88,39 +89,9 @@ function drawPhone() {
     tip: ["Every track's clips, and the mixer", "The clips along a timeline, which then plays", "The chosen track's devices, steps and pads", "The chosen clip's notes"][i],
     click: () => { ui.ptab = i; if ((i === 1) !== arrange) setArrange(i === 1); } }, [ACC.top, ACC.top, ACC.dev, ACC.clip][i]));
 }
-function phoneClips(y0, y1) {                           // every track's clips in a grid, the scenes down the right, the mixer under them
-  const cw = Math.floor((W - 34) / 8), rh = 20, blink = Math.floor(now / 180) % 2, my = y0 + 8 * rh + 6, mh = y1 - my - 20, bank = showMaster && strip >= 0;
-  for (let col = 0; col < 8; col++) {
-    if (bank) { if (col < 3) phoneStripCol(col, col * cw, cw, y0, rh, my, mh, y1, blink); continue; }      // (the returns and the master in the first three columns, the rest empty: 279)
-    const t = col, T = tr(t), c = tcol(t), x = t * cw;
-    for (let k = 0; k < 8; k++) {
-      const y = y0 + k * rh, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = sel.t === t && sel.c === k, lit = on || (cue && blink);
-      hit(x, y, cw, rh, { tip: (used ? clipName(t, k) + " of " + (names[t] || "") : "Empty slot") + (me && used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ". Tap to choose it"),
-        click: () => { if (me && used) pressOf(t, k).click(); else select(t, k); }, start: () => { if (me && used) pressOf(t, k).start(); }, end: () => { if (me && used) send("w_press", t, k, 1); }, menu: () => clipMenu(t, k) });
-      fillr(x + 1, y + 1, cw - 2, rh - 2, used ? (lit ? c : fade(c, 0.68)) : OFF);       // a clip is a block of its track's colour; an empty slot a dark one
-      if (on && used) box(x + 1, y + 1, cw - 2, rh - 2, INK);
-      if (me) { box(x, y, cw, rh, INK); box(x + 1, y + 1, cw - 2, rh - 2, INK); }
-      if (used) ntext(x + 3, y + 7, String(slotName(t, k) || k + 1), PAPER, cw - 4);
-    }
-    if (mh < 30) continue;
-    meter(x + 2, my, 7, mh, T.meter * 1.4, unheard(t));              // its strip: a meter, a fader, its mute
-    const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + (names[t] || "") + " " + Math.round(T.level * 100) + ". Drag up or down", start: () => T.level, drag: (d, v0) => send("w_set", t, 3, 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
-    rect(x + 9 + ((cw - 11) >> 1), my, 3, mh, WELL);
-    fillr(x + 11, my + mh - 5 - Math.round(T.level * (mh - 5)), cw - 13, 5, over ? c : INK);
-    button(x + 1, y1 - 17, cw - 2, 15, String(t + 1), !T.mute, { tip: (names[t] || "") + (T.mute ? " is muted. Tap to unmute" : " is on. Tap to mute"), click: () => send("w_mute", t, T.mute ? 0 : 1) }, c);
-  }
-  const x = 8 * cw + 1;
-  for (let k = 0; k < 8; k++) button(x, y0 + k * rh + 1, W - x - 1, rh - 2, (cc) => { tri(x + 4, y0 + k * rh + 8, cc); ntext(x + 12, y0 + k * rh + 7, String(snames[k] || k + 1).slice(0, 3), cc); }, false, { tip: "Launch scene " + (k + 1) + (snames[k] ? ", " + snames[k] : ""), click: () => send("w_scene", k), menu: () => sceneMenu(k) }, ACC.top);
-  if (mh < 30) return;
-  meter(x + 2, my, 7, mh, S.state[5] * 1.4);
-  const ov = hit(x + 10, my, W - x - 11, mh, { tip: "Volume " + Math.round(S.state[7] * 100) + ". Drag up or down", start: () => S.state[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
-  rect(x + 9 + ((W - x - 11) >> 1), my, 3, mh, WELL);
-  fillr(x + 11, my + mh - 5 - Math.round(S.state[7] * (mh - 5)), W - x - 13, 5, ov ? ACC.top : INK);
-  button(x, y1 - 17, W - x - 1, 15, (cc) => rect(x + ((W - x - 6) >> 1), y1 - 12, 5, 5, cc), false, { tip: "Stop every clip", click: () => send("w_stopall") });
-}
-function phoneStripCol(s, x, cw, y0, rh, my, mh, y1, blink) {     // a return's or the master's column of the CLIPS grid: its clips by the track's press and slot menu, its meter, level and mute (279)
+function phoneStripCol(s, x, cw, y0, rh, my, mh, y1, blink, mixOnly = false) {     // a return's or the master's column of the CLIPS grid: its clips by the track's press and slot menu, its meter, level and mute (279)
   const t = sxT(s), T = tr(t), c = SCOL[s], st = stripSt(s);
-  for (let k = 0; k < 8; k++) {
+  for (let k = 0; k < 8 && !mixOnly; k++) {
     const y = y0 + k * rh, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = strip === s && sselOf(s) === k, lit = on || (cue && blink);
     hit(x, y, cw, rh, { tip: (used ? clipName(t, k) + " of " + SNAME[s].toLowerCase() : "Empty slot") + (me && used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ". Tap to choose it"),
       click: () => { if (me && used) pressOf(t, k).click(); else selectStrip(s, k); }, start: () => { if (me && used) pressOf(t, k).start(); }, end: () => { if (me && used) send("w_press", t, k, 1); }, menu: () => clipMenu(t, k) });
@@ -136,31 +107,17 @@ function phoneStripCol(s, x, cw, y0, rh, my, mh, y1, blink) {     // a return's 
   fillr(x + 11, my + mh - 5 - Math.round(st.level * (mh - 5)), cw - 13, 5, over ? c : INK);
   if (s < 2) button(x + 1, y1 - 17, cw - 2, 15, "AB"[s], !st.mute, { tip: SNAME[s] + (st.mute ? " is muted. Tap to unmute" : " is on. Tap to mute"), click: () => send("w_stripfx", s, 4, 0, st.mute ? 0 : 1) }, c);
 }
-function phoneSteps(y) {                                // the chosen clip's first sixteen steps, in two rows of eight (a return's or the master's too: 279)
+function phoneSteps(y, sh2 = 18, n = 16) {                                // the chosen clip's first sixteen steps, in two rows of eight (a return's or the master's too: 279)
   const isx = showMaster && strip >= 0, G = isx ? seqG() : null, V = isx ? sxView(strip) : S, lt = isx ? sxT(strip) : sel.t, lc = isx ? sselOf(strip) : sel.c;
   const T = tr(lt), c = isx ? SCOL[strip] : tcol(sel.t), len = isx ? G.len : S.steps[0] | S.steps[1] << 8, play = isx ? G.play : T.clip === sel.c ? T.step : -1, cw = Math.floor(W / 8), isKit = !isx && T.type === 2, row = Math.max(0, Math.min(NPAD - 1, lastPitch - 36));
   if (!isx && S.seq[sel.t] === 2) { text(4, y + 14, "TUMBLE PLAYS THIS CLIP'S POLYGON. ITS STEPS REST.", DIM); return; }
-  for (let st = 0; st < 16; st++) {
-    const x = (st % 8) * cw, yy = y + (st >> 3) * 20, o = 4 + st * 4, dead = st >= len, on = !dead && (isKit ? S.rows[row * 16 + st] : V.steps[o]);
-    if (dead) { fillr(x + 1, yy, cw - 2, 18, WELL); continue; }
-    hit(x, yy, cw, 20, { tip: "Step " + (st + 1) + (on ? ", on" : ", off") + ". Tap to turn it " + (on ? "off, its locks with it" : "on"), click: () => send("w_toggle", lt, lc, st, isx ? 60 : isKit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch) });
-    fillr(x + 1, yy, cw - 2, 18, on ? (st === play ? INK : c) : st === play ? DIM : st % 4 ? OFF : GREY);
-    text(x + 4, yy + 6, st + 1, on || st === play ? PAPER : st % 4 ? DIM : INK);
-  }
-}
-function phoneKeys(y, h) {                              // something to play the chosen track with: a kit's pads, or the notes of the key
-  const t = sel.t, T = tr(t), c = tcol(t), isKit = T.type === 2, cols = isKit ? 4 : 8, rows = isKit ? 4 : Math.max(1, Math.min(3, Math.floor(h / 26))), cw = Math.floor(W / cols), ch = Math.min(48, Math.floor(h / rows));
-  if (h < 26) return;
-  const notes = isKit ? null : phoneNotes(), y0 = y + h - rows * ch, on = pbOf(t).strip ? 1 : 0;
-  if (on) pbStrip(t, 1, y0 + 1, cw - 2, rows * ch - 2);     // PAD BEND: the left column is the strip, the notes go on in the seven beside it (797)
-  for (let r = 0; r < rows; r++) for (let k = on; k < cols; k++) {
-    const i = r * (cols - on) + k - on, p = isKit ? 36 + (curPad() & 16) + i : notes[i], x = k * cw, yy = y0 + (rows - 1 - r) * ch;
-    if (p === undefined) continue;
-    const label = isKit ? padLabel(p - 36) : noteOf(p, t), down = lastPitch === p && now - trig < 120, home = !isKit && (p - (S.state[13] | 0)) % 12 === 0;
-    hit(x, yy, cw, ch, { tip: label + ". Press to play it", bendKey: !isKit, start: () => { notePlayed(p); if (isKit) send("w_padsel", t, p - 36); else handDown(t, p); if (S.seq[t] === 2) dropNote(t, p); else send("w_pad", t, p, 100); return 0; },
-      drag: () => {}, end: () => { handUp(t, p); if (S.seq[t] !== 2) send("w_pad", t, p, 0); } });
-    if (down) fillr(x + 1, yy + 1, cw - 2, ch - 2, c); else { if (home) dith(x + 2, yy + 2, cw - 4, ch - 4, "d25", c); box(x + 1, yy + 1, cw - 2, ch - 2, lastPitch === p ? c : fade(c, 0.6)); }
-    text(x + 4, yy + ((ch - 7) >> 1), fitw(label, cw - 6), down ? PAPER : INK);
+  const p0 = isx ? 0 : Math.min(stepPage(len, play) * 16, Math.max(0, Math.ceil(len / 16) * 16 - n));      // (the bar chosen, or the one playing)
+  for (let i = 0; i < n; i++) {
+    const st = p0 + i, x = (i % 8) * cw, yy = y + (i >> 3) * (sh2 + 2), o = 4 + st * 4, dead = st >= len, on = !dead && (isKit ? padAt16(row, st) : V.steps[o]);
+    if (dead) { fillr(x + 1, yy, cw - 2, sh2, WELL); continue; }
+    hit(x, yy, cw, sh2 + 2, { tip: "Step " + (st + 1) + (on ? ", on" : ", off") + ". Tap to turn it " + (on ? "off, its locks with it" : "on"), click: () => send("w_toggle", lt, lc, st, isx ? 60 : isKit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch) });
+    fillr(x + 1, yy, cw - 2, sh2, on ? (st === play ? INK : c) : st === play ? DIM : st % 4 ? OFF : GREY);
+    text(x + 4, yy + ((sh2 - 6) >> 1), st + 1, on || st === play ? PAPER : st % 4 ? DIM : INK);
   }
 }
 
@@ -319,6 +276,7 @@ function twoMid() { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x
 function dotsAt(m) { const r = cv.getBoundingClientRect(); return [(m.x - r.left) * FW / r.width, (m.y - r.top) * H / r.height]; }      // a place in the window, in the screen's dots and parts of one
 function touchDown(e) {                                 // true: this finger is not a press of its own
   if (e.pointerType !== "touch") return false;
+  if (keyTouchDown(e)) return true;                     // a finger on a phone's keys is a press of its own, however many are down
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 1) return false;
   if (bkFinger(e)) return true;                         // a second key of BRACKISH's tanks, held with the first (757)
@@ -336,13 +294,14 @@ function touchDown(e) {                                 // true: this finger is 
   const m = twoMid(), p = at({ clientX: m.x, clientY: m.y }), rc = cv.getBoundingClientRect();
   // the views under them that can be carried, the front one first: one that cannot move (it all fits) passes them to the one behind
   const views = [...hits].reverse().filter((q) => q.pan && p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h), wheel = views.length ? null : hits.filter((q) => q.wheel && p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];
-  const tzHit = PHONE || menu ? null : under(p, (q) => q.pinch);      // what a pinch begun here zooms the time of; none: the whole screen (700)
+  const tzHit = menu ? null : under(p, (q) => q.pinch);      // what a pinch begun here zooms the time of; none: the whole screen (700)
   two = { t0: performance.now(), m0: m, last: m, moved: false, pinch: false, p0, views, vi: 0, base: m, v0: views.length ? views[0].pan.start() : 0, wheel,
     tz: tzHit ? tzHit.pinch : null, tv: null, bw0: 0, time: false, z0: zoom.z, tx0: zoom.tx, ty0: zoom.ty, ox: rc.left - zoom.tx, oy: rc.top - zoom.ty };
   if (two.tz) { two.tv = two.tz.start(...dotsAt(m)); two.bw0 = two.tv.bw; }
   return true;
 }
 function touchMove(e) {                                 // true: this move is the gesture's, not a drag's
+  if (keyTouchMove(e)) return true;
   if (e.pointerType !== "touch" || !fingers.has(e.pointerId)) return false;
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (bkFingerMove(e) || pbFingerMove(e)) return true;
@@ -374,6 +333,7 @@ function touchMove(e) {                                 // true: this move is th
   return true;
 }
 function touchUp(e, cancelled) {                        // true: this lift ends no press
+  if (keyTouchUp(e)) return true;
   if (e.pointerType !== "touch") return false;
   fingers.delete(e.pointerId);
   if (bkFingerUp(e) || pbFingerUp(e)) return true;

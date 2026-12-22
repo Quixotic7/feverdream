@@ -100,7 +100,7 @@ export function state(tele, model, cat) {
   model.tracks.forEach((k, t) => {
     const o = 16 + t * 20;
     let used = 0;
-    for (const q of k.clips) if (q.notes.length || q.locks.length || (q.tum && q.tum.length > 1) || q.au) used |= 1 << q.i;
+    for (const q of k.clips) if (q.i < 16 && (q.notes.length || q.locks.length || (q.tum && q.tum.length > 1) || q.au)) used |= 1 << q.i;     // (the session's sixteen: the timeline's own clips go up to 79, where the number no longer holds its low bits, and a bit past 31 comes round to a slot's)
     const L = k.devices, mix = find(L, "mix"), src = find(L, "src"), seq = find(L, "seq"), kind = (d) => d && cat && cat.byType.get(d.type) ? cat.byType.get(d.type).kind : 0;
     let off = (seq && !seq.on ? 1 : 0) | (src && !src.on ? 2 : 0);
     s[o] = k.type; s[o + 5] = used; s[o + 6] = (k.mute ? 1 : 0) | ((s[o + 6] | 0) & ~1);     // (2: armed as well, as the engine gives it: docs/mockups/arm/NOTES.md; 4 and up: a slot being recorded into, docs/M0-AUDIT.md 365)

@@ -20132,3 +20132,16 @@ By hand: both sizes by touch, two fingers too, and a page linked to a headless h
 
 Where the browser says that this page may use MIDI (the Fever Dreamer app, or a browser that was asked before), the page uses it as it starts and says nothing. One that would ask first is not asked: MIDI is turned on in the menu there, as before.
 Test: `midiLet`, each answer a browser can give in a page of its own.
+
+## 799. The page on a phone held upright: parts that fold, maps, two keyboards
+
+The owner tried the page on an iPhone (21 December): in the timeline the tracks' names took most of the width, moving along needed a larger window with the devices small in it, the keys wanted more than one layout, and the parts wanted folding. Tried as a page of its own and approved on 22 December.
+- **Every part has a head, an arrow and its name;** a tap folds it, and what is left takes the room (`ui.fold`, kept with the page's layout): the clips and the mixer; the devices, the steps, the keys. A folded part's head shows a little of what is in it.
+- **The timeline:** the heads are 42 dots, a number and four letters, or whole by the arrow over them; the tools have a row of their own (LOOP, back to the arrangement, tall rows, SELECT, GRID, zoom); under them the whole song as a map, whose frame a finger drags; the chosen row's clip, M, S, arm and LANES in one strip at the foot. Two fingers pinch the time there too.
+- **The devices' map:** each device's own picture made small, of each patch of its dots the one colour that stands out most. A device is looked at as it is drawn; those out of sight are drawn once when the chain changes, and ask the engine for no pictures.
+- **The keys:** ISO or PIANO, IN KEY or CHROM. Three of the four are the track's own pad layout, the one the Move's pads have; a piano with only the scale's notes is the page's. As many fingers as are put down, each a press of its own, and one drawn along plays each key it comes to. PAD BEND and BEND RANGE stand over them, and the strip in place of ISO's left column (797); a finger on it bends what the others hold.
+- **The steps** go by the bar, two arrows in their head; two bars at once where there is room.
+- **Found on the way:** a track with more than 32 clips of the timeline's own showed session clips as empty or filled that were not (`1 << q.i` past 31 comes round again): now only the session's sixteen are looked at. In the try-out the track row's buttons still answered, unseen, between the timeline's tools.
+- It is one layout with the tracks as numbers only (791), which is the desk's and leaves a phone alone.
+Not there: on the smallest phones, in Safari with its bars, the keys have no room until the devices or the steps are folded. No browser and no step-lock tabs, as before.
+Test: `phone799`; `bend797` has the phone's strip. Looked at with touches at 393 by 700 and 375 by 553.

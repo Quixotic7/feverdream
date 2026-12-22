@@ -6,6 +6,7 @@
 const FXC = ACC.fx, FX_RED = "#ef4b3f";
 const fxSlot = (dv) => dv === 16 || dv === 17 ? 0 : dv >= 40 && dv < 52 ? (dv - 40) % 4 : ({ 4: 0, 5: 1, 10: 2, 11: 3 })[dv];     // (a strip's place: its pictures are the strip's, FD_PT_STRIP, part 36)
 let fxSeen = [], fxSent = "";
+function fxSeenAs(a) { const was = fxSeen; fxSeen = a; return was; }      // (the rack drawn where it is not seen asks for no pictures: 20-phone-layout.js)
 function fxWatch(dv, n = 0) { const s = fxSlot(dv); if (s === undefined) return null; fxSeen.push([s, n]); return S && S.fxv ? S.fxv[s] || null : null; }
 function fxWatchSend() { const fxt = showMaster && strip >= 0 ? 10 + strip : -1, k = JSON.stringify(fxSeen) + fxt; if (k !== fxSent) { fxSent = k; if (node) node.port.postMessage({ fxw: fxSeen, fxt }); } fxSeen = []; }     // (fxt: a strip's, FD_PT_STRIP; -1 the chosen track's)
 function fxKey(dv, p, x, y, w, label, c = FXC, h = 10) {            // a switch: a lit key

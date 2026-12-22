@@ -3607,11 +3607,11 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     up(1); recLostWatch(); out.said = heard() === words;
     say("LOST617"); recLostWatch(); out.once = heard() === "LOST617";
     up(2); recLostWatch(); out.again = heard() === words;
-    { const k15 = st[15], why = (w) => { st[15] = (k15 & 4095) | w << 12; }, n0 = phoneNotes().join(); out.key = true;      // why it was (691), over the key's notes: they stay as they are
+    { const k15 = st[15], why = (w) => { st[15] = (k15 & 4095) | w << 12; }, keyIs = () => S.state[15] & 4095, n0 = keyIs(); out.key = true;      // why it was (691), over the key's notes: they stay as they are
       for (const [w, s] of [[1, "NOT RECORDED: THIS TRACK WENT TO ITS SESSION."], [2, "NOT RECORDED: THE LOOP NO LONGER REACHES THAT BAR."], [3, words], [0, words]]) {
-        say("LOST617"); why(w); recLostWatch(); out["still" + w] = heard() === "LOST617"; up(w % 2 ? 3 : 4); recLostWatch(); out["why" + w] = heard() === s; out.key = out.key && phoneNotes().join() === n0;
+        say("LOST617"); why(w); recLostWatch(); out["still" + w] = heard() === "LOST617"; up(w % 2 ? 3 : 4); recLostWatch(); out["why" + w] = heard() === s; out.key = out.key && keyIs() === n0;
       }
-      st[15] = 4096; out.alone = phoneNotes().length > 0; st[15] = k15; }
+      st[15] = 4096; out.alone = keyIs() === 0; st[15] = k15; }
     say("LOST617"); recLostSeen.of = undefined; up(5); recLostWatch(); out.other = heard() === "LOST617";
     out.rest = gridI() === Math.min(4, (was >> 15) & 7) && zoomI() === ((was >> 18) & 3) && projCol() === ((was >> 8) & 15);
     st[8] = was; recLostSeen.of = undefined; recLostWatch();
@@ -5212,6 +5212,51 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.names762Result = out; console.log("BRACKISH'S NOTES BY NAME page check", JSON.stringify(out));
     return out;
   },
+  // A phone held upright (docs/M0-AUDIT.md 799): its parts fold and give their room to the others; the timeline's heads narrow and whole, its tools, the song's map and the chosen row's
+  // buttons; the devices' map; steps by the bar; two keyboards, in key or chromatic, played by several fingers, one drawn along them, and the bend strip beside them; the desk as it was after. -> fdSelfTest.phone799Result
+  phone799: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, F1 = () => { draw(performance.now()); draw(performance.now()); }, till = async (f, ms = 3000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(20); F1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const own = ["innerWidth", "innerHeight"].map((k) => [k, Object.getOwnPropertyDescriptor(window, k)]), was = { ptab: ui.ptab, fold: ui.fold, heads: ui.phHeads, key: ui.phKey, bw: ui.abwd, arrange, oct: kbOct }, T = 1;
+    const ev = (type, x, y, id = 21) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: id, pointerType: "touch", isPrimary: id === 21, bubbles: true, cancelable: true })); };
+    const find = (w) => { F1(); return hits.find((q) => (q.tip || "").startsWith(w)); }, mid = (q) => [q.x + (q.w >> 1), q.y + (q.h >> 1)], tap = async (q) => { if (!q) return; const [x, y] = mid(q); ev("pointerdown", x, y); F1(); ev("pointerup", x, y); await wait(30); F1(); };
+    const keys = () => { F1(); return hits.filter((q) => q.bendKey); }, rows = () => new Set(keys().map((q) => q.y)).size, down = () => (hands.get(T) ? [...hands.get(T).down].sort((a, b) => a - b) : []);
+    if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    setArrange(false); bigKey = ""; menu = null; lockStep = -1; lockSet.clear(); keysLet(); select(T, 0); mouse = { x: -1, y: -1 };
+    send("w_tracktype", T, 0, 1); send("w_engine", T, 0, 0); send("w_set", T, 0, 0, 0); send("w_set", T, 0, 5, 0); await till(() => tr(T).type === 0 && (model.tracks[T].layout | 0) === 0 && !pbOf(T).on);
+    try {
+      for (const [k, v] of [["innerWidth", 393], ["innerHeight", 700]]) Object.defineProperty(window, k, { value: v, configurable: true, writable: true });
+      ui.fold = {}; ui.phHeads = false; ui.phKey = false; ui.ptab = 0; fit(); F1(); out.phone = PHONE;
+      // ---- CLIPS: the grid and the mixer fold
+      { const lv = () => find("Level of "), h0 = lv().h; await tap(find("CLIPS. Tap to fold")); out.foldClips = folded("clips") && /^CLIPS FOLDED AWAY/.test(heard()) && lv().h > h0 + 60 && !find("Launch scene 1"); await tap(find("CLIPS. Tap to bring")); await tap(find("MIXER. Tap to fold")); out.foldMix = !folded("clips") && folded("mix") && !lv() && !!find("Launch scene 8"); await tap(find("MIXER. Tap to bring")); out.unfold = !folded("mix") && lv().h === h0; }
+      // ---- ARRANGE: the heads, the tools, the map, the chosen row's buttons
+      ui.ptab = 1; F1(); out.narrow = TLW === 42 && !!find("Track 2 ") && !!find("Open the tracks' heads"); await tap(find("Open the tracks' heads")); out.heads = TLW === 135 && /ARE OPEN\.$/.test(heard()); await tap(find("Make the tracks' heads narrow")); out.narrowAgain = TLW === 42;
+      { const y = (w) => (find(w) || {}).y, row = y("The loop is "); out.tools = row === 21 && !hits.some((q) => q.y === 20 && /^Track \d/.test(q.tip || "")) && ["Every track plays the arr", "Select: ", "Grid: ", "Zoom out", "Zoom in"].every((w) => y(w) === row); const z = BWD; await tap(find("Zoom in")); const up = BWD > z; await tap(find("Zoom out")); out.zoom = up && BWD === z; await tap(find("Select: ")); const on = selMode; await tap(find("Select: ")); out.select = on && !selMode; }
+      { const m = find("The whole song."); ui.abwd = 96; arrX = 0; F1(); ev("pointerdown", m.x + m.w - 6, m.y + 6); F1(); const x1 = arrX; ev("pointermove", m.x + m.w - 90, m.y + 6); F1(); const x2 = arrX; ev("pointerup", m.x + m.w - 90, m.y + 6); out.songMap = x1 > 0 && x2 < x1; if (was.bw === undefined) delete ui.abwd; else ui.abwd = was.bw; arrX = 0; }
+      await tap(find("Track 3 ")); out.row = sel.t === 2; { const q = find(rowName(2) + ". Tap to mute"); await tap(q); out.mute = await till(() => !!tr(2).mute) && !!find("Track 3 " + rowName(2) + ", muted"); send("w_mute", 2, 0); await till(() => !tr(2).mute); }
+      // ---- SOUND: the devices' map, and folding them for more keys
+      select(T, 0); ui.ptab = 2; scrollX = 0; F1(); await wait(250); F1(); { const m = find("The track's devices, small."), n = rows(); await tap({ x: m.x + Math.round(m.w * 0.6), y: m.y, w: 2, h: m.h }); out.map = scrollX > 40; scrollX = 0; await tap(find("The devices. Tap the arrow")); const n2 = rows(); out.foldDev = folded("dev") && n2 > n; await tap(find("The devices. Tap the arrow")); out.devBack = !folded("dev") && rows() === n; }
+      { send("w_cliplen", T, 0, 32); await till(() => S.steps[0] === 32); const a = !!find("Step 1,") && !find("Step 17,"); await tap(find("The next bar")); out.bars = a && !!find("Step 17,") && !find("Step 1,"); await tap(find("The bar before")); out.barBack = !!find("Step 1,"); send("w_cliplen", T, 0, 16); await till(() => S.steps[0] === 16); }
+      // ---- the keys: ISO or PIANO, IN KEY or every note
+      { const ps = () => keys().map((q) => q.key), ins = (a) => a.every((p) => trackScale(T).mask >> (p % 12) & 1), can = !!trackScale(T).ivs, a = ps(); out.isoKey = a.length === 8 * rows() && ins(a);
+        await tap(find("Chromatic: ")); await till(() => (model.tracks[T].layout | 0) === 1); const b = ps(); out.isoAll = b.length === a.length && Math.max(...b) - Math.min(...b) === 7 + 5 * (rows() - 1); await tap(find("A piano's keys")); await till(() => (model.tracks[T].layout | 0) === 2); const c = ps(); out.piano = new Set(c).size === 12 * rows() + 1 && Math.max(...c) - Math.min(...c) === 12 * rows();
+        await tap(find("Only the notes of ")); const d = ps(); out.pianoKey = !can || (ui.phKey === true && d.length < c.length && ins(d) && (model.tracks[T].layout | 0) === 2); await tap(find("Isomorphic: ")); await till(() => (model.tracks[T].layout | 0) === 0); out.isoAgain = ps().join() === a.join(); await tap(find("The keys an octave up")); out.up = ps()[0] === a[0] + 12; await tap(find("The keys an octave down")); out.down = ps().join() === a.join(); }
+      // ---- fingers: two at once, one drawn along, each let go alone; the page left; with the bend strip
+      { const k = keys(), [ax, ay] = mid(k[1]), [bx, by] = mid(k[3]), [cx, cy] = mid(k[4]); ev("pointerdown", ax, ay, 21); ev("pointerdown", bx, by, 22); F1(); out.two = down().join() === [k[1].key, k[3].key].sort((p, q) => p - q).join() && !two; ev("pointermove", cx, cy, 22); F1(); out.slide = down().includes(k[4].key) && !down().includes(k[3].key); ev("pointerup", ax, ay, 21); F1(); out.one = down().join() === String(k[4].key); ev("pointerup", cx, cy, 22); F1(); out.none = down().length === 0;
+        ev("pointerdown", ax, ay, 21); F1(); dispatchEvent(new Event("blur")); F1(); out.left = down().length === 0 && keyFinger.size === 0; ev("pointerup", ax, ay, 21); }
+      { send("w_set", T, 0, 5, 1); await till(() => pbOf(T).on && hits.some((q) => q.bendStrip)); const s1 = hits.find((q) => q.bendStrip), k = keys(), [ax, ay] = mid(k[2]), [sx, sy] = mid(s1), live = () => srcNow(ML_EXP, 1, false); out.strip = k.length === 7 * rows() && s1.x + s1.w <= Math.min(...k.map((q) => q.x)); ev("pointerdown", ax, ay, 21); ev("pointerdown", sx, sy, 22); for (let i = 1; i <= 6; i++) { ev("pointermove", sx, sy - i * 4, 22); F1(); } const bent = await till(() => live() > 0.6) && down().length === 1; ev("pointerup", sx, sy - 24, 22); const rest = await till(() => Math.abs(live() - 0.5) < 0.004) && down().length === 1; ev("pointerup", ax, ay, 21); F1(); out.bend = bent && rest && down().length === 0;
+        await tap(find("A piano's keys")); await till(() => (model.tracks[T].layout | 0) === 2); F1(); out.pianoBend = !hits.some((q) => q.bendStrip) && !!find("Pad bend: on"); send("w_set", T, 0, 5, 0); send("w_set", T, 0, 0, 0); await till(() => !pbOf(T).on && (model.tracks[T].layout | 0) === 0); }
+      // ---- a kit's pads: sixteen, or all where there is room
+      select(0, 0); F1(); { const n = () => { F1(); return hits.filter((q) => q.key !== undefined).length; }, a = n(); await tap(find("The kit's second sixteen")); const hi = await till(() => curPad() >= 16) && hits.filter((q) => q.key !== undefined)[0].key === 52; await tap(find("The kit's first sixteen")); await till(() => curPad() < 16); ui.fold = { dev: true, steps: true }; const b = n(); ui.fold = {}; out.pads = a === 16 && hi && b === 32; }
+      // ---- the session's clips are not hidden by a clip of the timeline's own past the thirty-second
+      { const k = model.tracks[T], n = k.clips.length, tele = () => (stateOf(S.state, model, CAT)[16 + T * 20 + 5] | 0) & 0xffff, a = tele(); k.clips.push({ i: 47, notes: [[0, 0, 60, 100, 24]], locks: [] }); out.used = a !== 0 && tele() === a; k.clips.length = n; }
+    } finally { for (const [k, d] of own) if (d) Object.defineProperty(window, k, d); else delete window[k]; for (const [k, v] of [["ptab", was.ptab], ["fold", was.fold], ["phHeads", was.heads], ["phKey", was.key], ["abwd", was.bw]]) if (v === undefined) delete ui[k]; else ui[k] = v; scrollX = 0; arrX = 0; fit(); F1(); }
+    setArrange(true); F1(); out.desk = !PHONE && TLW === (ui.arrNums ? 18 : 135) && !find("The whole song."); setArrange(was.arrange); F1();
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["phone", "foldClips", "foldMix", "unfold", "narrow", "heads", "narrowAgain", "tools", "zoom", "select", "songMap", "row", "mute", "map", "foldDev", "devBack", "bars", "barBack", "isoKey", "isoAll", "piano", "pianoKey", "isoAgain", "up", "down", "two", "slide", "one", "none", "left", "strip", "bend", "pianoBend", "pads", "used", "desk"];
+    out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.phone799Result = out; console.log("A PHONE HELD UPRIGHT page check", JSON.stringify(out));
+    return out;
+  },
   // An iPhone in Silent Mode hears the page (docs/M0-AUDIT.md 789): the page says that it plays; that it plays and records while the input is open or
   // asked for; and that it plays again once the input is refused or let go. A sound the browser paused goes on at the next touch. -> fdSelfTest.sound789Result
   sound789: async () => {
@@ -5316,15 +5361,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_tracktype", T, 1, 0); out.sampler = await till(() => sm().type === 1 && !!strip1()) && pbOf(T).why === "";
     send("w_tracktype", T, 2, 0); out.kit = await till(() => sm().type === 2) && pbOf(T).why === "Not on a kit" && !strip1(); send("w_tracktype", T, 3, 0); out.audio = await till(() => sm().type === 3) && pbOf(T).why === "Not on audio" && !strip1();
     // ---- the phone's SOUND page
-    send("w_tracktype", T, 0, 1); send("w_set", T, 0, 5, 0); await till(() => sm().type === 0 && !pbOf(T).on); select(T, C); keysLet();
+    send("w_tracktype", T, 0, 1); send("w_set", T, 0, 5, 0); await till(() => sm().type === 0 && !pbOf(T).on); select(T, C); keysLet(); const foldWas = ui.fold;
     try {
       for (const [k, v] of [["innerWidth", 393], ["innerHeight", 700]]) Object.defineProperty(window, k, { value: v, configurable: true, writable: true });
-      fit(); ui.ptab = 2; frame1(); frame1(); const flat = () => rowsOf().sort((a, b) => 0).flat(), a = names1(); out.phone = PHONE && !strip1() && a.length === 24;
-      press(hitOf("Pad bend: off")); out.phoneOn = await till(() => pbOf(T).on && !!strip1()) && heard() === "PAD BEND: ON. THE LEFT COLUMN BENDS."; const b = names1(), s = strip1(); out.phoneKeys = b.length === 21 && b.join() === a.slice(0, 21).join() && s.x < 3 && s.h > 80;
+      fit(); ui.ptab = 2; ui.fold = {}; frame1(); frame1(); const a = rowsOf(); out.phone = PHONE && !strip1() && a.length >= 1 && a.every((r) => r.length === 8);
+      press(hitOf("Pad bend: off")); out.phoneOn = await till(() => pbOf(T).on && !!strip1()) && heard() === "PAD BEND: ON. THE LEFT COLUMN BENDS."; const b = rowsOf(), s = strip1(); out.phoneKeys = b.length === a.length && b.every((r, i) => r.length === 7 && r.every((n, k) => n === a[i][k])) && s.x < 3 && s.h > 30;
       { const at = down(strip1(), -s.h / 4, 7), up = await till(() => Math.abs(live() - 0.75) < 0.07); ev("pointerup", at[0], at[1], 7); out.phoneBend = up && await till(rest, 600); }
       press(hitOf("Bend range: ")); await wait(30); frame1(); out.phoneRange = !!menu && menu.title === "BEND RANGE"; menu = null;
       send("w_tracktype", T, 2, 0); await till(() => sm().type === 2); out.phoneKit = !hitOf("Pad bend") && !strip1();
-    } finally { for (const [k, d] of own) if (d) Object.defineProperty(window, k, d); else delete window[k]; ui.ptab = tab; fit(); frame1(); }
+    } finally { for (const [k, d] of own) if (d) Object.defineProperty(window, k, d); else delete window[k]; ui.ptab = tab; ui.fold = foldWas; fit(); frame1(); }
     ui.keys = false; projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
     const want = ["fresh", "list", "on", "ranges", "range", "undoRange", "undoOn", "redo", "shift", "place", "chrom", "piano", "pianoSaid", "laySaid", "mouseUp", "mouseDown", "fingerUp", "fingerDown", "quiet", "end", "hangList", "hangTrack", "hangKeys", "hangOff", "hangBlur", "bendPlay", "playBend", "lane", "lock", "laneSaid", "laneDrawn", "cleared", "juneList", "june", "strum", "tanks", "sampler", "kit", "audio", "phone", "phoneOn", "phoneKeys", "phoneBend", "phoneRange", "phoneKit"];
     out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
@@ -5953,7 +5998,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790", "midiLet", "verb780"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790", "midiLet", "verb780", "phone799"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

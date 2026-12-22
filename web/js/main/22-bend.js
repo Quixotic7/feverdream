@@ -35,11 +35,11 @@ function pbRows(t, x, y, piano) {                     // the two values as rows 
   return [{ sep: true }, { label: "PAD BEND", on: b.on && !b.why, off: !!b.why, tip: b.why || pbTip(b, piano), pick: () => pbSet(t, !b.on) },
     { label: "BEND RANGE: " + b.range + " ST", off: !!b.never, tip: b.never || pbRangeTip(b), pick: () => setTimeout(() => pbRangeMenu(t, x, y), 0) }];
 }
-function phoneBend(y, h) {                              // the same two on the phone's SOUND page, over what plays the track. Returns the height they took
+function phoneBend(y, h, piano) {                       // the same two on the phone's SOUND page, over what plays the track. Returns the height they took
   const t = sel.t, b = pbOf(t);
   if (b.never || h < 46) return 0;                      // (a kit or an audio track has none; and what plays the track comes first)
   const w = W >> 1;
-  button(1, y, w - 2, 16, "PAD BEND " + (b.on ? "ON" : "OFF"), b.on && !b.why, { tip: pbTip(b) + (b.why ? "" : ". Tap to turn it " + (b.on ? "off" : "on")), click: () => (b.why ? say(b.why.toUpperCase() + ".") : pbSet(t, !b.on)) }, PBC[2]);
+  button(1, y, w - 2, 16, "PAD BEND " + (b.on ? "ON" : "OFF"), b.on && !b.why, { tip: pbTip(b, piano) + (b.why ? "" : ". Tap to turn it " + (b.on ? "off" : "on")), click: () => (b.why ? say(b.why.toUpperCase() + ".") : pbSet(t, !b.on)) }, PBC[2]);
   button(w + 1, y, W - w - 2, 16, "BEND RANGE " + b.range + " ST", false, { tip: pbRangeTip(b) + ". Tap to choose", click: () => pbRangeMenu(t, w + 1, y - 60) }, PBC[2]);
   return 20;
 }

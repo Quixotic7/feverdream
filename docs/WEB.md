@@ -321,9 +321,12 @@ project's: the browser lists them first, under YOUR PRESETS and YOUR KITS, in wh
 one or drag it to a track. A kit replaces the track's pads and cannot be undone, so it asks first. FILE > EXPORT
 YOUR PRESETS AND KITS makes one zip of them all, and TAKE IN PRESETS AND KITS reads one. EDIT > FORGET deletes one.
 
-**On a phone held upright** the page has its own layout: the transport, a row of tracks, a row of the chosen
-track's clips, and four pages along the bottom: CLIPS (every clip, the scenes and the mixer), ARRANGE, SOUND (the
-devices, sixteen steps, and pads or the notes of the key to play) and NOTES (the clip editor).
+**On a phone held upright** the page has its own layout: the transport, and four pages along the bottom. CLIPS has every
+clip, the scenes and the mixer. ARRANGE has the timeline, its tools in a row of their own, the whole song as a map to
+drag along, and the chosen track's buttons at the foot; the arrow over the tracks makes their names whole. SOUND has a
+map of the track's devices, the devices, the steps, and pads or keys: isomorphic or a piano, in the key or every note,
+played by as many fingers as you like. NOTES is the clip editor. A tap on a part's name folds it away and gives its room
+to the others.
 
 **Playing it.** The keys A to K, MIDI keyboards (under the MOVE button, where the browser has Web MIDI), record,
 a metronome, undo and redo for clip edits.
@@ -334,8 +337,8 @@ behind it (701). In a browser's tab, on the desk and on a phone nothing is diffe
 
 ## What is not there yet
 
-- A tablet layout of its own: a tablet gets the desk's layout, which works by touch. Touch plays one note at a
-  time, and the phone layout has no browser and no step-lock tabs.
+- A tablet layout of its own: a tablet gets the desk's layout, which works by touch. There touch plays one
+  note at a time (several beside the pitch bend's strip), and the phone layout has no browser and no step-lock tabs.
 - Stereo sounds (a sound is folded to one channel) and sounds longer than a minute. An audio track holds sixteen
   sounds. Automation beyond step locks.
 - Conditions, step functions and micro timing on a kit lane that runs on its own playhead. Chance and ratchet are
