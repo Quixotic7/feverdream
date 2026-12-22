@@ -187,6 +187,8 @@ void pad_down(int pad, int vel)
         strum_pad(t, pad);
         return;
     }
+    if (bk_front(pad))                                  /* BRACKISH, Shift + a pad: that tank in front, and nothing sounds (760) */
+        return;
     pitch = c_pad_pitch(t, pad);
     if (pitch < 0)
         return;
@@ -278,6 +280,7 @@ void pad_down(int pad, int vel)
         return;
     }
     C.padpitch[pad] = (int8_t)pitch, C.padtrk[pad] = (uint8_t)t;
+    C.bk_front[t] = 0;                                  /* (the tank struck is the one in front again) */
     cmd(FC_PAD, t, -1, pitch, vel, 0, 0);
     if (c_tumbling(t)) {                                /* under TUMBLE a pad played is a note dropped into the polygon: it holds twelve */
         char nm[8];

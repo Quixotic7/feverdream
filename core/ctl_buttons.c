@@ -308,6 +308,8 @@ static void on_cc(int cc, int v)
     case CC_JOG_CLICK:
         if (down)
             wheel_press();
+        else
+            bk_let_go();                                /* (BRACKISH's pages alone ask how long it was down: 760) */
         break;
     case CC_SHIFT:
         if (down) {
@@ -628,6 +630,8 @@ static void on_note(int n, int vel)
         C.toggle.used = 1;
     if (C.shift.down)
         C.shift.used = 1;
+    if (n < 8 && vel)
+        C.bk_at = 0;                                    /* (a knob in the hand: its card, not the last throw's: 760) */
     if (n >= N_PAD0 && n < N_PAD0 + 32) {
         if (c_arr() && (!C.ov || !vel)) {               /* the arranger: the map (M0-AUDIT 620); a pad let go under a list too */
             if (vel) arr_pad(n - N_PAD0, vel);
@@ -816,6 +820,8 @@ static void on_note(int n, int vel)
             volume_turn(0);
         else if (n == N_JOG_TOUCH && vel && C.mode == MODE_NOTE && !C.ov && P.t[C.trk].type == TY_SYNTH && P.t[C.trk].engine == EN_STRUM && P.t[C.trk].layout == LY_STRUM)
             strum_say(C.trk);                           /* STRUM's pads: the chord they fret (docs/DEVICES-PLAN.md 5.4) */
+        else if (n == N_JOG_TOUCH && vel && bk_touch_say())
+            ;                                           /* (BRACKISH: what is heard, 760) */
         else if (n == N_JOG_TOUCH && vel)
             say_view();
     }
@@ -1047,6 +1053,7 @@ void c_tick(uint32_t now)
                 say("Track %d, %s", C.bank * 4 + i + 1, P.t[C.bank * 4 + i].name);
         }
     }
+    bk_tick();
     pl_tick();
     if (C.back.down && !C.back.held && !C.back.used && now - C.back.t >= FD_HOLD_MS) {
         C.back.held = 1;
@@ -1126,7 +1133,7 @@ void c_describe(char *out, int cap)
     snprintf(out, (size_t)cap,
              "mode=%s trk=%d bank=%d dev=%d in=%d page=%d spage=%d play=%d rec=%d step=%d clip=%d pclip=%d loop=%d "
              "ov=%d mixer=%d trig=%d shift=%d nn=%d nl=%d la=%d len=%d pages=%d speed=%d feel=%d bpm=%.1f voices=%d "
-             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d snd=%s osel=%d prev=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d io=%d/%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d rts=%u/%d/%u ret=%d/%d tset=%d cur=%d toast=%s/%s mfx=%d%d%d%d moff=%d mods=%d%d%d%d%d%d%d%d modoff=%d nmap=%d mapv=%d zn=%d/%d/%d/%d/%d xp=%d bh=%d/%d/%d/%d/%d sxp=%d/%d/%d sxs=%d/%d/%d sxn=%d/%d/%d afol=%x rnew=%d rend=%d rlanes=%d recq=%d count=%d apos=%d batt=%d",
+             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d snd=%s osel=%d prev=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d io=%d/%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d rts=%u/%d/%u ret=%d/%d tset=%d cur=%d toast=%s/%s mfx=%d%d%d%d moff=%d mods=%d%d%d%d%d%d%d%d modoff=%d nmap=%d mapv=%d zn=%d/%d/%d/%d/%d xp=%d bh=%d/%d/%d/%d/%d sxp=%d/%d/%d sxs=%d/%d/%d sxn=%d/%d/%d afol=%x rnew=%d rend=%d rlanes=%d recq=%d count=%d apos=%d batt=%d bk=%d",
              C.mode == MODE_NOTE ? "note" : "session", C.trk + 1, C.bank, C.dev[C.trk], C.indev[C.trk],
              C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
              Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
@@ -1143,5 +1150,5 @@ void c_describe(char *out, int cap)
              T()->nzone, T()->zsel, (int)T()->zone[T()->zsel % FD_NZONE][ZF_LO], (int)T()->zone[T()->zsel % FD_NZONE][ZF_HI], (int)T()->zone[T()->zsel % FD_NZONE][ZF_ROOT],     /* ZONES: how many, the chosen one, its keys */
              (int)lroundf(md_expr(C.trk, XS_PRESS) * 127),      /* the hand's pressure on the chosen track (JUNE, docs/DEVICES-PLAN.md 5.1) */
              c_trk_clip()->nn, c_trk_clip()->nl, c_trk_clip()->len, c_trk_clip()->pages, Q.tr[C.trk].clip,      /* the chosen track's own clip, whatever the steps show: the track behind the strips (256) */
-             Q.sx[0].clip, Q.sx[1].clip, Q.sx[2].clip, Q.sxcur[0], Q.sxcur[1], Q.sxcur[2], m_sx_n(&P, 0), m_sx_n(&P, 1), m_sx_n(&P, 2), (unsigned)P.afol, q_rec_clip(C.trk), q_rec_ending(), P.rlanes, C.set_recq, C.set_count, Q.apos, fd_battery());     /* (afol: which follow their arrangement, 517) */     /* (.. and how many effects each holds: 264) */          /* the strips' playing clips, and the step each plays */
+             Q.sx[0].clip, Q.sx[1].clip, Q.sx[2].clip, Q.sxcur[0], Q.sxcur[1], Q.sxcur[2], m_sx_n(&P, 0), m_sx_n(&P, 1), m_sx_n(&P, 2), (unsigned)P.afol, q_rec_clip(C.trk), q_rec_ending(), P.rlanes, C.set_recq, C.set_count, Q.apos, fd_battery(), C.bk_front[C.trk]);     /* (bk: the tank brought to the front, 760) */     /* (afol: which follow their arrangement, 517) */     /* (.. and how many effects each holds: 264) */          /* the strips' playing clips, and the step each plays */
 }

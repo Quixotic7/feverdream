@@ -329,6 +329,7 @@ static void form_note(const tank_t *T, form_t *f, int note, int deep)  /* the pa
         f->w1 = q->run * q->run * M_PI / W * tanh(M_PI * h / W), f->w2 = q->run * q->run * 2 * M_PI / W * tanh(2 * M_PI * h / W);
     }
 }
+static tank_t LOOK;                                     /* (the tank looked at for a picture, a copy: too large for the stack of a small machine) */
 static const form_t *form(tank_t *T)
 {
     form_t *f = &T->sh;
@@ -336,9 +337,10 @@ static const form_t *form(tank_t *T)
     const int note = key(T), deep = T->held && cold_of(T) > 0.8;
     int i, k;
     if (memcmp(is, f->is, sizeof is) || !(f->asp > 0)) {
-        for (i = 0; i < NT && memcmp(is, T[i - T->i].sh.is, sizeof is); i++)
+        const int beside = T == &LOOK ? 0 : NT;         /* (a copy has no others beside it) */
+        for (i = 0; i < beside && memcmp(is, T[i - T->i].sh.is, sizeof is); i++)
             ;
-        if (i < NT && T[i - T->i].sh.asp > 0)           /* another tank is made of the same: as a rule all eight are */
+        if (i < beside && T[i - T->i].sh.asp > 0)           /* another tank is made of the same: as a rule all eight are */
             *f = T[i - T->i].sh;
         else {
             const mat_t *m = &MATS[(int)lroundf(V[BK_MATERIAL])];
@@ -2299,7 +2301,14 @@ static void tank_more(const brack_t *z, tank_t *T, float *o)
             b[3 * m] = z->bubs[i].x, b[3 * m + 1] = z->bubs[i].off > 0 ? 1 - (float)z->bubs[i].off / (float)(z->bubs[i].life > 1 ? z->bubs[i].life : 1) : 1, b[3 * m++ + 2] = z->bubs[i].off <= 0;
     b[-1] = (float)m;
 }
-static tank_t LOOK;                                     /* (the copy looked at; too large for the stack of a small machine) */
+void bk_modes(float shape, float r[NM], float g[NM])
+{
+    const double p = clamp(shape, 0, 1) * 4;
+    const int i = p >= 3 ? 3 : (int)p;
+    int k;
+    for (k = 0; k < NM; k++)
+        r[k] = (float)exp(lerp(log(SHAPES[i].r[k]), log(SHAPES[i + 1].r[k]), p - i)), g[k] = (float)lerp(SHAPES[i].g[k], SHAPES[i + 1].g[k], p - i);
+}
 int bk_view(int t, int front, float *o)
 {
     const brack_t *z;

@@ -19994,3 +19994,22 @@ Test: `big758` in the page's ordered run, at 1600 x 1000 and at 1180 x 820: open
 Nothing had to be built: slots 64 and 65 go over the socket as every effect's picture does, and `INST_ACT` as every command. Now it is tested.
 Test: `make host-test`, three checks. The two pictures as a socket brings them, read by the page's own `bkRead` and `bkReadAll`, with a tank held; a page that asks only for effects is sent no tanks; DICE, NUDGE and UNDO pressed on one client are on another that gets only changes, the whole project not sent again.
 By hand, once: a real page in a browser linked to a headless host, the large view open, DICE, NUDGE, UNDO, a tank and the key 0 by mouse and key, each seen by a second client. The page's self-tests do not run there: they would change the host's project, and the page refuses.
+
+## 760. BRACKISH on the Move: five pages, the wheel's press, and pads a column a tank
+
+`core/ctl_brackish.c` (what a hand does and what is said) and `core/brackish_pic.c` (the drawing, one ink, from the approved mockup: 5640 pictures drawn by both, four of them different, 16 dots in all, each an exact half rounded the other way).
+- **Pages** TANK, WATER, MOTION, LIFE, DICE: the tank at the left as the engine has it, what the page is about at its right, the eight sliders under them. A value that steps lock has a mark at its slider.
+- **The wheel's press inside them:** let go before 300 ms NUDGE, held DICE, at once. Turned, or its pages left while it is down: neither. A press at the chain goes in, as on every device, and its letting go is nothing. Shift and the press is the instrument's list, with KEEP THIS SOUND first in it while something thrown is heard: that is while it plays, since Stop clears it (755).
+- **Pictures in place of cards:** a knob touched, DICE and NUDGE. A knob touched or the wheel turned closes the last two.
+- **Pads, TANKS:** from the bottom TAP, SHAKE, FEED and DROP. Shift and a pad brings its tank to the front, silent, until one is struck.
+- With a step held a pad sounds as it goes on the step, playing or not, as on every synth.
+- Everything seen is said. A throw by a step is not. The wheel touched says what is heard: "Dice 809. Bounce, jellyfish".
+- In the list of layouts the upper three rows are drawn as pads. They are no notes of a scale, and a dot there means a note outside it.
+- `form()` looked for a tank of the same shape beside the copy that the picture is made from, past its end. A copy has none beside it now.
+A frame takes 18 to 27 microseconds on this computer, a SUB's page 7.
+Test: `tests/brackish760.txt`, in the simulator; 26 breakages of the code, each caught by it.
+
+## 761. A block of BRACKISH pressed again at once is taken off
+
+With a step chosen, DICE pressed twice quickly locked it twice. Whether the step has the lock was read from the knobs, which are a message behind the project's copy. It is read from the copy now, as the step's sign is.
+Found by `brack757` failing twice in 42 runs. The test now makes that moment every time: with the old line six of its checks fail, with the new one 28 of 28 runs pass.

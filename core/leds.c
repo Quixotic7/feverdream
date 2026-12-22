@@ -9,6 +9,7 @@
 #include "ctl.h"
 #include "strum.h"
 #include "evil.h"
+#include "brackish.h"
 
 static uint8_t white(int on) { return (uint8_t)(on ? 124 : 16); }
 
@@ -45,6 +46,47 @@ static uint8_t strum_led(int t, int pad)
             return C_WHITE;
         return r == 1 ? m_track_col(t) : r == 2 ? C_BLUE : C_AMBER;
     }
+}
+/* BRACKISH's pads (docs/BRACKISH-SPEC.md 7.4, docs/M0-AUDIT.md 760), a column a tank. The bottom row its note: the track's
+ * colour, dim; bright while the tank rings; white while it is held. The rows above, shaken, fed and dropped, have a colour
+ * each that no palette has (tank_rgb), and are white while they are pressed. A step held: what is on it, white */
+static int tank_white(int t, int pad)
+{
+    const int pitch = c_pad_pitch(t, pad);
+    int hs[16], idx[FD_CHORD], n, i;
+    if (C.padpitch[pad] >= 0)
+        return 1;
+    if (!c_held_steps(hs))
+        return 0;
+    n = m_step_notes(c_clip(), hs[0], idx);
+    for (i = 0; i < n && c_clip()->n[idx[i]].pitch != pitch; i++)
+        ;
+    return i < n;
+}
+static uint8_t tank_led(int t, int pad)
+{
+    static float loud[BK_NT], held[BK_NT];
+    static uint32_t at;
+    int i;
+    if (at != C.now) {                                  /* (its numbers read once a pass over the pads) */
+        const float *v = c_bk_view(t);
+        for (i = 0; i < BK_NT; i++)
+            held[i] = v ? v[BKV_TANKS + i * BK_VBRIEF + 1] : 0, loud[i] = v ? v[BKV_TANKS + i * BK_VBRIEF + 2] : 0;
+        at = C.now;
+    }
+    if (pad > 7)
+        return C_WHITE;
+    return c_pad_pitch(t, pad) < 0 ? C_OFF : tank_white(t, pad) || held[pad] > 0 ? C_WHITE : loud[pad] > 0.01f ? m_track_col(t) : m_track_dim(t);
+}
+static int tank_rgb(int pad, int rgb[3])
+{
+    static const uint8_t ROW[3][3] = { { 48, 19, 33 }, { 48, 24, 8 }, { 48, 42, 9 } };      /* SHAKE, FEED, DROP */
+    int i;
+    if ((C.ov && C.ov != OV_LAYOUT) || C.sampling || C.grab || C.mode != MODE_NOTE || c_loop_mode() || !c_tanks(C.trk) || pad < 8 || tank_white(C.trk, pad))
+        return 0;
+    for (i = 0; i < 3; i++)
+        rgb[i] = ROW[pad / 8 - 1][i];
+    return 1;
 }
 /* the page list (docs/mockups/move-screen 24): the mark white; a device there dim grey, a page in the track's colour, dim */
 static void pages_led(int pad)
@@ -192,6 +234,8 @@ static uint8_t pad_led(int pad, int blink)
     }
     if (k->type == TY_SYNTH && k->engine == EN_STRUM && k->layout == LY_STRUM)
         return strum_led(t, pad);
+    if (c_tanks(t))
+        return tank_led(t, pad);
     pitch = c_pad_pitch(t, pad);
     if (pitch < 0)
         return C_OFF;
@@ -748,7 +792,7 @@ void leds_update(uint32_t now)
             led_send(0, N_PAD0 + i, c_stut_held(i) ? C_WHITE : on ? m_track_col(C.trk) : m_track_dim(C.trk));
             continue;
         }
-        if (kit_pad_rgb(i, now, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);
+        if (kit_pad_rgb(i, now, rgb) || tank_rgb(i, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);
         else lo_send(N_PAD0 + i, pad_led(i, blink));
     }
     for (i = 0; i < 16; i++) {
@@ -797,6 +841,12 @@ void leds_update(uint32_t now)
         if (c_idle(&g, 0)) {                            /* a knob that does nothing as things stand: lit, at its dimmest */
             if (menu) led_rgb(1, CC_KNOB1 + i, MB[0] / 6, MB[0] / 2, MB[0]);
             else led_send(1, CC_KNOB1 + i, LV[0]);
+            continue;
+        }
+        if (!menu && g.dv == DV_SOUND && !g.trig && c_brackish(g.track) && g.p->id == BK_ONHIT) {     /* BRACKISH's ON HIT: dark, or the colour of what it does: NUDGE, DICE, UNDO (760) */
+            static const uint8_t HIT[4][3] = { { 0, 0, 0 }, { 242, 210, 46 }, { 240, 122, 40 }, { 42, 127, 255 } };
+            const uint8_t *q = HIT[(int)lroundf(c_target_get(&g)) & 3];
+            led_rgb(1, CC_KNOB1 + i, q[0], q[1], q[2]);
             continue;
         }
         v = par_norm(g.p, c_target_get(&g));

@@ -16,6 +16,8 @@
 #include "elasti.h"
 #include "strum.h"
 #include "evil.h"
+#include "brackish.h"
+#include "brackish_pic.h"
 
 #define XL(s, x, y, t) g_text(s, x, y, t, 1, 4)
 #define LG(s, x, y, t) g_text(s, x, y, t, 1, 2)
@@ -821,6 +823,9 @@ static void level_meter(gfx *s, int t, float v)        /* a track's meter, live,
 }
 
 static int dv_focus(gfx *s);                            /* a knob touched or turned: the device page's own card (below) */
+static int bk_page(gfx *s, int t, int idx);             /* BRACKISH's pages, .. */
+static void bk_focus(gfx *s, const fd_target *g, float raw, const char *num, const char *unit);    /* .. a knob of it touched, .. */
+static int bk_card(gfx *s);                             /* .. and DICE or NUDGE by hand (below) */
 static int draw_enc(gfx *s) { return dv_focus(s); }
 
 /* the page turned while a knob is touched: its header and its name (and the strip, ui_draw), for 0.6 s; then the card again */
@@ -2603,7 +2608,7 @@ static void dv_page(gfx *s, int t, const fd_dev *d, int steps)
         snprintf(b, sizeof b, "%d STEP%s", n, n == 1 ? "" : "S");
         g_textc(s, 64, 18, a, 1, 2);
         g_textc(s, 64, 38, b, 1, 2);
-    } else if (!dv_basics(s, t, C.dev[t], idx))
+    } else if (!bk_page(s, t, idx) && !dv_basics(s, t, C.dev[t], idx))
         dv_icons(s);
 }
 /* a value in the small face at twice its size, ending at `right` if right > 0, else beginning at x: whole if it fits
@@ -2681,6 +2686,10 @@ static int dv_focus(gfx *s)
         unit[0] = 0;
     c_tone_pair(&g, num, sp);
     c_route_text(&g, num, sp);
+    if (!g.trig && !C.mapv && g.dv == DV_SOUND && c_brackish(g.track)) {      /* BRACKISH: a picture in place of the card (760) */
+        bk_focus(s, &g, raw, num, unit);
+        return 1;
+    }
     g_fill(s, 0, 0, GW, 9, 1);
     {
         int hs[16];
@@ -2975,6 +2984,190 @@ static void draw_strum(gfx *s)
         g_text(s, 104 - g_textw(nm, 1), IN_Y + 5, nm, 1, 1);
     }
     corner(s);
+}
+/* ------------------------------------------------------------------ BRACKISH (docs/BRACKISH-SPEC.md 7, docs/M0-AUDIT.md 760)
+ * The approved mockup's screens (docs/mockups/brackish/panels.js, moveScreen). A page: the tank at the left as it is now,
+ * what the page is about at its right, the eight sliders under them */
+#define BK_TUMBLE 420u                                  /* a die tumbles so long, in ms, .. */
+#define BK_SHOWN 1500u                                  /* .. and what came up shows until then */
+static double bk_secs(void) { return (double)C.now / 1000.0; }
+static int bk_face(int count, uint32_t age) { return 1 + (count * 5 + (age < BK_TUMBLE ? (int)(age * 24u / 1000u) * 2 : 0)) % 6; }
+static int bk_hop(int high, uint32_t age) { return age < BK_TUMBLE ? (int)lroundf((float)high * sinf(3.14159265f * (float)age / (float)BK_TUMBLE)) : 0; }
+/* what steps have done, as it is seen: when the last did it (0: not since this track was shown), and how many times */
+static uint32_t bk_did(int t, const float *v, int *count)
+{
+    static int trk = -1, n;
+    static uint32_t at, id;
+    if (trk != t || id != P.t[t].id_src || (int)v[BKV_DID] < n)
+        trk = t, id = P.t[t].id_src, n = (int)v[BKV_DID], at = 0;
+    else if ((int)v[BKV_DID] != n)
+        n = (int)v[BKV_DID], at = C.now ? C.now : 1;
+    *count = n;
+    return at;
+}
+static int bk_locked(int t, int id)                     /* steps of the chosen clip lock that value; while steps are held, one of those does */
+{
+    const fd_clip *c = c_clip();
+    int hs[16], n = c_held_steps(hs), i, j;
+    for (i = 0; i < c->nl; i++) {
+        if (c->l[i].inst != P.t[t].id_src || c->l[i].param != id)
+            continue;
+        for (j = 0; j < n && hs[j] != c->l[i].step; j++)
+            ;
+        if (!n || j < n)
+            return 1;
+    }
+    return 0;
+}
+static int bk_page(gfx *s, int t, int idx)
+{
+    const float *v = c_bk_view(t), *T;
+    int i, x, n;
+    uint32_t at;
+    if (!v || !c_brackish(t) || C.dev[t] != DV_SOUND || C.trig_view)
+        return 0;
+    T = v + BKV_WHOLE;
+    at = bk_did(t, v, &n);
+    bk_ink(s, v, 0, 9, 62, 33, idx == 2 ? 14 : 18, bk_secs());
+    if (idx == 4) {                                     /* DICE: the die, which tumbles as a step throws it, and the number that came up, or what else the step did */
+        static const char *const DID[] = { "", "NUDGE", "", "UNDO", "" };
+        const uint32_t age = at ? C.now - at : 9999u;
+        char b[8] = "";
+        bk_die(s, 80, 9 - bk_hop(6, age), bk_face(n, age));
+        if (age < BK_SHOWN && v[BKV_WHAT] != BKA_DICE) snprintf(b, sizeof b, "%s", DID[(int)v[BKV_WHAT] % 5]);
+        else if (v[BKV_SIDE] > 0) snprintf(b, sizeof b, "%d", (int)v[BKV_SIDE] - 1);
+        g_text(s, 96 - (g_textw(b, 2) >> 1), 45, b, 1, 2);
+    } else if (idx == 2) {                              /* MOTION: one movement, where the stones land and where it is now */
+        const float *m = T + BK_VTANK;
+        for (x = 66; x < 126; x += 2)
+            g_set(s, x, 39, 1);
+        for (i = 0; i < (int)m[0] && i < BK_VMARKS; i++) {
+            const int h = (int)lroundf(m[2 + 2 * i] * 26) < 3 ? 3 : (int)lroundf(m[2 + 2 * i] * 26);
+            g_fill(s, (int)lroundf(66 + m[1 + 2 * i] * 58), 39 - h, 2, h, 1);
+        }
+        if (T[BKT_A] != 0)
+            g_vl(s, (int)lroundf(66 + T[BKT_P] * 59), 11, 30, 1);
+    } else if (idx == 3) {                              /* LIFE: the eight tanks, how loud each is, and a dot over one where a creature knocks */
+        for (i = 0; i < BK_NT; i++) {
+            const float *b = v + BKV_TANKS + i * BK_VBRIEF;
+            const int h = (int)lroundf(fminf(1, b[2] * 1.6f) * 22);
+            int y;
+            x = 66 + i * 15 / 2;
+            g_hl(s, x, 39, 6, 1);
+            for (y = 0; y < h; y += 2)
+                g_hl(s, x, 37 - y, 6, 1);
+            if (b[5] < 0.15f)
+                g_fill(s, x + 1, 12, 2, 2, 1);
+        }
+    } else {                                            /* TANK: its eight modes, as high as they ring. WATER: as the ear hears them, a dot where each would be without it */
+        float r[8], g[8];
+        bk_modes(T[BKT_SHAPE], r, g);
+        for (i = 0; i < 8; i++) {
+            const float dry = g[i] * fminf(1, 0.25f + T[BKT_LOUD] * 2), deep = 1 / sqrtf(1 + powf(261.6f * r[i] / T[BKT_FC], 4));
+            const int h = (int)lroundf(28 * dry * (idx ? deep : 1));
+            x = (int)lroundf(66 + fminf(1, log2f(r[i]) / log2f(9)) * 57);
+            g_fill(s, x, 40 - (h < 1 ? 1 : h), 3, h < 1 ? 1 : h, 1);
+            if (idx)
+                g_set(s, x + 1, 40 - (int)lroundf(28 * dry), 1);
+        }
+        for (x = 66; x < 126; x += 3)
+            g_set(s, x, 41, 1);
+    }
+    dv_strip(s);
+    for (i = 0; i < 8; i++) {                           /* a value steps lock in this clip: a mark at its slider */
+        fd_target g;
+        if (c_target(i, &g) && bk_locked(t, g.p->id)) {
+            const int cx = i * 16 + (i >= 4 ? 1 : 0) + 7, cap = 43 + 14 - (int)lroundf(dv_clamp(par_norm(g.p, c_target_get(&g)), 0, 1) * 14);
+            g_fill(s, cx + 6, cap + 1, 2, 2, 1);
+        }
+    }
+    return 1;
+}
+/* a strip lit across the screen with a word in it, dark: 15 high at the top, 16 at the bottom */
+static void bk_name(gfx *s, const char *w)
+{
+    g_fill(s, 0, 0, GW, 15, 1);
+    g_text(s, 2, 1, w, 0, 2);
+}
+static void bk_under(gfx *s, const char *w)
+{
+    const int k = g_textw(w, 2) > GW - 4 ? 1 : 2;
+    g_fill(s, 0, 48, GW, 16, 1);
+    g_textc(s, 64, k == 2 ? 49 : 53, w, 0, k);
+}
+/* the tank across the screen between the two strips; id 0 and over: with that value of it as v has it, a step's own while one is held */
+static void bk_wide(gfx *s, int t, int id, float to)
+{
+    static const int8_t AT[BK_NP] = { [BK_SHAPE] = BKT_SHAPE + 1, [BK_WATER] = BKT_WATER + 1, [BK_LIQUID] = BKT_LIQUID + 1, [BK_MATERIAL] = BKT_MATERIAL + 1, [BK_CREATURE] = BKT_CREATURE + 1, [BK_HEAT] = BKT_HEAT + 1,
+                                      [BK_CRACK] = BKT_CRACK + 1, [BK_EARX] = BKT_EARX + 1, [BK_EARY] = BKT_EARY + 1, [BK_STONES] = BKT_STONES + 1 };
+    static float w[BK_VIEW];
+    const float *v = c_bk_view(t);
+    if (!v)
+        return;
+    memcpy(w, v, sizeof w);
+    if (id >= 0 && id < BK_NP && AT[id])
+        w[BKV_WHOLE + AT[id] - 1] = to;
+    bk_ink(s, w, 0, 16, 128, 31, 17, bk_secs());
+}
+/* a knob touched or turned: its name, the tank as the value changes it, the value. CREATURE is the creature, as large as
+ * the screen lets it be; ON HIT a die, a die that shakes, or an arrow back */
+static void bk_focus(gfx *s, const fd_target *g, float raw, const char *num, const char *unit)
+{
+    char b[28];
+    const int id = g->p->id, k = (int)lroundf(raw);
+    snprintf(b, sizeof b, "%.10s", c_par_label(g));
+    bk_name(s, b);
+    if (bk_locked(g->track, id)) {
+        static const uint8_t DIAMOND[5] = { 4, 14, 31, 14, 4 };
+        int i, j;
+        for (j = 0; j < 5; j++)
+            for (i = 0; i < 5; i++)
+                if (DIAMOND[j] >> i & 1)
+                    g_set(s, 120 + i, 5 + j, 0);
+    }
+    if (id == BK_ONHIT && k > 0) {
+        if (k == BKA_UNDO) bk_back(s, 48, 16);
+        else bk_die(s, 48, 14, k == BKA_DICE ? 5 : 3);
+        if (k == BKA_NUDGE) {
+            int d;
+            for (d = -1; d <= 1; d += 2)
+                g_fill(s, 64 + d * 18 - (d < 0 ? 2 : 0), 25, 2, 12, 1), g_fill(s, 64 + d * 23 - (d < 0 ? 2 : 0), 21, 2, 20, 1);
+        }
+    } else if (id == BK_CREATURE && k > 0)
+        bk_beast(s, k, 16, 31, bk_secs());
+    else
+        bk_wide(s, g->track, id, raw);
+    snprintf(b, sizeof b, "%s%s", num, unit);
+    bk_under(s, b);
+}
+/* DICE or NUDGE by hand: it tumbles, then what lives in the tank it made, or the tank and how it moves; a nudge says how many values went */
+static int bk_card(gfx *s)
+{
+    const int t = C.bk_t;
+    const uint32_t age = C.now - C.bk_at;
+    const fd_dev *d;
+    int k;
+    char b[16];
+    if (!C.bk_at || age >= BK_SHOWN || C.mode != MODE_NOTE || C.trk != t || !c_brackish(t) || !C.indev[t] || C.dev[t] != DV_SOUND || C.trig_view)
+        return 0;
+    bk_name(s, C.bk_act == BKA_DICE ? "DICE" : "NUDGE");
+    if (age < BK_TUMBLE) {
+        bk_die(s, 48 + ((int)(age * 24u / 1000u) % 2 ? 2 : -2), 24 - bk_hop(8, age), bk_face(C.bk_count, age));
+        return 1;
+    }
+    d = c_dev_at(t, DV_SOUND);
+    if (C.bk_act == BKA_NUDGE) {
+        bk_wide(s, t, -1, 0);
+        snprintf(b, sizeof b, "%d MOVED", C.bk_n);
+    } else if ((k = (int)lroundf(P.t[t].synth[BK_CREATURE])) > 0) {
+        bk_beast(s, k, 16, 31, bk_secs());
+        snprintf(b, sizeof b, "%s", dev_param(d, BK_CREATURE)->choices[k]);
+    } else {
+        bk_wide(s, t, -1, 0);
+        snprintf(b, sizeof b, "%s", dev_param(d, BK_MOTION)->choices[(int)lroundf(P.t[t].synth[BK_MOTION])]);
+    }
+    bk_under(s, b);
+    return 1;
 }
 /* EVIL GENIUS's OWN, on its PAL page (docs/DEVICES-PLAN.md 5.5): its sixteen steps large, a bar each up or down from
  * the middle (a pitch by its semitones, two octaves the full height), the steps past LENGTH dotted, the LOOP step
@@ -4755,6 +4948,8 @@ void ui_draw(gfx *s, uint32_t now)
         track_pop(s, C.tpop_trk);
         return;
     }
+    if (bk_card(s))                                     /* BRACKISH's DICE or NUDGE: what came up (760) */
+        return;
     if (C.pop == POP_ENC && C.now < C.pflash_until && C.mode == MODE_NOTE && C.indev[C.trk]) {
         page_flash(s);                                  /* the wheel turned under a touched knob: the page, briefly */
         page_strip_now(s);
@@ -4988,7 +5183,10 @@ void ui_words(char *out, int cap)
     if (c_held_steps(hs)) {
         step_text(c_clip(), hs[0], b, sizeof b);
         step_facts(c_clip(), hs[0], f, sizeof f);
-        snprintf(out, (size_t)cap, "Step %d: %s %s", hs[0] % 16 + 1, b, f);
+        if (c_bk_step(t, hs[0]))                        /* BRACKISH: what the step does as it plays comes first (760) */
+            c_bk_step_say(hs[0], 1, (float)c_bk_step(t, hs[0]), out, cap), snprintf(out + strlen(out), (size_t)cap - strlen(out), ". %s %s", b, f);
+        else
+            snprintf(out, (size_t)cap, "Step %d: %s %s", hs[0] % 16 + 1, b, f);
         return;
     }
     if (c_macs()) {
@@ -5110,7 +5308,13 @@ void ui_words(char *out, int cap)
         snprintf(out, (size_t)cap, "%s, sound, %s. Press to choose a sound", d->say, k->dname[0] ? k->dname : ev_preset_name(k->preset));
     else if (C.page[t][C.dev[t]] < 0)
         snprintf(out, (size_t)cap, "%s, sample, %s", d->say, d_sample_name(t, k->type == TY_KIT ? m_cur_slot(k) : 0));
-    else if (c_pad_page(t))
+    else if (c_brackish(t) && C.dev[t] == DV_SOUND) {  /* its page, its name, and on DICE what every note does to it (760) */
+        const int pg = C.page[t][DV_SOUND], hit = (int)lroundf(k->synth[BK_ONHIT]) & 3;
+        size_t i;
+        snprintf(f, sizeof f, "%s", d->page[pg].name);
+        for (i = 0; f[i]; i++) f[i] = (char)tolower((unsigned char)f[i]);
+        snprintf(out, (size_t)cap, "%s, %s, page %d of %d. %s%s%s", d->say, f, pg + 1, d->npage, c_bk_title(t, b, sizeof b), pg == 4 ? ". On hit, " : "", pg == 4 ? (const char *[]){ "off", "nudge", "dice", "undo" }[hit] : "");
+    } else if (c_pad_page(t))
         snprintf(out, (size_t)cap, "Pad %d, %s. Its level, pan, sends, way in and choke group. Page %d of %d", (k->pad_sel & (FD_NPAD - 1)) + 1,
                  c_pad_name(t, k->pad_sel), C.page[t][C.dev[t]] + 1, d->npage);
     else if (c_lay_page(t))

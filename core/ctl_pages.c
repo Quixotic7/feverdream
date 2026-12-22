@@ -4,6 +4,7 @@
 /* The control layer (core/ctl_core.c), its part: the page list on a held Capture, the loop, steps in Note Mode.
  * What the parts share is in core/ctl_int.h */
 #include "ctl_int.h"
+#include "brackish.h"
 
 /* ------------------------------------------------------------------ the page list on a held Capture */
 /* docs/mockups/move-screen 22 to 26 (docs/M0-AUDIT.md 214). The top row of pads is eight fixed places: MACROS, SEQ, the sound, four
@@ -1053,6 +1054,7 @@ void ov_press(void)
         if (what == SH_SRC) ov_open(OV_SRC);
         else if (what == SH_ZADD) ov_open(OV_BROWSE);
         else if (what == SH_ZDEL) zone_remove();
+        else if (what == SH_KEEP) bk_do(BKA_KEEP);
         else if (what == SH_LOADP) lib_open(0, -1);
         else if (what == SH_SAVEP) lib_save(0, -1);
         else if (what == SH_LOADK) lib_open(1, -1);

@@ -260,6 +260,11 @@ typedef struct {
     float rp_v0, rp_v1;                 /* the arranger's pads down, a bit a pad: white while pressed */
     char arr_card[3][16];               /* POP_ARR: the card's name, its value, and its picture (AC_*) in [2][0] */
     int ntap;
+    /* BRACKISH (docs/M0-AUDIT.md 760, core/ctl_brackish.c): the tank its pictures show, 1 to 8, 0 the one struck last; and what a hand did to it last,
+     * BKA_*: when, on which track, the side or how many values it moved, how many times yet. (jogc: the wheel pressed inside its pages) */
+    uint8_t bk_front[FD_NT], bk_act, bk_t;
+    uint32_t bk_at;
+    int bk_n, bk_count;
 } fd_ctl;
 
 extern fd_ctl C;
@@ -267,6 +272,13 @@ extern fd_ctl C;
 typedef struct { int track, dv; const fd_dev *d; const fd_param *p; int trig; } fd_target;
 
 int c_shift(void);
+int c_brackish(int t);                          /* track t's instrument is BRACKISH, and with its own pads; its numbers; something thrown by a step is heard; its name as it is said (ctl_brackish.c, 760) */
+int c_tanks(int t);
+const float *c_bk_view(int t);
+int c_bk_thrown(int t);
+const char *c_bk_title(int t, char *out, int cap);
+int c_bk_step(int t, int step);
+void c_bk_step_say(int step, int n, float v, char *out, int cap);
 int c_clip_has(int t, int c);                   /* 1: that slot holds a clip: something in it, or made and named with nothing in it yet (570) */
 int c_clip_full(int t, int c);                  /* 1: a clip with something in it */
 int c_ret_page(int bus);                        /* the page of its values a return's effect shows */

@@ -38,7 +38,7 @@ void proj_show(const char *folder, char *out, int cap)
 }
 /* A device's sheet (6.8), as far as it is built: what can be kept of the device under the wheel, and brought back */
 /* (the sheet's own words, 6.8: Load, Save As. Each fits the list's line at its full size) */
-static const char *const SH_NAME[SH_N] = { "PAD SOUND", "LOAD", "SAVE AS", "LOAD KIT", "SAVE KIT", "LOAD RACK", "SAVE RACK", "SAVE FX RACK", "MACROS", "RANDOM", "HAND MAP", "MACRO MAP", "COPY", "PASTE", "ADD SOUND", "REMOVE ZONE" };
+static const char *const SH_NAME[SH_N] = { "PAD SOUND", "LOAD", "SAVE AS", "LOAD KIT", "SAVE KIT", "LOAD RACK", "SAVE RACK", "SAVE FX RACK", "MACROS", "RANDOM", "HAND MAP", "MACRO MAP", "COPY", "PASTE", "ADD SOUND", "REMOVE ZONE", "KEEP THIS SOUND" };
 /* Tools (Shift + Step 13, docs/M0-AUDIT.md 89): what has no button and is no edit of a clip, for the chosen pad or sound */
 const char *const PT_NAME[PT_N] = { "BAKE", "BAKE NEW", "TRIM", "NORMALIZE" };
 static const char *const PF_CURVE[3] = { "SOFT", "LINEAR", "HARD" }, *const PF_SENS[3] = { "LOW", "MEDIUM", "HIGH" };
@@ -656,6 +656,8 @@ void ov_say(void)
         say("Save effects rack: this track's audio effects with its macros and modulators, kept as an effects rack of yours");
     else if (C.ov == OV_LIB && C.lib_fxat >= 0 && C.ov_sel >= C.lib_fxat)
         say("%s, an effects rack", C.browse[C.ov_sel % NBROWSE]);
+    else if (C.ov == OV_SHEET && C.sheet[C.ov_sel % 16] == SH_KEEP)
+        say("Keep this sound: what a step has thrown becomes your own");
     else if (C.ov == OV_SHEET && C.sheet[C.ov_sel % 16] >= SH_ZADD) {    /* ZONES' own */
         char zn[40];
         if (C.sheet[C.ov_sel % 16] == SH_ZADD) say("Add sound: a sound file as a new zone");
@@ -1094,6 +1096,8 @@ void ov_open(int ov)
     }       /* .. and its presets: loaded, saved; and itself, copied and pasted (docs/M0-AUDIT.md 127) */
     case OV_SHEET:                                      /* a synth's presets; a kit's pad and the kit itself */
         C.ov_n = 0;
+        if (c_bk_thrown(C.trk))                         /* BRACKISH: what a step has thrown, kept as the player's own; only while something is thrown (760) */
+            C.sheet[C.ov_n++] = SH_KEEP;
         if (is_zones(C.trk))                            /* ZONES: a sound as a new zone, and the chosen zone taken out (docs/DEVICES-PLAN.md 4) */
             C.sheet[C.ov_n++] = SH_ZADD, C.sheet[C.ov_n++] = SH_ZDEL;
         if (T()->type == TY_SYNTH)                      /* and its chains: the synth with the track's effects (docs/M0-AUDIT.md 139) */

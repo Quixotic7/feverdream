@@ -247,6 +247,7 @@ void wheel_turn(int d)
 {
     const int t = C.trk;
     int hs[16], nh, ht, hp, i;
+    bk_turned();
     if (C.ov == OV_PAGES) {
         pl_turn(d);
         return;
@@ -714,6 +715,8 @@ void wheel_press(void)
         say_view();
         return;
     }
+    if (bk_press())                                     /* BRACKISH: NUDGE as it is let go, DICE as it is held, its list with Shift (760) */
+        return;
     if (C.dev[t] == DV_MIX && C.page[t][DV_MIX] == 1) { /* ROUTES: the places its sound goes, or with the notes knob touched, its notes; several at once (docs/M0-AUDIT.md 137) */
         fd_target g;
         C.rt_notes = k < 8 && c_target(k, &g) && g.p->id == RT_NOTES;
