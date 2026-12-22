@@ -5066,7 +5066,7 @@ void ui_words(char *out, int cap)
     const int t = C.trk;
     const fd_track *k = &P.t[t];
     const fd_dev *d = c_dev(t);
-    char b[48], f[48];
+    char b[128], f[48];                                 /* (b: eight of BRACKISH's notes said whole, "Shake tank 1, .." 762) */
     int hs[16];
     if (C.ov == OV_TEMPO) { snprintf(out, (size_t)cap, "Tempo: %.1f", (double)P.bpm); return; }
     if (c_sx_trig() && !C.ov) { snprintf(out, (size_t)cap, "%s, trig page", SP_SAY_STRIP(c_lo() - FD_NT)); return; }     /* a strip's, as a track's (256) */

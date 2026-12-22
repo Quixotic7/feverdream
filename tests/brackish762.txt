@@ -222,6 +222,31 @@ hold 5 400
 said Step 5: Shake tank 2, Feed tank 3, Drop tank 8, C3
 note 20 0
 wait 200
+hold 6 400              # eight on one step, all a step holds: each said whole
+pad 9 100
+pad 9 0
+pad 10 100
+pad 10 0
+pad 11 100
+pad 11 0
+pad 12 100
+pad 12 0
+pad 13 100
+pad 13 0
+pad 14 100
+pad 14 0
+pad 15 100
+pad 15 0
+pad 16 100
+pad 16 0
+wait 1200
+expect nn=12
+note 21 0
+wait 200
+hold 6 400
+said Step 6: Shake tank 1, Shake tank 2, Shake tank 3, Shake tank 4, Shake tank 5, Shake tank 6, Shake tank 7, Shake tank 8
+note 21 0
+wait 200
 
 # ---- a tool that works on one row of notes says whose; a pad under TUMBLE what it dropped in; MONITOR what was played
 pad 10 100
