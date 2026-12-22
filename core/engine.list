@@ -18,6 +18,7 @@ core/quartet.c
 core/waves.c
 core/strum.c
 core/evil.c
+core/brackish.c
 core/tone.c
 core/tone_voice.c
 core/tone_pool.c

@@ -5,6 +5,7 @@
  * and touch views, the encoders, the locks, the words and the project file are all read from these. */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "core.h"
@@ -15,6 +16,7 @@
 #include "waves.h"
 #include "strum.h"
 #include "evil.h"
+#include "brackish.h"
 #include "elasti_fx.h"
 #include "device.h"
 
@@ -35,7 +37,7 @@ static const char *const RATIOS[] = { "0.5", "1", "2", "3", "4", "5", "6", "7", 
 static const char *const DWAVES[] = { "SINE", "TRI", "SQUARE", "METAL" };
 static const char *const FTYPES[] = { "LOW", "BAND", "HIGH", "NOTCH" };
 static const char *const DTIMES[] = { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2", "1 BAR", "2 BAR" };      /* (on to two bars, as the other delays go: docs/mockups/fx/NOTES.md) */
-const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK", "MULTI", "FM TONE", "ELASTICAT", "ZONES", "JUNE", "QUARTET", "WAVES", "STRUM", "EVIL GENIUS" };
+const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK", "MULTI", "FM TONE", "ELASTICAT", "ZONES", "JUNE", "QUARTET", "WAVES", "STRUM", "EVIL GENIUS", "BRACKISH" };
 const char *const FD_ZT_NAME[ZT_N] = { "STACK", "VELOCITY", "ROUND ROBIN", "RANDOM", "CYCLE" };
 const char *const FD_ZF_NAME[ZF_N] = { "LOW", "HIGH", "ROOT", "VEL LOW", "VEL HIGH", "GROUP", "WHEN", "LOOP", "TUNE", "LEVEL", "PAN", "START", "END", "LOOP START", "LOOP END" };
 const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS", "PULSE GATE", "DELAY", "REVERB", "LOFI",
@@ -589,6 +591,11 @@ static const fd_page ST_PAGE[] = {
     { "OWN TUNING", 6, { ST_OWN0, ST_OWN0 + 1, ST_OWN0 + 2, ST_OWN0 + 3, ST_OWN0 + 4, ST_OWN0 + 5 } },
 };
 static const fd_dev STRUM_DEV = { "STRUM", "Strum", ST_PAR, ST_NP, ST_PAGE, 4, 1 };     /* (its front item: the strings, ringing, and the chord) */
+/* BRACKISH (docs/M0-AUDIT.md 750, 751): eight tanks of water. Its values, their words and its pages are the approved mockup's,
+ * in brackish_tab.h */
+#define BK_TAB_VALUES
+#include "brackish_tab.h"
+static const fd_dev BRACKISH_DEV = { "BRACKISH", "Brackish", BK_PAR, BK_NP, BK_PAGE, 5, 0 };
 /* EVIL GENIUS (docs/DEVICES-PLAN.md 5.5): a whole SID chip a voice, with three PAL modulators. Its lists are evil.h's */
 static const char *const EV_OFFONW[] = { "OFF", "ON" };
 static const char *const EV_CHIPW[] = { "6581", "8580" };
@@ -1574,6 +1581,7 @@ static const fd_devtype TYPES[] = {
     { DT_WAVES, 1, CAT_INSTRUMENT, &WAVES_DEV, 1, 0, 0, 1, 2, 6, 1, EN_WAVES, "waves", 0, 0, 0 },        /* fd-bench on the Move: 134 us with eight keys as it comes, 301 us (10.4 % of a block) at its worst; six voices, 16 readers */
     { DT_STRUM, 1, CAT_INSTRUMENT, &STRUM_DEV, 1, 0, 0, 1, 2, 6, 1, EN_STRUM, "strum", 0, 0, ST_BLOB },        /* fd-bench on the Move: 45 us as it comes, 55 us (1.9 % of a block) at its worst, the whole instrument */
     { DT_EVIL, 1, CAT_INSTRUMENT, &EVIL_DEV, 1, 0, 0, 1, 2, EV_NV, 1, EN_EVIL, "evil", 0, 0, EV_BLOB },        /* fd-bench on the Move: 130 us with eight keys as it comes, 162 us (5.6 % of a block) at its worst, every chip on */
+    { DT_BRACKISH, 1, CAT_INSTRUMENT, &BRACKISH_DEV, 1, 0, 0, 1, 2, 8, 1, EN_BRACKISH, "brackish", 0, 0, BK_BLOB },     /* (its cost is a guess: not yet measured on the Move) */
     { DT_TONE, 1, CAT_INSTRUMENT, &TONE_DEV, 1, 0, 0, 1, 3, 8, 1, EN_TONE, "tone", 0, 0, 0 },          /* (its cost is a guess: not yet measured on the Move) */
     { DT_ELASTI, 1, CAT_INSTRUMENT, &ELASTI_DEV, 1, 0, 0, 1, 3, 9, 1, EN_ELASTI, "elasti", 0, 0, 0 },    /* (its cost is a guess: not yet measured on the Move) */
     { DT_SAMPLER, 4, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0, 0, 0 },
@@ -1841,7 +1849,7 @@ const fd_dev *dev_tumble(void) { return &TUM_DEV; }
 static const fd_dev NOSRC_DEV = { "ADD DEVICE", "No instrument yet", 0, 0, 0, 0, 0 };  /* an empty track's place for one (docs/M0-AUDIT.md 93) */
 const fd_dev *dev_loop(void) { return &LOOP_DEV; }
 int r_is_engine(int e) { return (e >= 0 && e < EN_N) || EXT_ENGINE(e); }
-const fd_devtype *r_type_engine(int engine) { return EXT_ENGINE(engine) ? &EXT[engine - EN_N] : r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : engine == EN_MULTI ? DT_MULTI : engine == EN_ZONES ? DT_ZONES : engine == EN_TONE ? DT_TONE : engine == EN_ELASTI ? DT_ELASTI : engine == EN_JUNE ? DT_JUNE : engine == EN_QUARTET ? DT_QUARTET : engine == EN_WAVES ? DT_WAVES : engine == EN_STRUM ? DT_STRUM : engine == EN_EVIL ? DT_EVIL : DT_SUB); }
+const fd_devtype *r_type_engine(int engine) { return EXT_ENGINE(engine) ? &EXT[engine - EN_N] : r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : engine == EN_MULTI ? DT_MULTI : engine == EN_ZONES ? DT_ZONES : engine == EN_TONE ? DT_TONE : engine == EN_ELASTI ? DT_ELASTI : engine == EN_JUNE ? DT_JUNE : engine == EN_QUARTET ? DT_QUARTET : engine == EN_WAVES ? DT_WAVES : engine == EN_STRUM ? DT_STRUM : engine == EN_EVIL ? DT_EVIL : engine == EN_BRACKISH ? DT_BRACKISH : DT_SUB); }
 
 /* an engine's or an effect's first values, from its table: what m_engine_set and m_insert_set start from */
 void dev_defaults(const fd_dev *d, float *out, int cap)
@@ -1851,7 +1859,7 @@ void dev_defaults(const fd_dev *d, float *out, int cap)
         if (d->par[i].id < cap)
             out[d->par[i].id] = d->par[i].def;
 }
-const fd_dev *dev_engine(int engine) { tn_setup(), el_setup(); return EXT_ENGINE(engine) ? &EXTDEV[engine - EN_N] : engine == EN_FM ? &FM_DEV : engine == EN_PLUCK ? &PL_DEV : engine == EN_MULTI ? &MULTI_DEV : engine == EN_ZONES ? &ZONES_DEV : engine == EN_TONE ? &TONE_DEV : engine == EN_ELASTI ? &ELASTI_DEV : engine == EN_JUNE ? &JUNE_DEV : engine == EN_QUARTET ? &QUARTET_DEV : engine == EN_WAVES ? &WAVES_DEV : engine == EN_STRUM ? &STRUM_DEV : engine == EN_EVIL ? &EVIL_DEV : &SYN_DEV; }
+const fd_dev *dev_engine(int engine) { tn_setup(), el_setup(); return EXT_ENGINE(engine) ? &EXTDEV[engine - EN_N] : engine == EN_FM ? &FM_DEV : engine == EN_PLUCK ? &PL_DEV : engine == EN_MULTI ? &MULTI_DEV : engine == EN_ZONES ? &ZONES_DEV : engine == EN_TONE ? &TONE_DEV : engine == EN_ELASTI ? &ELASTI_DEV : engine == EN_JUNE ? &JUNE_DEV : engine == EN_QUARTET ? &QUARTET_DEV : engine == EN_WAVES ? &WAVES_DEV : engine == EN_STRUM ? &STRUM_DEV : engine == EN_EVIL ? &EVIL_DEV : engine == EN_BRACKISH ? &BRACKISH_DEV : &SYN_DEV; }
 const fd_dev *dev_insert(int kind) { return kind >= IN_N && kind < IN_N + g_next ? &EXTDEV[kind - IN_N] : kind >= IN_ECF && kind < IN_UTIL ? &ECF_DEV[kind - IN_ECF] : &INS_DEV[kind < 0 || kind >= IN_N ? 0 : kind]; }
 const fd_dev *dev_drum(void) { return &DR_DEV; }
 const fd_dev *dev_fx(int dv) { return dv == DV_DELAY ? &DELAY_DEV : dv == DV_REVERB ? &REVERB_DEV : dv == DV_CHORUS ? &CHORUS_DEV : dv == DV_MASTER ? &MASTER_DEV : &NONE_DEV; }
@@ -2138,6 +2146,76 @@ static const char *ev_say(const fd_param *p, int i)
     return 0;
 }
 
+/* BRACKISH's lists, said as words and not spelt: "Creature: goldfish", "Speed: one half". A part of a beat ("1/16") is said as it is written */
+static const char *bk_say(const fd_param *p, int i)
+{
+    static const char *const *const LIST[] = { BK_MATERIAL_W, BK_LIQUID_W, BK_MOTION_W, BK_STONES_W, BK_CREATURE_W, BK_NOTES_W, BK_GRID_W, BK_ONHIT_W };
+    static const char *const SPEED[] = { "one quarter", "one half", "one times", "two times", "four times" };
+    static char b[16];
+    size_t k;
+    if (p->choices == BK_SPEED_W)
+        return SPEED[i];
+    for (k = 0; k < sizeof LIST / sizeof LIST[0]; k++)
+        if (p->choices == LIST[k]) {
+            const char *w = p->choices[i];
+            int j;
+            if (*w >= '0' && *w <= '9')
+                return 0;
+            for (j = 0; w[j] && j < (int)sizeof b - 1; j++)
+                b[j] = w[j] >= 'A' && w[j] <= 'Z' ? (char)(w[j] + 32) : w[j];
+            b[j] = 0;
+            return b;
+        }
+    return 0;
+}
+/* .. and its values that slide and yet say words, as the mockup's (tests/brackish/values.js), number for number */
+static int half_up(double x) { return (int)floor(x + 0.5); }
+static void bk_text(const fd_param *p, float v, char *num, char *spoken)
+{
+    static const char *const SHAPE[5] = { "TUBE", "BOWL", "BELL", "DISH", "SLAB" }, *const SHAPE_SAY[5] = { "tube", "bowl", "bell", "dish", "slab" };
+    const char *w = "", *s = "";
+    char a[24];
+    int n;
+    switch (p->unit) {
+    case U_BSHAPE: {
+        const double at = (double)v * 4;
+        const int i = half_up(at) < 0 ? 0 : half_up(at) > 4 ? 4 : half_up(at), d = half_up((at - i) * 100), off = d > -6 && d < 6;
+        snprintf(num, 16, "%s%s", SHAPE[i], off ? "" : d > 0 ? "+" : "-");
+        snprintf(spoken, 64, "%s: %s%s", p->name, SHAPE_SAY[i], off ? "" : d > 0 ? ", a little more" : ", a little less");
+        return;
+    }
+    case U_BHARD:
+        w = v < 0.2f ? "FINGER" : v < 0.5f ? "MALLET" : v < 0.8f ? "STICK" : "NAIL", s = v < 0.2f ? "finger" : v < 0.5f ? "mallet" : v < 0.8f ? "stick" : "nail";
+        break;
+    case U_BHEAT:
+        w = v < 0.03f ? "FROZEN" : v < 0.3f ? "ICY" : v < 0.44f ? "COLD" : v < 0.56f ? "ROOM" : v < 0.75f ? "WARM" : v < 0.93f ? "HOT" : "BOILING";
+        s = v < 0.03f ? "frozen" : v < 0.3f ? "icy" : v < 0.44f ? "cold" : v < 0.56f ? "room" : v < 0.75f ? "warm" : v < 0.93f ? "hot" : "boiling";
+        break;
+    case U_BEAR:
+    case U_BTILT:
+        n = half_up(fabs((double)v - 0.5) * 200);
+        if (p->unit == U_BEAR ? v >= 0.44f && v <= 0.56f : fabsf(v - 0.5f) < 0.02f) {
+            w = p->unit == U_BEAR ? "MIDDLE" : "LEVEL", s = p->unit == U_BEAR ? "middle" : "level";
+            break;
+        }
+        snprintf(num, 16, "%c%d", v < 0.5f ? 'L' : 'R', n);
+        snprintf(spoken, 64, "%s: %s %d", p->name, v < 0.5f ? "left" : "right", n);
+        return;
+    default:                                            /* U_BRIP: how many tanks a strike runs on, up the scale or down */
+        n = (int)lroundf(v);
+        if (!n) {
+            w = "OFF", s = "off";
+            break;
+        }
+        snprintf(num, 16, "%s %d", n > 0 ? "UP" : "DOWN", abs(n));
+        snprintf(a, sizeof a, "%s %d tank%s", n > 0 ? "up" : "down", abs(n), abs(n) == 1 ? "" : "s");
+        snprintf(spoken, 64, "%s: %s", p->name, a);
+        return;
+    }
+    snprintf(num, 16, "%s", w);
+    snprintf(spoken, 64, "%s: %s", p->name, s);
+}
+
 void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
 {
     const float r = par_real(p, v);
@@ -2154,6 +2232,8 @@ void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
             snprintf(spoken, 64, "%s: %s", p->name, FD_SPEED_SAY[i & 7]);
         else if (i >= 0 && i <= (int)p->max && ev_say(p, i))
             snprintf(spoken, 64, "%s: %s", p->name, ev_say(p, i));
+        else if (i >= 0 && i <= (int)p->max && bk_say(p, i))
+            snprintf(spoken, 64, "%s: %s", p->name, bk_say(p, i));
         else
             snprintf(spoken, 64, "%s: %s", p->name, num);
         return;
@@ -2276,6 +2356,13 @@ void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
         if (r < 9.95f && num[strlen(num) - 1] == '0')
             num[strlen(num) - 2] = 0;
         snprintf(spoken, 64, "%s: times %s", p->name, num + 1);
+        break;
+    case U_BOCT:
+        snprintf(num, 16, i ? "%+d" : "%d", i);
+        snprintf(spoken, 64, "%s: %d", p->name, i);
+        break;
+    case U_BSHAPE: case U_BHARD: case U_BHEAT: case U_BEAR: case U_BTILT: case U_BRIP:
+        bk_text(p, v, num, spoken);
         break;
     case U_X:
         snprintf(num, 16, "%d", i), strcpy(unit, "X");

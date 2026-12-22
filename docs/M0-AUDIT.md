@@ -19901,3 +19901,14 @@ Test: `whole743`; seen with a song of 118 bars at 1600 by 1000 and 1100 by 760.
 BRACKISH is a new instrument: eight tanks of water with creatures in them. Its sound was approved as a model in JavaScript, played by the owner. That model is kept as it was approved in `tests/brackish/` and is never edited:
 `tank.js` (the sound), `values.js` (33 values, 17 presets) and `throw.js` (the dice). `ref.mjs` beside them plays 118 cases as the engine is to play them and compares the engine's sound with them.
 `tests/brackish-tables.mjs` makes the engine's tables of values, words, pages, presets and dice from those files, into `core/brackish_tab.h`; with `--check` it says whether that file is still what it makes.
+
+## 751. BRACKISH: what the engine, the commands and the file know of it (silent)
+
+The instrument is there, without its sound yet: type 45, engine `EN_BRACKISH`, five pages of eight values (33 in all, by id: never renumber), 17 presets. `core/brackish.h` says what everything reads.
+- **Words.** SHAPE, HARD, HEAT, EAR X, TILT, RIPPLE and OCTAVE have units of their own (`U_BSHAPE` to `U_BOCT`), so a lane, a macro, the Move and the page all say TUBE+, MALLET, ICY, R94, L40, UP 3, +1. The engine's and the page's words are set against the approved mockup's at 19,051 places.
+- **Its notes.** 0 to 7 shake a tank, 8 to 15 feed it, 16 to 23 lift and drop it; from 24 a tank is struck. The pad layout TANKS (`LY_TANKS`) is a column a tank, those four rows from the bottom. It comes with the instrument and goes with it, as STRUM's does (`m_engine_layout`).
+- **Its name.** Beside its values it keeps two numbers: the dice's side and one, and the nudges since. `bk_title` makes the name of them: the player's own, else DICE 417, else the preset's, then +2. A name given, by hand or by a preset, makes both 0.
+- **Its picture.** Two slots of an effect's picture, 64 (449 numbers: what is heard, the eight tanks, the one in front whole) and 65 (all eight whole). An older page never asks for them; another instrument answers nothing.
+- **`INST_ACT`, 143.** NUDGE, DICE, UNDO, KEEP. As yet it refuses what it cannot do and does nothing else.
+- **ON HIT is always a step's own** (`m_own_steps`). A lane that plays by itself puts its value again on every step, which would throw the dice on every one. So LANE_MODE, a lane on the timeline and a macro are refused, a turn of it while Record is on is written as TRIG, and a file with such a lane opens with it TRIG.
+`same-test` leaves BRACKISH out until it sounds. Tests: `make brackish-test` (in `check`), and in `web-test` the page's words.

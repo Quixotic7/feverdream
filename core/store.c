@@ -1732,6 +1732,18 @@ static void locks_fix(fd_project *p)
 /* A mapping read from a file is held to what one made here may be (review B6): a source that is there, a device on
  * the track, a value that turns smoothly, no two of a kind on one value, no more than four modulators on one. What
  * fails is left out, as a mapping onto a device taken away is. */
+/* .. and a lane that plays by itself of a value that works on its own steps only: a step's again (m_own_steps, 751) */
+static void lmodes_fix(fd_project *p)
+{
+    int t, c, i;
+    for (t = 0; t < FD_NT; t++)
+        for (c = 0; c < FD_NCA; c++) {
+            fd_clip *q = &p->t[t].clip[c];
+            for (i = q->nlm - 1; i >= 0; i--)
+                if (m_own_steps(p, t, q->lm[i].inst, q->lm[i].param))
+                    m_lmode_set(q, q->lm[i].inst, q->lm[i].param, LANE_TRIG);
+        }
+}
 static void maps_fix(fd_project *p)
 {
     int t, i, j;
@@ -2213,6 +2225,7 @@ static int parse(fd_project *p, char *text, long sz)
         migrate_v1(p);
     locks_fix(p);
     maps_fix(p);
+    lmodes_fix(p);
     for (t = 0; t < 3; t++)                             /* (a strip's mapping onto a device it has not: let go, as a track's: 248) */
         m_map_prune(p, FD_NT + t);
     if (!jget(root, "dw"))                              /* a file from before DRY/WET: brought over once, to sound the same (docs/M0-AUDIT.md 233) */

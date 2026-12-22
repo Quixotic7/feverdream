@@ -15,6 +15,7 @@
 #include "core.h"
 #include "elasti.h"
 #include "evil.h"
+#include "brackish.h"
 #include "multi.h"
 
 char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t *n);      /* store.c */
@@ -1674,6 +1675,12 @@ void fd_cmd_finish(fd_prep *p)
 }
 void el_settle(void);
 void wv_settle(void);
+/* a name given to what a BRACKISH holds, by hand or by a preset: it is no longer a throw of the dice, nor so many nudges from one (751) */
+static void bk_named(fd_track *k)
+{
+    if (k->type == TY_SYNTH && k->engine == EN_BRACKISH)
+        memset(k->sblob, 0, sizeof k->sblob[0] * BK_BLOB);
+}
 int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 {
     fd_prep p;
@@ -3116,6 +3123,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_PAD:
         if (k->d > 0 && k->b > 0 && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_STRUM)
             st_pick_at(t, k->d);                        /* (a string clicked on the page: picked where it was clicked) */
+        if (k->d > 0 && k->b > 0 && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_BRACKISH)
+            bk_place_at(t, k->d);                       /* (.. and a tank: struck where it was clicked) */
         q_pad(t, k->a, k->b);
         if (Q.rec && Q.playing && Q.tr[t].clip >= 0)    /* it was written into the playing clip */
             touch_clip(t, Q.tr[t].clip);
@@ -3720,6 +3729,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (g_prep->has_blob && ty->blob)            /* its data beside its values: STRUM's edited shapes (docs/DEVICES-PLAN.md 1.1.2) */
                 memcpy(P.t[t].sblob, g_prep->pblob, sizeof P.t[t].sblob);
             snprintf(P.t[t].dname, sizeof P.t[t].dname, "%s", g_prep->pname);     /* the synth goes by its preset's name */
+            bk_named(&P.t[t]);
             if (ty->kind == EN_ELASTI && g_prep->ppath[0]) {            /* ELASTICAT's preset names the sound it reads, as a sampler's does (docs/M0-AUDIT.md 110) */
                 snprintf(P.t[t].slot[0].path, sizeof P.t[t].slot[0].path, "%s", g_prep->ppath);
                 fd_host_slot_sound(t, 0);
@@ -4317,9 +4327,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_DEVICE_NAME:                                /* (docs/M0-AUDIT.md 64) */
         if (P.t[t].type == TY_AUDIO)
             return refuse(r, "An audio track's player has no name of its own");
-        if (blob && nblob > 0)
+        if (blob && nblob > 0) {
             name_from(P.t[t].dname, sizeof P.t[t].dname, blob, nblob);
-        else
+            bk_named(&P.t[t]);
+        } else
             P.t[t].dname[0] = 0;
         touch_track(t);
         break;
@@ -4975,7 +4986,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 if (!m_lock_set(&tr->clip[lc], ls, inst, k->a, v))
                     ok = refuse(r, "That clip has no room for another lock");
                 else if (live) {                        /* recorded as it is turned: heard now, and the device's own value comes back when the hand lets go */
-                    if (m_lmode_get(&tr->clip[lc], inst, k->a) == LANE_TRIG)     /* a move written down plays by itself: in a line, or a value that moves in steps held (core.h, LANE_*) */
+                    if (m_lmode_get(&tr->clip[lc], inst, k->a) == LANE_TRIG && !m_own_steps(&P, t, inst, k->a))     /* a move written down plays by itself: in a line, or a value that moves in steps held (core.h, LANE_*) */
                         m_lmode_set(&tr->clip[lc], inst, k->a, p->kind == K_CONT ? LANE_GLIDE : LANE_HOLD);
                     rl_hold(t, inst, k->a, dev_get(t, dv, k->a));
                     dev_set(t, dv, k->a, v);
@@ -5053,12 +5064,23 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return 0;
         break;
     }
+    case FC_INST_ACT:                                   /* (docs/M0-AUDIT.md 751) */
+        if (P.t[t].type != TY_SYNTH || P.t[t].engine != EN_BRACKISH)
+            return refuse(r, "Only a BRACKISH has dice to throw");
+        if (k->a < BKA_NUDGE || k->a > BKA_KEEP)
+            return refuse(r, "No such thing to do to it");
+        if (k->b >= (k->a == BKA_DICE ? BK_SIDES : BK_SEEDS))
+            return refuse(r, k->a == BKA_DICE ? "The dice have 1024 sides, 0 to 1023" : "A nudge is 0 to 999999");
+        r->result = 0;                                  /* (nothing to do as yet: it is silent) */
+        break;
     case FC_LANE_MODE: {
         fd_clip *cl = SXCL(t, c);                       /* (a strip's too, 266) */
         if (k->b < 0 || k->b >= LANE_NWAY)
             return refuse(r, "No such way for a lane to play");
         if ((SXT(t) ? k->d == 0 : k->d <= 0) || k->a < 0 || k->a > 255)     /* (a strip's MIX is named 0xFFFFFF00 + s, a number below 0: 271) */
             return refuse(r, "Name the lane's device and its value");
+        if (k->b != LANE_TRIG && m_own_steps(&P, t, (uint32_t)k->d, k->a))
+            return refuse(r, M_OWN_STEPS);
         edit(k, t, c);
         if (!m_lmode_set(cl, (uint32_t)k->d, k->a, k->b))
             return refuse(r, "Sixteen lanes of that clip already play by themselves");

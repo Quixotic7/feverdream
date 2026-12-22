@@ -515,7 +515,8 @@ static const char *lay_words(int t, int lay)
              : lay == LK_LAYERS ? "16 pads on the left, and the chosen pad's layers on the right"
              : lay == LK_PITCH ? "16 pads on the left, and the chosen pad at 16 pitches on the right, a semitone a pad. Plus and Minus move them an octave"
              : "16 pads on the left, and the chosen pad at 16 strengths on the right";
-    return lay == LY_STRUM ? "Six strings along the bottom, Mute All and Strum All at its ends. Above, chords on the scale: triad, seventh, sus. Last column: open, capo down, up"
+    return lay == LY_TANKS ? "Eight tanks, a column each. From the bottom: tap, shake, feed and drop. Press tap harder to rub"
+         : lay == LY_STRUM ? "Six strings along the bottom, Mute All and Strum All at its ends. Above, chords on the scale: triad, seventh, sus. Last column: open, capo down, up"
          : lay == LY_CHROM ? "Isomorphic, every semitone: a pad a semitone, a row a fourth"
          : lay == LY_KEYS ? "Two keyboards, one over the other: white keys with the black keys above them"
          : lay == LY_OCT4 ? "Four octaves in key: a row an octave of the scale"
@@ -1002,12 +1003,12 @@ void ov_open(int ov)
         break;
     }
     case OV_LAYOUT: {                                   /* the layouts this kind of track has, in the owner's order. It opens on the one the track has */
-        static const uint8_t KIT[4] = { LK_PITCH, LK_VEL, LK_LAYERS, LK_BOTH }, KEYS[5] = { LY_INKEY, LY_CHROM, LY_KEYS, LY_OCT4, LY_STRUM };
-        const int kit = T()->type == TY_KIT, strum = T()->type == TY_SYNTH && T()->engine == EN_STRUM;
+        static const uint8_t KIT[4] = { LK_PITCH, LK_VEL, LK_LAYERS, LK_BOTH }, KEYS[4] = { LY_INKEY, LY_CHROM, LY_KEYS, LY_OCT4 };
+        const int kit = T()->type == TY_KIT, own = T()->type != TY_SYNTH ? -1 : T()->engine == EN_STRUM ? LY_STRUM : T()->engine == EN_BRACKISH ? LY_TANKS : -1;
         int i;
-        C.ov_n = strum ? 5 : 4, C.lay_was = kit ? (T()->layout < LK_N ? T()->layout : LK_VEL) : T()->layout % LY_N;    /* (STRUM's own layout, for STRUM alone) */
+        C.ov_n = own >= 0 ? 5 : 4, C.lay_was = kit ? (T()->layout < LK_N ? T()->layout : LK_VEL) : T()->layout % LY_N;    /* (STRUM's own layout, for STRUM alone, and BRACKISH's for it) */
         for (i = 0; i < C.ov_n; i++) {
-            C.lay_row[i] = kit ? KIT[i] : KEYS[i];
+            C.lay_row[i] = kit ? KIT[i] : i < 4 ? KEYS[i] : (uint8_t)own;
             if (C.lay_row[i] == C.lay_was)
                 C.ov_sel = i;
         }

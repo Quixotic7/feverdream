@@ -383,6 +383,12 @@ static void session(void)
     /* an ELASTICAT, and the line after its first slice moved by hand (docs/M0-AUDIT.md 116) */
     C(FC_ENGINE, 1, -1, EN_ELASTI, 0, 0, 0);
     C(FC_EL_CUT, 1, -1, 0, 0, 0, 0.1f);
+    /* a BRACKISH, thrown, nudged, taken back and kept (docs/M0-AUDIT.md 751) */
+    C(FC_ENGINE, 3, -1, EN_BRACKISH, 0, 0, 0);
+    C(FC_INST_ACT, 3, -1, 2, 417, 0, 0);
+    C(FC_INST_ACT, 3, -1, 1, 88, 0, 0);
+    C(FC_INST_ACT, 3, -1, 3, 0, 0, 0);
+    C(FC_INST_ACT, 3, -1, 4, 0, 0, 0);
     /* a clip held and pasted, as the page's copy and paste by the keys (docs/PAGE-CLIPS-SPEC.md 2, docs/M0-AUDIT.md 366) */
     C(FC_CLIP_HOLD, 2, 0, 0, 0, 0, 0);
     C(FC_CLIP_PUT, 2, 13, 0, 0, 0, 0);

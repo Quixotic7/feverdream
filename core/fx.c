@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "brackish.h"
 #include "cmd.h"
 #include "core.h"
 #include "device.h"
@@ -2376,6 +2377,11 @@ const float *x_fx_view(int t, int s, int n)
     const fx_at *q;
     const float *p;
     int i;
+    if (s == BK_SLOT || s == BK_SLOT_ALL) {             /* no effect: a BRACKISH's own picture, asked for as theirs are (docs/M0-AUDIT.md 751) */
+        i = t < 0 || t >= FD_NT ? 0 : s == BK_SLOT ? bk_view(t, n, v + 1) : bk_view_all(t, v + 1);
+        v[0] = (float)i;
+        return i ? v : 0;
+    }
     if (!(q = pic_at(t, s, 0, 0)))
         return 0;
     v[0] = 0;

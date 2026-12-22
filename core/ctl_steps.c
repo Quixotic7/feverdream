@@ -317,6 +317,10 @@ int c_pad_pitch(int t, int pad)
     }
     if (k->layout == LY_STRUM && k->type == TY_SYNTH && k->engine == EN_STRUM)        /* STRUM's strings: the bottom row; the rows above are its chords (c_strum_pad) */
         return r ? -1 : c == 0 ? STP_MUTE : c == 7 ? STP_ALL : STP_S1 + c - 1;
+    if (k->layout == LY_TANKS && k->type == TY_SYNTH && k->engine == EN_BRACKISH) {      /* BRACKISH's: a column a tank, from the bottom struck at its own note, shaken, fed, dropped (brackish.h, BKN_*) */
+        p = r ? (r - 1) * 8 + c : 60 + 12 * k->oct + m_t_scale_pitch(k, c);
+        return p > 127 ? -1 : p;
+    }
     switch (k->layout) {
     case LY_CHROM: p = 36 + 12 * k->oct + m_t_root(k) + c + 5 * r; break;
     case LY_KEYS:

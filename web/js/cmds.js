@@ -193,6 +193,7 @@ export const CALLS = {
   w_midictl: ["MIDI_CTL", (ch) => F(-1, -1, ch)],         // the control channel, 1..16
   // what the hand does to a track, moved from the page: src 1 the pitch wheel (a half: at rest), 2 the mod wheel, 3 pressure
   w_elcut: ["EL_CUT", (t, i, v, how = 0) => F(t, -1, i, how, 0, v)],      // how 1: a new line at v, one more slice; 2: line i taken out      // an ELASTICAT's slice line i put at v along the loop; v 0: back where the count puts it; i -1: all of them
+  w_instact: ["INST_ACT", (t, act, b = -1) => F(t, -1, act, b)],         // a BRACKISH changed as a whole: act 1 NUDGE (b its seed), 2 DICE (b its side), 3 UNDO, 4 KEEP; b under 0: the engine picks
   w_expr: ["EXPR", (t, src, v) => F(t, -1, src, 0, 0, v)],
   // A mapping (docs/M0-AUDIT.md 80): value param of the device inst, in layer 0 random, 1 expression, 2 a kit's macro, from source src.
   // what: 0 how far (v; made if it was not there, and none at all takes it away), 1 a macro's MIN, 2 its MAX, 3 on (v 1) or off, 4 take it away, 5 a random source both ways (v 1) or one

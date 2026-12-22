@@ -16,6 +16,7 @@ import { chainOf, fxRackText, kitKind, kitOf, libraryFrom, libraryZip, merge, pr
 import { bundle, refsOf, unbundle, wavFloat, wavRead } from "./js/bundle.js";
 import { hsName } from "./js/harmon.js";
 import { pickPoint, Rope, REACH } from "./js/qtpatch.js";
+import { VALUES as BRACKISH } from "../tests/brackish/values.js";
 
 const wasm = new WebAssembly.Module(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fd.wasm")));
 const BAR = 689;                                        // blocks of 128 in a bar at 120 beats a minute, near enough
@@ -356,6 +357,15 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
     }
   }
   ok("the page words every value of every device as the core does", !bad && n > 400, bad || n + " values of " + cat.types.length + " kinds of device");
+  {   // BRACKISH's words are the approved mockup's, every value at each place it can stand (751)
+    const y = cat.types.find((q) => q.name === "BRACKISH");
+    let wrong = "", tried = 0;
+    for (const q of y ? BRACKISH : []) {
+      const mine = y.params.find((p) => p.id === q.id), at = q.kind === "cont" ? Array.from({ length: 998 }, (_, i) => i / 997) : Array.from({ length: q.max - q.min + 1 }, (_, i) => q.min + i);
+      for (const v of q.key === "speed" ? [] : at) { tried++; const a = words(cat, mine, v).replace(" %", "%"), b = q.say(v); if (a !== b) wrong = wrong || q.label + " at " + v + ": the page '" + a + "', the mockup '" + b + "'"; }
+    }
+    ok("the page words BRACKISH's values as the approved mockup does", !wrong && tried > 19000, wrong || tried + " places");
+  }
   const m = x.model(), ids = [];
   for (const k of m.tracks) for (const d of k.devices) ids.push(d.id);
   for (const d of m.devices) ids.push(d.id);

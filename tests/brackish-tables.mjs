@@ -16,7 +16,7 @@ if (dice.length !== 2048) throw new Error("the dice's table is " + dice.length +
 const f = (x) => { const s = String(+(+x).toFixed(6)); return s + (/[.e]/.test(s) ? "f" : ""); }, str = (s) => '"' + s.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"', WIDE = 116;
 const list = (a, pad = "    ") => { const L = [""]; for (const w of a) { if (L[L.length - 1] && (pad + L[L.length - 1] + w).length > WIDE) L.push(""); L[L.length - 1] += (L[L.length - 1] ? " " : "") + w + ","; } return L.map((s) => pad + s).join("\n"); };
 // a value's unit (core/core.h): the words it is said in, each a function of values.js; the rest are a percentage or a plain number
-const UNIT = { shape: "U_BSHAPE", hard: "U_BHARD", heat: "U_BHEAT", earx: "U_BEAR", tilt: "U_BTILT", ripple: "U_BRIP" }, PIC = { octave: "PIC_OCTAVE", level: "PIC_LEVEL", spread: "PIC_PAN" };
+const UNIT = { shape: "U_BSHAPE", hard: "U_BHARD", heat: "U_BHEAT", earx: "U_BEAR", tilt: "U_BTILT", ripple: "U_BRIP", octave: "U_BOCT" }, PIC = { octave: "PIC_OCTAVE", level: "PIC_LEVEL", spread: "PIC_PAN" };
 const WORDS = { material: "MATERIAL", liquid: "LIQUID", motion: "MOTION", speed: "SPEED", stones: "STONES", rtime: "RTIME", creature: "CREATURE", notes: "NOTES", grid: "GRID", onhit: "ONHIT" };
 const speeds = ["1/4X", "1/2X", "1X", "2X", "4X"], words = (q) => (q.key === "speed" ? speeds : q.words);      // SPEED is a choice of five; its length in beats is said where MOTION is known
 const row = (q) => {

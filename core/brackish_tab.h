@@ -65,7 +65,7 @@ static const fd_param BK_PAR[BK_NP] = {
     { BK_NERVES, "Nerves", "NERVES", K_CONT, 0, 100, 0.5f, 0, U_PCT, PIC_BAR, PF_LOCK, 0 },
     { BK_NOTES, "Notes", "NOTES", K_CHOICE, 0, 2, 2, 0, 0, PIC_BAR, PF_LOCK, BK_NOTES_W },
     { BK_GRID, "Grid", "GRID", K_CHOICE, 0, 6, 0, 0, 0, PIC_BAR, PF_LOCK, BK_GRID_W },
-    { BK_OCTAVE, "Octave", "OCTAVE", K_INT, -2, 2, 0, 0, 0, PIC_OCTAVE, PF_LOCK, 0 },
+    { BK_OCTAVE, "Octave", "OCTAVE", K_INT, -2, 2, 0, 0, U_BOCT, PIC_OCTAVE, PF_LOCK, 0 },
     { BK_SPREAD, "Spread", "SPREAD", K_CONT, 0, 100, 0.6f, 0, U_PCT, PIC_PAN, PF_LOCK, 0 },
     { BK_LEVEL, "Level", "LEVEL", K_CONT, 0, 100, 0.6f, 0, U_PCT, PIC_LEVEL, PF_LOCK, 0 },
     { BK_ONHIT, "On hit", "ON HIT", K_CHOICE, 0, 3, 0, 0, 0, PIC_BAR, PF_LOCK, BK_ONHIT_W },

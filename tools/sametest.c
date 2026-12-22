@@ -57,7 +57,7 @@ int main(int argc, char **argv)
     }
     for (e = 0; e < EN_N; e++) {                        /* (MULTI, ELASTICAT and ZONES play a sound they are given: none here) */
         char cmd[600];
-        if (e == EN_MULTI || e == EN_ELASTI || e == EN_ZONES)
+        if (e == EN_MULTI || e == EN_ELASTI || e == EN_ZONES || e == EN_BRACKISH)     /* (BRACKISH: silent until its sound is in) */
             continue;
         snprintf(cmd, sizeof cmd, "%s %d", argv[0], e);
         fflush(stdout);
