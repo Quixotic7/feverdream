@@ -7,6 +7,7 @@
  *
  *   fd-brackishtest --cases DIR    every DIR/<name>.txt (tests/brackish/ref.mjs cases DIR) played on the class itself, into DIR/<name>.f32
  *   fd-brackishtest --same DIR     the same, set beside the DIR/<name>.f32 there are: the build with -DBK_PLAIN against the other
+ *   fd-brackishtest --riff DIR     each preset over the mockup's RIFF, four bars and three seconds after STOP, into DIR/<number>-<NAME>.wav. Nothing is heard
  *   fd-brackishtest [DIR]      DIR: words.txt (tests/brackish-words.mjs), throws.txt and hash.txt (tests/brackish/ref.mjs), as make brackish-test makes them */
 #include <math.h>
 #include <stdio.h>
@@ -655,8 +656,48 @@ static int cases(const char *dir, int same)
     return bad || !n;
 }
 
+/* ---- each preset, to be listened to: over the mockup's clip RIFF (tests/brackish/values.js), at its 104 beats a minute */
+static int riff(const char *dir)
+{
+    static const int8_t RIFF[9][4] = { { 0, 69, 1, 110 }, { 2, 72, 1, 84 }, { 3, 76, 1, 96 }, { 6, 74, 2, 104 }, { 8, 69, 1, 84 }, { 10, 67, 1, 100 }, { 11, 69, 1, 76 }, { 13, 64, 2, 108 }, { 15, 62, 1, 72 } };
+    const double play = 4 * 4 * 60 / 104.0;
+    const long stop = (long)(play * FD_SR / 128 + 0.5) * 128, all = stop + 3 * FD_SR / 128 * 128;
+    int i, q;
+    for (i = 0; i < m_preset_n(EN_BRACKISH); i++) {
+        const uint32_t bytes = (uint32_t)(all * 4), h[11] = { 0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 0x00020001, FD_SR, FD_SR * 4, 0x00100004, 0x61746164, bytes };
+        char p[700], *c;
+        float peak = 0;
+        long at;
+        FILE *f;
+        w_new(), w_bpm(104), w_engine(T, EN_BRACKISH, i);
+        for (q = 0; q < 9; q++)
+            C(FC_NOTE_PUT, T, 0, RIFF[q][0], RIFF[q][1], RIFF[q][3], (float)(RIFF[q][2] * 24));
+        C(FC_LAUNCH, T, 0, 1, 0, 0, 0);
+        snprintf(p, sizeof p, "%s/%02d-%s.wav", dir, i + 1, m_preset_name(EN_BRACKISH, i));
+        for (c = strrchr(p, '/'); *c; c++)
+            if (*c == ' ')
+                *c = '-';
+        if (!(f = fopen(p, "wb")))
+            return perror(p), 1;
+        fwrite(h, 4, 11, f), w_play(1);
+        for (at = 0; at < all; at += 128) {
+            const float *o;
+            int16_t w[256];
+            if (at == stop)
+                w_play(0);
+            o = w_render(128);
+            for (q = 0; q < 256; q++)
+                peak = fmaxf(peak, fabsf(o[q])), w[q] = (int16_t)lroundf(fmaxf(-1, fminf(1, o[q])) * 32767);
+            fwrite(w, 2, 256, f);
+        }
+        fclose(f), printf("%-32s peak %.1f dB\n", strrchr(p, '/') + 1, 20 * log10(peak + 1e-9));
+    }
+    return 0;
+}
 int main(int argc, char **argv)
 {
+    if (argc > 2 && !strcmp(argv[1], "--riff"))
+        return w_init(), riff(argv[2]);
     if (argc > 2 && (!strcmp(argv[1], "--cases") || !strcmp(argv[1], "--same")))
         return cases(argv[2], argv[1][2] == 's');
     w_init(), w_new(), w_master(0.8f);

@@ -19918,3 +19918,16 @@ The instrument is there, without its sound yet: type 45, engine `EN_BRACKISH`, f
 `bk_hash`, `bk_throw` and `bk_nudge` in `core/brackish.c` are `hash`, `throwOf` and `nudged` of the approved `tests/brackish/throw.js`: a hash of four whole numbers in 32 bits, and a side's 33 values drawn from it one after another, in `double`, kept as `float`.
 So side 417 is the same sound on the Move, in the page and in the mockup. ON HIT is never thrown; a nudge leaves LEVEL, TILT and OCTAVE too.
 `make brackish-test` compares all 1,024 sides, 1,024 nudges and 4,000 hashes with those of `tests/brackish/ref.mjs`.
+
+## 753. BRACKISH: its sound
+
+`core/brackish.c` is the approved model (750) in C: eight tanks of eight modes in pairs, the wave that bends and ducks them, stones, eleven motions, nine creatures, bubbles, rain, and what a step throws. It works in ticks of 64 frames, whatever the block.
+- **Close to the model.** `make brackish-test` plays the 118 cases of `tests/brackish/ref.mjs` and compares: at most -40 dB of the case left over, -30 dB in the worst tenth of a second. The furthest is MUSIC BOX, -64.1 and -49.4; most are 80 to 105 dB down.
+- **A tie hangs on a last bit.** Two knocks of the same loudness in one tick: the model lets the one give way that is smaller in the last bits of a `double`. So a knock's loudness, its thump and a ripple's velocity stay `double`; as `float`, side 595 was 32 dB off.
+- **Four at a time.** The inner loops are written once, on four floats: NEON where there is one, else the same steps one by one, as in the browser and with `-DBK_PLAIN`. Both give the same bits in all 118 cases, and blocks of 32, 37, 128 and 512 do too.
+- **Cost.** `fd-bench --devices` times the class itself: about 9 us a block as it comes on the development machine, 19.0 the longest at its worst (all eight tanks, everything on; 22 allowed). On the Move it is not measured yet. Its state is 64,672 bytes of the 65,536 allowed.
+- **Its picture** (751) comes out of the tanks: every number of it is compared with the mockup's own `view()`, 2.7 million in the 118 cases. It looks at a copy, so to look changes no bit of the sound. Marks of a LAUNCH are those of the strike that is heard; the mockup keeps the ones of the strike before.
+- **STOP ends the motions too.** In the model one that dies away goes on stirring the creatures, which sang on for over six seconds in 35 of 434 sounds. No case has a STOP in it.
+- `out_trim` 0.841: six notes held were -5.0 dBFS, over the -6 `inst-test` allows.
+Not decided: a tank with CRACK up that is lent to another note ends its cracked part in a step, as the model does. `fd-brackishtest` counts 13 such clicks in ten minutes of random playing and FAILS for it.
+Tests: `make brackish-test`; BRACKISH is in `clean-test`, `held-test`, `inst-test`, `same-test` and `fd-bench`. `fd-brackishtest --riff DIR` writes each preset over the mockup's RIFF as a WAV file.
