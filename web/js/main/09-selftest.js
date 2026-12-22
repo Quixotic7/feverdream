@@ -3855,6 +3855,33 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.whole743Result = out; console.log("THE WHOLE SONG IN VIEW page check", JSON.stringify(out));
     return out;
   },
+  // MIDI that is let in already is on as the page starts, without a word: the Fever Dreamer app, or a browser that was asked before. One that would ask first, one that refuses the question and one that has no such question
+  // are not asked for MIDI, and nothing is said. Each is a page of its own in a frame of this one, started by a key as by a person, with a browser's answers made here; this page is not touched. -> fdSelfTest.midiLetResult
+  midiLet: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, till = async (f, n = 150) => { for (let i = 0; i < n && !f(); i++) await wait(100); return !!f(); };
+    const page = async (query) => {
+      const f = document.createElement("iframe"), input = { name: "KEYS", onmidimessage: null }, access = { inputs: new Map([["1", input]]), outputs: new Map(), onstatechange: null }, r = { asked: 0 };
+      f.style.cssText = "position:fixed;left:0;top:0;width:800px;height:500px;opacity:0;pointer-events:none"; f.src = "./?fresh&vol=0&selftest&local"; document.body.appendChild(f);
+      try {
+        await new Promise((go) => { f.onload = go; });
+        const w = f.contentWindow, has = (k, value) => Object.defineProperty(w.navigator, k, { configurable: true, value });
+        has("requestMIDIAccess", async () => { r.asked++; return access; }); has("permissions", query ? { query } : undefined);
+        await till(() => w.fdSelfTest); await wait(300);      // (a frame says it has loaded before the page's program has run)
+        for (const type of ["keydown", "keyup"]) w.dispatchEvent(new w.KeyboardEvent(type, { key: "Enter", bubbles: true }));
+        r.runs = await till(() => { const q = w.fdSelfTest && w.fdSelfTest.peek(); return q && q.model && q.state; }); await wait(1000);
+        r.on = typeof input.onmidimessage === "function" && typeof access.onstatechange === "function"; r.said = w.fdSelfTest.log(50).some((l) => /MIDI|ERROR|COULD NOT/.test(l));
+      } finally { f.remove(); }
+      return r;
+    };
+    const is = (state) => async (d) => ({ state: d.name === "midi" && !d.sysex ? state : "denied" });
+    const [yes, ask, no, none] = [await page(is("granted")), await page(is("prompt")), await page(async () => { throw new TypeError("not known here"); }), await page(null)];
+    out.granted = yes.runs && yes.asked === 1 && yes.on; out.quiet = !yes.said;
+    for (const [k, r] of [["prompt", ask], ["refused", no], ["without", none]]) out[k] = r.runs && r.asked === 0 && !r.on && !r.said;
+    const want = ["granted", "quiet", "prompt", "refused", "without"];
+    out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
+    window.fdSelfTest.midiLetResult = out; console.log("MIDI THAT IS LET IN page check", JSON.stringify(out));
+    return out;
+  },
   // The loop as sound (docs/M0-AUDIT.md 732): a WAV file of its frames alone, the same ones a song played from bar 1 has there; echoes of the bars before in it; a muted track not; on an audio track it is laid at the
   // loop's start, chosen, as loud as what it was made from though one side was louder and it goes over full scale, in one undo, on a new track too; called off; the loop moved, the tempo changed and
   // another project opened while it is made; too long; silence. Nothing is saved to this computer: the file is caught. -> fdSelfTest.render732Result
@@ -5562,7 +5589,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "midiLet", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
