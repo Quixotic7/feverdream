@@ -3817,6 +3817,44 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.time733Result = out; console.log("MINUTES AND SECONDS page check", JSON.stringify(out));
     return out;
   },
+  // Out until the whole song shows (docs/M0-AUDIT.md 743): - past 12 dots a bar, a drag on the ruler and the wheel all end where the last clip is in view, from the song's start; + from there to 12; the ruler's numbers and the lines
+  // down the rows further apart; a clip under 10 dots wide all middle, moved by a drag; refitted when the browser opens; a song made shorter leaves the zoom alone; a very long one stops at 1 dot a bar; a short one at 12, as before. -> fdSelfTest.whole743Result
+  whole743: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, F1 = () => { draw(performance.now()); draw(performance.now()); }, till = async (f, n = 40) => { for (let i = 0; i < n && !f(); i++) { await wait(100); F1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const ev = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const drag = async (x, y, dx, dy) => { ev("pointermove", x, y); ev("pointerdown", x, y); for (let i = 1; i <= 8; i++) { ev("pointermove", x + Math.round(dx * i / 8), y + Math.round(dy * i / 8)); F1(); } ev("pointerup", x + dx, y + dy); await wait(300); F1(); };
+    const wheel = (x, y, dy) => { const r = cv.getBoundingClientRect(); ev("pointermove", x, y); cv.dispatchEvent(new WheelEvent("wheel", { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, deltaY: dy, bubbles: true, cancelable: true })); F1(); };
+    const btn = async (w) => { mouse = { x: -1, y: -1 }; F1(); const b = hits.find((q) => (q.tip || "").startsWith(w)), tip = b ? b.tip : ""; if (b) { ev("pointermove", b.x + 3, b.y + 3); ev("pointerdown", b.x + 3, b.y + 3); ev("pointerup", b.x + 3, b.y + 3); await wait(300); F1(); } return tip; };
+    const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), is = (x, y, c) => { const d = window.fdSelfTest.dot(x, y), e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 12; };
+    const clear = async () => { for (let t = 0; t < ANR; t++) for (const i of arrParse()[t].slice()) send("w_arredit", t, i.at, 5, 0); await till(() => !arrParse().flat().length); }, t = 1, X = (b) => TOPX + TLW + Math.round(b * BWD) - Math.round(arrX), ry = SY + LSH + 5, fit = (n) => Math.max(1, Math.min(12, Math.floor((arrGW - 4) / n)));
+    const bop = ui.bopen; if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); } selMode = false;
+    ui.bopen = false; delete ui.abwd; setArrange(true); send("w_timeshow", 0); send("w_arrgrid", 0, 0); send("w_arrloop16", 0, 0); await wait(400); F1(); await clear(); proj.arrY = 0; proj.arrMany = []; proj.selArr = null; const gx = TOPX + TLW;
+    for (let q = 0; q < ANR; q++) if (arrLanes(q).length) send("w_arrview", q, 0, 0); await wait(200); F1();
+    // a short song: 12, as before
+    ui.abwd = 24; F1(); await drag(gx + 200, ry, 0, 300); out.short = BWD === 12 && heard() === "A BAR IS 12 DOTS WIDE." && /^Zoom out: a bar 12 dots wide \(now 12\)$/.test((hits.find((q) => (q.tip || "").startsWith("Zoom out")) || {}).tip || "");
+    // 118 bars
+    send("w_arrlay", t, 0, 128, 0); send("w_arrlay", t, 117 * 16, 16, 0); await till(() => arrParse()[t].length === 2); const n = arrSong, z = fit(n); out.bars = n >= 118 && n < 140 && z < 12;
+    ui.abwd = 12; F1(); arrX = 200; out.tip = await btn("Zoom out") === "Zoom out: the whole song in view, a bar " + z + " dots wide (now 12)"; out.minus = BWD === z && arrX === 0 && X(n) <= W && zoomI() === 0 && heard() === "THE WHOLE SONG IS IN VIEW: A BAR IS " + z + " DOTS WIDE.";
+    const h0 = flash; out.end = await btn("All the way out") === "All the way out: the whole song is in view, a bar " + z + " dots wide" && BWD === z && flash === h0;
+    out.plus = await btn("Zoom in") === "Zoom in: a bar 12 dots wide (now " + z + ")" && BWD === 12 && heard() === "A BAR IS 12 DOTS WIDE.";
+    ui.abwd = 24; F1(); arrX = 300; await drag(gx + 200, ry, 0, 300); out.drag = BWD === z && arrX === 0 && /^THE WHOLE SONG IS IN VIEW/.test(heard());
+    ui.abwd = 24; F1(); arrX = 300; for (let i = 0; i < 12; i++) wheel(gx + 200, ry, 100); await wait(450); out.wheel = BWD === z && arrX === 0 && /^THE WHOLE SONG IS IN VIEW/.test(heard());
+    // the lines: 24 dots apart or more, on every 4th, 8th, 16th or 32nd bar
+    { const row = 5, y = ARY[row] + 3; mouse = { x: -1, y: -1 }; for (const [bw, num] of [[12, 4], [6, 4], [5, 8], [3, 8], [2, 16], [1, 32]]) { ui.abwd = bw; arrX = 0; F1(); out["line" + bw] = is(gx + num * bw, y, GREY) && is(gx + 2 * num * bw, y, GREY) && is(gx + num * bw * 3 / 2, y, PAPER) && is(gx + num * bw, SY + LSH + 1, INK); } }
+    // a clip under 10 dots wide is all middle: chosen by a click, moved by a drag; a wide one has its edges
+    ui.abwd = z; F1(); const at = () => arrParse()[t].map((i) => i.at).sort((a, b) => a - b).join(), y1 = ARY[t] + 5; out.middle = hits.filter((q) => /^The (start|end) of /.test(q.tip || "") && q.y === ARY[t]).length === 2; ui.abwd = 12; F1(); out.edges = hits.filter((q) => /^The (start|end) of /.test(q.tip || "") && q.y === ARY[t]).length >= 2; ui.abwd = z; F1();
+    await drag(X(117) + 1, y1, -10 * z, 0); out.moved = await till(() => at() === "0," + 107 * 16); send("w_undo", 0); await till(() => at() === "0," + 117 * 16);
+    // the room changes: refitted. The song made shorter: left alone
+    ui.bopen = true; F1(); out.browser = BWD === fit(n) && X(n) <= W && arrWhole(); ui.bopen = false; F1(); out.browserShut = BWD === z;
+    send("w_arredit", t, 117 * 16, 5, 0); await till(() => arrParse()[t].length === 1); out.shorter = arrSong < n && BWD === z;
+    // far too long for the view: one dot a bar, and it does not say that all of it shows
+    send("w_arrlay", t, 990 * 16, 16, 0); out.long = !(await till(() => arrParse()[t].length === 2)) || (ui.abwd = 12, F1(), arrX = 0, await btn("Zoom out") === "Zoom out: a bar 1 dot wide (now 12)" && BWD === 1 && heard() === "A BAR IS 1 DOT WIDE." && !arrWhole()); out.longBars = arrSong;
+    await clear(); ui.abwd = 24; ui.bopen = bop; arrX = 0; F1();
+    const want = ["short", "bars", "tip", "minus", "end", "plus", "drag", "wheel", "line12", "line6", "line5", "line3", "line2", "line1", "middle", "edges", "moved", "browser", "browserShut", "shorter", "long"];
+    out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join(); out.z = z; out.n = n;
+    window.fdSelfTest.whole743Result = out; console.log("THE WHOLE SONG IN VIEW page check", JSON.stringify(out));
+    return out;
+  },
   // The loop as sound (docs/M0-AUDIT.md 732): a WAV file of its frames alone, the same ones a song played from bar 1 has there; echoes of the bars before in it; a muted track not; on an audio track it is laid at the
   // loop's start, chosen, as loud as what it was made from though one side was louder and it goes over full scale, in one undo, on a new track too; called off; the loop moved, the tempo changed and
   // another project opened while it is made; too long; silence. Nothing is saved to this computer: the file is caught. -> fdSelfTest.render732Result
@@ -5524,7 +5562,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

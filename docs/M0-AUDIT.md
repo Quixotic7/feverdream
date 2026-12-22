@@ -19884,3 +19884,14 @@ at the playhead with the clock standing, which starts, else at the next bar. Eve
 - Done, the page says how many bars and notes, the clip is chosen and its notes are open below, if its track is still the one chosen. With nothing played, it says so; the clip stays, and Undo takes it out.
 - A refusal is said in the engine's words.
 Test: `rec742`.
+
+## 743. The page's arranger zooms out to the whole song
+
+The least width was 12 dots a bar, about 35 bars beside the open browser, so a song never fitted. Now the way out ends where the end of the last clip, or of the last lane point, is in view: 12 dots a bar where that is enough, as before, else a whole number down to 1 (`arrZMin`).
+- The minus button has one step more, from 12 to that width; plus goes back to 12. A drag on the ruler, the wheel and a pinch end there too. The view then starts at bar 1. The button's tip and what is said tell that the whole song is in view.
+- All the way out it stays so when the window or the browser changes the room. A song made shorter leaves the zoom alone.
+- Under 12 dots a bar the ruler's numbers and the lines down the rows are every 4, 8, 16 or 32 bars, whichever first has 24 dots, with four marks to each. In minutes and seconds the ruler did so already.
+- There, a clip under 10 dots wide is all middle, as the loop is (523): it moves, and has no edges to take. At 12 dots a bar and up every clip has its edges, as before. One too short for its name is filled with its track's pattern, and one too short for its name and the linked sign has the name.
+- A song longer than the view has dots goes to 1 dot a bar and scrolls: over 421 bars beside the open browser in a window of 1600 by 1000.
+- The project still keeps the nearest of its four steps, so it opens at 12 on the page and nothing is new for the Move.
+Test: `whole743`; seen with a song of 118 bars at 1600 by 1000 and 1100 by 760.
