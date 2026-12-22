@@ -84,6 +84,135 @@ int bk_nudge(float *v, int seed)
     return moved;
 }
 
+/* ------------------------------------------------------------------ four at a time: NEON where there is one; the same steps one by one, and the same bits, in the browser and with -DBK_PLAIN */
+#if defined(__ARM_NEON) && defined(__aarch64__) && !defined(BK_PLAIN)
+#include <arm_neon.h>
+typedef float32x4_t v4;
+typedef uint32x4_t u4;
+#define V4(x) vdupq_n_f32((float)(x))
+#define U4(x) vdupq_n_u32((uint32_t)(x))
+#define vat(p) vld1q_f32(p)
+#define vto(p, a) vst1q_f32(p, a)
+#define uat(p) vld1q_u32(p)
+#define uto(p, a) vst1q_u32(p, a)
+#define vadd(a, b) vaddq_f32(a, b)
+#define vsub(a, b) vsubq_f32(a, b)
+#define vmul(a, b) vmulq_f32(a, b)
+#define vdiv(a, b) vdivq_f32(a, b)
+#define vlow(a, b) vminq_f32(a, b)
+#define vtop(a, b) vmaxq_f32(a, b)
+#define vroot(a) vsqrtq_f32(a)
+#define vsize(a) vabsq_f32(a)
+#define vlane(a, n) vdupq_laneq_f32(a, n)
+#define vsum(a) vaddvq_f32(a)
+#define vnear(a) vreinterpretq_u32_s32(vcvtnq_s32_f32(a))           /* the nearest whole number, a half to the even one */
+#define vwhole(a) vcvtq_f32_s32(vreinterpretq_s32_u32(a))
+#define vbits(a) vreinterpretq_u32_f32(a)
+#define vreal(a) vreinterpretq_f32_u32(a)
+#define uadd(a, b) vaddq_u32(a, b)
+#define usub(a, b) vsubq_u32(a, b)
+#define umul(a, b) vmulq_u32(a, b)
+#define uxor(a, b) veorq_u32(a, b)
+#define uup(a, n) vshlq_n_u32(a, n)
+#define udown(a, n) vreinterpretq_u32_s32(vshrq_n_s32(vreinterpretq_s32_u32(a), n))
+static inline void vsides(const float *p, v4 *a, v4 *b) { const float32x4x2_t q = vld2q_f32(p); *a = q.val[0], *b = q.val[1]; }       /* four pairs: the first of each, the second */
+static inline void vfold(float *p, v4 a) { vst1_f32(p, vadd_f32(vget_low_f32(a), vget_high_f32(a))); }                                 /* one and three, two and four */
+#else
+typedef struct { float f[4]; } v4;
+typedef struct { uint32_t u[4]; } u4;
+#define EACH int i; for (i = 0; i < 4; i++)
+static inline v4 V4(double x) { v4 r; EACH r.f[i] = (float)x; return r; }
+static inline u4 U4(uint32_t x) { u4 r; EACH r.u[i] = x; return r; }
+static inline v4 vat(const float *p) { v4 r; EACH r.f[i] = p[i]; return r; }
+static inline void vto(float *p, v4 a) { EACH p[i] = a.f[i]; }
+static inline u4 uat(const uint32_t *p) { u4 r; EACH r.u[i] = p[i]; return r; }
+static inline void uto(uint32_t *p, u4 a) { EACH p[i] = a.u[i]; }
+static inline v4 vadd(v4 a, v4 b) { EACH a.f[i] += b.f[i]; return a; }
+static inline v4 vsub(v4 a, v4 b) { EACH a.f[i] -= b.f[i]; return a; }
+static inline v4 vmul(v4 a, v4 b) { EACH a.f[i] *= b.f[i]; return a; }
+static inline v4 vdiv(v4 a, v4 b) { EACH a.f[i] /= b.f[i]; return a; }
+static inline v4 vlow(v4 a, v4 b) { EACH a.f[i] = a.f[i] < b.f[i] ? a.f[i] : b.f[i]; return a; }
+static inline v4 vtop(v4 a, v4 b) { EACH a.f[i] = a.f[i] > b.f[i] ? a.f[i] : b.f[i]; return a; }
+static inline v4 vroot(v4 a) { EACH a.f[i] = sqrtf(a.f[i]); return a; }
+static inline v4 vsize(v4 a) { EACH a.f[i] = fabsf(a.f[i]); return a; }
+#define vlane(a, n) V4((a).f[n])
+static inline float vsum(v4 a) { return (a.f[0] + a.f[1]) + (a.f[2] + a.f[3]); }
+static inline u4 vnear(v4 a) { u4 r; EACH r.u[i] = (uint32_t)(int32_t)rintf(a.f[i]); return r; }
+static inline v4 vwhole(u4 a) { v4 r; EACH r.f[i] = (float)(int32_t)a.u[i]; return r; }
+static inline u4 vbits(v4 a) { u4 r; memcpy(&r, &a, sizeof r); return r; }
+static inline v4 vreal(u4 a) { v4 r; memcpy(&r, &a, sizeof r); return r; }
+static inline u4 uadd(u4 a, u4 b) { EACH a.u[i] += b.u[i]; return a; }
+static inline u4 usub(u4 a, u4 b) { EACH a.u[i] -= b.u[i]; return a; }
+static inline u4 umul(u4 a, u4 b) { EACH a.u[i] *= b.u[i]; return a; }
+static inline u4 uxor(u4 a, u4 b) { EACH a.u[i] ^= b.u[i]; return a; }
+static inline u4 uup(u4 a, int n) { EACH a.u[i] <<= n; return a; }
+static inline u4 udown(u4 a, int n) { EACH a.u[i] = (uint32_t)((int32_t)a.u[i] >> n); return a; }
+static inline void vsides(const float *p, v4 *a, v4 *b) { EACH a->f[i] = p[2 * i], b->f[i] = p[2 * i + 1]; }
+static inline void vfold(float *p, v4 a) { p[0] = a.f[0] + a.f[2], p[1] = a.f[1] + a.f[3]; }
+#undef EACH
+#endif
+static inline v4 vline(double a, double d) { const float p[4] = { (float)a, (float)(a + d), (float)(a + 2 * d), (float)(a + 3 * d) }; return vat(p); }        /* a, and three steps of d on */
+static inline v4 vsine(v4 h)                            /* the sine of h half turns (a wave is 2), to a ten-millionth: the nearest whole ones left out, then its series */
+{
+    const u4 n = vnear(h);
+    const v4 r = vsub(h, vwhole(n)), q = vmul(r, r);
+    v4 s = vadd(vmul(q, V4(-0.0070341867)), V4(0.0820542259));
+    s = vadd(vmul(s, q), V4(-0.5992530991)), s = vadd(vmul(s, q), V4(2.5501634090)), s = vadd(vmul(s, q), V4(-5.1677127681)), s = vadd(vmul(s, q), V4(3.1415926536));
+    return vreal(uxor(vbits(vmul(s, r)), uup(n, 31)));
+}
+static inline v4 vlog2(v4 x)                            /* x over 0 */
+{
+    const u4 b = vbits(x), e = udown(usub(b, U4(0x3f3504f3)), 23);     /* a power of two, and what is left from 0.71 to 1.41 */
+    const v4 m = vreal(usub(b, uup(e, 23))), s = vdiv(vsub(m, V4(1)), vadd(m, V4(1))), q = vmul(s, s);
+    v4 p = vadd(vmul(q, V4(0.4121985831)), V4(0.5770780163));
+    p = vadd(vmul(p, q), V4(0.9617966939)), p = vadd(vmul(p, q), V4(2.8853900818));
+    return vadd(vmul(p, s), vwhole(e));
+}
+static inline v4 vexp2(v4 x)                            /* 2 to the x, x from -120 to 120 */
+{
+    const u4 n = vnear(x);
+    const v4 r = vsub(x, vwhole(n));
+    v4 p = vadd(vmul(r, V4(0.0001540353)), V4(0.0013333558));
+    p = vadd(vmul(p, r), V4(0.0096181291)), p = vadd(vmul(p, r), V4(0.0555041087)), p = vadd(vmul(p, r), V4(0.2402265070)), p = vadd(vmul(p, r), V4(0.6931471806)), p = vadd(vmul(p, r), V4(1));
+    return vreal(uadd(vbits(p), uup(n, 23)));
+}
+static double g_win[16];                                /* a blow is a short push, not a corner */
+static float g_winf[16];
+static double g_hz[128];
+static uint32_t g_dm[129], g_da[129];                     /* the noise's next number but n: x times the one and the other */
+static void tables(void)
+{
+    int i;
+    for (i = 0; i < 16; i++)
+        g_win[i] = (1 - cos(2 * M_PI * (i + 0.5) / 16)) / 16, g_winf[i] = (float)g_win[i];
+    for (i = 0; i < 128; i++)
+        g_hz[i] = 440 * pow(2, (i - 69) / 12.0);
+    for (g_dm[0] = 1, g_da[0] = 0, i = 1; i <= 128; i++)
+        g_dm[i] = g_dm[i - 1] * 1664525u, g_da[i] = g_da[i - 1] * 1664525u + 1013904223u;
+}
+#define DUST(x, n) ((x) * g_dm[n] + g_da[n])            /* n numbers on */
+static inline u4 dust4(uint32_t x) { return uadd(umul(U4(x), uat(g_dm + 1)), uat(g_da + 1)); }          /* the four after x */
+#define DUSTS(u) (u = uadd(umul(u, U4(g_dm[4])), U4(g_da[4])))
+#define GRAINS(u) vmul(vwhole(u), V4(1.0 / 2147483648.0))
+static inline double fall(double y)                     /* e to the minus y */
+{
+    return y < 0.1 && y > -0.1 ? 1 - y * (1 - y * (0.5 - y * (1.0 / 6 - y * (1.0 / 24 - y * (1.0 / 120))))) : exp(-y);
+}
+typedef struct { v4 z, k, k4; v4 a[4]; } pole_t;       /* z += (x - z) f, four at a time: each from the one before the four, and those between */
+static pole_t pole(float z, double f)
+{
+    const float k = (float)(1 - f), g = (float)f, k2 = k * k, k3 = k2 * k, p[4] = { k, k2, k3, k3 * k }, a[4] = { g, g * k, g * k2, g * k3 }, b[4] = { 0, g, g * k, g * k2 }, c[4] = { 0, 0, g, g * k }, d[4] = { 0, 0, 0, g };
+    pole_t r;
+    r.z = V4(z), r.k = vat(p), r.k4 = V4(p[3]), r.a[0] = vat(a), r.a[1] = vat(b), r.a[2] = vat(c), r.a[3] = vat(d);
+    return r;
+}
+static inline v4 through(pole_t *p, v4 x)
+{
+    const v4 q = vadd(vadd(vmul(p->a[0], vlane(x, 0)), vmul(p->a[1], vlane(x, 1))), vadd(vmul(p->a[2], vlane(x, 2)), vmul(p->a[3], vlane(x, 3)))), y = vadd(q, vmul(p->k, p->z));
+    p->z = vlane(y, 3);
+    return y;
+}
+
 /* ------------------------------------------------------------------ what it is made of (tank.js, in its own order and with its own names) */
 #define TAU 6.283185307179586
 #define NEVER (-1e18)                                   /* a moment that has not been */
@@ -98,10 +227,12 @@ static const struct { double asp, r[NM], g[NM]; } SHAPES[5] = {         /* how w
     { 1.95, { 1, 2.08, 3.41, 3.89, 5, 5.95, 6.82, 8.28 }, { 0.9, 0.95, 0.85, 0.8, 0.65, 0.55, 0.45, 0.38 } },
     { 2.5, { 1, 1.84, 3.16, 3.25, 4, 5.21, 5.4, 6.75 }, { 0.75, 0.9, 0.95, 0.9, 0.85, 0.75, 0.7, 0.6 } } };
 /* t seconds its first mode rings (middle C, RING in the middle); p how much sooner the high ones die; b how bright; k a knock's length; drop how far it falls in pitch as it is hit */
-static const struct { double t, p, b, k, split, drop; } MATS[5] = { { 5, 0.62, 0, 1.4, 0.0007, 0 }, { 8, 0.2, 0.22, 1.8, 0.0014, 0 }, { 1.3, 0.85, -0.25, 0.5, 0.0009, 0 }, { 0.55, 1.1, -0.35, 0.3, 0.0003, 0 },
+typedef struct { double t, p, b, k, split, drop; } mat_t;
+static const mat_t MATS[5] = { { 5, 0.62, 0, 1.4, 0.0007, 0 }, { 8, 0.2, 0.22, 1.8, 0.0014, 0 }, { 1.3, 0.85, -0.25, 0.5, 0.0009, 0 }, { 0.55, 1.1, -0.35, 0.3, 0.0003, 0 },
                                                                     { 0.6, 0.75, -0.15, 0.4, 0.0022, 0.75 } };
 /* damp how fast its waves die, run how fast they go, dens how it loads the body, loss how it takes the highs, bub its bubbles' size, bend how far a wave bends the note */
-static const struct { double damp, run, dens, loss, bub, bend, grit; } LIQS[4] = { { 0.75, 1, 1, 1, 1, 1, 0 }, { 1.5, 0.45, 1.5, 1.8, 0.5, 1.8, 0 }, { 0.35, 1.5, 7, 0.5, 2, 1.2, 0 }, { 1.1, 0.3, 3, 1.3, 0.25, 2.4, 0.28 } };
+typedef struct { double damp, run, dens, loss, bub, bend, grit; } liq_t;
+static const liq_t LIQS[4] = { { 0.75, 1, 1, 1, 1, 1, 0 }, { 1.5, 0.45, 1.5, 1.8, 0.5, 1.8, 0 }, { 0.35, 1.5, 7, 0.5, 2, 1.2, 0 }, { 1.1, 0.3, 3, 1.3, 0.25, 2.4, 0.28 } };
 static const struct { double r, g, k, hard; int up; } STONE[4] = { { 0, 0, 0, 0, 0 }, { 3, 0.22, 0.8, 0.35, 0 }, { 2.76, 0.8, 0.9, 0.9, 12 }, { 2.4, 0.5, 3, 0.35, 12 } };      /* PEBBLES knock as the tank does; the others bring a ring of their own */
 /* the tardigrade's way: down one wall, over the floor, up the other, and back. Sixteen steps, a note each: which wall it stands on (0 the floor), its rung */
 static const struct { double x, y; int8_t wall, rung; } WAY[9] = { { 0, 0.9, 3, 6 }, { 0, 0.62, 3, 4 }, { 0, 0.34, 3, 2 }, { 0.2, 0, 0, 0 }, { 0.5, 0, 0, 1 }, { 0.8, 0, 0, 0 }, { 1, 0.34, 1, 2 }, { 1, 0.62, 1, 4 }, { 1, 0.9, 1, 6 } };
@@ -114,9 +245,14 @@ typedef struct {                                        /* what swims */
     int n;
     int8_t kind, dir, turn, rung, runs, updown, m, s, rot, bites;
 } cr_t;
-typedef struct { double x, y, p0, x0, x1, flash, t0, t1; int8_t next; } stone_t;
+typedef struct { double p0, flash, t0, t1; float x, y, x0, x1; int8_t next; } stone_t;
 typedef struct { double ang, x, y, z, air, phi, p; int k; } pose_t;
-typedef struct { double asp, hs, r[NM], g[NM]; float at; } form_t;
+typedef struct {                                        /* what the sound's values and its note make of a tank, worked out again when one of them moves */
+    double r[NM], asp, hs, f0, high, w1, w2, ring, norm;       /* how far each mode stands over the note; how wide and high; its note in Hz; what that does to the ear; its two waves; its note's part in how long it rings; how loud a blow is made */
+    float g[NM], die[NM];                               /* how loud each mode is; how fast it dies, a second */
+    float is[6];                                        /* what it was worked out from */
+    int note, deep;
+} form_t;
 typedef struct {                                        /* a tank */
     float V[BK_NP], base[BK_NP], lock[BK_NP];           /* its values: the device's, or its own copy of what was thrown (bid), and a step's locks over them for as long as the note rings */
     uint32_t lockw[2], bid;
@@ -124,7 +260,7 @@ typedef struct {                                        /* a tank */
     double used, loud, vel, s1, v1, s2, v2, side, nz, nl, wet, f, hit, hitx, bubT, lift, land, fallT, shake, fed, fedx, slow, wg, ck, dropE, fc, ed, wetEar, phi, lean, rainT, spl, spa, rip, swell, swellT, px, dr;
     int bubN, rainN, lside;
     float re[NR], im[NR], c[NR], s[NR], ex[NR], eg[NM], pg[4], cl[2];
-    int32_t rng;
+    uint32_t rng;
     double m0, mp, ma, mf, mv, msd, fromT;              /* how it moves */
     int mk, mw, mn, mi, nme;
     pose_t from;
@@ -132,15 +268,15 @@ typedef struct {                                        /* a tank */
     ev_t me[NEV];
     cr_t c0[MAXC];
     stone_t st[NST];
-    struct { double t; int j, r; } slides[NST];
+    struct { double t; int8_t j, r; } slides[NST];
     struct { double t; float x; int n : 31; unsigned hit : 1; } rq[NRAIN];
     int nslides, nrq;
     form_t sh;
 } tank_t;
 typedef struct { double t, amp; float l, hard, x, tick, fall; int16_t note; int8_t T, kind, song, c, from; } knock_t;     /* a knock waiting, or a song (song: its kind and one) */
-typedef struct { int on, T, note, kind, hi, off; int32_t rng; double a, gl, gr, h0, h1, f, fall, age, tn, tl, td, r1, g[2], d[2]; float re[2], im[2], c[2], s[2], tick, lp; } ping_t;
-typedef struct { int on, T, kind, end, t, n; double f0, f1, amp, ph, g, e, q, gl, gr; } song_t;
-typedef struct { int on, T, off, life, age; double f, ph, a, d, rise, up, x, g, gl, gr; } bub_t;
+typedef struct { int8_t on, T, kind, hi, off; int note; uint32_t rng; double a, h0, f, fall, age, r1, d[2]; float h1, gl, gr, tn, tl, td, g[2], re[2], im[2], c[2], s[2], tick, lp; } ping_t;
+typedef struct { int on, T, kind, end, t, n; double f0, f1, amp, ph, g, e, q; float gl, gr; } song_t;
+typedef struct { int on, T, off, life, age; float x, g, gl, gr; double f, ph, a, die, rise, up; } bub_t;     /* ph its place in its wave, in turns */
 typedef struct { float re, im, c, s, gl, gr; int n; } fade_t;
 typedef struct { double t, vel; float x; int16_t note; int8_t src; } later_t;           /* a ripple's note, waiting. src: whose sound it has, -1 the device's as it is */
 typedef struct { float base[BK_NP], lock[BK_NP]; uint32_t lockw[2], bid; int uses; } src_t;
@@ -150,7 +286,7 @@ typedef struct {
     int track;                                          /* t + 1 */
     int place;                                          /* where the next strike lands, 1..100 across the tank; 0 not said */
     int ready, playing, was, loose, last;
-    double sr, bpm, beats, anchor, now, acted, actAt, press, lv;
+    double sr, bpm, beats, anchor, now, acted, actAt, press, lv, cf, fl;       /* (cf, fl: what the crack and the wash are smoothed by) */
     int hasact, at, seed;
     int home[NT], hkey, scale;                          /* the eight tanks' own notes; the scale, a bit a note of the twelve, 0 none */
     float v[BK_NP];                                     /* the device's values, as the last stretch had them */
@@ -176,22 +312,50 @@ static brack_t *BST[FD_NT];
 #define VI(id) ((int)lroundf(V[id]))
 static double clamp(double v, double a, double b) { return v < a ? a : v > b ? b : v; }
 static double lerp(double a, double b, double u) { return a + (b - a) * u; }
-static double hz(double n) { return 440 * pow(2, (n - 69) / 12); }
+static double hz(int n) { return n >= 0 && n < 128 ? g_hz[n] : 440 * pow(2, (n - 69) / 12.0); }
 static double rnd(double x) { return floor(x + 0.5); }                  /* to the nearest whole number, a half up, as JavaScript's */
 static double sq(double x) { return x * x; }
-static const form_t *shape(tank_t *T)
+static int key(const tank_t *T) { return T->note + 12 * (int)lroundf(T->V[BK_OCTAVE]); }
+static double cold_of(const tank_t *T) { return fmax(0, 0.5 - (double)T->V[BK_HEAT]) * 2; }
+static double load_of(const liq_t *q, double water, int j) { return 1 / sqrt(1 + q->dens * (2.0 / (j + 1)) * pow(water, 4 + 2 * j)); }
+static void form_note(const tank_t *T, form_t *f, int note, int deep)  /* the part its note has in it */
 {
-    const float v = T->V[BK_SHAPE];
-    if (T->sh.at != v || !(T->sh.asp > 0)) {
-        const double p = clamp(v, 0, 1) * 4;
-        const int i = p >= 3 ? 3 : (int)p;
-        const double u = p - i;
-        int k;
-        T->sh.at = v, T->sh.asp = lerp(SHAPES[i].asp, SHAPES[i + 1].asp, u), T->sh.hs = fmin(1.25, sqrt(1.15 / T->sh.asp));
-        for (k = 0; k < NM; k++)
-            T->sh.r[k] = exp(lerp(log(SHAPES[i].r[k]), log(SHAPES[i + 1].r[k]), u)), T->sh.g[k] = lerp(SHAPES[i].g[k], SHAPES[i + 1].g[k], u);
+    const liq_t *q = &LIQS[(int)lroundf(T->V[BK_LIQUID])];
+    const double cold = cold_of(T), w = T->V[BK_WATER];
+    f->note = note, f->deep = deep, f->f0 = hz(note), f->ring = 1 / (pow(261.6 / f->f0, 0.45) * (1 + 3 * cold + (deep ? 300 * (cold - 0.8) : 0))), f->high = pow(f->f0 / 261.6, 0.55);
+    {
+        const double W = clamp(0.3 * sqrt(261.6 / f->f0), 0.12, 0.6) * sqrt(f->asp / 1.15), h = fmax(0.01, w * W * 1.2);
+        f->w1 = q->run * q->run * M_PI / W * tanh(M_PI * h / W), f->w2 = q->run * q->run * 2 * M_PI / W * tanh(2 * M_PI * h / W);
     }
-    return &T->sh;
+}
+static const form_t *form(tank_t *T)
+{
+    form_t *f = &T->sh;
+    const float *V = T->V, is[6] = { V[BK_SHAPE], V[BK_MATERIAL], V[BK_RING], V[BK_WATER], V[BK_LIQUID], V[BK_HEAT] };
+    const int note = key(T), deep = T->held && cold_of(T) > 0.8;
+    int i, k;
+    if (memcmp(is, f->is, sizeof is) || !(f->asp > 0)) {
+        for (i = 0; i < NT && memcmp(is, T[i - T->i].sh.is, sizeof is); i++)
+            ;
+        if (i < NT && T[i - T->i].sh.asp > 0)           /* another tank is made of the same: as a rule all eight are */
+            *f = T[i - T->i].sh;
+        else {
+            const mat_t *m = &MATS[(int)lroundf(V[BK_MATERIAL])];
+            const liq_t *q = &LIQS[(int)lroundf(V[BK_LIQUID])];
+            const double p = clamp(V[BK_SHAPE], 0, 1) * 4, u = p - (i = p >= 3 ? 3 : (int)p), cold = cold_of(T), w = V[BK_WATER], l0 = load_of(q, w, 0), t = m->t * pow(24, (double)V[BK_RING] - 0.55);
+            double sum = 0;
+            memcpy(f->is, is, sizeof is), f->asp = lerp(SHAPES[i].asp, SHAPES[i + 1].asp, u), f->hs = fmin(1.25, sqrt(1.15 / f->asp));
+            for (k = 0; k < NM; k++) {
+                const double lr = lerp(log(SHAPES[i].r[k]), log(SHAPES[i + 1].r[k]), u), g = lerp(SHAPES[i].g[k], SHAPES[i + 1].g[k], u) * exp(lr * m->b);
+                f->r[k] = exp(lr) * load_of(q, w, k) / l0 * (1 + 0.012 * k * sq(cold)), f->g[k] = (float)g, sum += g;
+                f->die[k] = (float)(6.907755278982137 * (1 + q->loss * w * w * (0.6 + 1.0 * k) * (1 - cold)) / (t * exp(-lr * m->p * (1 - 0.5 * cold))));
+            }
+            f->norm = 1.75 / pow(sum, 0.9);
+        }
+        form_note(T, f, note, deep);
+    } else if (f->note != note || f->deep != deep)
+        form_note(T, f, note, deep);
+    return f;
 }
 
 /* ------------------------------------------------------------------ a tank's values, and what was thrown over the device's */
@@ -357,31 +521,41 @@ static int home_of(int t, int i)                        /* the note tank i has o
 }
 
 /* ------------------------------------------------------------------ the body, the ear, the notes a knock may be */
-static int key(const tank_t *T) { return T->note + 12 * (int)lroundf(T->V[BK_OCTAVE]); }
 static int kinds(const tank_t *T) { const int n = (int)lroundf(T->V[BK_COUNT]); return T->V[BK_CREATURE] > 0.5f ? n < 0 ? 0 : n > MAXC ? MAXC : n : 0; }
 static double lift(const brack_t *z, const tank_t *T)   /* a step's own LEVEL, or a thrown one, over the device's */
 {
     const double a = T->V[BK_LEVEL], b = z->v[BK_LEVEL];
     return a == b ? 1 : fmin(400, sq(a / fmax(0.05, b)));
 }
-static double cold_of(const tank_t *T) { return fmax(0, 0.5 - (double)T->V[BK_HEAT]) * 2; }
-static double body(tank_t *T, int k) { const form_t *f = shape(T); return f->g[k] * pow(f->r[k], MATS[(int)lroundf(T->V[BK_MATERIAL])].b); }
-static double load_of(const tank_t *T, int j) { return 1 / sqrt(1 + LIQS[(int)lroundf(T->V[BK_LIQUID])].dens * (2.0 / (j + 1)) * pow(T->V[BK_WATER], 4 + 2 * j)); }
-static double ratio(tank_t *T, int k) { return shape(T)->r[k] * load_of(T, k) / load_of(T, 0) * (1 + 0.012 * k * sq(cold_of(T))); }     /* how far mode k stands over the note */
-static double t60(tank_t *T, int k, double f0)
-{
-    const float *V = T->V;
-    const double w = VV(BK_WATER), cold = cold_of(T);
-    const int m = VI(BK_MATERIAL);
-    return MATS[m].t * pow(24, VV(BK_RING) - 0.55) * pow(shape(T)->r[k], -MATS[m].p * (1 - 0.5 * cold)) * pow(261.6 / f0, 0.45) / (1 + LIQS[VI(BK_LIQUID)].loss * w * w * (0.6 + 1.0 * k) * (1 - cold)) * (1 + 3 * cold + (T->held && cold > 0.8 ? 300 * (cold - 0.8) : 0));
-}
 /* the ear: how loud it hears a frequency in this tank, as deep as it is now */
-static double hear(const tank_t *T, double f)
+typedef struct { float fc, a, b, c; } ear_t;
+static ear_t ear(const tank_t *T)
 {
-    const double q = T->V[BK_FOCUS], x = f / T->fc, o = log2(x), lp = 1 / sqrt(1 + x * x * x * x), wet = T->wetEar;
-    return lp * (1 - wet * 0.92 * q * q * (o < 0 ? fmin(1, -o) : 0)) + wet * q * (0.7 + 2.1 * q) * exp(-sq(o / (0.8 - 0.62 * q)));
+    const double q = T->V[BK_FOCUS], wet = T->wetEar;
+    return (ear_t){ (float)(1 / T->fc), (float)(wet * 0.92 * q * q), (float)(wet * q * (0.7 + 2.1 * q)), (float)(1 / (0.8 - 0.62 * q)) };
 }
-static double pick(const tank_t *T, int k) { const double a = fabs(cos(M_PI * (k + 1) * (double)T->V[BK_EARX])); return k ? 0.08 + 0.92 * a : 0.35 + 0.65 * a; }
+static inline v4 hears(v4 f, v4 fc, v4 a, v4 b, v4 c)
+{
+    const v4 x = vmul(f, fc), x2 = vmul(x, x), o = vlog2(x), lp = vdiv(V4(1), vroot(vadd(V4(1), vmul(x2, x2)))), e = vmul(o, c);
+    return vadd(vmul(lp, vsub(V4(1), vmul(a, vlow(V4(1), vtop(V4(0), vsub(V4(0), o)))))), vmul(b, vexp2(vtop(V4(-120), vmul(vmul(e, e), V4(-1.4426950409))))));
+}
+static float hear(const tank_t *T, double f)
+{
+    const ear_t e = ear(T);
+    float o[4];
+    vto(o, hears(V4(f), V4(e.fc), V4(e.a), V4(e.b), V4(e.c)));
+    return o[0];
+}
+static void picks(const tank_t *T, float *p)            /* a mode has its own places: how loud the ear hears each from where it is across the tank */
+{
+    const double c = cos(M_PI * (double)T->V[BK_EARX]);
+    double a = 1, b = c;
+    int k;
+    for (k = 0; k < NM; k++) {
+        const double q = fabs(b), n = 2 * c * b - a;
+        p[k] = (float)(k ? 0.08 + 0.92 * q : 0.35 + 0.65 * q), a = b, b = n;
+    }
+}
 static int chord(const brack_t *z, const tank_t *T)     /* what is held, a bit a note of the twelve */
 {
     int i, m = 1 << T->note % 12;
@@ -430,18 +604,17 @@ static int walk(const brack_t *z, const tank_t *T, int p, int up)      /* the ne
 /* a blow on the body, added to what it is doing */
 static void strike(brack_t *z, tank_t *T, double amp, double hard, double vel, double x)
 {
-    const double f0 = hz(key(T)), tc = 0.0021 * pow(0.016, hard) * (1.45 - 0.8 * vel);
-    double sum = 0;
-    int j, k;
-    for (k = 0; k < NM; k++)
-        sum += body(T, k);
-    amp *= 1.75 / pow(sum, 0.9);
+    static const double CS[4] = { 1, 0.9210609940028851, 0.6967067093471654, 0.3623577544766736 }, SN[4] = { 0, 0.3894183423086505, 0.7173560908995228, 0.9320390859672263 };       /* of 0, 0.4, 0.8 and 1.2 */
+    const form_t *b = form(T);
+    const double tc = 2 * b->f0 * 0.0021 * exp(-4.135166556742356 * hard) * (1.45 - 0.8 * vel), c0 = cos(0.6 + 0.9 * (x - 0.5)), s0 = sin(0.6 + 0.9 * (x - 0.5));
+    int j;
+    amp *= b->norm;
     for (j = 0; j < NR; j++) {
-        const double f = f0 * ratio(T, k = RK[j]);
-        if (f > z->sr * 0.45)
+        const int k = RK[j];
+        const double a = amp * b->g[k] / (1 + sq(b->r[k] * tc));
+        if (b->f0 * b->r[k] > z->sr * 0.45)
             continue;
-        const double a = amp * body(T, k) / (1 + sq(2 * f * tc)), ang = 0.6 + 0.9 * (x - 0.5) + k * 0.4;
-        T->ex[j] += (float)(k < 4 ? a * (RA[j] ? sin(ang) : cos(ang)) : a);
+        T->ex[j] += (float)(k < 4 ? a * (RA[j] ? s0 * CS[k] + c0 * SN[k] : c0 * CS[k] - s0 * SN[k]) : a);
     }
 }
 static void fade(brack_t *z, float re, float im, float c, float s, double gl, double gr)
@@ -478,15 +651,15 @@ static void sing(brack_t *z, tank_t *T, int kind, int note, double amp, double s
     p->on = 1, p->kind = kind, p->T = T->i, p->f1 = hz(note), p->f0 = hz(note + from), p->amp = amp, p->n = (int)rnd(fmin(8, secs) * z->sr), p->g = hear(T, p->f1), p->q = 1;
     {
         const double pan = clamp(0.5 + (x - 0.5) * (double)T->V[BK_SPREAD], 0, 1), up = lift(z, T);
-        p->gl = up * cos(pan * M_PI / 2), p->gr = up * sin(pan * M_PI / 2);
+        p->gl = (float)(up * cos(pan * M_PI / 2)), p->gr = (float)(up * sin(pan * M_PI / 2));
     }
 }
 static void turn(const brack_t *z, ping_t *p)
 {
-    const double r[2] = { 1, p->r1 }, fall = 1 + p->fall * exp(-p->age / 0.028);
+    const double falls = p->fall != 0 && p->age < 0.6 ? 1 + p->fall * exp(-p->age / 0.028) : 1;
     int i;
     for (i = 0; i < 2; i++) {
-        const double w = TAU * fmin(p->f * r[i] * fall, z->sr * 0.45) / z->sr;
+        const double w = TAU * fmin(p->f * (i ? p->r1 : 1) * falls, z->sr * 0.45) / z->sr;
         p->c[i] = (float)(p->d[i] * cos(w)), p->s[i] = (float)(p->d[i] * sin(w));
     }
 }
@@ -525,21 +698,21 @@ static void sound(brack_t *z, const knock_t *q, int off)
         p->on = 0;
     }
     const double hard = Q ? fmin(1, q->hard + STONE[Q].hard) : q->hard, f = fmin(hz(q->note), sr * 0.4), tc = 0.0032 * pow(0.045, hard),
-                 t = fmax(0.04, 0.75 * (Q ? STONE[Q].k : MATS[VI(BK_MATERIAL)].k) * q->l * pow(4, VV(BK_RING) - 0.55) * pow(523 / f, 0.35)), r1 = Q ? STONE[Q].r : ratio(T, 1), amp = q->amp;
+                 t = fmax(0.04, 0.75 * (Q ? STONE[Q].k : MATS[VI(BK_MATERIAL)].k) * q->l * pow(4, VV(BK_RING) - 0.55) * pow(523 / f, 0.35)), r1 = Q ? STONE[Q].r : form(T)->r[1], amp = q->amp;
     if (!p->on) {                                       /* a place that rings already is struck again where it is; a new one starts here */
         const double pan = clamp(0.5 + ((double)q->x - 0.5) * VV(BK_SPREAD), 0, 1), up = lift(z, T);
         memset(p, 0, sizeof *p);
-        p->on = 1, p->T = T->i, p->note = q->note, p->kind = Q, p->g[0] = hear(T, f), p->g[1] = hear(T, f * r1), p->gl = up * cos(pan * M_PI / 2), p->gr = up * sin(pan * M_PI / 2);
-        p->rng = (int32_t)(q->note * 7919 + T->i * 104729 + (int)((int64_t)z->now & 0xffff));
+        p->on = 1, p->T = (int8_t)T->i, p->note = q->note, p->kind = (int8_t)Q, p->g[0] = hear(T, f), p->g[1] = hear(T, f * r1), p->gl = (float)(up * cos(pan * M_PI / 2)), p->gr = (float)(up * sin(pan * M_PI / 2));
+        p->rng = (uint32_t)(q->note * 7919 + T->i * 104729 + (int)((int64_t)z->now & 0xffff));
     }
-    p->f = f, p->fall = q->fall, p->d[0] = pow(0.001, 1 / (t * sr)), p->d[1] = pow(0.001, 1 / (t * (Q ? 0.7 : 0.4) * sr)), p->r1 = r1;
+    p->f = f, p->fall = q->fall, p->d[0] = fall(6.907755278982137 / (t * sr)), p->d[1] = fall(6.907755278982137 / (t * (Q ? 0.7 : 0.4) * sr)), p->r1 = r1;
     turn(z, p);
-    p->h0 = amp, p->h1 = f * r1 > sr * 0.45 ? 0 : amp * (Q ? STONE[Q].g : 0.3) / (1 + sq(2 * f * r1 * tc)), p->hi = 0, p->off = off, p->a = fmax(p->a, amp);
+    p->h0 = amp, p->h1 = f * r1 > sr * 0.45 ? 0 : (float)(amp * (Q ? STONE[Q].g : 0.3) / (1 + sq(2 * f * r1 * tc))), p->hi = 0, p->off = (int8_t)off, p->a = fmax(p->a, amp);
     {
         const double h = fmin(1, VV(BK_HARD) * 1.8);    /* (a soft hand: the touch is felt, not heard) */
-        p->tn = q->tick * amp * (0.12 + 0.88 * h * h), p->tl = 0.1 + 0.3 * h;
+        p->tn = (float)(q->tick * amp * (0.12 + 0.88 * h * h)), p->tl = (float)(0.1 + 0.3 * h);
     }
-    p->td = exp(-1 / ((0.0016 + 0.008 * q->tick) * sr));
+    p->td = (float)fall(1 / ((0.0016 + 0.008 * q->tick) * sr));
     strike(z, T, amp * 0.12, q->hard, 0.5, q->x);
 }
 static void bubble(brack_t *z, tank_t *T, double after, double amp, double h, int up)
@@ -558,10 +731,10 @@ static void bubble(brack_t *z, tank_t *T, double after, double amp, double h, in
     while (f < 650 * big) f *= 2;
     while (f > 4200 * big) f /= 2;
     r = 3.26 / f, d = 0.13 / r + 0.0072 * pow(r, -1.5);
-    p->on = 1, p->age = 0, p->off = p->life = (int)rnd(after * z->sr), p->f = f, p->ph = 0, p->a = amp * 0.3, p->d = exp(-d * 0.6 / z->sr), p->rise = d * 0.035 / z->sr, p->up = 1, p->x = 0.2 + 0.6 * h, p->T = T->i, p->g = hear(T, f);
+    p->on = 1, p->age = 0, p->off = p->life = (int)rnd(after * z->sr), p->f = f, p->ph = 0, p->a = amp * 0.3, p->die = d * 0.6 / z->sr, p->rise = d * 0.035 / z->sr, p->up = 1, p->x = (float)(0.2 + 0.6 * h), p->T = T->i, p->g = hear(T, f);
     {
-        const double pan = 0.5 + (p->x - 0.5) * (double)T->V[BK_SPREAD], lv = lift(z, T);
-        p->gl = lv * cos(pan * M_PI / 2), p->gr = lv * sin(pan * M_PI / 2);
+        const double pan = 0.5 + ((double)p->x - 0.5) * (double)T->V[BK_SPREAD], lv = lift(z, T);
+        p->gl = (float)(lv * cos(pan * M_PI / 2)), p->gr = (float)(lv * sin(pan * M_PI / 2));
     }
 }
 
@@ -773,7 +946,7 @@ static pose_t pose(tank_t *T, double t, int bare, double sr)           /* where 
     case 8: P.y = 0.18, P.ang = 0.05 * V * sin(w); break;
     case 9: P.y = 0.12, P.x = V * 0.11 * sin(w * 4), P.ang = V * 0.09 * sin(w * 4 + 1), P.phi = -2 * P.ang; break;
     case 10: {                                          /* over on its side about the corner it stands on, and back */
-        const form_t *f = shape(T);
+        const form_t *f = form(T);
         const double W = f->asp * f->hs / 2, H = f->hs / 2,
                      a = p < 0.625 ? 0.8 * pow(p / 0.625, 1.6) : p < 0.75 ? 0.8 + (M_PI / 2 - 0.8) * sq((p - 0.625) * 8) : p < 0.875 ? M_PI / 2 - 0.12 * sin(M_PI * fmin(1, (p - 0.75) * 16)) : M_PI / 2 * (0.5 + 0.5 * cos(M_PI * (p - 0.875) * 8)), c = cos(a), s = sin(a);
         if (A > 0)
@@ -1166,7 +1339,6 @@ static void step_lock(brack_t *z, const uint32_t *w, const float *lock)         
 }
 
 /* ------------------------------------------------------------------ a tick: 64 frames */
-static double g_win[SOFT];                              /* a blow is a short push, not a corner */
 static void clock_tick(brack_t *z)                      /* a ripple's notes, and their ends */
 {
     const double end = z->now + TICK;
@@ -1194,17 +1366,67 @@ static void clock_tick(brack_t *z)                      /* a ripple's notes, and
     }
     z->nlater = n;
 }
-static int32_t dust(int32_t x) { return (int32_t)((uint32_t)x * 1664525u + 1013904223u); }
-#define GRAIN(x) ((float)(x) * (1.0f / 2147483648.0f))
+static inline void arc(double a, double *c, double *s)  /* the cosine and the sine of an angle from 0 to a quarter turn (its halves' series, put together) */
+{
+    const double h = a * 0.5, q = h * h, sn = h * (1 - q * (1.0 / 6 - q * (1.0 / 120 - q * (1.0 / 5040 - q * (1.0 / 362880 - q * (1.0 / 39916800)))))), cs = 1 - q * (1.0 / 2 - q * (1.0 / 24 - q * (1.0 / 720 - q * (1.0 / 40320 - q * (1.0 / 3628800)))));
+    *s = 2 * sn * cs, *c = 1 - 2 * sn * sn;
+}
+static void rings(tank_t *T, float *S, const float *cs, const float *sn, const float *de)      /* the body: its twelve rings, turned on by 64. S: its two sides in turn */
+{
+    v4 re[3], im[3], c[3], s[3], x[3], e[3], d[3];
+    int i, j;
+    for (j = 0; j < 3; j++) {
+        const float e4[4] = { T->eg[RK[4 * j]], T->eg[RK[4 * j + 1]], T->eg[RK[4 * j + 2]], T->eg[RK[4 * j + 3]] }, d4[4] = { de[RK[4 * j]], de[RK[4 * j + 1]], de[RK[4 * j + 2]], de[RK[4 * j + 3]] };
+        re[j] = vat(T->re + 4 * j), im[j] = vat(T->im + 4 * j), c[j] = vat(cs + 4 * j), s[j] = vat(sn + 4 * j), x[j] = vat(T->ex + 4 * j), e[j] = vat(e4), d[j] = vat(d4);
+    }
+#define TURN(j) (a = vsub(vmul(re[j], c[j]), vmul(im[j], s[j])), im[j] = vadd(vmul(re[j], s[j]), vmul(im[j], c[j])), re[j] = a, o = vmul(im[j], e[j]), e[j] = vadd(e[j], d[j]), o)
+    for (i = 0; i < TICK; i++) {
+        v4 a, o, sum;
+        if (i < SOFT) {
+            const v4 w = V4(g_winf[i]);
+            re[0] = vadd(re[0], vmul(x[0], w)), re[1] = vadd(re[1], vmul(x[1], w)), re[2] = vadd(re[2], vmul(x[2], w));
+        }
+        sum = TURN(0), sum = vadd(sum, TURN(1)), sum = vadd(sum, TURN(2)), vfold(S + 2 * i, sum);
+    }
+#undef TURN
+    for (j = 0; j < 3; j++)
+        vto(T->re + 4 * j, re[j]), vto(T->im + 4 * j, im[j]);
+    memcpy(T->c, cs, sizeof T->c), memcpy(T->s, sn, sizeof T->s), memset(T->ex, 0, sizeof T->ex);
+}
+static void crackle(const brack_t *z, tank_t *T, float *S, double ck0)  /* cracked: pressed flat, then folded over, and past a point it rattles */
+{
+    const uint32_t x = T->rng ? T->rng : (uint32_t)(12345 + T->i * 777 + z->seed);
+    const double dc = (T->ck - ck0) / TICK, g0 = 0.22 / (1 + 0.9 * ck0), dg = (0.22 / (1 + 0.9 * T->ck) - g0) / TICK;
+    pole_t p[2] = { pole(T->hascl ? T->cl[0] : 0, z->cf), pole(T->hascl ? T->cl[1] : 0, z->cf) };
+    u4 n[2] = { dust4(x), dust4(DUST(x, TICK)) };
+    v4 c = vline(ck0, dc), g = vline(g0, dg);
+    int i, k;
+    for (i = 0; i < TICK; i += 4) {
+        const v4 cc = vmul(c, c), push = vadd(V4(1), vmul(V4(70), cc)), folds = vadd(V4(0.5), vmul(V4(1.7), cc)), mix = vlow(V4(1), vmul(V4(4), c)), dry = vsub(V4(1), mix), rattle = vmul(V4(0.24), vtop(V4(0), vsub(c, V4(0.5))));
+        v4 o[2];
+        float t[2][4];
+        vsides(S + 2 * i, &o[0], &o[1]);
+        for (k = 0; k < 2; k++) {
+            const v4 q = vmul(o[k], push), s = vdiv(q, vroot(vadd(V4(1), vmul(q, q)))), y = vsine(vmul(s, folds)), r = vmul(vmul(GRAINS(n[k]), rattle), vtop(V4(0), vsub(vsize(s), V4(0.5))));
+            DUSTS(n[k]), o[k] = vadd(vmul(o[k], dry), vmul(mix, through(&p[k], vadd(vmul(y, g), r)))), vto(t[k], o[k]);
+        }
+        for (k = 0; k < 4; k++)
+            S[2 * (i + k)] = t[0][k], S[2 * (i + k) + 1] = t[1][k];
+        c = vadd(c, V4(4 * dc)), g = vadd(g, V4(4 * dg));
+    }
+    for (k = 0; k < 2; k++)
+        T->cl[k] = vsum(p[k].z) / 4;
+    T->rng = DUST(x, 2 * TICK), T->hascl = 1;
+}
 static void tank_tick(brack_t *z, tank_t *T)
 {
     const float *V = T->V;
     const int m = VI(BK_MATERIAL), lq = VI(BK_LIQUID), many = kinds(T), hasn = V[BK_NERVES] > 0;
-    const form_t *sh = shape(T);
+    const form_t *sh = form(T);
     const double sr = z->sr, now = z->now, dt = TICK / sr, w = VV(BK_WATER), heat = VV(BK_HEAT), splash = VV(BK_SPLASH), nerves = VV(BK_NERVES), cold = fmax(0, 0.5 - heat) * 2, hot = fmax(0, heat - 0.5) * 2, ice = 1 - cold * cold;
-    const double f0 = hz(key(T)), W = clamp(0.3 * sqrt(261.6 / f0), 0.12, 0.6) * sqrt(sh->asp / 1.15), h = fmax(0.01, w * W * 1.2);
+    const double f0 = sh->f0;
     int i, j, k, n;
-    T->slow = fmin(12, 1 / fmax(0.08, 1 - 0.95 * cold)), T->dropE *= exp(-dt / 0.04);
+    T->slow = fmin(12, 1 / fmax(0.08, 1 - 0.95 * cold)), T->dropE *= fall(dt / 0.04);
     if (T->land >= 0 && T->land < now + TICK)           /* it was dropped, and is down */
         T->land = -1, tap(z, T, 1, 0.5), T->v1 *= 1.8, T->wet = fmax(T->wet, splash), T->f = hasn, ping(z, T, key(T) - 12, 0.22, 0.5, 0.05, 0, 0.5, 0.3, 0, 0), T->lift = 0;
     if (T->up)
@@ -1212,15 +1434,15 @@ static void tank_tick(brack_t *z, tank_t *T)
     else if (T->land >= 0)
         T->lift = fmax(0, 1 - sq((now - T->fallT) / fmax(1, T->land - T->fallT)));
     /* the water: two standing waves, let ring down */
-    const double g = T->up || T->land >= 0 ? 0.6 : 9.81, w1 = LIQS[lq].run * sqrt(g * M_PI / W * tanh(M_PI * h / W)), w2 = LIQS[lq].run * sqrt(g * 2 * M_PI / W * tanh(2 * M_PI * h / W));
+    const double g = T->up || T->land >= 0 ? 0.6 : 9.81, w1 = g * sh->w1, w2 = g * sh->w2;
     /* the motion: its path, its knocks, and which way it throws the water */
     if (T->mw != VI(BK_MOTION))
         move(z, T, 0);
     if (T->mk) {
         if (T->held)
-            T->mf = VV(BK_FORCE) * (0.45 + 0.55 * T->mv), T->ma += (T->mf - T->ma) * (1 - exp(-dt / (T->mk == 1 || T->mk == 8 || T->mk == 11 ? 0.3 : 0.05)));
+            T->mf = VV(BK_FORCE) * (0.45 + 0.55 * T->mv), T->ma += (T->mf - T->ma) * (1 - fall(dt / (T->mk == 1 || T->mk == 8 || T->mk == 11 ? 0.3 : 0.05)));
         else if (!TURNS[T->mk])
-            T->ma *= exp(-dt / clamp(0.7 * T->mp / sr, 0.45, 1.3));
+            T->ma *= fall(dt / clamp(0.7 * T->mp / sr, 0.45, 1.3));
         const double mp = span(z, T, T->mk);
         if (mp != T->mp)                                /* another speed: it goes on from where it is */
             T->m0 = now - (now - T->m0) / T->mp * mp, T->mp = mp;
@@ -1241,7 +1463,7 @@ static void tank_tick(brack_t *z, tank_t *T)
     {
         const double to = (VV(BK_TILT) - 0.5) * 2, lean = fabs(to) < 0.02 ? 0 : to * 0.95;
         int side;
-        T->lean += (lean - T->lean) * (1 - exp(-dt / 0.05));
+        T->lean += (lean - T->lean) * (1 - fall(dt / 0.05));
         if (fabs(T->lean) < 1e-4)
             T->lean = 0;
         side = T->lean > 0.1 ? 1 : T->lean < -0.1 ? -1 : 0;
@@ -1285,7 +1507,7 @@ static void tank_tick(brack_t *z, tank_t *T)
     }
     {
         const double dead = 60 * pow(cold, 4), damp = LIQS[lq].damp;
-        T->v1 += (-w1 * w1 * (T->s1 - T->dr) - (damp + 2 * mA + dead) * T->v1) * dt, T->s1 += T->v1 * dt, T->v2 += (-w2 * w2 * T->s2 - (damp * 1.7 + dead) * T->v2) * dt, T->s2 += T->v2 * dt;
+        T->v1 += (-w1 * (T->s1 - T->dr) - (damp + 2 * mA + dead) * T->v1) * dt, T->s1 += T->v1 * dt, T->v2 += (-w2 * T->s2 - (damp * 1.7 + dead) * T->v2) * dt, T->s2 += T->v2 * dt;
         T->s1 = clamp(T->s1, -1.2, 1.2), T->v1 = clamp(T->v1, -14, 14), T->s2 = clamp(T->s2, -1.5, 1.5);
     }
     const double b1 = T->s1 * (1 + 2 * mA), tm = now / sr,
@@ -1299,12 +1521,13 @@ static void tank_tick(brack_t *z, tank_t *T)
         const double slope = tan(clamp(T->phi, -1.15, 1.15)), ball = sqrt(w / M_PI) - hypot(ex - 0.5, ey - 0.5),
                      deep = w < 0.02 ? -1 : lerp(w - slope * (ex - 0.5) * sh->asp + 0.07 * T->s2 * ice * cos(TAU * ex) * fmin(1, w * 3) - ey, ball, P.air);
         T->ed += (clamp(deep, -1, 1) - T->ed) * 0.35, T->wetEar = 0.5 + 0.5 * tanh((T->ed + 0.02) / 0.05);
-        T->fc = 2700 * pow(2, -(1.9 * tanh(T->ed / 0.07) + 2.4 * clamp(T->ed, 0, 1))) * pow(f0 / 261.6, 0.55);
+        T->fc = 2700 * exp2(-(1.9 * tanh(T->ed / 0.07) + 2.4 * clamp(T->ed, 0, 1))) * sh->high;
     }
     /* the creatures */
+    const double calmer = fall(dt / (0.7 + 1.8 * nerves));
     for (k = 0; k < many; k++) {
         cr_t *c = &T->c0[k];
-        c->f = fmax(fmax(T->held ? nerves * (0.42 + 0.4 * hot) : 0, nerves * 0.45 * mA), c->f * exp(-dt / (0.7 + 1.8 * nerves)));
+        c->f = fmax(fmax(T->held ? nerves * (0.42 + 0.4 * hot) : 0, nerves * 0.45 * mA), c->f * calmer);
         if (c->kind != VI(BK_CREATURE)) {               /* another creature put in: it begins from where the last one was */
             where(z, c);
             if (VI(BK_CREATURE) == CRAB)
@@ -1316,7 +1539,7 @@ static void tank_tick(brack_t *z, tank_t *T)
         for (i = 0; c->t1 < now + TICK && i < 4; i++)
             arrive(z, T, c, k);
     }
-    T->f *= exp(-dt / (0.7 + 1.8 * nerves));
+    T->f *= calmer;
     /* boiling: bubbles while the tank sounds, each let go so that it reaches the top on the grid. Freezing: now and then the ice cracks */
     if (hot > 0.03 && w > 0.03 && (T->held || T->loud > 0.004) && T->bubT <= now) {
         const double t = snap(z, T, now + (0.5 + bk_hash(z->seed, T->i, n = T->bubN++, 9)) / (0.6 + 15 * hot * hot) * sr, 0.03 * sr);
@@ -1354,8 +1577,8 @@ static void tank_tick(brack_t *z, tank_t *T)
             T->rq[i].hit = 1;
             for (k = 0; k < 3; k++) {
                 j = (int)floor(bk_hash(z->seed, T->i, d, 54 + k) * NR);
-                if (f0 * ratio(T, RK[j]) < sr * 0.45)
-                    T->ex[j] += (float)(a * sqrt(body(T, RK[j])) * (k ? 0.6 : 1));
+                if (f0 * sh->r[RK[j]] < sr * 0.45)
+                    T->ex[j] += (float)(a * sqrt((double)sh->g[RK[j]]) * (k ? 0.6 : 1));
             }
             if (w > 0.05 && ice > 0.3 && bk_hash(z->seed, T->i, d, 57) < 0.25 * splash)
                 bubble(z, T, 0.02, 0.1, T->rq[i].x, 24);
@@ -1364,7 +1587,7 @@ static void tank_tick(brack_t *z, tank_t *T)
     }
     T->nrq = n;
     /* the body */
-    const double rel = T->held ? 1 : pow(0.001, 1 / (fmax(0.05, 6 * pow(1 - VV(BK_DAMP), 3)) * sr)), rub = T->held ? fmin(1, VV(BK_RUB) + 0.6 * z->press) : 0;
+    const double rel = T->held ? 0 : 6.907755278982137 / (fmax(0.05, 6 * pow(1 - VV(BK_DAMP), 3)) * sr), rub = T->held ? fmin(1, VV(BK_RUB) + 0.6 * z->press) : 0;
     double loud = 0, want = rub * 0.13 * (0.45 + 0.55 * T->vel), rise = 0.02 + 0.3 * sq(VV(BK_RUB));
     if (T->swell > 0) {
         T->swellT += dt;
@@ -1387,76 +1610,77 @@ static void tank_tick(brack_t *z, tank_t *T)
     float p0[4];
     memcpy(p0, T->haspg ? T->pg : pg, sizeof p0), T->ck = ck < 0.0005 ? 0 : ck;
     if (loud > 0.00002 || want > 0.0005) {
-        float A[TICK] = { 0 }, B[TICK] = { 0 }, eg[NM];
-        for (k = 0; k < NM; k++)
-            eg[k] = (float)(hear(T, fmin(f0 * ratio(T, k), sr * 0.45)) * pick(T, k));
+        float S[2 * TICK], eg[NM], de[NM], cs[NR], sn[NR];     /* (its two sides in turn) */
+        const ear_t e = ear(T);
+        const double air = 1 / ((1 + 0.8 * P.air) * sr) * sh->ring, soft = want > 0.0005 ? 0.0011 * exp(-2.8134107167600364 * VV(BK_HARD)) : 0, grow = 1 - exp(-dt / rise),
+                     turnA = 1 + glide + shiver + MATS[m].drop * T->dropE * T->dropE, turnB = turnA - 2 * shiver, bendA = bend * (b1 + 0.2 * T->s2), bendB = bend * (0.75 * b1 - 0.5 * T->s2);
+        picks(T, eg);
+        for (k = 0; k < NM; k += 4) {
+            const float hzs[4] = { (float)(f0 * sh->r[k]), (float)(f0 * sh->r[k + 1]), (float)(f0 * sh->r[k + 2]), (float)(f0 * sh->r[k + 3]) };
+            vto(eg + k, vmul(vat(eg + k), hears(vlow(vat(hzs), V4(sr * 0.45)), V4(e.fc), V4(e.a), V4(e.b), V4(e.c))));
+        }
         if (T->dry)                                     /* (from silence: heard at once from where the ear is) */
             memcpy(T->eg, eg, sizeof eg);
         T->dry = 0;
+        for (k = 0; k < NM; k++)
+            de[k] = (eg[k] - T->eg[k]) / TICK;
         for (j = 0; j < NR; j++) {
             const int ab = RA[j];
             k = RK[j];
-            const double fr = f0 * ratio(T, k) * (1 + (ab ? -1 : 1) * MATS[m].split * (1 + 0.7 * k) + bend * (ab ? 0.75 * b1 - 0.5 * T->s2 : b1 + 0.2 * T->s2) * (k ? 0.6 : 1) + glide + shiver * (ab ? -1 : 1) + MATS[m].drop * T->dropE * T->dropE);
+            const double fr = f0 * sh->r[k] * ((ab ? turnB : turnA) + (ab ? -1 : 1) * MATS[m].split * (1 + 0.7 * k) + (ab ? bendB : bendA) * (k ? 0.6 : 1));
             if (fr > sr * 0.45) {
-                T->re[j] = T->im[j] = T->ex[j] = 0;
+                T->re[j] = T->im[j] = T->ex[j] = cs[j] = sn[j] = 0;
                 continue;
             }
-            double d = pow(0.001, 1 / (t60(T, k, f0) * (1 + 0.8 * P.air) * sr)) * rel;
+            double d = fall(sh->die[k] * air + rel);
             if (want > 0.0005) {                        /* rubbed: what the ring loses is given back, and a little more until it is as loud as the finger wants */
-                const double have = hypot(T->re[j], T->im[j]), need = want * body(T, k) * (k ? 1 / (1 + pow(fr * 0.0011 * pow(0.06, VV(BK_HARD)), 1.5)) : 1) * (ab ? 0.8 : 1);
+                const double x = fr * soft, have = sqrt((double)T->re[j] * T->re[j] + (double)T->im[j] * T->im[j]), need = want * sh->g[k] * (k ? 1 / (1 + x * sqrt(x)) : 1) * (ab ? 0.8 : 1);
                 if (have < need * 0.03)
                     T->ex[j] += (float)(need * 0.03);
-                else if (have < need)
-                    d *= pow(1 + fmin(0.2, (need - have) / have * (1 - exp(-dt / rise))), 1.0 / TICK);
-            }
-            const float cs = (float)(d * cos(TAU * fr / sr)), sn = (float)(d * sin(TAU * fr / sr)), x = T->ex[j], e0 = T->eg[k], de = (eg[k] - e0) / TICK;
-            float re = T->re[j], im = T->im[j], *O = ab ? B : A;
-            T->c[j] = cs, T->s[j] = sn;
-            for (i = 0; i < TICK; i++) {
-                if (i < SOFT)
-                    re += x * (float)g_win[i];
-                const float a = re * cs - im * sn;
-                im = re * sn + im * cs, re = a, O[i] += im * (e0 + de * (float)i);
-            }
-            T->re[j] = re, T->im[j] = im, T->ex[j] = 0;
-        }
-        memcpy(T->eg, eg, sizeof eg);
-        if (ck0 > 0 || T->ck > 0) {                     /* cracked: pressed flat, then folded over, and past a point it rattles */
-            const float cf = (float)(1 - exp(-TAU * 5200 / sr));
-            int32_t x = T->rng ? T->rng : 12345 + T->i * 777 + z->seed;
-            for (k = 0; k < 2; k++) {
-                float *O = k ? B : A, z1 = T->hascl ? T->cl[k] : 0;
-                for (i = 0; i < TICK; i++) {
-                    const float c = (float)(ck0 + (T->ck - ck0) * i / TICK), q = O[i] * (1 + 70 * c * c), s = q / sqrtf(1 + q * q), y = sinf(s * (float)(M_PI / 2) * (1 + 3.4f * c * c)), mix = c * 4 < 1 ? c * 4 : 1;
-                    x = dust(x);
-                    z1 += (y * 0.22f / (1 + 0.9f * c) + GRAIN(x) * 0.24f * fmaxf(0, c - 0.5f) * fmaxf(0, fabsf(s) - 0.5f) - z1) * cf;
-                    O[i] = O[i] * (1 - mix) + mix * z1;
+                else if (have < need) {                 /* (the 64th root of 1 + q) */
+                    const double q = fmin(0.2, (need - have) / have * grow), v = q / (2 + q), v2 = v * v;
+                    d *= fall(-(2.0 / TICK) * v * (1 + v2 * (1.0 / 3 + v2 * (1.0 / 5 + v2 * (1.0 / 7)))));
                 }
-                T->cl[k] = z1;
             }
-            T->rng = x, T->hascl = 1;
-        } else
+            {
+                double c, q;
+                arc(M_PI * fr / sr, &c, &q), cs[j] = (float)(d * (1 - 2 * q * q)), sn[j] = (float)(d * 2 * c * q);
+            }
+        }
+        rings(T, S, cs, sn, de);
+        memcpy(T->eg, eg, sizeof eg);
+        if (ck0 > 0 || T->ck > 0)
+            crackle(z, T, S, ck0);
+        else
             T->hascl = 0;
-        for (i = 0; i < TICK; i++) {
-            const float q = (float)(i + 1) / TICK;
-            z->L[i] += A[i] * (p0[0] + (pg[0] - p0[0]) * q) + B[i] * (p0[2] + (pg[2] - p0[2]) * q), z->R[i] += A[i] * (p0[1] + (pg[1] - p0[1]) * q) + B[i] * (p0[3] + (pg[3] - p0[3]) * q);
+        {
+            v4 g0 = vline(p0[0] + (pg[0] - p0[0]) / TICK, (pg[0] - p0[0]) / TICK), g1 = vline(p0[1] + (pg[1] - p0[1]) / TICK, (pg[1] - p0[1]) / TICK), g2 = vline(p0[2] + (pg[2] - p0[2]) / TICK, (pg[2] - p0[2]) / TICK), g3 = vline(p0[3] + (pg[3] - p0[3]) / TICK, (pg[3] - p0[3]) / TICK);
+            const v4 d0 = V4((pg[0] - p0[0]) / (TICK / 4)), d1 = V4((pg[1] - p0[1]) / (TICK / 4)), d2 = V4((pg[2] - p0[2]) / (TICK / 4)), d3 = V4((pg[3] - p0[3]) / (TICK / 4));
+            for (i = 0; i < TICK; i += 4) {
+                v4 a, b;
+                vsides(S + 2 * i, &a, &b);
+                vto(z->L + i, vadd(vat(z->L + i), vadd(vmul(a, g0), vmul(b, g2)))), vto(z->R + i, vadd(vat(z->R + i), vadd(vmul(a, g1), vmul(b, g3))));
+                g0 = vadd(g0, d0), g1 = vadd(g1, d1), g2 = vadd(g2, d2), g3 = vadd(g3, d3);
+            }
         }
     } else
         T->dry = 1, memset(T->re, 0, sizeof T->re), memset(T->im, 0, sizeof T->im), memset(T->ex, 0, sizeof T->ex);
     memcpy(T->pg, pg, sizeof pg), T->haspg = 1;
     /* the water heard: what washes against the glass, and steam */
-    T->wet *= exp(-dt / 0.16);
+    T->wet *= fall(dt / 0.16);
     const double wash = ((splash * splash * 0.02 * fmin(1.5, fabs(T->v1) * 0.16 + mA * 0.4) * (w > 0.05 ? 1 : 0) * ice + hot * hot * hot * 0.012 * splash) * clamp(T->loud * 30, 0, 1) + T->wet * 0.035 * ice) * up;
     if (wash > 0.00005 || T->wg > 0.00005) {
-        const float w0 = (float)T->wg, dw = (float)((wash - T->wg) / TICK), fc = (float)(1 - exp(-TAU * fmin(T->fc, (700 + 900 * fabs(T->s1)) * (0.6 + 0.4 * LIQS[lq].run)) / sr)), fl = (float)(1 - exp(-TAU * 260 / sr));
-        float nz = (float)T->nz, nl = (float)T->nl;
-        int32_t x = T->rng ? T->rng : 12345 + T->i * 777 + z->seed;
-        for (i = 0; i < TICK; i++) {
-            x = dust(x), nz += (GRAIN(x) - nz) * fc, nl += (nz - nl) * fl;
-            const float o = (nz - nl) * (w0 + dw * (float)i);
-            z->L[i] += o, z->R[i] += o;
+        const double dw = (wash - T->wg) / TICK;
+        const uint32_t x = T->rng ? T->rng : (uint32_t)(12345 + T->i * 777 + z->seed);
+        pole_t nz = pole((float)T->nz, 1 - exp(-TAU * fmin(T->fc, (700 + 900 * fabs(T->s1)) * (0.6 + 0.4 * LIQS[lq].run)) / sr)), nl = pole((float)T->nl, z->fl);
+        v4 gw = vline(T->wg, dw);
+        u4 n4 = dust4(x);
+        for (i = 0; i < TICK; i += 4) {
+            const v4 a = through(&nz, GRAINS(n4)), o = vmul(vsub(a, through(&nl, a)), gw);
+            DUSTS(n4), gw = vadd(gw, V4(4 * dw));
+            vto(z->L + i, vadd(vat(z->L + i), o)), vto(z->R + i, vadd(vat(z->R + i), o));
         }
-        T->wg = wash, T->nz = nz, T->nl = nl, T->rng = x;
+        T->wg = wash, T->nz = vsum(nz.z) / 4, T->nl = vsum(nl.z) / 4, T->rng = DUST(x, TICK);
     }
     if (!T->held && T->loud < STILL && T->f < 0.02 && !T->mk) {
         T->note = z->home[T->i];                        /* a tank lent to another note goes home when it is still */
@@ -1464,37 +1688,102 @@ static void tank_tick(brack_t *z, tank_t *T)
             over(z, T, 0, 0, heard(z), heard_id(z));    /* still, it shows the sound the next note will have */
     }
 }
-static void ping_tick(brack_t *z, ping_t *p)
+static void pings(brack_t *z)                          /* the knocks that ring, four at a time */
 {
-    const tank_t *T = &z->T[p->T];
-    float a0 = (float)p->g[0], a1 = (float)p->g[1], r0 = p->re[0], i0 = p->im[0], r1 = p->re[1], i1 = p->im[1], tk = p->tick, lp = p->lp;
-    int32_t x = p->rng;
-    int i;
-    if (p->fall != 0)
-        turn(z, p), p->age += TICK / z->sr;
-    p->g[0] = hear(T, p->f), p->g[1] = hear(T, p->f * p->r1);
-    {
-        const float d0 = ((float)p->g[0] - a0) / TICK, d1 = ((float)p->g[1] - a1) / TICK, c0 = p->c[0], s0 = p->s[0], c1 = p->c[1], s1 = p->s[1], tl = (float)p->tl, td = (float)p->td, gl = (float)p->gl, gr = (float)p->gr;
-        for (i = 0; i < TICK; i++) {
-            float a, o;
-            if (p->off > 0)
-                p->off--;
-            else if (p->hi < SOFT) {
-                const float q = (float)g_win[p->hi++];
-                r0 += (float)p->h0 * q, r1 += (float)p->h1 * q, tk += (float)p->tn * q;
+    ear_t e[NT];
+    v4 SL[TICK], SR[TICK];
+    int on[NPING + 3], n = 0, i, k, q;
+    for (i = 0; i < NPING; i++)
+        if (z->pings[i].on)
+            on[n++] = i;
+    if (!n)
+        return;
+    for (i = 0; i < NT; i++)
+        e[i] = ear(&z->T[i]);
+    for (i = 0; i < TICK; i++)
+        SL[i] = SR[i] = V4(0);
+    for (q = 0; q < n; q += 4) {
+        const int m = n - q < 4 ? n - q : 4;
+        float W[TICK][4], G[22][4] = { { 0 } };
+        uint32_t X[4] = { 0 };
+        int first = TICK, last = 0;
+        v4 r0, i0, r1, i1, c0, s0, c1, s1, h0, h1, tn, tl, td, tk, lp, a0, a1, d0, d1, gl, gr;
+        u4 x;
+        for (k = 0; k < 4; k++)                         /* (a place left over does nothing, and hears nothing out of the way) */
+            G[18][k] = G[19][k] = 1, G[20][k] = 1;
+        for (k = 0; k < m; k++) {
+            ping_t *p = &z->pings[on[q + k]];
+            if (p->fall != 0)
+                turn(z, p), p->age += TICK / z->sr;
+            G[0][k] = p->re[0], G[1][k] = p->im[0], G[2][k] = p->re[1], G[3][k] = p->im[1], G[4][k] = p->c[0], G[5][k] = p->s[0], G[6][k] = p->c[1], G[7][k] = p->s[1], G[8][k] = (float)p->h0, G[9][k] = p->h1, G[10][k] = p->tn, G[11][k] = p->tl,
+            G[12][k] = p->td, G[13][k] = p->tick, G[14][k] = p->lp, G[15][k] = p->g[0], G[16][k] = p->g[1], G[17][k] = p->gl, G[21][k] = p->gr, X[k] = p->rng;
+            G[18][k] = (float)p->f, G[19][k] = (float)(p->f * p->r1), G[20][k] = e[p->T].fc;
+            if (p->hi < SOFT) {                         /* its blow falls in these 64 */
+                if (first == TICK)
+                    memset(W, 0, sizeof W), first = TICK - 1;
+                for (i = p->off; i < TICK && p->hi < SOFT; i++)
+                    W[i][k] = g_winf[(int)p->hi++], last = i + 1 > last ? i + 1 : last;
+                first = p->off < first ? p->off : first, p->off = 0;
             }
-            a = r0 * c0 - i0 * s0, i0 = r0 * s0 + i0 * c0, r0 = a, a = r1 * c1 - i1 * s1, i1 = r1 * s1 + i1 * c1, r1 = a;
-            x = dust(x), tk *= td, lp += (GRAIN(x) * tk - lp) * tl, a0 += d0, a1 += d1, o = i0 * a0 + i1 * a1 + lp;
-            z->L[i] += o * gl, z->R[i] += o * gr;
+        }
+        r0 = vat(G[0]), i0 = vat(G[1]), r1 = vat(G[2]), i1 = vat(G[3]), c0 = vat(G[4]), s0 = vat(G[5]), c1 = vat(G[6]), s1 = vat(G[7]), h0 = vat(G[8]), h1 = vat(G[9]), tn = vat(G[10]), tl = vat(G[11]), td = vat(G[12]), tk = vat(G[13]), lp = vat(G[14]), a0 = vat(G[15]), a1 = vat(G[16]), gl = vat(G[17]), gr = vat(G[21]);
+        {
+            float A[3][4] = { { 0 } };
+            v4 n0, n1;
+            for (k = 0; k < m; k++)
+                A[0][k] = e[z->pings[on[q + k]].T].a, A[1][k] = e[z->pings[on[q + k]].T].b, A[2][k] = e[z->pings[on[q + k]].T].c;
+            n0 = hears(vat(G[18]), vat(G[20]), vat(A[0]), vat(A[1]), vat(A[2])), n1 = hears(vat(G[19]), vat(G[20]), vat(A[0]), vat(A[1]), vat(A[2]));
+            vto(G[15], n0), vto(G[16], n1);
+            d0 = vmul(vsub(n0, a0), V4(1.0 / TICK)), d1 = vmul(vsub(n1, a1), V4(1.0 / TICK));
+        }
+        x = uat(X);
+        for (i = 0; i < TICK; i++) {
+            v4 a, o;
+            if (i >= first && i < last) {
+                const v4 w = vat(W[i]);
+                r0 = vadd(r0, vmul(h0, w)), r1 = vadd(r1, vmul(h1, w)), tk = vadd(tk, vmul(tn, w));
+            }
+            a = vsub(vmul(r0, c0), vmul(i0, s0)), i0 = vadd(vmul(r0, s0), vmul(i0, c0)), r0 = a, a = vsub(vmul(r1, c1), vmul(i1, s1)), i1 = vadd(vmul(r1, s1), vmul(i1, c1)), r1 = a;
+            x = uadd(umul(x, U4(1664525u)), U4(1013904223u)), tk = vmul(tk, td), lp = vadd(lp, vmul(vsub(vmul(GRAINS(x), tk), lp), tl)), a0 = vadd(a0, d0), a1 = vadd(a1, d1);
+            o = vadd(vadd(vmul(i0, a0), vmul(i1, a1)), lp), SL[i] = vadd(SL[i], vmul(o, gl)), SR[i] = vadd(SR[i], vmul(o, gr));
+        }
+        vto(G[0], r0), vto(G[1], i0), vto(G[2], r1), vto(G[3], i1), vto(G[13], tk), vto(G[14], lp), uto(X, x);
+        for (k = 0; k < m; k++) {
+            ping_t *p = &z->pings[on[q + k]];
+            const double a = fabsf(G[0][k]) + fabsf(G[1][k]) + fabsf(G[2][k]) + fabsf(G[3][k]);
+            p->re[0] = G[0][k], p->im[0] = G[1][k], p->re[1] = G[2][k], p->im[1] = G[3][k], p->tick = G[13][k], p->lp = G[14][k], p->g[0] = G[15][k], p->g[1] = G[16][k], p->rng = X[k];
+            p->a = p->hi < SOFT ? fmax(a, p->h0) : a;
+            if (p->hi >= SOFT && a < 0.00004)
+                p->on = 0;
         }
     }
-    p->re[0] = r0, p->im[0] = i0, p->re[1] = r1, p->im[1] = i1, p->tick = tk, p->lp = lp, p->rng = x;
-    {
-        const double a = fabsf(r0) + fabsf(i0) + fabsf(r1) + fabsf(i1);
-        p->a = p->hi < SOFT ? fmax(a, p->h0) : a;
-        if (p->hi >= SOFT && a < 0.00004)
-            p->on = 0;
+    for (i = 0; i < TICK; i++)
+        z->L[i] += vsum(SL[i]), z->R[i] += vsum(SR[i]);
+}
+static void fades(brack_t *z)                           /* what was let go of softly, four at a time: gone in four of these */
+{
+    int i, k, q, n = 0;
+    for (q = 0; q < z->nfade; q += 4) {
+        const int m = z->nfade - q < 4 ? z->nfade - q : 4;
+        float G[7][4] = { { 0 } };
+        v4 re, im, c, s, gl, gr, g;
+        for (k = 0; k < m; k++) {
+            const fade_t *f = &z->fades[q + k];
+            G[0][k] = f->re, G[1][k] = f->im, G[2][k] = f->c, G[3][k] = f->s, G[4][k] = f->gl, G[5][k] = f->gr, G[6][k] = (float)f->n / FADE;
+        }
+        re = vat(G[0]), im = vat(G[1]), c = vat(G[2]), s = vat(G[3]), gl = vat(G[4]), gr = vat(G[5]), g = vat(G[6]);
+        for (i = 0; i < TICK; i++) {
+            const v4 a = vsub(vmul(re, c), vmul(im, s)), o = vmul(im = vadd(vmul(re, s), vmul(im, c)), g);
+            re = a, g = vsub(g, V4(1.0 / (TICK * FADE))), z->L[i] += vsum(vmul(o, gl)), z->R[i] += vsum(vmul(o, gr));
+        }
+        vto(G[0], re), vto(G[1], im);
+        for (k = 0; k < m; k++)
+            z->fades[q + k].re = G[0][k], z->fades[q + k].im = G[1][k];
     }
+    for (i = 0; i < z->nfade; i++)
+        if (--z->fades[i].n > 0)
+            z->fades[n++] = z->fades[i];
+    z->nfade = n;
 }
 static void song_tick(brack_t *z, song_t *p)
 {
@@ -1502,7 +1791,7 @@ static void song_tick(brack_t *z, song_t *p)
     const double sr = z->sr;
     int i;
     if (p->end) {
-        p->q *= exp(-TICK / sr / 0.3);
+        p->q *= fall(TICK / sr / 0.3);
         if (p->q < 0.001) {
             p->on = 0;
             return;
@@ -1512,49 +1801,59 @@ static void song_tick(brack_t *z, song_t *p)
     double e1, f;
     if (p->kind == 2) {
         const double v = fmin(1, u * 3.2);
-        e1 = u < 1 ? pow(sin(M_PI * pow(u, 0.7)), 0.8) : 0, f = p->f0 * pow(p->f1 / p->f0, v * v * (3 - 2 * v)) * (1 - 0.03 * fmax(0, u - 0.7) / 0.3) * bent;
+        e1 = u < 1 ? pow(sin(M_PI * pow(u, 0.7)), 0.8) : 0, f = (v < 1 ? p->f0 * pow(p->f1 / p->f0, v * v * (3 - 2 * v)) : p->f1) * (1 - 0.03 * fmax(0, u - 0.7) / 0.3) * bent;
     } else if (p->kind) {
         const double v = fmin(1, u * 2.2);
-        e1 = pow(fmax(0, sin(M_PI * fmin(1, u))), 1.4), f = p->f0 * pow(p->f1 / p->f0, v * v * (3 - 2 * v)) * (1 + 0.006 * sin(TAU * 5.2 * p->t / sr) * u) * bent;
+        e1 = pow(fmax(0, sin(M_PI * fmin(1, u))), 1.4), f = (v < 1 ? p->f0 * pow(p->f1 / p->f0, v * v * (3 - 2 * v)) : p->f1) * (1 + 0.006 * sin(TAU * 5.2 * p->t / sr) * u) * bent;
     } else {
         const double v = fmod(fmin(1, u) * 4, 1);
         e1 = u < 1 ? (0.35 + 0.65 * sq(1 - v)) * (1 - 0.7 * u) : 0, f = p->f1 * bent;
     }
     {
-        const double w = f / sr;                        /* (the phase in turns, kept under two: the eel hears half of it) */
-        const float de = (float)((e1 - p->e) / TICK), dg = (float)((g1 - p->g) / TICK), amp = (float)p->amp, gl = (float)p->gl, gr = (float)p->gr;
-        float e = (float)p->e, a = (float)p->g;
-        for (i = 0; i < TICK; i++) {
-            const float ph = (float)(TAU * (p->ph + w * (i + 1)));
-            float o;
-            e += de, a += dg;
-            o = p->kind == 2 ? (sinf(ph) + (0.2f + 0.45f * e) * sinf(2 * ph) + 0.3f * e * e * sinf(3 * ph)) * 0.75f : p->kind ? (sinf(ph) + 0.28f * sinf(2 * ph) + 0.12f * e * sinf(3 * ph)) * 0.8f : sinf(ph + 5.5f * e * sinf(ph * 0.5f) + 2.6f * e * sinf(ph * 3));
-            o *= e * a * amp, z->L[i] += o * gl, z->R[i] += o * gr;
+        const double w = 2 * f / sr, de = (e1 - p->e) / TICK, dg = (g1 - p->g) / TICK;         /* (its place in its wave, ph, in half turns and kept under four: the eel hears half of it) */
+        const v4 gl = V4(p->gl * p->amp), gr = V4(p->gr * p->amp);
+        v4 h = vline(p->ph + w, w), e = vline(p->e + de, de), a = vline(p->g + dg, dg);
+        for (i = 0; i < TICK; i += 4) {
+            v4 o;
+            if (p->kind == 2)
+                o = vmul(V4(0.75), vadd(vadd(vsine(h), vmul(vadd(V4(0.2), vmul(V4(0.45), e)), vsine(vadd(h, h)))), vmul(vmul(V4(0.3), vmul(e, e)), vsine(vmul(h, V4(3))))));
+            else if (p->kind)
+                o = vmul(V4(0.8), vadd(vadd(vsine(h), vmul(V4(0.28), vsine(vadd(h, h)))), vmul(vmul(V4(0.12), e), vsine(vmul(h, V4(3))))));
+            else
+                o = vsine(vadd(h, vmul(e, vadd(vmul(V4(5.5 / M_PI), vsine(vmul(h, V4(0.5)))), vmul(V4(2.6 / M_PI), vsine(vmul(h, V4(3))))))));
+            o = vmul(vmul(o, e), a), vto(z->L + i, vadd(vat(z->L + i), vmul(o, gl))), vto(z->R + i, vadd(vat(z->R + i), vmul(o, gr)));
+            h = vadd(h, V4(4 * w)), e = vadd(e, V4(4 * de)), a = vadd(a, V4(4 * dg));
         }
-        p->ph = fmod(p->ph + w * TICK, 2), p->e = e1, p->g = g1;
+        p->ph = fmod(p->ph + w * TICK, 4), p->e = e1, p->g = g1;
     }
     p->t += TICK;
     if (p->t > p->n + TICK * 2)
         p->on = 0;
 }
-static void bub_tick(brack_t *z, bub_t *p)
+static void bub_tick(brack_t *z, bub_t *p)              /* a sine that rises as it dies */
 {
-    int i = p->off < TICK ? p->off : TICK;
-    const double g1 = hear(&z->T[p->T], p->f), dg = (g1 - p->g) / TICK;
-    double a = p->g;
-    p->off -= i, p->g = g1;
-    for (; i < TICK; i++) {
-        p->ph += TAU * p->f * p->up / z->sr, p->up += p->rise, p->a *= p->d, a += dg, p->age++;
-        const float o = (float)(sin(p->ph) * p->a * a * (p->age < 40 ? p->age / 40.0 : 1));
-        z->L[i] += o * (float)p->gl, z->R[i] += o * (float)p->gr;
+    const int from = p->off < TICK ? p->off : TICK, n = TICK - from;
+    const float g1 = hear(&z->T[p->T], p->f);
+    int i = from & ~3;
+    if (n) {
+        const double w = 2 * p->f / z->sr, k = i + 1 - from, dg = (g1 - p->g) / TICK;          /* k: how many it has sounded for at the first of the four, under 1 before it begins */
+        const float a4[4] = { (float)(p->a * fall(p->die * k)), (float)(p->a * fall(p->die * (k + 1))), (float)(p->a * fall(p->die * (k + 2))), (float)(p->a * fall(p->die * (k + 3))) };
+        const v4 d = V4(fall(4 * p->die)), up = V4(w * (p->up - p->rise / 2)), rise = V4(w * p->rise / 2), ph = V4(p->ph), age = V4(p->age), gl = V4(p->gl), gr = V4(p->gr), g0 = V4(p->g), dg4 = V4(dg);
+        v4 m = vline(k, 1), a = vat(a4);
+        for (; i < TICK; i += 4) {
+            const v4 h = vadd(ph, vmul(m, vadd(up, vmul(rise, m)))), e = vlow(V4(1), vmul(vtop(V4(0), vadd(age, m)), V4(1.0 / 40))), o = vmul(vmul(vsine(h), a), vmul(e, vadd(g0, vmul(dg4, m))));
+            vto(z->L + i, vadd(vat(z->L + i), vmul(o, gl))), vto(z->R + i, vadd(vat(z->R + i), vmul(o, gr)));
+            m = vadd(m, V4(4)), a = vmul(a, d);
+        }
+        p->ph = fmod(p->ph + w * (p->up * n + p->rise * n * (n - 1) / 2), 2), p->up += p->rise * n, p->a *= fall(p->die * n), p->age += n;
     }
-    p->ph = fmod(p->ph, TAU);
+    p->off -= from, p->g = g1;
     if (p->a < 0.00003)
         p->on = 0, p->age = 0;
 }
 static void tick(brack_t *z)
 {
-    int i, k, n;
+    int i, n;
     clock_tick(z);
     memset(z->L, 0, sizeof z->L), memset(z->R, 0, sizeof z->R);
     for (i = 0; i < NT; i++)
@@ -1567,19 +1866,7 @@ static void tick(brack_t *z)
             z->q[n++] = q;
     }
     z->nq = n;
-    for (i = 0; i < NPING; i++)
-        if (z->pings[i].on)
-            ping_tick(z, &z->pings[i]);
-    for (i = n = 0; i < z->nfade; i++) {
-        fade_t f = z->fades[i];
-        for (k = 0; k < TICK; k++) {
-            const float a = f.re * f.c - f.im * f.s, g = ((float)f.n - (float)k / TICK) / FADE;
-            f.im = f.re * f.s + f.im * f.c, f.re = a, z->L[k] += f.im * f.gl * g, z->R[k] += f.im * f.gr * g;
-        }
-        if (--f.n > 0)
-            z->fades[n++] = f;
-    }
-    z->nfade = n;
+    pings(z), fades(z);
     for (i = 0; i < NSONG; i++)
         if (z->songs[i].on)
             song_tick(z, &z->songs[i]);
@@ -1588,9 +1875,11 @@ static void tick(brack_t *z)
             bub_tick(z, &z->bubs[i]);
     {
         const double lvl = sq(z->v[BK_LEVEL]) * 1.7, l0 = z->lv < 0 ? lvl : z->lv, dl = (lvl - l0) * 0.12 / TICK;
-        for (i = 0; i < TICK; i++) {
-            const float lv = (float)(l0 + dl * i), a = z->L[i] * lv, b = z->R[i] * lv;
-            z->L[i] = a / sqrtf(1 + a * a * 1.1f), z->R[i] = b / sqrtf(1 + b * b * 1.1f);
+        v4 lv = vline(l0, dl);
+        for (i = 0; i < TICK; i += 4) {
+            const v4 a = vmul(vat(z->L + i), lv), b = vmul(vat(z->R + i), lv);
+            vto(z->L + i, vdiv(a, vroot(vadd(V4(1), vmul(vmul(a, a), V4(1.1)))))), vto(z->R + i, vdiv(b, vroot(vadd(V4(1), vmul(vmul(b, b), V4(1.1))))));
+            lv = vadd(lv, V4(4 * dl));
         }
         z->lv = l0 + dl * TICK;
     }
@@ -1621,10 +1910,9 @@ static void enter(brack_t *z, const fd_inctx *x)        /* every call that has t
         v[i] = !(x->v[i] > BK_MIN[i]) ? BK_MIN[i] : x->v[i] > BK_MAX[i] ? BK_MAX[i] : BK_KIND[i] ? (float)lroundf(x->v[i]) : x->v[i];
     homes(z);
     if (fresh_one) {
-        for (i = 0; i < SOFT; i++)
-            g_win[i] = (1 - cos(TAU * (i + 0.5) / SOFT)) / SOFT;
+        tables();
         z->ready = 1, z->sr = x->rate > 0 ? x->rate : FD_SR, z->seed = 7 + 101 * (z->track > 0 ? (z->track - 1) & 7 : 0), z->acted = -1e9, z->bpm = x->bpm > 1 ? x->bpm : 120;
-        memcpy(z->v, v, sizeof v), anew(z);
+        memcpy(z->v, v, sizeof v), z->cf = 1 - exp(-TAU * 5200 / z->sr), z->fl = 1 - exp(-TAU * 260 / z->sr), anew(z);
     }
     {                                                   /* the song's clock */
         const double bpm = x->bpm > 1 ? x->bpm : 120, spb = 60 / bpm * z->sr;
