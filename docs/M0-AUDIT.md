@@ -19977,3 +19977,14 @@ Tests: `make brackish-test`: 70 changes of six kinds, each undone and redone in 
 - The words said are the spec's, after the engine has answered. What a step throws is never said. While the song plays, the tank's words stay as they were when the pointer came on it.
 - After Stop a tank shows the sound it still rings with until it is still, as in the approved model.
 Test: `brack757` in the page's ordered run: every drag by mouse and by finger, the blocks with and without a step, signs, keys, two fingers, less movement, scrolled away, and no word cut in its 17 sounds and 40 throws.
+
+## 758. BRACKISH's large view
+
+EXPAND in its header opens it over the session or the arrangement; CLOSE, EXPAND again or another instrument on the track closes it, Escape does not. The rack goes on under it.
+- From the top: the tank, as high as there is room for (94 to 140), with the four blocks at its right; the eight tanks, each its own picture (slot 65, asked for only while it is open); the four parts, choices standing open as rows. Narrower than 540: one part at a time under four tabs.
+- The rack's code draws it: `bkPicture`, `bkBlock`, `bkKeyHit` and `bkKnob` take a place and a size. Each place has its canvas, and where its handles have been.
+- The value under the hand stands in the picture's corner, and 0.9 s after. The ear has two: the second, EAR Y, is the one written, as in the mockup.
+- A motion chosen with nothing playing strikes the tank in front for 120 ms. With a step chosen it is locked there, silent.
+- A value that does nothing now is dim, and its help says why: "MOTION is STILL".
+- CREATURE has its label only where the ten buttons leave it room: at 1600 x 1000 with the browser open a part is 268 wide, and they do not.
+Test: `big758` in the page's ordered run, at 1600 x 1000 and at 1180 x 820: opened and closed each way, every drag by mouse and finger, two fingers, the blocks, a choice of each kind of row, a lock, and no word cut at four widths in its 17 sounds and 40 throws.

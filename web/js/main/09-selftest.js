@@ -4963,7 +4963,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const mine = () => JSON.stringify(find(model.tracks[T].devices, "src").p || {}), p00 = mine(), again = async (ms = 200) => { send("w_engine", T, 12, 0); await wait(ms); await till(() => mine() === p00 && blob() === "0,0"); frame1(); }, held1 = () => (bk.V ? bk.V.views : []).map((v, j) => (v.held ? j + 1 : "")).join("");
     // ---- a hand on the tank. Each drag from where the handle is drawn; dx, dy in dots
     const drag1 = async (what, dx, dy, id) => {
-      frame1(); const p1 = mine(), h = tank(), G = bk.trail[bk.trail.length - 1], q = what === "ear" ? G.ear : what === "corner" ? G.corner : what === "surf" ? G.surf : [G.ear[0] > 90 ? 40 : 110, 100], x = h.x + q[0], y = h.y + q[1];
+      frame1(); const p1 = mine(), h = tank(), G = bkRackAt.trail[bkRackAt.trail.length - 1], q = what === "ear" ? G.ear : what === "corner" ? G.corner : what === "surf" ? G.surf : [G.ear[0] > 90 ? 40 : 110, 100], x = h.x + q[0], y = h.y + q[1];
       ev("pointermove", x, y, id); frame1(); ev("pointerdown", x, y, id); const kind = bk.hand && bk.hand.kind; frame1(); await wait(90); const down = bk.down.size;
       for (let k = 1; k <= 6; k++) { ev("pointermove", x + dx * k / 6, y + dy * k / 6, id); frame1(); }
       await till(() => mine() !== p1, 2000); await wait(60); const mid = [BKP.EARX, BKP.EARY, BKP.SHAPE, BKP.WATER, BKP.TILT].map((i) => own(i)); ev("pointerup", x + dx, y + dy, id); frame1(); await wait(260); frame1();
@@ -5009,8 +5009,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
         ev("pointermove", bx, ay - 43, 72); out.slides = sent[sent.length - 1] === "3:0.5"; ev("pointerup", bx, ay - 43, 72); out.one = await till(() => held1() === "2", 2000); ev("pointerup", ax, ay, 71); out.none = await till(() => held1() === "", 2000) && sent[sent.length - 1] === "3:0" && fingers.size === 0 && bk.fingers.size === 0; out.slid = sent.join();
       } finally { node.port.postMessage = post; } lastPtr = "mouse"; }
     // ---- less movement: the same moment of the engine, a second later, is the same picture; and without it, not
-    { const r = tank(), V = bk.V, was = bkCalm, at0 = now, two1 = () => { const a = []; for (const s of [5000, 6170]) { now = s; bkPicture(r.x, r.y, r.w, r.h, 46, 7, V, "#2cc6d2"); a.push([...bkCv.getContext("2d").getImageData(0, 0, r.w, r.h).data].reduce((x, v) => (x * 31 + v) | 0, 7)); } return a[0] === a[1]; };
-      try { bkCalm = true; out.calm = two1(); bkCalm = false; out.lively = !two1(); } finally { bkCalm = was; now = at0; bk.trail = []; } frame1(); }
+    { const r = tank(), V = bk.V, was = bkCalm, at0 = now, two1 = () => { const a = []; for (const s of [5000, 6170]) { now = s; bkPicture(r.x, r.y, r.w, r.h, 46, 7, V, "#2cc6d2"); a.push([...bkRackAt.cv.getContext("2d").getImageData(0, 0, r.w, r.h).data].reduce((x, v) => (x * 31 + v) | 0, 7)); } return a[0] === a[1]; };
+      try { bkCalm = true; out.calm = two1(); bkCalm = false; out.lively = !two1(); } finally { bkCalm = was; now = at0; bkRackAt.trail = []; } frame1(); }
     // ---- scrolled out of sight: not drawn, and its picture not asked for
     { for (let i = 0; i < 4; i++) send("w_insert", T, i, 1 + i); await wait(400); frame1(); const s0 = scrollX, r = devRects.find((d) => d.kind === "sound"); scrollX = r.x + r.w + scrollX - BWID; frame1(); frame1(); const at1 = bk.at; await wait(120); frame1(); const r2 = devRects.find((d) => d.kind === "sound"); out.away = r2.x + r2.w <= BWID + 1 ? !tank() && bk.at === at1 && !fxSent.includes("[" + BK_SLOT + ",") : "not scrolled: " + (r2.x + r2.w) + " of " + BWID; scrollX = s0; frame1(); for (let i = 3; i >= 0; i--) send("w_insert", T, i, 0); await wait(200); out.back = await till(() => !!tank() && fxSent.includes("[" + BK_SLOT + ",")); }
     // ---- no word cut: its 17 sounds and 40 throws, each drawn
@@ -5022,6 +5022,58 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       ...["dice", "nudge", "undo"].flatMap((q) => ["Lock", "Sign", "Off", "Gone"].map((w) => q + w)), "noKeep", "untouched", "lockQuiet", "thrown", "shows", "thrownName", "moves", "canKeep", "keep", "digits", "nine", "zero", "strip", "two", "slides", "one", "none", "calm", "lively", "away", "back", "labels"];
     out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
     window.fdSelfTest.brack757Result = out; console.log("BRACKISH'S RACK page check", JSON.stringify(out));
+    return out;
+  },
+  // BRACKISH's large view (docs/M0-AUDIT.md 758; docs/BRACKISH-SPEC.md 6.5, 6.7): EXPAND opens it and CLOSE, EXPAND again or another instrument closes it,
+  // Escape does not; the eight tanks are asked for only while it is open. Its picture dragged, its keys held, by mouse and by finger; its four blocks; a
+  // choice of each kind of row; a motion chosen with nothing playing strikes the tank, with a step chosen locks it, silent; the value under the hand
+  // shown; why a dim one does nothing, said; four tabs where it is narrow; and no word cut, wide or narrow, in its 17 sounds and 40 throws. -> fdSelfTest.big758Result
+  big758: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 5000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(30); frame1(); } return !!f(); };
+    const T = 1, C = 5, src = () => find(model.tracks[T].devices, "src"), mine = () => JSON.stringify(src().p || {}), blob = () => { const b = src().blob || []; return (b[0] | 0) + "," + (b[1] | 0); }, own = (id) => { const d = src(), v = (d.p || {})[id]; return v === undefined ? CAT.byType.get(d.type).par.get(id).def : v; };
+    const ev = (type, x, y, id = 1) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: id, pointerType: id > 1 ? "touch" : "mouse", isPrimary: id < 3, bubbles: true })); };
+    const inBig = (h) => h.y >= SY + 12 && h.y < TABY, big1 = (w) => hits.find((h) => inBig(h) && (h.tip || "").split("\n")[0].startsWith(w)), tank = () => hits.find((h) => inBig(h) && h.bkTank), tkey = (i) => hits.find((h) => inBig(h) && h.bk8 === i), expand = () => sees() || hits.find((h) => /^(Open|Close) the large view: the (tank|clips)/.test(h.tip || "") && !inBig(h));
+    const press = (h, id) => { if (!h) return false; const x = h.x + (h.w >> 1), y = h.y + (h.h >> 1); ev("pointermove", x, y, id); frame1(); ev("pointerdown", x, y, id); frame1(); ev("pointerup", x, y, id); frame1(); return true; }, off = () => { mouse = { x: 2, y: H - 2 }; frame1(); };
+    const held1 = () => (bk.V ? bk.V.views : []).map((v, j) => (v.held ? j + 1 : "")).join(""), asks = (n) => fxSent.includes("[" + n + ","), sees = () => { const r = devRects.find((d) => d.kind === "sound"); scrollX = Math.max(0, r.x + r.w + scrollX - W + 8); frame1(); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await till(() => !(S.state[0] > 0)); await wait(200); }
+    setArrange(false); ui.tab = 0; ui.keys = false; bigKey = ""; menu = null; lockStep = -1; lockSet.clear(); select(T, C); off();
+    send("w_tracktype", T, 0, 1); send("w_engine", T, 12, 0); await till(() => isBrackish(T) && par.get(BKP.ONHIT)); send("w_toggle", T, C, 8, 60); await till(() => (clipOf(model, T, C).notes || []).length === 1); select(T, C); await wait(300); frame1();
+    const p00 = mine(), again = async () => { send("w_engine", T, 12, 0); await wait(200); await till(() => mine() === p00 && blob() === "0,0"); await till(() => held1() === ""); frame1(); };
+    // ---- opened from the rack; Escape leaves it; closed three ways. (What is asked of the engine, with it)
+    out.shut = !asks(BK_SLOT_ALL); press(expand()); off(); out.opens = bigKey === "src" && await till(() => !!tank()) && await till(() => asks(BK_SLOT_ALL)); dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); frame1(); out.escape = bigKey === "src";
+    press(hits.find((h) => (h.tip || "").startsWith("Close the large view") && h.y < SY + 16)); off(); out.closes = bigKey === "" && await till(() => !asks(BK_SLOT_ALL) && asks(BK_SLOT)); press(expand()); out.opens2 = bigKey === "src"; press(expand()); out.closes2 = bigKey === ""; press(expand()); off();
+    { const r = devRects.find((d) => d.kind === "sound"); scrollX = Math.max(0, r.x + scrollX - BWID); out.rack = await till(() => hits.filter((h) => h.bkTank).length === 2); }      // (the rack goes on under it)
+    // ---- a hand on the large tank, and the value it turns written there
+    for (const [nm, id] of [["mouse", 1], ["finger", 7]]) for (const [what, dx, dy, k, up] of [["ear", -30, 0, BKP.EARX, -1], ["corner", 26, 0, BKP.SHAPE, 1], ["surf", 0, -18, BKP.WATER, 1], ["tank", 40, 2, BKP.TILT, 1]]) {
+      await again(); if (!await till(() => !!tank() && bkBigAt.trail.length > 0, 2000)) { out.ok = false; out.not = "open, for " + nm + what; out.big = bigKey; return window.fdSelfTest.big758Result = out; } const h = tank(), G = bkBigAt.trail[bkBigAt.trail.length - 1], q = what === "tank" ? [G.ear[0] > h.w / 2 ? h.w / 2 - 70 : h.w / 2 + 70, h.h - 8] : G[what], v0 = own(k), x = h.x + q[0], y = h.y + q[1];
+      ev("pointermove", x, y, id); frame1(); ev("pointerdown", x, y, id); frame1(); const kind = bk.hand && bk.hand.kind; for (let j = 1; j <= 6; j++) { ev("pointermove", x + dx * j / 6, y + dy * j / 6, id); frame1(); }
+      const moved = await till(() => Math.sign(Math.round((own(k) - v0) * 200)) === up, 2000), written = !!bk.turned && bk.turned.id === (what === "ear" ? BKP.EARY : k);      // (the ear has two values, and the second is the one written, as in the mockup)
+      ev("pointerup", x + dx, y + dy, id); frame1(); out[nm + what] = kind === ({ ear: "ear", corner: "shape", surf: "water", tank: "tap" })[what] && moved && written; if (!out[nm + what]) out[nm + what + "Saw"] = [kind, moved, written, v0, own(k)];
+      if (what === "tank") out[nm + "springs"] = await till(() => Math.abs(own(k) - v0) < 1e-6);
+    }
+    // ---- its keys: by the mouse, then two fingers; and slid up, pressed harder
+    await again(); { const a = tkey(2); ev("pointermove", a.x + 9, a.y + 20); frame1(); ev("pointerdown", a.x + 9, a.y + 20); out.key = await till(() => held1() === "3", 2000); ev("pointerup", a.x + 9, a.y + 20); out.keyUp = await till(() => held1() === "", 2000);
+      const b = tkey(6); ev("pointermove", a.x + 9, a.y + 20, 71); frame1(); ev("pointerdown", a.x + 9, a.y + 20, 71); await till(() => held1() === "3", 2000); ev("pointerdown", b.x + 9, b.y + 20, 72); out.two = await till(() => held1() === "37", 2000); ev("pointerup", b.x + 9, b.y + 20, 72); ev("pointerup", a.x + 9, a.y + 20, 71); out.none = await till(() => held1() === "", 2000); lastPtr = "mouse"; }
+    // ---- the four blocks, there too
+    { await again(); const b0 = blob(); press(big1("DICE")); out.dice = await till(() => blob() !== b0); const b1 = mine(); press(big1("NUDGE")); out.nudge = await till(() => mine() !== b1); press(big1("UNDO")); out.undo = await till(() => mine() === b1); }
+    // ---- the rows. Narrow or not, each part's; a motion with nothing playing strikes the tank in front and lets it go
+    const part = (i) => { if (tank().w + 46 < 540) press(big1(["TANK", "WATER", "MOTION", "LIFE"][i])); }, strikes = []; const post = node.port.postMessage; node.port.postMessage = function (m, x) { if (m && m.name === "PAD") strikes.push(m.k.v || m.k.b ? 1 : 0); return post.call(this, m, x); };
+    try { await again(); part(0); press(big1("MATERIAL: STEEL")); out.material = await till(() => own(1) === 1); part(1); press(big1("LIQUID: HONEY")); out.liquid = await till(() => own(9) === 1); out.still = strikes.length === 0;
+      part(2); press(big1("MOTION: BOUNCE")); out.motion = await till(() => own(BKP.MOTION) === 3) && bk.turned && bk.turned.id === BKP.MOTION; out.strikes = strikes.length >= 1 && await till(() => bk.down.size === 0, 2000);
+      press(big1("MOTION: STILL")); await till(() => own(BKP.MOTION) === 0); off(); out.idle = ["FORCE", "SPEED"].every((w) => hits.some((h) => inBig(h) && (h.tip || "").startsWith(w) && /MOTION is STILL/i.test(h.tip))); if (!out.idle) out.idleSaw = hits.filter((h) => inBig(h) && /^(FORCE|SPEED)/.test(h.tip || "")).map((h) => h.tip);
+      part(3); press(big1("ANGLERFISH") || big1("CREATURE: ANGLERFISH")); out.creature = await till(() => own(BKP.CREATURE) === 7); press(big1("ON HIT: DICE")); out.onhit = await till(() => own(BKP.ONHIT) === 2);
+      await till(() => bk.down.size === 0); strikes.length = 0; lockStep = 4; lockSet.clear(); lockSet.add(4); frame1(); part(2); press(big1("MOTION: ROLL")); out.lock = await till(() => (clipOf(model, T, C).locks || []).some((l) => l[0] === 4 && l[2] === BKP.MOTION && l[3] === 6)) && own(BKP.MOTION) === 0; await wait(200); out.lockQuiet = strikes.length === 0;
+    } finally { node.port.postMessage = post; } send("w_lockdel", T, C, 4, 0, -1); lockStep = -1; lockSet.clear();
+    // ---- no word cut, as wide as it is and as narrow as it gets
+    { const cut = new Set(), at = [BWID + 8, W - 16], look = () => { const n0 = fitCut, p0 = bk.part, z = bkBigAt.zoom, cw = [bkBigAt.cv.width, bkBigAt.cv.height]; fitCut = []; try { for (const w of [W - 16, 540, 539, 360]) for (let i = 0; i < (w < 540 ? 4 : 1); i++) { bk.part = i; drawBrackishBig(at[0], SY + 16, w, 329); } for (const c of fitCut) cut.add(c); } finally { fitCut = n0; bk.part = p0; bkBigAt.zoom = z; } frame1(); for (const c of bigCut) cut.add(c); };
+      for (let i = 0; i < 17; i++) { send("w_engine", T, 12, i); await wait(60); frame1(); look(); } for (let i = 0; i < 40; i++) { send("w_instact", T, 2, i * 25); await wait(50); frame1(); look(); } out.cut = [...cut].join(" "); out.labels = !out.cut; }
+    // ---- another instrument on the track: it is not there any more
+    send("w_engine", T, 0, 0); await till(() => !isBrackish(T)); frame1(); out.gone = !tank() && await till(() => !asks(BK_SLOT_ALL) && !asks(BK_SLOT)); bigKey = ""; bk.part = 0;
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["shut", "opens", "escape", "closes", "opens2", "closes2", "rack", ...["mouse", "finger"].flatMap((q) => ["ear", "corner", "surf", "tank", "springs"].map((w) => q + w)), "key", "keyUp", "two", "none", "dice", "nudge", "undo", "material", "liquid", "still", "motion", "strikes", "idle", "creature", "onhit", "lock", "lockQuiet", "labels", "gone"];
+    out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.big758Result = out; console.log("BRACKISH'S LARGE VIEW page check", JSON.stringify(out));
     return out;
   },
   // STRUM (docs/DEVICES-PLAN.md 11.4; what mock-ups 14 and 15 promise): a chord key frets its chord; keys 1 to 7 too;
@@ -5646,7 +5698,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
