@@ -22596,21 +22596,19 @@ function mapGrab() {                                    // what is in sight of t
   });
 }
 function phoneDevices(y) {                              // the map, then the devices. Returns nothing: where they stand is BARY and STRIPY, set before
-  const open = !folded("dev"), sig = sel.t + ":" + (showMaster ? strip : -1) + ":" + devRects.map((q) => q.kind + q.slot + "," + q.w).join(";");
+  const open = !folded("dev");
   if (open) {
     if (mapWant === 1 && barW > 0) {                    // the devices out of sight, looked at once: drawn over by the true picture in this same frame
-      mapWant = 0; mapPics.clear(); const x = scrollX, hs = hits, gr = grips; mapFx = Math.max(3, barW / (W - 22));
-      for (let at = 0; at < barW; at += W - 12) { scrollX = at; drawBar(); mapGrab(); if (at + W >= barW) break; }
-      scrollX = x; hits = hs; grips = gr;
+      mapWant = 0; mapPics.clear(); const x = scrollX, hs = hits, gr = grips, fs = fxSeen; mapFx = Math.max(3, barW / (W - 22));
+      for (let at = 0; at < barW; at += W - 12) { scrollX = at; hits = []; grips = []; fxSeen = []; drawBar(); mapGrab(); if (at + W >= barW) break; }
+      scrollX = x; hits = hs; grips = gr; fxSeen = fs;
     }
-    const n0 = hits.length; void n0;
     drawBar();
     const nowSig = sel.t + ":" + (showMaster ? strip : -1) + ":" + devRects.map((q) => q.kind + q.slot + "," + q.w).join(";");
     if (nowSig !== mapSig) { mapSig = nowSig; mapWant = 2; }
     else if (mapWant === 2) mapWant = 1;
     else if (now - mapAt > 220 && !mapWant) { mapAt = now; mapGrab(); }
   }
-  void sig;
   // the map
   rect(0, y, W, MAPH, PANEL); rect(0, y, W, 1, LINE);
   const fo = hit(0, y, 20, MAPH, { tip: "The devices. Tap the arrow to " + (open ? "fold them away" : "bring them back"), click: () => foldTurn("dev", "THE DEVICES") });
