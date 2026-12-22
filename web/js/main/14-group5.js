@@ -119,9 +119,9 @@ function drawChoralRoot(x, y, dv, m) {
   ["MAJ", "MIN"].forEach((wd, i) => button(kx + 54 + i * 23, y + 2, 22, 9, wd, val(P(4)) === i, { tip: "KEY's scale: " + (i ? "minor" : "major"), click: () => setInt(dv, P(4), i) }, c));
   well(kx, y + 14, 100, 38, c);
   const nm = n ? crName(z[12] ? keys : 0, root, z[12] - 1) : "";
-  if (n) { text(kx + 5, y + 18, fitw(nm, 45), INK, 2); text(kx + 5, y + 32, fitw(Array.from({ length: n }, (_, i) => noteName(z[1 + i])).join(" "), 92), DIM); }
+  if (n) { text(kx + 5, y + 18, fitw(nm, 45), INK, 2); text(kx + 5, y + 32, fitw(Array.from({ length: n }, (_, i) => noteOf(z[1 + i])).join(" "), 92), DIM); }
   else text(kx + 5, y + 22, "-", GREY, 2);
-  hit(kx, y + 14, 100, 38, { tip: n ? "The chord sounding: " + nm + ", " + Array.from({ length: n }, (_, i) => noteName(z[1 + i])).join(" ") : "No chord sounding" });
+  hit(kx, y + 14, 100, 38, { tip: n ? "The chord sounding: " + nm + ", " + namesSaid(Array.from({ length: n }, (_, i) => z[1 + i])) : "No chord sounding" });
   { const lo = n ? Math.floor(Math.min(...Array.from({ length: n }, (_, i) => z[1 + i])) / 12) * 12 : 48;      // the notes on 24 keys, a colour a zone: types violet, extensions orange, the bass teal
     for (let i = 0; i < 24; i++) { const p = lo + i, blk = [1, 3, 6, 8, 10].includes(p % 12); let col = blk ? OFF : DIM;
       for (let j = 0; n && j < n; j++) if (z[1 + j] === p) col = j >= 3 ? CR_ORA : CR_VIO;
@@ -170,7 +170,7 @@ function rakeRing(slot, P, x, y, size, names) {
     const p = z[4 + Math.min(i, 27)], h = Math.max(0, Math.min(1, (p - 36) / 60)), wob = eng >= 2 ? sw * Math.sin(performance.now() / 120 + i * 1.7) : 0;
     const [mx, my] = at(i / n + wob, R - Math.round((2 + h * 6) * k)), s = Math.max(3, Math.round(3 * k));
     rect(mx - (s >> 1), my - (s >> 1), s, s, h > 0.5 ? INK : c);
-    if (names && i < 28) { const nm = noteName(p), [lx, ly] = at(i / n + wob, R - Math.round(20 * k)); text(lx - (tw(nm) >> 1), ly - 3, nm, DIM); }
+    if (names && i < 28) { const nm = noteOf(p), [lx, ly] = at(i / n + wob, R - Math.round(20 * k)); text(lx - (tw(nm) >> 1), ly - 3, nm, DIM); }
   }
   if (eng !== 3) for (let j = 0; j < 6; j++) {            // the pick, a comet: its tail behind it as far as it is going fast
     const [tx, ty] = at(pick - j * Math.min(0.02, sp * 0.01), R + Math.round(4 * k)), s = Math.max(2, Math.round((j ? 2 : 3) * k));
@@ -232,7 +232,7 @@ function grKeepB(slot, P) {                              // what is set now kept
 // a voice's numbers (the chosen one's), from x in rows of cols, each w wide
 function grVoice(slot, x, y, w, cols = 6, v = grSel) {
   const vb = 8 * v, c = MIDIC;
-  [[0, "RATE", 0, 8, (n) => GR_RATE[n] || "1/1"], [1, "ROTATE", -31, 31], [2, "LENGTH", 1, 32], [3, "NOTE", 0, 127, (n) => noteName(n)], [5, "V LOW", 1, 127], [6, "V HIGH", 1, 127]]
+  [[0, "RATE", 0, 8, (n) => GR_RATE[n] || "1/1"], [1, "ROTATE", -31, 31], [2, "LENGTH", 1, 32], [3, "NOTE", 0, 127, (n) => noteOf(n)], [5, "V LOW", 1, 127], [6, "V HIGH", 1, 127]]
     .forEach(([i, l, a, b, f], k) => blobNum(slot, vb + i, x + (k % cols) * w, y + Math.floor(k / cols) * 21, w - 1, l, a, b, c, f));
 }
 // GRIII's MAP (11.6): the square with its grid, the dot where MAP X and Y are, dragged; X across, Y up
@@ -309,8 +309,8 @@ function drawChoralRootBig(x, top, Wd, h, d) {
   well(cx, Y0 + 20, 150, 62, c);
   if (n) {
     text(cx + 8, Y0 + 27, fitw(crName(z[12] ? keys : 0, root, z[12] - 1), 44), INK, 3);
-    let tx = cx + 8; for (let j = 0; j < n; j++) { const w = noteName(z[1 + j]); text(tx, Y0 + 56, w, j >= 3 ? CR_ORA : CR_VIO); tx += tw(w + "  "); }
-    if (z[13]) text(cx + 8, Y0 + 68, "BASS " + noteName(z[13] - 1), c);
+    let tx = cx + 8; for (let j = 0; j < n; j++) { const w = noteOf(z[1 + j]); text(tx, Y0 + 56, w, j >= 3 ? CR_ORA : CR_VIO); tx += tw(w + "  "); }
+    if (z[13]) text(cx + 8, Y0 + 68, "BASS " + noteOf(z[13] - 1), c);
   } else text(cx + 8, Y0 + 34, "-", GREY, 3);
   const kon = val(P(3)) > 0;
   text(cx, Y0 + 93, "KEY", DIM);
@@ -381,7 +381,7 @@ function drawGriiiBig(x, top, Wd, h, d) {
     text(vx + 71 - (tw(GR_V[v]) >> 1), Y0 + 74, GR_V[v], INK);
     { const dw = Math.max(38, tw("DENSITY") + 3); knobCell(dv, P(v), vx + cw - 8 - dw, Y0 + 20, "DENSITY", dw); }      // (the four density knobs stay: 11.14; the cell as wide as its word)
     const lw = Math.max(28, tw("LAYER") + 2);           // (no label cut: the lead)
-    blobNum(slot, vb + 3, vx + 5, Y0 + 138, 28, "NOTE", 0, 127, c, (n) => noteName(n));
+    blobNum(slot, vb + 3, vx + 5, Y0 + 138, 28, "NOTE", 0, 127, c, (n) => noteOf(n));
     blobNum(slot, vb + 0, vx + 35, Y0 + 138, 28, "RATE", 0, 8, c, (n) => GR_RATE[n] || "1/1");
     blobNum(slot, vb + 4, vx + 65, Y0 + 138, lw, "LAYER", 0, 2, c, (n) => GR_LAYER[n] || "BD");
     { const lo = B(vb + 5) || 1, hi = B(vb + 6) || 127, vx2 = vx + 65 + lw + 6, over = hit(vx2, Y0 + 137, 38, 19, { tip: "VEL " + lo + " to " + hi + ". Drag up or down to move the range; Shift and drag for its high end alone",
@@ -417,7 +417,7 @@ function drawMonitorBig(x, top, Wd, h, d) {
     const ry = ty + 14 + r * 10;
     if (!r) fillr(x, ry - 1, lw, 10, OFF);
     const cs = r ? DIM : INK;
-    [monTime(e.tick), noteName(e.pitch), String(e.pitch), e.vel ? String(e.vel) : "END", e.vel ? monLen(e.len) : "", monFrom(t, e.from)].forEach((s, k) => text(x + 4 + sx(k), ry, s, cs));
+    [monTime(e.tick), noteOf(e.pitch, t), String(e.pitch), e.vel ? String(e.vel) : "END", e.vel ? monLen(e.len) : "", monFrom(t, e.from)].forEach((s, k) => text(x + 4 + sx(k), ry, s, cs));
     r++;
   }
   if (!r) text(x + 4, ty + 14, "NO NOTE HAS PASSED YET. PLAY ONE, OR START THE CLOCK.", GREY);
@@ -511,7 +511,7 @@ function drawTumble(x, y) {
     const bx = live ? S.tum[2 + k * 4] : (k % 3 - 1) * 0.2, by = live ? S.tum[3 + k * 4] : -0.2 + Math.floor(k / 3) * 0.14, ringing = live ? S.tum[5 + k * 4] : 0, d = ringing > 28 ? 3 : 2;
     rect(Math.round(cx + bx * r) - d, Math.round(cy + by * r) - d, d * 2 + 1, d * 2 + 1, ringing ? c : INK);
   });
-  hit(cx - r, cy - r, 2 * r, 2 * r, { tip: notes.length ? "The polygon holds " + notes.length + (notes.length > 1 ? " notes: " : " note: ") + notes.map(noteName).join(" ") + ". Each sounds when it strikes a wall. Play a key to drop another in"
+  hit(cx - r, cy - r, 2 * r, 2 * r, { tip: notes.length ? "The polygon holds " + notes.length + (notes.length > 1 ? " notes: " : " note: ") + namesSaid(notes) + ". Each sounds when it strikes a wall. Play a key to drop another in"
     : "The polygon is empty. Play a key to drop a note in" });
   if (!notes.length) { text(cx - 27, cy - 8, "PLAY A KEY"); text(cx - 39, cy + 2, "TO DROP A NOTE"); }
   const kx = x + 122;

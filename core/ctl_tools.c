@@ -80,7 +80,7 @@ void tool_apply(int tool)
 {
     const int t = C.trk, sx = c_lo() >= FD_NT, kit = !sx && T()->type == TY_KIT, row = tool == TOOL_EUCLID || tool == TOOL_INVERT;
     const int pitch = sx ? (row || tool == TOOL_DENSITY ? 60 : -1) : kit ? kit_pitch() : row ? (C.nlast[t] ? C.last[t][0] : -1) : -1, amt = tool_amount(tool);     /* (a return's steps: one row, the pitch its SEQ's tools give it, 278) */
-    char what[24], nm[8] = "";
+    char what[24], nm[16] = "";
     if (tool == TOOL_SLICE) {                           /* which track: the list of the others, opened on the first that holds nothing */
         if (!slice_ok(1 << amt))
             return;
@@ -107,7 +107,7 @@ void tool_apply(int tool)
         return;
     c_tool_text(tool, what, sizeof what);
     if (pitch >= 0 && !kit && !sx)
-        m_note_name(pitch, nm);
+        c_note_name(t, pitch, 1, nm, sizeof nm);
     toast(what, "DONE");
     say("%s, done%s%s", what, nm[0] ? ", on " : kit ? ", on the chosen pad" : "", nm);
 }

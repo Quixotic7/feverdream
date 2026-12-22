@@ -49,7 +49,7 @@ function genRange(G, kind) {                              // LOW and HIGH of the
   if (lo === 127) lo = handOf(G.t)[0][0];
   return [lo, Math.min(127, lo + 12)];
 }
-const genWord = (kind, v) => kind === 0 ? noteName(v) : kind === 7 ? SEQFN[v] || "NONE" : seqShort(kind, v);
+const genWord = (kind, v) => kind === 0 ? noteOf(v) : kind === 7 ? SEQFN[v] || "NONE" : seqShort(kind, v);
 const genAt = (kind, v, lo, hi) => { const r = lo + v * (hi - lo); return kind === 2 ? Math.max(6, Math.round(r / 6) * 6) : Math.round(r); };
 // A press on the generator: what it has sent so far (the page's copy of the clip comes a moment after a command, so a
 // value is compared with what was last sent), and the page's notes as they were, which a shape on the note row moves
@@ -108,7 +108,7 @@ function genSay(G) {                                      // a press on the gene
   genOn = false;
   if (genN < 0) return;
   const kind = seqKindOf(), sh = genShape(kind), g = genOf(), [lo, hi] = genRange(G, kind), kit = tr(G.t).type === 2, pg = seqSpanW(G), only = !!ui.seqSetOnly && kind > 0;
-  if (sh === 5) say("EUCLID ON " + pg + ": " + genN + " HITS, TURNED " + g.rot % Math.max(1, seqSpan(G)[1]) + ". " + (kit ? padLabel(curPad()) : namesOf(handOf(G.t).map((q) => q[0]))) + " ON EACH.");
+  if (sh === 5) say("EUCLID ON " + pg + ": " + genN + " HITS, TURNED " + g.rot % Math.max(1, seqSpan(G)[1]) + ". " + (kit ? padLabel(curPad()) : namesSaid(handOf(G.t).map((q) => q[0]), G.t).toUpperCase()) + " ON EACH.");
   else if (!genN) say(kind === 0 && kit ? "A KIT'S PAD HAS ONE NOTE: A SHAPE DOES NOT MOVE IT. EUCLID PLACES IT." : only && kind > 2 ? "NOTHING WRITTEN: " + pg + " HAS NO STEP WITH " + SEQK[kind] + " SET. SET ONLY OFF WRITES THE REST." : "NOTHING WRITTEN: " + pg + " HAS NO STEP WITH A NOTE." + (kind && !only ? " EMPTY TOO WRITES EVERY STEP." : ""));
   else say(GENSH[sh] + " WRITTEN TO " + SEQKN[kind].toUpperCase() + " OF " + genN + (only ? " SET" : "") + (genN > 1 ? " STEPS" : " STEP") + " ON " + pg + ": " + genWord(kind, lo) + " TO " + genWord(kind, hi) + ".");
   genN = -1; keep();
@@ -194,7 +194,7 @@ let seqTool = null;                                       // a tool held: { id, 
 function seqTools(x, y, w, h, G) {
   // (every page: the clip's loop, as the engine's tools have it. The page shown: its steps alone, STEP_TOOL's v)
   const { t, c, col, p0 } = G, kit = tr(t).type === 2, Q = clipOf(model, t, c), sc = !!ui.seqScope, a = sc ? clipStart(Q) : p0, n = Math.max(1, sc ? Q.len | 0 : seqSpan(G)[1]), pgv = sc ? 0 : (p0 >> 4) + 1, P = SQS >= 0 ? 60 : kit ? 36 + curPad() : lastPitch, all = kit ? P : -1;     // (a strip's steps: one row, of pitch 60: 244)
-  const row = SQS >= 0 ? "THE STEPS" : kit ? padLabel(curPad()) : noteName(P), what = kit ? row : "THE STEPS", where = (sc ? " IN " : " ON PAGE " + pgv + " OF ") + clipName(t, c).toUpperCase() + " OF " + (SQS >= 0 ? SNAME[SQS] : names[t] || ""), over = sc ? "the loop" : "the page";
+  const row = SQS >= 0 ? "THE STEPS" : kit ? padLabel(curPad()) : noteSaid(P, t).toUpperCase(), what = kit ? row : "THE STEPS", where = (sc ? " IN " : " ON PAGE " + pgv + " OF ") + clipName(t, c).toUpperCase() + " OF " + (SQS >= 0 ? SNAME[SQS] : names[t] || ""), over = sc ? "the loop" : "the page";
   const any = new Array(n).fill(0), one = new Array(n).fill(0);
   for (const q of Q.notes || []) { const i = q[0] - a; if (i < 0 || i >= n) continue; if (q[2] === P) one[i] = 1; if (!kit || q[2] === P) any[i] = 1; }
   const cw = Math.min(150, (w - 20) / 3 | 0), ch = Math.min(70, (h - 28) >> 1), cnt = one.reduce((p, q) => p + q, 0), held = (id) => seqTool && seqTool.id === id ? seqTool : null;
@@ -242,7 +242,7 @@ function seqCard(x, y, w, h, G) {
   if (tab === 2) return seqTools(x, y, w, h, G);
   const ns = dim ? [] : D.get(s) || [], hasN = ns.length > 0, q = dim ? [100, 0, 1, 0, 1, 0] : trigAt(s);
   if (!live) { const hand = handOf(t).map((k) => k[0]), room = w - 4 - rw - 6 - tx - 6 + x, re = x + w - 4 - rw - 6;
-    const nm = dim ? "IN HAND  " + (kitT ? padLabel(lastPitch - 36) : hand.length > 1 ? chordOf(hand) : noteName(hand[0])) : one ? (kitT ? (hasN ? padLabel(lastPitch - 36) : "") : namesOf(ns.map((n) => n[2]))) : steps.map((k) => k + 1).join(" ");
+    const nm = dim ? "IN HAND  " + (kitT ? padLabel(lastPitch - 36) : hand.length > 1 ? chordOf(hand) : noteOf(hand[0])) : one ? (kitT ? (hasN ? padLabel(lastPitch - 36) : "") : namesOf(ns.map((n) => n[2]))) : steps.map((k) => k + 1).join(" ");
     const cut = fitw(nm, room); if (dim && !kitT && hand.length > 1) { const hw = tw("IN HAND  "); if (hw + htw(chordOf(hand)) <= room) { text(re - hw - htw(chordOf(hand)), y + 5, "IN HAND", DIM); htext(re - htw(chordOf(hand)), y + 4, chordOf(hand), DIM); } } else text(re - tw(cut), y + 5, cut, DIM); }
   const gh = dim || hasN ? [0, 0, 0] : ghostAt(s), gc = fade(col, 0.45);       // an empty step's own values: a ghost step's
   const ink = dim ? GREY : col, v = hasN ? ns[0][3] : gh[0] || 100, ln = hasN ? ns[0][4] : gh[1] || 24, nu = hasN ? ns[0][1] : gh[2], [ch, cv, ra, fv, amt, fl] = q;
@@ -619,14 +619,14 @@ function drawStrip() {
     const ov = hit(16, y + 15, 28, 11, { tip: "Bar " + (pg + 1) + " of " + pages + " is shown" + (pgFollow ? ", following the playhead. Click to stay on this bar" : ". Click to follow the playhead again"), click: () => { followFlip(); } });
     text(16 + ((28 - tw(lab)) >> 1), y + 17, lab, ov ? INK : pgFollow ? c : DIM);
   } else if (isx) { text(4, y + 5, SNAME[strip].slice(0, 9), c); text(4, y + 16, sclipName(strip, lc).slice(0, 9), DIM); }      // (a strip's name, its clip's)
-  else { text(4, y + 5, "CLIP " + (sel.c + 1)); if (kit) text(4, y + 16, padLabel(row).slice(0, 9)); else { const hd = handOf(sel.t).map((q) => q[0]); g.save(); g.beginPath(); g.rect(0, y, x0 - 4, 30); g.clip(); htext(4, y + 16, hd.length > 1 ? chordOf(hd) : noteName(hd[0]), c); g.restore(); } }     // the notes in hand, named where 'STEPS' was (docs/mockups/28-seq-step-chords.png)
+  else { text(4, y + 5, "CLIP " + (sel.c + 1)); if (kit) text(4, y + 16, padLabel(row).slice(0, 9)); else { const hd = handOf(sel.t).map((q) => q[0]); g.save(); g.beginPath(); g.rect(0, y, x0 - 4, 30); g.clip(); htext(4, y + 16, hd.length > 1 ? chordOf(hd) : noteOf(hd[0]), c); g.restore(); } }     // the notes in hand, named where 'STEPS' was (docs/mockups/28-seq-step-chords.png)
   if (!isx && S.seq[sel.t] === 2) { const m = "TUMBLE PLAYS THIS CLIP'S POLYGON. ITS STEPS REST.", mx = x0 + ((16 * cw - 2 - tw(m)) >> 1); dith(x0, y + 3, 16 * cw - 2, 24, "d12"); rect(mx - 6, y + 9, tw(m) + 12, 11, PAPER); text(mx, y + 11, m); return; }
   for (let k = 0; k < 16; k++) {
     const s = p0 + k, sx = x0 + k * cw, o = 4 + s * 4, dead = s >= len, on = !dead && (kit ? padAt16(row, s) : V.steps[o]), locks = dead ? 0 : V.steps[o + 3], me = lockSet.has(s), gone = dead ? 0 : unres(s);
     if (dead) { dith(sx, y + 3, cw - 2, 24, "d12"); continue; }
     const pick = isx ? (add) => seqPick(s, add === true) : (add) => { lockPick(s, add === true); send("w_lockstep", sel.c, lockStep); if (lockSet.size > 1) say(lockWords() + " CHOSEN: A VALUE TURNED IS LOCKED ON EACH. ESCAPE LETS GO."); };
     const sn = on && !isx ? seqData(sel.t, sel.c).get(s) || [] : [];
-    const over = hit(sx, y + 3, cw - 2, 16, { tip: (isx ? "Step " + (s + 1) + " of " + SNAME[strip].toLowerCase() + ": " + (on ? "on" : "off") + (locks ? ", " + locks + (locks > 1 ? " locks" : " lock") : "") + "\n- Click: " + (on ? "off, its values and locks with it" : "on: its locks play for its length") + "\n- Hold: choose it. A knob of " + SNAME[strip].toLowerCase() + " turned is locked there\n- Right-click: menu" : "Step " + (s + 1) + ": " + (on ? (kit ? padLabel(row) : namesOf(sn.map((n) => n[2]))) : "empty") + (isx ? "" : bkStepWords(sel.t, sel.c, s)) + "\n- Click: " + (on ? (kit ? "clear it, the pad's locks too" : "clear it, its values and locks too") : "the notes in hand go in") + (kit ? "" : ". Keys held: those")
+    const over = hit(sx, y + 3, cw - 2, 16, { tip: (isx ? "Step " + (s + 1) + " of " + SNAME[strip].toLowerCase() + ": " + (on ? "on" : "off") + (locks ? ", " + locks + (locks > 1 ? " locks" : " lock") : "") + "\n- Click: " + (on ? "off, its values and locks with it" : "on: its locks play for its length") + "\n- Hold: choose it. A knob of " + SNAME[strip].toLowerCase() + " turned is locked there\n- Right-click: menu" : "Step " + (s + 1) + ": " + (on ? (kit ? padLabel(row) : namesSaid(sn.map((n) => n[2]))) : "empty") + (isx ? "" : bkStepWords(sel.t, sel.c, s)) + "\n- Click: " + (on ? (kit ? "clear it, the pad's locks too" : "clear it, its values and locks too") : "the notes in hand go in") + (kit ? "" : ". Keys held: those")
         + "\n- Hold: choose it. A key then adds or takes out its note\n- Right-click: menu"),
       click: () => { if (mods.shift || mods.cmd) pick(true); else stepClick(s); }, hold: () => pick(false), sweep: () => pick(true), menu: () => stepMenu(s) });
     const goneWords = gone ? ". " + gone + (gone > 1 ? " are" : " is") + " unresolved: " + (gone > 1 ? "their" : "its") + " device is gone. Undo brings it back" : "";

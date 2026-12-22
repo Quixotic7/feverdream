@@ -283,8 +283,8 @@ void pad_down(int pad, int vel)
     C.bk_front[t] = 0;                                  /* (the tank struck is the one in front again) */
     cmd(FC_PAD, t, -1, pitch, vel, 0, 0);
     if (c_tumbling(t)) {                                /* under TUMBLE a pad played is a note dropped into the polygon: it holds twelve */
-        char nm[8];
-        m_note_name(pitch, nm);
+        char nm[16];
+        c_note_name(t, pitch, 1, nm, sizeof nm);
         keep("DROP NOTE");
         if (cmdq(FC_TUMBLE, t, c_lo_sel(t), -1, 0, pitch, 0, 0, 0, 0)) {
             g_keep = 0;

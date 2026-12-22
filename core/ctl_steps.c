@@ -185,7 +185,8 @@ const char *c_idle(const fd_target *g, const char **why)
             break;
         default: break;
         }
-    }
+    } else if (g->dv == DV_SOUND && c_brackish(g->track))
+        w = c_bk_idle(g->track, g->p->id, &s);
     if (why)
         *why = s;
     return w;
@@ -251,7 +252,7 @@ void edit_steps(const int *hs, int nh, int what, int d)
 {
     static const char *const NAME[4] = { "VELOCITY", "LENGTH", "NOTE", "MICRO" };
     const fd_clip *c = c_clip();
-    char num[16] = "-", unit[8] = "", nm[8];
+    char num[16] = "-", unit[8] = "", nm[16] = "-";
     float bar = 0;
     int i, j, k, first = 1;
     if (what == 2 && LT()->type == TY_KIT)
@@ -292,13 +293,13 @@ void edit_steps(const int *hs, int nh, int what, int d)
                 if (n->len % FD_SUB == 0) snprintf(num, sizeof num, "%d", n->len / FD_SUB);
                 else snprintf(num, sizeof num, "%.2f", (double)n->len / FD_SUB);
                 strcpy(unit, "STEPS"), bar = (float)n->len / (16.0f * FD_SUB);
-            } else if (what == 2) m_note_name(n->pitch, nm), snprintf(num, sizeof num, "%s", nm), bar = (float)n->pitch / 127.0f;
+            } else if (what == 2) c_note_name(C.trk, n->pitch, 0, num, sizeof num), c_note_name(C.trk, n->pitch, 1, nm, sizeof nm), bar = (float)n->pitch / 127.0f;
             else snprintf(num, sizeof num, "%+d", n->micro), strcpy(unit, "/384"), bar = (float)(n->micro + 23) / 46.0f;
         }
     if (first)
         return;
     pop_text(NAME[what], num, unit, clampf(bar, 0, 1));
-    say("%s: %s %s", what == 0 ? "Velocity" : what == 1 ? "Length" : what == 2 ? "Note" : "Micro timing", num,
+    say("%s: %s %s", what == 0 ? "Velocity" : what == 1 ? "Length" : what == 2 ? "Note" : "Micro timing", what == 2 ? nm : num,
         what == 1 ? "steps" : "");
     if (nh)
         set_last(c, hs[0]);

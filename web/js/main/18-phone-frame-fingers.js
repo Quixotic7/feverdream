@@ -155,7 +155,7 @@ function phoneKeys(y, h) {                              // something to play the
   for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
     const i = r * cols + k, p = isKit ? 36 + (curPad() & 16) + i : notes[i], x = k * cw, yy = y0 + (rows - 1 - r) * ch;
     if (p === undefined) continue;
-    const label = isKit ? padLabel(p - 36) : noteName(p), down = lastPitch === p && now - trig < 120, home = !isKit && (p - (S.state[13] | 0)) % 12 === 0;
+    const label = isKit ? padLabel(p - 36) : noteOf(p, t), down = lastPitch === p && now - trig < 120, home = !isKit && (p - (S.state[13] | 0)) % 12 === 0;
     hit(x, yy, cw, ch, { tip: label + ". Press to play it", start: () => { notePlayed(p); if (isKit) send("w_padsel", t, p - 36); else handDown(t, p); if (S.seq[t] === 2) dropNote(t, p); else send("w_pad", t, p, 100); return 0; },
       drag: () => {}, end: () => { handUp(t, p); if (S.seq[t] !== 2) send("w_pad", t, p, 0); } });
     if (down) fillr(x + 1, yy + 1, cw - 2, ch - 2, c); else { if (home) dith(x + 2, yy + 2, cw - 4, ch - 4, "d25", c); box(x + 1, yy + 1, cw - 2, ch - 2, lastPitch === p ? c : fade(c, 0.6)); }
@@ -816,7 +816,7 @@ addEventListener("keydown", (e) => {
   }
   if ((e.key === "z" || e.key === "x") && !e.repeat) {   // Z and X: the computer's keys an octave down or up, as in Live
     octBy(e.key === "x" ? 1 : -1);
-    say("THE KEYS A TO K NOW PLAY FROM " + noteName(kbBase() + 12 * kbOct) + ". Z IS AN OCTAVE DOWN, X AN OCTAVE UP.");
+    say("THE KEYS A TO K NOW PLAY FROM " + noteSaid(kbBase() + 12 * kbOct).toUpperCase() + ". Z IS AN OCTAVE DOWN, X AN OCTAVE UP.");
     return;
   }
   if (e.key >= "1" && e.key <= "7" && !e.repeat && isStrum(sel.t) && par.get(16)) {      // STRUM: 1 to 7 fret the chord on that degree of the track's scale, as its seven keys and the Move's chord pads do

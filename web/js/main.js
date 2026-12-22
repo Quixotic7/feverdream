@@ -3758,7 +3758,7 @@ function editMenu(x) {                                 // every row on what is s
 const bakeNo = (t) => say("BAKE WRITES NOTES: " + (t === -3 ? "THE MASTER'S" : "A RETURN'S") + " CLIP HOLDS LOCKS ONLY.");     // (the words the design session accepted, 272)
 function drawTools(t, c, ya, yb) {
   const sx = t < 0, isKit = !sx && tr(t).type === 2, pitch = isKit ? 36 + curPad() : sx ? 60 : lastPitch, all = isKit ? pitch : -1;
-  const row = sx ? "THE STEPS" : isKit ? padLabel(curPad()) : noteName(pitch), what = isKit ? row : "THE STEPS", lw = what.toLowerCase(), where = " IN CLIP " + (c + 1) + " OF " + (sx ? SNAME[-1 - t] : names[t] || ""), nts = sx ? "steps" : "notes";
+  const row = sx ? "THE STEPS" : isKit ? padLabel(curPad()) : noteSaid(pitch, t), what = isKit ? row : "THE STEPS", lw = what.toLowerCase(), where = " IN CLIP " + (c + 1) + " OF " + (sx ? SNAME[-1 - t] : names[t] || ""), nts = sx ? "steps" : "notes";
   let y = ya;
   const B = (x, w, label, tip, id, p, amt, said) => { if (y + 10 <= yb) button(x, y, w, 10, label, false, { tip, click: () => { send("w_tool", t, c, id, p, amt); say(said + where + "."); } }); };
   if (S.seq[t] !== 2) {
@@ -8099,6 +8099,15 @@ let devCheck = new URLSearchParams(location.search).has("selftest") ? { found: n
   end(title, b, x, y, w, h) { this.seen.add(title.split("  ")[0]); if (!b || b.l > b.r) return;
     const out = { left: Math.max(0, Math.round(x - b.l)), right: Math.max(0, Math.round(b.r - (x + w))), top: Math.max(0, Math.round(y - b.t)), bottom: Math.max(0, Math.round(b.b - (y + h))) };
     if (out.left + out.right + out.top + out.bottom > 0) this.found.set(title.split("  ")[0], out); } } : null;
+// ?selftest: what f draws, and of its words those that stand on one line nearer than least dots (a word's space is 6): they read as one word (OCTAVE and SPREAD: 762)
+function stTouch(f, least) {
+  const seen = [], was = text, out = [];
+  text = (x, y, s, c, k = 1, ...a) => { s = String(s); if (s.trim()) seen.push({ x, y, w: tw(s, k), s }); return was(x, y, s, c, k, ...a); };
+  try { f(); } finally { text = was; }
+  seen.sort((a, b) => a.x - b.x);
+  seen.forEach((a, i) => { for (const b of seen.slice(i + 1)) if (Math.abs(a.y - b.y) < 4 && b.x - a.x - a.w < least && a.s !== b.s) out.push(a.s + "|" + b.s + " " + (b.x - a.x - a.w)); });
+  return out;
+}
 // ?selftest: a press where a person presses, through the page's own pointer handlers, a frame drawn at each step; and a return's or the
 // master's effect chosen as a person chooses it, by a click on its title bar (BETA-18-REVIEW-3 U2, U3, docs/M0-AUDIT.md 325)
 function stPress(x, y) {
@@ -13103,7 +13112,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // ---- scrolled out of sight: not drawn, and its picture not asked for
     { for (let i = 0; i < 4; i++) send("w_insert", T, i, 1 + i); await wait(400); frame1(); const s0 = scrollX, r = devRects.find((d) => d.kind === "sound"); scrollX = r.x + r.w + scrollX - BWID; frame1(); frame1(); const at1 = bk.at; await wait(120); frame1(); const r2 = devRects.find((d) => d.kind === "sound"); out.away = r2.x + r2.w <= BWID + 1 ? !tank() && bk.at === at1 && !fxSent.includes("[" + BK_SLOT + ",") : "not scrolled: " + (r2.x + r2.w) + " of " + BWID; scrollX = s0; frame1(); for (let i = 3; i >= 0; i--) send("w_insert", T, i, 0); await wait(200); out.back = await till(() => !!tank() && fxSent.includes("[" + BK_SLOT + ",")); }
     // ---- no word cut: its 17 sounds and 40 throws, each drawn
-    { const cut = new Set(), wide = new Set(), full = fitv, look = () => { const n0 = fitCut; fitCut = []; try { drawBrackish(BWID + 30, SY); for (const c of fitCut) cut.add(c); } finally { fitCut = n0; } };
+    { const cut = new Set(), wide = new Set(), full = fitv, look = () => { const n0 = fitCut; fitCut = []; try { for (const c of stTouch(() => drawBrackish(BWID + 30, SY), 4)) cut.add(c); for (const c of fitCut) cut.add(c); } finally { fitCut = n0; } };
       for (let i = 0; i < 17; i++) { send("w_engine", T, 12, i); await wait(60); frame1(); look(); } for (let i = 0; i < 40; i++) { send("w_instact", T, 2, i * 25); await wait(50); frame1(); look(); } frame1(); out.cut = [...cut].join(" "); out.labels = !out.cut; }
     send("w_engine", T, 0, 0); await wait(300);
     projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
@@ -13151,18 +13160,45 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     try { await again(); part(0); press(big1("MATERIAL: STEEL")); out.material = await till(() => own(1) === 1); part(1); press(big1("LIQUID: HONEY")); out.liquid = await till(() => own(9) === 1); out.still = strikes.length === 0;
       part(2); press(big1("MOTION: BOUNCE")); out.motion = await till(() => own(BKP.MOTION) === 3) && bk.turned && bk.turned.id === BKP.MOTION; out.strikes = strikes.length >= 1 && await till(() => bk.down.size === 0, 2000);
       press(big1("MOTION: STILL")); await till(() => own(BKP.MOTION) === 0); off(); out.idle = ["FORCE", "SPEED"].every((w) => hits.some((h) => inBig(h) && (h.tip || "").startsWith(w) && /MOTION is STILL/i.test(h.tip))); if (!out.idle) out.idleSaw = hits.filter((h) => inBig(h) && /^(FORCE|SPEED)/.test(h.tip || "")).map((h) => h.tip);
+      for (const i of [BKP.CREATURE, 21, BKP.RIPPLE]) send("w_set", T, 2, i, 0); out.idles = await till(() => Array.from({ length: BKP.N }, (_, i) => i).filter((i) => bkIdle(i)).join() === "17,18,20,23,25,26");      // (exactly these six, as on the Move: c_bk_idle, tests/brackish762.txt)
       part(3); press(big1("ANGLERFISH") || big1("CREATURE: ANGLERFISH")); out.creature = await till(() => own(BKP.CREATURE) === 7); press(big1("ON HIT: DICE")); out.onhit = await till(() => own(BKP.ONHIT) === 2);
       await till(() => bk.down.size === 0); strikes.length = 0; lockStep = 4; lockSet.clear(); lockSet.add(4); frame1(); part(2); press(big1("MOTION: ROLL")); out.lock = await till(() => (clipOf(model, T, C).locks || []).some((l) => l[0] === 4 && l[2] === BKP.MOTION && l[3] === 6)) && own(BKP.MOTION) === 0; await wait(200); out.lockQuiet = strikes.length === 0;
     } finally { node.port.postMessage = post; } send("w_lockdel", T, C, 4, 0, -1); lockStep = -1; lockSet.clear();
     // ---- no word cut, as wide as it is and as narrow as it gets
-    { const cut = new Set(), at = [BWID + 8, W - 16], look = () => { const n0 = fitCut, p0 = bk.part, z = bkBigAt.zoom, cw = [bkBigAt.cv.width, bkBigAt.cv.height]; fitCut = []; try { for (const w of [W - 16, 540, 539, 360]) for (let i = 0; i < (w < 540 ? 4 : 1); i++) { bk.part = i; drawBrackishBig(at[0], SY + 16, w, 329); } for (const c of fitCut) cut.add(c); } finally { fitCut = n0; bk.part = p0; bkBigAt.zoom = z; } frame1(); for (const c of bigCut) cut.add(c); };
+    { const cut = new Set(), at = [BWID + 8, W - 16], look = () => { const n0 = fitCut, p0 = bk.part, z = bkBigAt.zoom, cw = [bkBigAt.cv.width, bkBigAt.cv.height]; fitCut = []; try { for (const w of [W - 16, 540, 539, 360]) for (let i = 0; i < (w < 540 ? 4 : 1); i++) { bk.part = i; for (const c of stTouch(() => drawBrackishBig(at[0], SY + 16, w, 329), 6)) cut.add(c); } for (const c of fitCut) cut.add(c); } finally { fitCut = n0; bk.part = p0; bkBigAt.zoom = z; } frame1(); for (const c of bigCut) cut.add(c); };
       for (let i = 0; i < 17; i++) { send("w_engine", T, 12, i); await wait(60); frame1(); look(); } for (let i = 0; i < 40; i++) { send("w_instact", T, 2, i * 25); await wait(50); frame1(); look(); } out.cut = [...cut].join(" "); out.labels = !out.cut; }
     // ---- another instrument on the track: it is not there any more
     send("w_engine", T, 0, 0); await till(() => !isBrackish(T)); frame1(); out.gone = !tank() && await till(() => !asks(BK_SLOT_ALL) && !asks(BK_SLOT)); bigKey = ""; bk.part = 0;
     projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
-    const want = ["shut", "opens", "escape", "closes", "opens2", "closes2", "rack", ...["mouse", "finger"].flatMap((q) => ["ear", "corner", "surf", "tank", "springs"].map((w) => q + w)), "key", "keyUp", "two", "none", "dice", "nudge", "undo", "material", "liquid", "still", "motion", "strikes", "idle", "creature", "onhit", "lock", "lockQuiet", "labels", "gone"];
+    const want = ["shut", "opens", "escape", "closes", "opens2", "closes2", "rack", ...["mouse", "finger"].flatMap((q) => ["ear", "corner", "surf", "tank", "springs"].map((w) => q + w)), "key", "keyUp", "two", "none", "dice", "nudge", "undo", "material", "liquid", "still", "motion", "strikes", "idle", "idles", "creature", "onhit", "lock", "lockQuiet", "labels", "gone"];
     out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
     window.fdSelfTest.big758Result = out; console.log("BRACKISH'S LARGE VIEW page check", JSON.stringify(out));
+    return out;
+  },
+  // BRACKISH's notes under 24 are no pitches but what is done to a tank (docs/M0-AUDIT.md 762): named so wherever a note is named, on its track alone:
+  // the steps' row and its tips, the notes in hand, the roll's rows, its tips and its menu, the note row's generator, MONITOR, and what is said. The
+  // notes stay as they are, and with another instrument on the track they have their names again. -> fdSelfTest.names762Result
+  names762: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 5000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(30); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const T = 1, C = 5, tips = (re) => hits.some((h) => re.test(h.tip || "")), drawn = () => { const seen = [], was = text; text = (x, y, s, ...a) => { seen.push(String(s)); return was(x, y, s, ...a); }; try { frame1(); } finally { text = was; } return seen; }, notes = () => (clipOf(model, T, C).notes || []).filter((n) => n[0] === 4).map((n) => n[2]).sort((a, b) => a - b).join();
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await till(() => !(S.state[0] > 0)); }
+    setArrange(false); ui.tab = 0; ui.keys = false; bigKey = ""; menu = null; lockStep = -1; lockSet.clear(); select(T, C); mouse = { x: 2, y: H - 2 };
+    send("w_tracktype", T, 0, 1); send("w_engine", T, 12, 0); await till(() => isBrackish(T)); for (const p of [1, 10, 23, 60]) send("w_noteput", T, C, 4, p, 100, 0); await till(() => notes() === "1,10,23,60"); select(T, C); await wait(300); frame1();
+    const step = () => (hits.find((h) => (h.tip || "").startsWith("Step 5: ")) || { tip: "" }).tip.split("\n")[0];
+    { const all = hits.map((h) => h.tip || "").filter((q) => q.startsWith("Step 5: ")); out.step = all.length > 1 && all.every((q) => q.startsWith("Step 5: Shake tank 2, Feed tank 3, Drop tank 8, C4")); } if (!out.step) out.stepSaw = step();
+    handDown(T, 1); noteIs(1); handUp(T, 1); out.hand = drawn().filter((w) => w === "SHAKE 2").length > 1; for (const p of [0, 4, 7]) handDown(T, p); noteIs(7); for (const p of [0, 4, 7]) handUp(T, p); out.hands = chordOf(handOf(T).map((q) => q[0])) === "3 NOTES" && chordOf([60, 64, 67]) !== "3 NOTES";
+    lockStep = 6; lockSet.add(6); stepKey(T, 17, 100); out.into = heard() === "DROP TANK 2 INTO STEP 7."; if (!out.into) out.intoSaw = heard(); lockStep = -1; lockSet.clear();
+    ui.tab = 1; await till(() => S.at === T * 128 + C && S.roll); frame1(); rollTop = 104; { const d0 = drawn(); window.fdSelfTest.names762Mid && await window.fdSelfTest.names762Mid(); rollTop = 120; const d = d0.concat(drawn()), G = tips(/^Shake tank 2\. Press to hear it/) && !tips(/^Shake tank \d, /); out.roll = ["SHAKE 1", "SHAKE 2", "FEED 3", "DROP 1"].every((w) => d.includes(w)); out.rows = G; if (!out.roll) out.rollSaw = d.filter((w) => /\d$/.test(w)).join(); }
+    { const G = hits.find((h) => h.dbl && h.menu && h.y > TABY && h.w > 200), row = hits.find((h) => (h.tip || "").startsWith("Shake tank 2. Press")); if (G && row) { mouse = { x: G.x + Math.round(4.5 * G.w / 16), y: row.y + 3 }; frame1(); out.tip = tips(/^Shake tank 2, step 5: a note /); if (!out.tip) out.tipSaw = hits.map((h) => h.tip || "").filter((q) => /, step \d+/.test(q)).join("; ").slice(0, 200); } mouse = { x: 2, y: H - 2 }; }
+    ui.tab = 0; ui.keys = true; { const k0 = kbOct; kbOct = -2; frame1(); await wait(100); frame1(); out.keys = tips(/^(Feed|Drop) tank \d\. Press to play it/) && tips(/^The lowest key: (Feed|Drop) tank \d\./) && !tips(/^[A-G]#?(-1|0)[,.] /); window.fdSelfTest.names762Mid && await window.fdSelfTest.names762Mid(); kbOct = k0; ui.keys = false; frame1(); }
+    { send("w_mfx", T, 0, 0, mfxKinds().find((k) => k.name === "MONITOR").kind); await till(() => (model.tracks[T].devices || []).some((d) => d.slot === "mfx0" || /mfx|midi/i.test(d.slot || ""))); await wait(400); const r = devRects[0]; scrollX = 0; for (const p of [1, 10]) { send("w_pad", T, p, 100); await wait(150); send("w_pad", T, p, 0); await wait(100); } await till(() => tips(/^MONITOR: the last note: feed tank 3/), 3000); const d = drawn(); out.monitor = tips(/^MONITOR: the last note: feed tank 3, velocity 100/) && d.includes("FEED 3") && d.includes("SHAKE 2"); if (!out.monitor) out.monitorSaw = hits.map((h) => h.tip || "").filter((q) => /^MONITOR/.test(q)).join(); send("w_mfx", T, 0, 0, 0); await wait(200); }
+    frame1();
+    out.gen = genWord(0, 9) === "FEED 2" && genWord(0, 60) === "C4"; out.said = namesSaid([60, 64], T) === "C4 E4" && noteSaid(23, T) === "Drop tank 8" && noteSaid(24, T) === noteName(24) && noteSaid(1, 0) === noteName(1);
+    send("w_engine", T, 0, 0); await till(() => !isBrackish(T)); await wait(200); frame1(); out.other = step() === "Step 5: " + [1, 10, 23, 60].map(noteName).join(" "); if (!out.other) out.otherSaw = step(); out.same = notes() === "1,10,23,60"; out.quiet = !drawn().some((w) => /^(SHAKE|FEED|DROP) \d$/.test(w));
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["step", "hand", "hands", "into", "roll", "rows", "tip", "keys", "monitor", "gen", "said", "other", "same", "quiet"]; out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.names762Result = out; console.log("BRACKISH'S NOTES BY NAME page check", JSON.stringify(out));
     return out;
   },
   // STRUM (docs/DEVICES-PLAN.md 11.4; what mock-ups 14 and 15 promise): a chord key frets its chord; keys 1 to 7 too;
@@ -13787,7 +13823,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -17408,7 +17444,7 @@ const monTime = (tk) => tk < 0 ? "STOPPED" : (Math.floor(tk / (4 * QT)) + 1) + "
 const monLen = (n) => { if (n < 0) return "HELD"; const q = Math.round(n / 48), w = { 6: "1/64", 12: "1/32", 16: "1/16T", 24: "1/16", 32: "1/8T", 36: "1/16.", 48: "1/8", 64: "1/4T", 72: "1/8.", 96: "1/4", 144: "1/4.", 192: "1/2", 288: "1/2.", 384: "1/1" }; for (const k in w) if (Math.abs(q - k) <= Math.max(1, k / 24)) return w[k]; return (q / 96).toFixed(2) + " BEATS"; };
 function monSay(t, slot) {                                // the newest note, said
   const v = monView(slot);
-  for (let i = 0; v && i < v.n; i++) { const e = v.ev(i); if (e.vel) return "THE LAST NOTE: " + noteName(e.pitch) + ", VELOCITY " + e.vel + ", FROM " + monFrom(t, e.from) + "."; }
+  for (let i = 0; v && i < v.n; i++) { const e = v.ev(i); if (e.vel) return "THE LAST NOTE: " + noteSaid(e.pitch, t).toUpperCase() + ", VELOCITY " + e.vel + ", FROM " + monFrom(t, e.from) + "."; }
   return "NO NOTE HAS PASSED YET.";
 }
 function drawMonitor(x, y, dv, m) {
@@ -17420,7 +17456,7 @@ function drawMonitor(x, y, dv, m) {
     const e = v.ev(i);
     if (!e.vel && val(P(0)) === 0) continue;
     const c = row ? DIM : INK, vt = e.vel ? String(e.vel) : "END";
-    text(x + 4, y + 4 + row * 10, noteName(e.pitch), c); text(x + bw - 5 - tw(vt), y + 4 + row * 10, vt, c);
+    text(x + 4, y + 4 + row * 10, noteOf(e.pitch, t), c); text(x + bw - 5 - tw(vt), y + 4 + row * 10, vt, c);
     row++;
   }
   if (!row) text(x + 4, y + 4, "NOTHING YET", GREY);
@@ -18117,9 +18153,9 @@ function drawChoralRoot(x, y, dv, m) {
   ["MAJ", "MIN"].forEach((wd, i) => button(kx + 54 + i * 23, y + 2, 22, 9, wd, val(P(4)) === i, { tip: "KEY's scale: " + (i ? "minor" : "major"), click: () => setInt(dv, P(4), i) }, c));
   well(kx, y + 14, 100, 38, c);
   const nm = n ? crName(z[12] ? keys : 0, root, z[12] - 1) : "";
-  if (n) { text(kx + 5, y + 18, fitw(nm, 45), INK, 2); text(kx + 5, y + 32, fitw(Array.from({ length: n }, (_, i) => noteName(z[1 + i])).join(" "), 92), DIM); }
+  if (n) { text(kx + 5, y + 18, fitw(nm, 45), INK, 2); text(kx + 5, y + 32, fitw(Array.from({ length: n }, (_, i) => noteOf(z[1 + i])).join(" "), 92), DIM); }
   else text(kx + 5, y + 22, "-", GREY, 2);
-  hit(kx, y + 14, 100, 38, { tip: n ? "The chord sounding: " + nm + ", " + Array.from({ length: n }, (_, i) => noteName(z[1 + i])).join(" ") : "No chord sounding" });
+  hit(kx, y + 14, 100, 38, { tip: n ? "The chord sounding: " + nm + ", " + namesSaid(Array.from({ length: n }, (_, i) => z[1 + i])) : "No chord sounding" });
   { const lo = n ? Math.floor(Math.min(...Array.from({ length: n }, (_, i) => z[1 + i])) / 12) * 12 : 48;      // the notes on 24 keys, a colour a zone: types violet, extensions orange, the bass teal
     for (let i = 0; i < 24; i++) { const p = lo + i, blk = [1, 3, 6, 8, 10].includes(p % 12); let col = blk ? OFF : DIM;
       for (let j = 0; n && j < n; j++) if (z[1 + j] === p) col = j >= 3 ? CR_ORA : CR_VIO;
@@ -18168,7 +18204,7 @@ function rakeRing(slot, P, x, y, size, names) {
     const p = z[4 + Math.min(i, 27)], h = Math.max(0, Math.min(1, (p - 36) / 60)), wob = eng >= 2 ? sw * Math.sin(performance.now() / 120 + i * 1.7) : 0;
     const [mx, my] = at(i / n + wob, R - Math.round((2 + h * 6) * k)), s = Math.max(3, Math.round(3 * k));
     rect(mx - (s >> 1), my - (s >> 1), s, s, h > 0.5 ? INK : c);
-    if (names && i < 28) { const nm = noteName(p), [lx, ly] = at(i / n + wob, R - Math.round(20 * k)); text(lx - (tw(nm) >> 1), ly - 3, nm, DIM); }
+    if (names && i < 28) { const nm = noteOf(p), [lx, ly] = at(i / n + wob, R - Math.round(20 * k)); text(lx - (tw(nm) >> 1), ly - 3, nm, DIM); }
   }
   if (eng !== 3) for (let j = 0; j < 6; j++) {            // the pick, a comet: its tail behind it as far as it is going fast
     const [tx, ty] = at(pick - j * Math.min(0.02, sp * 0.01), R + Math.round(4 * k)), s = Math.max(2, Math.round((j ? 2 : 3) * k));
@@ -18230,7 +18266,7 @@ function grKeepB(slot, P) {                              // what is set now kept
 // a voice's numbers (the chosen one's), from x in rows of cols, each w wide
 function grVoice(slot, x, y, w, cols = 6, v = grSel) {
   const vb = 8 * v, c = MIDIC;
-  [[0, "RATE", 0, 8, (n) => GR_RATE[n] || "1/1"], [1, "ROTATE", -31, 31], [2, "LENGTH", 1, 32], [3, "NOTE", 0, 127, (n) => noteName(n)], [5, "V LOW", 1, 127], [6, "V HIGH", 1, 127]]
+  [[0, "RATE", 0, 8, (n) => GR_RATE[n] || "1/1"], [1, "ROTATE", -31, 31], [2, "LENGTH", 1, 32], [3, "NOTE", 0, 127, (n) => noteOf(n)], [5, "V LOW", 1, 127], [6, "V HIGH", 1, 127]]
     .forEach(([i, l, a, b, f], k) => blobNum(slot, vb + i, x + (k % cols) * w, y + Math.floor(k / cols) * 21, w - 1, l, a, b, c, f));
 }
 // GRIII's MAP (11.6): the square with its grid, the dot where MAP X and Y are, dragged; X across, Y up
@@ -18307,8 +18343,8 @@ function drawChoralRootBig(x, top, Wd, h, d) {
   well(cx, Y0 + 20, 150, 62, c);
   if (n) {
     text(cx + 8, Y0 + 27, fitw(crName(z[12] ? keys : 0, root, z[12] - 1), 44), INK, 3);
-    let tx = cx + 8; for (let j = 0; j < n; j++) { const w = noteName(z[1 + j]); text(tx, Y0 + 56, w, j >= 3 ? CR_ORA : CR_VIO); tx += tw(w + "  "); }
-    if (z[13]) text(cx + 8, Y0 + 68, "BASS " + noteName(z[13] - 1), c);
+    let tx = cx + 8; for (let j = 0; j < n; j++) { const w = noteOf(z[1 + j]); text(tx, Y0 + 56, w, j >= 3 ? CR_ORA : CR_VIO); tx += tw(w + "  "); }
+    if (z[13]) text(cx + 8, Y0 + 68, "BASS " + noteOf(z[13] - 1), c);
   } else text(cx + 8, Y0 + 34, "-", GREY, 3);
   const kon = val(P(3)) > 0;
   text(cx, Y0 + 93, "KEY", DIM);
@@ -18379,7 +18415,7 @@ function drawGriiiBig(x, top, Wd, h, d) {
     text(vx + 71 - (tw(GR_V[v]) >> 1), Y0 + 74, GR_V[v], INK);
     { const dw = Math.max(38, tw("DENSITY") + 3); knobCell(dv, P(v), vx + cw - 8 - dw, Y0 + 20, "DENSITY", dw); }      // (the four density knobs stay: 11.14; the cell as wide as its word)
     const lw = Math.max(28, tw("LAYER") + 2);           // (no label cut: the lead)
-    blobNum(slot, vb + 3, vx + 5, Y0 + 138, 28, "NOTE", 0, 127, c, (n) => noteName(n));
+    blobNum(slot, vb + 3, vx + 5, Y0 + 138, 28, "NOTE", 0, 127, c, (n) => noteOf(n));
     blobNum(slot, vb + 0, vx + 35, Y0 + 138, 28, "RATE", 0, 8, c, (n) => GR_RATE[n] || "1/1");
     blobNum(slot, vb + 4, vx + 65, Y0 + 138, lw, "LAYER", 0, 2, c, (n) => GR_LAYER[n] || "BD");
     { const lo = B(vb + 5) || 1, hi = B(vb + 6) || 127, vx2 = vx + 65 + lw + 6, over = hit(vx2, Y0 + 137, 38, 19, { tip: "VEL " + lo + " to " + hi + ". Drag up or down to move the range; Shift and drag for its high end alone",
@@ -18415,7 +18451,7 @@ function drawMonitorBig(x, top, Wd, h, d) {
     const ry = ty + 14 + r * 10;
     if (!r) fillr(x, ry - 1, lw, 10, OFF);
     const cs = r ? DIM : INK;
-    [monTime(e.tick), noteName(e.pitch), String(e.pitch), e.vel ? String(e.vel) : "END", e.vel ? monLen(e.len) : "", monFrom(t, e.from)].forEach((s, k) => text(x + 4 + sx(k), ry, s, cs));
+    [monTime(e.tick), noteOf(e.pitch, t), String(e.pitch), e.vel ? String(e.vel) : "END", e.vel ? monLen(e.len) : "", monFrom(t, e.from)].forEach((s, k) => text(x + 4 + sx(k), ry, s, cs));
     r++;
   }
   if (!r) text(x + 4, ty + 14, "NO NOTE HAS PASSED YET. PLAY ONE, OR START THE CLOCK.", GREY);
@@ -18509,7 +18545,7 @@ function drawTumble(x, y) {
     const bx = live ? S.tum[2 + k * 4] : (k % 3 - 1) * 0.2, by = live ? S.tum[3 + k * 4] : -0.2 + Math.floor(k / 3) * 0.14, ringing = live ? S.tum[5 + k * 4] : 0, d = ringing > 28 ? 3 : 2;
     rect(Math.round(cx + bx * r) - d, Math.round(cy + by * r) - d, d * 2 + 1, d * 2 + 1, ringing ? c : INK);
   });
-  hit(cx - r, cy - r, 2 * r, 2 * r, { tip: notes.length ? "The polygon holds " + notes.length + (notes.length > 1 ? " notes: " : " note: ") + notes.map(noteName).join(" ") + ". Each sounds when it strikes a wall. Play a key to drop another in"
+  hit(cx - r, cy - r, 2 * r, 2 * r, { tip: notes.length ? "The polygon holds " + notes.length + (notes.length > 1 ? " notes: " : " note: ") + namesSaid(notes) + ". Each sounds when it strikes a wall. Play a key to drop another in"
     : "The polygon is empty. Play a key to drop a note in" });
   if (!notes.length) { text(cx - 27, cy - 8, "PLAY A KEY"); text(cx - 39, cy + 2, "TO DROP A NOTE"); }
   const kx = x + 122;
@@ -18672,9 +18708,10 @@ const handHeld = (t) => { const h = hands.get(t); return !!h && h.down.size > 0 
 // The window is left with a key of the computer's still down: its release goes to whatever has the keys next and never
 // comes here, so the note is let go now (it sounded on until that key was pressed again: docs/M0-AUDIT.md 159)
 addEventListener("blur", () => { for (const h of held.values()) send("w_pad", h[0], h[1], 0); held.clear(); for (const h of hands.values()) h.down.clear(); });
-const namesOf = (ps) => ps.map((p) => noteName(p)).join(" ");
+const namesOf = (ps) => ps.map((p) => noteOf(p)).join(" ");      // (as drawn; as said: namesSaid)
 function chordOf(ps) {                                    // what some notes are called together: a chord's name, or how many they are
-  if (ps.length < 2) return ps.length ? noteName(ps[0]) : "";
+  if (ps.length < 2) return ps.length ? noteOf(ps[0]) : "";
+  if (ps.some((p) => bkDoes(p))) return ps.length + " NOTES";      // (what is done to a tank is no part of a chord: 762)
   const lo = Math.min(...ps), c = hsName(ps.reduce((m, p) => m | 1 << p % 12, 0), lo % 12, S.state[13] | 0, SCALE_IV[S.state[14] | 0] || SCALE_IV[0], false);
   return c.tmpl >= 0 ? c.name : ps.length + " NOTES";
 }
@@ -18750,7 +18787,7 @@ function stepClick(s) {
     say("STEP " + (s + 1) + " OF " + SNAME[SQS] + (on ? " OFF: ITS VALUES AND LOCKS WITH IT. UNDO PUTS THEM BACK." : " ON: ITS LOCKS PLAY FOR ITS LENGTH."));
     return;
   }
-  const t = sel.t, c = sel.c, has = seqData(t, c, true).get(s) || [], hand = handOf(t), names = namesOf(hand.map((q) => q[0]));
+  const t = sel.t, c = sel.c, has = seqData(t, c, true).get(s) || [], hand = handOf(t), names = namesSaid(hand.map((q) => q[0]), t).toUpperCase();
   if (tr(t).type === 2) { send("w_toggle", t, c, s, lastPitch); say("STEP " + (s + 1) + (has.length ? " OFF: THE PAD'S NOTE AND ITS LOCKS. UNDO PUTS THEM BACK." : " ON: " + padLabel(lastPitch - 36) + ".")); return; }
   if (handHeld(t)) { if (has.length) send("w_notedel", t, c, s, -1); stepFill(t, c, s, hand); say("STEP " + (s + 1) + " IS NOW " + names + "."); }
   else if (has.length) { send("w_stepclear", t, c, s); say("STEP " + (s + 1) + " OFF: NOTES, VALUES AND LOCKS. UNDO PUTS THEM BACK."); }
@@ -18764,7 +18801,7 @@ function stepKey(t, pitch, vel) {                         // a step chosen, then
     if (all.some((n) => n[0] === s && n[2] === pitch)) { send("w_notedel", t, c, s, pitch); out++; }
     else { send("w_noteput", t, c, s, pitch, vel, 0); put++; }
   }
-  const nm = tr(t).type === 2 ? padLabel(pitch - 36) : noteName(pitch);
+  const nm = tr(t).type === 2 ? padLabel(pitch - 36) : noteSaid(pitch, t).toUpperCase();
   say(nm + (put && out ? " IN OR OUT OF " : put ? " INTO " : " OUT OF ") + stepsWord(steps) + ".");
 }
 function stepMenu(s, kind = 0) {                          // a step's right-click list. kind: the row it was opened in (a value's row: that value is cleared from here too)
@@ -18786,9 +18823,9 @@ function stepMenu(s, kind = 0) {                          // a step's right-clic
   openMenu(mouse.x, mouse.y, nm, [
     ...(kind >= 1 && kind <= 7 ? [{ label: "CLEAR " + SEQK[kind], tip: SEQKN[kind] + " let go on " + who.toLowerCase() + ": the track's own again\n- A double-click on it does the same", pick: () => { send("w_mark", t, c); for (const st of mine) seqClear({ t, c }, kind, st); say(SEQKN[kind].toUpperCase() + " OF " + stepsWords(mine) + " CLEARED: THE TRACK'S OWN AGAIN."); } }, { sep: true }] : []),
     ...(kitT ? [] : [{ label: "TAKE ITS NOTES", tip: has.length ? "Its notes become the notes in hand: a click on another step then puts them there" : "The step is empty: there is nothing to take",
-      pick: () => { if (!has.length) return say(nm + " IS EMPTY."); hands.set(t, { n: has.map((n) => n[2]), v: has.map((n) => n[3]), down: new Set() }); noteIs(has[0][2]); say("IN HAND: " + namesOf(has.map((n) => n[2])) + ". A CLICK ON A STEP PUTS THEM THERE."); } },
-    { label: "PUT THE LAST NOTES", tip: "The step becomes the notes in hand: " + namesOf(hand.map((q) => q[0])),
-      pick: () => { if (has.length) send("w_notedel", t, c, s, -1); stepFill(t, c, s, hand); say(nm + " IS NOW " + namesOf(hand.map((q) => q[0])) + "."); } }]),
+      pick: () => { if (!has.length) return say(nm + " IS EMPTY."); hands.set(t, { n: has.map((n) => n[2]), v: has.map((n) => n[3]), down: new Set() }); noteIs(has[0][2]); say("IN HAND: " + namesSaid(has.map((n) => n[2]), t).toUpperCase() + ". A CLICK ON A STEP PUTS THEM THERE."); } },
+    { label: "PUT THE LAST NOTES", tip: "The step becomes the notes in hand: " + namesSaid(hand.map((q) => q[0]), t),
+      pick: () => { if (has.length) send("w_notedel", t, c, s, -1); stepFill(t, c, s, hand); say(nm + " IS NOW " + names + "."); } }]),
     { label: "CLEAR NOTES", tip: "Every note comes off the step. Its values and its locks stay", pick: () => { if (!has.length) return say(nm + " HAS NO NOTE."); send("w_notedel", t, c, s, kitT ? lastPitch : -1); say(nm + " OFF. ITS VALUES STAY."); } },
     { label: "CLEAR " + whoL + "  DEL", tip: (kitT ? "The pad's note and its locks off " + who.toLowerCase() + ". The other pads keep theirs\n- No other pad there: the step's values go too" : "Notes, values and locks: all off " + who.toLowerCase()) + "\n- Delete does the same for the chosen steps", pick: () => clearSteps(mine) },
     { sep: true },
@@ -18949,12 +18986,12 @@ function seqRow(x, y, kind, cw, H, G) {
     if (kind === 0) {
       if (on && kitT) { const h = Math.max(4, Math.round(ns[0][3] / 127 * span)); rect(sx + 2, base - h, w - 4, h, ink); }
       else if (on) { rect(sx + 2, base - hOf(ns[0][2]), w - 4, hOf(ns[0][2]), ink); for (const n of ns.slice(1)) rect(sx + 2, base - hOf(n[2]) - 1, w - 4, 2, ink); }     // its lowest note is the bar; each note above it a block at its own pitch
-      hit(sx, y, cw, H, { tip: "Step " + (s + 1) + ": " + (on ? (kitT ? padLabel(lastPitch - 36) : namesOf(ns.map((n) => n[2]))) : "empty") + "\n- Click: " + (on ? (kitT ? "clear it, the pad's locks too" : "clear it, its values and locks too") : "the notes in hand go in") + (kitT ? "" : ". Keys held: those")
+      hit(sx, y, cw, H, { tip: "Step " + (s + 1) + ": " + (on ? (kitT ? padLabel(lastPitch - 36) : namesSaid(ns.map((n) => n[2]))) : "empty") + "\n- Click: " + (on ? (kitT ? "clear it, the pad's locks too" : "clear it, its values and locks too") : "the notes in hand go in") + (kitT ? "" : ". Keys held: those")
         + "\n- Hold: choose it. A key then adds or takes out its note" + (on && !kitT ? "\n- Drag up or down: moves its notes, " + (ui.seqScale ? "a place of the scale a notch (Scale Lock)" : "a semitone a notch") : "") + "\n- Right-click: menu",
         click: () => { if (mods.shift || mods.cmd) seqPick(s, true); else stepClick(s); }, hold: () => seqPick(s, false), sweep: () => seqPick(s, true), menu: () => stepMenu(s),
         ...(on && !kitT ? { start: () => ({ ps: ns.map((n) => n[2]), cur: ns.map((n) => n[2]), n: 0 }),
           drag: (d, k) => { if (drag && drag.held) return; const n = Math.round(-d.dy / 4); if (n !== k.n) seqXpose(G, s, k, n); },
-          end: () => { const p = seqXp; seqXp = null; if (p && p.n) say("STEP " + (p.s + 1) + " MOVED " + (p.n > 0 ? "UP " : "DOWN ") + Math.abs(p.n) + (ui.seqScale && !seqScaleOf(t).chrom ? " IN THE SCALE: " : Math.abs(p.n) > 1 ? " SEMITONES: " : " SEMITONE: ") + namesOf(p.ps.slice().sort((a, b) => a - b)) + "."); } } : {}) });
+          end: () => { const p = seqXp; seqXp = null; if (p && p.n) say("STEP " + (p.s + 1) + " MOVED " + (p.n > 0 ? "UP " : "DOWN ") + Math.abs(p.n) + (ui.seqScale && !seqScaleOf(t).chrom ? " IN THE SCALE: " : Math.abs(p.n) > 1 ? " SEMITONES: " : " SEMITONE: ") + namesSaid(p.ps.slice().sort((a, b) => a - b)).toUpperCase() + "."); } } : {}) });
     } else if (kind === 1) { if (on || gh[0]) { const h = Math.max(1, Math.round((on ? ns[0][3] : gh[0]) / 127 * span)); rect(sx + 2, base - h, w - 4, h, on ? ink : gc); } }
     else if (kind === 2) { if (on || gh[1]) { const h = Math.max(2, Math.round((lenIx(on ? ns[0][4] : gh[1]) + 1) / 44 * span)); rect(sx + 2, base - h, w - 4, h, on ? ink : gc); } }
     else if (kind === 3) {
@@ -19105,27 +19142,27 @@ function seqWell(x, y, h, G) {
   const { t, col, len, D } = G, w = 64, steps = seqChosen(len), hand = handOf(t).map((q) => q[0]), kitT = tr(t).type === 2;
   well(x, y, w, h);
   text(x + 6, y + 5, "NOTES", DIM);
-  hit(x + 1, y + 16, w - 2, 52, { tip: "The notes in hand: " + (kitT ? padLabel(lastPitch - 36) : namesOf(hand)) + "\n- The last notes played on this track\n- Keys down together are one chord\n- A click on a step puts them there" });
+  hit(x + 1, y + 16, w - 2, 52, { tip: "The notes in hand: " + (kitT ? padLabel(lastPitch - 36) : namesSaid(hand)) + "\n- The last notes played on this track\n- Keys down together are one chord\n- A click on a step puts them there" });
   if (kitT) { text(x + 6, y + 19, fitw(padLabel(lastPitch - 36), w - 10), INK); text(x + 6, y + 31, "PAD " + (lastPitch - 35), DIM); }
   else {
     // the little keyboard is played: a key is that note, heard, and the note in hand; with Shift (or Cmd) it joins the
     // chord in hand, or leaves it. In the octave of the lowest note in hand. A step chosen: it goes in, or comes out
     const base = Math.floor(hand[0] / 12) * 12, more = () => mods.shift || mods.cmd;
     const key = (pc) => { const p = Math.min(127, base + pc), inHand = hand.includes(p);
-      return { tip: noteName(p) + (inHand ? ", in hand" : "") + "\n- Click: play it. It is the note in hand\n- Shift and a click: into the chord in hand, or out of it" + (lockSet.size ? "\n- A step is chosen: it goes into it, or comes out" : ""),
+      return { tip: noteSaid(p) + (inHand ? ", in hand" : "") + "\n- Click: play it. It is the note in hand\n- Shift and a click: into the chord in hand, or out of it" + (lockSet.size ? "\n- A step is chosen: it goes into it, or comes out" : ""),
         start: () => {
           const h = hands.get(t), add = more() && h && h.n.includes(lastPitch);
-          if (add && h.n.includes(p)) { if (h.n.length > 1) { const i = h.n.indexOf(p); h.n.splice(i, 1); h.v.splice(i, 1); noteIs(h.n[h.n.length - 1]); say(noteName(p) + " OUT OF THE HAND: " + namesOf(handOf(t).map((q) => q[0])) + "."); } return { p: -1 }; }
+          if (add && h.n.includes(p)) { if (h.n.length > 1) { const i = h.n.indexOf(p); h.n.splice(i, 1); h.v.splice(i, 1); noteIs(h.n[h.n.length - 1]); say((noteSaid(p) + " OUT OF THE HAND: " + namesSaid(handOf(t).map((q) => q[0]))).toUpperCase() + "."); } return { p: -1 }; }
           if (add) { h.down.add(-1); handDown(t, p); h.down.delete(-1); }      // (-1: a key that stays down, so the chord in hand is added to and not begun again)
           else handDown(t, p);
           noteIs(p); keyNow.add(p); send("w_pad", t, p, 100);
-          say(add ? noteName(p) + " INTO THE HAND: " + namesOf(handOf(t).map((q) => q[0])) + "." : "IN HAND: " + noteName(p) + ".");
+          say((add ? noteSaid(p) + " INTO THE HAND: " + namesSaid(handOf(t).map((q) => q[0])) : "IN HAND: " + noteSaid(p)).toUpperCase() + ".");
           return { p };
         },
         drag: () => {},
         end: () => { for (const q of [...keyNow]) if (!keyHeld.has(q)) { keyNow.delete(q); handUp(t, q); send("w_pad", t, q, 0); } } }; };
     sqPiano(x + 6, y + 17, hand.reduce((m, p) => m | 1 << p % 12, 0), col, key);
-    if (hand.length > 1) htext(x + 6, y + 42, chordOf(hand), INK); text(x + 6, y + (hand.length > 1 ? 55 : 43), noteName(hand[0]), hand.length > 1 ? DIM : INK);
+    if (hand.length > 1) htext(x + 6, y + 42, chordOf(hand), INK); text(x + 6, y + (hand.length > 1 ? 55 : 43), noteOf(hand[0]), hand.length > 1 ? DIM : INK);
   }
   const chg = seqLive ? -1 : seqCharge();
   if (seqLive || chg >= 0 || performance.now() - seqDice.all < 900) {  // what a drag is changing, large; or the dice held, and their roll of every row
@@ -19213,7 +19250,7 @@ function genRange(G, kind) {                              // LOW and HIGH of the
   if (lo === 127) lo = handOf(G.t)[0][0];
   return [lo, Math.min(127, lo + 12)];
 }
-const genWord = (kind, v) => kind === 0 ? noteName(v) : kind === 7 ? SEQFN[v] || "NONE" : seqShort(kind, v);
+const genWord = (kind, v) => kind === 0 ? noteOf(v) : kind === 7 ? SEQFN[v] || "NONE" : seqShort(kind, v);
 const genAt = (kind, v, lo, hi) => { const r = lo + v * (hi - lo); return kind === 2 ? Math.max(6, Math.round(r / 6) * 6) : Math.round(r); };
 // A press on the generator: what it has sent so far (the page's copy of the clip comes a moment after a command, so a
 // value is compared with what was last sent), and the page's notes as they were, which a shape on the note row moves
@@ -19272,7 +19309,7 @@ function genSay(G) {                                      // a press on the gene
   genOn = false;
   if (genN < 0) return;
   const kind = seqKindOf(), sh = genShape(kind), g = genOf(), [lo, hi] = genRange(G, kind), kit = tr(G.t).type === 2, pg = seqSpanW(G), only = !!ui.seqSetOnly && kind > 0;
-  if (sh === 5) say("EUCLID ON " + pg + ": " + genN + " HITS, TURNED " + g.rot % Math.max(1, seqSpan(G)[1]) + ". " + (kit ? padLabel(curPad()) : namesOf(handOf(G.t).map((q) => q[0]))) + " ON EACH.");
+  if (sh === 5) say("EUCLID ON " + pg + ": " + genN + " HITS, TURNED " + g.rot % Math.max(1, seqSpan(G)[1]) + ". " + (kit ? padLabel(curPad()) : namesSaid(handOf(G.t).map((q) => q[0]), G.t).toUpperCase()) + " ON EACH.");
   else if (!genN) say(kind === 0 && kit ? "A KIT'S PAD HAS ONE NOTE: A SHAPE DOES NOT MOVE IT. EUCLID PLACES IT." : only && kind > 2 ? "NOTHING WRITTEN: " + pg + " HAS NO STEP WITH " + SEQK[kind] + " SET. SET ONLY OFF WRITES THE REST." : "NOTHING WRITTEN: " + pg + " HAS NO STEP WITH A NOTE." + (kind && !only ? " EMPTY TOO WRITES EVERY STEP." : ""));
   else say(GENSH[sh] + " WRITTEN TO " + SEQKN[kind].toUpperCase() + " OF " + genN + (only ? " SET" : "") + (genN > 1 ? " STEPS" : " STEP") + " ON " + pg + ": " + genWord(kind, lo) + " TO " + genWord(kind, hi) + ".");
   genN = -1; keep();
@@ -19358,7 +19395,7 @@ let seqTool = null;                                       // a tool held: { id, 
 function seqTools(x, y, w, h, G) {
   // (every page: the clip's loop, as the engine's tools have it. The page shown: its steps alone, STEP_TOOL's v)
   const { t, c, col, p0 } = G, kit = tr(t).type === 2, Q = clipOf(model, t, c), sc = !!ui.seqScope, a = sc ? clipStart(Q) : p0, n = Math.max(1, sc ? Q.len | 0 : seqSpan(G)[1]), pgv = sc ? 0 : (p0 >> 4) + 1, P = SQS >= 0 ? 60 : kit ? 36 + curPad() : lastPitch, all = kit ? P : -1;     // (a strip's steps: one row, of pitch 60: 244)
-  const row = SQS >= 0 ? "THE STEPS" : kit ? padLabel(curPad()) : noteName(P), what = kit ? row : "THE STEPS", where = (sc ? " IN " : " ON PAGE " + pgv + " OF ") + clipName(t, c).toUpperCase() + " OF " + (SQS >= 0 ? SNAME[SQS] : names[t] || ""), over = sc ? "the loop" : "the page";
+  const row = SQS >= 0 ? "THE STEPS" : kit ? padLabel(curPad()) : noteSaid(P, t).toUpperCase(), what = kit ? row : "THE STEPS", where = (sc ? " IN " : " ON PAGE " + pgv + " OF ") + clipName(t, c).toUpperCase() + " OF " + (SQS >= 0 ? SNAME[SQS] : names[t] || ""), over = sc ? "the loop" : "the page";
   const any = new Array(n).fill(0), one = new Array(n).fill(0);
   for (const q of Q.notes || []) { const i = q[0] - a; if (i < 0 || i >= n) continue; if (q[2] === P) one[i] = 1; if (!kit || q[2] === P) any[i] = 1; }
   const cw = Math.min(150, (w - 20) / 3 | 0), ch = Math.min(70, (h - 28) >> 1), cnt = one.reduce((p, q) => p + q, 0), held = (id) => seqTool && seqTool.id === id ? seqTool : null;
@@ -19406,7 +19443,7 @@ function seqCard(x, y, w, h, G) {
   if (tab === 2) return seqTools(x, y, w, h, G);
   const ns = dim ? [] : D.get(s) || [], hasN = ns.length > 0, q = dim ? [100, 0, 1, 0, 1, 0] : trigAt(s);
   if (!live) { const hand = handOf(t).map((k) => k[0]), room = w - 4 - rw - 6 - tx - 6 + x, re = x + w - 4 - rw - 6;
-    const nm = dim ? "IN HAND  " + (kitT ? padLabel(lastPitch - 36) : hand.length > 1 ? chordOf(hand) : noteName(hand[0])) : one ? (kitT ? (hasN ? padLabel(lastPitch - 36) : "") : namesOf(ns.map((n) => n[2]))) : steps.map((k) => k + 1).join(" ");
+    const nm = dim ? "IN HAND  " + (kitT ? padLabel(lastPitch - 36) : hand.length > 1 ? chordOf(hand) : noteOf(hand[0])) : one ? (kitT ? (hasN ? padLabel(lastPitch - 36) : "") : namesOf(ns.map((n) => n[2]))) : steps.map((k) => k + 1).join(" ");
     const cut = fitw(nm, room); if (dim && !kitT && hand.length > 1) { const hw = tw("IN HAND  "); if (hw + htw(chordOf(hand)) <= room) { text(re - hw - htw(chordOf(hand)), y + 5, "IN HAND", DIM); htext(re - htw(chordOf(hand)), y + 4, chordOf(hand), DIM); } } else text(re - tw(cut), y + 5, cut, DIM); }
   const gh = dim || hasN ? [0, 0, 0] : ghostAt(s), gc = fade(col, 0.45);       // an empty step's own values: a ghost step's
   const ink = dim ? GREY : col, v = hasN ? ns[0][3] : gh[0] || 100, ln = hasN ? ns[0][4] : gh[1] || 24, nu = hasN ? ns[0][1] : gh[2], [ch, cv, ra, fv, amt, fl] = q;
@@ -19783,14 +19820,14 @@ function drawStrip() {
     const ov = hit(16, y + 15, 28, 11, { tip: "Bar " + (pg + 1) + " of " + pages + " is shown" + (pgFollow ? ", following the playhead. Click to stay on this bar" : ". Click to follow the playhead again"), click: () => { followFlip(); } });
     text(16 + ((28 - tw(lab)) >> 1), y + 17, lab, ov ? INK : pgFollow ? c : DIM);
   } else if (isx) { text(4, y + 5, SNAME[strip].slice(0, 9), c); text(4, y + 16, sclipName(strip, lc).slice(0, 9), DIM); }      // (a strip's name, its clip's)
-  else { text(4, y + 5, "CLIP " + (sel.c + 1)); if (kit) text(4, y + 16, padLabel(row).slice(0, 9)); else { const hd = handOf(sel.t).map((q) => q[0]); g.save(); g.beginPath(); g.rect(0, y, x0 - 4, 30); g.clip(); htext(4, y + 16, hd.length > 1 ? chordOf(hd) : noteName(hd[0]), c); g.restore(); } }     // the notes in hand, named where 'STEPS' was (docs/mockups/28-seq-step-chords.png)
+  else { text(4, y + 5, "CLIP " + (sel.c + 1)); if (kit) text(4, y + 16, padLabel(row).slice(0, 9)); else { const hd = handOf(sel.t).map((q) => q[0]); g.save(); g.beginPath(); g.rect(0, y, x0 - 4, 30); g.clip(); htext(4, y + 16, hd.length > 1 ? chordOf(hd) : noteOf(hd[0]), c); g.restore(); } }     // the notes in hand, named where 'STEPS' was (docs/mockups/28-seq-step-chords.png)
   if (!isx && S.seq[sel.t] === 2) { const m = "TUMBLE PLAYS THIS CLIP'S POLYGON. ITS STEPS REST.", mx = x0 + ((16 * cw - 2 - tw(m)) >> 1); dith(x0, y + 3, 16 * cw - 2, 24, "d12"); rect(mx - 6, y + 9, tw(m) + 12, 11, PAPER); text(mx, y + 11, m); return; }
   for (let k = 0; k < 16; k++) {
     const s = p0 + k, sx = x0 + k * cw, o = 4 + s * 4, dead = s >= len, on = !dead && (kit ? padAt16(row, s) : V.steps[o]), locks = dead ? 0 : V.steps[o + 3], me = lockSet.has(s), gone = dead ? 0 : unres(s);
     if (dead) { dith(sx, y + 3, cw - 2, 24, "d12"); continue; }
     const pick = isx ? (add) => seqPick(s, add === true) : (add) => { lockPick(s, add === true); send("w_lockstep", sel.c, lockStep); if (lockSet.size > 1) say(lockWords() + " CHOSEN: A VALUE TURNED IS LOCKED ON EACH. ESCAPE LETS GO."); };
     const sn = on && !isx ? seqData(sel.t, sel.c).get(s) || [] : [];
-    const over = hit(sx, y + 3, cw - 2, 16, { tip: (isx ? "Step " + (s + 1) + " of " + SNAME[strip].toLowerCase() + ": " + (on ? "on" : "off") + (locks ? ", " + locks + (locks > 1 ? " locks" : " lock") : "") + "\n- Click: " + (on ? "off, its values and locks with it" : "on: its locks play for its length") + "\n- Hold: choose it. A knob of " + SNAME[strip].toLowerCase() + " turned is locked there\n- Right-click: menu" : "Step " + (s + 1) + ": " + (on ? (kit ? padLabel(row) : namesOf(sn.map((n) => n[2]))) : "empty") + (isx ? "" : bkStepWords(sel.t, sel.c, s)) + "\n- Click: " + (on ? (kit ? "clear it, the pad's locks too" : "clear it, its values and locks too") : "the notes in hand go in") + (kit ? "" : ". Keys held: those")
+    const over = hit(sx, y + 3, cw - 2, 16, { tip: (isx ? "Step " + (s + 1) + " of " + SNAME[strip].toLowerCase() + ": " + (on ? "on" : "off") + (locks ? ", " + locks + (locks > 1 ? " locks" : " lock") : "") + "\n- Click: " + (on ? "off, its values and locks with it" : "on: its locks play for its length") + "\n- Hold: choose it. A knob of " + SNAME[strip].toLowerCase() + " turned is locked there\n- Right-click: menu" : "Step " + (s + 1) + ": " + (on ? (kit ? padLabel(row) : namesSaid(sn.map((n) => n[2]))) : "empty") + (isx ? "" : bkStepWords(sel.t, sel.c, s)) + "\n- Click: " + (on ? (kit ? "clear it, the pad's locks too" : "clear it, its values and locks too") : "the notes in hand go in") + (kit ? "" : ". Keys held: those")
         + "\n- Hold: choose it. A key then adds or takes out its note\n- Right-click: menu"),
       click: () => { if (mods.shift || mods.cmd) pick(true); else stepClick(s); }, hold: () => pick(false), sweep: () => pick(true), menu: () => stepMenu(s) });
     const goneWords = gone ? ". " + gone + (gone > 1 ? " are" : " is") + " unresolved: " + (gone > 1 ? "their" : "its") + " device is gone. Undo brings it back" : "";
@@ -20871,7 +20908,7 @@ function drawClip() {
   const only = !isKit && sivs && ui.scRows && ui.scRows[t] ? 1 : 0, yg = isKit ? y0 : y0 + 19;
   let rowList = null;                                   // ROWS: SCALE. The scale's notes, and a row of its own for each pitch a note outside it already has
   if (only) { const out = new Set(); for (const n of notes) if (!(smask >> n.p % 12 & 1)) out.add(n.p); rowList = []; for (let p = 127; p >= 0; p--) if (smask >> p % 12 & 1 || out.has(p)) rowList.push(p); }
-  const KW = isKit ? 58 : 30, RH = isKit || only ? 10 : 8, RUL = 9, LH = 22, nl = Math.max(1, Math.min(3, Math.floor((y1 - yg - RUL - 56) / LH))), LHs = Array.from({ length: nl }, (_, i) => laneH(i)), VH = Math.min(y1 - yg - RUL - 40, LHs.reduce((a, b) => a + b, 0)), gx = IW + KW, gy = yg + RUL, vy = y1 - VH;
+  const KW = isKit ? 58 : isBrackish(t) ? 46 : 30, RH = isKit || only ? 10 : 8, RUL = 9, LH = 22, nl = Math.max(1, Math.min(3, Math.floor((y1 - yg - RUL - 56) / LH))), LHs = Array.from({ length: nl }, (_, i) => laneH(i)), VH = Math.min(y1 - yg - RUL - 40, LHs.reduce((a, b) => a + b, 0)), gx = IW + KW, gy = yg + RUL, vy = y1 - VH;
   // an item chosen on the timeline (answer 6): the notes over its whole length, the clip's first round as ever and
   // its later rounds dim, so they line up bar for bar with the timeline's lanes under them
   const itemC = (() => { const it = arrChosen(); return it && it.t === t && it.clip === c ? it : null; })(), vlen = itemC ? Math.max(len, Math.round(itemC.len / stepLen16(S.steps[2] & 7))) : len;
@@ -20889,12 +20926,16 @@ function drawClip() {
   const top = Math.round(rollTop), sx = Math.round(rollX), gwid = cols * cw, ghei = vis * RH;
   for (let i = 0; i < vis; i++) {                       // the rows: keys, or a kit's pads
     const r = top + i, p = pitchOf(r), y = gy + i * RH, pc = p % 12, black = pc === 1 || pc === 3 || pc === 6 || pc === 8 || pc === 10;
-    const label = isKit ? padLabel(r) : noteName(p);
+    const label = isKit ? padLabel(r) : noteOf(p, t), does = !isKit && bkDoes(p, t);      // (what is done to a tank is no key: its row is named, as a kit's is: 762)
     const dg = sivs ? sivs.indexOf((pc - sroot + 12) % 12) : -1;
-    const overK = hit(IW, y, KW, RH, { tip: label + (isKit || !sivs ? "" : dg === 0 ? ", the root of " + scName : dg > 0 ? ", the " + ORDW[dg] + " of " + scName : ", outside " + scName) + ". Press to hear it", start: () => { notePlayed(p); if (isKit) send("w_padsel", t, r); else handDown(t, p); send("w_pad", t, p, 100); return 0; }, drag: () => {}, end: () => { handUp(t, p); send("w_pad", t, p, 0); } });
+    const overK = hit(IW, y, KW, RH, { tip: (does ? noteSaid(p, t) : label) + (isKit || does || !sivs ? "" : dg === 0 ? ", the root of " + scName : dg > 0 ? ", the " + ORDW[dg] + " of " + scName : ", outside " + scName) + ". Press to hear it", start: () => { notePlayed(p); if (isKit) send("w_padsel", t, r); else handDown(t, p); send("w_pad", t, p, 100); return 0; }, drag: () => {}, end: () => { handUp(t, p); send("w_pad", t, p, 0); } });
     if (isKit) {
       text(IW + 3, y + 1, label.slice(0, 9), overK || lastPitch === p ? col : INK);
       if (r % 4 === 0 && i) rect(gx, y, gwid, 1, GREY);
+    } else if (does) {
+      rect(gx + 1, y, gwid - 1, RH - 1, PANEL);
+      text(IW + 3, y + (RH > 8 ? 1 : 0), label, overK || lastPitch === p ? col : INK);
+      if ((p & 7) === 7 && i) rect(IW, y - 1, KW + gwid, 1, GREY);
     } else {
       const ins = smask >> pc & 1, root = sivs && pc === sroot;
       if (only) {                                       // only the scale's notes, each named; a note outside it on a red row of its own
@@ -21068,7 +21109,7 @@ function drawClip() {
     if (isx) return;                                    // (a return's or the master's clip holds no notes)
     const here = notes.filter((q) => q.s < len);        // (what lies past the clip's end is not seen, and is not chosen: 598)
     const h = noteAt(p.x, p.y), st = Math.floor(unitAt(p.x) / 24), n = many ? many.size : 0;
-    if (h && !isMany(h.n)) { proj.noteMany = null; proj.selNote = { t, c, s: h.n.s, p: h.n.p }; return openMenu(mouse.x, mouse.y, (isKit ? padLabel(h.n.p - 36) : noteName(h.n.p)) + ", STEP " + (h.n.s + 1), [{ label: "DELETE", tip: "Take this note out", pick: () => { send("w_toggle", t, c, h.n.s, h.n.p); proj.selNote = null; } }]); }
+    if (h && !isMany(h.n)) { proj.noteMany = null; proj.selNote = { t, c, s: h.n.s, p: h.n.p }; return openMenu(mouse.x, mouse.y, (isKit ? padLabel(h.n.p - 36) : noteOf(h.n.p, t)) + ", STEP " + (h.n.s + 1), [{ label: "DELETE", tip: "Take this note out", pick: () => { send("w_toggle", t, c, h.n.s, h.n.p); proj.selNote = null; } }]); }
     openMenu(mouse.x, mouse.y, n ? n + " NOTES" : "STEP " + (st + 1), [
       ...(n ? [{ label: "COPY", tip: "Remember them all, to paste with PASTE HERE or " + CMDKEY + "+V", pick: () => notesCopy(false) }, { label: "CUT", tip: "Remember them all and take them out", pick: () => notesCopy(true) },
         { label: "DUPLICATE", tip: "Put a copy of them all straight after them, from the next beat on", pick: () => { if (notesCopy(false)) notesPaste(); } }, { label: "DELETE", tip: "Take them all out. Undo brings them back", pick: () => notesDel() },
@@ -21077,7 +21118,7 @@ function drawClip() {
       ...(here.length > 1 && !n && !isx ? [{ label: "CHOOSE ALL", tip: "Every note of the clip", pick: () => { notesSet(t, c, here.map((q) => nKey(q.s, q.p))); notesSay(); } }] : [])]);
   };
   const mx = mouse.x - ox, inG = mx >= gx && mx < gx + gwid && mouse.y >= gy && mouse.y < gy + ghei, hov = inG && !drag ? noteAt(mouse.x, mouse.y) : null, hz = hov ? zoneOf(hov, mx) : 0;
-  const qp = inG ? pitchAt(mouse.y) : 0, qn = inG ? (isKit ? padLabel(qp - 36) : noteName(qp)) : "", qs = inG ? Math.floor(unitAt(mouse.x) / 24) : 0;
+  const qp = inG ? pitchAt(mouse.y) : 0, qn = inG ? (isKit ? padLabel(qp - 36) : noteSaid(qp, t)) : "", qs = inG ? Math.floor(unitAt(mouse.x) / 24) : 0;
   const parts = (v) => (v % 24 ? (v / 24).toFixed(2).replace(/0$/, "") : String(v / 24)) + (v === 24 ? " step" : " steps");
   hit(gx, gy, gwid, ghei, { cursor: hov ? (hz ? "ew-resize" : "move") : "default",
     tip: !inG ? "" : hov ? qn + ", step " + (hov.n.s + 1) + ": a note " + parts(hov.n.lu) + " long, velocity " + hov.n.v + (hov.n.m ? ", " + Math.abs(hov.n.m) + " twenty-fourths of a step " + (hov.n.m < 0 ? "early" : "late") : "")
@@ -21445,9 +21486,9 @@ function drawKeys() {
   else {
     button(4, y + sy[0], 54, 13, lay === 4 ? "STRUM" : lay === 5 ? "TANKS" : KEYLAY[li], false, { tip: "Layout: " + KEYLAY[li].toLowerCase() + ", " + KEYLAYW[li] + ". It is the track's pad layout, the one the Move's pads have. Click to choose",
       click: () => openMenu(ox + 4, y - 30, "LAYOUT", KEYLAY.map((nm, i) => ({ label: nm, on: i === li, tip: nm + ": " + KEYLAYW[i], pick: () => { send("w_set", t, 0, 0, i); say("LAYOUT " + nm + ": " + KEYLAYW[i].toUpperCase() + "."); } }))) }, c);
-    const low = (li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct, oct = (d) => { octBy(d); say("THE KEYS NOW START AT " + noteName((li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct) + "."); };
+    const low = (li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct, oct = (d) => { octBy(d); say("THE KEYS NOW START AT " + noteSaid((li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct, t).toUpperCase() + "."); };
     button(4, y + sy[1], 13, 13, "-", false, { tip: "The keys an octave down. Z does the same", click: () => oct(-1) });
-    button(19, y + sy[1], 24, 13, NOTEN[low % 12] + (Math.floor(low / 12) - 1), false, { tip: "The lowest key: " + noteName(low) + ". - and + move the keys an octave, as Z and X do" });
+    button(19, y + sy[1], 24, 13, NOTEN[low % 12] + (Math.floor(low / 12) - 1), false, { tip: "The lowest key: " + noteSaid(low, t) + ". - and + move the keys an octave, as Z and X do" });
     button(45, y + sy[1], 13, 13, "+", false, { tip: "The keys an octave up. X does the same", click: () => oct(1) });
   }
   button(4, y + sy[kit ? 1 : 2], 54, 13, "HOLD", hold, { tip: hold ? "Hold is on: a key pressed stays down until it is pressed again, so that a mouse can build a chord. Click: off, and every held key is let go" : "Hold: a key pressed stays down until it is pressed again, so that a mouse can build a chord",
@@ -21470,7 +21511,7 @@ function drawKeys() {
     end: () => { if (!keyNow.delete(p) || keyHeld.has(p)) return; if (!kit) handUp(t, p); if (!tum) send("w_pad", t, p, 0); } });
   const words = (p) => {
     const pc = p % 12, dg = sc.ivs ? sc.ivs.indexOf((pc - sc.root + 12) % 12) : -1;
-    return noteName(p) + (!sc.ivs ? "" : dg === 0 ? ", the root of " + sc.name : dg > 0 ? ", the " + ORDW[dg] + " of " + sc.name : ", outside " + sc.name)
+    return noteSaid(p, t) + (!sc.ivs || bkDoes(p, t) ? "" : dg === 0 ? ", the root of " + sc.name : dg > 0 ? ", the " + ORDW[dg] + " of " + sc.name : ", outside " + sc.name)
       + (chosen ? ". Press: it goes into " + lockWords().toLowerCase() + ", or comes out if it is lit" : tum ? ". Press: it drops into the polygon" : ". Press to play it" + (hold ? ". It stays down until it is pressed again" : ""));
   };
   const cell = (x, yy, w, h, p, black) => {
@@ -21479,7 +21520,8 @@ function drawKeys() {
     const over = hit(x, yy, w, h, { tip: words(p), ...press(p) });
     fillr(x, yy, w, h, st === 2 ? INK : st === 1 ? c : root ? GREY : ins && !(black && !sc.ivs) ? OFF : PANEL);
     if (over && !st) box(x, yy, w, h, INK);
-    if (ins || st) text(x + (black ? 3 : 4), yy + h - 10, NOTEN[pc] + (root || (!sc.ivs && pc === 0) ? Math.floor(p / 12) - 1 : ""), st ? PAPER : root ? INK : DIM);
+    if (bkDoes(p, t)) { const nm = noteOf(p, t); if (tw(nm) <= w - 6) text(x + 4, yy + h - 10, nm, st ? PAPER : DIM); }      // (no key of a scale: its tip says it where it is too narrow: 762)
+    else if (ins || st) text(x + (black ? 3 : 4), yy + h - 10, NOTEN[pc] + (root || (!sc.ivs && pc === 0) ? Math.floor(p / 12) - 1 : ""), st ? PAPER : root ? INK : DIM);
     if (root && !st) rect(x + 2, yy + 2, w - 4, 2, c);                // the root: marked in the track's colour
   };
   if (kit) {                                            // the sixteen pads of the bank shown, the first eight below
@@ -21713,7 +21755,7 @@ function phoneKeys(y, h) {                              // something to play the
   for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
     const i = r * cols + k, p = isKit ? 36 + (curPad() & 16) + i : notes[i], x = k * cw, yy = y0 + (rows - 1 - r) * ch;
     if (p === undefined) continue;
-    const label = isKit ? padLabel(p - 36) : noteName(p), down = lastPitch === p && now - trig < 120, home = !isKit && (p - (S.state[13] | 0)) % 12 === 0;
+    const label = isKit ? padLabel(p - 36) : noteOf(p, t), down = lastPitch === p && now - trig < 120, home = !isKit && (p - (S.state[13] | 0)) % 12 === 0;
     hit(x, yy, cw, ch, { tip: label + ". Press to play it", start: () => { notePlayed(p); if (isKit) send("w_padsel", t, p - 36); else handDown(t, p); if (S.seq[t] === 2) dropNote(t, p); else send("w_pad", t, p, 100); return 0; },
       drag: () => {}, end: () => { handUp(t, p); if (S.seq[t] !== 2) send("w_pad", t, p, 0); } });
     if (down) fillr(x + 1, yy + 1, cw - 2, ch - 2, c); else { if (home) dith(x + 2, yy + 2, cw - 4, ch - 4, "d25", c); box(x + 1, yy + 1, cw - 2, ch - 2, lastPitch === p ? c : fade(c, 0.6)); }
@@ -22374,7 +22416,7 @@ addEventListener("keydown", (e) => {
   }
   if ((e.key === "z" || e.key === "x") && !e.repeat) {   // Z and X: the computer's keys an octave down or up, as in Live
     octBy(e.key === "x" ? 1 : -1);
-    say("THE KEYS A TO K NOW PLAY FROM " + noteName(kbBase() + 12 * kbOct) + ". Z IS AN OCTAVE DOWN, X AN OCTAVE UP.");
+    say("THE KEYS A TO K NOW PLAY FROM " + noteSaid(kbBase() + 12 * kbOct).toUpperCase() + ". Z IS AN OCTAVE DOWN, X AN OCTAVE UP.");
     return;
   }
   if (e.key >= "1" && e.key <= "7" && !e.repeat && isStrum(sel.t) && par.get(16)) {      // STRUM: 1 to 7 fret the chord on that degree of the track's scale, as its seven keys and the Move's chord pads do
@@ -22592,6 +22634,11 @@ const BK_LISTS = new Set([1, 9, 16, 20, 23, 27, 28, 32]);
 // down: the tanks held, by what holds them; fingers: the second finger's and the third's; pressed: a finger slid up on a key
 const bk = { V: null, t: -1, at: -1e9, old: null, since: 0, did: 0, count: 0, act: null, wait: null, hand: null, turned: null, part: 0, reach: 0, tip: "", fresh: false, dev: "", down: new Map(), fingers: new Map(), pressed: false };
 const isBrackish = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "brackish"; };
+// a note of track t by name. BRACKISH's under 24 are no pitches but what is done to a tank: "SHAKE 2", said "Shake tank 2" (762; the Move's c_note_name)
+const bkDoes = (p, t = sel.t) => p >= 0 && p < 24 && isBrackish(t);
+const noteOf = (p, t = sel.t) => (bkDoes(p, t) ? ["SHAKE ", "FEED ", "DROP "][p >> 3] + ((p & 7) + 1) : noteName(p));
+const noteSaid = (p, t = sel.t) => (bkDoes(p, t) ? ["Shake", "Feed", "Drop"][p >> 3] + " tank " + ((p & 7) + 1) : noteName(p));
+const namesSaid = (ps, t = sel.t) => ps.map((p, i) => (!i ? "" : bkDoes(ps[i - 1], t) ? ", " : " ") + noteSaid(p, t)).join("");
 // Less movement, where the person has asked their computer for it: the die does not tumble, a cracked tank's picture does not
 // tear and the weather stands still. The tank, the water and what lives there still move: they are the sound
 const bkStill = matchMedia("(prefers-reduced-motion: reduce)");
@@ -22835,12 +22882,13 @@ function bkCreatures(p, x, y, cols, pitch, w, h, hue, lx, ly) {      // the ten,
 // ---- the large view: over the session, the rack still under it. The picture as high as there is room for, the four blocks at its right, the
 // eight tanks each its own picture, and every value in its four parts, choices standing open as rows. Narrower than 540: one part at a time
 const BK_ZOOM = [0.5, 0.42, 0.4, 0.46, 0.38, 0.46, 0.52, 0.42, 0.52, 0.52, 0.42, 0.42];      // how much of the picture the tank fills: as much as its motion leaves room for
-// a part: its title, its colour, the choice beside the title, the choices under it (the value's id, in how many rows), its knobs
+// a part: its title, its colour, the choice beside the title, the choices under it (the value's id, in how many rows), its knobs, and how far apart they
+// are where 36 leaves two of their labels too close (OCTAVE and SPREAD: 762)
 const BK_PARTS = [
   ["TANK", BKH.tank, 1, [], [0, 2, 3, 4, 5, 6, 7]],
   ["WATER", BKH.water, 9, [], [8, 10, 11, 12, 13, 14, 15]],
   ["MOTION", BKH.motion, 20, [[16, 2]], [17, 18, 19, 21, 22, 23]],
-  ["LIFE", BKH.life, 27, [[24, 1], [32, 1]], [25, 26, 28, 29, 30, 31]],
+  ["LIFE", BKH.life, 27, [[24, 1], [32, 1]], [25, 26, 28, 29, 30, 31], 40],
 ];
 const BK_HUE = new Map(BK_PLACE.flatMap((q) => q[3].map(([id, , , , hue]) => [id, BKH[hue]])));
 // why a value does nothing now; "": it does something
@@ -22916,7 +22964,7 @@ function bkChoose(p, i) {
   bkPick(p, i); bk.turned = { id: p.id, at: now };
   if (p.id === BKP.MOTION && lockStep < 0 && !(S.state[0] > 0) && !bk.down.size) { bkDown("motion", bk.V ? bk.V.front : 0); setTimeout(() => bkUp("motion"), 120); }      // a motion chosen with nothing playing: the tank struck once, to see it
 }
-function bkPart([title, col, beside, rows, knobs], X, Y, w, h) {
+function bkPart([title, col, beside, rows, knobs, step = 36], X, Y, w, h) {
   const x = X + 3, wd = w - 6;
   section(x, Y + 3, wd, "", col, h - 4);
   text(x, Y + 7, title, col);
@@ -22929,7 +22977,7 @@ function bkPart([title, col, beside, rows, knobs], X, Y, w, h) {
     else { bkRows(p, x, y, col, n, wd); y += 15 * n; }
   }
   if (bk.reach > x + wd + 1 && fitCut) fitCut.push(title + " +" + (bk.reach - x - wd));      // (a row that reached past its part: the self-test's list of what is cut has it)
-  knobs.forEach((id, i) => { inkTo(BK_HUE.get(id)); bkKnob(id, x + i * 36, Y + h - 38, 36, bkIdle(id)); });
+  knobs.forEach((id, i) => { inkTo(BK_HUE.get(id)); bkKnob(id, x + i * step, Y + h - 38, 36, bkIdle(id)); });
   inkTo(INK);
 }
 

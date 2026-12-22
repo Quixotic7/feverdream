@@ -10,6 +10,15 @@ let devCheck = new URLSearchParams(location.search).has("selftest") ? { found: n
   end(title, b, x, y, w, h) { this.seen.add(title.split("  ")[0]); if (!b || b.l > b.r) return;
     const out = { left: Math.max(0, Math.round(x - b.l)), right: Math.max(0, Math.round(b.r - (x + w))), top: Math.max(0, Math.round(y - b.t)), bottom: Math.max(0, Math.round(b.b - (y + h))) };
     if (out.left + out.right + out.top + out.bottom > 0) this.found.set(title.split("  ")[0], out); } } : null;
+// ?selftest: what f draws, and of its words those that stand on one line nearer than least dots (a word's space is 6): they read as one word (OCTAVE and SPREAD: 762)
+function stTouch(f, least) {
+  const seen = [], was = text, out = [];
+  text = (x, y, s, c, k = 1, ...a) => { s = String(s); if (s.trim()) seen.push({ x, y, w: tw(s, k), s }); return was(x, y, s, c, k, ...a); };
+  try { f(); } finally { text = was; }
+  seen.sort((a, b) => a.x - b.x);
+  seen.forEach((a, i) => { for (const b of seen.slice(i + 1)) if (Math.abs(a.y - b.y) < 4 && b.x - a.x - a.w < least && a.s !== b.s) out.push(a.s + "|" + b.s + " " + (b.x - a.x - a.w)); });
+  return out;
+}
 // ?selftest: a press where a person presses, through the page's own pointer handlers, a frame drawn at each step; and a return's or the
 // master's effect chosen as a person chooses it, by a click on its title bar (BETA-18-REVIEW-3 U2, U3, docs/M0-AUDIT.md 325)
 function stPress(x, y) {
@@ -5014,7 +5023,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // ---- scrolled out of sight: not drawn, and its picture not asked for
     { for (let i = 0; i < 4; i++) send("w_insert", T, i, 1 + i); await wait(400); frame1(); const s0 = scrollX, r = devRects.find((d) => d.kind === "sound"); scrollX = r.x + r.w + scrollX - BWID; frame1(); frame1(); const at1 = bk.at; await wait(120); frame1(); const r2 = devRects.find((d) => d.kind === "sound"); out.away = r2.x + r2.w <= BWID + 1 ? !tank() && bk.at === at1 && !fxSent.includes("[" + BK_SLOT + ",") : "not scrolled: " + (r2.x + r2.w) + " of " + BWID; scrollX = s0; frame1(); for (let i = 3; i >= 0; i--) send("w_insert", T, i, 0); await wait(200); out.back = await till(() => !!tank() && fxSent.includes("[" + BK_SLOT + ",")); }
     // ---- no word cut: its 17 sounds and 40 throws, each drawn
-    { const cut = new Set(), wide = new Set(), full = fitv, look = () => { const n0 = fitCut; fitCut = []; try { drawBrackish(BWID + 30, SY); for (const c of fitCut) cut.add(c); } finally { fitCut = n0; } };
+    { const cut = new Set(), wide = new Set(), full = fitv, look = () => { const n0 = fitCut; fitCut = []; try { for (const c of stTouch(() => drawBrackish(BWID + 30, SY), 4)) cut.add(c); for (const c of fitCut) cut.add(c); } finally { fitCut = n0; } };
       for (let i = 0; i < 17; i++) { send("w_engine", T, 12, i); await wait(60); frame1(); look(); } for (let i = 0; i < 40; i++) { send("w_instact", T, 2, i * 25); await wait(50); frame1(); look(); } frame1(); out.cut = [...cut].join(" "); out.labels = !out.cut; }
     send("w_engine", T, 0, 0); await wait(300);
     projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
@@ -5062,18 +5071,45 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     try { await again(); part(0); press(big1("MATERIAL: STEEL")); out.material = await till(() => own(1) === 1); part(1); press(big1("LIQUID: HONEY")); out.liquid = await till(() => own(9) === 1); out.still = strikes.length === 0;
       part(2); press(big1("MOTION: BOUNCE")); out.motion = await till(() => own(BKP.MOTION) === 3) && bk.turned && bk.turned.id === BKP.MOTION; out.strikes = strikes.length >= 1 && await till(() => bk.down.size === 0, 2000);
       press(big1("MOTION: STILL")); await till(() => own(BKP.MOTION) === 0); off(); out.idle = ["FORCE", "SPEED"].every((w) => hits.some((h) => inBig(h) && (h.tip || "").startsWith(w) && /MOTION is STILL/i.test(h.tip))); if (!out.idle) out.idleSaw = hits.filter((h) => inBig(h) && /^(FORCE|SPEED)/.test(h.tip || "")).map((h) => h.tip);
+      for (const i of [BKP.CREATURE, 21, BKP.RIPPLE]) send("w_set", T, 2, i, 0); out.idles = await till(() => Array.from({ length: BKP.N }, (_, i) => i).filter((i) => bkIdle(i)).join() === "17,18,20,23,25,26");      // (exactly these six, as on the Move: c_bk_idle, tests/brackish762.txt)
       part(3); press(big1("ANGLERFISH") || big1("CREATURE: ANGLERFISH")); out.creature = await till(() => own(BKP.CREATURE) === 7); press(big1("ON HIT: DICE")); out.onhit = await till(() => own(BKP.ONHIT) === 2);
       await till(() => bk.down.size === 0); strikes.length = 0; lockStep = 4; lockSet.clear(); lockSet.add(4); frame1(); part(2); press(big1("MOTION: ROLL")); out.lock = await till(() => (clipOf(model, T, C).locks || []).some((l) => l[0] === 4 && l[2] === BKP.MOTION && l[3] === 6)) && own(BKP.MOTION) === 0; await wait(200); out.lockQuiet = strikes.length === 0;
     } finally { node.port.postMessage = post; } send("w_lockdel", T, C, 4, 0, -1); lockStep = -1; lockSet.clear();
     // ---- no word cut, as wide as it is and as narrow as it gets
-    { const cut = new Set(), at = [BWID + 8, W - 16], look = () => { const n0 = fitCut, p0 = bk.part, z = bkBigAt.zoom, cw = [bkBigAt.cv.width, bkBigAt.cv.height]; fitCut = []; try { for (const w of [W - 16, 540, 539, 360]) for (let i = 0; i < (w < 540 ? 4 : 1); i++) { bk.part = i; drawBrackishBig(at[0], SY + 16, w, 329); } for (const c of fitCut) cut.add(c); } finally { fitCut = n0; bk.part = p0; bkBigAt.zoom = z; } frame1(); for (const c of bigCut) cut.add(c); };
+    { const cut = new Set(), at = [BWID + 8, W - 16], look = () => { const n0 = fitCut, p0 = bk.part, z = bkBigAt.zoom, cw = [bkBigAt.cv.width, bkBigAt.cv.height]; fitCut = []; try { for (const w of [W - 16, 540, 539, 360]) for (let i = 0; i < (w < 540 ? 4 : 1); i++) { bk.part = i; for (const c of stTouch(() => drawBrackishBig(at[0], SY + 16, w, 329), 6)) cut.add(c); } for (const c of fitCut) cut.add(c); } finally { fitCut = n0; bk.part = p0; bkBigAt.zoom = z; } frame1(); for (const c of bigCut) cut.add(c); };
       for (let i = 0; i < 17; i++) { send("w_engine", T, 12, i); await wait(60); frame1(); look(); } for (let i = 0; i < 40; i++) { send("w_instact", T, 2, i * 25); await wait(50); frame1(); look(); } out.cut = [...cut].join(" "); out.labels = !out.cut; }
     // ---- another instrument on the track: it is not there any more
     send("w_engine", T, 0, 0); await till(() => !isBrackish(T)); frame1(); out.gone = !tank() && await till(() => !asks(BK_SLOT_ALL) && !asks(BK_SLOT)); bigKey = ""; bk.part = 0;
     projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
-    const want = ["shut", "opens", "escape", "closes", "opens2", "closes2", "rack", ...["mouse", "finger"].flatMap((q) => ["ear", "corner", "surf", "tank", "springs"].map((w) => q + w)), "key", "keyUp", "two", "none", "dice", "nudge", "undo", "material", "liquid", "still", "motion", "strikes", "idle", "creature", "onhit", "lock", "lockQuiet", "labels", "gone"];
+    const want = ["shut", "opens", "escape", "closes", "opens2", "closes2", "rack", ...["mouse", "finger"].flatMap((q) => ["ear", "corner", "surf", "tank", "springs"].map((w) => q + w)), "key", "keyUp", "two", "none", "dice", "nudge", "undo", "material", "liquid", "still", "motion", "strikes", "idle", "idles", "creature", "onhit", "lock", "lockQuiet", "labels", "gone"];
     out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
     window.fdSelfTest.big758Result = out; console.log("BRACKISH'S LARGE VIEW page check", JSON.stringify(out));
+    return out;
+  },
+  // BRACKISH's notes under 24 are no pitches but what is done to a tank (docs/M0-AUDIT.md 762): named so wherever a note is named, on its track alone:
+  // the steps' row and its tips, the notes in hand, the roll's rows, its tips and its menu, the note row's generator, MONITOR, and what is said. The
+  // notes stay as they are, and with another instrument on the track they have their names again. -> fdSelfTest.names762Result
+  names762: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 5000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(30); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const T = 1, C = 5, tips = (re) => hits.some((h) => re.test(h.tip || "")), drawn = () => { const seen = [], was = text; text = (x, y, s, ...a) => { seen.push(String(s)); return was(x, y, s, ...a); }; try { frame1(); } finally { text = was; } return seen; }, notes = () => (clipOf(model, T, C).notes || []).filter((n) => n[0] === 4).map((n) => n[2]).sort((a, b) => a - b).join();
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await till(() => !(S.state[0] > 0)); }
+    setArrange(false); ui.tab = 0; ui.keys = false; bigKey = ""; menu = null; lockStep = -1; lockSet.clear(); select(T, C); mouse = { x: 2, y: H - 2 };
+    send("w_tracktype", T, 0, 1); send("w_engine", T, 12, 0); await till(() => isBrackish(T)); for (const p of [1, 10, 23, 60]) send("w_noteput", T, C, 4, p, 100, 0); await till(() => notes() === "1,10,23,60"); select(T, C); await wait(300); frame1();
+    const step = () => (hits.find((h) => (h.tip || "").startsWith("Step 5: ")) || { tip: "" }).tip.split("\n")[0];
+    { const all = hits.map((h) => h.tip || "").filter((q) => q.startsWith("Step 5: ")); out.step = all.length > 1 && all.every((q) => q.startsWith("Step 5: Shake tank 2, Feed tank 3, Drop tank 8, C4")); } if (!out.step) out.stepSaw = step();
+    handDown(T, 1); noteIs(1); handUp(T, 1); out.hand = drawn().filter((w) => w === "SHAKE 2").length > 1; for (const p of [0, 4, 7]) handDown(T, p); noteIs(7); for (const p of [0, 4, 7]) handUp(T, p); out.hands = chordOf(handOf(T).map((q) => q[0])) === "3 NOTES" && chordOf([60, 64, 67]) !== "3 NOTES";
+    lockStep = 6; lockSet.add(6); stepKey(T, 17, 100); out.into = heard() === "DROP TANK 2 INTO STEP 7."; if (!out.into) out.intoSaw = heard(); lockStep = -1; lockSet.clear();
+    ui.tab = 1; await till(() => S.at === T * 128 + C && S.roll); frame1(); rollTop = 104; { const d0 = drawn(); window.fdSelfTest.names762Mid && await window.fdSelfTest.names762Mid(); rollTop = 120; const d = d0.concat(drawn()), G = tips(/^Shake tank 2\. Press to hear it/) && !tips(/^Shake tank \d, /); out.roll = ["SHAKE 1", "SHAKE 2", "FEED 3", "DROP 1"].every((w) => d.includes(w)); out.rows = G; if (!out.roll) out.rollSaw = d.filter((w) => /\d$/.test(w)).join(); }
+    { const G = hits.find((h) => h.dbl && h.menu && h.y > TABY && h.w > 200), row = hits.find((h) => (h.tip || "").startsWith("Shake tank 2. Press")); if (G && row) { mouse = { x: G.x + Math.round(4.5 * G.w / 16), y: row.y + 3 }; frame1(); out.tip = tips(/^Shake tank 2, step 5: a note /); if (!out.tip) out.tipSaw = hits.map((h) => h.tip || "").filter((q) => /, step \d+/.test(q)).join("; ").slice(0, 200); } mouse = { x: 2, y: H - 2 }; }
+    ui.tab = 0; ui.keys = true; { const k0 = kbOct; kbOct = -2; frame1(); await wait(100); frame1(); out.keys = tips(/^(Feed|Drop) tank \d\. Press to play it/) && tips(/^The lowest key: (Feed|Drop) tank \d\./) && !tips(/^[A-G]#?(-1|0)[,.] /); window.fdSelfTest.names762Mid && await window.fdSelfTest.names762Mid(); kbOct = k0; ui.keys = false; frame1(); }
+    { send("w_mfx", T, 0, 0, mfxKinds().find((k) => k.name === "MONITOR").kind); await till(() => (model.tracks[T].devices || []).some((d) => d.slot === "mfx0" || /mfx|midi/i.test(d.slot || ""))); await wait(400); const r = devRects[0]; scrollX = 0; for (const p of [1, 10]) { send("w_pad", T, p, 100); await wait(150); send("w_pad", T, p, 0); await wait(100); } await till(() => tips(/^MONITOR: the last note: feed tank 3/), 3000); const d = drawn(); out.monitor = tips(/^MONITOR: the last note: feed tank 3, velocity 100/) && d.includes("FEED 3") && d.includes("SHAKE 2"); if (!out.monitor) out.monitorSaw = hits.map((h) => h.tip || "").filter((q) => /^MONITOR/.test(q)).join(); send("w_mfx", T, 0, 0, 0); await wait(200); }
+    frame1();
+    out.gen = genWord(0, 9) === "FEED 2" && genWord(0, 60) === "C4"; out.said = namesSaid([60, 64], T) === "C4 E4" && noteSaid(23, T) === "Drop tank 8" && noteSaid(24, T) === noteName(24) && noteSaid(1, 0) === noteName(1);
+    send("w_engine", T, 0, 0); await till(() => !isBrackish(T)); await wait(200); frame1(); out.other = step() === "Step 5: " + [1, 10, 23, 60].map(noteName).join(" "); if (!out.other) out.otherSaw = step(); out.same = notes() === "1,10,23,60"; out.quiet = !drawn().some((w) => /^(SHAKE|FEED|DROP) \d$/.test(w));
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["step", "hand", "hands", "into", "roll", "rows", "tip", "keys", "monitor", "gen", "said", "other", "same", "quiet"]; out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.names762Result = out; console.log("BRACKISH'S NOTES BY NAME page check", JSON.stringify(out));
     return out;
   },
   // STRUM (docs/DEVICES-PLAN.md 11.4; what mock-ups 14 and 15 promise): a chord key frets its chord; keys 1 to 7 too;
@@ -5698,7 +5734,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

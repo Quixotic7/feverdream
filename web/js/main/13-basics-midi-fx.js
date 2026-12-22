@@ -606,7 +606,7 @@ const monTime = (tk) => tk < 0 ? "STOPPED" : (Math.floor(tk / (4 * QT)) + 1) + "
 const monLen = (n) => { if (n < 0) return "HELD"; const q = Math.round(n / 48), w = { 6: "1/64", 12: "1/32", 16: "1/16T", 24: "1/16", 32: "1/8T", 36: "1/16.", 48: "1/8", 64: "1/4T", 72: "1/8.", 96: "1/4", 144: "1/4.", 192: "1/2", 288: "1/2.", 384: "1/1" }; for (const k in w) if (Math.abs(q - k) <= Math.max(1, k / 24)) return w[k]; return (q / 96).toFixed(2) + " BEATS"; };
 function monSay(t, slot) {                                // the newest note, said
   const v = monView(slot);
-  for (let i = 0; v && i < v.n; i++) { const e = v.ev(i); if (e.vel) return "THE LAST NOTE: " + noteName(e.pitch) + ", VELOCITY " + e.vel + ", FROM " + monFrom(t, e.from) + "."; }
+  for (let i = 0; v && i < v.n; i++) { const e = v.ev(i); if (e.vel) return "THE LAST NOTE: " + noteSaid(e.pitch, t).toUpperCase() + ", VELOCITY " + e.vel + ", FROM " + monFrom(t, e.from) + "."; }
   return "NO NOTE HAS PASSED YET.";
 }
 function drawMonitor(x, y, dv, m) {
@@ -618,7 +618,7 @@ function drawMonitor(x, y, dv, m) {
     const e = v.ev(i);
     if (!e.vel && val(P(0)) === 0) continue;
     const c = row ? DIM : INK, vt = e.vel ? String(e.vel) : "END";
-    text(x + 4, y + 4 + row * 10, noteName(e.pitch), c); text(x + bw - 5 - tw(vt), y + 4 + row * 10, vt, c);
+    text(x + 4, y + 4 + row * 10, noteOf(e.pitch, t), c); text(x + bw - 5 - tw(vt), y + 4 + row * 10, vt, c);
     row++;
   }
   if (!row) text(x + 4, y + 4, "NOTHING YET", GREY);

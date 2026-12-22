@@ -272,7 +272,8 @@ extern fd_ctl C;
 typedef struct { int track, dv; const fd_dev *d; const fd_param *p; int trig; } fd_target;
 
 int c_shift(void);
-int c_brackish(int t);                          /* track t's instrument is BRACKISH, and with its own pads; its numbers; something thrown by a step is heard; its name as it is said (ctl_brackish.c, 760) */
+int c_brackish(int t);
+const char *c_note_name(int t, int pitch, int said, char *out, int cap);      /* a note of that track by name: BRACKISH's lowest are what is done to a tank */                          /* track t's instrument is BRACKISH, and with its own pads; its numbers; something thrown by a step is heard; its name as it is said (ctl_brackish.c, 760) */
 int c_tanks(int t);
 const float *c_bk_view(int t);
 int c_bk_thrown(int t);

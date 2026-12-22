@@ -26,6 +26,11 @@ const BK_LISTS = new Set([1, 9, 16, 20, 23, 27, 28, 32]);
 // down: the tanks held, by what holds them; fingers: the second finger's and the third's; pressed: a finger slid up on a key
 const bk = { V: null, t: -1, at: -1e9, old: null, since: 0, did: 0, count: 0, act: null, wait: null, hand: null, turned: null, part: 0, reach: 0, tip: "", fresh: false, dev: "", down: new Map(), fingers: new Map(), pressed: false };
 const isBrackish = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "brackish"; };
+// a note of track t by name. BRACKISH's under 24 are no pitches but what is done to a tank: "SHAKE 2", said "Shake tank 2" (762; the Move's c_note_name)
+const bkDoes = (p, t = sel.t) => p >= 0 && p < 24 && isBrackish(t);
+const noteOf = (p, t = sel.t) => (bkDoes(p, t) ? ["SHAKE ", "FEED ", "DROP "][p >> 3] + ((p & 7) + 1) : noteName(p));
+const noteSaid = (p, t = sel.t) => (bkDoes(p, t) ? ["Shake", "Feed", "Drop"][p >> 3] + " tank " + ((p & 7) + 1) : noteName(p));
+const namesSaid = (ps, t = sel.t) => ps.map((p, i) => (!i ? "" : bkDoes(ps[i - 1], t) ? ", " : " ") + noteSaid(p, t)).join("");
 // Less movement, where the person has asked their computer for it: the die does not tumble, a cracked tank's picture does not
 // tear and the weather stands still. The tank, the water and what lives there still move: they are the sound
 const bkStill = matchMedia("(prefers-reduced-motion: reduce)");
@@ -269,12 +274,13 @@ function bkCreatures(p, x, y, cols, pitch, w, h, hue, lx, ly) {      // the ten,
 // ---- the large view: over the session, the rack still under it. The picture as high as there is room for, the four blocks at its right, the
 // eight tanks each its own picture, and every value in its four parts, choices standing open as rows. Narrower than 540: one part at a time
 const BK_ZOOM = [0.5, 0.42, 0.4, 0.46, 0.38, 0.46, 0.52, 0.42, 0.52, 0.52, 0.42, 0.42];      // how much of the picture the tank fills: as much as its motion leaves room for
-// a part: its title, its colour, the choice beside the title, the choices under it (the value's id, in how many rows), its knobs
+// a part: its title, its colour, the choice beside the title, the choices under it (the value's id, in how many rows), its knobs, and how far apart they
+// are where 36 leaves two of their labels too close (OCTAVE and SPREAD: 762)
 const BK_PARTS = [
   ["TANK", BKH.tank, 1, [], [0, 2, 3, 4, 5, 6, 7]],
   ["WATER", BKH.water, 9, [], [8, 10, 11, 12, 13, 14, 15]],
   ["MOTION", BKH.motion, 20, [[16, 2]], [17, 18, 19, 21, 22, 23]],
-  ["LIFE", BKH.life, 27, [[24, 1], [32, 1]], [25, 26, 28, 29, 30, 31]],
+  ["LIFE", BKH.life, 27, [[24, 1], [32, 1]], [25, 26, 28, 29, 30, 31], 40],
 ];
 const BK_HUE = new Map(BK_PLACE.flatMap((q) => q[3].map(([id, , , , hue]) => [id, BKH[hue]])));
 // why a value does nothing now; "": it does something
@@ -350,7 +356,7 @@ function bkChoose(p, i) {
   bkPick(p, i); bk.turned = { id: p.id, at: now };
   if (p.id === BKP.MOTION && lockStep < 0 && !(S.state[0] > 0) && !bk.down.size) { bkDown("motion", bk.V ? bk.V.front : 0); setTimeout(() => bkUp("motion"), 120); }      // a motion chosen with nothing playing: the tank struck once, to see it
 }
-function bkPart([title, col, beside, rows, knobs], X, Y, w, h) {
+function bkPart([title, col, beside, rows, knobs, step = 36], X, Y, w, h) {
   const x = X + 3, wd = w - 6;
   section(x, Y + 3, wd, "", col, h - 4);
   text(x, Y + 7, title, col);
@@ -363,7 +369,7 @@ function bkPart([title, col, beside, rows, knobs], X, Y, w, h) {
     else { bkRows(p, x, y, col, n, wd); y += 15 * n; }
   }
   if (bk.reach > x + wd + 1 && fitCut) fitCut.push(title + " +" + (bk.reach - x - wd));      // (a row that reached past its part: the self-test's list of what is cut has it)
-  knobs.forEach((id, i) => { inkTo(BK_HUE.get(id)); bkKnob(id, x + i * 36, Y + h - 38, 36, bkIdle(id)); });
+  knobs.forEach((id, i) => { inkTo(BK_HUE.get(id)); bkKnob(id, x + i * step, Y + h - 38, 36, bkIdle(id)); });
   inkTo(INK);
 }
 

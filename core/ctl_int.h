@@ -124,6 +124,8 @@ uint32_t sx_inst(int s, int dv);
 
 /* ctl_brackish.c */
 void bk_do(int act);
+float c_bk_val(int t, int id);
+const char *c_bk_idle(int t, int id, const char **why);
 int bk_press(void);
 void bk_turned(void);
 void bk_let_go(void);

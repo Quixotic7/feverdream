@@ -20016,3 +20016,11 @@ Test: `tests/brackish760.txt`, in the simulator: 28 breakages of the code, each 
 
 With a step chosen, DICE pressed twice quickly locked it twice. Whether the step has the lock was read from the knobs, which are a message behind the project's copy. It is read from the copy now, as the step's sign is.
 Found by `brack757` failing twice in 42 runs. The test now makes that moment every time: with the old line six of its checks fail, with the new one 28 of 28 runs pass.
+
+## 762. BRACKISH after its review: labels apart, idle knobs greyed on the Move, its lowest notes by name
+
+- **The large view:** OCTAVE and SPREAD stood 3 dots apart and read as one word, COUNT and NERVES 5. LIFE's knobs stand 40 apart now, not 36, which leaves 7 at the least; the other three parts have 6 or more as they were.
+- **Knobs that do nothing** are greyed on the Move as in the page, the same six: R TIME with RIPPLE off, STONES with MANY at 0, COUNT and NERVES with no creature, FORCE and SPEED with MOTION on STILL (`c_bk_idle`, `bkIdle`). The cap, the light and the knob's picture are greyed, the reason stands in a dark box beside its name, and is said: "Ripple time: 1/16. Ripple is off". The value stays readable, and the knob still turns. What counts is what is heard, or a held step's lock.
+- **Its notes under 24** are what is done to a tank, and are named so on its track wherever a note is named: "SHAKE 2", said "Shake tank 2" (`c_note_name`, `noteOf`, `noteSaid`). In the page's roll each of those rows has its name, as a kit's have, and the column is wide enough for it. Two or more of them in hand are "3 NOTES", never a chord. The notes stay as they are: another instrument on the track shows them by their names again.
+- Too narrow for the whole word: the lowest keys of the keyboard on the screen, blank with their name in their hint; the button for its octave, which keeps the note's name; GRIII's NOTE, cut, whole in its hint. The FM-1's screen still has the notes' names.
+Test: `tests/brackish762.txt`, in the simulator: 17 breakages, each caught. In the page `names762`; `big758` checks the six and, with `brack757`, that no two words on a line stand closer than they did.

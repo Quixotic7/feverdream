@@ -33,6 +33,33 @@ const char *c_bk_title(int t, char *out, int cap)       /* the name of what is h
     bk_title(t, 1, a, sizeof a);
     return low(a, out, cap);
 }
+float c_bk_val(int t, int id)                           /* a value as its knob has it: a held step's lock, the player's own while a step without one is held, else what is heard */
+{
+    int hs[16];
+    const fd_lock *m = c_held_steps(hs) ? m_lock_get(c_clip(), hs[0], P.t[t].id_src, id) : 0;
+    return m ? m->v : c_held_steps(0) ? P.t[t].synth[id] : bk_heard(t, id);
+}
+const char *c_bk_idle(int t, int id, const char **why)  /* a value that does nothing as things stand, for the dark box, and why, for the voice: the page's own list (bkIdle in web/js/main/21-brackish.js), so that both grey the same ones (762) */
+{
+    switch (id) {
+    case BK_RTIME: if (lroundf(c_bk_val(t, BK_RIPPLE)) == 0) return *why = "Ripple is off", "RIPPLE OFF"; break;
+    case BK_STONES: if (lroundf(c_bk_val(t, BK_MANY)) == 0) return *why = "How many is 0", "MANY 0"; break;
+    case BK_COUNT: case BK_NERVES: if (lroundf(c_bk_val(t, BK_CREATURE)) == 0) return *why = "Nobody lives here", "NOBODY"; break;
+    case BK_FORCE: case BK_SPEED: if (lroundf(c_bk_val(t, BK_MOTION)) == 0) return *why = "Motion is still", "STILL"; break;
+    default: break;
+    }
+    return 0;
+}
+const char *c_note_name(int t, int pitch, int said, char *out, int cap)       /* a note of track t by name. On BRACKISH one under BK_NOTE_TOP is no pitch but what is done to a tank: "SHAKE 2", said "Shake tank 2" (762) */
+{
+    static const char *const DO[2][3] = { { "SHAKE", "FEED", "DROP" }, { "Shake tank", "Feed tank", "Drop tank" } };
+    char nm[8];
+    if (pitch >= 0 && pitch < BK_NOTE_TOP && c_brackish(t))
+        snprintf(out, (size_t)cap, "%s %d", DO[said != 0][pitch / BK_NT], pitch % BK_NT + 1);
+    else
+        m_note_name(pitch, nm), snprintf(out, (size_t)cap, "%s", nm);
+    return out;
+}
 static const char *word(int t, int id, float v) { const fd_param *p = dev_param(c_dev_at(t, DV_SOUND), id); const int i = (int)lroundf(v); return p && p->choices && i >= 0 && i <= (int)p->max ? p->choices[i] : ""; }
 static const char *moves(int t, const float *v, char *out, int cap)     /* how those values move, and what lives in the tank: "Tumble, anglerfish"; "Tumble" alone where nothing does */
 {

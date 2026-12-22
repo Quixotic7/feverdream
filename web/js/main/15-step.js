@@ -93,9 +93,10 @@ const handHeld = (t) => { const h = hands.get(t); return !!h && h.down.size > 0 
 // The window is left with a key of the computer's still down: its release goes to whatever has the keys next and never
 // comes here, so the note is let go now (it sounded on until that key was pressed again: docs/M0-AUDIT.md 159)
 addEventListener("blur", () => { for (const h of held.values()) send("w_pad", h[0], h[1], 0); held.clear(); for (const h of hands.values()) h.down.clear(); });
-const namesOf = (ps) => ps.map((p) => noteName(p)).join(" ");
+const namesOf = (ps) => ps.map((p) => noteOf(p)).join(" ");      // (as drawn; as said: namesSaid)
 function chordOf(ps) {                                    // what some notes are called together: a chord's name, or how many they are
-  if (ps.length < 2) return ps.length ? noteName(ps[0]) : "";
+  if (ps.length < 2) return ps.length ? noteOf(ps[0]) : "";
+  if (ps.some((p) => bkDoes(p))) return ps.length + " NOTES";      // (what is done to a tank is no part of a chord: 762)
   const lo = Math.min(...ps), c = hsName(ps.reduce((m, p) => m | 1 << p % 12, 0), lo % 12, S.state[13] | 0, SCALE_IV[S.state[14] | 0] || SCALE_IV[0], false);
   return c.tmpl >= 0 ? c.name : ps.length + " NOTES";
 }
@@ -171,7 +172,7 @@ function stepClick(s) {
     say("STEP " + (s + 1) + " OF " + SNAME[SQS] + (on ? " OFF: ITS VALUES AND LOCKS WITH IT. UNDO PUTS THEM BACK." : " ON: ITS LOCKS PLAY FOR ITS LENGTH."));
     return;
   }
-  const t = sel.t, c = sel.c, has = seqData(t, c, true).get(s) || [], hand = handOf(t), names = namesOf(hand.map((q) => q[0]));
+  const t = sel.t, c = sel.c, has = seqData(t, c, true).get(s) || [], hand = handOf(t), names = namesSaid(hand.map((q) => q[0]), t).toUpperCase();
   if (tr(t).type === 2) { send("w_toggle", t, c, s, lastPitch); say("STEP " + (s + 1) + (has.length ? " OFF: THE PAD'S NOTE AND ITS LOCKS. UNDO PUTS THEM BACK." : " ON: " + padLabel(lastPitch - 36) + ".")); return; }
   if (handHeld(t)) { if (has.length) send("w_notedel", t, c, s, -1); stepFill(t, c, s, hand); say("STEP " + (s + 1) + " IS NOW " + names + "."); }
   else if (has.length) { send("w_stepclear", t, c, s); say("STEP " + (s + 1) + " OFF: NOTES, VALUES AND LOCKS. UNDO PUTS THEM BACK."); }
@@ -185,7 +186,7 @@ function stepKey(t, pitch, vel) {                         // a step chosen, then
     if (all.some((n) => n[0] === s && n[2] === pitch)) { send("w_notedel", t, c, s, pitch); out++; }
     else { send("w_noteput", t, c, s, pitch, vel, 0); put++; }
   }
-  const nm = tr(t).type === 2 ? padLabel(pitch - 36) : noteName(pitch);
+  const nm = tr(t).type === 2 ? padLabel(pitch - 36) : noteSaid(pitch, t).toUpperCase();
   say(nm + (put && out ? " IN OR OUT OF " : put ? " INTO " : " OUT OF ") + stepsWord(steps) + ".");
 }
 function stepMenu(s, kind = 0) {                          // a step's right-click list. kind: the row it was opened in (a value's row: that value is cleared from here too)
@@ -207,9 +208,9 @@ function stepMenu(s, kind = 0) {                          // a step's right-clic
   openMenu(mouse.x, mouse.y, nm, [
     ...(kind >= 1 && kind <= 7 ? [{ label: "CLEAR " + SEQK[kind], tip: SEQKN[kind] + " let go on " + who.toLowerCase() + ": the track's own again\n- A double-click on it does the same", pick: () => { send("w_mark", t, c); for (const st of mine) seqClear({ t, c }, kind, st); say(SEQKN[kind].toUpperCase() + " OF " + stepsWords(mine) + " CLEARED: THE TRACK'S OWN AGAIN."); } }, { sep: true }] : []),
     ...(kitT ? [] : [{ label: "TAKE ITS NOTES", tip: has.length ? "Its notes become the notes in hand: a click on another step then puts them there" : "The step is empty: there is nothing to take",
-      pick: () => { if (!has.length) return say(nm + " IS EMPTY."); hands.set(t, { n: has.map((n) => n[2]), v: has.map((n) => n[3]), down: new Set() }); noteIs(has[0][2]); say("IN HAND: " + namesOf(has.map((n) => n[2])) + ". A CLICK ON A STEP PUTS THEM THERE."); } },
-    { label: "PUT THE LAST NOTES", tip: "The step becomes the notes in hand: " + namesOf(hand.map((q) => q[0])),
-      pick: () => { if (has.length) send("w_notedel", t, c, s, -1); stepFill(t, c, s, hand); say(nm + " IS NOW " + namesOf(hand.map((q) => q[0])) + "."); } }]),
+      pick: () => { if (!has.length) return say(nm + " IS EMPTY."); hands.set(t, { n: has.map((n) => n[2]), v: has.map((n) => n[3]), down: new Set() }); noteIs(has[0][2]); say("IN HAND: " + namesSaid(has.map((n) => n[2]), t).toUpperCase() + ". A CLICK ON A STEP PUTS THEM THERE."); } },
+    { label: "PUT THE LAST NOTES", tip: "The step becomes the notes in hand: " + namesSaid(hand.map((q) => q[0]), t),
+      pick: () => { if (has.length) send("w_notedel", t, c, s, -1); stepFill(t, c, s, hand); say(nm + " IS NOW " + names + "."); } }]),
     { label: "CLEAR NOTES", tip: "Every note comes off the step. Its values and its locks stay", pick: () => { if (!has.length) return say(nm + " HAS NO NOTE."); send("w_notedel", t, c, s, kitT ? lastPitch : -1); say(nm + " OFF. ITS VALUES STAY."); } },
     { label: "CLEAR " + whoL + "  DEL", tip: (kitT ? "The pad's note and its locks off " + who.toLowerCase() + ". The other pads keep theirs\n- No other pad there: the step's values go too" : "Notes, values and locks: all off " + who.toLowerCase()) + "\n- Delete does the same for the chosen steps", pick: () => clearSteps(mine) },
     { sep: true },
@@ -370,12 +371,12 @@ function seqRow(x, y, kind, cw, H, G) {
     if (kind === 0) {
       if (on && kitT) { const h = Math.max(4, Math.round(ns[0][3] / 127 * span)); rect(sx + 2, base - h, w - 4, h, ink); }
       else if (on) { rect(sx + 2, base - hOf(ns[0][2]), w - 4, hOf(ns[0][2]), ink); for (const n of ns.slice(1)) rect(sx + 2, base - hOf(n[2]) - 1, w - 4, 2, ink); }     // its lowest note is the bar; each note above it a block at its own pitch
-      hit(sx, y, cw, H, { tip: "Step " + (s + 1) + ": " + (on ? (kitT ? padLabel(lastPitch - 36) : namesOf(ns.map((n) => n[2]))) : "empty") + "\n- Click: " + (on ? (kitT ? "clear it, the pad's locks too" : "clear it, its values and locks too") : "the notes in hand go in") + (kitT ? "" : ". Keys held: those")
+      hit(sx, y, cw, H, { tip: "Step " + (s + 1) + ": " + (on ? (kitT ? padLabel(lastPitch - 36) : namesSaid(ns.map((n) => n[2]))) : "empty") + "\n- Click: " + (on ? (kitT ? "clear it, the pad's locks too" : "clear it, its values and locks too") : "the notes in hand go in") + (kitT ? "" : ". Keys held: those")
         + "\n- Hold: choose it. A key then adds or takes out its note" + (on && !kitT ? "\n- Drag up or down: moves its notes, " + (ui.seqScale ? "a place of the scale a notch (Scale Lock)" : "a semitone a notch") : "") + "\n- Right-click: menu",
         click: () => { if (mods.shift || mods.cmd) seqPick(s, true); else stepClick(s); }, hold: () => seqPick(s, false), sweep: () => seqPick(s, true), menu: () => stepMenu(s),
         ...(on && !kitT ? { start: () => ({ ps: ns.map((n) => n[2]), cur: ns.map((n) => n[2]), n: 0 }),
           drag: (d, k) => { if (drag && drag.held) return; const n = Math.round(-d.dy / 4); if (n !== k.n) seqXpose(G, s, k, n); },
-          end: () => { const p = seqXp; seqXp = null; if (p && p.n) say("STEP " + (p.s + 1) + " MOVED " + (p.n > 0 ? "UP " : "DOWN ") + Math.abs(p.n) + (ui.seqScale && !seqScaleOf(t).chrom ? " IN THE SCALE: " : Math.abs(p.n) > 1 ? " SEMITONES: " : " SEMITONE: ") + namesOf(p.ps.slice().sort((a, b) => a - b)) + "."); } } : {}) });
+          end: () => { const p = seqXp; seqXp = null; if (p && p.n) say("STEP " + (p.s + 1) + " MOVED " + (p.n > 0 ? "UP " : "DOWN ") + Math.abs(p.n) + (ui.seqScale && !seqScaleOf(t).chrom ? " IN THE SCALE: " : Math.abs(p.n) > 1 ? " SEMITONES: " : " SEMITONE: ") + namesSaid(p.ps.slice().sort((a, b) => a - b)).toUpperCase() + "."); } } : {}) });
     } else if (kind === 1) { if (on || gh[0]) { const h = Math.max(1, Math.round((on ? ns[0][3] : gh[0]) / 127 * span)); rect(sx + 2, base - h, w - 4, h, on ? ink : gc); } }
     else if (kind === 2) { if (on || gh[1]) { const h = Math.max(2, Math.round((lenIx(on ? ns[0][4] : gh[1]) + 1) / 44 * span)); rect(sx + 2, base - h, w - 4, h, on ? ink : gc); } }
     else if (kind === 3) {
@@ -526,27 +527,27 @@ function seqWell(x, y, h, G) {
   const { t, col, len, D } = G, w = 64, steps = seqChosen(len), hand = handOf(t).map((q) => q[0]), kitT = tr(t).type === 2;
   well(x, y, w, h);
   text(x + 6, y + 5, "NOTES", DIM);
-  hit(x + 1, y + 16, w - 2, 52, { tip: "The notes in hand: " + (kitT ? padLabel(lastPitch - 36) : namesOf(hand)) + "\n- The last notes played on this track\n- Keys down together are one chord\n- A click on a step puts them there" });
+  hit(x + 1, y + 16, w - 2, 52, { tip: "The notes in hand: " + (kitT ? padLabel(lastPitch - 36) : namesSaid(hand)) + "\n- The last notes played on this track\n- Keys down together are one chord\n- A click on a step puts them there" });
   if (kitT) { text(x + 6, y + 19, fitw(padLabel(lastPitch - 36), w - 10), INK); text(x + 6, y + 31, "PAD " + (lastPitch - 35), DIM); }
   else {
     // the little keyboard is played: a key is that note, heard, and the note in hand; with Shift (or Cmd) it joins the
     // chord in hand, or leaves it. In the octave of the lowest note in hand. A step chosen: it goes in, or comes out
     const base = Math.floor(hand[0] / 12) * 12, more = () => mods.shift || mods.cmd;
     const key = (pc) => { const p = Math.min(127, base + pc), inHand = hand.includes(p);
-      return { tip: noteName(p) + (inHand ? ", in hand" : "") + "\n- Click: play it. It is the note in hand\n- Shift and a click: into the chord in hand, or out of it" + (lockSet.size ? "\n- A step is chosen: it goes into it, or comes out" : ""),
+      return { tip: noteSaid(p) + (inHand ? ", in hand" : "") + "\n- Click: play it. It is the note in hand\n- Shift and a click: into the chord in hand, or out of it" + (lockSet.size ? "\n- A step is chosen: it goes into it, or comes out" : ""),
         start: () => {
           const h = hands.get(t), add = more() && h && h.n.includes(lastPitch);
-          if (add && h.n.includes(p)) { if (h.n.length > 1) { const i = h.n.indexOf(p); h.n.splice(i, 1); h.v.splice(i, 1); noteIs(h.n[h.n.length - 1]); say(noteName(p) + " OUT OF THE HAND: " + namesOf(handOf(t).map((q) => q[0])) + "."); } return { p: -1 }; }
+          if (add && h.n.includes(p)) { if (h.n.length > 1) { const i = h.n.indexOf(p); h.n.splice(i, 1); h.v.splice(i, 1); noteIs(h.n[h.n.length - 1]); say((noteSaid(p) + " OUT OF THE HAND: " + namesSaid(handOf(t).map((q) => q[0]))).toUpperCase() + "."); } return { p: -1 }; }
           if (add) { h.down.add(-1); handDown(t, p); h.down.delete(-1); }      // (-1: a key that stays down, so the chord in hand is added to and not begun again)
           else handDown(t, p);
           noteIs(p); keyNow.add(p); send("w_pad", t, p, 100);
-          say(add ? noteName(p) + " INTO THE HAND: " + namesOf(handOf(t).map((q) => q[0])) + "." : "IN HAND: " + noteName(p) + ".");
+          say((add ? noteSaid(p) + " INTO THE HAND: " + namesSaid(handOf(t).map((q) => q[0])) : "IN HAND: " + noteSaid(p)).toUpperCase() + ".");
           return { p };
         },
         drag: () => {},
         end: () => { for (const q of [...keyNow]) if (!keyHeld.has(q)) { keyNow.delete(q); handUp(t, q); send("w_pad", t, q, 0); } } }; };
     sqPiano(x + 6, y + 17, hand.reduce((m, p) => m | 1 << p % 12, 0), col, key);
-    if (hand.length > 1) htext(x + 6, y + 42, chordOf(hand), INK); text(x + 6, y + (hand.length > 1 ? 55 : 43), noteName(hand[0]), hand.length > 1 ? DIM : INK);
+    if (hand.length > 1) htext(x + 6, y + 42, chordOf(hand), INK); text(x + 6, y + (hand.length > 1 ? 55 : 43), noteOf(hand[0]), hand.length > 1 ? DIM : INK);
   }
   const chg = seqLive ? -1 : seqCharge();
   if (seqLive || chg >= 0 || performance.now() - seqDice.all < 900) {  // what a drag is changing, large; or the dice held, and their roll of every row

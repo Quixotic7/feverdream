@@ -900,12 +900,13 @@ static void track_pop(gfx *s, int t)
 static void step_text(const fd_clip *c, int st, char *notes, int ncap)
 {
     int idx[FD_CHORD], n = m_step_notes(c, st, idx), i, k = 0;
-    char nm[8];
+    char nm[16];
+    int tank = 0;                                       /* (one of BRACKISH's, of three words: a comma after it) */
     notes[0] = 0;
     for (i = 0; i < n && k < ncap - 6; i++) {
         if (P.t[C.trk].type == TY_KIT) snprintf(nm, sizeof nm, "%.7s", c_pad_name(C.trk, c->n[idx[i]].pitch - 36));     /* (a kit's step by its pad's own name, as the screen has it) */
-        else m_note_name(c->n[idx[i]].pitch, nm);
-        k += snprintf(notes + k, (size_t)(ncap - k), "%s%s", i ? " " : "", nm);
+        else c_note_name(C.trk, c->n[idx[i]].pitch, 1, nm, sizeof nm);
+        k += snprintf(notes + k, (size_t)(ncap - k), "%s%s", !i ? "" : tank ? ", " : " ", nm), tank = c->n[idx[i]].pitch < BK_NOTE_TOP && c_brackish(C.trk);
     }
     if (!n)
         snprintf(notes, (size_t)ncap, "EMPTY");
@@ -1017,7 +1018,7 @@ static void draw_held(gfx *s, int st)
     }
     for (i = 0, w = 0; i < n; i++) {
         if (kit) snprintf(nm[i], sizeof nm[i], "%.7s", c_pad_name(t, pit[i] - 36));
-        else m_note_name(pit[i], nm[i]);
+        else c_note_name(t, pit[i], 0, nm[i], sizeof nm[i]);
         w += g_textw(nm[i], 3) + (i ? 6 : 0);
     }
     k = w <= 84 ? 3 : 2;
@@ -3114,10 +3115,16 @@ static void bk_wide(gfx *s, int t, int id, float to)
 static void bk_focus(gfx *s, const fd_target *g, float raw, const char *num, const char *unit)
 {
     char b[28];
-    const int id = g->p->id, k = (int)lroundf(raw);
+    const int id = g->p->id, k = (int)lroundf(raw), lock = bk_locked(g->track, id);
+    const char *idle = c_idle(g, 0);
     snprintf(b, sizeof b, "%.10s", c_par_label(g));
     bk_name(s, b);
-    if (bk_locked(g->track, id)) {
+    if (idle) {                                         /* it does nothing as things stand: why, in a dark box on the banner, as on any card (762) */
+        const int iw = g_tinyw(idle, 1), ix = GW - (lock ? 13 : 5) - iw;
+        g_fill(s, ix - 2, 4, iw + 4, 7, 0);
+        g_tiny(s, ix, 5, idle, 1, 1);
+    }
+    if (lock) {
         static const uint8_t DIAMOND[5] = { 4, 14, 31, 14, 4 };
         int i, j;
         for (j = 0; j < 5; j++)
@@ -3137,6 +3144,8 @@ static void bk_focus(gfx *s, const fd_target *g, float raw, const char *num, con
         bk_beast(s, k, 16, 31, bk_secs());
     else
         bk_wide(s, g->track, id, raw);
+    if (idle)                                           /* .. and the picture greyed; the value stays to be read, for it is kept */
+        dv_grey(s, 0, 15, GW, 33);
     snprintf(b, sizeof b, "%s%s", num, unit);
     bk_under(s, b);
 }
@@ -3883,10 +3892,11 @@ static void draw_monitor(gfx *s, int t, int slot)
         const int w = GW / n, x0 = i * w;
         char nm[8];
         int k = 4;
-        m_note_name(pit[i], nm);
+        c_note_name(t, pit[i], 0, nm, sizeof nm);
         while (k > 1 && g_textw(nm, k) > w - 4)
             k--;
-        g_textc(s, x0 + w / 2, 22 - 4 * k, nm, 1, k);
+        if (g_textw(nm, k) > w - 2) g_tiny(s, x0 + (w - g_tinyw(nm, 1)) / 2, 20, nm, 1, 1);     /* (four of BRACKISH's) */
+        else g_textc(s, x0 + w / 2, 22 - 4 * k, nm, 1, k);
         g_rect(s, x0 + 3, 44, w - 6, 6, 1);
         g_fill(s, x0 + 3, 44, vel[i] * (w - 6) / 127, 6, 1);
     }
@@ -5259,8 +5269,8 @@ void ui_words(char *out, int cap)
             if (z_monitor(t, at, z))
                 for (i = 0; i < z[4]; i++)
                     if (z[32 + 12 * i + 9]) {
-                        char nm[8];
-                        m_note_name(z[32 + 12 * i + 8], nm);
+                        char nm[16];
+                        c_note_name(t, z[32 + 12 * i + 8], 1, nm, sizeof nm);
                         snprintf(m, sizeof m, ". Last note, %s, velocity %d", nm, z[32 + 12 * i + 9]);
                         break;
                     }

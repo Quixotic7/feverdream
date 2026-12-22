@@ -1284,7 +1284,7 @@ function editMenu(x) {                                 // every row on what is s
 const bakeNo = (t) => say("BAKE WRITES NOTES: " + (t === -3 ? "THE MASTER'S" : "A RETURN'S") + " CLIP HOLDS LOCKS ONLY.");     // (the words the design session accepted, 272)
 function drawTools(t, c, ya, yb) {
   const sx = t < 0, isKit = !sx && tr(t).type === 2, pitch = isKit ? 36 + curPad() : sx ? 60 : lastPitch, all = isKit ? pitch : -1;
-  const row = sx ? "THE STEPS" : isKit ? padLabel(curPad()) : noteName(pitch), what = isKit ? row : "THE STEPS", lw = what.toLowerCase(), where = " IN CLIP " + (c + 1) + " OF " + (sx ? SNAME[-1 - t] : names[t] || ""), nts = sx ? "steps" : "notes";
+  const row = sx ? "THE STEPS" : isKit ? padLabel(curPad()) : noteSaid(pitch, t), what = isKit ? row : "THE STEPS", lw = what.toLowerCase(), where = " IN CLIP " + (c + 1) + " OF " + (sx ? SNAME[-1 - t] : names[t] || ""), nts = sx ? "steps" : "notes";
   let y = ya;
   const B = (x, w, label, tip, id, p, amt, said) => { if (y + 10 <= yb) button(x, y, w, 10, label, false, { tip, click: () => { send("w_tool", t, c, id, p, amt); say(said + where + "."); } }); };
   if (S.seq[t] !== 2) {

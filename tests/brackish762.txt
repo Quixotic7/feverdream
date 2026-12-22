@@ -1,0 +1,291 @@
+# BRACKISH on the Move, after the design session's review (docs/M0-AUDIT.md 762): the knobs that do nothing as things
+# stand are greyed and say why, the same six as in the page; and its lowest notes are named by what is done to a tank.
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127
+step 7
+cc 49 0
+cc 14 12
+said BRACKISH
+tap 3
+wait 1300
+cc 3 127
+cc 3 0
+wait 20
+cc 14 1
+cc 14 1
+wait 20
+said Brackish, motion, page 3 of 5
+
+# ---- MOTION: R TIME with no RIPPLE. Its cap greyed, its light at its dimmest, the reason in its card and in words
+led cc 78 124
+shot bw-motion
+note 7 127
+wait 20
+said Ripple time: 1/16. Ripple is off
+drew RIPPLE OFF
+drewbig R TIME
+shot bw-rtime
+dot 64 17 0             # (.. and its picture greyed: every other dot of it out)
+dot 64 18 1
+cc 78 6                 # it still turns, and keeps what it is turned to
+cc 78 6
+wait 20
+said Ripple time: 
+drew RIPPLE OFF
+note 7 0
+wait 1200
+note 6 127              # RIPPLE on: R TIME counts again
+cc 77 6
+wait 20
+said Ripple: 
+note 6 0
+wait 1200
+note 7 127
+wait 20
+nosaid Ripple is off
+nodrew RIPPLE OFF
+shot bw-rtime-on
+dot 64 17 1
+dot 64 18 1
+note 7 0
+wait 1200
+
+# ---- STONES with none of them
+note 5 127
+cc 76 100
+cc 76 100
+cc 76 100
+wait 20
+said How many: 0
+note 5 0
+wait 1200
+led cc 75 124
+note 4 127
+wait 20
+said Stones: 
+drew MANY 0
+note 4 0
+wait 1200
+note 4 127
+wait 20
+said . How many is 0
+note 4 0
+wait 1200
+
+# ---- FORCE and SPEED with MOTION on STILL
+note 1 127
+wait 20
+nosaid Motion is still
+nodrew STILL
+note 1 0
+wait 1200
+note 0 127
+cc 71 100
+cc 71 100
+wait 20
+said Motion: still
+note 0 0
+wait 1200
+led cc 72 124
+led cc 73 124
+note 1 127
+wait 20
+said . Motion is still
+drew STILL
+shot bw-force
+note 1 0
+wait 1200
+note 2 127
+wait 20
+said . Motion is still
+drew STILL
+note 2 0
+wait 1200
+shot bw-motion-still
+
+# ---- LIFE: COUNT and NERVES with nobody in the tank
+cc 14 1
+wait 20
+said Brackish, life, page 4 of 5
+note 1 127
+wait 20
+nosaid Nobody lives here
+note 1 0
+wait 1200
+note 0 127
+cc 71 100
+cc 71 100
+wait 20
+said Creature: none
+note 0 0
+wait 1200
+led cc 72 124
+led cc 73 124
+note 1 127
+wait 20
+said . Nobody lives here
+drew NOBODY
+note 1 0
+wait 1200
+note 2 127
+wait 20
+said . Nobody lives here
+drew NOBODY
+shot bw-nerves
+note 2 0
+wait 1200
+note 3 127              # the others of the page go on
+wait 20
+nosaid Nobody
+note 3 0
+wait 1200
+shot bw-life
+
+# ---- a step that locks CREATURE to one: while it is held COUNT does something, and let go it does not
+hold 3 400
+note 0 127
+cc 71 6
+cc 71 6
+cc 71 6
+wait 20
+note 0 0
+wait 1200
+note 1 127
+wait 20
+nosaid Nobody lives here
+note 1 0
+wait 1200
+note 20 0
+note 18 0
+wait 1200
+note 1 127
+wait 20
+said . Nobody lives here
+note 1 0
+wait 1200
+
+# ---- inside its pages a step held and Plus: the note moved is named large
+hold 7 400
+pad 24 100              # FEED tank 8
+pad 24 0
+cc 55 127
+cc 55 0
+wait 40
+said Note: Drop tank 1
+note 22 0
+wait 40
+shot bw-moved
+drewbig DROP 1
+wait 1200
+step 7                  # (the step off again)
+wait 100
+expect nn=0
+
+# ---- the notes that are no pitch, from the chain: a step held, a pad of the upper rows
+tap 51
+wait 1200
+expect in=0
+hold 5 400
+said Step 5
+pad 10 100              # SHAKE tank 2
+pad 10 0
+wait 1200
+expect nn=1
+drewbig SHAKE 2
+shot bw-shake
+cc 55 127               # moved up by one: tank 3
+cc 55 0
+wait 20
+said Note: Shake tank 3
+drewbig SHAKE 3
+shot bw-shake-note
+cc 54 127
+cc 54 0
+note 20 0
+wait 200
+hold 5 400
+said Step 5: Shake tank 2
+pad 19 100              # FEED tank 3
+pad 19 0
+pad 32 100              # DROP tank 8
+pad 32 0
+pad 1 100               # and the tank struck: a note
+pad 1 0
+wait 1200
+expect nn=4
+drewbig SHAKE 2
+shot bw-four
+note 20 0
+wait 200
+hold 5 400
+said Step 5: Shake tank 2, Feed tank 3, Drop tank 8, C3
+note 20 0
+wait 200
+
+# ---- a tool that works on one row of notes says whose; a pad under TUMBLE what it dropped in; MONITOR what was played
+pad 10 100
+pad 10 0
+cc 49 127
+step 16
+cc 49 0
+said EUCLID 4
+tap 3
+said EUCLID 4, done, on Shake tank 2
+tap 56                  # .. taken back
+tap 51
+wait 1300
+page seq 2 2
+wait 20
+pad 18 100
+pad 18 0
+wait 20
+said Feed tank 2 dropped in, 1 of 12
+page seq 2 0
+wait 1300
+cc 14 127               # the MIDI effects' +, and MONITOR
+said Add a MIDI effect
+tap 3
+tap 3
+said MONITOR
+wait 1300
+pad 9 100
+pad 10 100
+pad 19 100
+pad 32 100
+wait 60
+drew SHAKE 1
+drew SHAKE 2
+drew FEED 3
+drew DROP 8
+shot bw-monitor
+pad 9 0
+pad 10 0
+pad 19 0
+pad 32 0
+wait 60
+note 9 127
+wait 20
+said Last note, Drop tank 8, velocity 100
+note 9 0
+cc 14 1
+cc 14 1
+wait 100
+said Brackish
+
+# ---- another instrument on the track: the same notes by their names again
+cc 49 127
+step 7
+cc 49 0
+wait 100
+cc 14 127
+cc 14 100
+tap 3
+wait 1300
+nosaid tank
+hold 5 400
+said Step 5: C#-2
+wait 300
+nodrew SHAKE
+shot bw-other
+note 20 0
