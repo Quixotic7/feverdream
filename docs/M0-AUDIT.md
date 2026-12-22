@@ -19895,3 +19895,9 @@ The least width was 12 dots a bar, about 35 bars beside the open browser, so a s
 - A song longer than the view has dots goes to 1 dot a bar and scrolls: over 421 bars beside the open browser in a window of 1600 by 1000.
 - The project still keeps the nearest of its four steps, so it opens at 12 on the page and nothing is new for the Move.
 Test: `whole743`; seen with a song of 118 bars at 1600 by 1000 and 1100 by 760.
+
+## 750. BRACKISH: the approved sound in the repository
+
+BRACKISH is a new instrument: eight tanks of water with creatures in them. Its sound was approved as a model in JavaScript, played by the owner. That model is kept as it was approved in `tests/brackish/` and is never edited:
+`tank.js` (the sound), `values.js` (33 values, 17 presets) and `throw.js` (the dice). `ref.mjs` beside them plays 118 cases as the engine is to play them and compares the engine's sound with them.
+`tests/brackish-tables.mjs` makes the engine's tables of values, words, pages, presets and dice from those files, into `core/brackish_tab.h`; with `--check` it says whether that file is still what it makes.
