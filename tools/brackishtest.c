@@ -5,6 +5,7 @@
  * device, every value's words against the approved mockup's (tests/brackish-words.mjs), its name, its pads, its notes,
  * its two pictures, INST_ACT, ON HIT belonging to its own steps, the project file. No sound card.
  *
+ *   fd-brackishtest --cases DIR    every DIR/<name>.txt (tests/brackish/ref.mjs cases DIR) played on the class itself, into DIR/<name>.f32
  *   fd-brackishtest [DIR]      DIR: words.txt (tests/brackish-words.mjs), throws.txt and hash.txt (tests/brackish/ref.mjs), as make brackish-test makes them */
 #include <math.h>
 #include <stdio.h>
@@ -287,8 +288,108 @@ static void t_onhit(void)
     ok("ON HIT works on its own steps only", r && other && rec >= 2 && mode == LANE_TRIG && held == LANE_HOLD && i && lane == LANE_TRIG && !strcmp(a, "ON HIT works on its own steps only") && !strcmp(c, a), d);
 }
 
+extern const fd_inclass E_BRACKISH;
+/* ---- the approved cases, played on the class itself (docs/BRACKISH-SPEC.md 2.1): blocks of 128, left and right in turn, before the track's trim */
+static int case_play(const char *dir, const char *name, int block)
+{
+    char p[700], line[600], *w;
+    FILE *f, *g;
+    static float v[FD_NINSTV], l[1024], r[1024];
+    void *z = calloc(1, E_BRACKISH.state_size);
+    long frames = 0, at = 0, next = -1;
+    double bpm = 120;
+    int playing = 0, i, n = 0;
+    float press = 0;
+    snprintf(p, sizeof p, "%s/%s.txt", dir, name);
+    if (!(f = fopen(p, "r")))
+        return 0;
+    snprintf(p, sizeof p, "%s/%s.f32", dir, name);
+    if (!(g = fopen(p, "wb"))) {
+        fclose(f);
+        return 0;
+    }
+    memset(v, 0, sizeof v);
+    while (fgets(line, sizeof line, f)) {
+        if (!strncmp(line, "frames ", 7)) frames = atol(line + 7);
+        else if (!strncmp(line, "bpm ", 4)) bpm = atof(line + 4);
+        else if (!strncmp(line, "playing ", 8)) playing = atoi(line + 8);
+        else if (!strncmp(line, "values ", 7)) {
+            for (w = line + 7, i = 0; i < BK_NP; i++)
+                v[i] = strtof(w, &w);
+            break;
+        }
+    }
+    bk_bind(z, 0);
+    line[0] = 0;
+    if (fgets(line, sizeof line, f) && line[0] != 'e')
+        next = atol(line);
+    while (at < frames) {
+        const fd_inctx x = { FD_SR, (float)bpm, playing ? at / 44100.0 * bpm / 60 : 0, v, { 0, 0 }, playing, press };
+        while (next >= 0 && next <= at) {
+            char what[8] = "";
+            float lv[FD_NINSTV] = { 0 };
+            uint32_t lw[FD_NINSTV / 32] = { 0 };
+            int used = 0, a = 0, b = 0, c = 0;
+            fd_inctx y = x;
+            y.press = press;
+            sscanf(line, "%*d %7s%n", what, &used), w = line + used;
+            if (!strcmp(what, "on")) a = (int)strtol(w, &w, 10), b = (int)strtol(w, &w, 10), c = (int)strtol(w, &w, 10);
+            while ((!strcmp(what, "on") || !strcmp(what, "lock")) && sscanf(w, " %d=%n", &i, &used) == 1 && i >= 0 && i < BK_NP)
+                w += used, lv[i] = strtof(w, &w), lw[i >> 5] |= 1u << (i & 31);
+            if (!strcmp(what, "on")) {
+                const fd_noteon q = { a, b, 0, lw[0], lv, lw };
+                if (c)
+                    bk_place_at(0, c);
+                E_BRACKISH.note_on(z, &y, &q);
+            } else if (!strcmp(what, "off")) E_BRACKISH.note_off(z, &y, atoi(w));
+            else if (!strcmp(what, "lock")) E_BRACKISH.lockw(z, lw, lv);
+            else if (!strcmp(what, "set")) i = (int)strtol(w, &w, 10), v[i] = strtof(w, 0);
+            else if (!strcmp(what, "press")) press = strtof(w, 0);
+            next = fgets(line, sizeof line, f) && line[0] != 'e' ? atol(line) : -1;
+        }
+        {
+            fd_inctx y = x;
+            n = frames - at < block ? (int)(frames - at) : block, y.press = press;
+            memset(l, 0, sizeof l), memset(r, 0, sizeof r);
+            E_BRACKISH.render(z, &y, l, r, n);
+            for (i = 0; i < n; i++) {
+                const float o[2] = { l[i], r[i] };
+                fwrite(o, sizeof(float), 2, g);
+            }
+        }
+        at += n;
+    }
+    bk_unbind(z), free(z), fclose(f), fclose(g);
+    return 1;
+}
+static int cases(const char *dir)
+{
+    char p[700], line[100];
+    FILE *f;
+    int n = 0;
+    w_init(), w_new();
+    P.root = 0, P.scale = 0, P.t[0].oct = 0, P.t[0].ssrc = 0;
+    for (n = 0; n < 200 && !(m_t_scale_pitch(&P.t[0], 1) == 2 && m_t_scale_pitch(&P.t[0], 2) == 4 && m_t_scale_pitch(&P.t[0], 3) == 5 && m_t_scale_pitch(&P.t[0], 6) == 11); n++)
+        P.scale = (uint8_t)n;
+    if (n == 200)
+        return printf("FAIL no major scale\n"), 1;
+    snprintf(p, sizeof p, "%s/list.txt", dir);
+    if (!(f = fopen(p, "r")))
+        return printf("FAIL no %s\n", p), 1;
+    for (n = 0; fgets(line, sizeof line, f); n++) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!case_play(dir, line, 128))
+            return printf("FAIL %s: not played\n", line), 1;
+    }
+    fclose(f);
+    printf("%d cases played; its state is %u bytes\n", n, (unsigned)E_BRACKISH.state_size);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc > 2 && !strcmp(argv[1], "--cases"))
+        return cases(argv[2]);
     w_init(), w_new(), w_master(0.8f);
     w_engine(T, EN_BRACKISH, 0);
     t_device();
