@@ -1599,7 +1599,7 @@ static const fd_devtype TYPES[] = {
     { DT_WAVES, 1, CAT_INSTRUMENT, &WAVES_DEV, 1, 0, 0, 1, 2, 6, 1, EN_WAVES, "waves", 0, 0, 0 },        /* fd-bench on the Move: 134 us with eight keys as it comes, 301 us (10.4 % of a block) at its worst; six voices, 16 readers */
     { DT_STRUM, 1, CAT_INSTRUMENT, &STRUM_DEV, 1, 0, 0, 1, 2, 6, 1, EN_STRUM, "strum", 0, 0, ST_BLOB },        /* fd-bench on the Move: 45 us as it comes, 55 us (1.9 % of a block) at its worst, the whole instrument */
     { DT_EVIL, 1, CAT_INSTRUMENT, &EVIL_DEV, 1, 0, 0, 1, 2, EV_NV, 1, EN_EVIL, "evil", 0, 0, EV_BLOB },        /* fd-bench on the Move: 130 us with eight keys as it comes, 162 us (5.6 % of a block) at its worst, every chip on */
-    { DT_BRACKISH, 1, CAT_INSTRUMENT, &BRACKISH_DEV, 1, 0, 0, 1, 2, 8, 1, EN_BRACKISH, "brackish", 0, 0, BK_BLOB },     /* (its cost is a guess: not yet measured on the Move) */
+    { DT_BRACKISH, 1, CAT_INSTRUMENT, &BRACKISH_DEV, 1, 0, 0, 1, 3, 8, 1, EN_BRACKISH, "brackish", 0, 0, BK_BLOB },     /* (on the Move 5.0% of a block as it comes, 7.5% at its worst) */
     { DT_TONE, 1, CAT_INSTRUMENT, &TONE_DEV, 1, 0, 0, 1, 3, 8, 1, EN_TONE, "tone", 0, 0, 0 },          /* (its cost is a guess: not yet measured on the Move) */
     { DT_ELASTI, 1, CAT_INSTRUMENT, &ELASTI_DEV, 1, 0, 0, 1, 3, 9, 1, EN_ELASTI, "elasti", 0, 0, 0 },    /* (its cost is a guess: not yet measured on the Move) */
     { DT_SAMPLER, 4, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0, 0, 0 },
@@ -1617,7 +1617,7 @@ static const fd_devtype TYPES[] = {
     { DT_CHORUS_INS, 2, CAT_FX, &INS_DEV[IN_CHORUS], 0, 0, 1, 1, 2, 0, 1, IN_CHORUS, "chorusfx", 0, 0, 0 },
     { DT_GATE, 2, CAT_FX, &INS_DEV[IN_GATE], 0, 0, 1, 1, 1, 0, 1, IN_GATE, "gate", 0, 0, 0 },
     { DT_DELAY_INS, 1, CAT_FX, &INS_DEV[IN_DELAY], 0, 0, 1, 1, 1, 0, 1, IN_DELAY, "delayfx", 0, 0, 0 },
-    { DT_REVERB_INS, 2, CAT_FX, &INS_DEV[IN_REVERB], 0, 0, 1, 1, 2, 0, 1, IN_REVERB, "reverbfx", 0, 0, 0 },
+    { DT_REVERB_INS, 2, CAT_FX, &INS_DEV[IN_REVERB], 0, 0, 1, 1, 2, 0, 1, IN_REVERB, "reverbfx", 0, 0, 0 },       /* (on the Move HALL 4.1% of a block, CLASSIC 3.5%: dearer than its class, which stays, or a song with many opens with some off: 780) */
     { DT_LOFI, 1, CAT_FX, &INS_DEV[IN_LOFI], 0, 0, 1, 1, 2, 0, 1, IN_LOFI, "lofi", 0, 0, 0 },
     { DT_UTIL, 1, CAT_FX, &INS_DEV[IN_UTIL], 0, 0, 1, 1, 1, 0, 1, IN_UTIL, "utility", 0, 0, 0 },          /* (docs/DEVICES-PLAN.md 10) */
     { DT_WIDTH, 1, CAT_FX, &INS_DEV[IN_WIDTH], 0, 0, 1, 1, 1, 0, 1, IN_WIDTH, "widthfx", 0, 0, 0 },
