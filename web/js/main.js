@@ -13214,6 +13214,29 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.names762Result = out; console.log("BRACKISH'S NOTES BY NAME page check", JSON.stringify(out));
     return out;
   },
+  // A phone held upright asks the engine for the pictures its rack draws, as the desk does (docs/M0-AUDIT.md 792): the window said to be 393 x 700,
+  // BRACKISH's tank and an effect's picture arrive, what was asked is forgotten each frame, and nothing in sight asks for nothing. -> fdSelfTest.phone792Result
+  phone792: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 4000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(30); frame1(); } return !!f(); };
+    const T = 1, own = ["innerWidth", "innerHeight"].map((k) => [k, Object.getOwnPropertyDescriptor(window, k)]), tab = ui.ptab, got = (n) => !!(S.fxv && S.fxv[n] && S.fxv[n].length > 4);
+    if (showMaster) { showMaster = false; strip = -1; }
+    setArrange(false); bigKey = ""; menu = null; lockStep = -1; lockSet.clear(); select(T, 0); mouse = { x: -1, y: -1 };
+    send("w_tracktype", T, 0, 1); send("w_engine", T, 12, 0); send("w_insert", T, 0, effectKinds().find((q) => q[0] === "WIDTH")[1]); await till(() => isBrackish(T) && par.get(BKP.ONHIT));
+    const low = ui.tab; ui.tab = 1; frame1(); await till(() => fxSent.startsWith("[]") && !got(BK_SLOT)); ui.tab = low;      // (the desk's own asking over first: what arrives below is the phone's)
+    try {
+      for (const [k, v] of [["innerWidth", 393], ["innerHeight", 700]]) Object.defineProperty(window, k, { value: v, configurable: true, writable: true });
+      fit(); ui.ptab = 2; scrollX = 0; frame1(); out.phone = PHONE;
+      const r = devRects.find((d) => d.kind === "sound"); scrollX = r.x; Object.assign(bk, { V: null, t: -1, at: -1e9 }); frame1();
+      out.tank = await till(() => bk.V && now - bk.at < 100 && got(BK_SLOT)); out.asked = fxSent.includes("[" + BK_SLOT + ",0]"); out.forgot = fxSeen.length === 0;
+      { const e = devRects.find((d) => d.kind !== "sound" && d.x > r.x), n = () => Object.keys(S.fxv || {}).filter((k) => +k < BK_SLOT).length; if (e) scrollX += e.x + 20; await till(() => !got(BK_SLOT) && n() > 0); out.effect = n() > 0; out.gone = !got(BK_SLOT) && !fxSent.includes("[" + BK_SLOT + ","); if (!out.effect || !out.gone) out.effectSaw = [e && e.kind, fxSent, Object.keys(S.fxv || {})]; }
+      ui.ptab = 0; frame1(); out.none = await till(() => fxSent.startsWith("[]") && Object.keys(S.fxv || {}).length === 0);
+    } finally { for (const [k, d] of own) if (d) Object.defineProperty(window, k, d); else delete window[k]; ui.ptab = tab; scrollX = 0; fit(); frame1(); }
+    out.back = !PHONE;
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["phone", "tank", "asked", "forgot", "effect", "gone", "none", "back"]; out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.phone792Result = out; console.log("A PHONE'S PICTURES page check", JSON.stringify(out));
+    return out;
+  },
   // STRUM (docs/DEVICES-PLAN.md 11.4; what mock-ups 14 and 15 promise): a chord key frets its chord; keys 1 to 7 too;
   // a drag across the strings strums them and a click plucks one; in the large view a finger dragged along the neck
   // moves to that fret and the shape is kept as the person's own
@@ -13836,7 +13859,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -21847,8 +21870,6 @@ function drawAll(ts) {
     if (bigOver()) wide(elOn() ? drawElastiBig : drawBig); else if (arrange) wide(drawArrange); else wide(drawSession);
     if (!covered) drawBottom();
     drawKeys();
-    fxWatchSend();                                      // the basics' panels drawn this frame: only they are asked for
-    feverTick(); lightTick(); zoeTick();                                        // (and FEVER DREAM moves one step a frame, however many pictures of it there were)
     drawEdit();                                         // a name being typed lies over whatever it names, the lower part too
     g.restore();
     originTo(0); W = FW;
@@ -21857,6 +21878,9 @@ function drawAll(ts) {
     drawMenu();
     drawStatus();
   }
+  if (boot) return;
+  fxWatchSend();                                        // the pictures drawn this frame, a phone's too (792): only they are asked for
+  feverTick(); lightTick(); zoeTick();                  // (and FEVER DREAM moves one step a frame, however many pictures of it there were)
 }
 // The screen fills the window. A dot is two points across (three and up on a very tall window, so the screen never
 // passes 800 dots high); on a window too small for 640 x 412 dots at that size, the dots shrink until they fit. The

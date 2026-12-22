@@ -234,8 +234,6 @@ function drawAll(ts) {
     if (bigOver()) wide(elOn() ? drawElastiBig : drawBig); else if (arrange) wide(drawArrange); else wide(drawSession);
     if (!covered) drawBottom();
     drawKeys();
-    fxWatchSend();                                      // the basics' panels drawn this frame: only they are asked for
-    feverTick(); lightTick(); zoeTick();                                        // (and FEVER DREAM moves one step a frame, however many pictures of it there were)
     drawEdit();                                         // a name being typed lies over whatever it names, the lower part too
     g.restore();
     originTo(0); W = FW;
@@ -244,6 +242,9 @@ function drawAll(ts) {
     drawMenu();
     drawStatus();
   }
+  if (boot) return;
+  fxWatchSend();                                        // the pictures drawn this frame, a phone's too (792): only they are asked for
+  feverTick(); lightTick(); zoeTick();                  // (and FEVER DREAM moves one step a frame, however many pictures of it there were)
 }
 // The screen fills the window. A dot is two points across (three and up on a very tall window, so the screen never
 // passes 800 dots high); on a window too small for 640 x 412 dots at that size, the dots shrink until they fit. The
