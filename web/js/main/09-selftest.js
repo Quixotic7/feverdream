@@ -4940,6 +4940,88 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const r = { box: BWID + " x " + h + " dots", view, helps: Object.keys(HELP.devices || {}).length, over };
     window.fdSelfTest.helpFitResult = r; console.log("help fit", JSON.stringify(r)); return r;
   },
+  // BRACKISH's rack (docs/M0-AUDIT.md 757; docs/BRACKISH-SPEC.md 6.7): the ear, the tank's corner, its water and the whole tank dragged, by mouse and by
+  // finger, and a tilt that springs back; DICE, NUDGE, UNDO and KEEP pressed, and with a step chosen DICE, NUDGE and UNDO locked on it and taken off; the
+  // step's sign and its words; what a step throws shown on the knobs, and kept; the keys 1 to 0; two tanks held by two fingers, and one slid up on;
+  // less movement; and nothing drawn or asked of the engine once it is scrolled out of sight. -> fdSelfTest.brack757Result
+  brack757: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 5000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(30); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const T = 1, C = 5, ev = (type, x, y, id = 1) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: id, pointerType: id > 1 ? "touch" : "mouse", isPrimary: id < 3, bubbles: true })); };
+    const press = (h, id) => { const x = h.x + (h.w >> 1), y = h.y + (h.h >> 1); ev("pointermove", x, y, id); frame1(); ev("pointerdown", x, y, id); frame1(); ev("pointerup", x, y, id); frame1(); };
+    const key = (k, up) => dispatchEvent(new KeyboardEvent(up ? "keyup" : "keydown", { key: k, bubbles: true }));
+    const own = (id) => { const d = find(model.tracks[T].devices, "src"), v = d.p[id]; return v === undefined ? CAT.byType.get(d.type).par.get(id).def : v; }, blob = () => { const b = find(model.tracks[T].devices, "src").blob || []; return (b[0] | 0) + "," + (b[1] | 0); };
+    const hitOf = (w) => hits.find((h) => (h.tip || "").split("\n")[0] === w), stepHit = (n) => hits.find((h) => (h.tip || "").startsWith("Step " + n + ": ")), tank = () => hits.find((h) => h.bkTank), tkey = (i) => hits.find((h) => h.bk8 === i);
+    const locks = () => (clipOf(model, T, C).locks || []).filter((l) => l[2] === BKP.ONHIT).map((l) => l[0] + ":" + l[3]).join(), sees = () => { const r = devRects.find((d) => d.kind === "sound"); scrollX = Math.max(0, r.x + scrollX - BWID - 26); frame1(); };
+    const dots = (h) => { const k = cv.width / FW; return [...pix(Math.round(h.x * k), Math.round(h.y * k), Math.round(h.w * k), Math.round(h.h * k)).data].reduce((a, v, i) => (a * 31 + v * (i % 4 !== 3)) | 0, 7); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    setArrange(false); ui.tab = 0; ui.keys = false; bigKey = ""; menu = null; select(T, C); mouse = { x: 2, y: H - 2 };
+    send("w_tracktype", T, 0, 1); send("w_engine", T, 12, 0); await till(() => isBrackish(T) && par.get(BKP.ONHIT)); send("w_toggle", T, C, 8, 60); await till(() => clipOf(model, T, C).notes && clipOf(model, T, C).notes.length === 1); select(T, C); await wait(300); frame1(); sees();      // (a clip of its own, with a note on step 9: one with nothing in it does not stay chosen)
+    out.shown = await till(() => !!tank() && !!bk.V); if (!out.shown) { out.ok = false; out.not = "shown"; return window.fdSelfTest.brack757Result = out; }
+    out.asked = fxSent.includes("[" + BK_SLOT + ",0]");
+    // ---- a hand on the tank. Each drag from where the handle is drawn; dx, dy in dots
+    const drag1 = async (what, dx, dy, id) => {
+      frame1(); const h = tank(), G = bk.trail[bk.trail.length - 1], q = what === "ear" ? G.ear : what === "corner" ? G.corner : what === "surf" ? G.surf : [G.ear[0] > 90 ? 40 : 110, 100], x = h.x + q[0], y = h.y + q[1];
+      ev("pointermove", x, y, id); frame1(); ev("pointerdown", x, y, id); const kind = bk.hand && bk.hand.kind; frame1(); await wait(90); const down = bk.down.size;
+      for (let k = 1; k <= 6; k++) { ev("pointermove", x + dx * k / 6, y + dy * k / 6, id); frame1(); }
+      await wait(220); const mid = [BKP.EARX, BKP.EARY, BKP.SHAPE, BKP.WATER, BKP.TILT].map((i) => own(i)); ev("pointerup", x + dx, y + dy, id); frame1(); await wait(260); frame1();
+      return { kind, down, up: bk.down.size, mid };
+    };
+    for (const [nm, id] of [["mouse", 1], ["finger", 7]]) {
+      send("w_engine", T, 12, 0); await wait(350); frame1();
+      const at0 = [BKP.EARX, BKP.EARY, BKP.SHAPE, BKP.WATER, BKP.TILT].map((i) => own(i)), rel = (a, i) => Math.sign(Math.round((a.mid[i] - at0[i]) * 200));
+      const e = await drag1("ear", -24, 14, id); out[nm + "Ear"] = e.kind === "ear" && rel(e, 0) < 0 && rel(e, 1) < 0 && e.down === 1 && e.up === 0;
+      send("w_engine", T, 12, 0); await wait(350); const c = await drag1("corner", 22, 0, id); out[nm + "Shape"] = c.kind === "shape" && rel(c, 2) > 0 && e.up === 0;
+      send("w_engine", T, 12, 0); await wait(350); const w = await drag1("surf", 0, -14, id); out[nm + "Water"] = w.kind === "water" && rel(w, 3) > 0 && Math.abs(w.mid[4] - at0[4]) < 1e-6;
+      send("w_engine", T, 12, 0); await wait(350); const t = await drag1("tank", 34, 3, id); out[nm + "Tilt"] = t.kind === "tap" && rel(t, 4) > 0; out[nm + "Springs"] = await till(() => Math.abs(own(BKP.TILT) - at0[4]) < 1e-6);
+      if (!out[nm + "Ear"] || !out[nm + "Shape"] || !out[nm + "Water"] || !out[nm + "Tilt"]) out[nm + "Saw"] = { at0, e, c, w, t };
+    }
+    { send("w_engine", T, 12, 0); await wait(900); frame1(); const p0 = JSON.stringify(find(model.tracks[T].devices, "src").p || {}), h = tank(); ev("pointermove", h.x + 40, h.y + 100); frame1(); ev("pointerdown", h.x + 40, h.y + 100); await wait(200); frame1(); out.taps = bk.V.views[bk.V.front].held && bk.V.views[bk.V.front].loud > 0.02; ev("pointerup", h.x + 40, h.y + 100); await wait(200); frame1(); out.lets = !bk.V.views.some((v) => v.held) && JSON.stringify(find(model.tracks[T].devices, "src").p || {}) === p0;
+      out.told = /^Tank [1-8], [A-G]#?-?\d\. Swing, goldfish$/.test(tank().tip); }
+    // ---- the four blocks, with no step chosen
+    { const b0 = blob(); press(hitOf("KEEP")); await wait(200); out.keepDark = blob() === b0 && !bkCan("keep");
+      press(hitOf("DICE")); out.dice = await till(() => blob() !== b0 && /^\d+,0$/.test(blob())); out.diceSaid = await till(() => new RegExp("^Dice, " + (parseInt(blob(), 10) - 1) + "\\. [A-Z][a-z ]+(, [a-z]+)?$").test(heard())); out.name = bkName(T) === "DICE " + (parseInt(blob(), 10) - 1); out.strikes = await till(() => bk.V.views.some((v) => v.loud > 0.005), 1500);
+      const v1 = JSON.stringify(find(model.tracks[T].devices, "src").p); press(hitOf("NUDGE")); out.nudge = await till(() => /,1$/.test(blob())) && JSON.stringify(find(model.tracks[T].devices, "src").p) !== v1; out.nudgeSaid = await till(() => /^\d+ values? moved a little$/.test(heard())); out.plus = / \+1$/.test(bkName(T));
+      press(hitOf("UNDO")); out.undo = await till(() => /,0$/.test(blob())) && JSON.stringify(find(model.tracks[T].devices, "src").p) === v1; out.undoSaid = await till(() => heard() === "Undone"); }
+    // ---- with step 5 chosen: what it does when it plays, on and off; its sign, dark on a step with a note; its words; and a tank dragged makes no sound
+    lockStep = 4; lockSet.clear(); lockSet.add(4); frame1(); { const b1 = blob(), blank = dots(stepHit(5));
+      for (const [k, , , n] of BK_ACTS.slice(0, 3)) { const W1 = k.toUpperCase(); press(hitOf(W1)); out[k + "Lock"] = await till(() => locks() === "4:" + n) && heard() === "Step 5 now does " + k; mouse = { x: 2, y: H - 2 }; frame1(); frame1();
+        out[k + "Sign"] = dots(stepHit(5)) !== blank && stepHit(5).tip.split("\n")[0] === "Step 5: empty, " + BK_DOES[n]; press(hitOf(W1)); out[k + "Off"] = await till(() => locks() === "") && heard() === W1[0] + k.slice(1) + " taken off step 5"; mouse = { x: 2, y: H - 2 }; frame1(); frame1(); out[k + "Gone"] = dots(stepHit(5)) === blank && stepHit(5).tip.startsWith("Step 5: empty\n"); }
+      out.noKeep = !bkCan("keep"); press(hitOf("KEEP")); await wait(150); out.untouched = blob() === b1;
+      const w = await drag1("surf", 0, -12, 1); out.lockQuiet = w.down === 0 && (clipOf(model, T, C).locks || []).some((l) => l[0] === 4 && l[2] === BKP.WATER) && stepHit(5).tip.includes(", locks Water"); }
+    send("w_lockdel", T, C, 4, 0, -1); lockStep = -1; lockSet.clear(); await wait(200); frame1();
+    // ---- a step that throws the dice: the knobs, the name and KEEP show what is heard, the project keeps what it had until KEEP
+    { send("w_engine", T, 12, 0); await wait(300); const d = find(model.tracks[T].devices, "src"), b2 = blob(), p2 = JSON.stringify(d.p || {}); send("w_toggle", T, C, 0, 60); send("w_lockput", T, C, 0, d.id, BKP.ONHIT, 2); await till(() => locks() === "0:2"); send("w_launch", T, C); send("w_play", 1);
+      out.thrown = await till(() => bk.V && bk.V.thrown); frame1(); const same = () => [0, 5, 8, 17].every((i) => { const p = par.get(i); return Math.abs(p.v * (p.kind === 0 ? 1 : p.max - p.min) + (p.kind === 0 ? 0 : p.min) - bk.V.val[i]) < 1e-3 && p.text === wordsOf(CAT, p.q, bk.V.val[i]); });
+      out.shows = same() && [0, 5, 8, 17].some((i) => Math.abs(bk.V.val[i] - own(i)) > 0.01) && blob() === b2 && JSON.stringify(find(model.tracks[T].devices, "src").p || {}) === p2; out.thrownName = bkName(T) === "DICE " + (bk.V.side - 1); out.moves = !!bk.act && bk.act.k === "dice";
+      send("w_clipop", T, C, 0); await wait(80); frame1(); const side = bk.V.side; out.canKeep = bkCan("keep"); press(hitOf("KEEP")); out.keep = await till(() => (parseInt(blob(), 10) === side)) && await till(() => heard() === "Dice " + (side - 1) + " kept"); out.keepSaid = heard();
+      send("w_play", 0); await till(() => !(S.state[0] > 0)); await wait(300); }
+    // ---- the computer's keys: 1 to 8 strike the tanks, 9 nudges, 0 throws
+    { send("w_engine", T, 12, 0); await wait(1500); frame1(); const seen = []; for (let i = 0; i < 8; i++) { key(String(i + 1)); await wait(110); frame1(); seen.push(bk.V.views.map((v, j) => (v.held ? j + 1 : "")).join("")); key(String(i + 1), true); await wait(70); frame1(); }
+      out.digits = seen.join() === "1,2,3,4,5,6,7,8" && !bk.V.views.some((v) => v.held) && bk.down.size === 0; if (!out.digits) out.digitsSaw = seen.join(); const b3 = blob(); key("9"); key("9", true); out.nine = await till(() => blob() !== b3); const b4 = blob(); key("0"); key("0", true); out.zero = await till(() => blob() !== b4 && !/^0,/.test(blob()));
+      const b5 = blob(); selectStrip(0); await wait(150); frame1(); out.strip = true; for (const k of ["3", "8", "9", "0"]) { say("STRIP757"); key(k); await wait(60); key(k, true); out.strip = out.strip && /PLAYS NO NOTES/.test(heard()) && bk.down.size === 0; } await wait(200); out.strip = out.strip && blob() === b5; showMaster = false; strip = -1; select(T, C); frame1(); sees(); }     // (a return shown: the track behind it is not played)
+    // ---- two tanks held by two fingers, let go one by one; and a finger slid up presses harder
+    { send("w_engine", T, 12, 0); await wait(900); frame1(); const a = tkey(1), b = tkey(4), ax = a.x + 8, ay = a.y + 12, bx = b.x + 8, sent = [], post = node.port.postMessage; node.port.postMessage = function (m, x) { if (m && m.name === "EXPR") sent.push(m.k.a + ":" + +m.k.v.toFixed(2)); return post.call(this, m, x); };
+      const held1 = () => bk.V.views.map((v, j) => (v.held ? j + 1 : "")).join("");
+      try { ev("pointermove", ax, ay, 71); frame1(); ev("pointerdown", ax, ay, 71); await wait(150); frame1(); ev("pointerdown", bx, ay, 72); await wait(150); frame1(); out.two = held1() === "25" && cmdFinger < 0 && !two;
+        ev("pointermove", bx, ay - 43, 72); out.slides = sent[sent.length - 1] === "3:0.5"; ev("pointerup", bx, ay - 43, 72); await wait(150); frame1(); out.one = held1() === "2"; ev("pointerup", ax, ay, 71); await wait(150); frame1(); out.none = held1() === "" && sent[sent.length - 1] === "3:0" && fingers.size === 0 && bk.fingers.size === 0; out.slid = sent.join();
+      } finally { node.port.postMessage = post; } lastPtr = "mouse"; }
+    // ---- less movement: the same moment of the engine, a second later, is the same picture; and without it, not
+    { const r = tank(), V = bk.V, was = bkCalm, at0 = now, two1 = () => { const a = []; for (const s of [5000, 6170]) { now = s; bkPicture(r.x, r.y, r.w, r.h, 46, 7, V, "#2cc6d2"); a.push([...bkCv.getContext("2d").getImageData(0, 0, r.w, r.h).data].reduce((x, v) => (x * 31 + v) | 0, 7)); } return a[0] === a[1]; };
+      try { bkCalm = true; out.calm = two1(); bkCalm = false; out.lively = !two1(); } finally { bkCalm = was; now = at0; bk.trail = []; } frame1(); }
+    // ---- scrolled out of sight: not drawn, and its picture not asked for
+    { for (let i = 0; i < 4; i++) send("w_insert", T, i, 1 + i); await wait(400); frame1(); const s0 = scrollX, r = devRects.find((d) => d.kind === "sound"); scrollX = r.x + r.w + scrollX - BWID; frame1(); frame1(); const at1 = bk.at; await wait(120); frame1(); const r2 = devRects.find((d) => d.kind === "sound"); out.away = r2.x + r2.w <= BWID + 1 ? !tank() && bk.at === at1 && !fxSent.includes("[" + BK_SLOT + ",") : "not scrolled: " + (r2.x + r2.w) + " of " + BWID; scrollX = s0; frame1(); for (let i = 3; i >= 0; i--) send("w_insert", T, i, 0); await wait(200); out.back = await till(() => !!tank() && fxSent.includes("[" + BK_SLOT + ",")); }
+    // ---- no word cut: its 17 sounds and 40 throws, each drawn
+    { const cut = new Set(), wide = new Set(), full = fitv, look = () => { const n0 = fitCut; fitCut = []; try { drawBrackish(BWID + 30, SY); for (const c of fitCut) cut.add(c); } finally { fitCut = n0; } };
+      for (let i = 0; i < 17; i++) { send("w_engine", T, 12, i); await wait(60); frame1(); look(); } for (let i = 0; i < 40; i++) { send("w_instact", T, 2, i * 25); await wait(50); frame1(); look(); } frame1(); out.cut = [...cut].join(" "); out.labels = !out.cut; }
+    send("w_engine", T, 0, 0); await wait(300);
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["shown", "asked", ...["mouse", "finger"].flatMap((q) => ["Ear", "Shape", "Water", "Tilt", "Springs"].map((w) => q + w)), "taps", "lets", "told", "keepDark", "dice", "diceSaid", "name", "strikes", "nudge", "nudgeSaid", "plus", "undo", "undoSaid",
+      ...["dice", "nudge", "undo"].flatMap((q) => ["Lock", "Sign", "Off", "Gone"].map((w) => q + w)), "noKeep", "untouched", "lockQuiet", "thrown", "shows", "thrownName", "moves", "canKeep", "keep", "digits", "nine", "zero", "strip", "two", "slides", "one", "none", "calm", "lively", "away", "back", "labels"];
+    out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.brack757Result = out; console.log("BRACKISH'S RACK page check", JSON.stringify(out));
+    return out;
+  },
   // STRUM (docs/DEVICES-PLAN.md 11.4; what mock-ups 14 and 15 promise): a chord key frets its chord; keys 1 to 7 too;
   // a drag across the strings strums them and a click plucks one; in the large view a finger dragged along the neck
   // moves to that fret and the shape is kept as the person's own
@@ -5562,7 +5644,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

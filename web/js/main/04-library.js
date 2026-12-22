@@ -500,7 +500,7 @@ function answered(a) {
   const i = proj.landWaits.findIndex((q) => q.id === a.id);
   if (p.f === "w_audiolay") layAnswer(a);
   if (p.f === "w_arrlay" || p.f === "w_arredit" || p.f === "w_arrnew") arrPickAnswer(a);
-  doneAnswer(a);
+  doneAnswer(a); bkAnswer(a);
   pending.delete(a.id);
   const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
   if (bk) { if (a.ok) bk.ans = a; else baked = null; }

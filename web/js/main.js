@@ -13,6 +13,7 @@ import { FEVER_ARTS, FEVER_PALS, feverFrame, feverReady, feverScene, feverState,
 import { lightFrame, lightLook, lightState, lightTick } from "./lighthouse.js";
 import { zoeFrame, zoeLook, zoeState, zoeSwatch, zoeTick } from "./zoetrope.js";
 import { ZOE_LOOPS } from "./zoetab.js";
+import { BK_SLOT, STEPSIGN, actIcon as bkIcon, beats as bkBeats, bkRead, little as bkLittle, tank as bkTank } from "./brackish.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words as wordsOf } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
 import { Fm1Relay } from "./fm1relay.js";
@@ -2023,6 +2024,7 @@ async function run() {
       recLostWatch();                                   // notes that could not be recorded, their track full (617)
       kitWatch();                                       // a kit heard: its take-off answered, or taken off by an undo (359)
       landWatch();                                      // a clip pasted or moved onto another track: its words, with what did not fit (366)
+      bkSay();                                          // a BRACKISH's dice, a nudge, one taken back or kept (757)
       doneWatch(); arrPickWatch();                                   // an item just laid or copied: its clip shown below (582)
       soundLandWatch();                                 // a sound let go on an audio track: its clip made, or asked for again (565)
       bakeWatch(); padBakeWatch(); grabWatch(); kitTryWatch();
@@ -2972,7 +2974,7 @@ function answered(a) {
   const i = proj.landWaits.findIndex((q) => q.id === a.id);
   if (p.f === "w_audiolay") layAnswer(a);
   if (p.f === "w_arrlay" || p.f === "w_arredit" || p.f === "w_arrnew") arrPickAnswer(a);
-  doneAnswer(a);
+  doneAnswer(a); bkAnswer(a);
   pending.delete(a.id);
   const bk = baked && p.f === "w_bake" && (baked.id == null || baked.id === a.id) ? baked : null;      // (a bake's own answer)
   if (bk) { if (a.ok) bk.ans = a; else baked = null; }
@@ -13027,6 +13029,88 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     const r = { box: BWID + " x " + h + " dots", view, helps: Object.keys(HELP.devices || {}).length, over };
     window.fdSelfTest.helpFitResult = r; console.log("help fit", JSON.stringify(r)); return r;
   },
+  // BRACKISH's rack (docs/M0-AUDIT.md 757; docs/BRACKISH-SPEC.md 6.7): the ear, the tank's corner, its water and the whole tank dragged, by mouse and by
+  // finger, and a tilt that springs back; DICE, NUDGE, UNDO and KEEP pressed, and with a step chosen DICE, NUDGE and UNDO locked on it and taken off; the
+  // step's sign and its words; what a step throws shown on the knobs, and kept; the keys 1 to 0; two tanks held by two fingers, and one slid up on;
+  // less movement; and nothing drawn or asked of the engine once it is scrolled out of sight. -> fdSelfTest.brack757Result
+  brack757: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 5000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(30); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const T = 1, C = 5, ev = (type, x, y, id = 1) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: id, pointerType: id > 1 ? "touch" : "mouse", isPrimary: id < 3, bubbles: true })); };
+    const press = (h, id) => { const x = h.x + (h.w >> 1), y = h.y + (h.h >> 1); ev("pointermove", x, y, id); frame1(); ev("pointerdown", x, y, id); frame1(); ev("pointerup", x, y, id); frame1(); };
+    const key = (k, up) => dispatchEvent(new KeyboardEvent(up ? "keyup" : "keydown", { key: k, bubbles: true }));
+    const own = (id) => { const d = find(model.tracks[T].devices, "src"), v = d.p[id]; return v === undefined ? CAT.byType.get(d.type).par.get(id).def : v; }, blob = () => { const b = find(model.tracks[T].devices, "src").blob || []; return (b[0] | 0) + "," + (b[1] | 0); };
+    const hitOf = (w) => hits.find((h) => (h.tip || "").split("\n")[0] === w), stepHit = (n) => hits.find((h) => (h.tip || "").startsWith("Step " + n + ": ")), tank = () => hits.find((h) => h.bkTank), tkey = (i) => hits.find((h) => h.bk8 === i);
+    const locks = () => (clipOf(model, T, C).locks || []).filter((l) => l[2] === BKP.ONHIT).map((l) => l[0] + ":" + l[3]).join(), sees = () => { const r = devRects.find((d) => d.kind === "sound"); scrollX = Math.max(0, r.x + scrollX - BWID - 26); frame1(); };
+    const dots = (h) => { const k = cv.width / FW; return [...pix(Math.round(h.x * k), Math.round(h.y * k), Math.round(h.w * k), Math.round(h.h * k)).data].reduce((a, v, i) => (a * 31 + v * (i % 4 !== 3)) | 0, 7); };
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    setArrange(false); ui.tab = 0; ui.keys = false; bigKey = ""; menu = null; select(T, C); mouse = { x: 2, y: H - 2 };
+    send("w_tracktype", T, 0, 1); send("w_engine", T, 12, 0); await till(() => isBrackish(T) && par.get(BKP.ONHIT)); send("w_toggle", T, C, 8, 60); await till(() => clipOf(model, T, C).notes && clipOf(model, T, C).notes.length === 1); select(T, C); await wait(300); frame1(); sees();      // (a clip of its own, with a note on step 9: one with nothing in it does not stay chosen)
+    out.shown = await till(() => !!tank() && !!bk.V); if (!out.shown) { out.ok = false; out.not = "shown"; return window.fdSelfTest.brack757Result = out; }
+    out.asked = fxSent.includes("[" + BK_SLOT + ",0]");
+    // ---- a hand on the tank. Each drag from where the handle is drawn; dx, dy in dots
+    const drag1 = async (what, dx, dy, id) => {
+      frame1(); const h = tank(), G = bk.trail[bk.trail.length - 1], q = what === "ear" ? G.ear : what === "corner" ? G.corner : what === "surf" ? G.surf : [G.ear[0] > 90 ? 40 : 110, 100], x = h.x + q[0], y = h.y + q[1];
+      ev("pointermove", x, y, id); frame1(); ev("pointerdown", x, y, id); const kind = bk.hand && bk.hand.kind; frame1(); await wait(90); const down = bk.down.size;
+      for (let k = 1; k <= 6; k++) { ev("pointermove", x + dx * k / 6, y + dy * k / 6, id); frame1(); }
+      await wait(220); const mid = [BKP.EARX, BKP.EARY, BKP.SHAPE, BKP.WATER, BKP.TILT].map((i) => own(i)); ev("pointerup", x + dx, y + dy, id); frame1(); await wait(260); frame1();
+      return { kind, down, up: bk.down.size, mid };
+    };
+    for (const [nm, id] of [["mouse", 1], ["finger", 7]]) {
+      send("w_engine", T, 12, 0); await wait(350); frame1();
+      const at0 = [BKP.EARX, BKP.EARY, BKP.SHAPE, BKP.WATER, BKP.TILT].map((i) => own(i)), rel = (a, i) => Math.sign(Math.round((a.mid[i] - at0[i]) * 200));
+      const e = await drag1("ear", -24, 14, id); out[nm + "Ear"] = e.kind === "ear" && rel(e, 0) < 0 && rel(e, 1) < 0 && e.down === 1 && e.up === 0;
+      send("w_engine", T, 12, 0); await wait(350); const c = await drag1("corner", 22, 0, id); out[nm + "Shape"] = c.kind === "shape" && rel(c, 2) > 0 && e.up === 0;
+      send("w_engine", T, 12, 0); await wait(350); const w = await drag1("surf", 0, -14, id); out[nm + "Water"] = w.kind === "water" && rel(w, 3) > 0 && Math.abs(w.mid[4] - at0[4]) < 1e-6;
+      send("w_engine", T, 12, 0); await wait(350); const t = await drag1("tank", 34, 3, id); out[nm + "Tilt"] = t.kind === "tap" && rel(t, 4) > 0; out[nm + "Springs"] = await till(() => Math.abs(own(BKP.TILT) - at0[4]) < 1e-6);
+      if (!out[nm + "Ear"] || !out[nm + "Shape"] || !out[nm + "Water"] || !out[nm + "Tilt"]) out[nm + "Saw"] = { at0, e, c, w, t };
+    }
+    { send("w_engine", T, 12, 0); await wait(900); frame1(); const p0 = JSON.stringify(find(model.tracks[T].devices, "src").p || {}), h = tank(); ev("pointermove", h.x + 40, h.y + 100); frame1(); ev("pointerdown", h.x + 40, h.y + 100); await wait(200); frame1(); out.taps = bk.V.views[bk.V.front].held && bk.V.views[bk.V.front].loud > 0.02; ev("pointerup", h.x + 40, h.y + 100); await wait(200); frame1(); out.lets = !bk.V.views.some((v) => v.held) && JSON.stringify(find(model.tracks[T].devices, "src").p || {}) === p0;
+      out.told = /^Tank [1-8], [A-G]#?-?\d\. Swing, goldfish$/.test(tank().tip); }
+    // ---- the four blocks, with no step chosen
+    { const b0 = blob(); press(hitOf("KEEP")); await wait(200); out.keepDark = blob() === b0 && !bkCan("keep");
+      press(hitOf("DICE")); out.dice = await till(() => blob() !== b0 && /^\d+,0$/.test(blob())); out.diceSaid = await till(() => new RegExp("^Dice, " + (parseInt(blob(), 10) - 1) + "\\. [A-Z][a-z ]+(, [a-z]+)?$").test(heard())); out.name = bkName(T) === "DICE " + (parseInt(blob(), 10) - 1); out.strikes = await till(() => bk.V.views.some((v) => v.loud > 0.005), 1500);
+      const v1 = JSON.stringify(find(model.tracks[T].devices, "src").p); press(hitOf("NUDGE")); out.nudge = await till(() => /,1$/.test(blob())) && JSON.stringify(find(model.tracks[T].devices, "src").p) !== v1; out.nudgeSaid = await till(() => /^\d+ values? moved a little$/.test(heard())); out.plus = / \+1$/.test(bkName(T));
+      press(hitOf("UNDO")); out.undo = await till(() => /,0$/.test(blob())) && JSON.stringify(find(model.tracks[T].devices, "src").p) === v1; out.undoSaid = await till(() => heard() === "Undone"); }
+    // ---- with step 5 chosen: what it does when it plays, on and off; its sign, dark on a step with a note; its words; and a tank dragged makes no sound
+    lockStep = 4; lockSet.clear(); lockSet.add(4); frame1(); { const b1 = blob(), blank = dots(stepHit(5));
+      for (const [k, , , n] of BK_ACTS.slice(0, 3)) { const W1 = k.toUpperCase(); press(hitOf(W1)); out[k + "Lock"] = await till(() => locks() === "4:" + n) && heard() === "Step 5 now does " + k; mouse = { x: 2, y: H - 2 }; frame1(); frame1();
+        out[k + "Sign"] = dots(stepHit(5)) !== blank && stepHit(5).tip.split("\n")[0] === "Step 5: empty, " + BK_DOES[n]; press(hitOf(W1)); out[k + "Off"] = await till(() => locks() === "") && heard() === W1[0] + k.slice(1) + " taken off step 5"; mouse = { x: 2, y: H - 2 }; frame1(); frame1(); out[k + "Gone"] = dots(stepHit(5)) === blank && stepHit(5).tip.startsWith("Step 5: empty\n"); }
+      out.noKeep = !bkCan("keep"); press(hitOf("KEEP")); await wait(150); out.untouched = blob() === b1;
+      const w = await drag1("surf", 0, -12, 1); out.lockQuiet = w.down === 0 && (clipOf(model, T, C).locks || []).some((l) => l[0] === 4 && l[2] === BKP.WATER) && stepHit(5).tip.includes(", locks Water"); }
+    send("w_lockdel", T, C, 4, 0, -1); lockStep = -1; lockSet.clear(); await wait(200); frame1();
+    // ---- a step that throws the dice: the knobs, the name and KEEP show what is heard, the project keeps what it had until KEEP
+    { send("w_engine", T, 12, 0); await wait(300); const d = find(model.tracks[T].devices, "src"), b2 = blob(), p2 = JSON.stringify(d.p || {}); send("w_toggle", T, C, 0, 60); send("w_lockput", T, C, 0, d.id, BKP.ONHIT, 2); await till(() => locks() === "0:2"); send("w_launch", T, C); send("w_play", 1);
+      out.thrown = await till(() => bk.V && bk.V.thrown); frame1(); const same = () => [0, 5, 8, 17].every((i) => { const p = par.get(i); return Math.abs(p.v * (p.kind === 0 ? 1 : p.max - p.min) + (p.kind === 0 ? 0 : p.min) - bk.V.val[i]) < 1e-3 && p.text === wordsOf(CAT, p.q, bk.V.val[i]); });
+      out.shows = same() && [0, 5, 8, 17].some((i) => Math.abs(bk.V.val[i] - own(i)) > 0.01) && blob() === b2 && JSON.stringify(find(model.tracks[T].devices, "src").p || {}) === p2; out.thrownName = bkName(T) === "DICE " + (bk.V.side - 1); out.moves = !!bk.act && bk.act.k === "dice";
+      send("w_clipop", T, C, 0); await wait(80); frame1(); const side = bk.V.side; out.canKeep = bkCan("keep"); press(hitOf("KEEP")); out.keep = await till(() => (parseInt(blob(), 10) === side)) && await till(() => heard() === "Dice " + (side - 1) + " kept"); out.keepSaid = heard();
+      send("w_play", 0); await till(() => !(S.state[0] > 0)); await wait(300); }
+    // ---- the computer's keys: 1 to 8 strike the tanks, 9 nudges, 0 throws
+    { send("w_engine", T, 12, 0); await wait(1500); frame1(); const seen = []; for (let i = 0; i < 8; i++) { key(String(i + 1)); await wait(110); frame1(); seen.push(bk.V.views.map((v, j) => (v.held ? j + 1 : "")).join("")); key(String(i + 1), true); await wait(70); frame1(); }
+      out.digits = seen.join() === "1,2,3,4,5,6,7,8" && !bk.V.views.some((v) => v.held) && bk.down.size === 0; if (!out.digits) out.digitsSaw = seen.join(); const b3 = blob(); key("9"); key("9", true); out.nine = await till(() => blob() !== b3); const b4 = blob(); key("0"); key("0", true); out.zero = await till(() => blob() !== b4 && !/^0,/.test(blob()));
+      const b5 = blob(); selectStrip(0); await wait(150); frame1(); out.strip = true; for (const k of ["3", "8", "9", "0"]) { say("STRIP757"); key(k); await wait(60); key(k, true); out.strip = out.strip && /PLAYS NO NOTES/.test(heard()) && bk.down.size === 0; } await wait(200); out.strip = out.strip && blob() === b5; showMaster = false; strip = -1; select(T, C); frame1(); sees(); }     // (a return shown: the track behind it is not played)
+    // ---- two tanks held by two fingers, let go one by one; and a finger slid up presses harder
+    { send("w_engine", T, 12, 0); await wait(900); frame1(); const a = tkey(1), b = tkey(4), ax = a.x + 8, ay = a.y + 12, bx = b.x + 8, sent = [], post = node.port.postMessage; node.port.postMessage = function (m, x) { if (m && m.name === "EXPR") sent.push(m.k.a + ":" + +m.k.v.toFixed(2)); return post.call(this, m, x); };
+      const held1 = () => bk.V.views.map((v, j) => (v.held ? j + 1 : "")).join("");
+      try { ev("pointermove", ax, ay, 71); frame1(); ev("pointerdown", ax, ay, 71); await wait(150); frame1(); ev("pointerdown", bx, ay, 72); await wait(150); frame1(); out.two = held1() === "25" && cmdFinger < 0 && !two;
+        ev("pointermove", bx, ay - 43, 72); out.slides = sent[sent.length - 1] === "3:0.5"; ev("pointerup", bx, ay - 43, 72); await wait(150); frame1(); out.one = held1() === "2"; ev("pointerup", ax, ay, 71); await wait(150); frame1(); out.none = held1() === "" && sent[sent.length - 1] === "3:0" && fingers.size === 0 && bk.fingers.size === 0; out.slid = sent.join();
+      } finally { node.port.postMessage = post; } lastPtr = "mouse"; }
+    // ---- less movement: the same moment of the engine, a second later, is the same picture; and without it, not
+    { const r = tank(), V = bk.V, was = bkCalm, at0 = now, two1 = () => { const a = []; for (const s of [5000, 6170]) { now = s; bkPicture(r.x, r.y, r.w, r.h, 46, 7, V, "#2cc6d2"); a.push([...bkCv.getContext("2d").getImageData(0, 0, r.w, r.h).data].reduce((x, v) => (x * 31 + v) | 0, 7)); } return a[0] === a[1]; };
+      try { bkCalm = true; out.calm = two1(); bkCalm = false; out.lively = !two1(); } finally { bkCalm = was; now = at0; bk.trail = []; } frame1(); }
+    // ---- scrolled out of sight: not drawn, and its picture not asked for
+    { for (let i = 0; i < 4; i++) send("w_insert", T, i, 1 + i); await wait(400); frame1(); const s0 = scrollX, r = devRects.find((d) => d.kind === "sound"); scrollX = r.x + r.w + scrollX - BWID; frame1(); frame1(); const at1 = bk.at; await wait(120); frame1(); const r2 = devRects.find((d) => d.kind === "sound"); out.away = r2.x + r2.w <= BWID + 1 ? !tank() && bk.at === at1 && !fxSent.includes("[" + BK_SLOT + ",") : "not scrolled: " + (r2.x + r2.w) + " of " + BWID; scrollX = s0; frame1(); for (let i = 3; i >= 0; i--) send("w_insert", T, i, 0); await wait(200); out.back = await till(() => !!tank() && fxSent.includes("[" + BK_SLOT + ",")); }
+    // ---- no word cut: its 17 sounds and 40 throws, each drawn
+    { const cut = new Set(), wide = new Set(), full = fitv, look = () => { const n0 = fitCut; fitCut = []; try { drawBrackish(BWID + 30, SY); for (const c of fitCut) cut.add(c); } finally { fitCut = n0; } };
+      for (let i = 0; i < 17; i++) { send("w_engine", T, 12, i); await wait(60); frame1(); look(); } for (let i = 0; i < 40; i++) { send("w_instact", T, 2, i * 25); await wait(50); frame1(); look(); } frame1(); out.cut = [...cut].join(" "); out.labels = !out.cut; }
+    send("w_engine", T, 0, 0); await wait(300);
+    projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["shown", "asked", ...["mouse", "finger"].flatMap((q) => ["Ear", "Shape", "Water", "Tilt", "Springs"].map((w) => q + w)), "taps", "lets", "told", "keepDark", "dice", "diceSaid", "name", "strikes", "nudge", "nudgeSaid", "plus", "undo", "undoSaid",
+      ...["dice", "nudge", "undo"].flatMap((q) => ["Lock", "Sign", "Off", "Gone"].map((w) => q + w)), "noKeep", "untouched", "lockQuiet", "thrown", "shows", "thrownName", "moves", "canKeep", "keep", "digits", "nine", "zero", "strip", "two", "slides", "one", "none", "calm", "lively", "away", "back", "labels"];
+    out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.brack757Result = out; console.log("BRACKISH'S RACK page check", JSON.stringify(out));
+    return out;
+  },
   // STRUM (docs/DEVICES-PLAN.md 11.4; what mock-ups 14 and 15 promise): a chord key frets its chord; keys 1 to 7 too;
   // a drag across the strings strums them and a click plucks one; in the large view a finger dragged along the neck
   // moves to that fret and the shape is kept as the person's own
@@ -13649,7 +13733,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "strips"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "strips"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -14936,6 +15020,7 @@ const PANELS = {
   june: { w: 698, draw: (x, y) => drawJune(x, y) }, quartet: { w: 744, draw: (x, y) => drawQuartet(x, y) },
   waves: { w: 1128, draw: (x, y) => drawWaves(x, y) },
   strum: { w: 812, draw: (x, y) => drawStrum(x, y) },
+  brackish: { w: 752, draw: (x, y) => drawBrackish(x, y) },
   evil: { w: 829, draw: (x, y) => drawEvil(x, y) },
   monitor: { w: 146, draw: (x, y, dv, m) => drawMonitor(x, y, dv, m) }, transpose: { w: 96, draw: (x, y, dv, m) => drawTranspose(x, y, dv, m) },      // the MIDI effects (docs/DEVICES-PLAN.md 2.5, 2.6)
   scale: { w: 112, draw: (x, y, dv, m) => drawScale(x, y, dv, m) }, chance: { w: 96, draw: (x, y, dv, m) => drawChanceMfx(x, y, dv, m) },
@@ -19650,7 +19735,7 @@ function drawStrip() {
     if (dead) { dith(sx, y + 3, cw - 2, 24, "d12"); continue; }
     const pick = isx ? (add) => seqPick(s, add === true) : (add) => { lockPick(s, add === true); send("w_lockstep", sel.c, lockStep); if (lockSet.size > 1) say(lockWords() + " CHOSEN: A VALUE TURNED IS LOCKED ON EACH. ESCAPE LETS GO."); };
     const sn = on && !isx ? seqData(sel.t, sel.c).get(s) || [] : [];
-    const over = hit(sx, y + 3, cw - 2, 16, { tip: (isx ? "Step " + (s + 1) + " of " + SNAME[strip].toLowerCase() + ": " + (on ? "on" : "off") + (locks ? ", " + locks + (locks > 1 ? " locks" : " lock") : "") + "\n- Click: " + (on ? "off, its values and locks with it" : "on: its locks play for its length") + "\n- Hold: choose it. A knob of " + SNAME[strip].toLowerCase() + " turned is locked there\n- Right-click: menu" : "Step " + (s + 1) + ": " + (on ? (kit ? padLabel(row) : namesOf(sn.map((n) => n[2]))) : "empty") + "\n- Click: " + (on ? (kit ? "clear it, the pad's locks too" : "clear it, its values and locks too") : "the notes in hand go in") + (kit ? "" : ". Keys held: those")
+    const over = hit(sx, y + 3, cw - 2, 16, { tip: (isx ? "Step " + (s + 1) + " of " + SNAME[strip].toLowerCase() + ": " + (on ? "on" : "off") + (locks ? ", " + locks + (locks > 1 ? " locks" : " lock") : "") + "\n- Click: " + (on ? "off, its values and locks with it" : "on: its locks play for its length") + "\n- Hold: choose it. A knob of " + SNAME[strip].toLowerCase() + " turned is locked there\n- Right-click: menu" : "Step " + (s + 1) + ": " + (on ? (kit ? padLabel(row) : namesOf(sn.map((n) => n[2]))) : "empty") + (isx ? "" : bkStepWords(sel.t, sel.c, s)) + "\n- Click: " + (on ? (kit ? "clear it, the pad's locks too" : "clear it, its values and locks too") : "the notes in hand go in") + (kit ? "" : ". Keys held: those")
         + "\n- Hold: choose it. A key then adds or takes out its note\n- Right-click: menu"),
       click: () => { if (mods.shift || mods.cmd) pick(true); else stepClick(s); }, hold: () => pick(false), sweep: () => pick(true), menu: () => stepMenu(s) });
     const goneWords = gone ? ". " + gone + (gone > 1 ? " are" : " is") + " unresolved: " + (gone > 1 ? "their" : "its") + " device is gone. Undo brings it back" : "";
@@ -19659,7 +19744,8 @@ function drawStrip() {
     fillr(sx, y + 3, cw - 2, 15, on ? (s === play ? INK : c) : s === play ? DIM : k % 4 ? OFF : GREY);     // a block a step: its track's colour when on, white as the playhead passes
     if (me || over) box(sx, y + 3, cw - 2, 15, INK);
     text(sx + 3, y + 7, k + 1, on || s === play ? PAPER : k % 4 ? DIM : INK);
-    if (!kit && sn.length > 1) for (let i = 0; i < sn.length; i++) rect(sx + cw - 6, y + (sn.length > 4 ? 17 - i * 2 : 12 - i * 3), 2, sn.length > 4 ? 1 : 2, PAPER);     // a chord: a mark a note
+    const sg = !isx && bkStepSign(sel.t, sel.c, s, sx + Math.min(cw - 10, Math.max((cw - 9) >> 1, tw(String(k + 1)) + 5)), y + 7, on || s === play);      // what a BRACKISH's step does to its sound (757)
+    if (!kit && sn.length > 1 && !(sg && cw < 36)) for (let i = 0; i < sn.length; i++) rect(sx + cw - 6, y + (sn.length > 4 ? 17 - i * 2 : 12 - i * 3), 2, sn.length > 4 ? 1 : 2, PAPER);     // a chord: a mark a note
     fillr(sx, y + 20, cw - 2, 7, me ? INK : overTab ? GREY : WELL);      // under it, the tab that chooses the step for locking
     if (locks > gone) { const dx = sx + ((cw - 2) >> 1) - 2; rect(dx + 2, y + 21, 1, 5, me ? PAPER : INK); rect(dx + 1, y + 22, 3, 3, me ? PAPER : INK); rect(dx, y + 23, 5, 1, me ? PAPER : INK); }     // a lock: a white diamond
     if (gone) { rect(sx + cw - 8, y + 21, 5, 5, me ? PAPER : REC); rect(sx + cw - 6, y + 22, 1, 2, me ? c : PAPER); rect(sx + cw - 6, y + 25, 1, 1, me ? c : PAPER); }     // a warning mark: a lock that has lost its device
@@ -20093,7 +20179,7 @@ function drawBarIn() {
         hbtn(xr - 26, ty, 12, "<", { tip: "The sound before: " + PRESETS[e][(T.preset + NPRE[e] - 1) % NPRE[e]], click: () => send("w_engine", t, e, (T.preset + NPRE[e] - 1) % NPRE[e]) });
         hbtn(xr - 76, ty, 48, "PRESETS", { tip: "This instrument's sounds, shown in the browser: the " + NPRE[e] + " it comes with and your own for it. The one in use is chosen there; double-click another to load it", click: () => showPresets(t) });
       };
-      const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (devName(t) || sound[1] || "") + (isQuartet(t) && qtFlip.has(t) ? "  PATCH SIDE" : "");      // ("PATCH SIDE" in the title: 11.10)
+      const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (isBrackish(t) ? bkName(t) : devName(t) || sound[1] || "") + (isQuartet(t) && qtFlip.has(t) ? "  PATCH SIDE" : "");      // ("PATCH SIDE" in the title: 11.10)
       fits(Math.max(sp.w, tw(stitle) + (tools0 || isQuartet(t) ? 146 : 68)) + sideW());
       const big = isZones(t) ? { open: bigKey === "src", what: BIGS.zones.what, toggle: () => bigToggle("src") } : isQuartet(t) ? { open: bigKey === "src", what: BIGS.quartet.what, toggle: () => bigToggle("src") } : isJune(t) ? { open: bigKey === "src", what: BIGS.june.what, toggle: () => bigToggle("src") } : isWaves(t) ? { open: bigKey === "src", what: BIGS.waves.what, toggle: () => bigToggle("src") } : isStrum(t) ? { open: bigKey === "src", what: BIGS.strum.what, toggle: () => bigToggle("src") } : isEvil(t) ? { open: bigKey === "src", what: BIGS.evil.what, toggle: () => bigToggle("src") } : smpLike(T) ? { open: elBig, what: "the sound drawn as wide as the page, with a key under each slice and the loop's keys",
         toggle: () => { bigShut(); if (elBig) elClose(); else elOpen(); say(elBig ? "LARGE VIEW: THE SOUND, ITS SLICES AND THE KEYS THAT PLAY THEM." : "LARGE VIEW CLOSED."); } } : null;
@@ -21302,7 +21388,7 @@ function drawKeys() {
   // its own few controls, in the steps' label column
   if (kit) button(4, y + sy[0], 54, 13, "PADS", false, { tip: "A kit's keys are its pads: the sixteen of the bank shown, named. The chosen pad is lit" }, c);
   else {
-    button(4, y + sy[0], 54, 13, lay === 4 ? "STRUM" : KEYLAY[li], false, { tip: "Layout: " + KEYLAY[li].toLowerCase() + ", " + KEYLAYW[li] + ". It is the track's pad layout, the one the Move's pads have. Click to choose",
+    button(4, y + sy[0], 54, 13, lay === 4 ? "STRUM" : lay === 5 ? "TANKS" : KEYLAY[li], false, { tip: "Layout: " + KEYLAY[li].toLowerCase() + ", " + KEYLAYW[li] + ". It is the track's pad layout, the one the Move's pads have. Click to choose",
       click: () => openMenu(ox + 4, y - 30, "LAYOUT", KEYLAY.map((nm, i) => ({ label: nm, on: i === li, tip: nm + ": " + KEYLAYW[i], pick: () => { send("w_set", t, 0, 0, i); say("LAYOUT " + nm + ": " + KEYLAYW[i].toUpperCase() + "."); } }))) }, c);
     const low = (li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct, oct = (d) => { octBy(d); say("THE KEYS NOW START AT " + noteName((li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct) + "."); };
     button(4, y + sy[1], 13, 13, "-", false, { tip: "The keys an octave down. Z does the same", click: () => oct(-1) });
@@ -21736,6 +21822,7 @@ function touchDown(e) {                                 // true: this finger is 
   if (e.pointerType !== "touch") return false;
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 1) return false;
+  if (bkFinger(e)) return true;                         // a second key of BRACKISH's tanks, held with the first (757)
   try { cv.setPointerCapture(e.pointerId); } catch {}
   if (two && two.time && fingers.size === 2) { two.m0 = twoMid(); two.tv = two.tz.start(...dotsAt(two.m0)); two.seen = null; }      // (one finger lifted and put back: the same pinch goes on from there, with no jump)
   if (fingers.size > 2 || two || cmdFinger >= 0) return true;      // a third finger is not heard
@@ -21758,6 +21845,7 @@ function touchDown(e) {                                 // true: this finger is 
 function touchMove(e) {                                 // true: this move is the gesture's, not a drag's
   if (e.pointerType !== "touch" || !fingers.has(e.pointerId)) return false;
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (bkFingerMove(e)) return true;
   if (cmdFinger >= 0) return e.pointerId === cmdFinger;     // the Cmd finger's moves mean nothing
   if (!two) return false;
   if (fingers.size < 2) return true;
@@ -21788,6 +21876,7 @@ function touchMove(e) {                                 // true: this move is th
 function touchUp(e, cancelled) {                        // true: this lift ends no press
   if (e.pointerType !== "touch") return false;
   fingers.delete(e.pointerId);
+  if (bkFingerUp(e)) return true;
   if (e.pointerId === cmdFinger) { cmdFinger = -1; cmdHeld = false; mods.cmd = false; return true; }
   if (!two) return false;
   if (!fingers.size) {
@@ -22224,7 +22313,7 @@ addEventListener("keydown", (e) => {
   if (e.key === "Tab") { e.preventDefault(); if (lastHalf === "upper" && !PHONE) tabViews(); else { ui.tab = ui.tab ? 0 : 1; keep(); } return; }      // what was last worked in: SESSION and ARRANGE, or the devices and the clip's notes (510)
   if (e.key === "F2" && sxOn) { e.preventDefault(); say(SNAME[strip] + " KEEPS ITS OWN NAME. ITS CLIPS ARE RENAMED FROM THEIR SLOT'S RIGHT-CLICK."); return; }
   if (e.key === "F2") { e.preventDefault(); if (arrange) rename(sel.t, 0, ARY[sel.t] + ((ARH - HEAD) >> 1)); else rename(sel.t, Math.min(sel.t * CW, W - 88), SY); return; }
-  if (sxOn && (e.key === "z" || e.key === "x" || KEYS.includes(e.key.toLowerCase()) || (e.key >= "1" && e.key <= "7"))) {     // the computer's keys play notes: a strip plays none, and never the track behind it (267)
+  if (sxOn && (e.key === "z" || e.key === "x" || KEYS.includes(e.key.toLowerCase()) || (e.key >= "1" && e.key <= "7") || (isBrackish(sel.t) && e.key >= "0" && e.key <= "9"))) {     // the computer's keys play notes: a strip plays none, and never the track behind it (267)
     if (!e.repeat) say(sxWho() + " PLAYS NO NOTES: THE KEYS PLAY A TRACK. CHOOSE ONE TO PLAY IT.");
     return;
   }
@@ -22239,6 +22328,7 @@ addEventListener("keydown", (e) => {
     setInt(2, par.get(16), v); say("CHORD " + stChordName(v) + ".");
     return;
   }
+  if (bkKey(e)) return;                                 // BRACKISH: 1 to 8 its tanks, 9 NUDGE, 0 DICE (757)
   const i = KEYS.indexOf(e.key.toLowerCase());
   const code = e.code || e.key;
   if (i < 0 || e.repeat || held.has(code)) return;
@@ -22251,7 +22341,7 @@ addEventListener("keydown", (e) => {
   noteFlash();
   send("w_pad", sel.t, pitch, 100);
 });
-addEventListener("keyup", (e) => { const h = held.get(e.code || e.key); if (h) { held.delete(e.code || e.key); handUp(h[0], h[1]); send("w_pad", h[0], h[1], 0); } });
+addEventListener("keyup", (e) => { bkUp(e.code || e.key); const h = held.get(e.code || e.key); if (h) { held.delete(e.code || e.key); handUp(h[0], h[1]); send("w_pad", h[0], h[1], 0); } });
 addEventListener("resize", fit);
 if (document.documentElement.classList.contains("home")) new ResizeObserver(() => fit()).observe(document.body);      // (the safe area may change a moment after the window has: the iPad turned, 701)
 fit();
@@ -22421,4 +22511,283 @@ function recNotesWatch() {
   const n = clipOf(model, w.t, it.clip).notes.length;
   if (arrange && sel.t === w.t && !(showMaster && strip >= 0)) { deviceLetGo(); arrShow(w.t, it); ui.tab = 1; keep(); }
   say((n ? "RECORDED " + lenWords(it.len) + ", " + n + (n === 1 ? " NOTE," : " NOTES,") + " ONTO" : "NOTHING WAS PLAYED: " + lenWords(it.len) + " OF SILENCE" + (it.len === 16 ? " IS" : " ARE") + " ON") + " THE TIMELINE OF " + trackName(w.t) + ", AT " + posWords(it.at).toUpperCase() + ". UNDO TAKES IT OUT AGAIN.");
+}
+// ---------------------------------------------------------------- BRACKISH: eight tanks of water (docs/M0-AUDIT.md 757)
+// Its art is js/brackish.js, ported dot for dot from the approved mockup: here is what the page does with it. The picture is the
+// engine's (core/brackish.c bk_view, slot 64), asked for only while the panel is drawn, so what is seen is what is heard. The
+// hand has the ear, the tank's corner, the water and the whole tank to take hold of; DICE, NUDGE, UNDO and KEEP stand at its
+// side, and with a step chosen the first three are locked on that step. The eight tanks are eight keys.
+const BKP = { SHAPE: 0, WATER: 8, HEAT: 10, EARX: 13, EARY: 14, MOTION: 16, SPEED: 18, TILT: 19, RIPPLE: 22, CREATURE: 24, ONHIT: 32, N: 33 };      // the values' ids this part names (core/brackish.h)
+const BKH = { tank: "#4bd26b", hand: "#f2d22e", water: "#2cc6d2", ear: "#ebe6d4", motion: "#f25fa7", life: "#f07a28" };      // (the ear's is INK but for a hair: a knob given INK itself takes the track's colour)
+// the four blocks: what each is called, its colour, and its number to the engine, which for the first three is ON HIT's too
+const BK_ACTS = [["dice", "DICE", "#ff8a4c", 2], ["nudge", "NUDGE", "#f2d22e", 1], ["undo", "UNDO", "#7f8cc0", 3], ["keep", "KEEP", "#4bd26b", 4]], BK_KIND = ["", "nudge", "dice", "undo"], BK_DOES = ["", "nudges the sound", "throws the dice", "takes one back"];
+// where each value sits on the rack: a part, its colour, its columns; then id, column, row, how many columns, its colour
+const BK_PLACE = [
+  ["TANK", BKH.tank, 3, [[0, 0, 0, 1, "tank"], [2, 1, 0, 1, "tank"], [3, 2, 0, 1, "tank"], [5, 0, 1, 1, "hand"], [6, 1, 1, 1, "hand"], [7, 2, 1, 1, "hand"], [4, 0, 2, 1, "tank"], [1, 1, 2, 2, "tank"]]],
+  ["WATER", BKH.water, 3, [[8, 0, 0, 1, "water"], [10, 1, 0, 1, "water"], [11, 2, 0, 1, "water"], [12, 0, 1, 1, "water"], [9, 1, 1, 2, "water"], [13, 0, 2, 1, "ear"], [14, 1, 2, 1, "ear"], [15, 2, 2, 1, "ear"]]],
+  ["MOTION", BKH.motion, 4, [[16, 0, 0, 2, "motion"], [17, 2, 0, 1, "motion"], [18, 3, 0, 1, "motion"], [19, 0, 1, 1, "motion"], [20, 1, 1, 2, "motion"], [21, 3, 1, 1, "motion"], [22, 0, 2, 1, "motion"], [23, 1, 2, 1, "motion"]]],
+  ["LIFE", BKH.life, 4, [[24, 0, 0, 4, "life"], [25, 0, 1, 1, "life"], [26, 1, 1, 1, "life"], [27, 2, 1, 1, "life"], [28, 3, 1, 1, "life"], [29, 0, 2, 1, "hand"], [31, 1, 2, 1, "hand"], [30, 2, 2, 1, "hand"], [32, 3, 2, 1, "life"]]],
+];
+const BK_BEATS = [1, 4, 2, 2, 4, 4, 4, 4, 1, 1, 8, 8], BK_SPEEDS = [4, 2, 1, 0.5, 0.25];      // how many beats one movement of each MOTION takes, and what SPEED makes of it (core/brackish.c)
+const BK_LISTS = new Set([1, 9, 16, 20, 23, 27, 28, 32]);
+// what the page keeps of it. V: the picture, read this frame (bkRead), of track t; at: when; old: the last track's, still there for a moment; since:
+// from when this one is looked at; did, count, act: what was last thrown or nudged, for the blocks' movement; wait: a press whose answer is still to
+// come; hand, trail: the press on the tank, and where its handles were; tip: what a screen reader is told of it; dev: the device that was chosen;
+// down: the tanks held, by what holds them; fingers: the second finger's and the third's; pressed: a finger slid up on a key
+const bk = { V: null, t: -1, at: -1e9, old: null, since: 0, did: 0, count: 0, act: null, wait: null, hand: null, trail: [], tip: "", fresh: false, dev: "", down: new Map(), fingers: new Map(), pressed: false };
+const isBrackish = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "brackish"; };
+// Less movement, where the person has asked their computer for it: the die does not tumble, a cracked tank's picture does not
+// tear and the weather stands still. The tank, the water and what lives there still move: they are the sound
+const bkStill = matchMedia("(prefers-reduced-motion: reduce)");
+let bkCalm = bkStill.matches;
+bkStill.addEventListener("change", (e) => { bkCalm = e.matches; });
+// its pictures, asked for as an effect's are: slot 64 the tank in front (n 1 to 8 one of them, 0 the one struck last) and the eight in short
+function bkWatch(slot, n = 0) { fxSeen.push([slot, n]); return S && S.fxv ? S.fxv[slot] || null : null; }
+function bkLook() {                                     // the picture, read once a frame. Another track: what is still there of the last one is not shown as its own
+  if (bk.at === now) return bk.V;
+  const v = bkWatch(BK_SLOT, bkFront());
+  if (bk.t !== sel.t) { Object.assign(bk, { t: sel.t, V: null, old: v, since: now, did: -1, act: null, trail: [], hand: null }); }
+  if (v && v !== bk.old) { bk.old = null; bk.V = bkRead(v); }
+  bk.at = now;
+  const V = bk.V;
+  if (V) {
+    if (bk.did >= 0 && V.did !== bk.did && now - bk.since > 400 && BK_KIND[V.what]) { bk.act = { k: BK_KIND[V.what], at: now }; bk.count++; }      // a step has thrown, nudged or taken one back: its block moves
+    bk.did = V.did;
+    if (V.thrown && lockStep < 0) for (let i = 0; i < BKP.N; i++) {      // what is heard is what steps threw: the knobs show that. (A value in the hand stands where the hand has it)
+      const p = i !== BKP.ONHIT && par.get(i);
+      if (!p || inHand.has("2:" + i) || clickHand.has("2:" + i)) continue;
+      p.v = p.kind === 0 ? V.val[i] : (V.val[i] - p.min) / (p.max - p.min || 1); p.text = wordsOf(CAT, p.q, V.val[i]);
+    }
+  }
+  return V;
+}
+const bkSeen = (t) => (bk.t === t && now - bk.at < 500 ? bk.V : null);      // the picture of track t, if it has just been looked at
+const bkHome = (t, i) => { const k = model.tracks[t], s = trackScale(t), n = s.ivs ? s.ivs.length : 0; return clamp(60 + 12 * (k.oct | 0) + s.root + (n ? 12 * Math.floor(i / n) + s.ivs[i % n] : i), 24, 127); };      // the note tank i has of its own (core/brackish.c home_of)
+const bkNote = (i) => { const V = bkSeen(sel.t); return V ? V.views[i].note : bkHome(sel.t, i); };
+const bkFront = () => { let i = bk.hand ? bk.hand.i : -1; for (const k of bk.down.values()) if (k.t === sel.t) i = k.i; return i + 1; };
+const bkLow = (s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+const bkSteps = () => { const w = lockWords(); return w.toLowerCase(); };
+const bkHelp = (w) => { const q = HELP.controls && HELP.controls["BRACKISH/" + w]; return q ? "\n" + q : ""; };
+// what the sound is called: the name the player gave it, or the dice's number, or the preset; and how many nudges since. While
+// something thrown is heard, that
+function bkName(t) {
+  const d = model && find(model.tracks[t].devices, "src"), B = (d && d.blob) || [], V = bkSeen(t), T = V && V.thrown ? V : null, own = B[0] | 0, side = T ? T.side : own, n = T ? T.nudges : B[1] | 0;
+  const nm = T && T.side && T.side !== own ? "DICE " + (T.side - 1) : devName(t) || (side ? "DICE " + (side - 1) : (d && (CAT.presets[CAT.byType.get(d.type).kind] || [])[d.preset || 0]) || "");
+  return nm + (n ? " +" + n : "");
+}
+const bkWord = (t, id) => { const d = find(model.tracks[t].devices, "src"), y = CAT.byType.get(d.type), q = y.par.get(id); return wordsOf(CAT, q, d.p && d.p[id] !== undefined ? d.p[id] : q.def); };
+
+// ---- DICE, NUDGE, UNDO and KEEP
+const bkStepAct = () => { const p = par.get(BKP.ONHIT); return lockStep >= 0 && p && p.lock === 2 ? val(p) : 0; };      // what the chosen step does when it plays
+const bkCan = (k) => { const V = bk.V; return k === "undo" ? lockStep >= 0 || !!(V && V.undo > 0) : k === "keep" ? lockStep < 0 && !!(V && V.thrown) : true; };
+function bkDo(k) {
+  const [, w, , n] = BK_ACTS.find((q) => q[0] === k), t = sel.t;
+  if (!bkCan(k)) return;
+  bk.act = { k, at: now }; bk.count++;
+  if (lockStep >= 0) {                                  // a step chosen: it does this when it plays; the same again takes it off
+    const p = par.get(BKP.ONHIT);
+    if (!p) return;
+    if (bkStepAct() === n) { send("w_unlock", t, BKP.ONHIT, instOf(t, 2)); say(bkLow(w) + " taken off " + bkSteps()); }
+    else { setInt(2, p, n); say(bkLow(bkSteps()) + (lockSet.size > 1 ? " now do " : " now does ") + k); }
+    return;
+  }
+  const side = k === "dice" ? Math.floor(Math.random() * 1024) : k === "nudge" ? Math.floor(Math.random() * 1e6) : -1, was = sentId;
+  send("w_instact", t, n, side);
+  if (sentId !== was) bk.wait = { id: sentId, k, t, side, ans: null };
+}
+function bkAnswer(a) { if (bk.wait && bk.wait.id === a.id) { if (a.ok) { bk.wait.ans = a; bkSay(); } else bk.wait = null; } }
+function bkSay() {                                      // done: said once the page's copy has it. What a step throws is never said: it would not stop
+  const q = bk.wait;
+  if (!q || !q.ans || !revAt(q.ans.rev)) return;
+  bk.wait = null;
+  if (!isBrackish(q.t)) return;
+  const n = q.ans.result, live = bkWord(q.t, BKP.CREATURE).toLowerCase();
+  if (q.k === "dice") say("Dice, " + q.side + ". " + bkLow(bkWord(q.t, BKP.MOTION)) + (live === "none" ? "" : ", " + live));
+  else if (q.k === "nudge") say(n + (n === 1 ? " value moved a little" : " values moved a little"));
+  else if (n > 0) say(q.k === "undo" ? "Undone" : bkLow(((CAT && bkOwnName(q.t)) || "")) + " kept");
+}
+function bkOwnName(t) { const was = bk.V; bk.V = null; try { return bkName(t); } finally { bk.V = was; } }      // the player's own, whatever is heard
+// block: one of the four, x y w h; the icon and the word where the mockup has them
+function bkBlock(k, x, y, w, h, iy, wy) {
+  const [, word, col, n] = BK_ACTS.find((q) => q[0] === k), no = !bkCan(k), age = !bkCalm && bk.act && bk.act.k === k ? (now - bk.act.at) / 1000 : 9, small = k === "undo" || k === "keep", dim = no ? "#5b6379" : null;
+  hit(x, y, w, h, { tip: word + bkHelp(word), click: () => bkDo(k) });
+  fillr(x, y, w, h, no ? OFF : age < 0.12 ? INK : col);
+  bkIcon(g, k, x + 14, y + iy, age, small ? 0 : bk.count, dim);
+  text(x + ((w - tw(word)) >> 1), y + wy, word, dim || PAPER);
+  if (n <= 3 && bkStepAct() === n) { box(x, y, w, h, INK); box(x + 1, y + 1, w - 2, h - 2, INK); ["..#..", ".###.", "#####", ".###.", "..#.."].forEach((r, j) => [...r].forEach((q, i) => { if (q === "#") rect(x + w - 8 + i, y + 3 + j, 1, 1, INK); })); }
+}
+
+// ---- the tank, and a hand on it
+const bkCv = document.createElement("canvas");
+// The picture at x, y, w by h; tall: the tank's height at rest; low: the floor. A cracked tank tears its own picture, so it is
+// drawn on a canvas of its own and put on the page whole
+function bkPicture(x, y, w, h, tall, low, V, col) {
+  if (bkCv.width !== w || bkCv.height !== h) { bkCv.width = w; bkCv.height = h; }
+  const q = bkCv.getContext("2d"), s = now / 1000;
+  q.imageSmoothingEnabled = false; q.fillStyle = WELL; q.fillRect(0, 0, w, h);
+  const G = bkTank(q, V.T, { w, h, H: tall, big: true, low, t: bkCalm ? 0 : s, grips: true, views: V.views, calm: bkCalm, sx: 0, sy: 0 });
+  g.drawImage(bkCv, 1, 1, w - 2, h - 2, x + 1, y + 1, w - 2, h - 2);
+  box(x, y, w, h, col);
+  bk.trail.push({ t: s, ear: G.ear, corner: G.corner, surf: G.surf });      // where its handles have been: it swings, and a hand goes for where one was
+  while (bk.trail.length && s - bk.trail[0].t > 0.45) bk.trail.shift();
+  const ox = x + OX, playing = S.state[0] > 0, inside = mouse.x >= ox && mouse.x < ox + w && mouse.y >= y && mouse.y < y + h;
+  // what a screen reader is told of it. While the song plays another tank is in front at every step: with the pointer on it, it stays what it was
+  if (!inside || !playing || bk.fresh) { const live = (par.get(BKP.CREATURE) || {}).text; bk.fresh = false; bk.tip = "Tank " + (V.front + 1) + ", " + noteName(V.T.note) + ". " + bkLow((par.get(BKP.MOTION) || {}).text || "") + (live && live !== "NONE" ? ", " + live.toLowerCase() : ""); }
+  hit(x, y, w, h, { tip: bk.tip, bkTank: true, hold: () => {}, start: (p) => bkGrab(G, p.x - ox, p.y - y, V.front), drag: (d, q2) => bkDrag(q2, G, d.dx, d.dy), end: () => bkLet() });
+  return G;
+}
+function bkGrab(G, x, y, i) {                           // a press on it: the handle nearest, where it is or was a moment ago; none: the tank struck there
+  const near = (k, r) => Math.min(...[G, ...bk.trail].map((q) => Math.hypot(x - q[k][0], y - q[k][1]) / r)), v = (id) => (par.get(id) ? par.get(id).v : 0);
+  const [d, best] = [[near("ear", 14), "ear"], [near("corner", 15), "shape"], [near("surf", 13), "water"]].sort((a, b) => a[0] - b[0])[0], kind = d < 1 ? best : "tap";
+  bk.hand = { kind, i, t: sel.t, G, v: { earx: v(BKP.EARX), eary: v(BKP.EARY), shape: v(BKP.SHAPE), water: v(BKP.WATER), tilt: v(BKP.TILT) }, own: ((find(model.tracks[sel.t].devices, "src") || {}).p || {})[BKP.TILT] };
+  bk.fresh = true;
+  if (lockStep < 0) bkDown("tank", i, kind === "tap" ? 100 : 70, Math.max(1, Math.round(100 * clamp(0.5 + (x - G.cx) / Math.max(1, G.W)))));      // (with a step chosen it makes no sound: what is dragged is locked)
+  return bk.hand;
+}
+function bkDrag(s, G, dx, dy) {
+  const set = (id, v) => { const p = par.get(id); if (p && s.t === sel.t) setPar(2, p, clamp(v)); };
+  if (s.kind === "tap" && Math.hypot(dx, dy) > 4 * G.k) s.kind = Math.abs(dx) > Math.abs(dy) ? "tilt" : "water";
+  if (s.kind === "ear") { set(BKP.EARX, s.v.earx + dx / (s.G.W - 8 * G.k)); set(BKP.EARY, s.v.eary - dy / (s.G.H - 7 * G.k)); }
+  if (s.kind === "shape") set(BKP.SHAPE, s.v.shape + (dx - dy * 0.3) / (s.G.H * 1.7));
+  if (s.kind === "water") set(BKP.WATER, s.v.water - dy / (s.G.H * 0.9));
+  if (s.kind === "tilt") set(BKP.TILT, s.v.tilt + dx / (s.G.W * 2.2));
+}
+function bkLet() {                                      // let go: a tilted tank springs back, but on a step, where the tilt stays locked
+  const s = bk.hand;
+  bk.hand = null;
+  if (s && s.kind === "tilt" && lockStep < 0 && isBrackish(s.t)) { const own = s.own === undefined ? 0.5 : s.own; if (s.t === sel.t && par.get(BKP.TILT)) setPar(2, par.get(BKP.TILT), own); else send("w_set", s.t, 2, BKP.TILT, own); }
+  bkUp("tank");
+}
+// a tank struck with its own note, by whatever holds it (id: the mouse or the first finger, another finger, a key of the computer's), and let
+// go. The same path as the keys A to K have: a step chosen takes the note, TUMBLE's polygon gets a ball
+function bkDown(id, i, vel = 100, at = 0) {
+  const t = sel.t, p = bkNote(i);
+  if (bk.down.has(id)) bkUp(id);
+  bk.down.set(id, { i, t, p });
+  noteIs(p); handDown(t, p, vel);
+  if (S.seq[t] === 2) { dropNote(t, p); return; }
+  noteFlash(); send("w_pad", t, p, vel, at);
+}
+function bkUp(id) {
+  const k = bk.down.get(id);
+  if (!k) return;
+  bk.down.delete(id); handUp(k.t, k.p);
+  if (bk.pressed && !bk.down.size) { bk.pressed = false; send("w_expr", k.t, 3, 0); }
+  if (S.seq[k.t] !== 2) send("w_pad", k.t, k.p, 0);
+}
+function bkPress(up) {                                  // a finger that slides up on a key presses harder: nothing for the first 8 dots, all of it 70 further on
+  const v = clamp((up - 8) / 70);
+  if (!(v > 0) && !bk.pressed) return;
+  bk.pressed = v > 0; send("w_expr", sel.t, 3, v);
+}
+addEventListener("blur", () => { for (const id of [...bk.down.keys()]) bkUp(id); });      // (the window left with a key of the computer's down: 159)
+// Two tank keys held by two fingers: a second finger that lands on a key while the first holds one, or the tank, is a press of its own,
+// not Cmd nor a gesture (18-phone-frame-fingers.js asks at each finger's down, move and up)
+function bkFinger(e) {
+  if (!bk.fingers.size && !(drag && drag.r && (drag.r.bk8 !== undefined || drag.r.bkTank))) return false;
+  const p = at(e), r = two ? null : under(p, (q) => q.bk8 !== undefined || q.click || q.drag);
+  if (!r || r.bk8 === undefined) return false;
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  bk.fingers.set(e.pointerId, p.y); bkDown("f" + e.pointerId, r.bk8);
+  return true;
+}
+function bkFingerMove(e) { if (!bk.fingers.has(e.pointerId)) return false; bkPress(bk.fingers.get(e.pointerId) - at(e).y); return true; }
+function bkFingerUp(e) { if (!bk.fingers.has(e.pointerId)) return false; bk.fingers.delete(e.pointerId); bkUp("f" + e.pointerId); return true; }
+// The computer's keys on a BRACKISH: 1 to 8 its tanks, 9 NUDGE, 0 DICE. True: taken
+function bkKey(e) {
+  if (!(e.key >= "0" && e.key <= "9") || e.repeat || !isBrackish(sel.t)) return false;
+  if (e.key === "9" || e.key === "0") bkDo(e.key === "9" ? "nudge" : "dice");
+  else if (!bk.down.has(e.code || e.key)) bkDown(e.code || e.key, +e.key - 1);
+  return true;
+}
+
+// ---- the rack's panel. Its places are the mockup's, 4 to the left and 16 up
+function drawBrackish(x, y) {
+  if (x + 748 <= 0 || x - 4 >= W || !par.get(BKP.ONHIT)) return;      // scrolled out of sight: nothing is drawn and nothing is asked of the engine
+  const V = bkLook(), X = (n) => x + n - 4, Y = (n) => y + n - 16, C = DACC;
+  if (V) bkPicture(X(6), Y(15), 150, 112, 46, 7, V, C); else well(X(6), Y(15), 150, 112, C);
+  if (bk.dev !== seldev) { if (seldev === "src" && V && !drag) say(bk.tip); bk.dev = seldev; }      // the instrument chosen: which tank is in front, and what is in it
+  let ay = Y(15);
+  for (const [k] of BK_ACTS) { const small = k === "undo" || k === "keep", h = k === "keep" ? 24 : small ? 25 : 40; bkBlock(k, X(160), ay, 44, h, small ? 0 : 7, small ? 15 : 29); ay += h + 2; }
+  for (let i = 0; i < 8; i++) bkTankKey(i, X(6 + i * 19), Y(131), V, C);
+  let px = X(214);
+  for (const [title, col, cols, cells] of BK_PLACE) {
+    const w = cols * 36;
+    section(px, Y(18), w, title, col, 133);
+    for (const [id, cx, cy, span, hue] of cells) bkCell(id, px + cx * 36, Y(30 + cy * 41), span * 36, BKH[hue], V);
+    px += w + 9;
+  }
+}
+function bkTankKey(i, x, y, V, c) {                     // one of the eight: its note, how loud it is, a mark if a step's locks hold it
+  const T = V ? V.views[i] : { note: bkNote(i), held: false, loud: 0, locked: false }, on = T.held || T.loud > 0.02, nm = NOTES[T.note % 12], up = Math.round(6 * Math.min(1, T.loud * 1.6));
+  hit(x, y - 2, 18, 23, { tip: "Tank " + (i + 1) + ", " + noteName(T.note) + "\nHold it and slide up to press harder: it rubs.", bk8: i, hold: () => {}, start: () => { bkDown("key", i); return 0; }, drag: (d) => bkPress(-d.dy), end: () => bkUp("key") });
+  fillr(x, y, 17, 19, V && i === V.front ? blendOff(c) : OFF);
+  if (on) rect(x + 2, y + 8 - up, 13, 1 + up, c);
+  text(x + ((17 - tw(nm)) >> 1), y + 11, nm, on ? INK : DIM);
+  if (T.locked) rect(x + 14, y + 1, 2, 2, INK);
+}
+const blendOff = (c) => { const n = parseInt(c.slice(1), 16), q = parseInt(OFF.slice(1), 16), m = (sh) => Math.round(((q >> sh) & 255) + (((n >> sh) & 255) - ((q >> sh) & 255)) * 0.35); return "#" + ((1 << 24) | m(16) << 16 | m(8) << 8 | m(0)).toString(16).slice(1); };      // the key in front: OFF with 35 % of the device's colour
+// a value's word as short as a cell 36 wide has room for. SPEED is said as the length one movement has
+function bkShort(id, p) {
+  if (id === BKP.SPEED) return bkLong().replace(" BEATS", "B").replace(" BEAT", "B").replace(" BARS", "BAR").replace(" BAR", "BAR");
+  return id === BKP.RIPPLE ? p.text.replace("DOWN", "DN") : id === BKP.EARX ? p.text.replace("MIDDLE", "MID") : id === BKP.HEAT ? p.text.replace("BOILING", "BOIL").replace("FROZEN", "FROZE") : p.text;
+}
+function bkLong() { const b = BK_BEATS[val(par.get(BKP.MOTION))] * BK_SPEEDS[val(par.get(BKP.SPEED))]; return b >= 4 ? b / 4 + (b > 4 ? " BARS" : " BAR") : b >= 1 ? b + (b > 1 ? " BEATS" : " BEAT") : "1/" + Math.round(4 / b); }
+function bkKnob(id, x, y, cw, idle = "") {              // the page's knob; on it the short word, in its help the whole one
+  const p = par.get(id), full = id === BKP.SPEED ? bkLong() : p.text, was = p.text;
+  p.text = bkShort(id, p);
+  const out = clamp(Math.ceil((Math.max(tw(p.label), tw(p.text)) - cw + 3) / 2), 0, 2);      // (NERVES fills its cell: a dot or two more on either side, or it would be cut)
+  try { knobCell(2, p, x - out, y, p.label, cw + 2 * out, idle); } finally { p.text = was; }
+  const h = hits[hits.length - 1];
+  if (h && h.par === p && typeof h.tip === "string") h.tip = h.tip.replace("  " + bkShort(id, p), "  " + full);
+}
+function bkPick(p, i) { setInt(2, p, p.min + i); say(p.label + " " + (p.q.choices || [])[i] + "."); }
+function bkCell(id, x, y, cw, hue, V) {
+  const p = par.get(id);
+  if (!p) return;
+  inkTo(hue);
+  if (id === BKP.CREATURE) return bkCreatures(p, x, y - 2, 5, 29, 28, 18, hue, x + 138, y - 12);
+  if (!BK_LISTS.has(id)) return bkKnob(id, x, y, cw);
+  // a list: its word on its colour, the page's list under a click
+  const oxd = OX, L = p.q.choices || [], cur = val(p) - p.min, wide = cw > 36, over = hit(x, y - 1, cw, 26, { tip: p.label + ": " + p.text + ". Click for the list" + helpOf(p), menu: pmenu(2, p),
+    click: () => openMenu(x + oxd, y + 22, p.label, L.map((wd, i) => ({ label: wd, on: i === cur, pick: () => bkPick(p, i) }))) });
+  text(x + ((cw - tw(p.label)) >> 1), y, p.label, over ? INK : DIM);
+  const onStep = p.lock === 2 && lockStep >= 0;
+  fillr(x + 1, y + 10, cw - 3, 11, over || (onStep && !wide) ? INK : hue); text(x + 4, y + 12, fitw(p.text, wide ? cw - 14 : cw - 5), PAPER);
+  if (wide) for (let i = 0; i < 3; i++) rect(x + cw - 10 + i, y + 14 + i, 5 - 2 * i, 1, PAPER);
+  if (wide) lockSign(p, x + cw - 6, y - 1); else if (!onStep) lockSign(p, x + cw - 6, y + 23);      // (a narrow one is lit all over by a lock on the chosen step; elsewhere in the clip: the faint sign, under it, where no word is)
+  if (id === BKP.MOTION && V) bkBeats(g, x + 1, y + 25, cw - 3, V.T, hue);      // one movement: where the stones land, and where it is now
+}
+function bkCreatures(p, x, y, cols, pitch, w, h, hue, lx, ly) {      // the ten, each its own picture; the one that lives there lit
+  (p.q.choices || []).forEach((nm, i) => {
+    const bx = x + (i % cols) * pitch, by = y + Math.floor(i / cols) * (h + 1), on = val(p) - p.min === i, over = hit(bx, by, pitch, h + 1, { tip: nm + bkHelp(nm), click: () => bkPick(p, i), menu: pmenu(2, p) });
+    fillr(bx, by, w, h, on ? hue : WELL);
+    if (on) fillr(bx + 2, by + 2, w - 4, h - 4, "#17456f");
+    if (i) bkLittle(g, i, bx + (w >> 1), by + (h >> 1), 1); else rect(bx + (w >> 1) - 4, by + (h >> 1) - 1, 8, 2, DIM);
+    if (over && !on) box(bx, by, w, h, INK);
+  });
+  lockSign(p, lx, ly);
+}
+
+// ---- what a step does, on its button: a die, two arrows, an arrow back (the phone's steps can ask the same)
+const bkLocks = { at: -1, key: "", m: new Map() };
+function bkStepOf(t, c, s) {                            // step s of clip c on track t: { hit, more } what it does when it plays, and what else it locks. null: neither, or no BRACKISH
+  if (!isBrackish(t)) return null;
+  const key = t + ":" + c;
+  if (bkLocks.at !== now || bkLocks.key !== key) {
+    const d = find(model.tracks[t].devices, "src"), y = CAT.byType.get(d.type);
+    bkLocks.at = now; bkLocks.key = key; bkLocks.m = new Map();
+    for (const [st, inst, pa, v] of clipOf(model, t, c).locks || []) if (inst === d.id) {
+      const q = bkLocks.m.get(st) || bkLocks.m.set(st, { hit: 0, more: [] }).get(st);
+      if (pa === BKP.ONHIT) q.hit = Math.max(0, Math.min(3, Math.round(v))); else if (y.par.get(pa)) q.more.push(y.par.get(pa).name);
+    }
+  }
+  return bkLocks.m.get(s) || null;
+}
+function bkStepWords(t, c, s) { const q = bkStepOf(t, c, s); return !q ? "" : (q.hit ? ", " + BK_DOES[q.hit] : "") + (q.more.length ? ", locks " + q.more.join(", ") : ""); }
+function bkStepSign(t, c, s, x, y, on) {                // 7 by 7 at x, y: dark on a step with a note, orange on one without. True: there is one
+  const q = bkStepOf(t, c, s);
+  if (!q || !q.hit) return false;
+  STEPSIGN[q.hit].forEach((r, j) => [...r].forEach((k, i) => { if (k === "#") rect(x + i, y + j + (q.hit === 1 ? 1 : 0), 1, 1, on ? PAPER : "#ff8a4c"); }));
+  return true;
 }

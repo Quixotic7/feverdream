@@ -271,6 +271,7 @@ async function run() {
       recLostWatch();                                   // notes that could not be recorded, their track full (617)
       kitWatch();                                       // a kit heard: its take-off answered, or taken off by an undo (359)
       landWatch();                                      // a clip pasted or moved onto another track: its words, with what did not fit (366)
+      bkSay();                                          // a BRACKISH's dice, a nudge, one taken back or kept (757)
       doneWatch(); arrPickWatch();                                   // an item just laid or copied: its clip shown below (582)
       soundLandWatch();                                 // a sound let go on an audio track: its clip made, or asked for again (565)
       bakeWatch(); padBakeWatch(); grabWatch(); kitTryWatch();

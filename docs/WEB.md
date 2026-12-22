@@ -50,9 +50,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 
 `?fresh&vol=0&selftest` gives the page `window.fdSelfTest`: one check a function, each answering an object with `ok`
 (`strips()` answers `pass`) and `restored`, whether it put back the project and the page as it found them. A page
-without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541`, `menu542`, `zoom556`, `pan557`, `colour558`, `colour559`, `tall560`, `sound561`, `sess564`, `drop565`, `top567`, `audio574`, `render579`, `many587`, `four588`, `rows592`, `record593`, `other600`, `shut605`, `audio604`, `file606`, `safe607`, `names608`, `keys608`, `lost617`, `zip634`, `fault635`, `pinch700`, `home701`, `edge714`, `stop715`, `lists730`, `render732`, `time733` and `paste734`, in the order they are
+without `?fresh` refuses to run them. The ordered run is the 52 from `edit304` to `x1`, then `tab510`, `keys511`, `loop514`, `loop512`, `zoom513`, `loop523`, `items524`, `move525`, `strips526`, `back527`, `lanes528`, `rec529`, `pen530`, `loop541`, `menu542`, `zoom556`, `pan557`, `colour558`, `colour559`, `tall560`, `sound561`, `sess564`, `drop565`, `top567`, `audio574`, `render579`, `many587`, `four588`, `rows592`, `record593`, `other600`, `shut605`, `audio604`, `file606`, `safe607`, `names608`, `keys608`, `lost617`, `zip634`, `fault635`, `pinch700`, `home701`, `edge714`, `stop715`, `lists730`, `render732`, `time733`, `paste734`, `new740`, `bend741`, `rec742`, `whole743` and `brack757`, in the order they are
 written in `web/js/main/09-selftest.js`, then `strips()` (the order of `stKeepNames` there); a change lands when two
-such runs, one after the other on one freshly loaded page, both pass, 101 of 101, every `restored.ok` true.
+such runs, one after the other on one freshly loaded page, both pass, 106 of 106, every `restored.ok` true.
 
 Run them where timers are not slowed. A hidden or background browser tab (the Claude app's browser pane when it is
 not on screen, a tab behind another) has its timers clamped to one second after a few minutes; every check that
@@ -69,10 +69,10 @@ waits on the engine then fails for no fault of its own. Headless Chrome with bac
    `Emulation.setDeviceMetricsOverride` `{ width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }`.
 4. Click the boot screen as a person does, with `Input.dispatchMouseEvent` `mousePressed` then `mouseReleased` at
    (800, 500): the sound starts only on a real click. Wait until `fdSelfTest.peek().model` is there, then 2 s.
-5. With `Runtime.evaluate`, run the 101 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
+5. With `Runtime.evaluate`, run the 106 one after the other, `await fdSelfTest[name]()`, keeping each answer in a
    page variable, and read the answers back as they come; then run them all again on the same page.
 
-A run of the 101 takes about 7 minutes.
+A run of the 106 takes about 12 minutes.
 
 ## How it is built
 
@@ -90,6 +90,7 @@ A run of the 101 takes about 7 minutes.
 | The crossing | `core/cross.h`, `core/cross.c` | How the server reaches an engine on another thread: it hands the audio thread small jobs (a command, a copy of what changed, the numbers that move) to do before each block. No lock is shared. |
 | The command layer | `core/cmd.def`, `core/cmd.c` | Every change to the project is one of these commands: a 32-byte record, answered with the new revision or a refusal in words. |
 | The shim | `plat/web/web.c` | Takes a command record from the page (`w_cmd`), and holds what the page reads back to draw from (`w_state`, `w_steps` and the rest). |
+| BRACKISH's picture | `web/js/brackish.js`, `web/js/main/21-brackish.js` | The first draws the tank, its creatures and its signs from the engine's numbers (slot 64), dot for dot as the approved mockup, and knows nothing of the page. The second is the panel: the hand on the tank, DICE to KEEP, the keys, a step's sign (`bkStepSign`, for any row of steps) and the words. |
 | The page's commands | `web/js/cmds.js` | Turns each thing the page does into a command record. The web checks send through the same table. |
 | The page's copy of the project | `web/js/model.js`, `web/js/view.js` | The project as the engine last described it: sent whole once, then kept by the pieces that change. The session, the clip editors and the arrange view are drawn from it. |
 | The audio thread | `web/js/worklet.js` | Runs the engine in blocks of 128, takes the page's commands between blocks, sends the project's changes and, once, the catalog of devices; about thirty times a second it sends what moves: the clock, playheads, meters, scopes. Nothing of the project is in that. |

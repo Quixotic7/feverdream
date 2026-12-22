@@ -19963,3 +19963,17 @@ Tests: `make brackish-test`: every row above, and an export made twice from a ne
 - The project's undo gives a BRACKISH its own name back (`chain_take`, `chain_put`): the dice take it away.
 The state is as large as it was, 64,544 bytes.
 Tests: `make brackish-test`: 70 changes of six kinds, each undone and redone in one by the project's undo, then 60 steps back to the bit; the four hand rows of the table in 755; what is a turn; what is heard when stopped.
+
+## 757. BRACKISH in the rack: the tank, a hand on it, and what a step throws shown
+
+`web/js/main/21-brackish.js`, with the art in `web/js/brackish.js`, ported from the approved mockup: 3318 pictures drawn by both, not a dot apart.
+- **The picture is the engine's** (slot 64), asked for only while the panel is drawn. Scrolled out of sight, or another track: nothing is asked and nothing drawn. In view it costs the page about 1.8 ms a frame, as SUB does.
+- **The hand:** the ear, the tank's corner (SHAPE) and the water are taken hold of where they are or were in the last 450 ms, as the tank swings. Anywhere else strikes it there, and dragged sideways tilts it; let go, TILT is the player's own again. With a step chosen it makes no sound and the drag is locked.
+- **DICE, NUDGE, UNDO, KEEP** do what 756 says. With a step chosen the first three are ON HIT's lock on it, on or off. A block moves when a step does it, too.
+- **While something thrown is heard** the knobs, the name and KEEP show that. The project's own values are not touched, and a knob turned then sends the player's.
+- **A step's sign** is `bkStepSign`, one function for any row of steps; its words are `bkStepWords`.
+- **Keys:** 1 to 8 strike the tanks, 9 nudges, 0 throws. On the panel two fingers hold two tanks (a second finger was Cmd), and one slid up presses harder.
+- **Less movement** (`prefers-reduced-motion`), the page's first: the die does not tumble, a cracked tank's picture does not tear and the weather stands still. Listened to, so it counts at once.
+- The words said are the spec's, after the engine has answered. What a step throws is never said. While the song plays, the tank's words stay as they were when the pointer came on it.
+- After Stop a tank shows the sound it still rings with until it is still, as in the approved model.
+Test: `brack757` in the page's ordered run: every drag by mouse and by finger, the blocks with and without a step, signs, keys, two fingers, less movement, scrolled away, and no word cut in its 17 sounds and 40 throws.
