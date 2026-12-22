@@ -322,6 +322,7 @@ async function run() {
     select(0, 0);
     noteIs(36);                                     // track 1 is a kit
     view = "main";
+    navigator.permissions?.query({ name: "midi" }).then((q) => { if (q.state === "granted") midiOn(true); }, () => {});      // MIDI is let in already (the Fever Dreamer app, or a browser that was asked before): it is used at once
   } catch (err) {
     failed = "COULD NOT START: " + String(err.message || err).slice(0, 60);
     starting = false; bootRunAt = -1;

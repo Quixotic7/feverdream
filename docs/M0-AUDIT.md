@@ -20110,3 +20110,8 @@ Test: `make bend-test`, the lane's 31 checks. With what it checks of 793 and 794
 - **The lane BEND** is drawn with the clip's others, in semitones up to the range, and is in ADD A LANE. It is painted, cleared and taken away as they are.
 Test: `bend797` in the page's ordered run, 45 checks by mouse and by finger, on the desk's page and in a window said to be 393 x 700: 15 breakages, each caught. `make host-test`: a page that goes while it bends, which fails without `bends_settle`.
 By hand: both sizes by touch, two fingers too, and a page linked to a headless host.
+
+## 798. MIDI that is let in already is on as the page starts
+
+Where the browser says that this page may use MIDI (the Fever Dreamer app, or a browser that was asked before), the page uses it as it starts and says nothing. One that would ask first is not asked: MIDI is turned on in the menu there, as before.
+Test: `midiLet`, each answer a browser can give in a page of its own.
