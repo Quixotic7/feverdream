@@ -560,7 +560,7 @@ function drawClip() {
     } else if (does) {
       rect(gx + 1, y, gwid - 1, RH - 1, PANEL);
       text(IW + 3, y + (RH > 8 ? 1 : 0), label, overK || lastPitch === p ? col : INK);
-      if ((p & 7) === 7 && i) rect(IW, y - 1, KW + gwid, 1, GREY);
+      if ((p & 7) === 7 && i) rect(gx, y - 1, gwid, 1, GREY);      // (over the grid alone, as a kit's: the name above it stays whole)
     } else {
       const ins = smask >> pc & 1, root = sivs && pc === sroot;
       if (only) {                                       // only the scale's notes, each named; a note outside it on a red row of its own
