@@ -75,6 +75,8 @@ void bk_change_to(int t, int act, const bk_sound *to);  /* .. and it is that: ke
 #define BK_NPAST 60             /* steps of a BRACKISH's own history */
 void bk_keep(int t);                                    /* track t's sound is about to change: as it is now, into its history */
 void bk_turn(int t, int id, float v);                   /* a value of it is about to be turned to v by hand: one step a turn */
+float bk_heard(int t, int id);                          /* a value as it is heard: thrown by a step, or the player's own */
+void bk_length(int motion, int speed, char *out, int cap);      /* one movement's length: "2 BEATS" */
 void bk_modes(float shape, float r[8], float g[8]);     /* its eight modes at that SHAPE: how far over the first, and how loud each rings */
 int bk_view(int t, int front, float *out);              /* BK_SLOT's numbers: how many, 0 if the track holds none */
 int bk_view_all(int t, float *out);                     /* BK_SLOT_ALL's */

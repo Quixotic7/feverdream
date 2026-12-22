@@ -796,6 +796,17 @@ static void t_throws(void)
         own &= k()->synth[i] == was[i];
     snprintf(d, sizeof d, "three notes at once with RIPPLE five deep: %d; SHAKE, FEED and DROP with ON HIT in the hand: %d, on their steps: %d; a step with only a lock: %d, %s; the player's 33 values %s", a[0], a[1], a[2], a[3], a[4] ? "its side" : "ANOTHER SIDE", own ? "as they were" : "CHANGED");
     ok("a chord throws once, a ripple never, the three rows and a step with no note by their own lock", a[0] == 1 && a[1] == 0 && a[2] == 3 && a[3] == 1 && a[4] && own, d);
+    /* a value turned while something thrown is heard: that counts at once, also where the player had it there already (760) */
+    swim(), C(FC_LAUNCH, T, 0, 1, 0, 0, 0), w_play(1), roll(0.4 * BAR), all = same = over(), n0 = 0;
+    for (i = 0; i < BK_NP; i++) {
+        const float mine = k()->synth[i], thrown = pic(BK_SLOT, 0)[BKV_VAL + i];
+        if (i == BK_ONHIT || thrown == mine)
+            continue;
+        n0++, all &= bk_heard(T, i) == thrown, w_set(T, DV_SOUND, i, mine), roll(0.01), same &= pic(BK_SLOT, 0)[BKV_VAL + i] == mine && bk_heard(T, i) == mine;
+    }
+    w_set(T, DV_SOUND, BK_WATER, 0.123f), all &= bk_heard(T, BK_WATER) == 0.123f, roll(0.01), all &= over() && bk_heard(T, BK_WATER) == 0.123f, w_play(0), roll(0.1);
+    snprintf(d, sizeof d, "%d values were other than the player's; each turned to the player's own place is heard there: %s; read before the next block, a turn is where it was put: %s", n0, same ? "yes" : "NO", all ? "yes" : "NO");
+    ok("a value turned lies over what was thrown, also one turned to where the player had it", n0 > 9 && same && all, d);
 }
 /* on the timeline the place decides */
 static void t_line(void)

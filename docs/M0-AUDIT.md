@@ -20004,10 +20004,13 @@ By hand, once: a real page in a browser linked to a headless host, the large vie
 - **Pads, TANKS:** from the bottom TAP, SHAKE, FEED and DROP. Shift and a pad brings its tank to the front, silent, until one is struck.
 - With a step held a pad sounds as it goes on the step, playing or not, as on every synth.
 - Everything seen is said. A throw by a step is not. The wheel touched says what is heard: "Dice 809. Bounce, jellyfish".
+- **While something thrown is heard** the sliders, a knob's picture, its light and its words show that, and a knob turned goes on from there, as in the page. A value turned to where the player had it already counts too: the project did not change, so nothing told the instrument, and the thrown value went on (`bk_turn`).
+- SPEED says how long one movement takes: "2 BEATS".
 - In the list of layouts the upper three rows are drawn as pads. They are no notes of a scale, and a dot there means a note outside it.
 - `form()` looked for a tank of the same shape beside the copy that the picture is made from, past its end. A copy has none beside it now.
 A frame takes 18 to 27 microseconds on this computer, a SUB's page 7.
-Test: `tests/brackish760.txt`, in the simulator; 26 breakages of the code, each caught by it.
+Compared with the mockup's `moveScreen`, drawn from the same numbers: 26 screens of the script and 500 of every knob through its range. All that differ are 28 values exactly between two percents, which C rounds to the even one (751), and two the comparison does not know (the list, a tumbling die).
+Test: `tests/brackish760.txt`, in the simulator: 28 breakages of the code, each caught by it. `make brackish-test`: a value turned lies over what was thrown.
 
 ## 761. A block of BRACKISH pressed again at once is taken off
 

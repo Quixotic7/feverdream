@@ -390,6 +390,16 @@ static void own(brack_t *z, int ring)                   /* back to the player's 
     for (i = 0; ring && i < NT; i++)
         over(z, &z->T[i], z->T[i].locked ? z->T[i].lockw : 0, z->T[i].lock, 0, 0);
 }
+static void lay(brack_t *z, int k, float v)             /* a value turned lies over everything thrown */
+{
+    int i;
+    for (i = 0; i < z->nthrown; i++)
+        z->thrown[i].v[k] = v;
+    for (i = 0; i < NT; i++)
+        z->T[i].base[k] = v;
+    for (i = 0; i < NSRC; i++)
+        z->src[i].base[k] = v;
+}
 static void hand(brack_t *z, const float *v)            /* values turned: they count at once, over anything thrown */
 {
     int i, k;
@@ -397,14 +407,8 @@ static void hand(brack_t *z, const float *v)            /* values turned: they c
         if (z->v[k] == v[k])
             continue;
         z->v[k] = v[k];
-        if (k == BK_ONHIT)
-            continue;
-        for (i = 0; i < z->nthrown; i++)
-            z->thrown[i].v[k] = v[k];
-        for (i = 0; i < NT; i++)
-            z->T[i].base[k] = v[k];
-        for (i = 0; i < NSRC; i++)
-            z->src[i].base[k] = v[k];
+        if (k != BK_ONHIT)
+            lay(z, k, v[k]);
     }
     for (i = 0; i < NT; i++)
         look(z, &z->T[i]);
@@ -2152,9 +2156,16 @@ void bk_keep(int t)
 void bk_turn(int t, int id, float v)
 {
     const uint64_t now = d_clock() + 1;
-    int h;
-    if (!is_brackish(t) || id < 0 || id >= BK_NP || id == BK_ONHIT || P.t[t].synth[id] == v)
+    brack_t *z = BST[t & (FD_NT - 1)];
+    int h, i;
+    if (!is_brackish(t) || id < 0 || id >= BK_NP || id == BK_ONHIT)
         return;
+    if (P.t[t].synth[id] == v) {                        /* turned to where the player had it already: no change in the project, but what was thrown over it gives way as to any other (760) */
+        if (z && z->ready && z->nthrown)
+            for (lay(z, id, v), i = 0; i < NT; i++)
+                look(z, &z->T[i]);
+        return;
+    }
     h = past_of(t);
     if (h < 0 || !PAST[h].at[id] || now - PAST[h].at[id] >= (uint64_t)(0.6 * FD_SR))      /* (the same value again within 600 ms is the same turn) */
         past_add(t), h = past_of(t);
@@ -2308,6 +2319,19 @@ void bk_modes(float shape, float r[NM], float g[NM])
     int k;
     for (k = 0; k < NM; k++)
         r[k] = (float)exp(lerp(log(SHAPES[i].r[k]), log(SHAPES[i + 1].r[k]), p - i)), g[k] = (float)lerp(SHAPES[i].g[k], SHAPES[i + 1].g[k], p - i);
+}
+float bk_heard(int t, int id)                           /* a value as it is heard: what a step threw, else the player's own. The player's too where it was just turned, which is laid over what was thrown at the next block, or where a modulator moves it */
+{
+    const brack_t *z = seen(t);
+    const float own = P.t[t].synth[id];
+    return z && z->nthrown && id != BK_ONHIT && z->v[id] == own ? heard(z)[id] : own;
+}
+void bk_length(int motion, int speed, char *out, int cap)       /* how long one movement takes, as the mockup's long() writes it */
+{
+    const double b = BK_BEATS[motion < 0 ? 0 : motion > 11 ? 11 : motion] * BK_SPEEDK[speed < 0 ? 0 : speed > 4 ? 4 : speed];
+    if (b >= 4) snprintf(out, (size_t)cap, b > 4 ? "%g BARS" : "%g BAR", b / 4);
+    else if (b >= 1) snprintf(out, (size_t)cap, b > 1 ? "%g BEATS" : "%g BEAT", b);
+    else snprintf(out, (size_t)cap, "1/%d", (int)lround(4 / b));
 }
 int bk_view(int t, int front, float *o)
 {

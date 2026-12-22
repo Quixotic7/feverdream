@@ -496,6 +496,14 @@ int c_ev_range(const fd_target *g, float v, char *num, char *sp)
             return 1;
         }
     }
+    if (!g->trig && g->dv == DV_SOUND && c_brackish(g->track) && g->p->id == BK_SPEED) {     /* BRACKISH's SPEED: how long one movement of its MOTION takes, a held step's own where that locks one (760) */
+        int hs[16];
+        const fd_lock *m = c_held_steps(hs) ? m_lock_get(c_clip(), hs[0], k->id_src, BK_MOTION) : 0;
+        bk_length((int)lroundf(m ? m->v : c_held_steps(0) ? k->synth[BK_MOTION] : bk_heard(g->track, BK_MOTION)), (int)lroundf(v), num, 16);
+        snprintf(sp, 64, "Speed: %s", num);
+        for (j = 7; sp[j]; j++) sp[j] = (char)tolower((unsigned char)sp[j]);
+        return 1;
+    }
     if (g->dv != DV_SOUND || k->type != TY_SYNTH || k->engine != EN_EVIL || g->p->id < EV_PAL0 || g->p->id >= EV_OSC0 || (g->p->id - EV_PAL0) % EVP_N != EVP_DEPTH)
         return 0;
     j = (g->p->id - EV_PAL0) / EVP_N;

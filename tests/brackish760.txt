@@ -379,6 +379,24 @@ nosaid
 note 9 127              # the wheel touched: what is heard, the thrown
 said Dice 809. 
 note 9 0
+cc 14 127               # and its knobs show and say what is heard, and go on from there
+cc 14 127
+note 0 127
+wait 20
+said Motion: bounce
+cc 71 6
+cc 71 6
+wait 20
+said Motion: launch
+note 0 0
+note 2 127              # SPEED says how long one movement takes, of the MOTION heard
+wait 20
+said Speed: 1 bar
+drewbig SPEED
+note 2 0
+cc 14 1
+cc 14 1
+expect page=4
 cc 49 127               # and now its list has KEEP THIS SOUND, first
 cc 3 127
 cc 3 0

@@ -4,6 +4,7 @@
 /* The control layer (core/ctl_core.c), its part: steps, the pads' notes, the clipboard, mappings, the host's settings.
  * What the parts share is in core/ctl_int.h */
 #include "ctl_int.h"
+#include "brackish.h"
 
 /* ------------------------------------------------------------------ steps */
 int kit_pitch(void) { return 36 + (T()->pad_sel & (FD_NPAD - 1)); }
@@ -239,6 +240,8 @@ static float target_get(const fd_target *g)
         const fd_lane *l = &c_clip()->lane[P.t[g->track].pad_sel & (FD_NLANE - 1)];
         return g->p->id == LN_LEN ? l->len : g->p->id == LN_SPEED ? l->speed : l->dir;
     }
+    if (!nh && !g->trig && g->dv == DV_SOUND && c_brackish(g->track) && g->p->id >= 0 && g->p->id < BK_NP)
+        return bk_heard(g->track, g->p->id);            /* BRACKISH: while something thrown is heard, that, and a knob turned goes on from it, as in the page (760) */
     return dev_get(g->track, g->dv, g->p->id);
 }
 
