@@ -540,6 +540,7 @@ function hearPlay() {
     return;
   }
   try {
+    if (!ac) soundIs("playback");
     const a = ac || (hearing.ac = hearing.ac || new AudioContext({ sampleRate: 44100 }));
     const buf = a.createBuffer(1, pcm.length, pcm.rate || 44100), src = a.createBufferSource(), gn = a.createGain(), m = S ? S.state[7] : 0.8;
     buf.copyToChannel(pcm, 0);

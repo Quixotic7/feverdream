@@ -1935,6 +1935,7 @@ function listenWatch() {
 async function listenStart() {                          // from a click: a browser lets sound begin only from one
   if (!engine) return say("THE ENGINE IS IN THIS BROWSER: ITS SOUND IS HERE ALREADY.");
   if (link !== "up") return say("THE ENGINE ON " + engineName() + " IS OUT OF REACH. THERE IS NOTHING TO HEAR.");
+  soundIs("playback");                                  // (an iPhone in Silent Mode hears it too: 789)
   try {
     if (!lis.ctx) {
       lis.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
@@ -1958,6 +1959,7 @@ function listenStop(why) {
   clearInterval(lis.hb);
   listenTell();
   if (lis.ctx) lis.ctx.suspend().catch(() => {});
+  soundIs("auto");
   if (why !== "quiet") say("NO LONGER LISTENING HERE. " + engineName() + " HAS ITS OWN SOUND BACK.");
 }
 function listenGot(d) {                                 // a piece of the host's sound

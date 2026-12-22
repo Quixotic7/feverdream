@@ -1913,6 +1913,13 @@ function bootSound(ctx) {
     });
   } catch {}
 }
+// An iPhone in Silent Mode mutes what a page makes itself, unless the page says that it plays, as a music player does; while the
+// input is open it must say that it plays and records, or the input is ended (the Audio Session API: Safari alone has it; docs/M0-AUDIT.md 789)
+function soundIs(kind) { try { if (navigator.audioSession) navigator.audioSession.type = kind; } catch {} }
+// The browser pauses a page's sound for a call, or while it is away. A touch lets it begin again: a finger lifted counts as one there, a finger put down does not
+function soundWake() { for (const c of [ac, lis.want ? lis.ctx : null]) if (c && c.state !== "running" && c.state !== "closed") c.resume().catch(() => {}); }
+for (const k of ["pointerup", "touchend"]) addEventListener(k, soundWake, { capture: true, passive: true });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) soundWake(); });
 async function run() {
   if (starting) return;
   starting = true; failed = "";
@@ -1923,6 +1930,7 @@ async function run() {
       KEEP = false;
       node = { port: new RemotePort((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws") };
     } else {
+      soundIs("playback");
       ac = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
       bootSound(ac);
       await ac.audioWorklet.addModule("./js/worklet.js");
@@ -2323,18 +2331,19 @@ async function micOpen() {
   if (!ac || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { say("THIS BROWSER GIVES A PAGE NO INPUT. THE MIX CAN STILL BE RECORDED."); return false; }
   try {
     say("THE BROWSER IS ASKING WHETHER THIS PAGE MAY HEAR THE INPUT.");
+    soundIs("play-and-record");
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     const src = ac.createMediaStreamSource(stream), set = stream.getAudioTracks()[0] && stream.getAudioTracks()[0].getSettings ? stream.getAudioTracks()[0].getSettings() : {};
     src.connect(node);                                  // into the engine only: it is not played back out
     // how late the input is against what is heard: the way out, the way in, and the block being made. The browser's own figures; nobody has measured them here
     mic = { stream, src, late: Math.max(0, Math.min(22050, Math.round(((ac.outputLatency || 0) + (ac.baseLatency || 0) + (set.latency || 0)) * 44100))) };
     return true;
-  } catch { say("THE INPUT WAS NOT ALLOWED, OR THERE IS NONE. NOTHING IS RECORDED."); return false; }
+  } catch { soundIs("playback"); say("THE INPUT WAS NOT ALLOWED, OR THERE IS NONE. NOTHING IS RECORDED."); return false; }
 }
 function micClose() {
   if (!mic) return;
   try { mic.src.disconnect(); for (const k of mic.stream.getTracks()) k.stop(); } catch {}
-  mic = null;
+  mic = null; soundIs("playback");
 }
 async function audioRec() {
   const st = recState(), t = sel.t, tl = arrange && !(showMaster && strip >= 0), c = tl ? -1 : recSlotFor(sel.t), playing = S.state[0] > 0;      // (the arranger shown: onto the timeline, 593)
@@ -5880,6 +5889,7 @@ function listenWatch() {
 async function listenStart() {                          // from a click: a browser lets sound begin only from one
   if (!engine) return say("THE ENGINE IS IN THIS BROWSER: ITS SOUND IS HERE ALREADY.");
   if (link !== "up") return say("THE ENGINE ON " + engineName() + " IS OUT OF REACH. THERE IS NOTHING TO HEAR.");
+  soundIs("playback");                                  // (an iPhone in Silent Mode hears it too: 789)
   try {
     if (!lis.ctx) {
       lis.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
@@ -5903,6 +5913,7 @@ function listenStop(why) {
   clearInterval(lis.hb);
   listenTell();
   if (lis.ctx) lis.ctx.suspend().catch(() => {});
+  soundIs("auto");
   if (why !== "quiet") say("NO LONGER LISTENING HERE. " + engineName() + " HAS ITS OWN SOUND BACK.");
 }
 function listenGot(d) {                                 // a piece of the host's sound
@@ -6455,6 +6466,7 @@ function hearPlay() {
     return;
   }
   try {
+    if (!ac) soundIs("playback");
     const a = ac || (hearing.ac = hearing.ac || new AudioContext({ sampleRate: 44100 }));
     const buf = a.createBuffer(1, pcm.length, pcm.rate || 44100), src = a.createBufferSource(), gn = a.createGain(), m = S ? S.state[7] : 0.8;
     buf.copyToChannel(pcm, 0);
@@ -13214,6 +13226,26 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.names762Result = out; console.log("BRACKISH'S NOTES BY NAME page check", JSON.stringify(out));
     return out;
   },
+  // An iPhone in Silent Mode hears the page (docs/M0-AUDIT.md 789): the page says that it plays; that it plays and records while the input is open or
+  // asked for; and that it plays again once the input is refused or let go. A sound the browser paused goes on at the next touch. -> fdSelfTest.sound789Result
+  sound789: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, set = (o, k, v) => { const d = Object.getOwnPropertyDescriptor(o, k); Object.defineProperty(o, k, { value: v, configurable: true, writable: true }); return () => { if (d) Object.defineProperty(o, k, d); else delete o[k]; }; };
+    const ses = { type: "auto" }, asked = [], back = [set(navigator, "audioSession", ses)], M = navigator.mediaDevices;
+    try {
+      if (mic) micClose();
+      soundIs("playback"); out.plays = ses.type === "playback";
+      let give = null; if (M) back.push(set(M, "getUserMedia", async () => { asked.push(ses.type); if (!give) throw new Error("refused"); return give; }));
+      out.refused = await micOpen() === false && asked[0] === "play-and-record" && ses.type === "playback";
+      give = ac.createMediaStreamDestination().stream; out.open = await micOpen() === true && asked[1] === "play-and-record" && ses.type === "play-and-record";
+      micClose(); out.shut = !mic && ses.type === "playback";
+      await ac.suspend(); const was = ac.state; dispatchEvent(new PointerEvent("pointerup")); for (let i = 0; i < 40 && ac.state !== "running"; i++) await wait(25); out.wakes = was === "suspended" && ac.state === "running";
+      await ac.suspend(); dispatchEvent(new Event("touchend")); for (let i = 0; i < 40 && ac.state !== "running"; i++) await wait(25); out.finger = ac.state === "running";
+      back.push(set(navigator, "audioSession", undefined)); soundIs("playback"); out.without = true;
+    } finally { if (mic) micClose(); back.reverse().forEach((f) => f()); if (ac.state !== "running") await ac.resume(); }
+    const want = ["plays", "refused", "open", "shut", "wakes", "finger", "without"]; out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.sound789Result = out; console.log("AN IPHONE'S SOUND page check", JSON.stringify(out));
+    return out;
+  },
   // A phone held upright asks the engine for the pictures its rack draws, as the desk does (docs/M0-AUDIT.md 792): the window said to be 393 x 700,
   // BRACKISH's tank and an effect's picture arrive, what was asked is forgotten each frame, and nothing in sight asks for nothing. -> fdSelfTest.phone792Result
   phone792: async () => {
@@ -13935,7 +13967,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "bend797"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

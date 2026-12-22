@@ -160,6 +160,13 @@ function bootSound(ctx) {
     });
   } catch {}
 }
+// An iPhone in Silent Mode mutes what a page makes itself, unless the page says that it plays, as a music player does; while the
+// input is open it must say that it plays and records, or the input is ended (the Audio Session API: Safari alone has it; docs/M0-AUDIT.md 789)
+function soundIs(kind) { try { if (navigator.audioSession) navigator.audioSession.type = kind; } catch {} }
+// The browser pauses a page's sound for a call, or while it is away. A touch lets it begin again: a finger lifted counts as one there, a finger put down does not
+function soundWake() { for (const c of [ac, lis.want ? lis.ctx : null]) if (c && c.state !== "running" && c.state !== "closed") c.resume().catch(() => {}); }
+for (const k of ["pointerup", "touchend"]) addEventListener(k, soundWake, { capture: true, passive: true });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) soundWake(); });
 async function run() {
   if (starting) return;
   starting = true; failed = "";
@@ -170,6 +177,7 @@ async function run() {
       KEEP = false;
       node = { port: new RemotePort((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws") };
     } else {
+      soundIs("playback");
       ac = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
       bootSound(ac);
       await ac.audioWorklet.addModule("./js/worklet.js");
@@ -570,18 +578,19 @@ async function micOpen() {
   if (!ac || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { say("THIS BROWSER GIVES A PAGE NO INPUT. THE MIX CAN STILL BE RECORDED."); return false; }
   try {
     say("THE BROWSER IS ASKING WHETHER THIS PAGE MAY HEAR THE INPUT.");
+    soundIs("play-and-record");
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     const src = ac.createMediaStreamSource(stream), set = stream.getAudioTracks()[0] && stream.getAudioTracks()[0].getSettings ? stream.getAudioTracks()[0].getSettings() : {};
     src.connect(node);                                  // into the engine only: it is not played back out
     // how late the input is against what is heard: the way out, the way in, and the block being made. The browser's own figures; nobody has measured them here
     mic = { stream, src, late: Math.max(0, Math.min(22050, Math.round(((ac.outputLatency || 0) + (ac.baseLatency || 0) + (set.latency || 0)) * 44100))) };
     return true;
-  } catch { say("THE INPUT WAS NOT ALLOWED, OR THERE IS NONE. NOTHING IS RECORDED."); return false; }
+  } catch { soundIs("playback"); say("THE INPUT WAS NOT ALLOWED, OR THERE IS NONE. NOTHING IS RECORDED."); return false; }
 }
 function micClose() {
   if (!mic) return;
   try { mic.src.disconnect(); for (const k of mic.stream.getTracks()) k.stop(); } catch {}
-  mic = null;
+  mic = null; soundIs("playback");
 }
 async function audioRec() {
   const st = recState(), t = sel.t, tl = arrange && !(showMaster && strip >= 0), c = tl ? -1 : recSlotFor(sel.t), playing = S.state[0] > 0;      // (the arranger shown: onto the timeline, 593)

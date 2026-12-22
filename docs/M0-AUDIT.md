@@ -20030,6 +20030,12 @@ Test: `tests/brackish762.txt`, in the simulator: 18 breakages, each caught. In t
 BRACKISH's tank was an empty box on an iPhone (the owner, 22 December). The page tells the engine each frame which pictures are in sight, and is sent only those. That was said in the desk's branch of the frame alone, so a phone's page asked for none: BRACKISH's tank, the effects' pictures (WIDTH, DUCK, the spectrum) and FEVER DREAM's clock all stood still there, and what was to be asked piled up unsent. It is said after either layout now.
 Test: `phone792`, in a window said to be 393 x 700: the tank's and an effect's picture arrive, what was asked is forgotten each frame, and with neither in sight nothing is asked. Without the change four of its checks fail.
 
+## 789. An iPhone in Silent Mode hears the page
+
+No sound in Safari on an iPhone (the owner, 22 December), though the page ran: the tank swung, which it does only while the engine makes sound. iOS mutes what a page makes with Web Audio while the phone is in Silent Mode, and plays a music player's sound. A page can say which it is (`navigator.audioSession`, Safari 16.4 and later); this one never did. Now it says that it plays (`soundIs`): when its engine starts, when it listens to the Move, and when it plays a sound of the browser's by itself. While the input is open it says that it plays and records, for else iOS ends the input.
+A sound the browser paused, for a call or while the page was away, goes on at the next touch (`soundWake`).
+Test: `sound789`, with the browser's part stood in for. Not seen here: an iPhone in Silent Mode.
+
 ## 793. PAD BEND and BEND RANGE: two values of a track, in the pad layouts' list
 
 The left column of the pads bends the pitch, for a thumb while the other hand plays (the owner approved it on 22 December). This section is the setting; 794 is the sound, 795 the pads, 796 the recording, 797 the page.
