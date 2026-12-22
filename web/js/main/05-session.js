@@ -43,6 +43,7 @@ function layout() {
   if (mixView) { MIXH = Math.max(44, area); MIXY = TABY - MIXH; STOPY = MIXY - IOH - ROW; VIS = 0; }     // MIX: no clips, the mixer from the headers down (the In/Out section above it)
   const TW = FW - TOPX;                                  // (the upper part's width: the clips' columns are sized by it)
   SCW = TW >= 640 ? 96 : 60;
+  stripRoom = mixView || TW - SCW >= 11 * 44;            // (beside a wide browser there is no room for all: the returns and the master give way, or the scenes would be off the screen, 790)
   CW = Math.max(44, Math.min(150, Math.floor((TW - SCW) / (8 + nStrips()))));     // (with MST on, the three strips beside the eight: part 36)     // narrower than 54 only where the eight and the scenes would otherwise run off the right (a 640-dot screen beside a wide browser)
 }
 // ---------------------------------------------------------------- the strips: return A, return B and the master (docs/mockups/move-screen/NOTES.md 36;
@@ -51,7 +52,8 @@ function layout() {
 // part is the strip's own: DEVICES its MIX, its effects as a track's effects' panels and a +; CLIP its clip's lanes of locks.
 const SCOL = ["#7aa5d8", "#b29cf5", "#eae6d4"], SXB = 188, SNAME = ["RETURN A", "RETURN B", "MASTER"];
 const stripsOn = () => ui.strips !== false;             // MST: on as shipped
-const nStrips = () => (stripsOn() ? 3 : 0);
+let stripRoom = true;                                   // is there room for them beside the eight and the scenes (layout, 790)
+const nStrips = () => (stripsOn() && stripRoom ? 3 : 0);
 function stripSt(s) {                                   // what the engine says of a strip, each tick (core/view.c w_state)
   const o = SXB + s * 8, z = S && S.state && S.state.length > o + 7 ? S.state : null;
   return z ? { clip: z[o] | 0, queued: z[o + 1] | 0, step: z[o + 2] | 0, meter: z[o + 3], used: z[o + 4] | 0, level: z[o + 5], pan: z[o + 6], mute: z[o + 7] > 0.5 }
@@ -160,7 +162,7 @@ function drawStripCol(s, x, k0) {
     const y = rowY(k), used = st.used >> k & 1, pl = slotPlays(8 + s, st.clip, k), on = pl === "session", cue = st.queued === k, chosen = me && sselOf(s) === k, lit = on || (cue && blink);
     const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: (used ? sclipName(s, k) + " of " + who + ", its locks" + (pl === "arr" ? ARRTIP : "") : "Empty slot of " + who) + (chosen ? ", chosen" : ". Click to choose it") + ". Double-click for its lanes of locks; right-click for more" + (used ? ". Drag it to another slot to move it; with Alt, to copy it" : ""),
       click: () => selectStrip(s, k), dbl: () => { selectStrip(s, k); if (!used) newClip(sxT(s), k); ui.tab = 1; }, menu: () => clipMenu(sxT(s), k),
-      drag: () => clipCarry(sxT(s), k), drop: clipDrop, end: () => { if (carry && carry.clip) carryLetGo(); } });     // (dragged to another slot: 369)     // (the track's slot menu and new clip, 274)
+      own: !!used, drag: () => clipCarry(sxT(s), k), drop: clipDrop, end: () => { if (carry && carry.clip) carryLetGo(); } });     // (dragged to another slot: 369)     // (the track's slot menu and new clip, 274)
     if (used) {
       const bw = Math.min(ROW + 1, 18);
       fillr(x + 2, y + 1, CW - 5, ROW - 2, lit ? c : fade(c, over ? 0.85 : 0.68));
@@ -323,7 +325,7 @@ function drawSession() {
       // the clip itself chooses it, to edit; its button on the left plays or stops it
       const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: used ? (slotName(t, k) || "Clip " + (k + 1)) + " of " + name + (pl === "arr" ? ARRTIP : "") + (me ? ", chosen. Double-click for its notes" : ". Click to choose it; double-click for its notes") + ". Drag it to another slot to move it; with Alt, to copy it"
         : "Empty slot" + (me ? ", chosen. Double-click for a new clip in it" : ". Click to choose it; double-click for a new clip in it"), click: () => select(t, k), dbl: () => { select(t, k); if (!used) newClip(t, k); ui.tab = 1; },
-        drag: () => clipCarry(t, k), drop: clipDrop, end: () => { if (carry && carry.clip) carryLetGo(); },     // (dragged to another slot: 369)
+        own: !!used, drag: () => clipCarry(t, k), drop: clipDrop, end: () => { if (carry && carry.clip) carryLetGo(); },     // (dragged to another slot: 369)
         menu: () => clipMenu(t, k) });
       if (recSlot(t, k)) {                              // being recorded into: red; blinking, as a queued clip does, while its end waits for the bar line. Its button ends the recording (365)
         const bw = Math.min(ROW + 1, 18), ix = x + 2 + ((bw - 4) >> 1), iy = y + ((ROW - 5) >> 1), note = T.type !== 3, waits = recWaits(t, k), bars = note && T.clip === k && T.step >= 0 ? Math.floor(T.step / 16) + 1 : 0;
@@ -406,29 +408,30 @@ function drawSession() {
   const x = (8 + nStrips()) * CW, wide = W - x >= 90;
   button(x + 2, SY + 1, 20, 11, "IO", !!ui.io, { tip: ui.io ? "The In/Out section is shown under the clips: where each track's input comes from, whether it is heard, and where its sound goes. Click to hide it" : "Show the In/Out section under the clips: where each track's input comes from (the input, the mix or another track), whether it is heard, and where its sound goes",
     click: () => { ui.io = !ui.io; keep(); say(ui.io ? "IN AND OUT SHOWN: AUDIO FROM, MONITOR AND AUDIO TO FOR EACH TRACK." : "IN AND OUT HIDDEN."); } });
-  button(x + 24, SY + 1, W - x - 26, 11, "MST", stripsOn(), { tip: stripsOn() ? "Return A, return B and the master are shown beside the tracks. Click to hide them" : "Show return A, return B and the master beside the tracks",
-    click: () => { ui.strips = !stripsOn(); if (!stripsOn() && showMaster) select(sel.t, sel.c); keep(); say(stripsOn() ? "THE RETURNS AND THE MASTER ARE SHOWN BESIDE THE TRACKS." : "THE RETURNS AND THE MASTER ARE HIDDEN."); } });
+  button(x + 24, SY + 1, W - x - 26, 11, "MST", nStrips() > 0, { tip: stripsOn() && !stripRoom ? "There is no room for return A, return B and the master beside the browser: shut it, or make it narrower" : stripsOn() ? "Return A, return B and the master are shown beside the tracks. Click to hide them" : "Show return A, return B and the master beside the tracks",
+    click: () => { if (stripsOn() && !stripRoom) return say("NO ROOM FOR THE RETURNS AND THE MASTER BESIDE THE BROWSER. SHUT IT, OR MAKE IT NARROWER."); ui.strips = !stripsOn(); if (!stripsOn() && showMaster) select(sel.t, sel.c); keep(); say(stripsOn() ? "THE RETURNS AND THE MASTER ARE SHOWN BESIDE THE TRACKS." : "THE RETURNS AND THE MASTER ARE HIDDEN."); } });
   rect(x, SY + HEAD - 1, W - x, 1, LINE);
+  const rowsIn = ROWS + (ROWS < MAXROW ? 1 : 0), rowsRun = !mixView && rowsIn > VIS, E = W - (rowsRun && bigBars ? BARW() : 0);      // (more rows than fit: their bar has the right edge, and on a screen for fingers the scenes make room for it, 790)
   for (let k = rowTop; k < Math.min(ROWS, rowTop + VIS); k++) {
     const y = rowY(k);
-    const over = hit(x + 1, y, W - x - 2, ROW - 1, { tip: "Launch scene " + (k + 1) + (snames[k] ? ", " + snames[k] : "") + ". Right-click to name it", click: () => send("w_scene", k), menu: () => sceneMenu(k) });
+    const over = hit(x + 1, y, E - x - 2, ROW - 1, { tip: "Launch scene " + (k + 1) + (snames[k] ? ", " + snames[k] : "") + ". Right-click to name it", click: () => send("w_scene", k), menu: () => sceneMenu(k) });
     // a scene waits for its bar while any track has its clip queued: it flashes. It is lit while every track that has a clip in its row plays that clip
     const rows = [0, 1, 2, 3, 4, 5, 6, 7].map(tr), cue = rows.some((T) => T.queued === k), mine = [0, 1, 2, 3, 4, 5, 6, 7].filter((t) => rows[t].used >> k & 1), lit = cue ? blink : mine.length > 0 && mine.every((t) => slotPlays(t, rows[t].clip, k) === "session");     // (in their sessions: the arranger playing the same clips is no scene, 564)
-    fillr(x + 2, y + 1, W - x - 4, ROW - 2, lit ? ACC.ok : over ? GREY : OFF);
-    if (lit && !cue) box(x + 2, y + 1, W - x - 4, ROW - 2, INK);
-    tri(x + 8, y + ((ROW - 5) >> 1), lit ? PAPER : over ? ACC.ok : DIM); ntext(x + 16, y + ty, String(snames[k] || k + 1), lit ? PAPER : snames[k] || over ? INK : DIM, W - x - 18);
+    fillr(x + 2, y + 1, E - x - 4, ROW - 2, lit ? ACC.ok : over ? GREY : OFF);
+    if (lit && !cue) box(x + 2, y + 1, E - x - 4, ROW - 2, INK);
+    tri(x + 8, y + ((ROW - 5) >> 1), lit ? PAPER : over ? ACC.ok : DIM); ntext(x + 16, y + ty, String(snames[k] || k + 1), lit ? PAPER : snames[k] || over ? INK : DIM, E - x - 18);
   }
   if (ROWS < MAXROW && rowShown(ROWS)) {                // under the last scene: one more row of clips
-    const y = rowY(ROWS), sw = W - x - 4, label = sw >= 40 ? "ADD" : "";
-    const over = hit(x + 1, y, W - x - 2, ROW - 1, { tip: "Add a row of clips: scene " + (ROWS + 1) + ". There is room for " + MAXROW + ". A right-click on a scene takes empty rows away again",
+    const y = rowY(ROWS), sw = E - x - 4, label = sw >= 36 ? "ADD" : "";
+    const over = hit(x + 1, y, E - x - 2, ROW - 1, { tip: "Add a row of clips: scene " + (ROWS + 1) + ". There is room for " + MAXROW + ". A right-click on a scene takes empty rows away again",
       click: () => { ui.rows = ROWS + 1; keep(); rowTop = MAXROW; say("ROW " + (ROWS + 1) + " ADDED" + (ROWS + 1 === MAXROW ? ", THE LAST THERE IS ROOM FOR." : ".")); } });
     box(x + 2, y + 1, sw, ROW - 2, over ? INK : GREY);
     text(x + 8, y + ty, "+", over ? INK : DIM); if (label) text(x + 18, y + ty, label, over ? INK : DIM);
   }
-  if (!mixView && ROWS + (ROWS < MAXROW ? 1 : 0) > VIS) {           // more rows than fit: the wheel moves them, and a mark at the edge says where they stand
-    const top = SY + HEAD, vh = VIS * ROW, total = ROWS + (ROWS < MAXROW ? 1 : 0), th = Math.max(8, Math.round(vh * VIS / total));
-    rect(W - 4, top, 3, vh, WELL); rect(W - 4, top + Math.round(rowTop / (total - VIS) * (vh - th)), 3, th, ACC.browser);
-    hits.push({ x: OX, y: top, w: W, h: vh, wheel: (dx, dy) => { rowAcc += dy; const n = Math.trunc(rowAcc / ROW); if (n) { rowAcc -= n * ROW; rowTop += n; } },
+  if (rowsRun) {                                        // more rows than fit: the wheel moves them, a finger drawn up or down over empty slots and scenes, or the bar at the right edge
+    const top = SY + HEAD, vh = VIS * ROW, total = rowsIn;
+    scrollBar(W - BARW(), top, vh, true, rowTop, VIS, total, (v) => { rowTop = Math.round(v); }, ACC.browser, "Scroll the clips up and down: rows " + (rowTop + 1) + " to " + Math.min(ROWS, rowTop + VIS) + " of " + ROWS + " show. Drag the bar, or turn the wheel" + (bigBars ? ". A finger drawn up or down over empty slots or the scenes does it too, and two fingers anywhere" : ""));
+    hits.push({ x: OX, y: top, w: W, h: vh, list: true, wheel: (dx, dy) => { rowAcc += dy; const n = Math.trunc(rowAcc / ROW); if (n) { rowAcc -= n * ROW; rowTop += n; } },
       pan: { start: () => rowTop, drag: (d, v0) => { rowTop = Math.max(0, Math.min(total - VIS, v0 - Math.round(d.dy / ROW))); } } });
   }
   if (!mixView) {   // at the foot of the scenes, level with the tracks' stops: stop every clip
@@ -972,7 +975,8 @@ nameIn.addEventListener("blur", () => renameEnd(true));
 // trimming, splitting, the loop, the playhead's click and a lane's points land on. BWD: a bar's width in dots, any
 // whole number from what shows the whole song (743; 12 where it fits so) to the timeline's whole width, never under 96 (513, 556): the page's own (ui.abwd), the project keeping the nearest of the four steps. The track list is 14 dots wider than it was, for each track's lanes button (5).
 const LSH = 10;                                         // the loop strip's height, over the ruler (512; 10 dots with its handles, 523)
-const TLW = 135, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
+let TLW = 135;                                          // the width of the timeline's heads: whole, or the tracks' numbers only (791)
+const TLNUM = 18, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
 const AGRID = [16, 8, 4, 2, 1], AGRIDW = ["BAR", "HALF BAR", "BEAT", "1/8", "1/16"], AZOOM = [12, 24, 48, 96];
 let BWD = 24, arrGW = 421, arrSong = 16;                // arrGW: the timeline's width in dots, arrSong: the bars up to the end of what lies on it, both as last drawn (556, 743)
 // The zoom's one clamp: in until one bar fills the timeline (556); out until the whole song shows, a bar 12 dots wide or less, down to 1 (743). A song made shorter while it is further out than that stays as it is
@@ -1571,7 +1575,16 @@ function pasteShift(at, dr, all) {
     say((n > 1 ? n + " CLIPS ARE" : q.name + " IS") + " PASTED AT " + posWords(at).toUpperCase() + ". " + who + tlLen(span).toUpperCase() + " LATER FROM THERE.");
   });
 }
+// The heads as numbers only (791): each track's number in its block of colour, and the room to the timeline. An arrow over the heads turns them, and VIEW; kept with the page's layout
+function numHead(y, ch, c, me, mute, solo, plays) {      // muted: the number in an empty box. Soloed: a line of the loop's colour under it. Greyed: it plays its session (527). The chosen one: on a block of its colour
+  const k = me ? PAPER : plays ? c : fade(c, 0.5);
+  if (mute) box(3, y - 1, 11, 9, k); else rect(3, y - 1, 11, 9, k);
+  text(ch === "M" ? 5 : 6, y, ch, mute ? k : me ? c : PAPER);
+  if (solo) rect(3, y + 8, 11, 2, me ? PAPER : HEADC);
+}
+function headsTurn() { ui.arrNums = !ui.arrNums; keep(); say(ui.arrNums ? "THE TRACKS ARE THEIR NUMBERS ONLY: MORE ROOM FOR THE TIMELINE. THE ARROW OVER THEM BRINGS THEIR NAMES AND BUTTONS BACK." : "THE TRACKS HAVE THEIR NAMES AND BUTTONS AGAIN."); }
 function drawArrange() {
+  const slim = !!ui.arrNums; TLW = slim ? TLNUM : 135;
   const s = S.state, RY = SY + LSH, items = arrParse(), top = RY + HEAD, ox = OX, gx = TLW, gw = W - gx, playing = s[0] > 0, abar = s[9], frac = s[12], la = s[10], ln = s[11], writing = arrWriting();
   { const all = gw !== arrGW && arrWhole(); arrGW = gw; if (all) ui.abwd = arrZMin(); }      // (all the way out it stays so when the window or the browser changes the room: 743)
   BWD = ui.abwd >= 1 ? Math.min(arrZMax(), ui.abwd | 0) : AZOOM[zoomI()];
@@ -1586,22 +1599,34 @@ function drawArrange() {
   arrX = Math.max(0, Math.min(Math.max(0, last16 * pw - gw), arrX));
   const sx = Math.round(arrX), x16 = (p) => gx + Math.round(p * pw) - sx, bx = (b) => x16(b * 16), posAt = (p) => Math.max(0, Math.floor((p.x - ox - gx + sx) / pw));
   const mp = mouse.x - ox >= gx ? posAt(mouse) : -1;
-  // the corner: the loop, or while the session is written here WRITING; and the way to the master's devices
-  if (writing) { rect(3, RY + 4, 5, 5, REC); text(10, RY + 3, "WRITING", REC); hit(0, RY, 54, HEAD, { tip: WRITING_WHY }); }
-  else {                                                // the LOOP switch: a block of the loop's colour while it is on, dark while it is off (512)
-    const ol = hit(0, RY, 54, HEAD, { tip: "The loop is " + (ln ? "on" : "off") + ". Click to turn it " + (ln ? "off" : "on"), click: () => loopTurn(la, ln) });
-    fillr(2, RY + 1, 50, 11, ln ? HEADC : OFF); if (ol) box(2, RY + 1, 50, 11, INK);
-    text(2 + ((50 - tw("LOOP")) >> 1), RY + 3, "LOOP", ln ? PAPER : INK);
+  // the corner: the loop, or while the session is written here WRITING; and the way to the master's devices. With the tracks as numbers only it is drawn
+  // over the ruler's right end, beside SELECT, with no MASTER (its row's own letter is the way there): x0 where it starts, lw LOOP's width
+  const corner = (x0, lw) => {
+    if (writing) { rect(x0 + 3, RY + 4, 5, 5, REC); text(x0 + 10, RY + 3, "WRITING", REC); hit(x0, RY, 54, HEAD, { tip: WRITING_WHY }); }
+    else {                                              // the LOOP switch: a block of the loop's colour while it is on, dark while it is off (512)
+      const ol = hit(x0, RY, lw + 4, HEAD, { tip: "The loop is " + (ln ? "on" : "off") + ". Click to turn it " + (ln ? "off" : "on"), click: () => loopTurn(la, ln) });
+      fillr(x0 + 2, RY + 1, lw, 11, ln ? HEADC : OFF); if (ol) box(x0 + 2, RY + 1, lw, 11, INK);
+      text(x0 + 2 + ((lw - tw("LOOP")) >> 1), RY + 3, "LOOP", ln ? PAPER : INK);
+    }
+    const bx0 = slim ? x0 + 56 : 94, tx0 = bx0 + 20;
+    {                                                   // BACK TO ARRANGEMENT, beside LOOP and MASTER (527): lit while any row plays its session
+      const n = onSession(), bo = hit(bx0, RY + 1, 18, 11, { tip: n ? n + " TRACKS PLAY THEIR SESSION. Click: every track plays the arrangement again" : "Every track plays the arrangement",
+        click: () => { if (!onSession()) return; send("w_arrback"); say("EVERY TRACK PLAYS THE ARRANGEMENT AGAIN."); } });
+      fillr(bx0, RY + 1, 18, 11, n ? HEADC : OFF); if (bo) box(bx0, RY + 1, 18, 11, INK);
+      backSign(bx0 + 6, RY + 3, n ? PAPER : DIM);
+    }
+    { const tall = rowsTall(); button(tx0, RY + 1, 18, 11, (cc) => rowsSign(tx0 + 6, RY + 3, cc, !tall), tall, { tip: tall ? "Every track is tall. Click: all of them small again, the returns and the master too" : "Make every track tall enough to show its notes or its sound. Click again for small. One track alone: drag its lower edge, or with a finger its name, up or down", click: rowsAll }); }
+  };
+  {                                                     // over the heads: the arrow that makes them numbers only, or whole again (791)
+    const ov = hit(0, SY, TLW - 1, slim ? LSH + HEAD - 1 : LSH, { tip: slim ? "The tracks are their numbers only. Click to have their names and buttons back" : "Make the tracks their numbers only, for more of the timeline", click: headsTurn }), k = ov ? INK : DIM;
+    if (slim) for (let i = 0; i < 4; i++) rect(7 + i, SY + 8 + i, 1, 7 - 2 * i, k);
+    else { text(3, SY + 2, "TRACKS", k); for (let i = 0; i < 4; i++) rect(TLW - 9 - i, SY + 1 + i, 1, 7 - 2 * i, k); }
   }
-  {                                                     // BACK TO ARRANGEMENT, beside LOOP and MASTER (527): lit while any row plays its session
-    const n = onSession(), bo = hit(94, RY + 1, 18, 11, { tip: n ? n + " TRACKS PLAY THEIR SESSION. Click: every track plays the arrangement again" : "Every track plays the arrangement",
-      click: () => { if (!onSession()) return; send("w_arrback"); say("EVERY TRACK PLAYS THE ARRANGEMENT AGAIN."); } });
-    fillr(94, RY + 1, 18, 11, n ? HEADC : OFF); if (bo) box(94, RY + 1, 18, 11, INK);
-    backSign(100, RY + 3, n ? PAPER : DIM);
+  if (!slim) {
+    corner(0, 50);
+    button(54, RY + 1, 38, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
+      click: () => { if (showMaster) select(sel.t, sel.c); else { selectStrip(2); ui.tab = 0; } } });
   }
-  { const tall = rowsTall(); button(114, RY + 1, 18, 11, (cc) => rowsSign(120, RY + 3, cc, !tall), tall, { tip: tall ? "Every track is tall. Click: all of them small again, the returns and the master too" : "Make every track tall enough to show its notes or its sound. Click again for small. One track alone: drag its lower edge, or with a finger its name, up or down", click: rowsAll }); }
-  button(54, RY + 1, 38, 11, "MASTER", showMaster, { tip: showMaster ? "A return or the master is shown below. Click to go back to the chosen track" : "Show the master's devices below: its MIX and its effects. The returns are beside the tracks in the session",
-    click: () => { if (showMaster) select(sel.t, sel.c); else { selectStrip(2); ui.tab = 0; } } });
   rect(0, RY + HEAD - 1, W, 1, LINE);
   rect(gx - 1, SY, 1, TABY - SY, LINE);
   // the tracks, down the left; then the returns and the master (526); clipped to the rows' room, which scrolls (528)
@@ -1618,8 +1643,8 @@ function drawArrange() {
       const nm = laneName(t, id), gone = laneGone(t, id);
       const ov = hit(0, ly, TLW - 1, h - 3, { tip: nm + " of " + name + " on the timeline: the mixer's moves, written while the session was recorded into the arrangement, or drawn by hand\n- Right-click: clear the lane" + (byFinger ? "\n- Drag it up or down: its height" : ""), menu: () => arrLaneMenu(t, id),
         ...(byFinger ? { start: () => h, drag: (d, h0) => { const nh = Math.max(18, Math.min(ALHMAX, Math.round(h0 + d.dy))); if (nh !== alaneAt(t, id).h) send("w_arrview", t, 2, param, nh, id); } } : {}) });
-      text(16, ly + Math.min(5, (h - 8) >> 1), fitw(nm, TLW - 32), ov && !gone ? c : DIM);
-      if (li === 0) {                                   // the first lane's: + for ADD A LANE (answer 16)
+      if (!slim) text(16, ly + Math.min(5, (h - 8) >> 1), fitw(nm, TLW - 32), ov && !gone ? c : DIM);
+      if (li === 0 && !slim) {                                   // the first lane's: + for ADD A LANE (answer 16)
         const py = ly + Math.max(0, Math.min(3, (h - 13) >> 1));
         button(TLW - 15, py, 12, 11, "+", false, { tip: "Add an automation lane to " + name, click: () => arrAddMenu(t, ox + TLW - 15, py + 12) }, c);
       }
@@ -1632,14 +1657,19 @@ function drawArrange() {
       hit(0, y, TLW - 1, AR, { tip: SNAME[sx3] + ": " + stripName(sx3) + ". Click for its devices and its clips below" + (sx3 < 2 ? ". What the tracks send to " + "AB"[sx3] + " comes here" : ": every track and both returns come here") + fTip, ...(byFinger ? high : {}),
         click: () => { proj.selArr = null; selectStrip(sx3); say(SNAME[sx3] + ". ITS DEVICES AND ITS CLIPS ARE BELOW."); }, menu: () => trackMenu(sxT(sx3)) });
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
-      ntext(16, y + ty, stripName(sx3), !follows(t) ? DIM : isSel ? PAPER : c, 36);      // (DIM: it plays its session, 527)
+      if (slim) numHead(y + ty, "ABM"[sx3], c, isSel, sx3 < 2 && st3.mute, false, follows(t));
+      else ntext(16, y + ty, stripName(sx3), !follows(t) ? DIM : isSel ? PAPER : c, 36);      // (DIM: it plays its session, 527)
     } else {
       hit(0, y, TLW - 1, AR, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it; right-click for more" + fTip, ...(byFinger ? high : {}), click: () => { proj.selArr = null; select(t, t === sel.t ? sel.c : bc < 16 ? bc : Math.max(0, Math.min(15, T.clip))); }, dbl: () => rename(t, 0, y + ((ARH - HEAD) >> 1)), menu: () => trackMenu(t) });
       if (isSel) rect(0, y, TLW - 1, AR - 1, c);
-      rect(2, y + ty - 1, 11, 9, isSel ? PAPER : c);
-      text(5, y + ty, t + 1, isSel ? c : PAPER);
-      ntext(16, y + ty, name, !follows(t) ? DIM : isSel ? PAPER : INK, 36);      // (DIM: it plays its session, 527)
+      if (slim) numHead(y + ty, String(t + 1), c, isSel, !!T.mute, !!T.solo, follows(t));
+      else {
+        rect(2, y + ty - 1, 11, 9, isSel ? PAPER : c);
+        text(5, y + ty, t + 1, isSel ? c : PAPER);
+        ntext(16, y + ty, name, !follows(t) ? DIM : isSel ? PAPER : INK, 36);
+      }      // (DIM: it plays its session, 527)
     }
+    if (!slim) {                                        // (as numbers only, a track has its number and its list: 791)
     const by = y + ((ARH - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); }, used3 = isStrip ? st3.used : T.used;
     const isNew = newPicked(t);                            // (NEW CLIP is what this row lays down: 740)
     put(56, 22, isNew ? "NEW" : bc < 16 ? "C" + (bc + 1) : (cc) => icon(63, by + 2, "audio", cc), false, { tip: name + " lays down " + (isNew ? "a new empty clip" : bc < 16 ? "clip " + (bc + 1) : rowClip(t, bc) + ", the sound last used on it,") + " when you drag along its row. Click to choose another",
@@ -1662,10 +1692,11 @@ function drawArrange() {
       const bg = pts ? (isSel ? PAPER : c) : OFF, fg = pts ? (isSel ? c : PAPER) : c;
       rect(119, by, 12, 11, PAPER); fillr(119, by, 12, 11, bg); if (lo) box(119, by, 12, 11, INK); laneSign(121, by + 2, fg, shown);
     }
+    }
     const he = edge(y + AR - 2, TLW - 1, 3, { tip: name + " is " + AR + " dots tall. Drag its lower edge for its height, up to 432; double-click for small", cursor: "ns-resize",
       ...high, dbl: () => { send("w_arrview", t, 3, 0, 0); say(name.toUpperCase() + " IS SMALL AGAIN."); } });
     rect(0, y + AR - 1, W, 1, t === LR && !shown ? INK : GREY); if (he) rect(0, y + AR - 1, TLW - 1, 1, INK);
-    if (byFinger && AR >= 30) { const gc = isSel ? PAPER : GREY; rect(28, y + AR - 4, 14, 1, gc); rect(28, y + AR - 2, 14, 1, gc); }      // where a finger may pull: two short lines under the name
+    if (byFinger && AR >= 30 && !slim) { const gc = isSel ? PAPER : GREY; rect(28, y + AR - 4, 14, 1, gc); rect(28, y + AR - 2, 14, 1, gc); }      // where a finger may pull: two short lines under the name
   }
   g.restore(); clipTo(null);
   // the timeline: clipped to its own part of the screen
@@ -1822,6 +1853,7 @@ function drawArrange() {
   { // GRID and the zoom, over the ruler's right end (answer 3)
     const x = W - 86, gi = gridI(), zi = zoomI();
     rect(x - 46, RY, 132, HEAD - 1, PAPER);
+    if (slim) { rect(x - 144, RY, 98, HEAD - 1, PAPER); corner(x - 144, 50); }
     button(x - 44, RY + 1, 42, 11, "SELECT", selMode, { tip: "Select: " + (selMode ? "on. A drag draws a box and the clips it covers are chosen; a click adds one or lets it go. Click for laying clips down again" : "off. Click, and a drag draws a box to choose clips. With a mouse, Shift and a drag does it without this"),
       click: () => { selMode = !selMode; say(selMode ? "SELECT IS ON: DRAW A BOX OVER CLIPS, THEN DRAG ONE OF THEM." : "SELECT IS OFF: A DRAG LAYS A CLIP DOWN."); } });
     const go = hit(x, RY + 1, 58, 11, { tip: "Grid: " + AGRIDW[gi].toLowerCase() + ". Laying, moving, trimming, splitting, the loop, the playhead's click and a lane's points land on it. Kept with the project, as the zoom is. Click to choose",
@@ -1839,7 +1871,7 @@ function drawArrange() {
   // two fingers pinched over the timeline, its rows, lanes, ruler or loop strip (700): the time zooms, and the bar and the row that were under the fingers stay under them
   const pinch = { start: (x, y) => ({ bw: BWD, at: (x - ox - gx + arrX) / BWD, row: y + proj.arrY }), to: (v, k, x, y) => { arrZoomAt(v.bw * k, v.at, x - ox - gx); proj.arrY = v.row - y; }, end: (bw0) => arrZoomEnd(bw0) };
   hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy, e) => { if (e && (e.metaKey || e.ctrlKey)) return arrWheelZoom(dy || dx, atX(), mouse.x - ox - gx); if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else if (e && e.shiftKey) arrX += dy; else proj.arrY += dy; }, pan, pinch });      // the timeline, Live's way: the wheel scrolls the rows; with Shift, or sideways, it moves time (557)
-  hits.push({ x: ox + gx, y: RY, w: gw - 132, h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
+  hits.push({ x: ox + gx, y: RY, w: gw - (slim ? 230 : 132), h: HEAD, wheel: (dx, dy) => { if (Math.abs(dx) > Math.abs(dy)) arrX += dx; else arrWheelZoom(dy, atX(), mouse.x - ox - gx); },      // the ruler: the wheel zooms; the middle button zooms and moves along as the left does
     pan: { cursor: "move", start: () => zStart(mouse), drag: zDrag, end: zEnd } });
 }
 

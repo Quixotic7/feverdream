@@ -19895,3 +19895,21 @@ The least width was 12 dots a bar, about 35 bars beside the open browser, so a s
 - A song longer than the view has dots goes to 1 dot a bar and scrolls: over 421 bars beside the open browser in a window of 1600 by 1000.
 - The project still keeps the nearest of its four steps, so it opens at 12 on the page and nothing is new for the Move.
 Test: `whole743`; seen with a song of 118 bars at 1600 by 1000 and 1100 by 760.
+
+## 790. Bars a finger can take
+
+The owner, on an iPad: "Scrollbar for the clips is also very difficult to use with a finger." In the session the bar was a mark 3 dots wide that nothing could take hold of: only the wheel or two fingers moved the rows. The notes' was 7 dots wide, and along the notes it was a line of 1 dot, a mark only.
+- On a screen that takes fingers (`navigator.maxTouchPoints`) the session's rows, the notes and a kit's lanes have a bar 18 dots wide, its grip 12, at least 24 long. It keeps its width there when a mouse is used, so nothing moves about. The scenes make room for it. Along the notes and the lanes the bar lies under them.
+- Elsewhere they look as before, and the session's can now be dragged with a mouse too: 7 dots take it.
+- A press beside the grip brings it there. All of them are one function, `scrollBar`.
+- One finger drawn up or down over an empty slot or a scene scrolls the rows, as a list, and launches nothing. A clip in its slot is still carried (`own`). Two fingers do it anywhere, as before.
+- Beside a wide browser the eight tracks, the three strips and the scenes did not fit, and the scenes and the master were off the screen: 683 dots on an iPad of 12.9 inches. There the strips now give way; MST is dark, and says why when it is pressed. MIX, which has no scenes, keeps them.
+Test: `fingers790`.
+
+## 791. The timeline's tracks as numbers only
+
+The owner: "In arranger it would be nice if there was a way to collapse the track display to just show the track number inside the colored boxes."
+- The arrow over the tracks' heads makes them 18 dots wide, from 135: each track's number in its block of colour, A, B and M for the returns and the master. The same arrow, or VIEW, TRACK NUMBERS ONLY, brings them back. It is kept with the page's layout, not with the project.
+- A number is pressed for its track, held or right-clicked for its list, and double-clicked for its name, as the whole head is. Muted, the box is empty; soloed, it has a line of the loop's colour under it; greyed, the track plays its session.
+- LOOP, BACK TO ARRANGEMENT and the tall rows' button go to the ruler's right end, beside SELECT. MASTER goes: M is the way there. The lanes stay as they are, with no names; their tips and their lists tell.
+Test: `fingers790`.

@@ -349,6 +349,19 @@ function grip(x, y, w, h, o) {
   const mx = mouse.x - OX;
   return mx >= x && mx < x + w && mouse.y >= y && mouse.y < y + h;
 }
+// A bar that scrolls, down the right of what it moves or along under it (790). On a screen for fingers it is as wide as one, and the whole of it is
+// pressed; elsewhere it is a thin mark, and a mouse has a few dots more than it shows. A press beside the grip brings it there, a drag carries it.
+// at, seen, all: the first thing shown, how many are, how many there are; set(at) moves it, by parts of one
+let bigBars = navigator.maxTouchPoints > 0;             // (a screen that takes fingers: always wide there, so nothing moves about between a finger and a mouse)
+const BARW = () => (bigBars ? 18 : 7);                  // the room it takes; its grip is drawn 3 dots wide, or 12
+function scrollBar(x, y, len, down, at, seen, all, set, c, tip) {
+  const bw = BARW(), grip = Math.min(len, Math.max(bigBars ? 24 : 6, Math.round(len * seen / all))), most = Math.max(0.001, all - seen), run = Math.max(1, len - grip), from = Math.round(Math.min(1, at / most) * run), th = bigBars ? 12 : 3, in0 = bigBars ? 3 : 2;
+  const over = hit(x, y, down ? bw : len, down ? len : bw, { tip, own: true, cursor: down ? "ns-resize" : "ew-resize",
+    start: (p) => { const q = (down ? p.y - y : p.x - OX - x) - from; if (q >= 0 && q < grip) return at; const v = Math.max(0, Math.min(most, (from + q - grip / 2) / run * most)); set(v); return v; },
+    drag: (d, v0) => set(Math.max(0, Math.min(most, v0 + (down ? d.dy : d.dx) / run * most))) }), k = over && !menu ? INK : c;
+  if (bigBars) { if (down) { fillr(x + in0, y, th, len, WELL); fillr(x + in0, y + from, th, grip, k); } else { fillr(x, y + in0, len, th, WELL); fillr(x + from, y + in0, grip, th, k); } }
+  else if (down) { rect(x + in0, y, th, len, WELL); rect(x + in0, y + from, th, grip, k); } else { rect(x, y + in0, len, th, WELL); rect(x + from, y + in0, grip, th, k); }
+}
 // Is that edge lit: the pointer over it with nothing held, or the edge itself dragged, wherever the drag has taken it (714)
 const edgeOn = (over, id) => (drag ? drag.r.id === id : over && !menu);
 // A value's lock, shown (docs/M0-AUDIT.md 167; the owner: "If I lock a button or enum it needs to visually communicate
