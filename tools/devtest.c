@@ -864,7 +864,7 @@ int main(void)
     {
         const fd_devtype *dl = r_type(DT_DELAY_INS), *rv = r_type(DT_REVERB_INS);
         snprintf(d, sizeof d, "DELAY has %d values and the panel \"%s\"; REVERB has %d and \"%s\"; a place has room for %d", dl ? dl->dev->npar : 0, dl ? dl->panel : "", rv ? rv->dev->npar : 0, rv ? rv->panel : "", FD_INSP);
-        ok("the delay and the reverb are kinds of effect in the registry", dl && rv && dl->dev->npar == 5 && rv->dev->npar == 7 && dl->kind == IN_DELAY && rv->kind == IN_REVERB && FD_INSP >= 16, d);
+        ok("the delay and the reverb are kinds of effect in the registry", dl && rv && dl->dev->npar == 5 && rv->dev->npar == RVB_NP && dl->kind == IN_DELAY && rv->kind == IN_REVERB && FD_INSP >= 16, d);
     }
 
     {   /* a kit's pads as things to move about, and its second bank (docs/M0-AUDIT.md 50) */

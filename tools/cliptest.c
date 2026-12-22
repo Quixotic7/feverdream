@@ -965,6 +965,12 @@ static uint32_t wt_state(uint32_t h)                    /* the project's text, t
                 }
         }
     }
+    {   /* .. and return B's REVERB as version 1 wrote it, without the rooms' values (780) */
+        static const char NEW[] = "\"type\":41,\"ver\":2,", MORE[] = ",\"7\":0.0000,\"8\":0.0000,\"9\":0.0000,\"10\":0.0000,\"11\":0.0000,\"12\":0.0000,\"13\":0.0000,\"14\":0.0000}";
+        char *at = strstr(x, NEW), *m = at ? strstr(at, MORE) : 0;
+        if (m)
+            at[sizeof NEW - 3] = '1', memmove(m, m + sizeof MORE - 2, strlen(m + sizeof MORE - 2) + 1);
+    }
     h = wt_fnv(x, h);
     free(x);
     for (i = 0; i < FD_NT; i++) {
@@ -992,6 +998,10 @@ static void within_trace(uint32_t out[5][4])
         w_init();
         wt_cmd(FC_PROJECT_NEW, -1, -1, 0, 0);
         wt_cmd(FC_ARR_MODE, -1, -1, 0, 0);              /* (every track on its session, as before 517: these pins are of then) */
+        {                                               /* (and return B's REVERB with the values a new project had then: the rooms' are others, 780) */
+            static const float V[5] = { 0.5f, 0.6f, 0.5f, 0.1f, 1 };
+            memset(P.retp[1], 0, sizeof P.retp[1]), memcpy(P.retp[1], V, sizeof V);
+        }
         for (j = 0; j < 3; j++)
             wt_cmd(FC_NOTE_TOGGLE, 1, 2, j, 60 + j);
         wt_cmd(FC_NOTE_TOGGLE, 1, 7, 0, 50);

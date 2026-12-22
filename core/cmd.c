@@ -3627,6 +3627,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 return refuse(r, ty->category == CAT_INSTRUMENT ? "A return or the master has no instrument: its chain is effects"
                                  : ty->category == CAT_MIDI ? "A return or the master takes no notes, so no MIDI effect"
                                  : "A return or the master holds effects and modulators only");
+            const int dwp = s < 2 && a == 0 && n0 > 0 ? m_dw_param(ty->kind) : -1;        /* a return's first place: its DRY/WET is not the preset's, or the sound itself would be heard
+                                                                                          * twice. As it was, where the same kind is there; else fully wet (docs/M0-AUDIT.md 780) */
+            const float dww = dwp >= 0 && m_sx_kind(&P, s, 0) == ty->kind ? P.retp[s][dwp] : 1;
             if ((a < 0 || a >= n0) && n0 >= FD_NINS)
                 return refuse(r, "Four effects already: take one out first");
             if (!room(cls(ty) - (a >= 0 && a < n0 ? cls(r_type_ins(m_sx_kind(&P, s, a))) : 0)))
@@ -3641,6 +3644,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             for (i = 0; i < ty->dev->npar; i++)
                 if (par[i].id < FD_INSP)
                     v[par[i].id] = g_prep->pvals[par[i].id];
+            if (dwp >= 0)
+                v[dwp] = dww;
             if (ty->blob && g_prep->has_blob)           /* its numbers beside its values (EQ 8's bands): the preset's, or a new one's, as a track's */
                 memcpy(bl, g_prep->pblob, sizeof P.xblob[s][a]);
             else if (ty->blob)

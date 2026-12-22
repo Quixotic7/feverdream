@@ -156,6 +156,9 @@ const char *c_idle(const fd_target *g, const char **why)
         if (!shape_chord(g->track)) w = "NO CHORD", s = "The strings are open: choose a chord first";
         else if (g->p->id < SHP_KEEP && g->p->id - SHP >= st_strings((int)lroundf(tr->synth[ST_TUNING]))) w = "NO STRING", s = "The bass has four strings";
         else if (g->p->id == SHP_KEEP && st_edited(tr->sblob, tr->synth, shape_chord(g->track)) < 0) w = "FOUND", s = "Turn a string's fret to make the shape yours";
+    } else if (g->d == dev_insert(IN_REVERB)) {        /* (780) */
+        if (g->p->id > RVB_MODE && c_verb_classic(g)) w = "CLASSIC", s = "Classic is the old reverb: this is for the rooms";
+        else if (g->p->id == RVB_RELEASE && dev_get(g->track >= 0 && g->track < FD_NT ? g->track : 0, g->dv, RVB_DUCK) < 0.005f) w = "DUCK 0", s = "Duck is at 0";
     } else if (g->dv == DV_STRIP) {
         const int mode = (int)(ps->strip[PS_MODE] + 0.5f);
         if (g->p->id == KP + PS_FX) {                   /* how much goes into the effects: there must be effects, and the pad must enter them */

@@ -1,0 +1,65 @@
+# REVERB's rooms on the Move (docs/M0-AUDIT.md 780): its two pages, the room drawn on each, MODE and DECAY said in words
+# and in seconds, a room bringing its own length, what does nothing in CLASSIC said and greyed
+speech 1
+tap 42                  # track 2, a synth: REVERB after it
+said Track 2
+cc 14 1
+wait 200
+shot rv0-place
+tap 3
+cc 14 8
+tap 3
+said REVERB ADDED
+wait 1300
+shot rv1-space
+note 0 127              # knob 1 touched: MODE
+wait 700
+said Reverb Mode: HALL
+shot rv2-mode
+cc 71 6
+said Reverb Mode: ROOM
+note 0 0
+wait 900
+note 1 127              # knob 2: DECAY, which ROOM brought with it
+wait 700
+said Reverb Decay: 650 milliseconds
+shot rv3-decay
+cc 72 40
+note 1 0
+wait 900
+shot rv4-longer
+tap 3                   # into it, then the next page: TAIL
+wait 900
+cc 14 1
+wait 1300
+said TAIL, page 2 of 2
+shot rv5-tail
+note 0 127              # DAMP, over the room
+wait 700
+said Reverb Damp
+shot rv6-damp
+note 0 0
+wait 900
+note 6 127              # RELEASE does nothing with DUCK at 0
+wait 700
+said Duck is at 0
+shot rv7-release
+note 6 0
+wait 900
+cc 14 127               # back to SPACE: MODE all the way to CLASSIC
+wait 900
+cc 71 60
+said Reverb Mode: CLASSIC
+wait 1500
+shot rv8-classic
+note 1 127              # CLASSIC has a percent and no seconds
+wait 700
+said Reverb Decay: 49%
+shot rv9-cdecay
+note 1 0
+wait 900
+note 5 127              # HICUT is for the rooms
+wait 700
+said Classic is the old reverb
+shot rv10-hicut
+note 5 0

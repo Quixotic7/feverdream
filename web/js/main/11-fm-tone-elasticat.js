@@ -583,7 +583,7 @@ function fxGrid(x, y, dv, pw, rows, col = tcol(sel.t)) {
 }
 function fxCell(x, y, w, dv, s, col) {
   const p = s.p;
-  if (s.t === "k") { knobCell(dv, p, x, y, s.l, w); if (s.bd) band(x + ((w - 13) >> 1), y + 10, 13, s.bd); return; }
+  if (s.t === "k") { knobCell(dv, p, x, y, s.l, w, s.idle); if (s.bd) band(x + ((w - 13) >> 1), y + 10, 13, s.bd); return; }
   const lab = s.l || "", ctr = (str) => x + ((w - tw(str)) >> 1);
   if (lab) text(ctr(lab), y, lab, DIM);
   if (s.t === "v") {                                    // a list: its word in a box, an arrow, the list under a click

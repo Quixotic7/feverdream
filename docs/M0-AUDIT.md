@@ -19895,3 +19895,20 @@ The least width was 12 dots a bar, about 35 bars beside the open browser, so a s
 - A song longer than the view has dots goes to 1 dot a bar and scrolls: over 421 bars beside the open browser in a window of 1600 by 1000.
 - The project still keeps the nearest of its four steps, so it opens at 12 on the page and nothing is new for the Move.
 Test: `whole743`; seen with a song of 118 bars at 1600 by 1000 and 1100 by 760.
+
+## 780. REVERB has rooms
+
+Testers found REVERB not that good, and too large for everyday use. Measured: fully wet it was about 20 LU louder than what went in, so at its default on a track the track got 9 dB louder; it made one mono sum of its input, so a sound at the left came
+back from the middle; and its tail was grainy, eight combs in a row of all-passes. Its DECAY was a comb's feedback, a percent.
+- MODE: HALL, ROOM, PLATE, CHAMBER, STUDIO, CLOUD, and CLASSIC, which is the reverb as it was, to the bit. The rooms are `core/verb.c`, written from published theory (a feedback delay network, Jot; absorbent all-passes, Dahl and Jot): each side has its own way in
+  and its own first reflections, then eight lines, each with an all-pass within it, mixed by a Hadamard matrix. DECAY is seconds, 0.2 to 12, the middle's fall by 60 dB; BASS and DAMP are how long the lows and the highs ring next to it. SIZE moves the walls and leaves DECAY
+  alone. LOCUT and HICUT are on the way in, outside the loop, so they do not shorten anything. DUCK follows the dry sound of both sides as one.
+- New: HALL, 2.2 seconds, 22 ms, 180 Hz to 9 kHz, DRY/WET 14 %; a track with it is 0.85 dB louder. A new project's return B has it at 100 %. Ten presets, JUST ENOUGH the first, which is the default. A preset on a return leaves DRY/WET as it stood.
+- MODE turned by hand brings that room's own length (2.2, 0.65, 1.8, 1.35, 0.9, 6.5 seconds), but only where DECAY still stands at the last room's: a length set by hand stays. A step's lock and an automation lane on MODE move MODE alone.
+- Songs from before: the device is of version 2 now. A REVERB in a file of version 1 opens as CLASSIC with LOCUT and MOD as an old file had them (`read_values`), and so does a return's own old REVERB (`m_reverb_old`). The ids 0 to 6 are the same values, with the same
+  ranges, so locks, lanes and macros hold. `v1reverb` is such a project, saved by the build before, with its sound recorded by that build: the same to the bit, as are the seven scenes recorded before, but the demo, which is made anew each time and has the new reverb (0.2 LU quieter).
+- Nothing clicks: MODE, SIZE, DIFFUSE, EARLY and PREDELAY are one shape, and a new shape is faded in over the old one, one change at a time; the rest glide. To and from CLASSIC it fades out, is cleared 32 KB a stretch, and fades in.
+- Cost, on a desk (64 frames): CLASSIC 1.4 us, 2.1 with LOCUT and MOD; HALL 2.7, and 3.5 while a shape is faded. An eight-track project with return B's reverb and four more: 4 us more a block of 2902. Not measured on the Move, where CLASSIC was 1.04 %. 496 KB each, from 210.
+- The page: a drawing of the room its settings make (the sound, PREDELAY's gap, the first reflections, the tail; the lows' and the highs' fall as a line each), time drawn in close at its start. The reflections are the engine's own (the catalog's `rooms`). In CLASSIC
+  only the old seven values show, and DECAY is a percent. On the Move the same drawing stands over the two pages, SPACE and TAIL, and beside DECAY, SIZE, PREDELAY, MODE, DAMP, BASS, EARLY and DIFFUSE as they are turned; what CLASSIC does not have is greyed, and says so.
+Tests: `make verb-test`, `v1reverb` in `make golden`, `tests/reverb780.txt`, `verb780` on the page. The first listening was not done here: what is said of the sound is measured.

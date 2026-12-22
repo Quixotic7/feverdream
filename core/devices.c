@@ -931,18 +931,30 @@ static const fd_param DELAYI_PAR[5] = {
     { 3, "Delay Width", "WIDTH", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_PAN, L, 0 },
     { 4, "Delay Dry Wet", "DRY/WET", K_CONT, 0, 100, 0.125f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },      /* DRY/WET (233): 12.5 is the old MIX 50, its level and balance */
 };
-/* (the insert's own two after the review of the effects: LOCUT takes the lows off what goes into the room, nothing at
- * 20 Hz; MOD moves the tail slowly) */
-static const fd_param REVERBI_PAR[7] = {
-    { 0, "Reverb Size", "SIZE", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
-    { 1, "Reverb Decay", "DECAY", K_CONT, 0, 100, 0.6f, CV_LIN, U_PCT, PIC_AD, L, 0 },
-    { 2, "Reverb Damping", "DAMP", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_CUTOFF, L, 0 },
-    { 3, "Reverb Predelay", "PREDELAY", K_CONT, 0, 200, 0.1f, CV_LIN, U_MS, PIC_BAR, L, 0 },
-    { 4, "Reverb Dry Wet", "DRY/WET", K_CONT, 0, 100, 0.125f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
-    { 5, "Low Cut", "LOCUT", K_CONT, 20, 1000, 0, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
-    { 6, "Modulation", "MOD", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LRATE, L, 0 },
+/* REVERB (docs/M0-AUDIT.md 780). MODE picks the room; DECAY is the time the middle takes to fall by 60 dB, and BASS and
+ * DAMP say how long the lows last against it and how much sooner the highs go. LOCUT and HICUT are for what goes in.
+ * EARLY is the balance of the first reflections and the tail behind them, DIFFUSE how smooth both are; DUCK holds the
+ * room down while the sound plays, RELEASE how soon it comes back. In CLASSIC only the first seven do anything */
+static const char *const RVMODE[] = { "HALL", "ROOM", "PLATE", "CHAMBER", "STUDIO", "CLOUD", "CLASSIC" };
+static const fd_param REVERBI_PAR[RVB_NP] = {
+    { RVB_SIZE, "Reverb Size", "SIZE", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { RVB_DECAY, "Reverb Decay", "DECAY", K_CONT, 200, 12000, 0.5857f, CV_EXP, U_MS, PIC_AD, L, 0 },          /* 2.2 s */
+    { RVB_DAMP, "Reverb Damping", "DAMP", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_CUTOFF, L, 0 },
+    { RVB_PRE, "Reverb Predelay", "PREDELAY", K_CONT, 0, 200, 0.11f, CV_LIN, U_MS, PIC_BAR, L, 0 },
+    { RVB_WET, "Reverb Dry Wet", "DRY/WET", K_CONT, 0, 100, 0.14f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+    { RVB_LOCUT, "Low Cut", "LOCUT", K_CONT, 20, 1000, 0.5617f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },             /* 180 Hz */
+    { RVB_MOD, "Modulation", "MOD", K_CONT, 0, 100, 0.3f, CV_LIN, U_PCT, PIC_LRATE, L, 0 },
+    { RVB_MODE, "Reverb Mode", "MODE", K_CHOICE, 0, RVM_N - 1, 0, 0, 0, PIC_MODE, L, RVMODE },
+    { RVB_HICUT, "High Cut", "HICUT", K_CONT, 1000, 20000, 0.7334f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },         /* 9 kHz */
+    { RVB_BASS, "Bass Decay", "BASS", K_CONT, 40, 160, 0.4534f, CV_EXP, U_PCT, PIC_BAR, L, 0 },                /* 75 % */
+    { RVB_EARLY, "Early Reflections", "EARLY", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { RVB_DIFFUSE, "Diffusion", "DIFFUSE", K_CONT, 0, 100, 0.75f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { RVB_WIDTH, "Reverb Width", "WIDTH", K_CONT, 0, 200, 0.5f, CV_LIN, U_PCT, PIC_PAN, L, 0 },
+    { RVB_DUCK, "Reverb Duck", "DUCK", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { RVB_RELEASE, "Duck Release", "RELEASE", K_CONT, 50, 1500, 0.4f, CV_EXP, U_MS, PIC_AR, L, 0 },
 };
-static const fd_page REVERBI_PAGE[] = { { "MAIN", 7, { 0, 1, 2, 3, 4, 5, 6 } } };
+static const fd_page REVERBI_PAGE[] = { { "SPACE", 8, { RVB_MODE, RVB_DECAY, RVB_SIZE, RVB_PRE, RVB_LOCUT, RVB_HICUT, RVB_MOD, RVB_WET } },
+                                        { "TAIL", 7, { RVB_DAMP, RVB_BASS, RVB_EARLY, RVB_DIFFUSE, RVB_WIDTH, RVB_DUCK, RVB_RELEASE } } };
 static const fd_param DELAY_PAR[5] = {
     { FX_DL_TIME, "Delay Time", "TIME", K_CHOICE, 0, 10, 5, 0, 0, PIC_BAR, 0, DTIMES },
     { FX_DL_FB, "Delay Feedback", "FEEDBACK", K_CONT, 0, 100, 0.45f, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
@@ -1204,7 +1216,7 @@ static const fd_dev INS_DEV[IN_N] = {
     { "CHORUS", "Chorus", CHOI_PAR, 7, CHOI_PAGE, 1, 0 },
     { "PULSE GATE", "Pulse gate", GATE_PAR, 7, GATE_PAGE, 1, 0 },
     { "DELAY", "Delay", DELAYI_PAR, 5, FX_PAGE, 1, 0 },
-    { "REVERB", "Reverb", REVERBI_PAR, 7, REVERBI_PAGE, 1, 0 },
+    { "REVERB", "Reverb", REVERBI_PAR, RVB_NP, REVERBI_PAGE, 2, 0 },
     { "LOFI", "Lo-fi", LOFI_PAR, 8, LOFI_PAGE, 1, 0 },
     [IN_UTIL] = { "UTILITY", "Utility", UTIL_PAR, 14, UTIL_PAGE, 2, 0 },
     [IN_WIDTH] = { "WIDTH", "Width", WIDTH_PAR, 5, WIDTH_PAGE, 1, 0 },
@@ -1591,7 +1603,7 @@ static const fd_devtype TYPES[] = {
     { DT_CHORUS_INS, 2, CAT_FX, &INS_DEV[IN_CHORUS], 0, 0, 1, 1, 2, 0, 1, IN_CHORUS, "chorusfx", 0, 0, 0 },
     { DT_GATE, 2, CAT_FX, &INS_DEV[IN_GATE], 0, 0, 1, 1, 1, 0, 1, IN_GATE, "gate", 0, 0, 0 },
     { DT_DELAY_INS, 1, CAT_FX, &INS_DEV[IN_DELAY], 0, 0, 1, 1, 1, 0, 1, IN_DELAY, "delayfx", 0, 0, 0 },
-    { DT_REVERB_INS, 1, CAT_FX, &INS_DEV[IN_REVERB], 0, 0, 1, 1, 2, 0, 1, IN_REVERB, "reverbfx", 0, 0, 0 },
+    { DT_REVERB_INS, 2, CAT_FX, &INS_DEV[IN_REVERB], 0, 0, 1, 1, 2, 0, 1, IN_REVERB, "reverbfx", 0, 0, 0 },
     { DT_LOFI, 1, CAT_FX, &INS_DEV[IN_LOFI], 0, 0, 1, 1, 2, 0, 1, IN_LOFI, "lofi", 0, 0, 0 },
     { DT_UTIL, 1, CAT_FX, &INS_DEV[IN_UTIL], 0, 0, 1, 1, 1, 0, 1, IN_UTIL, "utility", 0, 0, 0 },          /* (docs/DEVICES-PLAN.md 10) */
     { DT_WIDTH, 1, CAT_FX, &INS_DEV[IN_WIDTH], 0, 0, 1, 1, 1, 0, 1, IN_WIDTH, "widthfx", 0, 0, 0 },
@@ -1778,8 +1790,19 @@ int r_retired(int kind) { return kind == IN_TREM || kind == IN_ECF + 0 || kind =
 /* The effects' factory presets: ECHO's CAT DELAY (docs/mockups/fx/NOTES.md), the retired CAT DELAY as it came, which
  * is ECHO at OFFSET 0, STEREO, WOBBLE 0 to the bit: TIME 1/4, FEEDBACK 30 %, TONE 100 % (18 kHz), MIX 50 %, FREEZE off.
  * Values by id, as the device keeps them */
-static const struct { int kind; const char *name; int n; struct { uint8_t id; float v; } v[10]; } FXPRE[] = {
+static const struct { int kind; const char *name; int n; struct { uint8_t id; float v; } v[RVB_NP]; } FXPRE[] = {
     { IN_ECF + 5, "CAT DELAY", 8, { { 0, 8 }, { 1, 0.5f }, { 2, 38 / 127.0f }, { 3, 0 }, { 4, 1 }, { 5, 0 }, { 6, 0.5f }, { 7, 0 } } },
+    /* REVERB's (docs/M0-AUDIT.md 780): DRY/WET as a track wants it; on a return the return's own stays (core/cmd.c) */
+    { IN_REVERB, "JUST ENOUGH", RVB_NP, { { 0, 0.5f }, { 1, 0.5857f }, { 2, 0.5f }, { 3, 0.11f }, { 4, 0.14f }, { 5, 0.5617f }, { 6, 0.3f }, { 7, 0 }, { 8, 0.7335f }, { 9, 0.4534f }, { 10, 0.5f }, { 11, 0.75f }, { 12, 0.5f }, { 13, 0 }, { 14, 0.4001f } } },
+    { IN_REVERB, "DRUM GLUE", RVB_NP, { { 0, 0.4f }, { 1, 0.2238f }, { 2, 0.45f }, { 3, 0.02f }, { 4, 0.16f }, { 5, 0.613f }, { 6, 0.1f }, { 7, 1 }, { 8, 0.6726f }, { 9, 0.4037f }, { 10, 0.6f }, { 11, 0.85f }, { 12, 0.45f }, { 13, 0 }, { 14, 0.4001f } } },
+    { IN_REVERB, "SNARE HEAVEN", RVB_NP, { { 0, 0.55f }, { 1, 0.5079f }, { 2, 0.35f }, { 3, 0.14f }, { 4, 0.2f }, { 5, 0.7087f }, { 6, 0.2f }, { 7, 2 }, { 8, 0.8004f }, { 9, 0.2925f }, { 10, 0.5f }, { 11, 0.9f }, { 12, 0.55f }, { 13, 0 }, { 14, 0.4001f } } },
+    { IN_REVERB, "SMALL WOODEN ROOM", RVB_NP, { { 0, 0.2f }, { 1, 0.1693f }, { 2, 0.65f }, { 3, 0.01f }, { 4, 0.2f }, { 5, 0.458f }, { 6, 0.05f }, { 7, 1 }, { 8, 0.5691f }, { 9, 0.661f }, { 10, 0.75f }, { 11, 0.6f }, { 12, 0.4f }, { 13, 0 }, { 14, 0.4001f } } },
+    { IN_REVERB, "BERLIN CONCRETE", RVB_NP, { { 0, 0.85f }, { 1, 0.6772f }, { 2, 0.6f }, { 3, 0.175f }, { 4, 0.2f }, { 5, 0.5151f }, { 6, 0.15f }, { 7, 3 }, { 8, 0.5372f }, { 9, 0.7925f }, { 10, 0.6f }, { 11, 0.55f }, { 12, 0.6f }, { 13, 0.35f }, { 14, 0.5268f } } },
+    { IN_REVERB, "RHODES AT MIDNIGHT", RVB_NP, { { 0, 0.6f }, { 1, 0.6069f }, { 2, 0.6f }, { 3, 0.15f }, { 4, 0.22f }, { 5, 0.5886f }, { 6, 0.55f }, { 7, 2 }, { 8, 0.5981f }, { 9, 0.5f }, { 10, 0.5f }, { 11, 0.85f }, { 12, 0.6f }, { 13, 0 }, { 14, 0.4001f } } },
+    { IN_REVERB, "DIGITAL 1987", RVB_NP, { { 0, 0.6f }, { 1, 0.5079f }, { 2, 0.15f }, { 3, 0.225f }, { 4, 0.2f }, { 5, 0.6456f }, { 6, 0.7f }, { 7, 4 }, { 8, 0.8809f }, { 9, 0.4037f }, { 10, 0.45f }, { 11, 0.5f }, { 12, 0.7f }, { 13, 0 }, { 14, 0.4001f } } },
+    { IN_REVERB, "JAPANESE AMBIENT", RVB_NP, { { 0, 0.7f }, { 1, 0.8684f }, { 2, 0.55f }, { 3, 0.3f }, { 4, 0.3f }, { 5, 0.613f }, { 6, 0.5f }, { 7, 5 }, { 8, 0.6496f }, { 9, 0.4037f }, { 10, 0.3f }, { 11, 0.9f }, { 12, 0.65f }, { 13, 0.2f }, { 14, 0.677f } } },
+    { IN_REVERB, "TOMORROW'S HARVEST", RVB_NP, { { 0, 0.8f }, { 1, 0.7604f }, { 2, 0.8f }, { 3, 0.2f }, { 4, 0.3f }, { 5, 0.5316f }, { 6, 0.9f }, { 7, 0 }, { 8, 0.4456f }, { 9, 0.7297f }, { 10, 0.35f }, { 11, 0.85f }, { 12, 0.55f }, { 13, 0 }, { 14, 0.4001f } } },
+    { IN_REVERB, "CATHEDRAL OF GLASS", RVB_NP, { { 0, 1 }, { 1, 0.901f }, { 2, 0.2f }, { 3, 0.275f }, { 4, 0.26f }, { 5, 0.6557f }, { 6, 0.35f }, { 7, 0 }, { 8, 0.904f }, { 9, 0.2925f }, { 10, 0.4f }, { 11, 0.9f }, { 12, 0.65f }, { 13, 0 }, { 14, 0.4001f } } },
 };
 #define NFXPRE ((int)(sizeof FXPRE / sizeof FXPRE[0]))
 static int fxpre_at(int kind, int i)                    /* the i'th of the kind's, in the table; -1: none */
@@ -1806,8 +1829,8 @@ int dev_fx_preset(int kind, int i, float *out, int cap)
         return 0;
     dev_defaults(dev_insert(kind), out, cap);           /* (what it does not say: as a new one has it) */
     for (k = 0; k < FXPRE[j].n; k++)
-        if (FXPRE[j].v[k].id < cap)                     /* (a MIX written before DRY/WET: as DRY/WET, its balance kept: docs/M0-AUDIT.md 233) */
-            out[FXPRE[j].v[k].id] = FXPRE[j].v[k].id == m_dw_param(kind) ? m_dw_of_mix(kind, FXPRE[j].v[k].v) : FXPRE[j].v[k].v;
+        if (FXPRE[j].v[k].id < cap)                     /* (every one there now was written with DRY/WET, not the MIX before it: 233, 780) */
+            out[FXPRE[j].v[k].id] = FXPRE[j].v[k].v;
     return 1;
 }
 
@@ -1973,6 +1996,15 @@ static float scope_set(float *q, int id, float v, int t, int s)
     }
     return v;
 }
+/* REVERB's values as they are set (its row q). A room comes with a length of its own: MODE turned while DECAY still stands
+ * at the last room's gives the next room's; a DECAY that was set by hand is left alone */
+static void reverb_set(float *q, int id, float v)
+{
+    static const float START[RVM_N] = { 0.5857f, 0.2879f, 0.5367f, 0.4664f, 0.3674f, 0.8503f, -1 };       /* 2.2, 0.65, 1.8, 1.35, 0.9, 6.5 seconds; CLASSIC has none */
+    const int was = (int)lroundf(q[RVB_MODE]), to = (int)lroundf(v);
+    if (id == RVB_MODE && was != to && was >= 0 && was < RVM_CLASSIC && to >= 0 && to < RVM_CLASSIC && fabsf(q[RVB_DECAY] - START[was]) < 0.0007f)
+        q[RVB_DECAY] = START[to];
+}
 void dev_set(int track, int dv, int id, float v)
 {
     fd_track *t = &P.t[track];
@@ -2037,11 +2069,15 @@ void dev_set(int track, int dv, int id, float v)
     case DV_INS1: case DV_INS2: case DV_INS3: case DV_INS4:
         if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE)
             v = scope_set(t->insp[DV_INS_SLOT(dv)], id, v, track, DV_INS_SLOT(dv));
+        else if (t->ins[DV_INS_SLOT(dv)] == IN_REVERB)
+            reverb_set(t->insp[DV_INS_SLOT(dv)], id, v);
         t->insp[DV_INS_SLOT(dv)][id & (FD_INSP - 1)] = v;
         break;
     case DV_RETA: case DV_RETB:
         if (P.ret_ins[DV_RET_BUS(dv)] == IN_SCOPE)      /* (a strip's SCOPE as a track's: 234) */
             v = scope_set(P.retp[DV_RET_BUS(dv)], id, v, FD_PT_STRIP(DV_RET_BUS(dv)), 0);
+        else if (P.ret_ins[DV_RET_BUS(dv)] == IN_REVERB)
+            reverb_set(P.retp[DV_RET_BUS(dv)], id, v);
         P.retp[DV_RET_BUS(dv)][id & (FD_INSP - 1)] = v;
         break;
     case DV_SMIX0: case DV_SMIX0 + 1:
@@ -2059,6 +2095,8 @@ void dev_set(int track, int dv, int id, float v)
         if (DV_SFX_S(dv) >= 0) {
             if (P.xk[DV_SFX_S(dv)][DV_SFX_I(dv)] == IN_SCOPE)
                 v = scope_set(P.xp[DV_SFX_S(dv)][DV_SFX_I(dv)], id, v, FD_PT_STRIP(DV_SFX_S(dv)), DV_SFX_I(dv));
+            else if (P.xk[DV_SFX_S(dv)][DV_SFX_I(dv)] == IN_REVERB)
+                reverb_set(P.xp[DV_SFX_S(dv)][DV_SFX_I(dv)], id, v);
             P.xp[DV_SFX_S(dv)][DV_SFX_I(dv)][id & (FD_INSP - 1)] = v;
             break;
         }

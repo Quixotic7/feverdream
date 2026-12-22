@@ -21,6 +21,7 @@
 
 #include "cmd.h"
 #include "core.h"
+#include "verb.h"
 #include "device.h"
 #include "elasti_fx.h"
 #include "quartet.h"
@@ -628,6 +629,65 @@ static void reverb_run(void *state, const float *f, const fd_fxctx *x, float *l,
         z->mc *= m, z->ms *= m;
     }
     bq_sane(z->hp);
+}
+/* REVERB, as a chain or a return holds it (docs/M0-AUDIT.md 780): MODE's rooms (core/verb.c), or CLASSIC, the one above
+ * exactly as it was. The two keep different things, so between them what is heard fades out, the memory is cleared a
+ * piece at a time (32 KB a stretch: no stretch pays for it all), and the other fades in: a twentieth of a second in all */
+typedef struct {
+    union { reverb_t old; vb_state room; } u;
+    int fam, mode;                                      /* 0 a fresh one, 1 CLASSIC, 2 a room, and which */
+    size_t clear;                                       /* how much of u is cleared, between the two */
+    float g, wet, dry;                                  /* how much of the reverb is let through; DRY/WET's two levels as the last stretch left them */
+} rvb_t;
+static void rvb_run(void *state, const float *f, const fd_fxctx *x, float *l, float *r, int n)
+{
+    rvb_t *z = state;
+    const int mode = (int)(f[RVB_MODE] + 0.5f), want = mode == RVM_CLASSIC ? 1 : 2;
+    const float dw = f[RVB_WET] < 0 ? 0 : f[RVB_WET] > 1 ? 1 : f[RVB_WET], dry = x->wet_only ? 0 : dw > 0.5f ? 2 - 2 * dw : 1, wet = x->wet_only ? dw * dw : dw < 0.5f ? 2 * dw : 1;
+    float a[2][MAXN], b[2][MAXN], g1;
+    int i;
+    if (!z->fam)
+        z->fam = want, z->g = 1, z->wet = wet, z->dry = dry;
+    if (z->fam == 1 && want == 1 && z->g >= 1 && !z->clear) {
+        reverb_run(&z->u.old, f, x, l, r, n);
+        z->wet = wet, z->dry = dry;
+        return;
+    }
+    for (; n > MAXN; l += MAXN, r += MAXN, n -= MAXN)
+        rvb_run(state, f, x, l, r, MAXN);
+    g1 = z->fam != want || z->clear ? z->g - (float)n / 768 : z->g + (float)n / 768;
+    g1 = g1 < 0 ? 0 : g1 > 1 ? 1 : g1;
+    memcpy(a[0], l, sizeof(float) * (size_t)n), memcpy(a[1], r, sizeof(float) * (size_t)n);
+    if (z->clear || (z->fam != want && z->g <= 0)) {                  /* nothing of it is heard: cleared, piece by piece, and then it is the other */
+        const size_t left = sizeof z->u - z->clear, k = left < 32768 ? left : 32768;
+        memset((char *)&z->u + z->clear, 0, k);
+        z->clear += k;
+        if (z->clear >= sizeof z->u)
+            z->clear = 0, z->fam = want;
+        memset(b, 0, sizeof b), g1 = 0;
+    } else if (z->fam == 1) {                           /* CLASSIC on its way in or out: what it adds to the sound, by itself */
+        memcpy(b[0], l, sizeof(float) * (size_t)n), memcpy(b[1], r, sizeof(float) * (size_t)n);
+        reverb_run(&z->u.old, f, x, b[0], b[1], n);
+        for (i = 0; i < n; i++)
+            b[0][i] -= a[0][i] * dry, b[1][i] -= a[1][i] * dry;
+        for (i = 0; i < n; i++) {
+            const float t = (float)(i + 1) / (float)n, g = z->g + (g1 - z->g) * t, d = z->dry + (dry - z->dry) * t;
+            l[i] = a[0][i] * d + b[0][i] * g, r[i] = a[1][i] * d + b[1][i] * g;
+        }
+        z->g = g1, z->wet = wet, z->dry = dry;
+        return;
+    } else {
+        vb_set s = { 0, f[RVB_SIZE], f[RVB_DECAY], f[RVB_DAMP], f[RVB_PRE], f[RVB_LOCUT], f[RVB_HICUT], f[RVB_MOD], f[RVB_BASS], f[RVB_EARLY], f[RVB_DIFFUSE], f[RVB_WIDTH], f[RVB_DUCK], f[RVB_RELEASE] };
+        if (want == 2)
+            z->mode = mode < 0 || mode >= VB_ROOMS ? 0 : mode;      /* (on its way out to CLASSIC: the room it was) */
+        s.mode = (float)z->mode;
+        vb_run(&z->u.room, &s, l, r, b[0], b[1], n);
+    }
+    for (i = 0; i < n; i++) {
+        const float t = (float)(i + 1) / (float)n, w = (z->wet + (wet - z->wet) * t) * (z->g + (g1 - z->g) * t), d = z->dry + (dry - z->dry) * t;
+        l[i] = a[0][i] * d + b[0][i] * w, r[i] = a[1][i] * d + b[1][i] * w;
+    }
+    z->g = g1, z->wet = wet, z->dry = dry;
 }
 
 /* ------------------------------------------------------------------ the basics (docs/DEVICES-PLAN.md 10) */
@@ -1441,7 +1501,7 @@ static const fd_fxclass C_EQ = { DT_EQ, sizeof(ins_t), eq_run, 0 }, C_TREM = { D
 static const fd_fxclass C_GATE = { DT_GATE, sizeof(ins_t), gate_run, gate_meter }, C_LOFI = { DT_LOFI, sizeof(lofi_t), lofi_run, lofi_meter };
 /* the three large ones: each is one kind of effect whether it sits in a track's chain or on a return */
 static const fd_fxclass C_CHORUS = { DT_CHORUS, sizeof(chor_t), chorus_run, 0 }, C_DELAY = { DT_DELAY, sizeof(delay_t), delay_run, 0 };
-static const fd_fxclass C_REVERB = { DT_REVERB, sizeof(reverb_t), reverb_run, 0 };
+static const fd_fxclass C_REVERB = { DT_REVERB, sizeof(rvb_t), rvb_run, 0 };
 static const fd_fxclass C_UTIL = { DT_UTIL, sizeof(util_t), util_run, util_meter }, C_WIDTH = { DT_WIDTH, sizeof(width_t), width_run, 0 };
 static const fd_fxclass C_SCOPE = { DT_SCOPE, sizeof(scope_t), scope_run, 0 }, C_SPECT = { DT_SPECTRUM, sizeof(spect_t), spect_run, 0 };
 static const fd_fxclass C_EQ8 = { DT_EQ8, sizeof(eq8_t), eq8_run, 0 };
@@ -1647,7 +1707,7 @@ void x_init(void)
     memset(LKM, 0, sizeof LKM);
     memset(KEYB, 0, sizeof KEYB), memset(PREB, 0, sizeof PREB), memset(KW, 0, sizeof KW), g_kat = KR, g_kn = 0;
     g_env = 0;
-    pool_of(sizeof(delay_t)), pool_of(sizeof(reverb_t)), pool_of(sizeof(chor_t)), pool_of(sizeof(lofi_t)), pool_of(ECF_CLASS[0].state_size), pool_of(sizeof(util_t));
+    pool_of(sizeof(delay_t)), pool_of(sizeof(rvb_t)), pool_of(sizeof(chor_t)), pool_of(sizeof(lofi_t)), pool_of(ECF_CLASS[0].state_size), pool_of(sizeof(util_t));
     pool_of(sizeof(stut_t)), pool_of(sizeof(reso_t)), pool_of(sizeof(pshift_t));     /* (the new four's large ones: GATE's is small) */
     pool_provide();
 }
@@ -2721,6 +2781,8 @@ void x_mix(float *l, float *r, int n)
             memcpy(row, f + RET_BASE[P.ret[bus] % 3], sizeof(float) * (P.ret[bus] % 3 == 2 ? 3 : 5));
             if (P.ret[bus] % 3 == 2)                    /* the chorus's four added after the review, where the project keeps them */
                 row[3] = f[FX_CH_VOICE], row[4] = f[FX_CH_FDBK], row[5] = f[FX_CH_TONE], row[6] = f[FX_CH_WIDTH];
+            else if (P.ret[bus] % 3 == 1)
+                m_reverb_old(row);
         }
         if (q->st && first) {
             float tv[FD_INSP];

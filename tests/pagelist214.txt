@@ -122,7 +122,7 @@ wait 310
 cc 14 1
 said Delay, page 1 of 1, Main
 cc 14 1
-said Reverb, page 1 of 1
+said Reverb, page 1 of 2
 cc 14 1
 said Mix, page 1 of 2
 cc 14 1

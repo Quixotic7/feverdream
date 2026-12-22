@@ -197,6 +197,11 @@ enum { SRC_SAMPLE, SRC_DRUM, SRC_EXT };
  * 0 none. docs/mockups/instruments/NOTES.md) */
 enum { DR_WAVE, DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR_NTONE, DR_DRIVE, DR_PAN, DR_LEVEL, DR_SDIR, DR_CLICK, DR_NP };
 /* effects: two inserts a track, each of a kind with up to four values; three returns and the master for the project */
+/* REVERB's values (0..6 as they always were), and MODE's rooms (core/verb.c). CLASSIC is the REVERB from before the rooms, to the
+ * bit: what a project saved then opens as (docs/M0-AUDIT.md 780) */
+enum { RVB_SIZE, RVB_DECAY, RVB_DAMP, RVB_PRE, RVB_WET, RVB_LOCUT, RVB_MOD, RVB_MODE, RVB_HICUT, RVB_BASS, RVB_EARLY, RVB_DIFFUSE, RVB_WIDTH, RVB_DUCK, RVB_RELEASE, RVB_NP };
+enum { RVM_HALL, RVM_ROOM, RVM_PLATE, RVM_CHAMBER, RVM_STUDIO, RVM_CLOUD, RVM_CLASSIC, RVM_N };
+void m_reverb_old(float *row);                          /* a REVERB's values, all but its first five as it was before the rooms had them */
 enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_CHORUS, IN_GATE, IN_DELAY, IN_REVERB, IN_LOFI,
        IN_ECF,                  /* seventeen from here: Elasticat's effect machines (elasti_fx.h) */
        IN_UTIL = IN_ECF + 17, IN_WIDTH, IN_SCOPE, IN_SPECTRUM, IN_EQ8,     /* docs/DEVICES-PLAN.md 10: the basics */
