@@ -29,6 +29,7 @@ const isBrackish = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] 
 // a note of track t by name. BRACKISH's under 24 are no pitches but what is done to a tank: "SHAKE 2", said "Shake tank 2" (762; the Move's c_note_name)
 const bkDoes = (p, t = sel.t) => p >= 0 && p < 24 && isBrackish(t);
 const noteOf = (p, t = sel.t) => (bkDoes(p, t) ? ["SHAKE ", "FEED ", "DROP "][p >> 3] + ((p & 7) + 1) : noteName(p));
+const noteFit = (p, w) => { const nm = noteOf(p); return bkDoes(p) && tw(nm) > w ? ["SHK", "FED", "DRP"][p >> 3] + ((p & 7) + 1) : nm; };      // (in a cell too narrow for the word: short, its number never cut)
 const noteSaid = (p, t = sel.t) => (bkDoes(p, t) ? ["Shake", "Feed", "Drop"][p >> 3] + " tank " + ((p & 7) + 1) : noteName(p));
 const namesSaid = (ps, t = sel.t) => ps.map((p, i) => (!i ? "" : bkDoes(ps[i - 1], t) ? ", " : " ") + noteSaid(p, t)).join("");
 // Less movement, where the person has asked their computer for it: the die does not tumble, a cracked tank's picture does not
@@ -249,13 +250,17 @@ function bkCell(id, x, y, cw, hue, V) {
   if (!p) return;
   inkTo(hue);
   if (id === BKP.CREATURE) return bkCreatures(p, x, y - 2, 5, 29, 28, 18, hue, x + 138, y - 12);
-  if (!BK_LISTS.has(id)) return bkKnob(id, x, y, cw);
+  const idle = bkIdle(id);
+  if (!BK_LISTS.has(id)) return bkKnob(id, x, y, cw, idle);
   // a list: its word on its colour, the page's list under a click
-  const oxd = OX, L = p.q.choices || [], cur = val(p) - p.min, wide = cw > 36, over = hit(x, y - 1, cw, 26, { tip: p.label + ": " + p.text + ". Click for the list" + helpOf(p), menu: pmenu(2, p),
+  const oxd = OX, L = p.q.choices || [], cur = val(p) - p.min, wide = cw > 36, over = hit(x, y - 1, cw, 26, { tip: p.label + ": " + p.text + ". Click for the list" + helpOf(p) + (idle ? "\n- It does nothing now: " + idle : ""), menu: pmenu(2, p),
     click: () => openMenu(x + oxd, y + 22, p.label, L.map((wd, i) => ({ label: wd, on: i === cur, pick: () => bkPick(p, i) }))) });
+  if (idle) g.globalAlpha = 0.38;                       // (as a row of the large view)
   text(x + ((cw - tw(p.label)) >> 1), y, p.label, over ? INK : DIM);
-  const onStep = p.lock === 2 && lockStep >= 0;
-  fillr(x + 1, y + 10, cw - 3, 11, over || (onStep && !wide) ? INK : hue); text(x + 4, y + 12, fitw(p.text, wide ? cw - 14 : cw - 5), PAPER);
+  const onStep = p.lock === 2 && lockStep >= 0, ink = over || (onStep && !wide) ? INK : hue;
+  rect(x + 2, y + 10, cw - 5, 11, ink); for (const sx of [x + 1, x + cw - 3]) rect(sx, y + 11, 1, 9, ink);      // (no dot drawn twice: it can be see-through)
+  g.globalAlpha = 1;                                    // (its word whole: the value stays to be read)
+  text(x + 4, y + 12, fitw(p.text, wide ? cw - 14 : cw - 5), PAPER);
   if (wide) for (let i = 0; i < 3; i++) rect(x + cw - 10 + i, y + 14 + i, 5 - 2 * i, 1, PAPER);
   if (wide) lockSign(p, x + cw - 6, y - 1); else if (!onStep) lockSign(p, x + cw - 6, y + 23);      // (a narrow one is lit all over by a lock on the chosen step; elsewhere in the clip: the faint sign, under it, where no word is)
   if (id === BKP.MOTION && V) bkBeats(g, x + 1, y + 25, cw - 3, V.T, hue);      // one movement: where the stones land, and where it is now
@@ -283,10 +288,10 @@ const BK_PARTS = [
   ["LIFE", BKH.life, 27, [[24, 1], [32, 1]], [25, 26, 28, 29, 30, 31], 40],
 ];
 const BK_HUE = new Map(BK_PLACE.flatMap((q) => q[3].map(([id, , , , hue]) => [id, BKH[hue]])));
-// why a value does nothing now; "": it does something
+// why a value does nothing now, in the Move's words (c_bk_idle in core/ctl_brackish.c); "": it does something. The rack, the large view and the Move grey the same six
 function bkIdle(id) {
   const none = (k) => val(par.get(k)) === 0;
-  return id === 23 && none(BKP.RIPPLE) ? "RIPPLE is off" : id === 20 && none(21) ? "MANY is 0" : (id === 25 || id === 26) && none(BKP.CREATURE) ? "nobody lives here" : (id === 17 || id === 18) && none(BKP.MOTION) ? "MOTION is STILL" : "";
+  return id === 23 && none(BKP.RIPPLE) ? "Ripple is off" : id === 20 && none(21) ? "How many is 0" : (id === 25 || id === 26) && none(BKP.CREATURE) ? "Nobody lives here" : (id === 17 || id === 18) && none(BKP.MOTION) ? "Motion is still" : "";
 }
 function drawBrackishBig(x, top, Wd, h) { if (par.get(BKP.ONHIT)) inFace(SILKF, () => bkBig(x, top, Wd, h)); }
 function bkBig(x, top, Wd, h) {
@@ -337,6 +342,7 @@ function bkSeg(x, y, w, h, label, on, first, last, o, hue) {
 // a choice as rows of its words, its label before them; a word's button as wide as the word and 6. wide: the line is its own as far as that, and what is left of it is shared
 function bkRows(p, x, y, hue, rows, wide) {
   const L = p.q.choices || [], n = L.length / rows, cur = val(p) - p.min, idle = bkIdle(p.id), bx = x + tw(p.label) + 5;
+  let mark = null;
   if (idle) g.globalAlpha = 0.38;
   text(x, y + 4, p.label, DIM);
   for (let r = 0; r < rows; r++) {
@@ -344,13 +350,14 @@ function bkRows(p, x, y, hue, rows, wide) {
     let sx = bx;
     ws.forEach((w0, j) => {
       const i = r * n + j, w = w0 + Math.floor(room * (j + 1) / n) - Math.floor(room * j / n), on = cur === i;
-      bkSeg(sx, y + r * 15, w, 13, L[i], on, j === 0, j === n - 1, { tip: p.label + ": " + L[i] + (on ? ", chosen" : "") + helpOf(p) + (idle ? "\nIt does nothing now: " + idle + "." : ""), click: () => bkChoose(p, i), menu: pmenu(2, p) }, hue);
-      if (on) lockSign(p, sx + w - 4, y + r * 15, true);
+      bkSeg(sx, y + r * 15, w, 13, L[i], on, j === 0, j === n - 1, { tip: p.label + ": " + L[i] + (on ? ", chosen" : "") + helpOf(p) + (idle ? "\n- It does nothing now: " + idle : ""), click: () => bkChoose(p, i), menu: pmenu(2, p) }, hue);
+      if (on) mark = [sx + w - 4, y + r * 15];
       sx += w;
     });
     bk.reach = Math.max(bk.reach, sx);
   }
   g.globalAlpha = 1;
+  if (mark) lockSign(p, ...mark, true);                 // (after the row: it leaves the ink whole, and a greyed row's later words were not)
 }
 function bkChoose(p, i) {
   bkPick(p, i); bk.turned = { id: p.id, at: now };

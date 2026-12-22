@@ -5,11 +5,11 @@
 let fitCut = null, bigCut = [];      // while a large view is drawn: the words cut to fit it (the self-test's bigLabels: none may be)
 // ---- devices group 5 (docs/DEVICES-PLAN.md 2.4, 2.7, 2.8): CHORALROOT, RAKE, GRIII
 // a number of a MIDI effect's data, under its name, dragged up and down; fmt words it
-function blobNum(slot, i, x, y, w, label, lo, hi, c = MIDIC, fmt = (n) => String(n), idle = "") {
-  const B = blobOf(slot), n = B(i);
+function blobNum(slot, i, x, y, w, label, lo, hi, c = MIDIC, fmt = (n) => String(n), idle = "", cell = fmt) {      // cell: its word as drawn, where that is shorter than the hint's
+  const B = blobOf(slot), n = B(i), v = fitw(cell(B(i)), w - 1);
   const over = hit(x, y - 1, w, 19, { tip: label + " " + fmt(n) + (idle ? " (" + idle + ")" : "") + ". Drag up or right for more, down or left for less", start: () => B(i), drag: (d, v0) => blobSet(slot, i, Math.max(lo, Math.min(hi, v0 + Math.round(upOf(d) / 4)))) });
-  text(x, y, fitw(label, w - 1), idle ? GREY : over ? INK : DIM); text(x, y + 9, fitw(fmt(n), w - 1), idle ? GREY : c);
-  if (over) rect(x, y + 17, tw(fitw(fmt(n), w - 1)), 1, INK);
+  text(x, y, fitw(label, w - 1), idle ? GREY : over ? INK : DIM); text(x, y + 9, v, idle ? GREY : c);
+  if (over) rect(x, y + 17, tw(v), 1, INK);
 }
 const CR_TYPES = ["DIM", "MIN", "MAJ", "SUS"], CR_EXTS = ["6", "M7", "MAJ7", "9"], CR_QUAL = ["DIM", "MIN", "MAJ", "SUS", "5", "AUG", "MIN4"];
 const CR_VIO = "#9a7cf0", CR_ORA = "#ef8a30", CR_TEAL = "#2db3ad", CR_MODES = ["STRUM", "SLOP", "ARP", "PATTERN", "HARP"];
@@ -381,7 +381,7 @@ function drawGriiiBig(x, top, Wd, h, d) {
     text(vx + 71 - (tw(GR_V[v]) >> 1), Y0 + 74, GR_V[v], INK);
     { const dw = Math.max(38, tw("DENSITY") + 3); knobCell(dv, P(v), vx + cw - 8 - dw, Y0 + 20, "DENSITY", dw); }      // (the four density knobs stay: 11.14; the cell as wide as its word)
     const lw = Math.max(28, tw("LAYER") + 2);           // (no label cut: the lead)
-    blobNum(slot, vb + 3, vx + 5, Y0 + 138, 28, "NOTE", 0, 127, c, (n) => noteOf(n));
+    blobNum(slot, vb + 3, vx + 5, Y0 + 138, 28, "NOTE", 0, 127, c, (n) => noteOf(n), "", (n) => noteFit(n, 27));
     blobNum(slot, vb + 0, vx + 35, Y0 + 138, 28, "RATE", 0, 8, c, (n) => GR_RATE[n] || "1/1");
     blobNum(slot, vb + 4, vx + 65, Y0 + 138, lw, "LAYER", 0, 2, c, (n) => GR_LAYER[n] || "BD");
     { const lo = B(vb + 5) || 1, hi = B(vb + 6) || 127, vx2 = vx + 65 + lw + 6, over = hit(vx2, Y0 + 137, 38, 19, { tip: "VEL " + lo + " to " + hi + ". Drag up or down to move the range; Shift and drag for its high end alone",

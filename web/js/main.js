@@ -13111,13 +13111,21 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       try { bkCalm = true; out.calm = two1(); bkCalm = false; out.lively = !two1(); } finally { bkCalm = was; now = at0; bkRackAt.trail = []; } frame1(); }
     // ---- scrolled out of sight: not drawn, and its picture not asked for
     { for (let i = 0; i < 4; i++) send("w_insert", T, i, 1 + i); await wait(400); frame1(); const s0 = scrollX, r = devRects.find((d) => d.kind === "sound"); scrollX = r.x + r.w + scrollX - BWID; frame1(); frame1(); const at1 = bk.at; await wait(120); frame1(); const r2 = devRects.find((d) => d.kind === "sound"); out.away = r2.x + r2.w <= BWID + 1 ? !tank() && bk.at === at1 && !fxSent.includes("[" + BK_SLOT + ",") : "not scrolled: " + (r2.x + r2.w) + " of " + BWID; scrollX = s0; frame1(); for (let i = 3; i >= 0; i--) send("w_insert", T, i, 0); await wait(200); out.back = await till(() => !!tank() && fxSent.includes("[" + BK_SLOT + ",")); }
+    // ---- the values that do nothing now: the same six as in the large view and on the Move, greyed, and why in the Move's words; each can still be set (762)
+    { const WHY = { FORCE: "Motion is still", SPEED: "Motion is still", STONES: "How many is 0", "R TIME": "Ripple is off", COUNT: "Nobody lives here", NERVES: "Nobody lives here" }, SIX = Object.keys(WHY).sort().join(), all = Array.from({ length: BKP.N }, (_, i) => par.get(i).label);
+      const greyed = () => { const seen = new Map(), tips = [], tx = text, ht = hit; text = (x, y, s, c, ...a) => { if (all.includes(String(s))) seen.set(String(s), c === GREY || g.globalAlpha < 0.5); return tx(x, y, s, c, ...a); }; hit = (x, y, w, h, o) => { tips.push(o.tip || ""); return ht(x, y, w, h, o); };
+        try { drawBrackish(BWID + 30, SY); } finally { text = tx; hit = ht; } out.idleWhole = g.globalAlpha === 1; return { on: [...seen].filter((q) => q[1]).map((q) => q[0]).sort().join(), why: Object.keys(WHY).every((k) => tips.some((q) => q.startsWith(k) && q.includes("It does nothing now: " + WHY[k]))), n: tips.filter((q) => /It does nothing now/.test(q)).length }; };
+      await again(); for (const [i, v] of [[BKP.MOTION, 1], [21, 3], [BKP.RIPPLE, 1], [BKP.CREATURE, 1]]) send("w_set", T, 2, i, v, 0); await till(() => own(BKP.CREATURE) === 1 && greyed().on === ""); const q0 = greyed(); out.awake = q0.on === "" && q0.n === 0; if (!out.awake) out.awakeSaw = q0;
+      for (const i of [BKP.MOTION, 21, BKP.RIPPLE, BKP.CREATURE]) send("w_set", T, 2, i, 0, 0); out.idle = await till(() => greyed().on === SIX); const q1 = greyed(); out.idleWhy = q1.why && q1.n === 6; if (!out.idle || !out.idleWhy) out.idleSaw = q1;
+      const r = devRects.find((d) => d.kind === "sound"); scrollX = Math.max(0, r.x + r.w + scrollX - W + 8); frame1(); const F = hits.find((h) => (h.tip || "").startsWith("FORCE  ")), f0 = own(17), x = F ? F.x + (F.w >> 1) : 0, y = F ? F.y + (F.h >> 1) : 0; if (F) { ev("pointermove", x, y); frame1(); ev("pointerdown", x, y); frame1(); ev("pointermove", x, y - 25); frame1(); ev("pointerup", x, y - 25); frame1(); }
+      out.idleTurns = !!F && await till(() => own(17) !== f0); const L = hits.find((h) => (h.tip || "").startsWith("R TIME: ")), t0 = own(23), k = cv.width / FW, dot = (x, y) => [...pix(Math.round(x * k), Math.round(y * k), 1, 1).data].join(); out.idleFlat = !!L && dot(L.x + 1, L.y + 16) === dot(L.x + L.w - 6, L.y + 16) && dot(L.x + 1, L.y + 16) !== dot(L.x + 1, L.y + 6); if (L) { press(L); const m = menu && (menu.items || []).find((q) => q.pick && !q.on); if (m) m.pick(); menu = null; } out.idleList = !!L && await till(() => own(23) !== t0) && await till(() => greyed().on === SIX); mouse = { x: 2, y: H - 2 }; await again(); frame1(); sees(); }
     // ---- no word cut: its 17 sounds and 40 throws, each drawn
     { const cut = new Set(), wide = new Set(), full = fitv, look = () => { const n0 = fitCut; fitCut = []; try { for (const c of stTouch(() => drawBrackish(BWID + 30, SY), 4)) cut.add(c); for (const c of fitCut) cut.add(c); } finally { fitCut = n0; } };
       for (let i = 0; i < 17; i++) { send("w_engine", T, 12, i); await wait(60); frame1(); look(); } for (let i = 0; i < 40; i++) { send("w_instact", T, 2, i * 25); await wait(50); frame1(); look(); } frame1(); out.cut = [...cut].join(" "); out.labels = !out.cut; }
     send("w_engine", T, 0, 0); await wait(300);
     projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
     const want = ["shown", "asked", ...["mouse", "finger"].flatMap((q) => ["Ear", "Shape", "Water", "Tilt", "Springs"].map((w) => q + w)), "taps", "lets", "told", "keepDark", "dice", "diceSaid", "name", "strikes", "nudge", "nudgeSaid", "plus", "undo", "undoSaid",
-      ...["dice", "nudge", "undo"].flatMap((q) => ["Lock", "Sign", "Off", "Gone"].map((w) => q + w)), "noKeep", "untouched", "lockQuiet", "thrown", "shows", "thrownName", "moves", "canKeep", "keep", "digits", "nine", "zero", "strip", "two", "slides", "one", "none", "calm", "lively", "away", "back", "labels"];
+      ...["dice", "nudge", "undo"].flatMap((q) => ["Lock", "Sign", "Off", "Gone"].map((w) => q + w)), "noKeep", "untouched", "lockQuiet", "thrown", "shows", "thrownName", "moves", "canKeep", "keep", "digits", "nine", "zero", "strip", "two", "slides", "one", "none", "calm", "lively", "away", "back", "awake", "idle", "idleWhy", "idleWhole", "idleFlat", "idleTurns", "idleList", "labels"];
     out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
     window.fdSelfTest.brack757Result = out; console.log("BRACKISH'S RACK page check", JSON.stringify(out));
     return out;
@@ -13161,6 +13169,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       part(2); press(big1("MOTION: BOUNCE")); out.motion = await till(() => own(BKP.MOTION) === 3) && bk.turned && bk.turned.id === BKP.MOTION; out.strikes = strikes.length >= 1 && await till(() => bk.down.size === 0, 2000);
       press(big1("MOTION: STILL")); await till(() => own(BKP.MOTION) === 0); off(); out.idle = ["FORCE", "SPEED"].every((w) => hits.some((h) => inBig(h) && (h.tip || "").startsWith(w) && /MOTION is STILL/i.test(h.tip))); if (!out.idle) out.idleSaw = hits.filter((h) => inBig(h) && /^(FORCE|SPEED)/.test(h.tip || "")).map((h) => h.tip);
       for (const i of [BKP.CREATURE, 21, BKP.RIPPLE]) send("w_set", T, 2, i, 0); out.idles = await till(() => Array.from({ length: BKP.N }, (_, i) => i).filter((i) => bkIdle(i)).join() === "17,18,20,23,25,26");      // (exactly these six, as on the Move: c_bk_idle, tests/brackish762.txt)
+      { const alpha = () => { const a = [], tx = text; text = (x, y, s, ...q) => { if (/^(PEBBLES|MARBLES|COINS|BELLS)$/.test(s)) a.push(g.globalAlpha); return tx(x, y, s, ...q); }; try { drawBrackishBig(BWID + 10, SY + 16, W - BWID - 14, TABY - SY - 20); } finally { text = tx; } return a; }, inst = find(model.tracks[T].devices, "src").id; send("w_set", T, 2, 20, 0, 0); send("w_lockput", T, C, 8, inst, 20, 1); const held = () => ((par.get(20) || {}).at || []).length > 0, has = await till(() => own(20) === 0 && held()); part(2); const a = alpha(); out.rowGrey = has && a.length >= 4 && a.every((q) => q < 0.5); if (!out.rowGrey) out.rowSaw = a; send("w_lockdel", T, C, 8, inst, 20); await till(() => !held()); }      // (a lock's sign on its first word leaves the whole row greyed)
       part(3); press(big1("ANGLERFISH") || big1("CREATURE: ANGLERFISH")); out.creature = await till(() => own(BKP.CREATURE) === 7); press(big1("ON HIT: DICE")); out.onhit = await till(() => own(BKP.ONHIT) === 2);
       await till(() => bk.down.size === 0); strikes.length = 0; lockStep = 4; lockSet.clear(); lockSet.add(4); frame1(); part(2); press(big1("MOTION: ROLL")); out.lock = await till(() => (clipOf(model, T, C).locks || []).some((l) => l[0] === 4 && l[2] === BKP.MOTION && l[3] === 6)) && own(BKP.MOTION) === 0; await wait(200); out.lockQuiet = strikes.length === 0;
     } finally { node.port.postMessage = post; } send("w_lockdel", T, C, 4, 0, -1); lockStep = -1; lockSet.clear();
@@ -13170,7 +13179,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // ---- another instrument on the track: it is not there any more
     send("w_engine", T, 0, 0); await till(() => !isBrackish(T)); frame1(); out.gone = !tank() && await till(() => !asks(BK_SLOT_ALL) && !asks(BK_SLOT)); bigKey = ""; bk.part = 0;
     projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
-    const want = ["shut", "opens", "escape", "closes", "opens2", "closes2", "rack", ...["mouse", "finger"].flatMap((q) => ["ear", "corner", "surf", "tank", "springs"].map((w) => q + w)), "key", "keyUp", "two", "none", "dice", "nudge", "undo", "material", "liquid", "still", "motion", "strikes", "idle", "idles", "creature", "onhit", "lock", "lockQuiet", "labels", "gone"];
+    const want = ["shut", "opens", "escape", "closes", "opens2", "closes2", "rack", ...["mouse", "finger"].flatMap((q) => ["ear", "corner", "surf", "tank", "springs"].map((w) => q + w)), "key", "keyUp", "two", "none", "dice", "nudge", "undo", "material", "liquid", "still", "motion", "strikes", "idle", "idles", "rowGrey", "creature", "onhit", "lock", "lockQuiet", "labels", "gone"];
     out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
     window.fdSelfTest.big758Result = out; console.log("BRACKISH'S LARGE VIEW page check", JSON.stringify(out));
     return out;
@@ -13195,11 +13204,13 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     { const G = hits.find((h) => h.dbl && h.menu && h.y > TABY && h.w > 200), row = hits.find((h) => (h.tip || "").startsWith("Shake tank 2. Press")); if (G && row) { mouse = { x: G.x + Math.round(4.5 * G.w / 16), y: row.y + 3 }; frame1(); out.tip = tips(/^Shake tank 2, step 5: a note /); if (!out.tip) out.tipSaw = hits.map((h) => h.tip || "").filter((q) => /, step \d+/.test(q)).join("; ").slice(0, 200); } mouse = { x: 2, y: H - 2 }; }
     ui.tab = 0; ui.keys = true; { const k0 = kbOct; kbOct = -2; frame1(); await wait(100); frame1(); out.keys = tips(/^(Feed|Drop) tank \d\. Press to play it/) && tips(/^The lowest key: (Feed|Drop) tank \d\./) && !tips(/^[A-G]#?(-1|0)[,.] /); window.fdSelfTest.names762Mid && await window.fdSelfTest.names762Mid(); kbOct = k0; ui.keys = false; frame1(); }
     { send("w_mfx", T, 0, 0, mfxKinds().find((k) => k.name === "MONITOR").kind); await till(() => (model.tracks[T].devices || []).some((d) => d.slot === "mfx0" || /mfx|midi/i.test(d.slot || ""))); await wait(400); const r = devRects[0]; scrollX = 0; for (const p of [1, 10]) { send("w_pad", T, p, 100); await wait(150); send("w_pad", T, p, 0); await wait(100); } await till(() => tips(/^MONITOR: the last note: feed tank 3/), 3000); const d = drawn(); out.monitor = tips(/^MONITOR: the last note: feed tank 3, velocity 100/) && d.includes("FEED 3") && d.includes("SHAKE 2"); if (!out.monitor) out.monitorSaw = hits.map((h) => h.tip || "").filter((q) => /^MONITOR/.test(q)).join(); send("w_mfx", T, 0, 0, 0); await wait(200); }
+    { send("w_mfx", T, 0, 0, mfxKinds().find((k) => k.name === "GRIII").kind); await wait(700); let E = null; for (scrollX = 0; !E && scrollX < 900; scrollX += 90) { frame1(); E = hits.find((h) => (h.tip || "").startsWith("Open the large view: the four rings")); } if (E) E.click(); await wait(400); [1, 10, 23, 60].forEach((p, v) => blobSet(0, 8 * v + 3, p)); await wait(300); const d = drawn(); out.short = ["SHK2", "FED3", "DRP8", "C4"].every((w) => d.includes(w)) && !d.some((w) => /^(SHAK|FEED)$/.test(w)) && ["SHAKE 2", "FEED 3", "DROP 8", "C4"].every((w) => hits.some((h) => (h.tip || "").startsWith("NOTE " + w + ". "))); if (!out.short) out.shortSaw = [!!E, d.filter((w) => /^(SH|FE|DR|C\d)/.test(w)).join(), hits.map((h) => h.tip || "").filter((q) => /^NOTE /.test(q)).map((q) => q.slice(0, 16))];
+      window.fdSelfTest.names762Mid && await window.fdSelfTest.names762Mid(); bigKey = ""; scrollX = 0; send("w_mfx", T, 0, 0, 0); await wait(200); }      // (GRIII's NOTE is too narrow for the word: short, its number whole)
     frame1();
     out.gen = genWord(0, 9) === "FEED 2" && genWord(0, 60) === "C4"; out.said = namesSaid([60, 64], T) === "C4 E4" && noteSaid(23, T) === "Drop tank 8" && noteSaid(24, T) === noteName(24) && noteSaid(1, 0) === noteName(1);
     send("w_engine", T, 0, 0); await till(() => !isBrackish(T)); await wait(200); frame1(); out.other = step() === "Step 5: " + [1, 10, 23, 60].map(noteName).join(" "); if (!out.other) out.otherSaw = step(); out.same = notes() === "1,10,23,60"; out.quiet = !drawn().some((w) => /^(SHAKE|FEED|DROP) \d$/.test(w));
     projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
-    const want = ["step", "hand", "hands", "into", "roll", "whole", "rows", "tip", "keys", "monitor", "gen", "said", "other", "same", "quiet"]; out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    const want = ["step", "hand", "hands", "into", "roll", "whole", "rows", "tip", "keys", "monitor", "short", "gen", "said", "other", "same", "quiet"]; out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
     window.fdSelfTest.names762Result = out; console.log("BRACKISH'S NOTES BY NAME page check", JSON.stringify(out));
     return out;
   },
@@ -18041,11 +18052,11 @@ function drawSelect(x, y, dv, m) {
 let fitCut = null, bigCut = [];      // while a large view is drawn: the words cut to fit it (the self-test's bigLabels: none may be)
 // ---- devices group 5 (docs/DEVICES-PLAN.md 2.4, 2.7, 2.8): CHORALROOT, RAKE, GRIII
 // a number of a MIDI effect's data, under its name, dragged up and down; fmt words it
-function blobNum(slot, i, x, y, w, label, lo, hi, c = MIDIC, fmt = (n) => String(n), idle = "") {
-  const B = blobOf(slot), n = B(i);
+function blobNum(slot, i, x, y, w, label, lo, hi, c = MIDIC, fmt = (n) => String(n), idle = "", cell = fmt) {      // cell: its word as drawn, where that is shorter than the hint's
+  const B = blobOf(slot), n = B(i), v = fitw(cell(B(i)), w - 1);
   const over = hit(x, y - 1, w, 19, { tip: label + " " + fmt(n) + (idle ? " (" + idle + ")" : "") + ". Drag up or right for more, down or left for less", start: () => B(i), drag: (d, v0) => blobSet(slot, i, Math.max(lo, Math.min(hi, v0 + Math.round(upOf(d) / 4)))) });
-  text(x, y, fitw(label, w - 1), idle ? GREY : over ? INK : DIM); text(x, y + 9, fitw(fmt(n), w - 1), idle ? GREY : c);
-  if (over) rect(x, y + 17, tw(fitw(fmt(n), w - 1)), 1, INK);
+  text(x, y, fitw(label, w - 1), idle ? GREY : over ? INK : DIM); text(x, y + 9, v, idle ? GREY : c);
+  if (over) rect(x, y + 17, tw(v), 1, INK);
 }
 const CR_TYPES = ["DIM", "MIN", "MAJ", "SUS"], CR_EXTS = ["6", "M7", "MAJ7", "9"], CR_QUAL = ["DIM", "MIN", "MAJ", "SUS", "5", "AUG", "MIN4"];
 const CR_VIO = "#9a7cf0", CR_ORA = "#ef8a30", CR_TEAL = "#2db3ad", CR_MODES = ["STRUM", "SLOP", "ARP", "PATTERN", "HARP"];
@@ -18417,7 +18428,7 @@ function drawGriiiBig(x, top, Wd, h, d) {
     text(vx + 71 - (tw(GR_V[v]) >> 1), Y0 + 74, GR_V[v], INK);
     { const dw = Math.max(38, tw("DENSITY") + 3); knobCell(dv, P(v), vx + cw - 8 - dw, Y0 + 20, "DENSITY", dw); }      // (the four density knobs stay: 11.14; the cell as wide as its word)
     const lw = Math.max(28, tw("LAYER") + 2);           // (no label cut: the lead)
-    blobNum(slot, vb + 3, vx + 5, Y0 + 138, 28, "NOTE", 0, 127, c, (n) => noteOf(n));
+    blobNum(slot, vb + 3, vx + 5, Y0 + 138, 28, "NOTE", 0, 127, c, (n) => noteOf(n), "", (n) => noteFit(n, 27));
     blobNum(slot, vb + 0, vx + 35, Y0 + 138, 28, "RATE", 0, 8, c, (n) => GR_RATE[n] || "1/1");
     blobNum(slot, vb + 4, vx + 65, Y0 + 138, lw, "LAYER", 0, 2, c, (n) => GR_LAYER[n] || "BD");
     { const lo = B(vb + 5) || 1, hi = B(vb + 6) || 127, vx2 = vx + 65 + lw + 6, over = hit(vx2, Y0 + 137, 38, 19, { tip: "VEL " + lo + " to " + hi + ". Drag up or down to move the range; Shift and drag for its high end alone",
@@ -22639,6 +22650,7 @@ const isBrackish = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] 
 // a note of track t by name. BRACKISH's under 24 are no pitches but what is done to a tank: "SHAKE 2", said "Shake tank 2" (762; the Move's c_note_name)
 const bkDoes = (p, t = sel.t) => p >= 0 && p < 24 && isBrackish(t);
 const noteOf = (p, t = sel.t) => (bkDoes(p, t) ? ["SHAKE ", "FEED ", "DROP "][p >> 3] + ((p & 7) + 1) : noteName(p));
+const noteFit = (p, w) => { const nm = noteOf(p); return bkDoes(p) && tw(nm) > w ? ["SHK", "FED", "DRP"][p >> 3] + ((p & 7) + 1) : nm; };      // (in a cell too narrow for the word: short, its number never cut)
 const noteSaid = (p, t = sel.t) => (bkDoes(p, t) ? ["Shake", "Feed", "Drop"][p >> 3] + " tank " + ((p & 7) + 1) : noteName(p));
 const namesSaid = (ps, t = sel.t) => ps.map((p, i) => (!i ? "" : bkDoes(ps[i - 1], t) ? ", " : " ") + noteSaid(p, t)).join("");
 // Less movement, where the person has asked their computer for it: the die does not tumble, a cracked tank's picture does not
@@ -22859,13 +22871,17 @@ function bkCell(id, x, y, cw, hue, V) {
   if (!p) return;
   inkTo(hue);
   if (id === BKP.CREATURE) return bkCreatures(p, x, y - 2, 5, 29, 28, 18, hue, x + 138, y - 12);
-  if (!BK_LISTS.has(id)) return bkKnob(id, x, y, cw);
+  const idle = bkIdle(id);
+  if (!BK_LISTS.has(id)) return bkKnob(id, x, y, cw, idle);
   // a list: its word on its colour, the page's list under a click
-  const oxd = OX, L = p.q.choices || [], cur = val(p) - p.min, wide = cw > 36, over = hit(x, y - 1, cw, 26, { tip: p.label + ": " + p.text + ". Click for the list" + helpOf(p), menu: pmenu(2, p),
+  const oxd = OX, L = p.q.choices || [], cur = val(p) - p.min, wide = cw > 36, over = hit(x, y - 1, cw, 26, { tip: p.label + ": " + p.text + ". Click for the list" + helpOf(p) + (idle ? "\n- It does nothing now: " + idle : ""), menu: pmenu(2, p),
     click: () => openMenu(x + oxd, y + 22, p.label, L.map((wd, i) => ({ label: wd, on: i === cur, pick: () => bkPick(p, i) }))) });
+  if (idle) g.globalAlpha = 0.38;                       // (as a row of the large view)
   text(x + ((cw - tw(p.label)) >> 1), y, p.label, over ? INK : DIM);
-  const onStep = p.lock === 2 && lockStep >= 0;
-  fillr(x + 1, y + 10, cw - 3, 11, over || (onStep && !wide) ? INK : hue); text(x + 4, y + 12, fitw(p.text, wide ? cw - 14 : cw - 5), PAPER);
+  const onStep = p.lock === 2 && lockStep >= 0, ink = over || (onStep && !wide) ? INK : hue;
+  rect(x + 2, y + 10, cw - 5, 11, ink); for (const sx of [x + 1, x + cw - 3]) rect(sx, y + 11, 1, 9, ink);      // (no dot drawn twice: it can be see-through)
+  g.globalAlpha = 1;                                    // (its word whole: the value stays to be read)
+  text(x + 4, y + 12, fitw(p.text, wide ? cw - 14 : cw - 5), PAPER);
   if (wide) for (let i = 0; i < 3; i++) rect(x + cw - 10 + i, y + 14 + i, 5 - 2 * i, 1, PAPER);
   if (wide) lockSign(p, x + cw - 6, y - 1); else if (!onStep) lockSign(p, x + cw - 6, y + 23);      // (a narrow one is lit all over by a lock on the chosen step; elsewhere in the clip: the faint sign, under it, where no word is)
   if (id === BKP.MOTION && V) bkBeats(g, x + 1, y + 25, cw - 3, V.T, hue);      // one movement: where the stones land, and where it is now
@@ -22893,10 +22909,10 @@ const BK_PARTS = [
   ["LIFE", BKH.life, 27, [[24, 1], [32, 1]], [25, 26, 28, 29, 30, 31], 40],
 ];
 const BK_HUE = new Map(BK_PLACE.flatMap((q) => q[3].map(([id, , , , hue]) => [id, BKH[hue]])));
-// why a value does nothing now; "": it does something
+// why a value does nothing now, in the Move's words (c_bk_idle in core/ctl_brackish.c); "": it does something. The rack, the large view and the Move grey the same six
 function bkIdle(id) {
   const none = (k) => val(par.get(k)) === 0;
-  return id === 23 && none(BKP.RIPPLE) ? "RIPPLE is off" : id === 20 && none(21) ? "MANY is 0" : (id === 25 || id === 26) && none(BKP.CREATURE) ? "nobody lives here" : (id === 17 || id === 18) && none(BKP.MOTION) ? "MOTION is STILL" : "";
+  return id === 23 && none(BKP.RIPPLE) ? "Ripple is off" : id === 20 && none(21) ? "How many is 0" : (id === 25 || id === 26) && none(BKP.CREATURE) ? "Nobody lives here" : (id === 17 || id === 18) && none(BKP.MOTION) ? "Motion is still" : "";
 }
 function drawBrackishBig(x, top, Wd, h) { if (par.get(BKP.ONHIT)) inFace(SILKF, () => bkBig(x, top, Wd, h)); }
 function bkBig(x, top, Wd, h) {
@@ -22947,6 +22963,7 @@ function bkSeg(x, y, w, h, label, on, first, last, o, hue) {
 // a choice as rows of its words, its label before them; a word's button as wide as the word and 6. wide: the line is its own as far as that, and what is left of it is shared
 function bkRows(p, x, y, hue, rows, wide) {
   const L = p.q.choices || [], n = L.length / rows, cur = val(p) - p.min, idle = bkIdle(p.id), bx = x + tw(p.label) + 5;
+  let mark = null;
   if (idle) g.globalAlpha = 0.38;
   text(x, y + 4, p.label, DIM);
   for (let r = 0; r < rows; r++) {
@@ -22954,13 +22971,14 @@ function bkRows(p, x, y, hue, rows, wide) {
     let sx = bx;
     ws.forEach((w0, j) => {
       const i = r * n + j, w = w0 + Math.floor(room * (j + 1) / n) - Math.floor(room * j / n), on = cur === i;
-      bkSeg(sx, y + r * 15, w, 13, L[i], on, j === 0, j === n - 1, { tip: p.label + ": " + L[i] + (on ? ", chosen" : "") + helpOf(p) + (idle ? "\nIt does nothing now: " + idle + "." : ""), click: () => bkChoose(p, i), menu: pmenu(2, p) }, hue);
-      if (on) lockSign(p, sx + w - 4, y + r * 15, true);
+      bkSeg(sx, y + r * 15, w, 13, L[i], on, j === 0, j === n - 1, { tip: p.label + ": " + L[i] + (on ? ", chosen" : "") + helpOf(p) + (idle ? "\n- It does nothing now: " + idle : ""), click: () => bkChoose(p, i), menu: pmenu(2, p) }, hue);
+      if (on) mark = [sx + w - 4, y + r * 15];
       sx += w;
     });
     bk.reach = Math.max(bk.reach, sx);
   }
   g.globalAlpha = 1;
+  if (mark) lockSign(p, ...mark, true);                 // (after the row: it leaves the ink whole, and a greyed row's later words were not)
 }
 function bkChoose(p, i) {
   bkPick(p, i); bk.turned = { id: p.id, at: now };
