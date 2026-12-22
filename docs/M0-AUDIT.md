@@ -19988,3 +19988,9 @@ EXPAND in its header opens it over the session or the arrangement; CLOSE, EXPAND
 - A value that does nothing now is dim, and its help says why: "MOTION is STILL".
 - CREATURE has its label only where the ten buttons leave it room: at 1600 x 1000 with the browser open a part is 268 wide, and they do not.
 Test: `big758` in the page's ordered run, at 1600 x 1000 and at 1180 x 820: opened and closed each way, every drag by mouse and finger, two fingers, the blocks, a choice of each kind of row, a lock, and no word cut at four widths in its 17 sounds and 40 throws.
+
+## 759. BRACKISH in a page linked to a host
+
+Nothing had to be built: slots 64 and 65 go over the socket as every effect's picture does, and `INST_ACT` as every command. Now it is tested.
+Test: `make host-test`, three checks. The two pictures as a socket brings them, read by the page's own `bkRead` and `bkReadAll`, with a tank held; a page that asks only for effects is sent no tanks; DICE, NUDGE and UNDO pressed on one client are on another that gets only changes, the whole project not sent again.
+By hand, once: a real page in a browser linked to a headless host, the large view open, DICE, NUDGE, UNDO, a tank and the key 0 by mouse and key, each seen by a second client. The page's self-tests do not run there: they would change the host's project, and the page refuses.

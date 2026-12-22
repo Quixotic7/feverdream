@@ -12,6 +12,7 @@ import { command, opsFrom } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 import { RemotePort, findEngine } from "./js/remote.js";
 import { catalogFrom, find, params } from "./js/devices.js";
+import { BK_SLOT, BK_SLOT_ALL, bkRead, bkReadAll } from "./js/brackish.js";
 // Every reply is read whole as it comes (docs/M0-AUDIT.md 487). The host ends each reply by closing its connection, and
 // Node 24's own fetch fails an assertion inside it ("assert(!this.paused)") when a connection closes under a reply left
 // unread; a check that wants only the status, or only a header, would leave one. Node 26 does not; GitHub's does
@@ -110,6 +111,22 @@ try {
     ok("a page is sent the pictures of the effects it has on its screen, and one that asks for none is sent none", got && w.length === 323 && sc.length > 100 && none,
       "WIDTH at place " + (ws + 1) + ": " + w.length + " numbers, folds " + (w[0] !== undefined ? w[0].toFixed(2) : "-") + "; SCOPE at " + (ss + 1) + ": " + sc.length);
     A.port.postMessage({ fxw: [] }); A.port.postMessage({ sel: was });      // (the track it had in view before)
+  }
+  { // BRACKISH from a page far from its engine (docs/M0-AUDIT.md 759): its two pictures asked for by their slots; what a hand does to it reaches a client that gets only changes
+    const t = 6, src = (m) => find(m.tracks[t].devices, "src"), was = { ...A.port.focus }, eng = { type: src(A.model).type, p: JSON.stringify(src(A.model).p || {}) }, snaps = B.snaps;
+    A.send("w_engine", t, 12, 14); await until(() => src(B.model).type !== eng.type && src(A.model).type === src(B.model).type);
+    A.port.postMessage({ sel: { t, c: 0 } }); A.port.postMessage({ fxw: [[BK_SLOT, 0], [BK_SLOT_ALL, 0]] });
+    await until(() => A.tele.fxv && A.tele.fxv[BK_SLOT] && A.tele.fxv[BK_SLOT_ALL]); A.send("w_pad", t, bkRead(A.tele.fxv[BK_SLOT]).views[2].note, 100, 0);
+    const held = await until(() => { const V = bkRead(A.tele.fxv[BK_SLOT]); return V && V.views[2].held && V.views[2].loud > 0.02 && V.front === 2; }), V = bkRead(A.tele.fxv[BK_SLOT]), all = bkReadAll(A.tele.fxv[BK_SLOT_ALL]);
+    ok("BRACKISH's tanks are drawn from what the socket brings: the one in front whole, and all eight", held && !!V && V.views.length === 8 && !!all && all.length === 8 && V.T.note === all[2].note && all.every((T, i) => T.note === V.views[i].note), "tank 3 held, note " + (V ? V.T.note : "-") + "; " + (A.tele.fxv[BK_SLOT] || []).length + " and " + (A.tele.fxv[BK_SLOT_ALL] || []).length + " numbers");
+    A.send("w_pad", t, V.views[2].note, 0, 0);
+    A.port.postMessage({ fxw: [[0, 0]] }); const old = await until(() => A.tele.fxv && !A.tele.fxv[BK_SLOT] && !A.tele.fxv[BK_SLOT_ALL]);
+    ok("a page that asks only for effects, as one from before does, is sent no tanks", old && (!B.tele.fxv || !Object.keys(B.tele.fxv).length));
+    const p0 = JSON.stringify(src(B.model).p), step = async (act, b, f) => { A.send("w_instact", t, act, b); return until(() => f(src(B.model)) && canon(A.model) === canon(B.model)); }, side = (d) => (d.blob || [])[0] | 0, n = (d) => (d.blob || [])[1] | 0;
+    const dice = await step(2, 417, (d) => side(d) === 418 && JSON.stringify(d.p) !== p0), p1 = JSON.stringify(src(B.model).p), nudge = await step(1, 5, (d) => n(d) === 1 && JSON.stringify(d.p) !== p1), undo = await step(3, -1, (d) => n(d) === 0 && JSON.stringify(d.p) === p1), undo2 = await step(3, -1, (d) => side(d) === 0 && JSON.stringify(d.p) === p0);
+    ok("DICE, NUDGE and UNDO pressed on one page are on the other, by changes alone", dice && nudge && undo && undo2 && B.snaps === snaps, [dice, nudge, undo, undo2].join() + ", whole projects sent since: " + (B.snaps - snaps));
+    A.send("w_undo"); A.port.postMessage({ fxw: [] }); A.port.postMessage({ sel: was }); for (let i = 0; i < 12 && src(A.model).type !== eng.type; i++) { A.send("w_undo"); await sleep(120); }
+    await until(() => canon(A.model) === canon(B.model)); if (src(A.model).type !== eng.type || JSON.stringify(src(A.model).p || {}) !== eng.p) ok("and the track is taken back to what it was", false, JSON.stringify(src(A.model)).slice(0, 200));
   }
   { // TUMBLE is the engine's now: a client far from it swaps a track to it, drops a note in, and watches it fall
     A.send("w_seqtype", 1, 2); A.send("w_tumble", 1, 0, 0, 60, 0); A.send("w_launch", 1, 0);
