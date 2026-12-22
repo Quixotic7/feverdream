@@ -5,7 +5,7 @@
  * device, every value's words against the approved mockup's (tests/brackish-words.mjs), its name, its pads, its notes,
  * its two pictures, INST_ACT, ON HIT belonging to its own steps, the project file. No sound card.
  *
- *   fd-brackishtest [WORDS]    WORDS: what tests/brackish-words.mjs says */
+ *   fd-brackishtest [DIR]      DIR: words.txt (tests/brackish-words.mjs), throws.txt and hash.txt (tests/brackish/ref.mjs), as make brackish-test makes them */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,10 +58,12 @@ static void t_device(void)
              m_preset_name(EN_BRACKISH, 0), m_preset_name(EN_BRACKISH, 17 - 1), ty->blob, ty->category == CAT_INSTRUMENT ? "yes" : "NO", r_padable(EN_BRACKISH) ? "YES" : "no");
     ok("its 33 values each on a page once, every one a step can lock, 17 presets", ty->dev->npar == BK_NP && n == BK_NP && ty->dev->npage == 5 && once && lab && lock && in && m_preset_n(EN_BRACKISH) == 17 && ty->blob == BK_BLOB && ty->category == CAT_INSTRUMENT && !r_padable(EN_BRACKISH), d);
 }
+static const char *g_dir;
+static FILE *from(const char *name) { char p[600]; snprintf(p, sizeof p, "%s/%s", g_dir, name); return fopen(p, "r"); }
 /* ---- every value's words, against the approved mockup's */
-static void t_words(const char *file)
+static void t_words(void)
 {
-    FILE *f = fopen(file, "r");
+    FILE *f = from("words.txt");
     char line[120], num[24], unit[12], say[64], got[40], bad[200] = "", low[64];
     int n = 0, wrong = 0, spoken = 0, i, j;
     while (f && fgets(line, sizeof line, f) && line[0] != '-') {
@@ -101,6 +103,45 @@ static void t_words(const char *file)
         }
         ok("and is said as words", !bad2, d);
     }
+}
+/* ---- its dice: the hash, the 1,024 sides and as many nudges are the approved ones */
+static int row(char *s, float *want, float *got)       /* 33 values of a line, seven decimals each: how many of them are others */
+{
+    int i, wrong = 0;
+    char *p = s;
+    for (i = 0; i < BK_NP; i++) {
+        want[i] = (float)strtod(p, &p);
+        wrong += i != BK_ONHIT && fabs((double)want[i] - (double)got[i]) > 1.3e-7;
+    }
+    return wrong;
+}
+static void t_dice(void)
+{
+    FILE *f = from("hash.txt");
+    char line[800];
+    int n = 0, wrong = 0, a, b, c, e, at = 0, nd = 0, nn = 0, bad = 0, first = -1;
+    double want;
+    while (f && fscanf(f, "%d %d %d %d %lf", &a, &b, &c, &e, &want) == 5)
+        n++, wrong += bk_hash(a, b, c, e) * 4294967296.0 != want;
+    if (f)
+        fclose(f);
+    f = from("throws.txt");
+    while (f && fgets(line, sizeof line, f)) {
+        float v[BK_NP], w[BK_NP];
+        int k, moved, x;
+        if (line[0] == 'd' && sscanf(line, "d %d %n", &k, &at) == 1) {
+            v[BK_ONHIT] = 2, bk_throw(k, v), x = row(line + at, w, v) || v[BK_ONHIT] != 2, nd++;
+        } else if (sscanf(line, "n %d %d %n", &k, &moved, &at) == 2) {
+            v[BK_ONHIT] = 3, bk_throw(k / 977, v), x = bk_nudge(v, k) != moved || row(line + at, w, v) || v[BK_ONHIT] != 3, nn++;
+        } else
+            continue;
+        if (x && !bad++)
+            first = k;
+    }
+    if (f)
+        fclose(f);
+    snprintf(d, sizeof d, "%d hashes, %d wrong; %d sides and %d nudges, %d wrong (the first %d)", n, wrong, nd, nn, bad, first);
+    ok("its hash, its dice and its nudges are the approved ones", n == 4000 && !wrong && nd == 1024 && nn == 1024 && !bad, d);
 }
 /* ---- kept by the project, copied, given back by UNDO */
 static void t_file(void)
@@ -252,7 +293,7 @@ int main(int argc, char **argv)
     w_engine(T, EN_BRACKISH, 0);
     t_device();
     if (argc > 1)
-        t_words(argv[1]);
+        g_dir = argv[1], t_words(), t_dice();
     t_file(), t_name(), t_layout(), t_views(), t_act(), t_onhit();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

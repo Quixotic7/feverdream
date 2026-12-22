@@ -210,7 +210,8 @@ build/tools/fd-brackishtest: tools/brackishtest.c tools/scenes.h $(ENGINE_SRC) $
 brackish-test: build/tools/fd-brackishtest
 	@node tests/brackish-tables.mjs --check
 	@mkdir -p build/brackish && node tests/brackish-words.mjs > build/brackish/words.txt
-	@build/tools/fd-brackishtest build/brackish/words.txt
+	@node tests/brackish/ref.mjs throws build/brackish/throws.txt && node tests/brackish/ref.mjs hash build/brackish/hash.txt
+	@build/tools/fd-brackishtest build/brackish
 build/tools/fd-eviltest: tools/eviltest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/sid/*.[ch]) tools/evilhash.h core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/eviltest.c $(ENGINE_SRC) -lm

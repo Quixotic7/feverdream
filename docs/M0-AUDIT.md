@@ -19912,3 +19912,9 @@ The instrument is there, without its sound yet: type 45, engine `EN_BRACKISH`, f
 - **`INST_ACT`, 143.** NUDGE, DICE, UNDO, KEEP. As yet it refuses what it cannot do and does nothing else.
 - **ON HIT is always a step's own** (`m_own_steps`). A lane that plays by itself puts its value again on every step, which would throw the dice on every one. So LANE_MODE, a lane on the timeline and a macro are refused, a turn of it while Record is on is written as TRIG, and a file with such a lane opens with it TRIG.
 `same-test` leaves BRACKISH out until it sounds. Tests: `make brackish-test` (in `check`), and in `web-test` the page's words.
+
+## 752. BRACKISH: its dice
+
+`bk_hash`, `bk_throw` and `bk_nudge` in `core/brackish.c` are `hash`, `throwOf` and `nudged` of the approved `tests/brackish/throw.js`: a hash of four whole numbers in 32 bits, and a side's 33 values drawn from it one after another, in `double`, kept as `float`.
+So side 417 is the same sound on the Move, in the page and in the mockup. ON HIT is never thrown; a nudge leaves LEVEL, TILT and OCTAVE too.
+`make brackish-test` compares all 1,024 sides, 1,024 nudges and 4,000 hashes with those of `tests/brackish/ref.mjs`.

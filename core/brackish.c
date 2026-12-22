@@ -54,6 +54,76 @@ static int bk_peek(const void *state, const fd_inctx *x, int what, float *out)
 }
 const fd_inclass E_BRACKISH = { DT_BRACKISH, sizeof(brack_t), bk_on, bk_off, bk_all_off, bk_run, 0, bk_peek, bk_lockw };
 
+/* ------------------------------------------------------------------ its dice (tests/brackish/throw.js, line by line) */
+double bk_hash(int64_t a, int64_t b, int64_t c, int64_t d)
+{
+    uint32_t x = (uint32_t)a * 374761393u + (uint32_t)b * 668265263u + (uint32_t)c * 2147483647u + (uint32_t)d * 1274126177u;
+    x = (x ^ (x >> 13)) * 1274126177u;
+    x = (x ^ (x >> 16)) * 2246822519u;
+    return (double)(x ^ (x >> 15)) / 4294967296.0;
+}
+typedef struct { int n, stream, q; } dice_t;            /* one throw's numbers, one after another */
+static double next(dice_t *r) { return bk_hash(977, r->n, r->stream, r->q++); }
+static float some(dice_t *r, double p, double a, double b, double no) { const double h = next(r), u = next(r); return (float)(h < p ? a + (b - a) * u : no); }
+#define PICK(r, ...) ((float)((const int8_t[]){ __VA_ARGS__ })[(int)floor(next(r) * (double)sizeof((const int8_t[]){ __VA_ARGS__ }))])
+void bk_throw(int side, float *v)                       /* (in the order the mockup draws them: a value more or less here moves all after it) */
+{
+    const int k = side & (BK_SIDES - 1);
+    dice_t D = { k + BK_SIDES * (BK_DICE[2 * k] - 48), 81, 0 }, *r = &D;       /* a side too quiet to be of use was drawn again: the table says which draw, and its LEVEL */
+    v[BK_SHAPE] = (float)next(r);
+    v[BK_MATERIAL] = PICK(r, 0, 0, 1, 1, 2, 3, 4);
+    v[BK_RING] = some(r, 1, 0.25, 0.8, 0);
+    v[BK_DAMP] = some(r, 1, 0.1, 0.7, 0);
+    v[BK_CRACK] = some(r, 0.3, 0.1, 0.65, 0);
+    v[BK_HARD] = (float)next(r);
+    v[BK_RUB] = some(r, 0.4, 0.25, 0.95, 0);
+    v[BK_RAIN] = some(r, 0.25, 0.25, 0.8, 0);
+    v[BK_WATER] = some(r, 1, 0.1, 0.9, 0);
+    v[BK_LIQUID] = PICK(r, 0, 0, 0, 1, 2, 3);
+    v[BK_HEAT] = some(r, 0.5, 0, 1, 0.5);
+    v[BK_SLOSH] = some(r, 1, 0.1, 0.65, 0);
+    v[BK_SPLASH] = some(r, 1, 0, 0.6, 0);
+    v[BK_EARX] = (float)next(r);
+    v[BK_EARY] = some(r, 1, 0.25, 0.95, 0);
+    v[BK_FOCUS] = some(r, 1, 0, 0.95, 0);
+    v[BK_MOTION] = (float)floor(next(r) * 12);
+    v[BK_FORCE] = some(r, 1, 0.4, 1, 0);
+    v[BK_SPEED] = PICK(r, 1, 2, 2, 3);
+    v[BK_TILT] = 0.5f;
+    v[BK_STONES] = (float)floor(next(r) * 4);
+    v[BK_MANY] = PICK(r, 0, 0, 1, 2, 3, 3, 4, 5);
+    v[BK_RIPPLE] = PICK(r, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -5, -3, -2, 2, 3, 4);
+    v[BK_RTIME] = PICK(r, 1, 2, 2, 4);
+    v[BK_CREATURE] = (float)floor(next(r) * 10);
+    v[BK_COUNT] = PICK(r, 1, 1, 2, 3);
+    v[BK_NERVES] = some(r, 1, 0.3, 0.9, 0);
+    v[BK_NOTES] = PICK(r, 2, 2, 2, 1);
+    v[BK_GRID] = PICK(r, 0, 3, 3, 5, 1);
+    v[BK_OCTAVE] = PICK(r, -1, 0, 0, 0, 1);
+    v[BK_SPREAD] = some(r, 1, 0.4, 1, 0);
+    v[BK_LEVEL] = (float)(0.25 + 0.75 * (BK_DICE[2 * k + 1] - 48) / 63);
+}
+int bk_nudge(float *v, int seed)
+{
+    dice_t D = { seed, 82, 0 }, *r = &D;
+    int i, moved = 0;
+    for (i = 0; i < BK_NP; i++) {
+        const double go = next(r), u = next(r);
+        if (i == BK_LEVEL || i == BK_TILT || i == BK_OCTAVE || i == BK_ONHIT || go >= (BK_KIND[i] == 0 ? 0.4 : 0.1))
+            continue;
+        moved++;
+        if (BK_KIND[i] == 0) {
+            const double x = (double)v[i] + (u - 0.5) * 0.36;
+            v[i] = (float)(x < 0 ? 0 : x > 1 ? 1 : x);
+        } else if (BK_KIND[i] == 1) {
+            const int x = (int)lroundf(v[i]) + (u < 0.5 ? -1 : 1);
+            v[i] = (float)(x < BK_MIN[i] ? BK_MIN[i] : x > BK_MAX[i] ? BK_MAX[i] : x);
+        } else
+            v[i] = (float)floor(u * (BK_MAX[i] + 1));
+    }
+    return moved;
+}
+
 /* ------------------------------------------------------------------ presets and its name */
 int bk_preset_n(void) { return BK_NPRE; }
 const char *bk_preset_name(int i) { return BK_PRE[(i % BK_NPRE + BK_NPRE) % BK_NPRE].name; }

@@ -53,6 +53,10 @@ enum { BKT_NOTE, BKT_HELD, BKT_LOUD, BKT_LOCKED, BKT_ANG, BKT_UP, BKT_X, BKT_Y, 
 #define BK_VIEW_ALL (BK_NT * BK_VTANK)
 #define BK_NEVER 99.0f          /* an age in seconds is this at most; what never was, this too */
 
+/* what decides everything in it that is left to chance: the mockup's hash of four whole numbers, 0 to 1. The same on every machine */
+double bk_hash(int64_t a, int64_t b, int64_t c, int64_t d);
+void bk_throw(int side, float *v);                      /* side 0..1023 of its dice: every value but ON HIT, into v */
+int bk_nudge(float *v, int seed);                       /* some of v's values moved a little, by the seed; ON HIT, LEVEL, TILT and OCTAVE stay. How many */
 int bk_preset_n(void);
 const char *bk_preset_name(int i);
 void bk_preset(int i, float *v);
