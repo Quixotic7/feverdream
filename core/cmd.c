@@ -3718,6 +3718,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 u_push_chain("PRESET", t);
             if (ty->kind != P.t[t].engine)
                 d_all_off(t);                           /* another instrument: nothing of the old one is left ringing */
+            else
+                bk_own(t);                              /* (a BRACKISH's own preset: what its steps threw is gone, what swims in it swims on: 755) */
             {
                 const int was = conv ? -1 : P.t[t].engine;
                 m_engine_set(&P.t[t], ty->kind, g_prep->ppreset);

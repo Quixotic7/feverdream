@@ -382,6 +382,7 @@ extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI, E_JUNE, E_QUAR
 void bk_bind(void *state, int t);
 void bk_unbind(void *state);
 void bk_forget(void);
+void bk_fresh(void);
 void ev_bind(void *state, int t);
 void ev_unbind(void *state);
 void ev_forget(void);
@@ -2757,6 +2758,7 @@ void d_fresh(void)
     memset(g_gl, 0, sizeof g_gl), memset(g_gr, 0, sizeof g_gr), memset(g_meter, 0, sizeof g_meter);
     g_lim = g_limshow = g_lahold = 1.0f, g_lacount = g_laat = 0, memset(g_lal, 0, sizeof g_lal), memset(g_lar, 0, sizeof g_lar), memset(g_dc, 0, sizeof g_dc), memset(g_mg, 0, sizeof g_mg);
     e_init();
+    bk_fresh();                                         /* (a BRACKISH of the project before may have the same id as this one's: 755) */
 }
 void d_init(void)
 {

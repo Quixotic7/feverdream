@@ -217,6 +217,7 @@ brackish-test: build/tools/fd-brackishtest build/tools/fd-brackishtest-plain
 	@node tests/brackish/ref.mjs throws build/brackish/throws.txt && node tests/brackish/ref.mjs hash build/brackish/hash.txt
 	@node tests/brackish/ref.mjs cases build/brackish/cases > /dev/null
 	@build/tools/fd-brackishtest --cases build/brackish/cases
+	@build/tools/fd-brackishtest --export build/brackish/one.wav & build/tools/fd-brackishtest --export build/brackish/two.wav; wait; cmp build/brackish/one.wav build/brackish/two.wav && echo "ok   an export made twice is the same file"
 	@node tests/brackish-check.mjs build/brackish/cases & a=$$!; build/tools/fd-brackishtest-plain --same build/brackish/cases & b=$$!; build/tools/fd-brackishtest build/brackish; c=$$?; wait $$a && wait $$b && exit $$c
 build/tools/fd-eviltest: tools/eviltest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/sid/*.[ch]) tools/evilhash.h core/cmd.def
 	@mkdir -p build/tools

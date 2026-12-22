@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "brackish.h"
 #include "cmd.h"
 #include "core.h"
 
@@ -185,6 +186,27 @@ static void scene_audio(void)
     w_scene(0);
 }
 
+/* Three BRACKISHes (docs/M0-AUDIT.md 755): FISHBOWL over a riff whose steps throw the dice, nudge and take back, with
+ * values locked; TIN CAN BAND over a beat, its tanks shaken, fed and dropped; WHALE SONG held under them */
+static void scene_brackish(void)
+{
+    static const int8_t RIFF[9][3] = { { 0, 69, 1 }, { 2, 72, 1 }, { 3, 76, 1 }, { 6, 74, 2 }, { 8, 69, 1 }, { 10, 67, 1 }, { 11, 69, 1 }, { 13, 64, 2 }, { 15, 62, 1 } },
+                        BEAT[9][3] = { { 0, 48, 1 }, { 2, 2, 3 }, { 4, 60, 1 }, { 4, 67, 1 }, { 7, 48, 1 }, { 8, 11, 1 }, { 10, 74, 1 }, { 12, 60, 1 }, { 13, 20, 2 } };
+    int i;
+    w_new();
+    w_bpm(104);
+    w_engine(1, EN_BRACKISH, 0), w_engine(2, EN_BRACKISH, 3), w_engine(5, EN_BRACKISH, 10);
+    for (i = 0; i < 9; i++) {
+        K(FC_NOTE_PUT, 1, 0, -1, RIFF[i][0], RIFF[i][1], 84 + 4 * i, (float)(RIFF[i][2] * 24));
+        K(FC_NOTE_PUT, 2, 0, -1, BEAT[i][0], BEAT[i][1], 120 - 5 * i, (float)(BEAT[i][2] * 24));
+    }
+    K(FC_NOTE_PUT, 5, 0, -1, 0, 57, 96, 15 * 24.0f), K(FC_NOTE_PUT, 5, 0, -1, 0, 64, 96, 15 * 24.0f);
+    w_lock(1, 0, 0, BK_ONHIT, BKA_DICE), w_lock(1, 0, 6, BK_ONHIT, BKA_NUDGE), w_lock(1, 0, 11, BK_ONHIT, BKA_UNDO);
+    w_lock(1, 0, 3, BK_WATER, 0.9f), w_lock(1, 0, 13, BK_MATERIAL, 1), w_lock(2, 0, 8, BK_ONHIT, BKA_NUDGE);
+    w_play(1);
+    w_scene(0);
+}
+
 static void scene_stop(void)
 {
     w_stopall();
@@ -207,6 +229,7 @@ static const fd_scene FD_SCENES[] = {
     { "v1kit", scene_v1kit, 8.0, 0, 0 },                /* and one with locks on kit steps */
     { "v2chorus", scene_v2chorus, 8.0, 0, 0 },          /* sends to the old third return, become choruses */
     { "audio", scene_audio, 12.0, 0, 0 },               /* audio tracks: a bar's wait, then four bars at 100 */
+    { "brackish", scene_brackish, 14.0, 0, 0 },         /* a bar's wait, then five bars at 104 */
 };
 #define FD_NSCENES ((int)(sizeof FD_SCENES / sizeof FD_SCENES[0]))
 

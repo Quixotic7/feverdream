@@ -19938,3 +19938,14 @@ Now `retune` lets go of what is heard. The modes fade over four ticks by as much
 - **Three of the 118 cases are compared with a copy of the model that has the same fade: `dice-926`, `dice-595` and `dice-419`.** In those a cracked tank is lent while it is loud, and against the model as approved they leave the limits (-28.0, -31.2 and -44.3 dB, the last by its worst tenth of a second), for the few milliseconds of the fade alone. Against the copy they are 87 to 101 dB down. The other 115 are compared with the model as it was approved.
 - The approved files are not touched. `tests/brackish-fade.mjs` reads `tank.js`, changes four places in it as it loads and stops if one of them is not there.
 Test: `make brackish-test`, two runs of ten minutes, no click in either.
+
+## 755. BRACKISH in a song: what a step throws, and what clears it
+
+A step with ON HIT nudges the sound, throws the dice or takes the last of those back. What it throws lies over the player's own values and never changes them, sixteen deep.
+- **Which side** hangs on the place in the song and the track (`bk_hash` of 1 + eight to the quarter note). In the session the place counts from Play: each pass of a clip throws anew, and Play again throws the same in the same order. On the timeline (`P.afol`) it is the timeline's: bar 9 throws the same wherever Play began, on each pass of a loop and in an export.
+- **What clears it:** Play, Play from the top, Stop, a clip or a scene launched, FOLLOW, an item on the timeline, the timeline's loop, one of its 17 presets, the project's undo of the track, a preset from the library, another instrument, another project. All but three go through `d_all_off`, and `all_off` clears. Play is `begin()`; a library preset on the same instrument calls `bk_own` (`core/cmd.c`), so what swims in it swims on; another project calls `bk_fresh` (`d_fresh`), as a BRACKISH there may have the same id as the one before.
+- **What does not:** a clip's loop coming round in the session. What was thrown stays, the next lies on top, and creatures and stones carry on.
+- A chord throws once, RIPPLE's own notes never. SHAKE, FEED and DROP act only by a lock on their own step. A step with a lock and no note acts too.
+- A step's ON HIT is an ordinary lock: saved in the clip, copied with it, carried to another BRACKISH, left out and counted where there is none.
+- `scene_brackish` is the golden `brackish`: three of them, with dice, nudges, locks and the three rows. No other golden changed.
+Tests: `make brackish-test`: every row above, and an export made twice from a new engine, compared byte for byte.

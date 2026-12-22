@@ -65,6 +65,8 @@ void bk_preset(int i, float *v);
 void bk_bind(void *state, int t);                       /* the track that holds it: its seed, its scale, its layout */
 void bk_unbind(void *state);
 void bk_forget(void);
+void bk_fresh(void);                                    /* another project: every one there is is a new one */
+void bk_own(int t);                                     /* what steps threw on track t's BRACKISH is gone: the player's own sound again. Its notes ring on */
 void bk_place_at(int t, int place);                     /* the next strike on track t's BRACKISH lands there: 1..100 across the tank (0: where its own turn says) */
 int bk_view(int t, int front, float *out);              /* BK_SLOT's numbers: how many, 0 if the track holds none */
 int bk_view_all(int t, float *out);                     /* BK_SLOT_ALL's */

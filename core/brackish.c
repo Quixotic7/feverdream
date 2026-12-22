@@ -413,6 +413,7 @@ static double place_of(const brack_t *z)                /* where the song is, in
     const int t = z->track - 1;
     return t >= 0 && (P.afol >> t & 1) && q_arr_pos(&pos) ? (double)pos / 4 : z->beats;
 }
+void bk_own(int t) { if (BST[t & (FD_NT - 1)]) own(BST[t & (FD_NT - 1)], 0); }
 static void act(brack_t *z, int k)                      /* ON HIT: the sound nudged, the dice thrown, or one of those taken back. It lies over the player's own values and never changes them */
 {
     const thrown_t *top = z->nthrown ? &z->thrown[z->nthrown - 1] : 0;
@@ -513,6 +514,15 @@ void bk_unbind(void *state)                             /* (another instrument n
         BST[(z->track - 1) & (FD_NT - 1)] = 0;
 }
 void bk_forget(void) { memset(BST, 0, sizeof BST); }    /* the engine begun again: every state is freed */
+void bk_fresh(void)
+{
+    int t;
+    for (t = 0; t < FD_NT; t++)
+        if (BST[t]) {
+            const int track = BST[t]->track;
+            memset(BST[t], 0, sizeof *BST[t]), BST[t]->track = track;
+        }
+}
 void bk_place_at(int t, int place) { brack_t *z = BST[t & (FD_NT - 1)]; if (z) z->place = place < 0 ? 0 : place > 100 ? 100 : place; }
 static int is_brackish(int t) { return t >= 0 && t < FD_NT && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_BRACKISH; }
 static int home_of(int t, int i)                        /* the note tank i has of its own: the track's scale, up from the C in the middle */

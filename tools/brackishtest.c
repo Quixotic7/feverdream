@@ -8,6 +8,7 @@
  *   fd-brackishtest --cases DIR    every DIR/<name>.txt (tests/brackish/ref.mjs cases DIR) played on the class itself, into DIR/<name>.f32
  *   fd-brackishtest --same DIR     the same, set beside the DIR/<name>.f32 there are: the build with -DBK_PLAIN against the other
  *   fd-brackishtest --riff DIR     each preset over the mockup's RIFF, four bars and three seconds after STOP, into DIR/<number>-<NAME>.wav. Nothing is heard
+ *   fd-brackishtest --export FILE  a song with three of them, from a new engine, as a WAV file: made twice it is the same file
  *   fd-brackishtest [DIR]      DIR: words.txt (tests/brackish-words.mjs), throws.txt and hash.txt (tests/brackish/ref.mjs), as make brackish-test makes them */
 #include <math.h>
 #include <stdio.h>
@@ -656,6 +657,225 @@ static int cases(const char *dir, int same)
     return bad || !n;
 }
 
+/* ---- in a song (docs/M0-AUDIT.md 755): what steps throw, when, and what each thing that happens does to it and to what swims */
+static const float *pic(int slot, int n) { static const float none[BK_VIEW_ALL + 1]; const float *v = x_fx_view(T, slot, n); return v ? v + 1 : none; }
+static int over(void) { return (int)pic(BK_SLOT, 0)[BKV_THROWN]; }                  /* something thrown is heard */
+static int side(void) { return (int)pic(BK_SLOT, 0)[BKV_SIDE] - 1; }
+static int nudges(void) { return (int)pic(BK_SLOT, 0)[BKV_NUDGES]; }
+static int did(void) { return (int)pic(BK_SLOT, 0)[BKV_DID]; }
+static float fear(void) { const float *v = pic(BK_SLOT_ALL, 0); float f = 0; int i, q; for (i = 0; i < BK_NT; i++) for (q = 0; q < 2; q++) f = fmaxf(f, v[i * BK_VTANK + BKT_FISH + 13 * q + 3]); return f; }
+static float walked(void) { const float *v = pic(BK_SLOT_ALL, 0); float n = 0; int i, q; for (i = 0; i < BK_NT; i++) for (q = 0; q < 2; q++) n += v[i * BK_VTANK + BKT_FISH + 13 * q + 10]; return n; }      /* a tardigrade's steps are counted */
+static int drawn(double quarter) { return (int)floor(bk_hash(7 + 101 * T, 1 + (int)floor(quarter * 8 + 0.27), 71, 0) * BK_SIDES); }       /* the side a DICE there throws */
+#define BAR (4 * 60 / 120.0)
+static void put(int c, int step, int pitch, int steps) { C(FC_NOTE_PUT, T, c, step, pitch, 110, (float)(steps * 24)); }
+/* a WATER BEAR, its values its own under what is thrown: clip 1 throws at its first step and nudges at its ninth; clip 2 throws nothing, and has its first note on its third beat */
+static void swim(void)
+{
+    int i;
+    w_new(), w_bpm(120), w_engine(T, EN_BRACKISH, 14);
+    C(FC_LAUNCH_AT, -1, -1, 0, 0, 0, 0);
+    for (i = 0; i < 4; i++)
+        put(0, 4 * i, 60 + 3 * i, 3), w_lock(T, 0, 4 * i, BK_CREATURE, 8), w_lock(T, 0, 4 * i, BK_COUNT, 2), w_lock(T, 0, 4 * i, BK_NERVES, 0.85f);     /* (whatever the dice say, two of them swim) */
+    w_lock(T, 0, 0, BK_ONHIT, BKA_DICE), w_lock(T, 0, 8, BK_ONHIT, BKA_NUDGE);
+    put(1, 8, 62, 3), put(1, 12, 65, 3);
+    k()->sblob[0] = k()->sblob[1] = 0;
+}
+static void swims(double bars) { swim(), C(FC_LAUNCH, T, 0, 1, 0, 0, 0), w_play(1), roll(bars * BAR); }
+static void t_song(void)
+{
+    static const struct { const char *what; int swim; } ROW[] = {       /* swim: 0 begins again, 1 carries on and is calm, 2 carries on, 3 calm (another sound: its creature may be another) */
+        { "Play", 0 }, { "Play from the top while playing", 0 }, { "Stop", 1 }, { "a clip launched", 1 }, { "a scene launched", 1 }, { "FOLLOW", 1 }, { "an item on the timeline begins", 1 },
+        { "the timeline's loop comes round", 1 }, { "one of its 17 presets", 3 }, { "the project's undo of the track", 3 }, { "a preset from the library", 2 }, { "another instrument, and back", 0 }, { "another project", 0 } };
+    char bad[500] = "";
+    int i, n = 0, wrong = 0;
+    size_t len;
+    char *txt;
+    for (i = 0; i < (int)(sizeof ROW / sizeof ROW[0]); i++) {
+        float w0, w1, f, own[BK_NP];
+        int t0, t1, keeps = 1;
+        const int line = i == 6 || i == 7;
+        if (!line)
+            swims(1.7);
+        else {                                          /* clip 1 for two bars, then clip 2 for two; or clip 1 looped, its loop longer than the clip */
+            swim(), C(FC_ARR_PUT, T, -1, 0, 2, 0, 0), C(FC_ARR_PUT, T, -1, 2, 2, 1, 0);
+            if (i == 7)                                 /* (clip 2, which throws at its first note, on the third beat: what the loop's start does is seen before it) */
+                C(FC_ARR_PUT, T, -1, 0, 2, 1, 0), w_lock(T, 1, 8, BK_ONHIT, BKA_NUDGE), C(FC_ARR_LOOP, -1, -1, 0, 2, 0, 0);
+            w_arrmode(1), w_play(1), roll(1.97 * BAR);
+        }
+        memcpy(own, k()->synth, sizeof own);
+        t0 = over(), w0 = walked(), f = fear();
+        keeps = t0 && w0 > 0 && f > 0;
+        switch (i) {
+        case 0: w_play(0), roll(0.1), w_play(1); break;
+        case 1: w_play(2); break;
+        case 2: w_play(0); break;
+        case 3: C(FC_LAUNCH, T, 1, 1, 0, 0, 0); break;
+        case 4: w_scene(1); break;
+        case 5: k()->clip[0].fol = CF_NEXT, k()->clip[0].after = 2, roll(0.3 * BAR); break;
+        case 6: case 7: roll(0.03 * BAR); break;
+        case 8: w_engine(T, EN_BRACKISH, 3); break;
+        case 9: {
+            w_engine(T, EN_BRACKISH, 3), w_engine(T, EN_BRACKISH, 14), roll(1 * BAR);
+            keeps &= over();
+            C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+            break;
+        }
+        case 10: {
+            static const char PRE[] = "{\"feverdream-preset\":1,\"name\":\"POND\",\"device\":{\"type\":45,\"ver\":1,\"p\":{\"0\":0.7000,\"24\":8,\"25\":2,\"26\":0.85}}}";
+            keeps &= full(FC_PRESET_LOAD, 0, T, -1, -1, 0, 0, 0, 0, PRE, (int)sizeof PRE - 1) != -1000;
+            break;
+        }
+        case 11: w_engine(T, EN_FM, 0), roll(0.01), w_engine(T, EN_BRACKISH, 14); break;
+        case 12: txt = st_to_text(&P, &len), keeps &= full(FC_PROJECT_LOAD, 0, -1, -1, -1, 0, 0, 0, 0, txt, (int)len) != -1000, free(txt); break;
+        }
+        roll(i == 0 || i == 1 ? 0.004 : 0.02);
+        if (i < 2) {                                    /* (its first step throws at once: that is the throw, and the only one) */
+            keeps &= did() > 0 && side() == drawn(0) && nudges() == 0, t1 = 0;
+        } else
+            t1 = over();
+        w1 = walked(), f = fear();
+        if (ROW[i].swim == 0) keeps &= w0 > 40 && w1 <= 32;           /* (sixteen of them, each at its first step or its second) */
+        if (ROW[i].swim == 1 || ROW[i].swim == 2) keeps &= w1 >= w0 - 16;      /* (a step half done is given up) */
+        if (ROW[i].swim == 1 || ROW[i].swim == 3) keeps &= f == 0;
+        if (ROW[i].swim == 2) keeps &= f > 0;
+        if (i < 8 && i != 9) keeps &= !memcmp(own, k()->synth, sizeof own);
+        n++;
+        if (t1 || !keeps)
+            wrong++, snprintf(bad + strlen(bad), sizeof bad - strlen(bad), "; %s: thrown %d then %d, walked %.1f then %.1f, frightened %.2f, side %d", ROW[i].what, t0, t1, (double)w0, (double)w1, (double)f, side());
+    }
+    snprintf(d, sizeof d, "%d things that happen, %d do something else%s", n, wrong, bad);
+    ok("what a step threw is gone, and what swims begins again, is calm or swims on, as each thing says", !wrong, d);
+}
+/* a clip's loop in the session, a chord, a ripple, the three rows; the same throw again */
+static void t_throws(void)
+{
+    int a[8], b[8], i, q, all = 1, other = 0, same = 1, stays = 1, w0, w1, n0, own, depth[6];
+    float was[BK_NP];
+    /* each pass throws anew, and the same again from Play */
+    swim(), memcpy(was, k()->synth, sizeof was), C(FC_LAUNCH, T, 0, 1, 0, 0, 0);
+    for (q = 0; q < 2; q++) {
+        w_play(1);
+        for (i = 0; i < 6; i++)
+            roll((i ? 1 : 0.4) * BAR), (q ? b : a)[i] = side();
+        w_play(0), roll(q ? 0.1 : 7);
+    }
+    for (i = 0; i < 6; i++)
+        same &= a[i] == b[i], all &= a[i] == drawn(4 * i), other += i && a[i] != a[i - 1];
+    snprintf(d, sizeof d, "bars 1 to 6 throw %d %d %d %d %d %d; played again %s; the mockup's numbers %s", a[0], a[1], a[2], a[3], a[4], a[5], same ? "the same" : "OTHERS", all ? "yes" : "NO");
+    ok("in the session each pass of a clip throws anew, and Play again throws the same in the same order", same && all && other == 5, d);
+    /* the loop comes round: it stays, and the next lies on top. Creatures carry on */
+    swim(), w_lock(T, 0, 0, BK_ONHIT, BKA_NUDGE), C(FC_PARAM_UNLOCK, T, 0, BK_ONHIT, 8, (int)k()->id_src, 0), C(FC_LAUNCH, T, 0, 1, 0, 0, 0), w_play(1);
+    for (i = 0; i < 4; i++)
+        roll((i ? 1 : 0.4) * BAR), depth[i] = nudges(), stays &= over() && depth[i] == i + 1;
+    w0 = (int)walked(), roll(1 * BAR), w1 = (int)walked(), stays &= w1 > w0;
+    w_lock(T, 0, 0, BK_ONHIT, BKA_UNDO);
+    for (i = 0; i < 6; i++)
+        roll(1 * BAR), a[i] = nudges(), stays &= a[i] == (4 - i > 0 ? 4 - i : 0);
+    stays &= !over();
+    snprintf(d, sizeof d, "a NUDGE a bar: %d %d %d %d thrown; then an UNDO a bar: %d %d %d %d %d %d", depth[0], depth[1], depth[2], depth[3], a[0], a[1], a[2], a[3], a[4], a[5]);
+    ok("a clip's loop comes round and what is thrown stays: the next lies on it, UNDO takes one off, no further than the player's own", stays, d);
+    /* once for a chord; a ripple's notes never; the three rows by their own step alone; a step with locks and no note */
+    swim(), w_set(T, DV_SOUND, BK_ONHIT, BKA_NUDGE), w_set(T, DV_SOUND, BK_RIPPLE, 5);
+    for (i = 0; i < 16; i++)
+        C(FC_STEP_CLEAR, T, 0, i, 0, 0, 0);
+    put(0, 0, 60, 2), put(0, 0, 64, 2), put(0, 0, 67, 2), n0 = did(), C(FC_LAUNCH, T, 0, 1, 0, 0, 0), w_play(1), roll(0.9 * BAR), a[0] = did() - n0;
+    w_play(0), roll(0.1);
+    C(FC_STEP_CLEAR, T, 0, 0, 0, 0, 0), put(0, 0, 2, 2), put(0, 4, 10, 2), put(0, 8, 18, 2), n0 = did(), w_play(1), roll(0.9 * BAR), a[1] = did() - n0, w_play(0), roll(0.1);
+    for (i = 0; i < 3; i++)
+        w_lock(T, 0, 4 * i, BK_ONHIT, BKA_DICE);
+    n0 = did(), w_play(1), roll(0.9 * BAR), a[2] = did() - n0, w_play(0), roll(0.1);
+    for (i = 0; i < 3; i++)
+        C(FC_STEP_CLEAR, T, 0, 4 * i, 0, 0, 0);
+    w_lock(T, 0, 4, BK_ONHIT, BKA_DICE), n0 = did(), w_play(1), roll(0.9 * BAR), a[3] = did() - n0, a[4] = over() && side() == drawn(1), w_play(0), roll(0.1);
+    own = 1, was[BK_ONHIT] = BKA_NUDGE, was[BK_RIPPLE] = 5;
+    for (i = 0; i < BK_NP; i++)
+        own &= k()->synth[i] == was[i];
+    snprintf(d, sizeof d, "three notes at once with RIPPLE five deep: %d; SHAKE, FEED and DROP with ON HIT in the hand: %d, on their steps: %d; a step with only a lock: %d, %s; the player's 33 values %s", a[0], a[1], a[2], a[3], a[4] ? "its side" : "ANOTHER SIDE", own ? "as they were" : "CHANGED");
+    ok("a chord throws once, a ripple never, the three rows and a step with no note by their own lock", a[0] == 1 && a[1] == 0 && a[2] == 3 && a[3] == 1 && a[4] && own, d);
+}
+/* on the timeline the place decides */
+static void t_line(void)
+{
+    int a[10], b[4], c[6], i, all = 1, same = 1, na[10];
+    swim(), C(FC_ARR_PUT, T, -1, 0, 10, 0, 0), w_arrmode(1), w_play(1);
+    for (i = 0; i < 10; i++)
+        roll((i ? 1 : 0.8) * BAR), a[i] = side(), na[i] = nudges(), all &= a[i] == drawn(4 * i) && na[i] == 1;
+    w_play(0), roll(0.5), w_arrseek(6), w_play(1);
+    for (i = 0; i < 4; i++)
+        roll((i ? 1 : 0.8) * BAR), b[i] = side(), same &= b[i] == a[6 + i];
+    w_play(0), roll(0.5), w_arrseek(3), w_arrloop(3, 2), w_play(1);
+    for (i = 0; i < 6; i++)
+        roll((i ? 1 : 0.8) * BAR), c[i] = side(), same &= c[i] == a[3 + i % 2];
+    w_play(0);
+    snprintf(d, sizeof d, "bars 1 to 10: %d %d %d %d %d %d %d %d %d %d; begun at bar 7: %d %d %d %d; bars 4 and 5 looped: %d %d %d %d %d %d", a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], b[0], b[1], b[2], b[3], c[0], c[1], c[2], c[3], c[4], c[5]);
+    ok("on the timeline a bar throws the same wherever Play began, and on each pass of a loop", all && same, d);
+}
+/* where a step's ON HIT is kept: a copied clip, another BRACKISH, a track with none, a file */
+static float lock_of(int t, int c, int step, int id) { const fd_clip *q = &P.t[t].clip[c]; int i; for (i = 0; i < q->nl; i++) if (q->l[i].step == step && q->l[i].param == id && q->l[i].inst == P.t[t].id_src) return q->l[i].v; return -1; }
+static void t_kept(void)
+{
+    char *txt;
+    size_t len;
+    int i, r[3], good = 1, left, file, one;
+    swim(), w_engine(2, EN_BRACKISH, 2), w_engine(5, EN_FM, 0);
+    w_lock(T, 0, 12, BK_ONHIT, BKA_UNDO), w_lock(T, 0, 12, BK_SHAPE, 0.25f);
+    w_lock(T, 0, 8, BK_ONHIT, BKA_DICE), one = lock_of(T, 0, 8, BK_ONHIT) == BKA_DICE, w_lock(T, 0, 8, BK_ONHIT, BKA_NUDGE);
+    r[0] = C(FC_CLIP_COPY, T, 0, T, 2, 0, 0);
+    { const fd_cmd k2 = { FC_CLIP_COPY, 0, 0, T, 0, -1, -1, 2, 1, 0, 0 }; fd_reply q; fd_cmd_apply(&k2, 0, 0, &q), r[1] = q.result; }
+    { const fd_cmd k2 = { FC_CLIP_COPY, 0, 0, T, 0, -1, -1, 5, 1, 0, 0 }; fd_reply q; fd_cmd_apply(&k2, 0, 0, &q), r[2] = q.result; }
+    left = P.t[5].clip[1].nl;
+    txt = st_to_text(&P, &len), file = full(FC_PROJECT_LOAD, 0, -1, -1, -1, 0, 0, 0, 0, txt, (int)len) != -1000, free(txt);
+    for (i = 0; i < 2; i++)
+        good &= lock_of(i ? 2 : T, i ? 1 : 2, 0, BK_ONHIT) == BKA_DICE && lock_of(i ? 2 : T, i ? 1 : 2, 8, BK_ONHIT) == BKA_NUDGE && lock_of(i ? 2 : T, i ? 1 : 2, 12, BK_ONHIT) == BKA_UNDO && lock_of(i ? 2 : T, i ? 1 : 2, 12, BK_SHAPE) == 0.25f;
+    snprintf(d, sizeof d, "after a save and a load, on its track and on another BRACKISH: %s; onto a track with an FM: %d kept, %d counted as left out", good ? "DICE, NUDGE, UNDO and the SHAPE beside" : "NOT THE SAME", left, r[2]);
+    ok("a step's ON HIT is a lock like any other: one of the three, saved, copied, and left out where there is no BRACKISH", one && file && good && !left && r[2] == 16 && r[0] != -1000, d);
+}
+/* the same song, the same bits: a project opened and played, and opened and played again; and stopped until silent and played again, and once more. (A scene launched
+ * with the clock standing starts otherwise than Play that takes its clips up again, with any instrument: so each is compared with its like. t_bits compares a BRACKISH
+ * played again with a new one) */
+static uint64_t bits(double seconds) { uint64_t h = 1469598103934665603ull; long i, n = (long)(seconds * FD_SR / 128); int q; for (i = 0; i < n; i++) { const uint32_t *o = (const uint32_t *)(const void *)w_render(128); for (q = 0; q < 256; q++) h = (h ^ o[q]) * 1099511628211ull; } return h; }
+static void t_again(void)
+{
+    uint64_t h[4];
+    size_t len;
+    char *txt;
+    int i;
+    scene_brackish(), w_play(0), C(FC_LAUNCH_AT, -1, -1, 0, 0, 0, 0), roll(0.1), txt = st_to_text(&P, &len);
+    for (i = 0; i < 4; i++) {
+        if (i < 2)
+            full(FC_PROJECT_LOAD, 0, -1, -1, -1, 0, 0, 0, 0, txt, (int)len), w_scene(0);
+        Q.frac = 0;                                     /* (what of a tick the clock carries over from before Play: with it every instrument's notes fall up to a tick elsewhere) */
+        w_play(1), h[i] = bits(8), w_play(0), roll(12);
+    }
+    free(txt);
+    snprintf(d, sizeof d, "eight seconds of three BRACKISHes with everything a step can do: opened and played, twice: %s; stopped until silent and played again, twice: %s", h[0] == h[1] ? "the same" : "DIFFERS", h[3] == h[2] ? "the same" : "DIFFERS");
+    ok("a song with it plays the same bits twice", h[0] == h[1] && h[2] == h[3], d);
+}
+static void wav_head(FILE *f, long frames) { const uint32_t bytes = (uint32_t)(frames * 4), h[11] = { 0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 0x00020001, FD_SR, FD_SR * 4, 0x00100004, 0x61746164, bytes }; fwrite(h, 4, 11, f); }
+static float wav_block(FILE *f)                         /* 128 frames more of what is played, 16 bits; their peak */
+{
+    const float *o = w_render(128);
+    int16_t w[256];
+    float peak = 0;
+    int q;
+    for (q = 0; q < 256; q++)
+        peak = fmaxf(peak, fabsf(o[q])), w[q] = (int16_t)lroundf(fmaxf(-1, fminf(1, o[q])) * 32767);
+    fwrite(w, 2, 256, f);
+    return peak;
+}
+static int export(const char *path)
+{
+    const long all = 20 * FD_SR / 128;
+    FILE *f = fopen(path, "wb");
+    long i;
+    if (!f)
+        return perror(path), 1;
+    scene_brackish(), w_play(0), C(FC_ARR_PUT, 1, -1, 0, 4, 0, 0), C(FC_ARR_PUT, 2, -1, 1, 5, 0, 0), C(FC_ARR_PUT, 5, -1, 2, 5, 0, 0), w_arrmode(1), w_play(2);
+    for (wav_head(f, all * 128), i = 0; i < all; i++)
+        wav_block(f);
+    fclose(f);
+    return 0;
+}
 /* ---- each preset, to be listened to: over the mockup's clip RIFF (tests/brackish/values.js), at its 104 beats a minute */
 static int riff(const char *dir)
 {
@@ -664,7 +884,6 @@ static int riff(const char *dir)
     const long stop = (long)(play * FD_SR / 128 + 0.5) * 128, all = stop + 3 * FD_SR / 128 * 128;
     int i, q;
     for (i = 0; i < m_preset_n(EN_BRACKISH); i++) {
-        const uint32_t bytes = (uint32_t)(all * 4), h[11] = { 0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 0x00020001, FD_SR, FD_SR * 4, 0x00100004, 0x61746164, bytes };
         char p[700], *c;
         float peak = 0;
         long at;
@@ -679,16 +898,11 @@ static int riff(const char *dir)
                 *c = '-';
         if (!(f = fopen(p, "wb")))
             return perror(p), 1;
-        fwrite(h, 4, 11, f), w_play(1);
+        wav_head(f, all), w_play(1);
         for (at = 0; at < all; at += 128) {
-            const float *o;
-            int16_t w[256];
             if (at == stop)
                 w_play(0);
-            o = w_render(128);
-            for (q = 0; q < 256; q++)
-                peak = fmaxf(peak, fabsf(o[q])), w[q] = (int16_t)lroundf(fmaxf(-1, fminf(1, o[q])) * 32767);
-            fwrite(w, 2, 256, f);
+            peak = fmaxf(peak, wav_block(f));
         }
         fclose(f), printf("%-32s peak %.1f dB\n", strrchr(p, '/') + 1, 20 * log10(peak + 1e-9));
     }
@@ -696,6 +910,8 @@ static int riff(const char *dir)
 }
 int main(int argc, char **argv)
 {
+    if (argc > 2 && !strcmp(argv[1], "--export"))
+        return w_init(), export(argv[2]);
     if (argc > 2 && !strcmp(argv[1], "--riff"))
         return w_init(), riff(argv[2]);
     if (argc > 2 && (!strcmp(argv[1], "--cases") || !strcmp(argv[1], "--same")))
@@ -706,6 +922,7 @@ int main(int argc, char **argv)
     if (argc > 1)
         g_dir = argv[1], t_words(), t_dice();
     t_file(), t_name(), t_layout(), t_views(), t_act(), t_onhit();
+    t_song(), t_throws(), t_line(), t_kept(), t_again();
     t_size(), t_tune(), t_bits(), t_stop();
     t_random(1, "ten minutes of any notes, values, locks and presets: no broken number, nothing over 1, no click"), t_random(1015568748, "ten minutes of others");
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
