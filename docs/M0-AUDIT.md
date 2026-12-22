@@ -20084,4 +20084,4 @@ Test: `make bend-test`, the lane's 29 checks.
 - **Two fingers:** while the strip is there, each finger on it or on a key is a press of its own. A second finger was Cmd or a gesture, and one could not bend what the other held. Without the strip it still is.
 - **Never left hanging:** a list, another track, the keys shut, PAD BEND off or the window left let it go. On a linked Move the engine does it for a page that is gone (`bends_settle`, `plat/net/serve.c`).
 - **The lane BEND** is drawn with the clip's others, in semitones up to the range, and is in ADD A LANE. It is painted, cleared and taken away as they are.
-Test: `bend797` in the page's ordered run, 44 checks by mouse and by finger, on the desk's page and in a window said to be 393 x 700. `make host-test`: a page that goes while it bends.
+Test: `bend797` in the page's ordered run, 45 checks by mouse and by finger, on the desk's page and in a window said to be 393 x 700. `make host-test`: a page that goes while it bends.

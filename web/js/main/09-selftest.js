@@ -5176,14 +5176,16 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // ---- the keys one to the right, on both; none on the piano
     { const n1 = rowsOf(), s = strip1(), first = Math.min(...keys().map((h) => h.x)); out.shift = n0.length === 3 && n1.length === 3 && n1.every((r, i) => r.length === n0[i].length - 1 && r.every((n, k) => n === n0[i][k])); out.place = s.x < first && s.x + s.w <= first && s.h >= 3 * keyRH() - 4; }
     send("w_set", T, 0, 5, 0); send("w_set", T, 0, 0, 1); await till(() => (sm().layout | 0) === 1 && !pbOf(T).on); { const a = rowsOf(); send("w_set", T, 0, 5, 1); await till(() => pbOf(T).on); const b = rowsOf(); out.chrom = !!strip1() && b.length === 3 && b.every((r, i) => r.length === a[i].length - 1 && r.every((n, k) => n === a[i][k])); }
+    { await list(); let r = await row("PIANO"); menu = null; r.pick(); await till(() => (sm().layout | 0) === 2); const a = heard(); await list(); r = await row("ISO KEY"); menu = null; r.pick(); await till(() => (sm().layout | 0) === 0); out.laySaid = !/BENDS/.test(a) && a.startsWith("LAYOUT PIANO: ") && /^LAYOUT ISO KEY: .*\. THE LEFT COLUMN BENDS\.$/.test(heard()); }
     send("w_set", T, 0, 0, 2); await till(() => (sm().layout | 0) === 2); out.piano = !strip1() && pbOf(T).on; { await list(); const r = await row("PAD BEND"); out.pianoSaid = r.on && / The piano here has none$/.test(r.tip); menu = null; }
     send("w_set", T, 0, 0, 0); await till(() => (sm().layout | 0) === 0 && !!strip1());
     // ---- the strip: a quarter of its height is half the way; let go, it springs back. A mouse, then a finger
+    say("QUIET797");
     for (const [nm, id] of [["mouse", 1], ["finger", 7]]) for (const [w, dir] of [["Up", -1], ["Down", 1]]) {
       const s = strip1(), at = down(s, dir * s.h / 4, id), want = 0.5 - dir * 0.25; const got = await till(() => Math.abs(live() - want) < (id > 1 ? 0.13 : 0.07) && Math.abs(live() - 0.5) > 0.1), tip = strip1().tip, v = live(); ev("pointerup", at[0], at[1], id); frame1(); const back = await till(rest, 600);
       out[nm + w] = got && back && new RegExp("^Pitch bend: \\" + (dir < 0 ? "+" : "-") + "(1[0-4]|[5-9])\\.\\d\\d semitones\\.").test(tip) && pb.by === null; if (!out[nm + w]) out[nm + w + "Saw"] = [got, back, tip, v];
     }
-    out.quiet = !/BEND/.test(heard()) || heard().startsWith("BEND RANGE") || heard().startsWith("PAD BEND");      // (playing is not said)
+    out.quiet = heard() === "QUIET797";                // (playing is not said)
     { const s = strip1(), at = down(s, -s.h, 7); out.end = await till(() => live() > 0.995); ev("pointerup", at[0], at[1], 7); await till(rest, 600); }
     // ---- never left hanging
     const hang = async (nm, away, back) => { const s = strip1(), at = down(s, -s.h / 3, 7), up = await till(() => live() > 0.7); away(); frame1(); frame1(); frame1(); await wait(30); const let1 = await (async () => { const t0 = performance.now(); while (pb.by !== null && performance.now() - t0 < 500) { await wait(20); frame1(); } return pb.by === null; })(); await wait(300); back(); await till(() => sel.t === T && !!strip1()); await wait(120); frame1(); out[nm] = up && let1 && rest(); ev("pointerup", at[0], at[1], 7); frame1(); };
@@ -5217,7 +5219,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       send("w_tracktype", T, 2, 0); await till(() => sm().type === 2); out.phoneKit = !hitOf("Pad bend") && !strip1();
     } finally { for (const [k, d] of own) if (d) Object.defineProperty(window, k, d); else delete window[k]; ui.ptab = tab; fit(); frame1(); }
     ui.keys = false; projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
-    const want = ["fresh", "list", "on", "ranges", "range", "undoRange", "undoOn", "redo", "shift", "place", "chrom", "piano", "pianoSaid", "mouseUp", "mouseDown", "fingerUp", "fingerDown", "quiet", "end", "hangList", "hangTrack", "hangKeys", "hangOff", "hangBlur", "bendPlay", "playBend", "lane", "lock", "laneSaid", "laneDrawn", "cleared", "juneList", "june", "strum", "tanks", "sampler", "kit", "audio", "phone", "phoneOn", "phoneKeys", "phoneBend", "phoneRange", "phoneKit"];
+    const want = ["fresh", "list", "on", "ranges", "range", "undoRange", "undoOn", "redo", "shift", "place", "chrom", "piano", "pianoSaid", "laySaid", "mouseUp", "mouseDown", "fingerUp", "fingerDown", "quiet", "end", "hangList", "hangTrack", "hangKeys", "hangOff", "hangBlur", "bendPlay", "playBend", "lane", "lock", "laneSaid", "laneDrawn", "cleared", "juneList", "june", "strum", "tanks", "sampler", "kit", "audio", "phone", "phoneOn", "phoneKeys", "phoneBend", "phoneRange", "phoneKit"];
     out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
     window.fdSelfTest.bend797Result = out; console.log("PAD BEND page check", JSON.stringify(out));
     return out;
