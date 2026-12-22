@@ -20062,7 +20062,7 @@ Test: `make bend-test`, in `make check`.
 - **Never left hanging:** another track, a list, another mode, PAD BEND turned off: `bc_tick` sees that the pads are no longer the bend's and lets it go, whatever the hand holds. The layouts' list itself lets the column play, as the other pads do there.
 - **The lights show the bend** (`c_bend_rgb`), so a keyboard's wheel and a clip's lane move them too. At rest the middle two are lit and the ends dim; the inner pad brightens first, then the outer.
 - No card and no words while bending.
-Test: `tests/bend793.txt` in the simulator, which has two words for it: `pitch PAD NOTE`, what a pad plays, and `bent LOW HIGH`, where the bend is.
+Test: `tests/bend793.txt` in the simulator, which has two words for it: `pitch PAD NOTE`, what a pad plays, and `bent LOW HIGH`, where the bend is. It and the other two scripts: 27 breakages of the code, each caught.
 
 ## 796. A bend is recorded: the clip's lane BEND
 
@@ -20074,7 +20074,7 @@ A lane is a value of a device of the track. The bend is no device's, so its lock
 - On another track the lane goes with its clip or its step. To a return it does not.
 - It is a clip's only. There is no BEND lane on the timeline: with knob moves going there, a bend still goes into the clip.
 - On the Move it is cleared a step at a time, as every lock is. The page draws it (797).
-Test: `make bend-test`, the lane's 29 checks.
+Test: `make bend-test`, the lane's 31 checks. With what it checks of 793 and 794: 13 breakages, each caught.
 
 ## 797. The page: the two values, the strip, and the lane
 
@@ -20084,4 +20084,5 @@ Test: `make bend-test`, the lane's 29 checks.
 - **Two fingers:** while the strip is there, each finger on it or on a key is a press of its own. A second finger was Cmd or a gesture, and one could not bend what the other held. Without the strip it still is.
 - **Never left hanging:** a list, another track, the keys shut, PAD BEND off or the window left let it go. On a linked Move the engine does it for a page that is gone (`bends_settle`, `plat/net/serve.c`).
 - **The lane BEND** is drawn with the clip's others, in semitones up to the range, and is in ADD A LANE. It is painted, cleared and taken away as they are.
-Test: `bend797` in the page's ordered run, 45 checks by mouse and by finger, on the desk's page and in a window said to be 393 x 700. `make host-test`: a page that goes while it bends.
+Test: `bend797` in the page's ordered run, 45 checks by mouse and by finger, on the desk's page and in a window said to be 393 x 700: 15 breakages, each caught. `make host-test`: a page that goes while it bends, which fails without `bends_settle`.
+By hand: both sizes by touch, two fingers too, and a page linked to a headless host.
