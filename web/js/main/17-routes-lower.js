@@ -1099,7 +1099,7 @@ function drawKeys() {
   for (const kt of keyHeld.values()) if (kt !== t) { keysLet(); break; }      // another track chosen: its held keys are let go
   text(4, y + 2, "KEYS");
   if (showMaster || T.type === 3 || !model) { text(x0, y + 2, showMaster ? "THE RETURNS AND THE MASTER HAVE NO KEYS." : "AN AUDIO TRACK HAS NO KEYS.", DIM); return; }
-  const Tm = model.tracks[t] || {}, lay = Tm.layout | 0, li = lay <= 0 ? 0 : lay === 1 ? 1 : 2, sc = kit ? { ivs: null, mask: 0xfff, root: 0, name: "" } : trackScale(t), sy = rh >= 30 ? [13, 29, 45] : [11, 25, 39];
+  const Tm = model.tracks[t] || {}, lay = Tm.layout | 0, li = lay <= 0 ? 0 : lay === 1 ? 1 : 2, bd = pbOf(t), sc = kit ? { ivs: null, mask: 0xfff, root: 0, name: "" } : trackScale(t), sy = rh >= 30 ? [13, 29, 45] : [11, 25, 39];
   const chosen = lockSet.size > 0 && lockStep >= 0, hold = !!ui.keyHold, tum = S.seq[t] === 2, all = clipOf(model, t, sel.c).notes, play = T.clip === sel.c && S.state[0] > 0 ? T.step : -1;
   // what is lit
   const handSet = new Set(chosen ? all.filter((n) => lockSet.has(n[0])).map((n) => n[2]) : kit ? [lastPitch] : handOf(t).map((h) => h[0])), nowSet = new Set([...keyNow, ...keyHeld.keys()]);
@@ -1110,7 +1110,7 @@ function drawKeys() {
   if (kit) button(4, y + sy[0], 54, 13, "PADS", false, { tip: "A kit's keys are its pads: the sixteen of the bank shown, named. The chosen pad is lit" }, c);
   else {
     button(4, y + sy[0], 54, 13, lay === 4 ? "STRUM" : lay === 5 ? "TANKS" : KEYLAY[li], false, { tip: "Layout: " + KEYLAY[li].toLowerCase() + ", " + KEYLAYW[li] + ". It is the track's pad layout, the one the Move's pads have. Click to choose",
-      click: () => openMenu(ox + 4, y - 30, "LAYOUT", KEYLAY.map((nm, i) => ({ label: nm, on: i === li, tip: nm + ": " + KEYLAYW[i], pick: () => { send("w_set", t, 0, 0, i); say("LAYOUT " + nm + ": " + KEYLAYW[i].toUpperCase() + "."); } }))) }, c);
+      click: () => openMenu(ox + 4, y - 30, "LAYOUT", [...KEYLAY.map((nm, i) => ({ label: nm, on: i === li, tip: nm + ": " + KEYLAYW[i], pick: () => { send("w_set", t, 0, 0, i); say("LAYOUT " + nm + ": " + KEYLAYW[i].toUpperCase() + (bd.strip ? ". THE LEFT COLUMN BENDS." : ".")); } })), ...pbRows(t, ox + 4, y - 60, li === 2)]) }, c);
     const low = (li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct, oct = (d) => { octBy(d); say("THE KEYS NOW START AT " + noteSaid((li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct, t).toUpperCase() + "."); };
     button(4, y + sy[1], 13, 13, "-", false, { tip: "The keys an octave down. Z does the same", click: () => oct(-1) });
     button(19, y + sy[1], 24, 13, NOTEN[low % 12] + (Math.floor(low / 12) - 1), false, { tip: "The lowest key: " + noteSaid(low, t) + ". - and + move the keys an octave, as Z and X do" });
@@ -1142,7 +1142,7 @@ function drawKeys() {
   const cell = (x, yy, w, h, p, black) => {
     if (p < 0 || p > 127 || x + w > W) return;
     const pc = p % 12, ins = !sc.ivs || (sc.mask >> pc & 1) > 0, root = sc.ivs ? pc === sc.root : false, st = nowSet.has(p) ? 2 : handSet.has(p) ? 1 : 0;
-    const over = hit(x, yy, w, h, { tip: words(p), ...press(p) });
+    const over = hit(x, yy, w, h, { tip: words(p), bendKey: true, ...press(p) });
     fillr(x, yy, w, h, st === 2 ? INK : st === 1 ? c : root ? GREY : ins && !(black && !sc.ivs) ? OFF : PANEL);
     if (over && !st) box(x, yy, w, h, INK);
     if (bkDoes(p, t)) { const nm = noteOf(p, t); if (tw(nm) <= w - 6) text(x + 4, yy + h - 10, nm, st ? PAPER : DIM); }      // (no key of a scale: its tip says it where it is too narrow: 762)
@@ -1170,10 +1170,11 @@ function drawKeys() {
       cell(bx, y, 18, bh, low + 12 * Math.floor(k / 7) + pc + 1, true);
     }
   } else {                                              // rows: every semitone a fourth apart, or only the scale's notes three of its steps apart
-    const inkey = li === 0 && sc.ivs, cw = inkey ? scw : 30, n = Math.floor(wid / cw), low = (inkey ? 36 + sc.root : 43) + 12 * kbOct, m = inkey ? sc.ivs.length : 0;
-    for (let r = 0; r < 3; r++) for (let k = 0; k < n; k++) {
+    const inkey = li === 0 && sc.ivs, cw = inkey ? scw : 30, n = Math.floor(wid / cw), low = (inkey ? 36 + sc.root : 43) + 12 * kbOct, m = inkey ? sc.ivs.length : 0, on = bd.strip ? 1 : 0;
+    if (on) pbStrip(t, x0, y, cw - 2, hgt);            // PAD BEND: the left column is the strip, and the notes one to the right (797)
+    for (let r = 0; r < 3; r++) for (let k = 0; k < n - on; k++) {
       const d = r * 3 + k;
-      cell(x0 + k * cw, y + (2 - r) * rh, cw - 2, rh - 2, inkey ? low + 12 * Math.floor(d / m) + sc.ivs[d % m] : low + r * 5 + k);
+      cell(x0 + (k + on) * cw, y + (2 - r) * rh, cw - 2, rh - 2, inkey ? low + 12 * Math.floor(d / m) + sc.ivs[d % m] : low + r * 5 + k);
     }
   }
 }

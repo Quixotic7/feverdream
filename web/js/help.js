@@ -715,7 +715,7 @@ export default {
   "HARMONIZE/ORIGINAL": "When on, the note played sounds as well as the added notes. Off, only the added notes are heard.",
   "JUNE/A": "Sets how long the envelope takes to rise to its peak, from 1.5 ms to 3 s. One envelope shapes both the filter and the level.",
   "JUNE/ASSIGN": "Chooses how keys take voices. POLY 1 lets each release ring out; POLY 2 cuts releases when a new note starts; UNISON stacks all six voices on the last key.",
-  "JUNE/BEND": "Sets how far the pitch wheel bends the pitch, from 0 to 12 semitones either way.",
+  "JUNE/BEND": "Sets how far the pitch wheel and the pads' bend column bend the pitch, from 0 to 12 semitones either way. It is the track's BEND RANGE too.",
   "JUNE/BEND VCF": "Sets how far the pitch wheel moves the filter cutoff, up to 4 octaves either way. At 0% the wheel bends only the pitch.",
   "JUNE/CHORUS": "Chooses the stereo chorus: I is slow and deep, II a little faster and lighter, and I+II a fast, shallow shimmer. OFF leaves the sound dry and mono.",
   "JUNE/D": "Sets how long the envelope takes to fall from its peak to the S level, from 1.5 ms to 12 s.",

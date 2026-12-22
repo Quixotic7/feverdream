@@ -79,7 +79,7 @@ function drawPhone() {
   else if (ptab === 2) {
     lowerAt(top - 2, top, top + 170);
     drawBar();
-    if (!showMaster) { phoneSteps(STRIPY + 3); phoneKeys(STRIPY + 46, tabsY - STRIPY - 48); }
+    if (!showMaster) { phoneSteps(STRIPY + 3); const bh = phoneBend(STRIPY + 46, tabsY - STRIPY - 48); phoneKeys(STRIPY + 46 + bh, tabsY - STRIPY - 48 - bh); }
     else if (bank) phoneSteps(STRIPY + 3);              // (a return's steps, by the track's step code on its address; no keys: it plays no notes, 279)
   } else { lowerAt(top - 2, top); inkTo(GREY); drawClip(); inkTo(INK); }
   drawEdit();
@@ -151,12 +151,13 @@ function phoneSteps(y) {                                // the chosen clip's fir
 function phoneKeys(y, h) {                              // something to play the chosen track with: a kit's pads, or the notes of the key
   const t = sel.t, T = tr(t), c = tcol(t), isKit = T.type === 2, cols = isKit ? 4 : 8, rows = isKit ? 4 : Math.max(1, Math.min(3, Math.floor(h / 26))), cw = Math.floor(W / cols), ch = Math.min(48, Math.floor(h / rows));
   if (h < 26) return;
-  const notes = isKit ? null : phoneNotes(), y0 = y + h - rows * ch;
-  for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
-    const i = r * cols + k, p = isKit ? 36 + (curPad() & 16) + i : notes[i], x = k * cw, yy = y0 + (rows - 1 - r) * ch;
+  const notes = isKit ? null : phoneNotes(), y0 = y + h - rows * ch, on = pbOf(t).strip ? 1 : 0;
+  if (on) pbStrip(t, 1, y0 + 1, cw - 2, rows * ch - 2);     // PAD BEND: the left column is the strip, the notes go on in the seven beside it (797)
+  for (let r = 0; r < rows; r++) for (let k = on; k < cols; k++) {
+    const i = r * (cols - on) + k - on, p = isKit ? 36 + (curPad() & 16) + i : notes[i], x = k * cw, yy = y0 + (rows - 1 - r) * ch;
     if (p === undefined) continue;
     const label = isKit ? padLabel(p - 36) : noteOf(p, t), down = lastPitch === p && now - trig < 120, home = !isKit && (p - (S.state[13] | 0)) % 12 === 0;
-    hit(x, yy, cw, ch, { tip: label + ". Press to play it", start: () => { notePlayed(p); if (isKit) send("w_padsel", t, p - 36); else handDown(t, p); if (S.seq[t] === 2) dropNote(t, p); else send("w_pad", t, p, 100); return 0; },
+    hit(x, yy, cw, ch, { tip: label + ". Press to play it", bendKey: !isKit, start: () => { notePlayed(p); if (isKit) send("w_padsel", t, p - 36); else handDown(t, p); if (S.seq[t] === 2) dropNote(t, p); else send("w_pad", t, p, 100); return 0; },
       drag: () => {}, end: () => { handUp(t, p); if (S.seq[t] !== 2) send("w_pad", t, p, 0); } });
     if (down) fillr(x + 1, yy + 1, cw - 2, ch - 2, c); else { if (home) dith(x + 2, yy + 2, cw - 4, ch - 4, "d25", c); box(x + 1, yy + 1, cw - 2, ch - 2, lastPitch === p ? c : fade(c, 0.6)); }
     text(x + 4, yy + ((ch - 7) >> 1), fitw(label, cw - 6), down ? PAPER : INK);
@@ -197,7 +198,7 @@ function drawAll(ts) {
   now = ts;
   stepsOwner();                                         // a strip's steps and SEQ shown: the track's step code reads its clip (244).
                                                          // (A strip's SEQ row is its own, ui.sxKind; the track's ui.seqKind is never swapped for it, so a save keeps the track's: BETA-18-REVIEW C11, 297)
-  holdWatch();
+  holdWatch(); pbWatch();
   hits = []; grips = []; padRectsNone(); layRectsNone();     // (a pad or a layer is a drop target only if it was drawn in this frame: P7, 360)
   const boot = view === "boot" || !S;
   if (boot !== wasBoot) { wasBoot = boot; fit(); mouse = { x: -1, y: -1 }; }      // the screen's dots change size: where the mouse was means nothing now
@@ -321,6 +322,7 @@ function touchDown(e) {                                 // true: this finger is 
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 1) return false;
   if (bkFinger(e)) return true;                         // a second key of BRACKISH's tanks, held with the first (757)
+  if (pbFinger(e)) return true;                       // .. or of the keys beside the bend strip, or the strip itself (797)
   try { cv.setPointerCapture(e.pointerId); } catch {}
   if (two && two.time && fingers.size === 2) { two.m0 = twoMid(); two.tv = two.tz.start(...dotsAt(two.m0)); two.seen = null; }      // (one finger lifted and put back: the same pinch goes on from there, with no jump)
   if (fingers.size > 2 || two || cmdFinger >= 0) return true;      // a third finger is not heard
@@ -343,7 +345,7 @@ function touchDown(e) {                                 // true: this finger is 
 function touchMove(e) {                                 // true: this move is the gesture's, not a drag's
   if (e.pointerType !== "touch" || !fingers.has(e.pointerId)) return false;
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (bkFingerMove(e)) return true;
+  if (bkFingerMove(e) || pbFingerMove(e)) return true;
   if (cmdFinger >= 0) return e.pointerId === cmdFinger;     // the Cmd finger's moves mean nothing
   if (!two) return false;
   if (fingers.size < 2) return true;
@@ -374,7 +376,7 @@ function touchMove(e) {                                 // true: this move is th
 function touchUp(e, cancelled) {                        // true: this lift ends no press
   if (e.pointerType !== "touch") return false;
   fingers.delete(e.pointerId);
-  if (bkFingerUp(e)) return true;
+  if (bkFingerUp(e) || pbFingerUp(e)) return true;
   if (e.pointerId === cmdFinger) { cmdFinger = -1; cmdHeld = false; mods.cmd = false; return true; }
   if (!two) return false;
   if (!fingers.size) {

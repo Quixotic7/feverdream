@@ -194,7 +194,7 @@ export const CALLS = {
   // what the hand does to a track, moved from the page: src 1 the pitch wheel (a half: at rest), 2 the mod wheel, 3 pressure
   w_elcut: ["EL_CUT", (t, i, v, how = 0) => F(t, -1, i, how, 0, v)],      // how 1: a new line at v, one more slice; 2: line i taken out      // an ELASTICAT's slice line i put at v along the loop; v 0: back where the count puts it; i -1: all of them
   w_instact: ["INST_ACT", (t, act, b = -1) => F(t, -1, act, b)],         // a BRACKISH changed as a whole: act 1 NUDGE (b its seed), 2 DICE (b its side), 3 UNDO, 4 KEEP; b under 0: the engine picks
-  w_expr: ["EXPR", (t, src, v) => F(t, -1, src, 0, 0, v)],
+  w_expr: ["EXPR", (t, src, v, ms = 0) => F(t, -1, src, ms, 0, v)],      // ms: the pitch wheel's: 0 it goes to v as a keyboard's does, -1 it is let go and springs back (794)
   // A mapping (docs/M0-AUDIT.md 80): value param of the device inst, in layer 0 random, 1 expression, 2 a kit's macro, from source src.
   // what: 0 how far (v; made if it was not there, and none at all takes it away), 1 a macro's MIN, 2 its MAX, 3 on (v 1) or off, 4 take it away, 5 a random source both ways (v 1) or one
   w_map: ["MAP", (t, inst, param, layer, src, what, v = 0) => F(t, -1, param, layer + 16 * src + 1024 * what, inst, v)],
@@ -306,6 +306,7 @@ export function gesture() {
     // the flags for a record: it goes on with the gesture if this clip was already changed in it
     flags: (name, k) => {
       if (name === "TRACK_COLOUR" || name === "AUDIO_LAY") return 0;      // (each choice a step of undo of its own: 559; each sound let go: 565)
+      if (name === "PARAM_SET" && k.dv === 0 && (k.a === 0 || k.a === 5 || k.a === 6)) return 0;      // (the track's LAYOUT, PAD BEND and BEND RANGE: each choice a step, 793)
       if (SEDIT(name, k)) { const key2 = "strip:" + k.a; if (seen.has(key2)) return FLAG_CONT; seen.add(key2); return 0; }
       const clipEdit = (EDITS.has(name) && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || ((k.dv === DV_SEQ || k.dv === 2) && k.c >= 0)));      // (dv 2 with a clip: LOOP's value, the audio clip's own, 589)     // (a zone chosen is no edit: it leaves the gesture's step of undo alone)
       if (!clipEdit) return FLAG_CONT;

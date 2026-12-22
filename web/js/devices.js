@@ -11,7 +11,7 @@
 // place in the chain), "mix", and for the project "fx" (at 0 to 3: delay, reverb, chorus, master).
 
 const K_CONT = 0, K_CHOICE = 2, K_TOGGLE = 3, CV_EXP = 1, CV_GAIN = 3;
-const U_HZ = 1, U_MS = 2, U_DB = 3, U_PCT = 4, U_SEMI = 5, U_STEPS = 6, U_CENT = 7, U_LEN = 9, U_MICRO = 10, U_COND = 11, U_PAN = 12, U_X = 13, U_RPM = 14, U_NUM = 15, U_HUND = 16, U_DBV = 17, U_FADE = 18, U_TIMES = 19, U_BSHAPE = 20, U_BHARD = 21, U_BHEAT = 22, U_BEAR = 23, U_BTILT = 24, U_BRIP = 25, U_BOCT = 26;
+const U_HZ = 1, U_MS = 2, U_DB = 3, U_PCT = 4, U_SEMI = 5, U_STEPS = 6, U_CENT = 7, U_LEN = 9, U_MICRO = 10, U_COND = 11, U_PAN = 12, U_X = 13, U_RPM = 14, U_NUM = 15, U_HUND = 16, U_DBV = 17, U_FADE = 18, U_TIMES = 19, U_BSHAPE = 20, U_BHARD = 21, U_BHEAT = 22, U_BEAR = 23, U_BTILT = 24, U_BRIP = 25, U_BOCT = 26, U_WAYS = 27;
 const SUB = 24;                                         // a note's length is counted in 24ths of a step (core.h, FD_SUB)
 
 // the catalog from its text, with its types found by number and each type's parameters by id
@@ -64,6 +64,7 @@ export function words(cat, q, v) {
     case U_PAN: { const pv = Math.round(r); return pv === 0 ? "C" : (pv < 0 ? "L" : "R") + Math.abs(pv); }
     case U_SEMI: { const f = Math.fround(r); return signed(r, q.kind === K_CONT && Math.abs(f - Math.round(f)) >= Math.fround(0.005) ? 2 : 0) + " ST"; }     // a turned one to a hundredth (QUARTET's FREQ)
     case U_BOCT: return i ? signed(i) : "0";
+    case U_WAYS: return i + " ST";                      // (it goes both ways: no plus)
     case U_BSHAPE: case U_BHARD: case U_BHEAT: case U_BEAR: case U_BTILT: case U_BRIP: return brackishWord(q.unit, v);
     case U_CENT: return fixed(r) + " CT";
     case U_PCT: return fixed(r) + " %";

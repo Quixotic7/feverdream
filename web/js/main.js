@@ -13237,6 +13237,80 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.phone792Result = out; console.log("A PHONE'S PICTURES page check", JSON.stringify(out));
     return out;
   },
+  // PAD BEND on the page (797): the two values in the keys' LAYOUT list and on the phone's SOUND page, saved as steps of undo and said; the keys one to
+  // the right on ISO KEY and ISO CHROM with the strip in their place, none on PIANO; the strip dragged goes where the finger goes, let go it springs
+  // back, and it is never left bent: a list, another track, the keys shut. Two fingers: one bends what the other plays. JUNE's 0 to 12, what has none
+  // and why, and the clip's lane BEND (796) drawn, painted and cleared. -> fdSelfTest.bend797Result
+  bend797: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, frame1 = () => draw(performance.now()), till = async (f, ms = 3000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) { await wait(20); frame1(); } return !!f(); }, heard = () => (flash && flash.text) || "";
+    const T = 1, C = 5, sm = () => model.tracks[T], live = () => srcNow(ML_EXP, 1, false), rest = () => Math.abs(live() - 0.5) < 0.003, own = ["innerWidth", "innerHeight"].map((k) => [k, Object.getOwnPropertyDescriptor(window, k)]), tab = ui.ptab;
+    const ev = (type, x, y, id = 1) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: id, pointerType: id > 1 ? "touch" : "mouse", isPrimary: id < 8, bubbles: true })); };
+    const press = (h) => { const x = h.x + (h.w >> 1), y = h.y + (h.h >> 1); ev("pointermove", x, y); frame1(); ev("pointerdown", x, y); frame1(); ev("pointerup", x, y); frame1(); };
+    const hitOf = (w) => { frame1(); return hits.find((h) => (h.tip || "").startsWith(w)); }, strip1 = () => { frame1(); return hits.find((h) => h.bendStrip); }, keys = () => { frame1(); return hits.filter((h) => h.bendKey); };
+    const row = async (w) => { await wait(20); frame1(); return menu && menu.items.find((i) => (i.label || "").startsWith(w)); }, list = async () => { press(hitOf("Layout: ")); await wait(20); frame1(); return menu && menu.title === "LAYOUT"; };
+    const names1 = () => keys().map((h) => h.tip.split(/[.,]/)[0]), rowsOf = () => { const m = new Map(); for (const h of keys()) (m.get(h.y) || m.set(h.y, []).get(h.y)).push([h.x, h.tip.split(/[.,]/)[0]]); return [...m.values()].map((r) => r.sort((a, b) => a[0] - b[0]).map((q) => q[1])); };
+    const down = (h, dy, id = 1) => { const x = h.x + (h.w >> 1), y = h.y + (h.h >> 1); ev("pointermove", x, y, id); frame1(); ev("pointerdown", x, y, id); frame1(); for (let k = 1; k <= 8; k++) { ev("pointermove", x, y + dy * k / 8, id); frame1(); } return [x, y + dy]; };
+    if (showMaster) { showMaster = false; strip = -1; }
+    if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    setArrange(false); ui.tab = 0; ui.keys = true; ui.keyHold = false; bigKey = ""; menu = null; lockStep = -1; lockSet.clear(); select(T, C); mouse = { x: 2, y: H - 2 };
+    send("w_tracktype", T, 0, 1); send("w_engine", T, 0, 0); send("w_set", T, 0, 0, 0); await till(() => sm().type === 0 && (sm().layout | 0) === 0 && tr(T).engine === 0); send("w_toggle", T, C, 8, 60); await till(() => (clipOf(model, T, C).notes || []).length === 1); select(T, C); await wait(200);
+    // ---- the values
+    out.fresh = !pbOf(T).on && pbOf(T).range === 2 && !strip1() && !("bend" in sm()) && !("brange" in sm());
+    const n0 = rowsOf();
+    out.list = await list() && menu.items.map((i) => i.label).filter(Boolean).join() === "ISO KEY,ISO CHROM,PIANO,PAD BEND,BEND RANGE: 2 ST";
+    { const r = await row("PAD BEND"); menu = null; r.pick(); out.on = await till(() => pbOf(T).on) && heard() === "PAD BEND: ON. THE LEFT COLUMN BENDS." && !!strip1(); }
+    { await list(); const r = await row("BEND RANGE"); menu = null; r.pick(); await wait(30); frame1(); out.ranges = !!menu && menu.title === "BEND RANGE" && menu.items.map((i) => i.label).join() === "1 ST,2 ST,3 ST,4 ST,5 ST,6 ST,7 ST,8 ST,9 ST,10 ST,11 ST,12 ST,24 ST" && menu.items.findIndex((i) => i.on) === 1;
+      const q = menu.items.find((i) => i.label === "24 ST"); menu = null; q.pick(); out.range = await till(() => pbOf(T).range === 24) && heard() === "BEND RANGE: 24 SEMITONES."; }
+    send("w_undo", 0); out.undoRange = await till(() => pbOf(T).range === 2) && pbOf(T).on; send("w_undo", 0); out.undoOn = await till(() => !pbOf(T).on) && !strip1(); send("w_undo", 1); send("w_undo", 1); out.redo = await till(() => pbOf(T).on && pbOf(T).range === 24);
+    // ---- the keys one to the right, on both; none on the piano
+    { const n1 = rowsOf(), s = strip1(), first = Math.min(...keys().map((h) => h.x)); out.shift = n0.length === 3 && n1.length === 3 && n1.every((r, i) => r.length === n0[i].length - 1 && r.every((n, k) => n === n0[i][k])); out.place = s.x < first && s.x + s.w <= first && s.h >= 3 * keyRH() - 4; }
+    send("w_set", T, 0, 5, 0); send("w_set", T, 0, 0, 1); await till(() => (sm().layout | 0) === 1 && !pbOf(T).on); { const a = rowsOf(); send("w_set", T, 0, 5, 1); await till(() => pbOf(T).on); const b = rowsOf(); out.chrom = !!strip1() && b.length === 3 && b.every((r, i) => r.length === a[i].length - 1 && r.every((n, k) => n === a[i][k])); }
+    send("w_set", T, 0, 0, 2); await till(() => (sm().layout | 0) === 2); out.piano = !strip1() && pbOf(T).on; { await list(); const r = await row("PAD BEND"); out.pianoSaid = r.on && / The piano here has none$/.test(r.tip); menu = null; }
+    send("w_set", T, 0, 0, 0); await till(() => (sm().layout | 0) === 0 && !!strip1());
+    // ---- the strip: a quarter of its height is half the way; let go, it springs back. A mouse, then a finger
+    for (const [nm, id] of [["mouse", 1], ["finger", 7]]) for (const [w, dir] of [["Up", -1], ["Down", 1]]) {
+      const s = strip1(), at = down(s, dir * s.h / 4, id), want = 0.5 - dir * 0.25; const got = await till(() => Math.abs(live() - want) < (id > 1 ? 0.13 : 0.07) && Math.abs(live() - 0.5) > 0.1), tip = strip1().tip, v = live(); ev("pointerup", at[0], at[1], id); frame1(); const back = await till(rest, 600);
+      out[nm + w] = got && back && new RegExp("^Pitch bend: \\" + (dir < 0 ? "+" : "-") + "(1[0-4]|[5-9])\\.\\d\\d semitones\\.").test(tip) && pb.by === null; if (!out[nm + w]) out[nm + w + "Saw"] = [got, back, tip, v];
+    }
+    out.quiet = !/BEND/.test(heard()) || heard().startsWith("BEND RANGE") || heard().startsWith("PAD BEND");      // (playing is not said)
+    { const s = strip1(), at = down(s, -s.h, 7); out.end = await till(() => live() > 0.995); ev("pointerup", at[0], at[1], 7); await till(rest, 600); }
+    // ---- never left hanging
+    const hang = async (nm, away, back) => { const s = strip1(), at = down(s, -s.h / 3, 7), up = await till(() => live() > 0.7); away(); frame1(); frame1(); frame1(); await wait(30); const let1 = await (async () => { const t0 = performance.now(); while (pb.by !== null && performance.now() - t0 < 500) { await wait(20); frame1(); } return pb.by === null; })(); await wait(300); back(); await till(() => sel.t === T && !!strip1()); await wait(120); frame1(); out[nm] = up && let1 && rest(); ev("pointerup", at[0], at[1], 7); frame1(); };
+    await hang("hangList", () => openMenu(60, 60, "A LIST", [{ label: "ONE", pick: () => {} }]), () => { menu = null; });
+    await hang("hangTrack", () => select(2, 0), () => select(T, C));
+    await hang("hangKeys", () => { ui.keys = false; }, () => { ui.keys = true; });
+    await hang("hangOff", () => send("w_set", T, 0, 5, 0), () => send("w_set", T, 0, 5, 1));
+    await hang("hangBlur", () => dispatchEvent(new Event("blur")), () => {});
+    // ---- two fingers: the first bends, the second plays, and the other way round; each let go alone
+    { const s = strip1(), at = down(s, -s.h / 3, 7), k = keys()[4], kx = k.x + (k.w >> 1), ky = k.y + (k.h >> 1), h = () => (hands.get(T) ? hands.get(T).down.size : 0); await till(() => live() > 0.7); ev("pointerdown", kx, ky, 8); frame1(); const held1 = h() === 1 && !two && pb.by === "drag"; await wait(80); const bent = live() > 0.7; ev("pointerup", kx, ky, 8); frame1(); const upk = h() === 0 && pb.by !== null; ev("pointerup", at[0], at[1], 7); out.bendPlay = held1 && bent && upk && await till(rest, 600);
+      ev("pointerdown", kx, ky, 7); frame1(); const at2 = down(strip1(), s.h / 3, 8), dn = await till(() => live() < 0.3), both = h() === 1; ev("pointerup", at2[0], at2[1], 8); const sprung = await till(rest, 600) && h() === 1; ev("pointerup", kx, ky, 7); frame1(); out.playBend = dn && both && sprung && h() === 0 && pb.fingers.size === 0; }
+    // ---- the lane BEND
+    { menu = null; laneMenuAdd(100, 100, T, C); const r = await row("BEND"); menu = null; if (r) r.pick(); const L = () => seqLanes(T, C).find((l) => l.q.bend), id = find(sm().devices, "mix").id; out.lane = !!r && !!L() && heard() === "A LANE FOR BEND. A CLICK IN IT PUTS A LOCK.";
+      if (out.lane) { const l = L(); send("w_lockput", T, C, 3, id, MXBEND, laneV(l.q, 0.75)); await till(() => L().locks.size === 1); out.lock = (clipOf(model, T, C).locks || []).some((q) => q[0] === 3 && q[1] === id && q[2] === 5 && Math.abs(q[3] - 0.75) < 1e-6); out.laneSaid = laneDev(L()) === "PITCH" && laneWords(L().q, 0.75) === "+12 ST" && laneWords(L().q, 0.5) === "0 ST" && laneWords(L().q, 0.24) === "-12.48 ST"; if (!out.laneSaid) out.laneSaw = [laneWords(L().q, 0.75), laneWords(L().q, 0.5), laneWords(L().q, 0.24)];
+        bigKey = "seq"; frame1(); frame1(); out.laneDrawn = hits.some((h) => (h.tip || "").startsWith("BEND of PITCH: 1 lock in this clip.")); bigKey = ""; locksOff(T, C, L()); out.cleared = await till(() => (clipOf(model, T, C).locks || []).length === 0); } laneAdd.delete(T + ":" + C); }
+    // ---- JUNE's own BEND; and what has none, and why
+    const june = ENGINES.indexOf("JUNE"), strum = ENGINES.indexOf("STRUM"), brack = ENGINES.indexOf("BRACKISH");
+    send("w_engine", T, june, 0); await till(() => isJune(T)); { pbRangeMenu(T, 60, 60); out.juneList = menu.items.length === 13 && menu.items[0].label === "0 ST" && menu.items[12].label === "12 ST"; const q = menu.items[7]; menu = null; q.pick(); const d = () => find(sm().devices, "src"), y = CAT.byType.get(d().type), id = y.params.find((p) => p.label === "BEND").id; out.june = await till(() => pbOf(T).range === 7 && Math.round(d().p[id]) === 7); }
+    const why = async (eng, lay, w) => { send("w_engine", T, eng, 0); await till(() => tr(T).engine === eng); send("w_set", T, 0, 0, lay); await till(() => (sm().layout | 0) === lay); await list(); const a = await row("PAD BEND"), b = await row("BEND RANGE"), ok1 = a.off && a.tip === w && !b.off && !strip1(); menu = null; send("w_set", T, 0, 0, 0); await till(() => (sm().layout | 0) === 0); return ok1 && !!strip1(); };
+    out.strum = await why(strum, 4, "Not on STRUM"); out.tanks = await why(brack, 5, "Not on TANKS");
+    send("w_tracktype", T, 1, 0); out.sampler = await till(() => sm().type === 1 && !!strip1()) && pbOf(T).why === "";
+    send("w_tracktype", T, 2, 0); out.kit = await till(() => sm().type === 2) && pbOf(T).why === "Not on a kit" && !strip1(); send("w_tracktype", T, 3, 0); out.audio = await till(() => sm().type === 3) && pbOf(T).why === "Not on audio" && !strip1();
+    // ---- the phone's SOUND page
+    send("w_tracktype", T, 0, 1); send("w_set", T, 0, 5, 0); await till(() => sm().type === 0 && !pbOf(T).on); select(T, C); keysLet();
+    try {
+      for (const [k, v] of [["innerWidth", 393], ["innerHeight", 700]]) Object.defineProperty(window, k, { value: v, configurable: true, writable: true });
+      fit(); ui.ptab = 2; frame1(); frame1(); const flat = () => rowsOf().sort((a, b) => 0).flat(), a = names1(); out.phone = PHONE && !strip1() && a.length === 24;
+      press(hitOf("Pad bend: off")); out.phoneOn = await till(() => pbOf(T).on && !!strip1()) && heard() === "PAD BEND: ON. THE LEFT COLUMN BENDS."; const b = names1(), s = strip1(); out.phoneKeys = b.length === 21 && b.join() === a.slice(0, 21).join() && s.x < 3 && s.h > 80;
+      { const at = down(strip1(), -s.h / 4, 7), up = await till(() => Math.abs(live() - 0.75) < 0.07); ev("pointerup", at[0], at[1], 7); out.phoneBend = up && await till(rest, 600); }
+      press(hitOf("Bend range: ")); await wait(30); frame1(); out.phoneRange = !!menu && menu.title === "BEND RANGE"; menu = null;
+      send("w_tracktype", T, 2, 0); await till(() => sm().type === 2); out.phoneKit = !hitOf("Pad bend") && !strip1();
+    } finally { for (const [k, d] of own) if (d) Object.defineProperty(window, k, d); else delete window[k]; ui.ptab = tab; fit(); frame1(); }
+    ui.keys = false; projectReplaced("w_demo", "THE DEMO PROJECT"); await wait(1200);
+    const want = ["fresh", "list", "on", "ranges", "range", "undoRange", "undoOn", "redo", "shift", "place", "chrom", "piano", "pianoSaid", "mouseUp", "mouseDown", "fingerUp", "fingerDown", "quiet", "end", "hangList", "hangTrack", "hangKeys", "hangOff", "hangBlur", "bendPlay", "playBend", "lane", "lock", "laneSaid", "laneDrawn", "cleared", "juneList", "june", "strum", "tanks", "sampler", "kit", "audio", "phone", "phoneOn", "phoneKeys", "phoneBend", "phoneRange", "phoneKit"];
+    out.ok = want.every((k) => out[k] === true); out.not = want.filter((k) => out[k] !== true).join();
+    window.fdSelfTest.bend797Result = out; console.log("PAD BEND page check", JSON.stringify(out));
+    return out;
+  },
   // STRUM (docs/DEVICES-PLAN.md 11.4; what mock-ups 14 and 15 promise): a chord key frets its chord; keys 1 to 7 too;
   // a drag across the strings strums them and a click plucks one; in the large view a finger dragged along the neck
   // moves to that fret and the shape is kept as the person's own
@@ -13859,7 +13933,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "bend797"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);
@@ -19620,8 +19694,8 @@ const laneAdd = new Map();                               // the lanes added by h
 const LANEH = 32;
 const LANEW = ["TRIG", "STEP", "HOLD", "GLIDE"];        // how a lane's locks play: the engine's LANE_*
 const LANEWT = ["Trig, as ever: a lock jumps at its step and holds until the next note starts, then the track's own value again", "Step: it plays by itself. It jumps, holds for its own step only, and goes back. A short stab, whatever the notes do", "Hold: it plays by itself. It jumps and stays until the next lock. The track's own value is not heard while the clip plays", "Glide: it plays by itself, moving in a line from each lock to the next, and from the loop's last round to its first. This is what recording a knob writes"];
-const laneQ = (dev, type, param) => (type ? type.par.get(param) : null);     // (a mute is no lock, only an arranger lane: the owner, 265)
-const laneWords = (q, v) => wordsOf(CAT, q, v);
+const laneQ = (dev, type, param) => (dev && dev.role === "mix" && param === MXBEND ? pbLane(dev) : type ? type.par.get(param) : null);     // (a mute is no lock, only an arranger lane: the owner, 265)
+const laneWords = (q, v) => (q.bend ? pbWords(q, v) : wordsOf(CAT, q, v));
 // The lane owner's devices, as its lanes read them: a track's, or a return's or the master's, its places and its MIX
 // (the lane owner t below 0: docs/M0-AUDIT.md 272). A strip's MIX is a device of the page's own here, worded as
 // sxMixType words it, its values where the strip stands now
@@ -19674,7 +19748,7 @@ function laneAt(L, a, n, s, frac) {
   if (L.mode === 2 || dp + dn === n && L.locks.size === 1) return prev;
   return prev + (next - prev) * (dp + frac) / (dp + dn);
 }
-const laneDev = (L) => (L.dev.role === "mix" ? "MIXER" : L.dev.role === "layer" ? padLabel(L.dev.pad | 0) : L.dev.role === "pad" ? padLabel(L.dev.at | 0) : L.dev.role === "strip" ? padLabel(L.dev.at | 0) + " ROUTING" : L.type.name || "");
+const laneDev = (L) => (L.q && L.q.bend ? "PITCH" : L.dev.role === "mix" ? "MIXER" : L.dev.role === "layer" ? padLabel(L.dev.pad | 0) : L.dev.role === "pad" ? padLabel(L.dev.at | 0) : L.dev.role === "strip" ? padLabel(L.dev.at | 0) + " ROUTING" : L.type.name || "");
 function laneMenuAdd(x, y, t, c) {                       // ADD A LANE: the last knob touched, then the lane owner's devices, each with its values that a step can lock
   const have = new Set(seqLanes(t, c).map((l) => l.k)), devs = [];
   if (t >= 0) { const L = model.tracks[t].devices; for (const d of [find(L, "mix"), devAt(t, 2), ...[0, 1, 2, 3].map((i) => find(L, "midi", i)), ...[0, 1, 2, 3].map((i) => find(L, "ins", i)), devAt(t, 12)]) if (d && !devs.includes(d)) devs.push(d); }
@@ -19686,6 +19760,8 @@ function laneMenuAdd(x, y, t, c) {                       // ADD A LANE: the last
     const d = lastDev, y2 = laneType(d), q = y2 ? y2.par.get(lastSet.id) : null;
     if (q && q.lock && !have.has((d.id >>> 0) + ":" + q.id)) items.push({ label: "THE LAST KNOB: " + (q.name || q.label), tip: "A lane for the value last turned, " + (q.name || q.label) + " of " + y2.name, pick: () => add(d, q) }, { sep: true });
   }
+  { const mx = t >= 0 ? find(model.tracks[t].devices, "mix") : null, q = mx && pbLane(mx);      // the track's pitch bend: a lane of its own, on no device (796)
+    if (q && !have.has((mx.id >>> 0) + ":" + q.id)) items.push({ label: "BEND", tip: "A lane for the pitch bend of the track, up to " + pbSaid(q.max).toLowerCase() + " either way. With Record on, the pads' left column and a keyboard's pitch wheel are written into it", pick: () => add(mx, q) }); }
   for (const d of devs) {
     const y2 = laneType(d), qs = y2 ? y2.params.filter((q) => q.lock && !have.has((d.id >>> 0) + ":" + q.id)) : [];     // (no MUTE: a mute is no lock, only an arranger lane, the owner's: 265)
     if (!qs.length) continue;
@@ -21510,7 +21586,7 @@ function drawKeys() {
   for (const kt of keyHeld.values()) if (kt !== t) { keysLet(); break; }      // another track chosen: its held keys are let go
   text(4, y + 2, "KEYS");
   if (showMaster || T.type === 3 || !model) { text(x0, y + 2, showMaster ? "THE RETURNS AND THE MASTER HAVE NO KEYS." : "AN AUDIO TRACK HAS NO KEYS.", DIM); return; }
-  const Tm = model.tracks[t] || {}, lay = Tm.layout | 0, li = lay <= 0 ? 0 : lay === 1 ? 1 : 2, sc = kit ? { ivs: null, mask: 0xfff, root: 0, name: "" } : trackScale(t), sy = rh >= 30 ? [13, 29, 45] : [11, 25, 39];
+  const Tm = model.tracks[t] || {}, lay = Tm.layout | 0, li = lay <= 0 ? 0 : lay === 1 ? 1 : 2, bd = pbOf(t), sc = kit ? { ivs: null, mask: 0xfff, root: 0, name: "" } : trackScale(t), sy = rh >= 30 ? [13, 29, 45] : [11, 25, 39];
   const chosen = lockSet.size > 0 && lockStep >= 0, hold = !!ui.keyHold, tum = S.seq[t] === 2, all = clipOf(model, t, sel.c).notes, play = T.clip === sel.c && S.state[0] > 0 ? T.step : -1;
   // what is lit
   const handSet = new Set(chosen ? all.filter((n) => lockSet.has(n[0])).map((n) => n[2]) : kit ? [lastPitch] : handOf(t).map((h) => h[0])), nowSet = new Set([...keyNow, ...keyHeld.keys()]);
@@ -21521,7 +21597,7 @@ function drawKeys() {
   if (kit) button(4, y + sy[0], 54, 13, "PADS", false, { tip: "A kit's keys are its pads: the sixteen of the bank shown, named. The chosen pad is lit" }, c);
   else {
     button(4, y + sy[0], 54, 13, lay === 4 ? "STRUM" : lay === 5 ? "TANKS" : KEYLAY[li], false, { tip: "Layout: " + KEYLAY[li].toLowerCase() + ", " + KEYLAYW[li] + ". It is the track's pad layout, the one the Move's pads have. Click to choose",
-      click: () => openMenu(ox + 4, y - 30, "LAYOUT", KEYLAY.map((nm, i) => ({ label: nm, on: i === li, tip: nm + ": " + KEYLAYW[i], pick: () => { send("w_set", t, 0, 0, i); say("LAYOUT " + nm + ": " + KEYLAYW[i].toUpperCase() + "."); } }))) }, c);
+      click: () => openMenu(ox + 4, y - 30, "LAYOUT", [...KEYLAY.map((nm, i) => ({ label: nm, on: i === li, tip: nm + ": " + KEYLAYW[i], pick: () => { send("w_set", t, 0, 0, i); say("LAYOUT " + nm + ": " + KEYLAYW[i].toUpperCase() + (bd.strip ? ". THE LEFT COLUMN BENDS." : ".")); } })), ...pbRows(t, ox + 4, y - 60, li === 2)]) }, c);
     const low = (li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct, oct = (d) => { octBy(d); say("THE KEYS NOW START AT " + noteSaid((li === 2 ? 36 : li === 1 || !sc.ivs ? 43 : 36 + sc.root) + 12 * kbOct, t).toUpperCase() + "."); };
     button(4, y + sy[1], 13, 13, "-", false, { tip: "The keys an octave down. Z does the same", click: () => oct(-1) });
     button(19, y + sy[1], 24, 13, NOTEN[low % 12] + (Math.floor(low / 12) - 1), false, { tip: "The lowest key: " + noteSaid(low, t) + ". - and + move the keys an octave, as Z and X do" });
@@ -21553,7 +21629,7 @@ function drawKeys() {
   const cell = (x, yy, w, h, p, black) => {
     if (p < 0 || p > 127 || x + w > W) return;
     const pc = p % 12, ins = !sc.ivs || (sc.mask >> pc & 1) > 0, root = sc.ivs ? pc === sc.root : false, st = nowSet.has(p) ? 2 : handSet.has(p) ? 1 : 0;
-    const over = hit(x, yy, w, h, { tip: words(p), ...press(p) });
+    const over = hit(x, yy, w, h, { tip: words(p), bendKey: true, ...press(p) });
     fillr(x, yy, w, h, st === 2 ? INK : st === 1 ? c : root ? GREY : ins && !(black && !sc.ivs) ? OFF : PANEL);
     if (over && !st) box(x, yy, w, h, INK);
     if (bkDoes(p, t)) { const nm = noteOf(p, t); if (tw(nm) <= w - 6) text(x + 4, yy + h - 10, nm, st ? PAPER : DIM); }      // (no key of a scale: its tip says it where it is too narrow: 762)
@@ -21581,10 +21657,11 @@ function drawKeys() {
       cell(bx, y, 18, bh, low + 12 * Math.floor(k / 7) + pc + 1, true);
     }
   } else {                                              // rows: every semitone a fourth apart, or only the scale's notes three of its steps apart
-    const inkey = li === 0 && sc.ivs, cw = inkey ? scw : 30, n = Math.floor(wid / cw), low = (inkey ? 36 + sc.root : 43) + 12 * kbOct, m = inkey ? sc.ivs.length : 0;
-    for (let r = 0; r < 3; r++) for (let k = 0; k < n; k++) {
+    const inkey = li === 0 && sc.ivs, cw = inkey ? scw : 30, n = Math.floor(wid / cw), low = (inkey ? 36 + sc.root : 43) + 12 * kbOct, m = inkey ? sc.ivs.length : 0, on = bd.strip ? 1 : 0;
+    if (on) pbStrip(t, x0, y, cw - 2, hgt);            // PAD BEND: the left column is the strip, and the notes one to the right (797)
+    for (let r = 0; r < 3; r++) for (let k = 0; k < n - on; k++) {
       const d = r * 3 + k;
-      cell(x0 + k * cw, y + (2 - r) * rh, cw - 2, rh - 2, inkey ? low + 12 * Math.floor(d / m) + sc.ivs[d % m] : low + r * 5 + k);
+      cell(x0 + (k + on) * cw, y + (2 - r) * rh, cw - 2, rh - 2, inkey ? low + 12 * Math.floor(d / m) + sc.ivs[d % m] : low + r * 5 + k);
     }
   }
 }
@@ -21715,7 +21792,7 @@ function drawPhone() {
   else if (ptab === 2) {
     lowerAt(top - 2, top, top + 170);
     drawBar();
-    if (!showMaster) { phoneSteps(STRIPY + 3); phoneKeys(STRIPY + 46, tabsY - STRIPY - 48); }
+    if (!showMaster) { phoneSteps(STRIPY + 3); const bh = phoneBend(STRIPY + 46, tabsY - STRIPY - 48); phoneKeys(STRIPY + 46 + bh, tabsY - STRIPY - 48 - bh); }
     else if (bank) phoneSteps(STRIPY + 3);              // (a return's steps, by the track's step code on its address; no keys: it plays no notes, 279)
   } else { lowerAt(top - 2, top); inkTo(GREY); drawClip(); inkTo(INK); }
   drawEdit();
@@ -21787,12 +21864,13 @@ function phoneSteps(y) {                                // the chosen clip's fir
 function phoneKeys(y, h) {                              // something to play the chosen track with: a kit's pads, or the notes of the key
   const t = sel.t, T = tr(t), c = tcol(t), isKit = T.type === 2, cols = isKit ? 4 : 8, rows = isKit ? 4 : Math.max(1, Math.min(3, Math.floor(h / 26))), cw = Math.floor(W / cols), ch = Math.min(48, Math.floor(h / rows));
   if (h < 26) return;
-  const notes = isKit ? null : phoneNotes(), y0 = y + h - rows * ch;
-  for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
-    const i = r * cols + k, p = isKit ? 36 + (curPad() & 16) + i : notes[i], x = k * cw, yy = y0 + (rows - 1 - r) * ch;
+  const notes = isKit ? null : phoneNotes(), y0 = y + h - rows * ch, on = pbOf(t).strip ? 1 : 0;
+  if (on) pbStrip(t, 1, y0 + 1, cw - 2, rows * ch - 2);     // PAD BEND: the left column is the strip, the notes go on in the seven beside it (797)
+  for (let r = 0; r < rows; r++) for (let k = on; k < cols; k++) {
+    const i = r * (cols - on) + k - on, p = isKit ? 36 + (curPad() & 16) + i : notes[i], x = k * cw, yy = y0 + (rows - 1 - r) * ch;
     if (p === undefined) continue;
     const label = isKit ? padLabel(p - 36) : noteOf(p, t), down = lastPitch === p && now - trig < 120, home = !isKit && (p - (S.state[13] | 0)) % 12 === 0;
-    hit(x, yy, cw, ch, { tip: label + ". Press to play it", start: () => { notePlayed(p); if (isKit) send("w_padsel", t, p - 36); else handDown(t, p); if (S.seq[t] === 2) dropNote(t, p); else send("w_pad", t, p, 100); return 0; },
+    hit(x, yy, cw, ch, { tip: label + ". Press to play it", bendKey: !isKit, start: () => { notePlayed(p); if (isKit) send("w_padsel", t, p - 36); else handDown(t, p); if (S.seq[t] === 2) dropNote(t, p); else send("w_pad", t, p, 100); return 0; },
       drag: () => {}, end: () => { handUp(t, p); if (S.seq[t] !== 2) send("w_pad", t, p, 0); } });
     if (down) fillr(x + 1, yy + 1, cw - 2, ch - 2, c); else { if (home) dith(x + 2, yy + 2, cw - 4, ch - 4, "d25", c); box(x + 1, yy + 1, cw - 2, ch - 2, lastPitch === p ? c : fade(c, 0.6)); }
     text(x + 4, yy + ((ch - 7) >> 1), fitw(label, cw - 6), down ? PAPER : INK);
@@ -21833,7 +21911,7 @@ function drawAll(ts) {
   now = ts;
   stepsOwner();                                         // a strip's steps and SEQ shown: the track's step code reads its clip (244).
                                                          // (A strip's SEQ row is its own, ui.sxKind; the track's ui.seqKind is never swapped for it, so a save keeps the track's: BETA-18-REVIEW C11, 297)
-  holdWatch();
+  holdWatch(); pbWatch();
   hits = []; grips = []; padRectsNone(); layRectsNone();     // (a pad or a layer is a drop target only if it was drawn in this frame: P7, 360)
   const boot = view === "boot" || !S;
   if (boot !== wasBoot) { wasBoot = boot; fit(); mouse = { x: -1, y: -1 }; }      // the screen's dots change size: where the mouse was means nothing now
@@ -21957,6 +22035,7 @@ function touchDown(e) {                                 // true: this finger is 
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 1) return false;
   if (bkFinger(e)) return true;                         // a second key of BRACKISH's tanks, held with the first (757)
+  if (pbFinger(e)) return true;                       // .. or of the keys beside the bend strip, or the strip itself (797)
   try { cv.setPointerCapture(e.pointerId); } catch {}
   if (two && two.time && fingers.size === 2) { two.m0 = twoMid(); two.tv = two.tz.start(...dotsAt(two.m0)); two.seen = null; }      // (one finger lifted and put back: the same pinch goes on from there, with no jump)
   if (fingers.size > 2 || two || cmdFinger >= 0) return true;      // a third finger is not heard
@@ -21979,7 +22058,7 @@ function touchDown(e) {                                 // true: this finger is 
 function touchMove(e) {                                 // true: this move is the gesture's, not a drag's
   if (e.pointerType !== "touch" || !fingers.has(e.pointerId)) return false;
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (bkFingerMove(e)) return true;
+  if (bkFingerMove(e) || pbFingerMove(e)) return true;
   if (cmdFinger >= 0) return e.pointerId === cmdFinger;     // the Cmd finger's moves mean nothing
   if (!two) return false;
   if (fingers.size < 2) return true;
@@ -22010,7 +22089,7 @@ function touchMove(e) {                                 // true: this move is th
 function touchUp(e, cancelled) {                        // true: this lift ends no press
   if (e.pointerType !== "touch") return false;
   fingers.delete(e.pointerId);
-  if (bkFingerUp(e)) return true;
+  if (bkFingerUp(e) || pbFingerUp(e)) return true;
   if (e.pointerId === cmdFinger) { cmdFinger = -1; cmdHeld = false; mods.cmd = false; return true; }
   if (!two) return false;
   if (!fingers.size) {
@@ -23047,3 +23126,104 @@ function bkStepSign(t, c, s, x, y, on) {                // 7 by 7 at x, y: dark 
   STEPSIGN[q.hit].forEach((r, j) => [...r].forEach((k, i) => { if (k === "#") rect(x + i, y + j + (q.hit === 1 ? 1 : 0), 1, 1, on ? PAPER : "#ff8a4c"); }));
   return true;
 }
+// ---------------------------------------------------------------- the pitch bend (docs/M0-AUDIT.md 797)
+// The track's PAD BEND and BEND RANGE, chosen where the keys' LAYOUT is and on the phone's SOUND page, and the strip that stands
+// in place of the keys' left column while PAD BEND is on: a finger drags it up or down from where it lands, and let go it
+// springs back. It shows the bend itself, whoever bends it. While it is there the keys and the strip are played by as many
+// fingers as there are: one bends what the others hold
+const PBC = ["#10204f", "#2b52d6", "#6f95ff"], PBTOP = 24, MXBEND = 5;      // (the Move's three blues for its column: core/ctl_bend.c; the lane BEND's number on a track's mixer: core.h, MX_BEND)
+// by: what holds the strip ("drag" or a finger's id), on which track, how far it has gone; drawn: the frame it was last on the screen; fingers: the second finger's and the others'
+const pb = { by: null, t: -1, y0: null, v: 0.5, drawn: -1, fingers: new Map() };
+const srcType = (t) => { const d = t >= 0 && model && CAT && model.tracks[t] && find(model.tracks[t].devices, "src"); return d ? CAT.byType.get(d.type) || null : null; };
+// a track's two values, and why it has none: the Move's words (core/ctl_bend.c, c_bend_idle)
+function pbOf(t) {
+  const T = (t >= 0 && model && model.tracks[t]) || {}, lay = T.layout | 0, y = srcType(t), june = isJune(t), q = june && y.params.find((p) => p.label === "BEND"), d = june && find(T.devices, "src");
+  const never = T.type === 2 ? "Not on a kit" : T.type === 3 ? "Not on audio" : T.type !== 0 && T.type !== 1 ? "Empty track" : T.type === 0 && (!y || y.uid) ? "This device does not bend" : "";
+  const own = never ? "" : lay === 4 && isStrum(t) ? "Not on STRUM" : lay === 5 && isBrackish(t) ? "Not on TANKS" : "";
+  return { on: !!(T.bend | 0), range: june ? Math.round(d.p[q.id] === undefined ? q.def : d.p[q.id]) : T.brange === undefined ? 2 : T.brange | 0, june, never, own, why: never || own, strip: !!(T.bend | 0) && !never && !own };
+}
+const pbRanges = (june) => (june ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, PBTOP]);
+const pbSaid = (n) => n + (n === 1 ? " SEMITONE" : " SEMITONES");
+function pbSet(t, on) {
+  if (send("w_set", t, 0, 5, on ? 1 : 0) === false) return;
+  say("PAD BEND: " + (on ? "ON. THE LEFT COLUMN BENDS." : "OFF."));
+}
+function pbRangeMenu(t, x, y) {
+  const b = pbOf(t);
+  openMenu(x, y, "BEND RANGE", pbRanges(b.june).map((n) => ({ label: n + " ST", on: n === b.range, tip: "The track bends by " + pbSaid(n).toLowerCase() + " up or down" + (b.june ? ". It is JUNE's own BEND" : ""),
+    pick: () => { if (send("w_set", t, 0, 6, n) !== false) say("BEND RANGE: " + pbSaid(n) + "."); } })));
+}
+const pbTip = (b, piano) => (b.why ? "Pad bend: " + (b.on ? "on" : "off") + ". " + b.why : "Pad bend: " + (b.on ? "on" : "off") + ". The left column of the pads bends the pitch, and springs back when it is let go" + (piano ? ". The piano here has none" : ""));
+const pbRangeTip = (b) => "Bend range: " + pbSaid(b.range).toLowerCase() + (b.never ? ". " + b.never : ". How far the whole track bends either way, by the pads or a keyboard's pitch wheel" + (b.june ? ". It is JUNE's own BEND" : ""));
+function pbRows(t, x, y, piano) {                     // the two values as rows of the keys' LAYOUT list
+  const b = pbOf(t);
+  return [{ sep: true }, { label: "PAD BEND", on: b.on && !b.why, off: !!b.why, tip: b.why || pbTip(b, piano), pick: () => pbSet(t, !b.on) },
+    { label: "BEND RANGE: " + b.range + " ST", off: !!b.never, tip: b.never || pbRangeTip(b), pick: () => setTimeout(() => pbRangeMenu(t, x, y), 0) }];
+}
+function phoneBend(y, h) {                              // the same two on the phone's SOUND page, over what plays the track. Returns the height they took
+  const t = sel.t, b = pbOf(t);
+  if (b.never || h < 46) return 0;                      // (a kit or an audio track has none; and what plays the track comes first)
+  const w = W >> 1;
+  button(1, y, w - 2, 16, "PAD BEND " + (b.on ? "ON" : "OFF"), b.on && !b.why, { tip: pbTip(b) + (b.why ? "" : ". Tap to turn it " + (b.on ? "off" : "on")), click: () => (b.why ? say(b.why.toUpperCase() + ".") : pbSet(t, !b.on)) }, PBC[2]);
+  button(w + 1, y, W - w - 2, 16, "BEND RANGE " + b.range + " ST", false, { tip: pbRangeTip(b) + ". Tap to choose", click: () => pbRangeMenu(t, w + 1, y - 60) }, PBC[2]);
+  return 20;
+}
+// ---- the strip
+function pbStrip(t, x, y, w, h) {
+  const v = clamp(srcNow(ML_EXP, 1, false)), b = pbOf(t), mid = y + (h >> 1), at = Math.round((0.5 - v) * (h - 6)), st = (2 * v - 1) * b.range, cx = x + (w >> 1);
+  pb.drawn = drawnN;
+  hit(x, y, w, h, { cursor: "ns-resize", bendStrip: true, tip: "Pitch bend" + (Math.abs(st) < 0.005 ? "" : ": " + (st < 0 ? "-" : "+") + Math.abs(st).toFixed(2) + " semitones") + ". Drag up or down from where you press; let go and it springs back. All the way is " + pbSaid(b.range).toLowerCase(),
+    start: () => { pbDown("drag", t); return 0; }, drag: (d) => pbTo("drag", d.dy, h), end: () => pbUp("drag") });
+  fillr(x, y, w, h, PBC[0]);
+  if (at) rect(x + 2, Math.min(mid, mid + at), w - 4, Math.abs(at), PBC[1]);
+  rect(x + 2, mid + at - 1, w - 4, 3, PBC[2]);         // where the bend is
+  for (let k = 0; k < 4; k++) { rect(cx - k, y + 4 + k, 2 * k + 1, 1, v > 0.505 ? PBC[2] : PBC[1]); rect(cx - k, y + h - 5 - k, 2 * k + 1, 1, v < 0.495 ? PBC[2] : PBC[1]); }     // up, and down
+  if (at < -1 || at > 1) { rect(x + 2, mid, 3, 1, PBC[2]); rect(x + w - 5, mid, 3, 1, PBC[2]); }     // .. and where it rests
+}
+function pbDown(by, t) { if (pb.by !== null) return; pb.by = by; pb.t = t; pb.y0 = null; pb.v = 0.5; pb.drawn = drawnN; }
+function pbTo(by, dy, h) {                            // half the strip's height is all the way
+  if (pb.by !== by) return;
+  if (pb.y0 === null) pb.y0 = dy;                   // (a finger's first move is told only once it has gone a few points: from there, so that it does not jump)
+  let v = clamp(0.5 - (dy - pb.y0) / h);
+  if (v === 0.5) v = 0.50001;                            // (still in the hand: a half exactly is a wheel let go)
+  if (Math.abs(v - pb.v) < 1e-6) return;
+  pb.v = v; send("w_expr", pb.t, 1, v);
+}
+function pbUp(by) {
+  if (pb.by !== by) return;
+  pb.by = null;
+  if (pb.v !== 0.5) { pb.v = 0.5; send("w_expr", pb.t, 1, 0.5, -1); }
+}
+function pbWatch() { if (pb.by !== null && (pb.drawn < drawnN - 1 || pb.t !== sel.t || menu)) pbUp(pb.by); }      // the strip gone from the screen, another track or a list while it is held: let go, never left hanging
+addEventListener("blur", () => { if (pb.by !== null) pbUp(pb.by); for (const f of [...pb.fingers.values()]) f.r.end(true); pb.fingers.clear(); });
+// Several fingers on the keys and the strip, each a press of its own, while the strip is there (18-phone-frame-fingers.js asks at each
+// finger's down, move and up). Without the strip a second finger is what it always was
+const pbPlays = (r) => !!r && (!!r.bendKey || !!r.bendStrip);
+function pbFinger(e) {
+  if (pb.drawn < drawnN - 1 || two || (!pb.fingers.size && !(drag && pbPlays(drag.r)))) return false;
+  const p = at(e), r = under(p, (q) => pbPlays(q) || q.click || q.drag);
+  if (!pbPlays(r)) return false;
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  pb.fingers.set(e.pointerId, { r, y: p.y });
+  if (r.bendStrip) pbDown(e.pointerId, sel.t); else r.start();
+  return true;
+}
+function pbFingerMove(e) {
+  const f = pb.fingers.get(e.pointerId);
+  if (f && f.r.bendStrip) pbTo(e.pointerId, at(e).y - f.y, f.r.h);
+  return !!f;
+}
+function pbFingerUp(e) {
+  const f = pb.fingers.get(e.pointerId);
+  if (!f) return false;
+  pb.fingers.delete(e.pointerId);
+  if (f.r.bendStrip) pbUp(e.pointerId); else f.r.end();
+  return true;
+}
+// ---- the clip's lane BEND (796): the page's own value, as the engine has none of that name on the mixer it is kept with: semitones, by the range the track has now
+function pbLane(dev) {
+  const t = model ? model.tracks.findIndex((T) => (T.devices || []).includes(dev)) : -1, b = pbOf(t);
+  if (t < 0 || b.never) return null;
+  return { id: MXBEND, name: "Bend", label: "BEND", kind: 0, min: -b.range, max: b.range, def: 0.5, curve: 0, unit: 5, lock: 1, bend: true };
+}
+const pbWords = (q, v) => { const n = Math.round((2 * v - 1) * q.max * 100) / 100; return (n > 0 ? "+" : "") + (n || 0).toFixed(n % 1 ? 2 : 0) + " ST"; };      // (to the hundredth: a bend is seldom a whole semitone)

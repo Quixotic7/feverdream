@@ -383,8 +383,8 @@ const laneAdd = new Map();                               // the lanes added by h
 const LANEH = 32;
 const LANEW = ["TRIG", "STEP", "HOLD", "GLIDE"];        // how a lane's locks play: the engine's LANE_*
 const LANEWT = ["Trig, as ever: a lock jumps at its step and holds until the next note starts, then the track's own value again", "Step: it plays by itself. It jumps, holds for its own step only, and goes back. A short stab, whatever the notes do", "Hold: it plays by itself. It jumps and stays until the next lock. The track's own value is not heard while the clip plays", "Glide: it plays by itself, moving in a line from each lock to the next, and from the loop's last round to its first. This is what recording a knob writes"];
-const laneQ = (dev, type, param) => (type ? type.par.get(param) : null);     // (a mute is no lock, only an arranger lane: the owner, 265)
-const laneWords = (q, v) => wordsOf(CAT, q, v);
+const laneQ = (dev, type, param) => (dev && dev.role === "mix" && param === MXBEND ? pbLane(dev) : type ? type.par.get(param) : null);     // (a mute is no lock, only an arranger lane: the owner, 265)
+const laneWords = (q, v) => (q.bend ? pbWords(q, v) : wordsOf(CAT, q, v));
 // The lane owner's devices, as its lanes read them: a track's, or a return's or the master's, its places and its MIX
 // (the lane owner t below 0: docs/M0-AUDIT.md 272). A strip's MIX is a device of the page's own here, worded as
 // sxMixType words it, its values where the strip stands now
@@ -437,7 +437,7 @@ function laneAt(L, a, n, s, frac) {
   if (L.mode === 2 || dp + dn === n && L.locks.size === 1) return prev;
   return prev + (next - prev) * (dp + frac) / (dp + dn);
 }
-const laneDev = (L) => (L.dev.role === "mix" ? "MIXER" : L.dev.role === "layer" ? padLabel(L.dev.pad | 0) : L.dev.role === "pad" ? padLabel(L.dev.at | 0) : L.dev.role === "strip" ? padLabel(L.dev.at | 0) + " ROUTING" : L.type.name || "");
+const laneDev = (L) => (L.q && L.q.bend ? "PITCH" : L.dev.role === "mix" ? "MIXER" : L.dev.role === "layer" ? padLabel(L.dev.pad | 0) : L.dev.role === "pad" ? padLabel(L.dev.at | 0) : L.dev.role === "strip" ? padLabel(L.dev.at | 0) + " ROUTING" : L.type.name || "");
 function laneMenuAdd(x, y, t, c) {                       // ADD A LANE: the last knob touched, then the lane owner's devices, each with its values that a step can lock
   const have = new Set(seqLanes(t, c).map((l) => l.k)), devs = [];
   if (t >= 0) { const L = model.tracks[t].devices; for (const d of [find(L, "mix"), devAt(t, 2), ...[0, 1, 2, 3].map((i) => find(L, "midi", i)), ...[0, 1, 2, 3].map((i) => find(L, "ins", i)), devAt(t, 12)]) if (d && !devs.includes(d)) devs.push(d); }
@@ -449,6 +449,8 @@ function laneMenuAdd(x, y, t, c) {                       // ADD A LANE: the last
     const d = lastDev, y2 = laneType(d), q = y2 ? y2.par.get(lastSet.id) : null;
     if (q && q.lock && !have.has((d.id >>> 0) + ":" + q.id)) items.push({ label: "THE LAST KNOB: " + (q.name || q.label), tip: "A lane for the value last turned, " + (q.name || q.label) + " of " + y2.name, pick: () => add(d, q) }, { sep: true });
   }
+  { const mx = t >= 0 ? find(model.tracks[t].devices, "mix") : null, q = mx && pbLane(mx);      // the track's pitch bend: a lane of its own, on no device (796)
+    if (q && !have.has((mx.id >>> 0) + ":" + q.id)) items.push({ label: "BEND", tip: "A lane for the pitch bend of the track, up to " + pbSaid(q.max).toLowerCase() + " either way. With Record on, the pads' left column and a keyboard's pitch wheel are written into it", pick: () => add(mx, q) }); }
   for (const d of devs) {
     const y2 = laneType(d), qs = y2 ? y2.params.filter((q) => q.lock && !have.has((d.id >>> 0) + ":" + q.id)) : [];     // (no MUTE: a mute is no lock, only an arranger lane, the owner's: 265)
     if (!qs.length) continue;

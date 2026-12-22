@@ -29,10 +29,11 @@ static float rnd01(void)
 /* The bend (docs/M0-AUDIT.md 794). The pitch wheel's place is moved here, a stretch of sound at a time, so nothing that hears it jumps: a hand on the pads
  * sets where it goes and how fast, a keyboard's wheel is a hand that is there in WHEEL_MS, a hand let go lets it spring back, and with no hand on it it
  * is where the clip's lane BEND has it, or at rest. g_x[t][XS_BEND] is always where it is now */
-#define WHEEL_MS 10.0f          /* from one of a wheel's places to the next */
+#define WHEEL_MS 10.0f          /* from one of a wheel's places to the next: as long as they are apart, from this .. */
+#define WHEEL_FAR 30.0f         /* .. to this (a page tells of a finger sixty times a second), so that it neither stops between two nor steps */
 #define SPRING_MS 80.0f         /* let go: back in so long, from wherever it was */
 #define LANE_MS 6.0f            /* a lane's own step: from an end to the other in so long */
-static struct { float to, rate, from, st; int left; uint8_t hand; } g_b[FD_NT];     /* rate: a frame, of 0..1; left: frames still to go, where the time is what is set; from, st: in semitones, as this stretch begins and as it ends */
+static struct { float to, rate, from, st; int left, since; uint8_t hand; } g_b[FD_NT];     /* rate: a frame, of 0..1; left: frames still to go, where the time is what is set; since: how long ago a wheel's last place came; from, st: in semitones, as this stretch begins and as it ends */
 float md_st[2];
 void md_bend_go(int t, float to, float ms, int how)
 {
@@ -62,6 +63,7 @@ void md_bend_run(int n)
             g_x[t][XS_BEND] = fabsf(to - now) <= by ? to : to > now ? now + by : now - by;
         }
         g_b[t].left = g_b[t].left > n ? g_b[t].left - n : 0;
+        g_b[t].since += g_b[t].since < FD_SR ? n : 0;
         g_b[t].from = g_b[t].st;
         g_b[t].st = m_bends(k) ? (2 * g_x[t][XS_BEND] - 1) * (float)m_bend_range(k) : 0;
     }
@@ -88,9 +90,12 @@ float md_cc11(int t) { return t >= 0 && t < FD_NT ? g_cc11[t] : 0; }
 void md_cc11_set(int t, float v) { if (t >= 0 && t < FD_NT) g_cc11[t] = v < 0 ? 0 : v > 1 ? 1 : v; }
 void md_expr_set(int t, int src, float v)
 {
-    if (src == XS_BEND)                                 /* a wheel, or a page's strip: held while it is away from the middle */
-        md_bend_go(t, v, WHEEL_MS, v == 0.5f ? BEND_FREE : BEND_WHEEL);
-    else if (t >= 0 && t < FD_NT && src > XS_VEL && src < XS_N)
+    if (src == XS_BEND) {                               /* a wheel, or a page's strip: held while it is away from the middle */
+        const float ms = t >= 0 && t < FD_NT ? (float)g_b[t].since * 1000.0f / (float)FD_SR : 0;
+        md_bend_go(t, v, ms > WHEEL_MS && ms <= WHEEL_FAR ? ms : WHEEL_MS, v == 0.5f ? BEND_FREE : BEND_WHEEL);
+        if (t >= 0 && t < FD_NT)
+            g_b[t].since = 0;
+    } else if (t >= 0 && t < FD_NT && src > XS_VEL && src < XS_N)
         g_x[t][src] = v < 0 ? 0 : v > 1 ? 1 : v;
 }
 float md_expr(int t, int src) { return t >= 0 && t < FD_NT && src >= 0 && src < XS_N ? g_x[t][src] : 0; }
