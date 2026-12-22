@@ -236,7 +236,7 @@ function drawFns(t, c, y, bottom, col, ox) {
 // The clip editor. Notes sit on steps: across is the clip's steps, up and down is pitch (a kit: its pads). Click an
 // empty place for a note and a note to take it out; drag a note sideways for its length. The lane underneath is each
 // step's velocity. The wheel or the middle button moves the view.
-let rollTop = 0, rollX = 0;
+let rollTop = 0, rollX = 0, rollWide = false;            // (rollWide: the notes run on past the right edge, so on a screen for fingers a bar lies under them, 790)
 const ORDW = ["root", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th"];
 // An audio track's clip: its sound large, the stretch of it that plays, and how long that stretch lasts.
 // What can be done to an audio clip's sound (docs/M0-AUDIT.md 121): the list a right-click on its picture opens, and SOUND at the left
@@ -472,7 +472,7 @@ function loopMenu(t, c) {
 function drawClip() {
   const isx = showMaster && strip >= 0 && !!model;
   if (!isx && tr(sel.t).type === 3 && model) return drawAudioClip();
-  const t = isx ? sxT(strip) : sel.t, c = isx ? sselOf(strip) : sel.c, T = tr(t), col = isx ? SCOL[strip] : tcol(t), isKit = T.type === 2, y0 = BARY, y1 = BOT, R = S.roll, name = isx ? SNAME[strip] : names[t] || "", ox = OX;
+  const t = isx ? sxT(strip) : sel.t, c = isx ? sselOf(strip) : sel.c, T = tr(t), col = isx ? SCOL[strip] : tcol(t), isKit = T.type === 2, y0 = BARY, y1 = BOT - (bigBars && rollWide && !isx ? BARW() : 0), R = S.roll, name = isx ? SNAME[strip] : names[t] || "", ox = OX;
   if (!isx && (!R || S.at !== t * 128 + c)) return;      // the audio thread has not answered for this clip yet
   const V = isx ? sxView(strip) : null, len = Math.max(1, isx ? V.steps[0] | V.steps[1] << 8 : R[0] | R[1] << 8), notes = [], play = T.clip === c ? T.step : -1, on = T.clip === c;
   const cnm = isx ? sclipName(strip, c) : clipName(t, c);
@@ -539,7 +539,8 @@ function drawClip() {
   const itemC = (() => { const it = arrChosen(); return it && it.t === t && it.clip === c ? it : null; })(), vlen = itemC ? Math.max(len, Math.round(itemC.len / stepLen16(S.steps[2] & 7))) : len;
   const rows = isKit ? NPAD : rowList ? rowList.length : 128, pitchOf = (r) => isKit ? 36 + r : rowList ? rowList[r] : 127 - r;
   const rowOf = (p) => { if (isKit) return p - 36; if (!rowList) return 127 - p; let i = 0; while (i < rowList.length - 1 && rowList[i] > p) i++; return i; };
-  const vis = Math.max(1, Math.min(rows, Math.floor((vy - gy - 1) / RH))), cwFit = Math.max(8, Math.min(28, Math.floor((W - gx - 8) / vlen))), cw = ui.cw >= 2 && ui.cw <= 48 ? ui.cw | 0 : cwFit, cols = Math.max(1, Math.min(vlen, Math.floor((W - gx - 8) / cw)));
+  const vis = Math.max(1, Math.min(rows, Math.floor((vy - gy - 1) / RH))), EB = bigBars ? BARW() + 2 : 8, cwFit = Math.max(8, Math.min(28, Math.floor((W - gx - EB) / vlen))), cw = ui.cw >= 2 && ui.cw <= 48 ? ui.cw | 0 : cwFit, cols = Math.max(1, Math.min(vlen, Math.floor((W - gx - EB) / cw)));
+  rollWide = cols < vlen;
   if (proj.rollKey !== S.at + only * 4096) {                 // a clip just chosen, or its rows: its notes in the middle
     if ((proj.rollKey & 4095) !== S.at) rollX = 0;
     proj.rollKey = S.at + only * 4096;
@@ -801,9 +802,9 @@ function drawClip() {
   for (let i = 0; i < cols; i++) has[i] = hv0[(sx + i) % len];
   drawStepLanes({ t, c, col, IW, vy, nl, LH, LHs, ox, n: cols, cw, x0: gx, left: gx, play: play - sx, step: (i) => (sx + i) % len, vel: (i) => has[i], pitch: -1 });
   // where the view is, and moving it
-  if (vis < rows) { const th = Math.max(6, Math.round(ghei * vis / rows)); rect(W - 5, gy + Math.round(top / (rows - vis) * (ghei - th)), 3, th, GREY);
-    hit(W - 7, gy, 7, ghei, { tip: "Scroll the notes up and down", start: () => rollTop, drag: (d, v0) => { rollTop = v0 + d.dy * rows / ghei; } }); }
-  if (cols < len) { const tw2 = Math.max(6, Math.round(gwid * cols / len)); rect(gx + Math.round(sx / (len - cols) * (gwid - tw2)), y1 - 1, tw2, 1, col); }
+  if (vis < rows) scrollBar(W - BARW(), gy, ghei, true, rollTop, vis, rows, (v) => { rollTop = v; }, GREY, "Scroll the notes up and down");
+  if (bigBars) { if (cols < vlen) scrollBar(gx, y1, gwid, false, rollX, cols, vlen, (v) => { rollX = v; }, col, "Scroll the notes along: steps " + (sx + 1) + " to " + (sx + cols) + " of " + vlen + " show"); }
+  else if (cols < len) { const tw2 = Math.max(6, Math.round(gwid * cols / len)); rect(gx + Math.round(sx / (len - cols) * (gwid - tw2)), y1 - 1, tw2, 1, col); }
   hits.push({ x: ox + IW, y: yg, w: W - IW, h: y1 - yg, wheel: (dx, dy, e) => {
       const mx2 = mouse.x - ox;
       if ((e.metaKey || e.ctrlKey) && mx2 >= gx && mx2 < gx + gwid && mouse.y >= yg && mouse.y < gy + ghei) return nWheel(dy || dx);      // Cmd or Ctrl over the notes: the zoom (513)
@@ -910,7 +911,7 @@ function laneMenu(t, c, l) {
       pick: () => { send("w_notedel", t, c, -1, 36 + l); send("w_lane", t, c, l, 0, 0); send("w_lane", t, c, l, 1, -1); send("w_lane", t, c, l, 2, -1); say(label + " IS CLEARED AND FOLLOWS THE CLIP AGAIN."); } }]);
 }
 function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
-  const L = S.lanes, KW = 150, RH = 12, RUL = 9, LH = 22, nl = Math.max(1, Math.min(3, Math.floor((y1 - y0 - RUL - 56) / LH))), vy = y1 - nl * LH, gx = IW + KW, gy = y0 + RUL, gw = W - gx - 8;
+  const L = S.lanes, KW = 150, RH = 12, RUL = 9, LH = 22, nl = Math.max(1, Math.min(3, Math.floor((y1 - y0 - RUL - 56) / LH))), vy = y1 - nl * LH, gx = IW + KW, gy = y0 + RUL, gw = W - gx - (bigBars ? BARW() + 2 : 8);
   const vis = Math.max(1, Math.min(16, Math.floor((vy - gy - 1) / RH))), W16 = Math.max(6, Math.min(14, Math.floor(gw / 32))), cur = Math.max(0, Math.min(NPAD - 1, lastPitch - 36));
   const lane = (l) => ({ len: Math.max(1, L[l * 8]), sp: L[l * 8 + 1] & 7, dir: L[l * 8 + 2] & 3, own: L[l * 8 + 3], pos: L[l * 8 + 4] - 1, src: L[l * 8 + 5], plays: L[l * 8 + 6] });
   const cwOf = (q) => Math.max(2, Math.round(W16 * RT16[q.sp])), has = (l, st) => notes.find((n) => n.p === 36 + l && n.s === st);
@@ -918,6 +919,7 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
   let maxT = 16;
   for (let l = 0; l < NPAD; l++) { const q = lane(l); maxT = Math.max(maxT, q.len * RT16[q.sp] * 2); }
   rollTop = Math.max(0, Math.min(NPAD - vis, rollTop)); laneX = Math.max(0, Math.min(Math.max(0, maxT - gw / W16), laneX));
+  rollWide = maxT > gw / W16;
   const top = Math.round(rollTop), sx = Math.round(laneX * W16), mx = mouse.x - ox;
   [["LANE", 3], ["LEN", 54], ["RATE", 78], ["DIR", 108], ["HITS", 127]].forEach(([w, x]) => text(IW + x, y0 + 1, w, DIM));
   rect(gx - 1, y0, 1, vy - y0, LINE);
@@ -971,8 +973,8 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
     }
   }
   g.restore(); clipTo(null);
-  if (vis < 16) { const th = Math.max(6, Math.round(vis * RH * vis / 16)); rect(W - 5, gy + Math.round(top / (16 - vis) * (vis * RH - th)), 3, th, GREY);
-    hit(W - 7, gy, 7, vis * RH, { tip: "Scroll the lanes up and down", start: () => rollTop, drag: (d, v0) => { rollTop = v0 + d.dy * NPAD / (vis * RH); } }); }
+  if (vis < NPAD) scrollBar(W - BARW(), gy, vis * RH, true, rollTop, vis, NPAD, (v) => { rollTop = v; }, GREY, "Scroll the lanes up and down");
+  if (bigBars && rollWide) scrollBar(gx, y1, gw, false, laneX, gw / W16, maxT, (v) => { laneX = v; }, col, "Scroll the lanes along");
   // under them, the chosen lane's steps one by one
   const q = lane(cur), cw = cwOf(q);
   drawStepLanes({ t, c, col, IW, vy, nl, LH, ox, n: q.len, cw, x0: gx - sx, left: gx, play: q.pos, step: (i) => i, vel: (i) => { const n = has(cur, i); return n ? n.v : 0; }, pitch: 36 + cur,

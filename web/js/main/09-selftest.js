@@ -3864,6 +3864,46 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.whole743Result = out; console.log("THE WHOLE SONG IN VIEW page check", JSON.stringify(out));
     return out;
   },
+  // Bars a finger can take, and the tracks as numbers only (docs/M0-AUDIT.md 790, 791): the session's rows by their bar, by a press beside its grip, and by a finger drawn over an empty slot and a scene, which launches nothing; a clip in
+  // its slot is still carried; the notes' bars both ways; the returns give way where the scenes would not fit; the heads as numbers by the arrow and back, LOOP beside SELECT, a track chosen and muted by its number. -> fdSelfTest.fingers790Result
+  fingers790: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, F1 = () => { draw(performance.now()); draw(performance.now()); }, till = async (f, n = 40) => { for (let i = 0; i < n && !f(); i++) { await wait(100); F1(); } return !!f(); }, heard = () => (flash ? flash.text : "");
+    const was = { big: bigBars, rows: ui.rows, bopen: ui.bopen, tab: ui.tab, mixH: ui.mixH, botH: ui.botH, cw: ui.cw, nums: ui.arrNums, bw: ui.bw, strips: ui.strips, ptr: lastPtr, arrange, sel: { ...sel }, x: arrX };
+    const ev = (type, x, y, kind = "touch") => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 790, pointerType: kind, bubbles: true, cancelable: true })); };
+    const drag = async (x, y, dx, dy, kind) => { ev("pointerdown", x, y, kind); for (let i = 1; i <= 8; i++) { ev("pointermove", x + Math.round(dx * i / 8), y + Math.round(dy * i / 8), kind); F1(); } ev("pointerup", x + dx, y + dy, kind); await wait(60); F1(); };
+    const find = (w) => hits.find((q) => (q.tip || "").startsWith(w)), press = async (q, kind) => { ev("pointerdown", q.x + (q.w >> 1), q.y + (q.h >> 1), kind); ev("pointerup", q.x + (q.w >> 1), q.y + (q.h >> 1), kind); await wait(60); F1(); };
+    if (showMaster) { showMaster = false; strip = -1; } if (S.state[0] > 0) { send("w_play", 0); await wait(300); }
+    bigBars = true; ui.bopen = false; ui.tab = 0; ui.rows = 16; ui.botH = 300; delete ui.arrNums; ui.strips = true; setArrange(false); F1(); rowTop = 0; F1();
+    const bar = () => find("Scroll the clips up and down"), most = ROWS - VIS, tops = [0, 1, 2, 3, 4, 5, 6, 7].map((t) => tr(t).queued).join();
+    out.wide = !!bar() && bar().w === 18 && bar().x + bar().w === FW && most > 1 && !!find("Launch scene 1") && find("Launch scene 1").x + find("Launch scene 1").w <= bar().x;
+    await drag(bar().x + 8, bar().y + 6, 0, bar().h); out.down = rowTop === most; await drag(bar().x + 8, bar().y + bar().h - 6, 0, -bar().h); out.up = rowTop === 0;
+    ev("pointerdown", bar().x + 8, bar().y + bar().h - 4); out.jump = rowTop === most; ev("pointerup", bar().x + 8, bar().y + bar().h - 4); await wait(60); rowTop = 0; F1();
+    const free = [4, 5, 6, 7].find((t) => !(tr(t).used >> 3 & 1)), ex = TOPX + free * CW + (CW >> 1); await drag(ex, rowY(3) + 5, 0, -ROW * 2); out.slot = rowTop === Math.min(most, 2); rowTop = 0; F1();
+    const sc = find("Launch scene 4"); await drag(sc.x + 20, sc.y + 5, 0, -ROW * 2); out.scene = rowTop === Math.min(most, 2) && [0, 1, 2, 3, 4, 5, 6, 7].map((t) => tr(t).queued).join() === tops; rowTop = 0; F1();
+    { const has = (k) => tr(0).used >> k & 1, from = [0, 1, 2].find(has), to = [1, 2, 3, 4, 5, 6, 7].find((k) => k > from && !has(k) && k < VIS); await drag(TOPX + CW - 8, rowY(from) + 5, 0, (to - from) * ROW); out.carried = rowTop === 0 && await till(() => has(to)); send("w_undo", 0); out.undone = await till(() => !has(to) && has(from)); }
+    bigBars = false; F1(); out.thin = !!bar() && bar().w === 7; await drag(bar().x + 4, bar().y + 4, 0, bar().h, "mouse"); out.mouse = rowTop === most; bigBars = true; rowTop = 0;
+    // the returns give way beside a browser so wide that the scenes would be off the screen; not in MIX
+    { ui.bopen = true; ui.bw = 400; F1(); const x = find("Launch scene 1"); out.room = FW - TOPX - SCW >= 11 * 44 ? nStrips() === 3 : nStrips() === 0 && !!x && x.x + x.w <= FW && heard() !== null; const b = find("There is no room for return A"); if (nStrips() === 0) { await press(b, "mouse"); out.why = /^NO ROOM FOR THE RETURNS/.test(heard()) && ui.strips !== false; } else out.why = true; ui.bopen = false; ui.bw = was.bw; F1(); out.again = nStrips() === 3; }
+    // the notes
+    const mel = [1, 2, 3, 4, 5, 6, 7].find((t) => tr(t).type !== 2 && tr(t).type !== 3 && tr(t).used & 1); select(mel, 0); ui.tab = 1; ui.cw = 48; await till(() => !!find("Scroll the notes up and down")); F1();
+    const v = find("Scroll the notes up and down"); rollTop = 0; F1(); await drag(v.x + 8, v.y + 3, 0, v.h); out.notesDown = rollTop > 60;
+    const l0 = find("Scroll the notes along"); out.notesBar = !!l0 && l0.h === 18 && l0.y + l0.h <= BOT; if (l0) { await drag(l0.x + 4, l0.y + 8, l0.w, 0); out.notesAlong = rollX > 0; }
+    // the tracks as numbers only
+    ui.tab = 0; setArrange(true); send("w_timeshow", 0); await wait(200); F1(); const gw0 = FW - TOPX - TLW, arrow = () => find("Make the tracks their numbers only"); out.whole = TLW === 135 && !!arrow() && !!find("Show the master's devices below");
+    await press(arrow()); out.nums = TLW === 18 && ui.arrNums === true && /^THE TRACKS ARE THEIR NUMBERS ONLY/.test(heard()) && FW - TOPX - TLW === gw0 + 117 && !find("Show the master's devices below") && !hits.some((q) => q.y >= ARY[0] && q.x < TOPX + TLW && /mute|solo|lays down/i.test(q.tip || ""));
+    const lp = find("The loop is "), se = find("Select: "); out.loop = !!lp && !!se && lp.x > TOPX + TLW && lp.x + lp.w < se.x;
+    const hd = (t) => hits.find((q) => (q.tip || "").startsWith("Track " + (t + 1) + " ") && q.x === TOPX && q.y === ARY[t]); await press(hd(2)); out.choose = sel.t === 2 && !showMaster;
+    { const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), at = (c) => { mouse = { x: -1, y: -1 }; F1(); const d = window.fdSelfTest.dot(TOPX + 5, ARY[4] + ((ARH - 8) >> 1) + 6), e = hex(c); return Math.abs(d[0] - e[0]) + Math.abs(d[1] - e[1]) + Math.abs(d[2] - e[2]) < 40; };
+      const lit = at(tcol(4)); send("w_mute", 4, 1); await till(() => !!tr(4).mute); out.muted = lit && !at(tcol(4)); send("w_mute", 4, 0); await till(() => !tr(4).mute); }
+    out.clip = !!hits.find((q) => q.x >= TOPX + TLW && q.y === ARY[0]);
+    await press(find("The tracks are their numbers only")); out.back = TLW === 135 && !ui.arrNums && heard() === "THE TRACKS HAVE THEIR NAMES AND BUTTONS AGAIN.";
+    bigBars = was.big; for (const [k, q] of [["rows", was.rows], ["bopen", was.bopen], ["tab", was.tab], ["mixH", was.mixH], ["botH", was.botH], ["cw", was.cw], ["arrNums", was.nums], ["bw", was.bw], ["strips", was.strips]]) { if (q === undefined) delete ui[k]; else ui[k] = q; }
+    lastPtr = was.ptr; fingers.clear(); two = null; mouse = { x: -1, y: -1 }; rowTop = 0; arrX = was.x; setArrange(was.arrange); select(was.sel.t, was.sel.c); F1();
+    const want = ["wide", "down", "up", "jump", "slot", "scene", "carried", "undone", "thin", "mouse", "room", "why", "again", "notesDown", "notesBar", "notesAlong", "whole", "nums", "loop", "choose", "muted", "clip", "back"];
+    out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
+    window.fdSelfTest.fingers790Result = out; console.log("BARS FOR FINGERS page check", JSON.stringify(out));
+    return out;
+  },
   // The loop as sound (docs/M0-AUDIT.md 732): a WAV file of its frames alone, the same ones a song played from bar 1 has there; echoes of the bars before in it; a muted track not; on an audio track it is laid at the
   // loop's start, chosen, as loud as what it was made from though one side was louder and it goes over full scale, in one undo, on a new track too; called off; the loop moved, the tempo changed and
   // another project opened while it is made; too long; silence. Nothing is saved to this computer: the file is caught. -> fdSelfTest.render732Result
@@ -5866,7 +5906,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

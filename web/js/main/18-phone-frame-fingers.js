@@ -446,7 +446,8 @@ cv.addEventListener("pointermove", (e) => {
   if (!drag.moved && Math.abs(e.clientX - drag.cx) + Math.abs(e.clientY - drag.cy) > (e.pointerType === "mouse" ? 2 : 8)) {
     drag.moved = true;
     // a finger on a list: up or down scrolls it, unless what it pressed is carried sideways out of it
-    if (drag.list && (!drag.r.drag || Math.abs(e.clientY - drag.cy) > Math.abs(e.clientX - drag.cx))) drag.scroll = true;
+    // (own: a thing in it that is itself drawn up and down, a clip in its slot or the bar: 790)
+    if (drag.list && !drag.r.own && (!drag.r.drag || Math.abs(e.clientY - drag.cy) > Math.abs(e.clientX - drag.cx))) drag.scroll = true;
     if (drag.finger && drag.r.sweep && (!drag.r.drag || Math.abs(e.clientX - drag.cx) > Math.abs(e.clientY - drag.cy))) { drag.swept = new Set([drag.r]); drag.r.sweep(); }      // a finger drawn across steps chooses each it passes, as Shift+click does
   }
   if (drag.scroll) { drag.list.pan.drag(d, drag.list.v0); return; }

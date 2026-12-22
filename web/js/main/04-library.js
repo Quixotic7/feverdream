@@ -1341,6 +1341,7 @@ function viewMenu(x) {
     { label: "CLIP NOTES", on: ui.tab === 1, pick: () => { ui.tab = 1; keep(); } },
     { label: "ROUTES", on: ui.tab === 2, pick: () => { ui.tab = 2; if (showMaster) select(sel.t, sel.c); keep(); } },
     { label: "RETURNS AND MASTER", on: showMaster, pick: () => { if (showMaster) select(sel.t, sel.c); else { ui.strips = true; selectStrip(2); ui.tab = 0; } } },
+    { label: "TRACK NUMBERS ONLY", on: !!ui.arrNums, tip: "In the arranger, each track is its number in its colour and nothing more: the timeline has the rest", pick: () => { headsTurn(); if (!arrange) setArrange(true); } },
     { sep: true },
     { label: "THE USUAL SIZES", tip: "Put the browser, the mixer and the lower part back to their usual sizes", pick: () => { ui.mixH = null; ui.botH = 212; ui.bw = 150; keep(); } }]);
 }
