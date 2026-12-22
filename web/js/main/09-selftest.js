@@ -4959,24 +4959,26 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_tracktype", T, 0, 1); send("w_engine", T, 12, 0); await till(() => isBrackish(T) && par.get(BKP.ONHIT)); send("w_toggle", T, C, 8, 60); await till(() => clipOf(model, T, C).notes && clipOf(model, T, C).notes.length === 1); select(T, C); await wait(300); frame1(); sees();      // (a clip of its own, with a note on step 9: one with nothing in it does not stay chosen)
     out.shown = await till(() => !!tank() && !!bk.V); if (!out.shown) { out.ok = false; out.not = "shown"; return window.fdSelfTest.brack757Result = out; }
     out.asked = fxSent.includes("[" + BK_SLOT + ",0]");
+    // (nothing below reads an answer after a time that is only usually enough: it waits for the answer)
+    const mine = () => JSON.stringify(find(model.tracks[T].devices, "src").p || {}), p00 = mine(), again = async (ms = 200) => { send("w_engine", T, 12, 0); await wait(ms); await till(() => mine() === p00 && blob() === "0,0"); frame1(); }, held1 = () => (bk.V ? bk.V.views : []).map((v, j) => (v.held ? j + 1 : "")).join("");
     // ---- a hand on the tank. Each drag from where the handle is drawn; dx, dy in dots
     const drag1 = async (what, dx, dy, id) => {
-      frame1(); const h = tank(), G = bk.trail[bk.trail.length - 1], q = what === "ear" ? G.ear : what === "corner" ? G.corner : what === "surf" ? G.surf : [G.ear[0] > 90 ? 40 : 110, 100], x = h.x + q[0], y = h.y + q[1];
+      frame1(); const p1 = mine(), h = tank(), G = bk.trail[bk.trail.length - 1], q = what === "ear" ? G.ear : what === "corner" ? G.corner : what === "surf" ? G.surf : [G.ear[0] > 90 ? 40 : 110, 100], x = h.x + q[0], y = h.y + q[1];
       ev("pointermove", x, y, id); frame1(); ev("pointerdown", x, y, id); const kind = bk.hand && bk.hand.kind; frame1(); await wait(90); const down = bk.down.size;
       for (let k = 1; k <= 6; k++) { ev("pointermove", x + dx * k / 6, y + dy * k / 6, id); frame1(); }
-      await wait(220); const mid = [BKP.EARX, BKP.EARY, BKP.SHAPE, BKP.WATER, BKP.TILT].map((i) => own(i)); ev("pointerup", x + dx, y + dy, id); frame1(); await wait(260); frame1();
+      await till(() => mine() !== p1, 2000); await wait(60); const mid = [BKP.EARX, BKP.EARY, BKP.SHAPE, BKP.WATER, BKP.TILT].map((i) => own(i)); ev("pointerup", x + dx, y + dy, id); frame1(); await wait(260); frame1();
       return { kind, down, up: bk.down.size, mid };
     };
     for (const [nm, id] of [["mouse", 1], ["finger", 7]]) {
-      send("w_engine", T, 12, 0); await wait(350); frame1();
+      await again();
       const at0 = [BKP.EARX, BKP.EARY, BKP.SHAPE, BKP.WATER, BKP.TILT].map((i) => own(i)), rel = (a, i) => Math.sign(Math.round((a.mid[i] - at0[i]) * 200));
       const e = await drag1("ear", -24, 14, id); out[nm + "Ear"] = e.kind === "ear" && rel(e, 0) < 0 && rel(e, 1) < 0 && e.down === 1 && e.up === 0;
-      send("w_engine", T, 12, 0); await wait(350); const c = await drag1("corner", 22, 0, id); out[nm + "Shape"] = c.kind === "shape" && rel(c, 2) > 0 && e.up === 0;
-      send("w_engine", T, 12, 0); await wait(350); const w = await drag1("surf", 0, -14, id); out[nm + "Water"] = w.kind === "water" && rel(w, 3) > 0 && Math.abs(w.mid[4] - at0[4]) < 1e-6;
-      send("w_engine", T, 12, 0); await wait(350); const t = await drag1("tank", 34, 3, id); out[nm + "Tilt"] = t.kind === "tap" && rel(t, 4) > 0; out[nm + "Springs"] = await till(() => Math.abs(own(BKP.TILT) - at0[4]) < 1e-6);
+      await again(); const c = await drag1("corner", 22, 0, id); out[nm + "Shape"] = c.kind === "shape" && rel(c, 2) > 0 && e.up === 0;
+      await again(); const w = await drag1("surf", 0, -14, id); out[nm + "Water"] = w.kind === "water" && rel(w, 3) > 0 && Math.abs(w.mid[4] - at0[4]) < 1e-6;
+      await again(); const t = await drag1("tank", 34, 3, id); out[nm + "Tilt"] = t.kind === "tap" && rel(t, 4) > 0; out[nm + "Springs"] = await till(() => Math.abs(own(BKP.TILT) - at0[4]) < 1e-6);
       if (!out[nm + "Ear"] || !out[nm + "Shape"] || !out[nm + "Water"] || !out[nm + "Tilt"]) out[nm + "Saw"] = { at0, e, c, w, t };
     }
-    { send("w_engine", T, 12, 0); await wait(900); frame1(); const p0 = JSON.stringify(find(model.tracks[T].devices, "src").p || {}), h = tank(); ev("pointermove", h.x + 40, h.y + 100); frame1(); ev("pointerdown", h.x + 40, h.y + 100); await wait(200); frame1(); out.taps = bk.V.views[bk.V.front].held && bk.V.views[bk.V.front].loud > 0.02; ev("pointerup", h.x + 40, h.y + 100); await wait(200); frame1(); out.lets = !bk.V.views.some((v) => v.held) && JSON.stringify(find(model.tracks[T].devices, "src").p || {}) === p0;
+    { send("w_engine", T, 12, 0); await wait(900); frame1(); const p0 = JSON.stringify(find(model.tracks[T].devices, "src").p || {}), h = tank(); ev("pointermove", h.x + 40, h.y + 100); frame1(); ev("pointerdown", h.x + 40, h.y + 100); frame1(); out.taps = await till(() => bk.V.views[bk.V.front].held && bk.V.views[bk.V.front].loud > 0.02); ev("pointerup", h.x + 40, h.y + 100); frame1(); out.lets = await till(() => held1() === "") && JSON.stringify(find(model.tracks[T].devices, "src").p || {}) === p0;
       out.told = /^Tank [1-8], [A-G]#?-?\d\. Swing, goldfish$/.test(tank().tip); }
     // ---- the four blocks, with no step chosen
     { const b0 = blob(); press(hitOf("KEEP")); await wait(200); out.keepDark = blob() === b0 && !bkCan("keep");
@@ -4991,20 +4993,20 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       const w = await drag1("surf", 0, -12, 1); out.lockQuiet = w.down === 0 && (clipOf(model, T, C).locks || []).some((l) => l[0] === 4 && l[2] === BKP.WATER) && stepHit(5).tip.includes(", locks Water"); }
     send("w_lockdel", T, C, 4, 0, -1); lockStep = -1; lockSet.clear(); await wait(200); frame1();
     // ---- a step that throws the dice: the knobs, the name and KEEP show what is heard, the project keeps what it had until KEEP
-    { send("w_engine", T, 12, 0); await wait(300); const d = find(model.tracks[T].devices, "src"), b2 = blob(), p2 = JSON.stringify(d.p || {}); send("w_toggle", T, C, 0, 60); send("w_lockput", T, C, 0, d.id, BKP.ONHIT, 2); await till(() => locks() === "0:2"); send("w_launch", T, C); send("w_play", 1);
-      out.thrown = await till(() => bk.V && bk.V.thrown); frame1(); const same = () => [0, 5, 8, 17].every((i) => { const p = par.get(i); return Math.abs(p.v * (p.kind === 0 ? 1 : p.max - p.min) + (p.kind === 0 ? 0 : p.min) - bk.V.val[i]) < 1e-3 && p.text === wordsOf(CAT, p.q, bk.V.val[i]); });
+    { await again(300); const d = find(model.tracks[T].devices, "src"), b2 = blob(), p2 = JSON.stringify(d.p || {}); send("w_toggle", T, C, 0, 60); send("w_lockput", T, C, 0, d.id, BKP.ONHIT, 2); await till(() => locks() === "0:2"); send("w_launch", T, C); send("w_play", 1);
+      // (904: what the first place of a song throws on track 2, every time. The step's note is heard as it is put there, and throws too, stopped)
+      out.thrown = await till(() => S.state[0] > 0 && bk.V && bk.V.thrown && bk.V.side === 905); if (!out.thrown) out.thrownSaw = [S.state[0], bk.V && bk.V.thrown, bk.V && bk.V.side]; frame1(); const same = () => [0, 5, 8, 17].every((i) => { const p = par.get(i); return Math.abs(p.v * (p.kind === 0 ? 1 : p.max - p.min) + (p.kind === 0 ? 0 : p.min) - bk.V.val[i]) < 1e-3 && p.text === wordsOf(CAT, p.q, bk.V.val[i]); });
       out.shows = same() && [0, 5, 8, 17].some((i) => Math.abs(bk.V.val[i] - own(i)) > 0.01) && blob() === b2 && JSON.stringify(find(model.tracks[T].devices, "src").p || {}) === p2; out.thrownName = bkName(T) === "DICE " + (bk.V.side - 1); out.moves = !!bk.act && bk.act.k === "dice";
       send("w_clipop", T, C, 0); await wait(80); frame1(); const side = bk.V.side; out.canKeep = bkCan("keep"); press(hitOf("KEEP")); out.keep = await till(() => (parseInt(blob(), 10) === side)) && await till(() => heard() === "Dice " + (side - 1) + " kept"); out.keepSaid = heard();
       send("w_play", 0); await till(() => !(S.state[0] > 0)); await wait(300); }
     // ---- the computer's keys: 1 to 8 strike the tanks, 9 nudges, 0 throws
-    { send("w_engine", T, 12, 0); await wait(1500); frame1(); const seen = []; for (let i = 0; i < 8; i++) { key(String(i + 1)); await wait(110); frame1(); seen.push(bk.V.views.map((v, j) => (v.held ? j + 1 : "")).join("")); key(String(i + 1), true); await wait(70); frame1(); }
+    { send("w_engine", T, 12, 0); await wait(1500); frame1(); const seen = []; for (let i = 0; i < 8; i++) { key(String(i + 1)); await till(() => held1() === String(i + 1), 2000); seen.push(held1()); key(String(i + 1), true); await till(() => held1() === "", 2000); }
       out.digits = seen.join() === "1,2,3,4,5,6,7,8" && !bk.V.views.some((v) => v.held) && bk.down.size === 0; if (!out.digits) out.digitsSaw = seen.join(); const b3 = blob(); key("9"); key("9", true); out.nine = await till(() => blob() !== b3); const b4 = blob(); key("0"); key("0", true); out.zero = await till(() => blob() !== b4 && !/^0,/.test(blob()));
       const b5 = blob(); selectStrip(0); await wait(150); frame1(); out.strip = true; for (const k of ["3", "8", "9", "0"]) { say("STRIP757"); key(k); await wait(60); key(k, true); out.strip = out.strip && /PLAYS NO NOTES/.test(heard()) && bk.down.size === 0; } await wait(200); out.strip = out.strip && blob() === b5; showMaster = false; strip = -1; select(T, C); frame1(); sees(); }     // (a return shown: the track behind it is not played)
     // ---- two tanks held by two fingers, let go one by one; and a finger slid up presses harder
     { send("w_engine", T, 12, 0); await wait(900); frame1(); const a = tkey(1), b = tkey(4), ax = a.x + 8, ay = a.y + 12, bx = b.x + 8, sent = [], post = node.port.postMessage; node.port.postMessage = function (m, x) { if (m && m.name === "EXPR") sent.push(m.k.a + ":" + +m.k.v.toFixed(2)); return post.call(this, m, x); };
-      const held1 = () => bk.V.views.map((v, j) => (v.held ? j + 1 : "")).join("");
-      try { ev("pointermove", ax, ay, 71); frame1(); ev("pointerdown", ax, ay, 71); await wait(150); frame1(); ev("pointerdown", bx, ay, 72); await wait(150); frame1(); out.two = held1() === "25" && cmdFinger < 0 && !two;
-        ev("pointermove", bx, ay - 43, 72); out.slides = sent[sent.length - 1] === "3:0.5"; ev("pointerup", bx, ay - 43, 72); await wait(150); frame1(); out.one = held1() === "2"; ev("pointerup", ax, ay, 71); await wait(150); frame1(); out.none = held1() === "" && sent[sent.length - 1] === "3:0" && fingers.size === 0 && bk.fingers.size === 0; out.slid = sent.join();
+      try { ev("pointermove", ax, ay, 71); frame1(); ev("pointerdown", ax, ay, 71); await till(() => held1() === "2", 2000); ev("pointerdown", bx, ay, 72); out.two = await till(() => held1() === "25", 2000) && cmdFinger < 0 && !two;
+        ev("pointermove", bx, ay - 43, 72); out.slides = sent[sent.length - 1] === "3:0.5"; ev("pointerup", bx, ay - 43, 72); out.one = await till(() => held1() === "2", 2000); ev("pointerup", ax, ay, 71); out.none = await till(() => held1() === "", 2000) && sent[sent.length - 1] === "3:0" && fingers.size === 0 && bk.fingers.size === 0; out.slid = sent.join();
       } finally { node.port.postMessage = post; } lastPtr = "mouse"; }
     // ---- less movement: the same moment of the engine, a second later, is the same picture; and without it, not
     { const r = tank(), V = bk.V, was = bkCalm, at0 = now, two1 = () => { const a = []; for (const s of [5000, 6170]) { now = s; bkPicture(r.x, r.y, r.w, r.h, 46, 7, V, "#2cc6d2"); a.push([...bkCv.getContext("2d").getImageData(0, 0, r.w, r.h).data].reduce((x, v) => (x * 31 + v) | 0, 7)); } return a[0] === a[1]; };
