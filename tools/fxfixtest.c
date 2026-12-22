@@ -166,7 +166,7 @@ static void delay(void)
 static void reverb(void)
 {
     double still, moved;
-    defaults(IN_REVERB), PV[0] = 0.2f, PV[4] = 1;
+    defaults(IN_REVERB), PV[0] = 0.2f, PV[4] = 1, PV[5] = PV[6] = 0, PV[RVB_MODE] = RVM_CLASSIC;      /* (the rooms' SIZE: tools/verbtest.c) */
     sines(220, 0.3, 220, 0.3);
     run(0, 30016), PV[0] = 0.8f, run(30016, N);
     still = db(hash(OL, 8000, 30000), 0.3), moved = db(hash(OL, 30016, 60000), 0.3);

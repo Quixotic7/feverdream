@@ -894,7 +894,7 @@ static void test_returns(void)
     listen(4.0, 0);
     c = listen(2.0, 0);
     snprintf(why, sizeof why, "dry %.4f, with the reverb %.4f, the chorus in its place %.4f, the reverb again %.4f; '%s'", dry, a, b, c, r.err);
-    ok("a return's effect is swapped for another, and back", fabsf(a - dry) > 0.002f && fabsf(b - a) > 0.002f
+    ok("a return's effect is swapped for another, and back", fabsf(a - dry) > 0.002f && fabsf(b - a) > 0.001f       /* (a room is no longer ten times as loud as the chorus: 780) */
        && fabsf(b - dry) > 0.002f && fabsf(c - a) < a * 0.25f && P.ret_ins[0] == IN_DELAY && P.ret_ins[1] == IN_REVERB && P.retp[1][4] == 1, why);
 }
 

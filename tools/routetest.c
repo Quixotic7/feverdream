@@ -165,6 +165,8 @@ static double dw_return(int classic, int kind, float m, float lv, char *why, siz
         memcpy(row, P.fx + BASE[classic], sizeof(float) * (classic == 2 ? 3 : 5));
         if (classic == 2)
             row[3] = P.fx[FX_CH_VOICE], row[4] = P.fx[FX_CH_FDBK], row[5] = P.fx[FX_CH_TONE], row[6] = P.fx[FX_CH_WIDTH];
+        else if (classic == 1)
+            m_reverb_old(row);                          /* (a return's own REVERB is the one from before the rooms: 780) */
         kind = classic == 0 ? IN_DELAY : classic == 1 ? IN_REVERB : IN_CHORUS;
         memset(ob, 0, sizeof ob);
     } else {

@@ -11,6 +11,7 @@ core/registry.c
 core/dsp.c
 core/synths.c
 core/fx.c
+core/verb.c
 core/pool.c
 core/multi.c
 core/june.c

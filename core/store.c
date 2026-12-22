@@ -1168,6 +1168,10 @@ static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
     const int ecf = ty->type >= DT_ECF && ty->type < DT_ECF + ECF_N && jnum(d, "ver", 1) < 2 ? ty->type - DT_ECF : -1;
     int mixed = 0;
     const jn *c;
+    if (ty->type == DT_REVERB_INS && v1 && cap >= RVB_NP) {        /* a REVERB from before its rooms: CLASSIC, and what the file leaves out as it came then (780) */
+        out[RVB_SIZE] = 0.5f, out[RVB_DECAY] = 0.6f, out[RVB_DAMP] = 0.5f, out[RVB_PRE] = 0.1f, out[RVB_WET] = 0.125f;
+        m_reverb_old(out);
+    }
     for (c = jget(d, "p") ? jget(d, "p")->child : 0; c; c = c->next) {
         const int id = c->klen > 0 && c->klen < 4 ? atoi(c->key) : -1;
         const fd_param *q = id >= 0 ? dev_param(ty->dev, id) : 0;

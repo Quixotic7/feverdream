@@ -17,6 +17,7 @@
 
 #include "core.h"
 #include "tone.h"
+#include "verb.h"
 
 /* the mix's five values are five numbers side by side in a track: one row, read by parameter id */
 _Static_assert(offsetof(fd_track, pan) == offsetof(fd_track, level) + sizeof(float), "the mix's values are not side by side");
@@ -365,6 +366,13 @@ char *r_catalog(size_t *n)
             for (m = 0; m < d->npar; m++)
                 fprintf(f, "%s\"%d\":%g", m ? "," : "", d->par[m].id, (double)v[d->par[m].id]);
             fprintf(f, "}}");
+        }
+    fprintf(f, "],\n\"rooms\":[");                      /* REVERB's rooms, for its picture: each one's first reflections, ms at half SIZE and how loud (780) */
+    for (i = 0; i < VB_ROOMS; i++)
+        for (j = 0; j < VB_NE; j++) {
+            float lv;
+            const float ms = vb_early(i, 0.5f, j, &lv);
+            fprintf(f, "%s[%.1f,%.2f]%s", j ? "," : i ? ",[" : "[", (double)ms, (double)lv, j == VB_NE - 1 ? "]" : "");
         }
     fprintf(f, "],\n\"ptags\":[");                      /* FM TONE's sounds, each one's kind ("" where it has none): docs/M0-AUDIT.md 107 */
     for (i = 0; i < tn_preset_n(); i++)

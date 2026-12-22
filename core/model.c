@@ -894,6 +894,8 @@ void m_return_set(fd_project *p, int bus, int kind)
         dev_defaults(dev_fx(DV_DELAY + kind), p->fx, FX_NP);
         ret_chainify(p, bus);                           /* a return's own delay, reverb or chorus is no longer a device (part 35): the chain's,
                                                            with the old one's first values, fully wet; its RETURN at its first, 80, was unity */
+        if (kind == 1)                                  /* (a new REVERB: the rooms, docs/M0-AUDIT.md 780) */
+            dev_defaults(dev_insert(IN_REVERB), p->retp[bus], FD_INSP);
         p->retp[bus][m_dw_param(p->ret_ins[bus])] = 1;
         memset(p->xblob[bus][0], 0, sizeof p->xblob[bus][0]);
         x_blob_init(p->ret_ins[bus], p->xblob[bus][0]);
@@ -954,13 +956,18 @@ static void ret_chainify(fd_project *p, int b)
         return;
     memset(row, 0, sizeof row);
     if (k == 0) memcpy(row, p->fx + FX_DL_TIME, sizeof(float) * 5);
-    else if (k == 1) memcpy(row, p->fx + FX_RV_SIZE, sizeof(float) * 5);
+    else if (k == 1) memcpy(row, p->fx + FX_RV_SIZE, sizeof(float) * 5), m_reverb_old(row);      /* (from before the rooms: CLASSIC, as it sounded) */
     else {
         memcpy(row, p->fx + FX_CH_RATE, sizeof(float) * 3);
         row[3] = p->fx[FX_CH_VOICE], row[4] = p->fx[FX_CH_FDBK], row[5] = p->fx[FX_CH_TONE], row[6] = p->fx[FX_CH_WIDTH];
     }
     p->ret_ins[b] = (uint8_t)CLASSIC_IN[k];
     memcpy(p->retp[b], row, sizeof row);
+}
+void m_reverb_old(float *row)
+{
+    row[RVB_LOCUT] = row[RVB_MOD] = 0;
+    row[RVB_MODE] = RVM_CLASSIC, row[RVB_HICUT] = 0.7334f, row[RVB_BASS] = 0.4534f, row[RVB_EARLY] = 0.5f, row[RVB_DIFFUSE] = 0.75f, row[RVB_WIDTH] = 0.5f, row[RVB_DUCK] = 0, row[RVB_RELEASE] = 0.4f;
 }
 int16_t *m_sx_blob(fd_project *p, int s, int i) { return p->xblob[s % 3][i & (FD_NINS - 1)]; }
 float *m_sx_vals(fd_project *p, int s, int i) { return s < 2 && i == 0 ? p->retp[s] : p->xp[s % 3][i & (FD_NINS - 1)]; }
@@ -1809,6 +1816,7 @@ void m_project_init(fd_project *p)
     for (i = 0; i < FD_NT; i++)
         m_track_init(&p->t[i], i, TYPE[i]);
     m_dw_convert(p);                                    /* the returns: the chain's DELAY and REVERB, fully wet, as a new project sounded (233) */
+    dev_defaults(dev_insert(IN_REVERB), p->retp[1], FD_INSP), p->retp[1][RVB_WET] = 1;     /* (its REVERB a new one: the rooms, 780) */
     p->next_id = 1;
     m_ids_fix(p);
 }

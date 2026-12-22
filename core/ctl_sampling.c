@@ -433,9 +433,18 @@ const char *c_par_label(const fd_target *g)
         return w;
     return g->p->label;
 }
+/* a value of a REVERB whose MODE is CLASSIC, on a track or on a strip */
+int c_verb_classic(const fd_target *g)
+{
+    return !g->trig && g->d == dev_insert(IN_REVERB) && (int)lroundf(dev_get(g->track >= 0 && g->track < FD_NT ? g->track : 0, g->dv, RVB_MODE)) == RVM_CLASSIC;
+}
 /* EVIL GENIUS: a chord on a pitch moves by whole octaves, so its DEPTH is worded as the RANGE it is ("UP 2", docs/DEVICES-PLAN.md 5.5) */
 int c_ev_range(const fd_target *g, float v, char *num, char *sp)
 {
+    if (g->p->id == RVB_DECAY && c_verb_classic(g)) {   /* REVERB's CLASSIC has no seconds to show: DECAY as it was worded, a percent (780) */
+        snprintf(num, 16, "%.0f%%", (double)v * 100), snprintf(sp, 64, "Reverb Decay: %.0f%%", (double)v * 100);
+        return 1;
+    }
     if (g->track < 0 || g->track >= FD_NT)              /* a strip's macro (FD_NT + s, 248): no track's to read (258) */
         return 0;
     const fd_track *k = &P.t[g->track];

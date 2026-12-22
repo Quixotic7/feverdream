@@ -39,7 +39,7 @@ said Pages. F M Tone, page 5 of 17, Play
 shot fi46-icons
 pad 29 100              # REVERB marked: its box filled, its icon dark
 pad 29 0
-said Reverb, page 1 of 1, Main
+said Reverb, page 1 of 2, Space
 shot fi47-marked
 tap 51
 cc 52 0

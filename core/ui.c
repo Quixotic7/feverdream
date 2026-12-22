@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "verb.h"
 #include "ctl.h"
 #include "multi.h"
 #include "tone.h"
@@ -1709,7 +1710,7 @@ static void draw_session(gfx *s)
  * its value large, and which of the eight it is. The pictures are made from a device's values by what those values
  * are (their pictograms), so any device with a pair of oscillators, a filter, an envelope, an LFO, a sample or a mix
  * strip gets the picture of it; a page with none of them shows its eight pictograms. */
-enum { BL_NONE, BL_OSC, BL_FILTER, BL_FENV, BL_AENV, BL_LFO, BL_MIX, BL_SAMPLE };
+enum { BL_NONE, BL_OSC, BL_FILTER, BL_FENV, BL_AENV, BL_LFO, BL_MIX, BL_SAMPLE, BL_VERB, BL_N };
 #define TAU 6.2831853f
 
 static const fd_param *dv_par(const fd_dev *d, int picto)   /* the device's value with that pictogram, or 0 */
@@ -1748,6 +1749,14 @@ static int dv_block(const fd_dev *d, int picto)
     default:
         return BL_NONE;
     }
+}
+/* .. by the value itself: REVERB's, whose picture is the room (docs/M0-AUDIT.md 780) */
+static int dv_block_of(const fd_target *g)
+{
+    static const uint8_t ROOM[RVB_NP] = { [RVB_SIZE] = 1, [RVB_DECAY] = 1, [RVB_DAMP] = 1, [RVB_PRE] = 1, [RVB_MODE] = 1, [RVB_BASS] = 1, [RVB_EARLY] = 1, [RVB_DIFFUSE] = 1 };
+    if (g->d == dev_insert(IN_REVERB))
+        return g->p->id < RVB_NP && ROOM[g->p->id] ? BL_VERB : BL_NONE;
+    return dv_block(g->d, g->p->picto);
 }
 /* A value of the target's device by its pictogram, whether its page is shown or not. raw: as its knob has it, in its
  * own numbers. set: the same, 0..1. val: 0..1 as the sound is using it now (modulation and locks move it), where that
@@ -2017,6 +2026,52 @@ static void dv_grey(gfx *s, int x, int y, int w, int h)
             if ((x + i + y + j) & 1)
                 g_set(s, x + i, y + j, 0);
 }
+/* REVERB's room: the sound, PREDELAY's gap, the early reflections, and the tail behind them as DECAY lets it fall. Time is
+ * drawn in close at its start, so the first milliseconds and twelve seconds both show. hand: the value turned (RVB_*), its own part marked */
+static void sc_verb(gfx *s, int x, int y, int w, int h, const fd_target *g, int hand)
+{
+    float v[RVB_NP], sec, pre, sz;
+    fd_target o = *g;
+    int i, k, mode, base = y + h - 2, tall = h - 4, x0 = x + 3, xs, xe;
+#define VX(t) (x0 + (int)lroundf(powf((t) / 12.2f, 0.35f) * (float)(w - 6)))
+#define VT(i) (12.2f * powf((float)((i) - x0) / (float)(w - 6), 1 / 0.35f))
+    for (i = 0; i < RVB_NP; i++)
+        o.p = dev_param(g->d, i), v[i] = o.p ? c_target_get(&o) : 0;
+    mode = (int)lroundf(v[RVB_MODE]), pre = v[RVB_PRE] * 0.2f, sz = 0.6f + 0.9f * v[RVB_SIZE];
+    sec = mode == RVM_CLASSIC ? 0.098f * sz / -log10f(0.72f + 0.265f * v[RVB_DECAY]) : vb_seconds(v[RVB_DECAY]);      /* (CLASSIC's: its combs' mean turn and what each gives back) */
+    xs = VX(pre) + 2, xe = VX(pre + sec);
+    xe = xe > x + w - 3 ? x + w - 3 : xe;
+    g_hl(s, x, base + 1, w, 1);
+    g_fill(s, x0 - 2, base - tall + 1, 2, tall, 1);     /* the sound */
+    for (i = xs; i <= xe; i++) {                        /* the tail: as thick as DIFFUSE makes it */
+        const float dn = (VT(i) - pre) / sec;
+        const int hh = (int)lroundf((1 - dv_clamp(dn, 0, 1)) * (float)tall * 0.8f), thin = mode == RVM_CLASSIC || v[RVB_DIFFUSE] < 0.5f;
+        for (k = 0; k < hh; k++)
+            if (k == hh - 1 || (thin ? ((i + 2 * k) & 3) == 0 : ((i + k) & 1) == 0))
+                g_set(s, i, base - k, 1);
+    }
+    if (mode != RVM_CLASSIC)
+        for (k = 0; k < 6; k++) {                       /* the first reflections, clear of the tail */
+            float lv;
+            const float ms = vb_early(mode, v[RVB_SIZE], k, &lv);
+            const int hh = (int)lroundf(lv * (0.55f + 0.45f * v[RVB_EARLY]) * (v[RVB_EARLY] < 0.5f ? 2 * v[RVB_EARLY] : 1) * (float)tall), at = VX(pre + ms * 0.001f) + 1;
+            if (hh > 2 && at < x + w - 2)
+                g_fill(s, at - 1, base - hh, 3, hh + 1, 0), g_vl(s, at, base - hh, hh + 1, 1);
+        }
+    if ((hand == RVB_DAMP || hand == RVB_BASS) && mode != RVM_CLASSIC) {      /* the highs' own fall, or the lows' */
+        const float end = sec * (hand == RVB_DAMP ? 1 - 0.85f * v[RVB_DAMP] : 0.4f * powf(4, v[RVB_BASS]));
+        for (i = xs; i < x + w - 2; i++) {
+            const float dn = (VT(i) - pre) / end;
+            if (dn > 1)
+                break;
+            g_fill(s, i, base - (int)lroundf((1 - dv_clamp(dn, 0, 1)) * (float)tall * 0.8f) - 1, 1, 3, 1);
+        }
+    }
+    if (hand == RVB_PRE || hand == RVB_DECAY)           /* where the room begins, or where it has gone */
+        g_dash(s, hand == RVB_PRE ? xs : xe, base, hand == RVB_PRE ? xs : xe, y, 2, 2, 1);
+#undef VX
+#undef VT
+}
 /* one picture in its box. hand: the pictogram of the value under the hand, or -1 */
 static void sc_block(gfx *s, int b, int x, int y, int w, int h, const fd_target *g, int hand)
 {
@@ -2028,6 +2083,7 @@ static void sc_block(gfx *s, int b, int x, int y, int w, int h, const fd_target 
     case BL_LFO: sc_lfo(s, x, y, w, h, g); break;
     case BL_MIX: sc_mix(s, x, y, w, h, g); break;
     case BL_SAMPLE: sc_sample(s, x, y, w, h, g, hand); break;
+    case BL_VERB: sc_verb(s, x, y, w, h, g, hand >= 0 ? g->p->id : -1); break;
     default: break;
     }
 }
@@ -2036,10 +2092,10 @@ static void sc_block(gfx *s, int b, int x, int y, int w, int h, const fd_target 
 static int dv_hero(gfx *s)
 {
     fd_target g, base;
-    int bl[2] = { 0, 0 }, cnt[8] = { 0 }, use[8] = { 0 }, n = 0, i, have = 0, level = 0;
+    int bl[2] = { 0, 0 }, cnt[BL_N] = { 0 }, use[BL_N] = { 0 }, n = 0, i, have = 0, level = 0;
     for (i = 0; i < 8; i++)
         if (c_target(i, &g) && !g.trig) {
-            const int b = dv_block(g.d, g.p->picto);
+            const int b = dv_block_of(&g);
             if (!have)
                 base = g, have = 1;
             cnt[b]++;
@@ -2048,7 +2104,7 @@ static int dv_hero(gfx *s)
         }
     for (i = 0; i < 8 && n < 2; i++)
         if (c_target(i, &g) && !g.trig) {
-            const int b = dv_block(g.d, g.p->picto);
+            const int b = dv_block_of(&g);
             if (b && cnt[b] >= 2 && b != bl[0])
                 bl[n++] = b;
         }
@@ -2717,7 +2773,7 @@ static int dv_focus(gfx *s)
             g_tiny(s, ix, 2, idle, 1, 1);
         }
     }
-    b = g.trig ? BL_NONE : dv_block(g.d, g.p->picto);
+    b = g.trig ? BL_NONE : dv_block_of(&g);
     held = c_mac_held(&g);
     if (DV_MFX_SLOT(g.dv) >= 0 && P.t[g.track].mfx[DV_MFX_SLOT(g.dv)] == MZ_HSCOPE && (g.p->id == 0 || g.p->id == 3)) {
         hs_card(s, &g, raw, num, sizeof num);           /* HARMONOSCOPE's FORMAT and HISTORY: the chord, as that value shows it */

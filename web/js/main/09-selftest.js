@@ -3931,6 +3931,26 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     window.fdSelfTest.midiLetResult = out; console.log("MIDI THAT IS LET IN page check", JSON.stringify(out));
     return out;
   },
+  // REVERB's rooms on the page (docs/M0-AUDIT.md 780): a new one is HALL at 2.2 seconds; a room brings its own length, and leaves one set by hand alone; the picture's square drags PREDELAY and EARLY; RELEASE says
+  // why it does nothing; CLASSIC has the old one's seven values, a percent for DECAY and a narrower device. The effect is taken out again. -> fdSelfTest.verb780Result
+  verb780: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, F1 = () => draw(performance.now()), till = async (f) => { for (let i = 0; i < 60 && !f(); i++) await wait(40); await wait(60); F1(); return !!f(); };
+    const t = 2, k = effectKinds().find(([n]) => n === "REVERB")[1]; select(t, 0); await wait(200); const was = tr(t).ins.slice(); send("w_insadd", t, -1, k);
+    out.added = await till(() => tr(t).ins.some((q, i) => q === k && was[i] !== k)); const slot = tr(t).ins.findIndex((q, i) => q === k && was[i] !== k), dv = slot < 2 ? 4 + slot : 8 + slot, P = (i) => ins[slot] && ins[slot].get(i);
+    out.hall = await till(() => P(7) && val(P(7)) === 0 && P(1).text === "2.20 S" && P(4).text === "14 %");
+    out.rooms = CAT.rooms.length === 6 && CAT.rooms.every((r) => r.length === 8 && r.every(([ms, lv]) => ms > 1 && ms < 80 && lv >= 0 && lv <= 1));
+    const wide = () => PANELS.reverbfx.w(dv, ins[slot]); out.wide = wide() === 270;
+    setInt(dv, P(7), 1); out.room = await till(() => val(P(7)) === 1 && P(1).text === "650 MS");
+    setPar(dv, P(1), 0.5); await till(() => Math.abs(P(1).v - 0.5) < 0.001); setInt(dv, P(7), 5); out.kept = await till(() => val(P(7)) === 5) && Math.abs(P(1).v - 0.5) < 0.001;
+    window.fdSelfTest.wellLook(slot); F1(); const sq = hits.find((q) => String(q.tip || "").startsWith("Predelay ")); out.square = !!sq && sq.w === 11;
+    out.release = hits.some((q) => q.par && q.par.id === 14 && /DUCK is at 0/.test(q.tip)); setPar(dv, P(13), 0.5); await till(() => P(13).v > 0.4); out.ducks = hits.some((q) => q.par && q.par.id === 14 && !/does nothing/.test(q.tip));
+    setInt(dv, P(7), 6); await till(() => val(P(7)) === 6); window.fdSelfTest.wellLook(slot); F1(); const has = (i) => hits.find((q) => q.par && q.pdv === dv && q.par.id === i);
+    out.classic = wide() === 198 && [0, 1, 2, 3, 4, 5, 6].every(has) && ![8, 9, 10, 11, 12, 13, 14].some(has) && /50 %/.test(has(1).tip);
+    send("w_insert", t, slot, 0); out.gone = await till(() => tr(t).ins.filter((q) => q === k).length === was.filter((q) => q === k).length); select(1, 0);
+    const want = ["added", "hall", "rooms", "wide", "room", "kept", "square", "release", "ducks", "classic", "gone"]; out.ok = want.every((q) => out[q] === true); out.not = want.filter((q) => out[q] !== true).join();
+    window.fdSelfTest.verb780Result = out; console.log("REVERB'S ROOMS page check", JSON.stringify(out));
+    return out;
+  },
   // The loop as sound (docs/M0-AUDIT.md 732): a WAV file of its frames alone, the same ones a song played from bar 1 has there; echoes of the bars before in it; a muted track not; on an audio track it is laid at the
   // loop's start, chosen, as loud as what it was made from though one side was louder and it goes over full scale, in one undo, on a new track too; called off; the loop moved, the tempo changed and
   // another project opened while it is made; too long; silence. Nothing is saved to this computer: the file is caught. -> fdSelfTest.render732Result
@@ -5933,7 +5953,7 @@ function pix(x, y, w, h) {
 const stKeepNames = ["edit304", "kit305", "rec474", "lock306", "drop309", "smod313", "t456", "u23", "z4", "z5", "p12", "z6", "z3", "p13", "p14",
   "own367", "len4", "loop4", "edge368", "smp382", "clean417", "smp426", "smp429", "smp446", "rec3", "cut2", "land427", "land431", "keys435", "sel430",
   "two447", "land445", "answer1", "link504", "drag1", "drag418", "del419", "paste420", "cut422", "keys423", "loop424", "kit425", "p345", "p678", "z2",
-  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790", "midiLet"];
+  "x2", "x3", "kitname", "inst356", "v456", "w34", "x1", "tab510", "keys511", "loop514", "loop512", "zoom513", "loop523", "items524", "move525", "strips526", "back527", "lanes528", "rec529", "pen530", "loop541", "menu542", "zoom556", "pan557", "colour558", "colour559", "tall560", "sound561", "sess564", "drop565", "top567", "audio574", "render579", "many586", "four588", "rows592", "record593", "other600", "shut605", "audio604", "file606", "safe607", "names608", "keys608", "lost617", "zip634", "fault635", "pinch700", "home701", "edge714", "stop715", "lists730", "render732", "time733", "paste734", "new740", "bend741", "rec742", "whole743", "brack757", "big758", "names762", "strips", "phone792", "sound789", "bend797", "fingers790", "midiLet", "verb780"];
 const stPort = (ask, take, ms = 4000) => new Promise((done) => {      // a message to the engine's thread, and the first answer that take() accepts
   const on = (e) => { const v = take(e.data); if (v !== undefined) { node.port.removeEventListener("message", on); clearTimeout(late); done(v); } };
   const late = setTimeout(() => { node.port.removeEventListener("message", on); done(undefined); }, ms);

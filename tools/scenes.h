@@ -61,6 +61,15 @@ static inline void w_trig_pads(int t, int c, int step, int field, int v)
 #define w_arrloop(a, n) K(FC_ARR_LOOP, -1, -1, -1, a, n, 0, 0)
 #define w_stopall() K(FC_STOP_ALL, -1, -1, -1, 0, 0, 0, 0)
 
+/* return B's REVERB as it was before the rooms (docs/M0-AUDIT.md 780), for the scenes recorded with it */
+static inline void w_oldverb(void)
+{
+    static const float V[8] = { 0.5f, 0.6f, 0.5f, 0.1f, 1, 0, 0, RVM_CLASSIC };
+    int k;
+    for (k = 0; k < 8; k++)
+        w_set(0, DV_RETB, k, V[k]);
+}
+
 static void scene_demo(void)
 {
     w_demo();
@@ -77,6 +86,7 @@ static void scene_everything(void)
     w_new();
     w_bpm(128);
     w_master(0.4f);                                     /* eight full tracks: kept under the ceiling, so levels can be compared */
+    w_oldverb();
     w_play(1);                                          /* running, so a note entered below is not also auditioned */
     w_engine(2, EN_FM, 0);
     w_engine(5, EN_PLUCK, 0);
@@ -148,6 +158,10 @@ static void scene_v1kit(void) { scene_file("tests/fixtures/kitlocks.v1.json"); }
  * is a chorus of the track's own, and must sound as the return did */
 static void scene_v2chorus(void) { scene_file("tests/fixtures/chorus.v2.json"); }
 
+/* REVERB as it was before its rooms (docs/M0-AUDIT.md 780): on two tracks, one set by hand with steps that lock it, and on
+ * return B. Opened now, each is MODE CLASSIC and must sound as it did; recorded by the build before the rooms */
+static void scene_v1reverb(void) { scene_file("tests/fixtures/reverb.v1.json"); }
+
 /* Three audio tracks, one in each of LOOP's ways of playing, and a pulse gate (docs/M0-AUDIT.md 20). The sound is made
  * here: two seconds of four notes, each falling away, with a short burst at the front of each. At 100 beats a minute
  * it is not at its own tempo, so REPITCH lowers it, SLICE leaves gaps and FREE runs out before the bar does. */
@@ -165,6 +179,7 @@ static void scene_audio(void)
     }
     snprintf(blob, 24, "FOUR NOTES");
     w_new();
+    w_oldverb();
     w_bpm(100);
     w_master(0.4f);
     for (t = 1; t <= 3; t++) {
@@ -228,6 +243,7 @@ static const fd_scene FD_SCENES[] = {
     { "v1", scene_v1, 15.0, 0, 0 },                     /* a format 1 project, opened */
     { "v1kit", scene_v1kit, 8.0, 0, 0 },                /* and one with locks on kit steps */
     { "v2chorus", scene_v2chorus, 8.0, 0, 0 },          /* sends to the old third return, become choruses */
+    { "v1reverb", scene_v1reverb, 12.0, 0, 0 },         /* the REVERB from before its rooms */
     { "audio", scene_audio, 12.0, 0, 0 },               /* audio tracks: a bar's wait, then four bars at 100 */
     { "brackish", scene_brackish, 14.0, 0, 0 },         /* a bar's wait, then five bars at 104 */
 };

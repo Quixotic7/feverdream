@@ -590,22 +590,44 @@ function drawDelay(x, y, dv = 6, m = fx[0], last = "RETURN") {       // the echo
   if (ins) return fxGrid(x0, y0, dv, 198, [[FXK(P(0), "TIME", 36), FXK(P(1), "FEEDBK", 36), FXK(P(2), "TONE", 36), FXK(P(3), "WIDTH", 36), FXK(P(4), "DRY/WET", 48)]], c);     // (DRY/WET since part 35: docs/M0-AUDIT.md 233)
   [[0, "TIME"], [1, "FEEDBK"], [2, "TONE"], [3, "WIDTH"], [4, last]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 38, y + 76, l));
 }
-function drawReverb(x, y, dv = 7, m = fx[1], o = 5, last = "RETURN") {      // the room: more dots for a longer tail, wider for a bigger room, thinner at the top when damped
-  const P = (i) => m.get(i - 5 + o), c = tcol(sel.t);
-  if (!P(9)) return;
-  const ins = last === "MIX", x0 = x, y0 = y, PH = ins ? 54 : 64, sy = PH / 64;      // (the insert laid out as docs/mockups/fx/reverb-after.png: the room in a well over two rows)
-  if (ins) { well(x, y, 188, 58); x += 2; y += 2; }
-  const size = P(5).v, dec = P(6).v, damp = P(7).v, pre = Math.round(P(8).v * 30), n = 50 + Math.round(dec * 170), tick = Math.floor(now / 130), loud = Math.min(1, (dv === 7 ? S.state[5] : tr(sel.t).meter) * 2);
+// REVERB (docs/M0-AUDIT.md 780): a drawing of the room its settings make, not a measurement. The sound at the left, PREDELAY's
+// gap, the room's first reflections (the catalog's "rooms", core/verb.c) and the tail behind them, falling as DECAY lets it;
+// how fast the highs and the lows fall as a line each. Time is drawn in close at its start, so 5 ms and 12 s both show
+const RV_CLASSIC = 6, rvOld = (m) => !m.get(7) || val(m.get(7)) === RV_CLASSIC;
+function drawReverb(x, y, dv, m) {
+  const P = (i) => m.get(i), c = showMaster && strip >= 0 ? SCOL[strip] : tcol(sel.t), old = rvOld(m), W = old ? 188 : 260, H = 58;
+  if (!P(6)) return;
+  const size = P(0).v, dec = P(1).v, pre = P(3).v * 0.2, iw = W - 14, x0 = x + 5, base = y + H - 12, tall = H - 17;
+  const sec = old ? 0.098 * (0.6 + 0.9 * size) / -Math.log10(0.72 + 0.265 * dec) : 0.2 * Math.pow(60, dec);      // (CLASSIC's: its combs' mean turn and what each gives back)
+  const X = (t) => x0 + Math.round(Math.pow(Math.min(1, t / 12.2), 0.35) * iw), T = (px) => 12.2 * Math.pow(Math.max(0, px - x0) / iw, 1 / 0.35);
+  const xs = X(pre) + 2, xe = Math.min(X(pre + sec), x0 + iw), hAt = (px, s) => Math.round(Math.max(0, Math.min(1, 1 - (T(px) - pre) / s)) * tall * 0.8), loud = level(), tick = Math.floor(now / 130);
   const rnd = (i) => fr(Math.sin(i * 127.1) * 43758.5453);
-  rect(x + pre, y, 1, PH, GREY);
-  for (let i = 0; i < n; i++) {
-    const u = Math.pow(rnd(i), 1.6 - dec), px = pre + u * (60 + size * 126), spread = 31 * sy * (1 - u * damp * 0.8), py = (PH >> 1) + (rnd(i + 500) * 2 - 1) * spread;
-    if (px > (ins ? 182 : 188) || fr(rnd(i + tick) * 7) < 0.25) continue;                   // a quarter of them out at any moment: it shimmers
-    rect(x + Math.round(px), y + Math.round(py), u < 0.25 ? 2 : 1, u < 0.25 ? 2 : 1, u < 0.1 + loud * 0.5 ? c : u > 0.7 ? GREY : INK);
+  well(x, y, W, H);
+  rect(x0 - 2, base + 1, iw + 4, 1, GREY);
+  for (const [t, l] of [[0.1, "100 MS"], [1, "1 S"], [10, "10 S"]]) { rect(X(t), base + 1, 1, 3, GREY); text(t > 5 ? X(t) - tw(l) - 1 : X(t) + 3, base + 4, l, GREY); }
+  if (xe > xs) {
+    area(xs, base - tall, xe - xs + 1, tall + 1, (u) => hAt(xs + u * (xe - xs), sec) / tall, c);
+    const n = old ? 40 : 30 + Math.round(P(11).v * 130);      // the thicker the DIFFUSE, the more of it there is; a quarter out at any moment: it shimmers
+    for (let i = 0; i < n; i++) {
+      const px = xs + Math.round(rnd(i) * (xe - xs)), h = hAt(px, sec);
+      if (h > 2 && fr(rnd(i + tick) * 7) > 0.25) rect(px, base - 1 - Math.floor(rnd(i + 500) * (h - 2)), 1, 1, rnd(i + 900) < 0.15 + loud ? INK : c);
+    }
   }
-  pad2(x0, y0, ins ? 188 : 190, ins ? 58 : 64, dv, P(6), P(5), "Reverb. Drag across for decay " + P(6).text + ", up and down for size " + P(5).text);
-  if (ins) return fxGrid(x0, y0, dv, 198, [[FXK(P(5), "SIZE"), FXK(P(6), "DECAY"), FXK(P(7), "DAMP"), FXK(P(8), "PREDLY")], [FXK(P(10), "LOCUT"), FXK(P(11), "MOD"), FXK(P(9), "DRY/WET")]], c);
-  [[5, "SIZE"], [6, "DECAY"], [7, "DAMP"], [8, "PREDLY"], [9, last]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 38, y + 76, l));
+  if (!old) {
+    for (const [s, col] of [[sec * 0.4 * Math.pow(4, P(9).v), ACC.warn], [sec * (1 - 0.85 * P(2).v), FX_SKY]])      // the lows, the highs: a dot in two
+      for (let px = xs; px <= x0 + iw && T(px) - pre < s; px += 2) rect(px, base - hAt(px, s), 1, 1, col);
+    const room = ((CAT && CAT.rooms) || [])[val(P(7))] || [], er = P(10).v;
+    for (const [ms, lv] of room) { const h = Math.round(lv * (er < 0.5 ? 2 * er : 1) * (0.55 + 0.45 * er) * tall), px = X(pre + ms * (0.55 + 0.9 * size) / 1000); if (h > 1) { rect(px - 1, base - h, 3, h, WELL); rect(px, base - h, 1, h + 1, INK); } }
+  }
+  rect(x0 - 2, base - tall, 3, tall + 1, loud > 0.05 ? c : INK);      // the sound itself
+  const dp = old ? { ...P(1), text: Math.round(dec * 100) + " %" } : P(1);      // (CLASSIC has no seconds to show: a percent, as it had)
+  pad2(x, y, W, H, dv, P(1), P(0), (old ? "The old reverb. " : "A drawing of the room from its settings. ") + "Drag across for decay " + dp.text + ", up and down for size " + P(0).text);
+  if (!old) grab(X(pre), base - tall + 2, dv, P(3), P(10), X(0.2) - x0, tall, "Predelay " + P(3).text + ", early reflections " + P(10).text + ". Drag across for the gap, up and down for the reflections");
+  if (P(7)) fxListBox(x + W - 60, y + 4, 56, dv, P(7), "MODE", c);
+  if (old) return fxGrid(x, y, dv, 198, [[FXK(P(0), "SIZE"), FXK(dp, "DECAY"), FXK(P(2), "DAMP"), FXK(P(3), "PREDLY")], [FXK(P(5), "LOCUT"), FXK(P(6), "MOD"), FXK(P(4), "DRY/WET")]], c);
+  const K = (i, l, fw = 36) => FXK(P(i), l, fw);
+  fxGrid(x, y, dv, 270, [[K(1, "DECAY"), K(0, "SIZE"), K(3, "PREDLY"), K(5, "LOCUT"), K(8, "HICUT"), K(6, "MOD"), K(4, "DRY/WET", 48)],
+    [K(2, "DAMP"), K(9, "BASS"), K(10, "EARLY"), K(11, "DIFFUS"), K(12, "WIDTH"), K(13, "DUCK"), { ...K(14, "RELEASE", 48), idle: P(13).v < 0.005 ? "DUCK is at 0" : "" }]], c);
 }
 function drawChorus(x, y) {                           // two copies drifting against the straight line of the sound
   const P = (i) => fx[2].get(i), c = tcol(sel.t);
