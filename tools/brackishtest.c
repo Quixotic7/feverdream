@@ -685,7 +685,8 @@ static void t_song(void)
 {
     static const struct { const char *what; int swim; } ROW[] = {       /* swim: 0 begins again, 1 carries on and is calm, 2 carries on, 3 calm (another sound: its creature may be another) */
         { "Play", 0 }, { "Play from the top while playing", 0 }, { "Stop", 1 }, { "a clip launched", 1 }, { "a scene launched", 1 }, { "FOLLOW", 1 }, { "an item on the timeline begins", 1 },
-        { "the timeline's loop comes round", 1 }, { "one of its 17 presets", 3 }, { "the project's undo of the track", 3 }, { "a preset from the library", 2 }, { "another instrument, and back", 0 }, { "another project", 0 } };
+        { "the timeline's loop comes round", 1 }, { "one of its 17 presets", 3 }, { "the project's undo of the track", 3 }, { "a preset from the library", 2 }, { "another instrument, and back", 0 }, { "another project", 0 },
+        { "NUDGE by hand", 2 }, { "DICE by hand", 2 }, { "UNDO by hand", 2 }, { "KEEP by hand", 2 } };
     char bad[500] = "";
     int i, n = 0, wrong = 0;
     size_t len;
@@ -727,6 +728,9 @@ static void t_song(void)
         }
         case 11: w_engine(T, EN_FM, 0), roll(0.01), w_engine(T, EN_BRACKISH, 14); break;
         case 12: txt = st_to_text(&P, &len), keeps &= full(FC_PROJECT_LOAD, 0, -1, -1, -1, 0, 0, 0, 0, txt, (int)len) != -1000, free(txt); break;
+        case 13: case 14: keeps &= C(FC_INST_ACT, T, -1, i - 12, 77, 0, 0) >= 0; break;
+        case 15: w_set(T, DV_SOUND, BK_RUB, 0.31f), roll(0.01), keeps &= over() && C(FC_INST_ACT, T, -1, BKA_UNDO, 0, 0, 0) == 1 && !memcmp(own, k()->synth, sizeof own); break;
+        case 16: keeps &= C(FC_INST_ACT, T, -1, BKA_KEEP, 0, 0, 0) == 1 && memcmp(own, k()->synth, sizeof own); break;
         }
         roll(i == 0 || i == 1 ? 0.004 : 0.02);
         if (i < 2) {                                    /* (its first step throws at once: that is the throw, and the only one) */
@@ -851,6 +855,145 @@ static void t_again(void)
     snprintf(d, sizeof d, "eight seconds of three BRACKISHes with everything a step can do: opened and played, twice: %s; stopped until silent and played again, twice: %s", h[0] == h[1] ? "the same" : "DIFFERS", h[3] == h[2] ? "the same" : "DIFFERS");
     ok("a song with it plays the same bits twice", h[0] == h[1] && h[2] == h[3], d);
 }
+/* ---- by hand (docs/M0-AUDIT.md 756): DICE, NUDGE, UNDO, KEEP and the 60 steps UNDO has */
+static int hand_does(int act, int b) { return C(FC_INST_ACT, T, -1, act, b, 0, 0); }
+static int undos(void) { return (int)pic(BK_SLOT, 0)[BKV_UNDO]; }
+static void turn_to(int id, float v) { w_set(T, DV_SOUND, id, v); }
+static const float *tank(int i) { return pic(BK_SLOT_ALL, 0) + i * BK_VTANK; }
+static int held_n(void) { int i, n = 0; for (i = 0; i < BK_NT; i++) n += tank(i)[BKT_HELD] > 0; return n; }
+static float peak_in(double seconds) { float p = 0; long i, n = (long)(seconds * FD_SR / 128); int q; for (i = 0; i < n; i++) { const float *o = w_render(128); for (q = 0; q < 256; q++) p = fmaxf(p, fabsf(o[q])); } return p; }
+typedef struct { float v[BK_NP]; int16_t b[2]; int preset; char name[12], said[24]; } was_t;
+static was_t now_is(void) { was_t w; memset(&w, 0, sizeof w); memcpy(w.v, k()->synth, sizeof w.v), memcpy(w.b, k()->sblob, sizeof w.b), w.preset = k()->preset, snprintf(w.name, sizeof w.name, "%s", k()->dname), snprintf(w.said, sizeof w.said, "%s", title()); return w; }
+static int is_it(const was_t *a) { const was_t b = now_is(); return !memcmp(a->v, b.v, sizeof b.v) && a->b[0] == b.b[0] && a->b[1] == b.b[1] && a->preset == b.preset && !strcmp(a->name, b.name) && !strcmp(a->said, b.said); }
+static const char POND[] = "{\"feverdream-preset\":1,\"name\":\"POND\",\"device\":{\"type\":45,\"ver\":1,\"p\":{\"0\":0.7000,\"24\":3}}}";
+static void t_hand(void)
+{
+    float v[BK_NP], was[BK_NP];
+    int i, side, moved, zero, n0, good, odd = 0, any = 0, last = -1, keep0;
+    char a[24], b[24], c[24], e[24];
+    /* each does what 1.4 says */
+    w_new(), w_engine(T, EN_BRACKISH, 6), w_set(T, DV_SOUND, BK_ONHIT, BKA_NUDGE), roll(0.05);
+    side = hand_does(BKA_DICE, 417), bk_throw(417, v), v[BK_ONHIT] = BKA_NUDGE, good = side == 417 && !memcmp(v, k()->synth, sizeof v) && k()->sblob[0] == 418 && !k()->sblob[1], snprintf(a, sizeof a, "%s", title());
+    zero = hand_does(BKA_DICE, 0), good &= zero == 0 && k()->sblob[0] == 1 && undos() == 2, snprintf(e, sizeof e, "%s", title()), hand_does(BKA_UNDO, 0);
+    moved = hand_does(BKA_NUDGE, 88), i = bk_nudge(v, 88), good &= moved == i && moved > 0 && !memcmp(v, k()->synth, sizeof v) && k()->sblob[0] == 418 && k()->sblob[1] == 1, snprintf(b, sizeof b, "%s", title());
+    keep0 = hand_does(BKA_KEEP, 0), good &= keep0 == 0 && undos() == 2;
+    good &= hand_does(BKA_UNDO, 0) == 1 && k()->sblob[1] == 0 && hand_does(BKA_UNDO, 0) == 1 && k()->sblob[0] == 0 && hand_does(BKA_UNDO, 0) == 0 && k()->synth[BK_ONHIT] == BKA_NUDGE;
+    snprintf(c, sizeof c, "%s", title());
+    for (i = 0; i < 40; i++)
+        roll(0.031), side = hand_does(BKA_DICE, -1), odd += side < 0 || side >= BK_SIDES, any += side != last, last = side;
+    snprintf(d, sizeof d, "side 417 is %s, side 0 %s, nudge 88 moved %d: %s, twice back %s; forty sides it picked itself: %d the same as the one before, %d no side", a, e, moved, b, c, 40 - any, odd);
+    ok("DICE, NUDGE and UNDO by hand: the mockup's numbers, ON HIT left as it is, nothing to do is 0", good && !odd && any >= 39 && !strcmp(a, "DICE 417") && !strcmp(e, "DICE 0") && !strcmp(b, "DICE 417 +1") && !strcmp(c, bk_preset_name(6)), d);
+    /* KEEP, and NUDGE of what a step threw */
+    swim(), C(FC_LAUNCH, T, 0, 1, 0, 0, 0), w_play(1), roll(0.4 * BAR);
+    bk_throw(side = over() ? (int)pic(BK_SLOT, 0)[BKV_SIDE] - 1 : 0, v), v[BK_ONHIT] = k()->synth[BK_ONHIT], memcpy(was, k()->synth, sizeof was);
+    good = over() && side == drawn(0) && hand_does(BKA_KEEP, 0) == 1 && !memcmp(v, k()->synth, sizeof v) && !over() && k()->sblob[0] == side + 1 && hand_does(BKA_KEEP, 0) == 0, snprintf(a, sizeof a, "%s", title());
+    good &= hand_does(BKA_UNDO, 0) == 1 && !memcmp(was, k()->synth, sizeof was);
+    roll(0.9 * BAR), n0 = over();
+    bk_throw((int)pic(BK_SLOT, 0)[BKV_SIDE] - 1, v), v[BK_ONHIT] = k()->synth[BK_ONHIT], good &= n0 && nudges() == 0 && hand_does(BKA_NUDGE, 5) == bk_nudge(v, 5) && !memcmp(v, k()->synth, sizeof v) && k()->sblob[1] == 1 && !over(), snprintf(b, sizeof b, "%s", title());
+    snprintf(d, sizeof d, "kept %s; the next throw nudged: %s", a, b);
+    ok("KEEP makes what a step threw the player's own, and NUDGE goes on from it", good, d);
+    /* a nudge on the player's own, named, kept: its name stays */
+    swim(), full(FC_PRESET_LOAD, 0, T, -1, -1, 0, 0, 0, 0, POND, (int)sizeof POND - 1), w_lock(T, 0, 0, BK_ONHIT, BKA_NUDGE), C(FC_PARAM_UNLOCK, T, 0, BK_ONHIT, 8, (int)k()->id_src, 0), C(FC_LAUNCH, T, 0, 1, 0, 0, 0), w_play(1), roll(1.4 * BAR);
+    bk_title(T, 1, a, sizeof a), good = hand_does(BKA_KEEP, 0) == 1, snprintf(b, sizeof b, "%s", title()), hand_does(BKA_DICE, 3), snprintf(c, sizeof c, "%s", title()), w_play(0);
+    snprintf(d, sizeof d, "heard %s, kept %s, the dice then %s", a, b, c);
+    ok("a named sound nudged and kept keeps its name", good && !strcmp(a, "POND +2") && !strcmp(b, a) && !strcmp(c, "DICE 3"), d);
+}
+/* no note is let go; what rings with no step's locks is the new sound at once */
+static int plain(int side) { float v[BK_NP]; for (;; side++) { bk_throw(side %= BK_SIDES, v); if (v[BK_RIPPLE] == 0) return side; } }       /* the next side that ripples nothing: one tank struck is one tank */
+static float since(void) { const float *v = pic(BK_SLOT, 0); return v[BKV_TANKS + BK_VBRIEF * (int)v[BKV_FRONT] + 4]; }
+static void t_rings(void)
+{
+    float v[BK_NP], was = -1, p1, p2, p3, p4, p5;
+    int h0, h1, h2, h3, h4, did0, nn, i, good = 1, again;
+    swim(), w_set(T, DV_SOUND, BK_RIPPLE, 0), w_set(T, DV_SOUND, BK_SHAPE, 0.1f);
+    C(FC_PAD, T, -1, 60, 100, 0, 0), C(FC_PAD, T, -1, 64, 100, 0, 0), roll(0.1), h0 = held_n();
+    for (i = 0; i < BK_NT; i++)
+        was = tank(i)[BKT_HELD] > 0 ? tank(i)[BKT_SHAPE] : was;
+    hand_does(BKA_DICE, 88), bk_throw(88, v), roll(0.01), h1 = held_n();
+    for (i = 0; i < BK_NT; i++)
+        if (tank(i)[BKT_HELD] > 0)
+            good &= fabsf(tank(i)[BKT_SHAPE] - v[BK_SHAPE]) < 1e-6f && fabsf(tank(i)[BKT_WATER] - v[BK_WATER]) < 1e-6f;
+    snprintf(d, sizeof d, "two tanks held before %d, after %d; their shape %.2f, then %s", h0, h1, (double)was, good ? "the side's" : "ANOTHER");
+    ok("the dice let no note go, and what rings rings on as the new sound", h0 == 2 && h1 == 2 && good && fabsf(was - 0.1f) < 1e-6f, d);
+    /* the dice are heard: once, the tank struck last, 260 ms, with nothing playing and no tank held. No note */
+    w_new(), w_engine(T, EN_BRACKISH, 0), w_set(T, DV_SOUND, BK_ONHIT, BKA_DICE), roll(0.1);
+    C(FC_PAD, T, -1, 67, 90, 0, 0), roll(0.1), C(FC_PAD, T, -1, 67, 0, 0, 0), roll(7), did0 = did(), nn = k()->clip[0].nn;
+    p1 = peak_in(0.05), hand_does(BKA_DICE, plain(88)), p2 = peak_in(0.1), h2 = held_n(), good = tank((int)pic(BK_SLOT, 0)[BKV_FRONT])[BKT_NOTE] == 67, roll(0.14), h3 = held_n(), roll(0.04), h4 = held_n();
+    hand_does(BKA_DICE, plain(200)), roll(0.05), hand_does(BKA_DICE, plain(300)), roll(0.01), again = since() < 0.02f && held_n() == 1;     /* (thrown again before it was let go: struck again) */
+    roll(7), hand_does(BKA_NUDGE, 4), p3 = peak_in(0.1), hand_does(BKA_UNDO, 0), p4 = peak_in(0.1);
+    good &= did() == did0 && k()->clip[0].nn == nn;
+    w_set(T, DV_SOUND, BK_ONHIT, BKA_OFF), C(FC_PAD, T, -1, 67, 100, 0, 0), roll(0.3), i = held_n(), hand_does(BKA_DICE, plain(400)), roll(0.01), p5 = since(), C(FC_PAD, T, -1, 67, 0, 0, 0);
+    good &= p5 > 0.25f && i == 1;
+    snprintf(d, sizeof d, "silent %.4f, then %.3f; tanks held %d, %d after 240 ms, %d after 280 ms; twice at once: %s; NUDGE %.4f and UNDO %.4f; with a tank held it was struck %.2f s ago; thrown by it %d, notes written %d", (double)p1, (double)p2, h2, h3, h4, again ? "struck again" : "NOT", (double)p3, (double)p4, (double)p5, did() - did0, k()->clip[0].nn - nn);
+    ok("with the song stopped the dice are heard: the tank struck last, once, for 260 ms, and it is no note", good && again && p1 < 1e-4f && p2 > 0.01f && h2 == 1 && h3 == 1 && h4 == 0 && p3 < 1e-4f && p4 < 1e-4f, d);
+    roll(7), w_play(1), roll(0.01), hand_does(BKA_DICE, 92), roll(0.05), i = held_n(), w_play(0);
+    snprintf(d, sizeof d, "%d tanks struck", i);
+    ok("and not while it plays", i == 0, d);
+}
+/* sixty steps back, to the bit; and the project's undo takes each back in one */
+static void t_back(void)
+{
+    static was_t w[80];
+    static const char *const KIND[] = { "DICE", "NUDGE", "a preset of its own", "a preset from the library", "a turn", "KEEP" };
+    int i, n = 0, seen = 0, right = 0, counts = 1, ends, kinds[6] = { 0 }, one = 1, redo = 1;
+    char bad[200] = "";
+    swim(), C(FC_LAUNCH, T, 0, 1, 0, 0, 0), roll(0.05);
+    for (i = 0; n < 70; i++) {
+        const int what = i % 6;
+        was_t before = now_is(), after;
+        int did_it = 1;
+        if (what == 0) hand_does(BKA_DICE, (i * 331 + 88) % BK_SIDES);
+        else if (what == 1) hand_does(BKA_NUDGE, i * 7919);
+        else if (what == 2) w_engine(T, EN_BRACKISH, i % 17);
+        else if (what == 3) full(FC_PRESET_LOAD, 0, T, -1, -1, 0, 0, 0, 0, POND, (int)sizeof POND - 1);
+        else if (what == 4) turn_to(BK_SHAPE, 0.011f * (float)i);
+        else w_play(1), roll(0.1), before = now_is(), did_it = hand_does(BKA_KEEP, 0), w_play(0);
+        if (!did_it) { snprintf(bad, sizeof bad, "; %s did nothing", KIND[what]); break; }
+        roll(0.01), w[n++] = before, kinds[what]++;
+        after = now_is();
+        if (what != 4) { /* the project's undo, and its redo: each in one */
+            C(FC_UNDO, -1, -1, 0, 0, 0, 0), one &= is_it(&before);
+            if (!one && !bad[0]) { const was_t q = now_is(); snprintf(bad, sizeof bad, "; the project's undo of %s: %s, not %s", KIND[what], q.said, before.said); }
+            C(FC_UNDO, -1, -1, 1, 0, 0, 0), redo &= is_it(&after);
+        }
+    }
+    snprintf(d, sizeof d, "%d DICE, %d NUDGEs, %d and %d presets, %d turns, %d KEEPs: undone %s, redone %s%s", kinds[0], kinds[1], kinds[2], kinds[3], kinds[4], kinds[5], one ? "to the bit" : "NOT", redo ? "to the bit" : "NOT", bad);
+    ok("the project's undo takes each back in one, its name too", one && redo && !bad[0], d);
+    bad[0] = 0;
+    /* its own: a sound met again in a row is passed over, so the steps are gone back through by what they are */
+    for (i = n - 1; i >= 0 && undos() > 0; ) {
+        const int left = undos();
+        hand_does(BKA_UNDO, 0), counts &= undos() == left - 1, seen++;
+        while (i >= 0 && !is_it(&w[i])) i--;
+        right += i >= 0;
+    }
+    ends = hand_does(BKA_UNDO, 0);
+    snprintf(d, sizeof d, "after %d changes %d steps back, %d of them one of the sounds before to the bit, in order; the count %s; one more: %d", n, seen, right, counts ? "goes down one at a time" : "IS WRONG", ends);
+    ok("UNDO goes sixty steps back, to the bit", n >= 70 && seen == BK_NPAST && right == seen && counts && ends == 0, d);
+}
+static void t_turns(void)
+{
+    int a, b, c, e, f, g, h, i, copy, gone, other, moves;
+    float was;
+    uint32_t me;
+    w_new(), w_engine(T, EN_BRACKISH, 0), w_toggle(T, 0, 0, 60), roll(1), me = k()->id_src;
+    for (i = 1; i <= 20; i++) turn_to(BK_SHAPE, 0.3f + 0.01f * (float)i), roll(0.1);
+    a = undos();                                        /* one */
+    roll(0.7), turn_to(BK_SHAPE, 0.9f), b = undos();    /* two */
+    for (i = 1; i <= 10; i++) turn_to(BK_SHAPE, 0.5f + 0.01f * (float)i), turn_to(BK_WATER, 0.5f + 0.01f * (float)i), roll(0.05);
+    c = undos();                                        /* three: the water's; the shape's turn goes on */
+    roll(1), turn_to(BK_WATER, k()->synth[BK_WATER]), turn_to(BK_ONHIT, BKA_DICE), turn_to(BK_ONHIT, BKA_OFF), e = undos();      /* neither is one */
+    w_lock(T, 0, 0, BK_SHAPE, 0.2f), f = undos();       /* on a step: none */
+    C(FC_LAUNCH, T, 0, 1, 0, 0, 0), C(FC_RECORD, -1, -1, 1, 0, 0, 0), w_play(1), roll(0.7), turn_to(BK_SHAPE, 0.33f), roll(0.7), turn_to(BK_SHAPE, 0.35f), C(FC_LOCK_REC_END, -1, -1, 0, 0, 0, 0), w_play(0);
+    C(FC_ARR_PUT, T, -1, 0, 8, 0, 0), w_arrmode(1), P.rlanes = 1, w_play(1), roll(0.7), turn_to(BK_SHAPE, 0.37f), roll(0.7), C(FC_LOCK_REC_END, -1, -1, 0, 0, 0, 0), w_play(0), C(FC_RECORD, -1, -1, 0, 0, 0, 0), P.rlanes = 0, roll(0.1), g = undos();
+    C(FC_MAP, T, -1, BK_SHAPE, 2, (int)me, 0.5f), C(FC_MACRO, T, -1, 0, 0, 0, 0.4f), roll(1), was = k()->synth[BK_SHAPE], C(FC_MACRO, T, -1, 0, 0, 0, 0.8f), roll(0.1), h = undos(), moves = k()->synth[BK_SHAPE] != was;
+    w_new(), w_engine(T, EN_BRACKISH, 0), roll(0.1), hand_does(BKA_DICE, 1), hand_does(BKA_DICE, 2);
+    C(FC_TRACK_COPY, 2, -1, T, 0, 0, 0), roll(0.1), copy = (int)(x_fx_view(2, BK_SLOT, 0) + 1)[BKV_UNDO] * 10 + undos();
+    w_engine(T, EN_FM, 0), roll(0.1), C(FC_UNDO, -1, -1, 0, 0, 0, 0), roll(0.1), gone = k()->engine == EN_BRACKISH ? undos() : -1;
+    { char *txt; size_t len; hand_does(BKA_DICE, 3), txt = st_to_text(&P, &len), other = undos() * 10, full(FC_PROJECT_LOAD, 0, -1, -1, -1, 0, 0, 0, 0, txt, (int)len), roll(0.1), other += undos(), free(txt); }
+    snprintf(d, sizeof d, "twenty moves of one turn: %d; again after 700 ms: %d; two values turned together: %d; to where it is, and ON HIT: %d; on a step: %d; written into steps and into lanes: %d; by a macro: %d%s. A copy of the track has %d and leaves %d; after another instrument %d, another project %d", a, b, c, e, f, g, h, moves ? "" : " (IT MOVED NOTHING)", copy / 10, copy % 10, gone, other % 10);
+    ok("a turn by hand is one step, and nothing else is", a == 1 && b == 2 && c == 3 && e == 3 && f == 3 && g == 3 && h == 3 && moves && copy == 2 && gone == 0 && other == 10, d);
+}
 static void wav_head(FILE *f, long frames) { const uint32_t bytes = (uint32_t)(frames * 4), h[11] = { 0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 0x00020001, FD_SR, FD_SR * 4, 0x00100004, 0x61746164, bytes }; fwrite(h, 4, 11, f); }
 static float wav_block(FILE *f)                         /* 128 frames more of what is played, 16 bits; their peak */
 {
@@ -923,6 +1066,7 @@ int main(int argc, char **argv)
         g_dir = argv[1], t_words(), t_dice();
     t_file(), t_name(), t_layout(), t_views(), t_act(), t_onhit();
     t_song(), t_throws(), t_line(), t_kept(), t_again();
+    t_hand(), t_rings(), t_back(), t_turns();
     t_size(), t_tune(), t_bits(), t_stop();
     t_random(1, "ten minutes of any notes, values, locks and presets: no broken number, nothing over 1, no click"), t_random(1015568748, "ten minutes of others");
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);

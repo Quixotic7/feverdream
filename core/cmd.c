@@ -1790,6 +1790,7 @@ int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, f
     return i;
 }
 
+static int g_putback;                                   /* a value is being put back where the recording found it: no turn of a hand (756) */
 static void rl_end(void)
 {
     int i;
@@ -1808,7 +1809,9 @@ static void rl_end(void)
             g_rl[i].on = 0;
             q.op = FC_PARAM_SET, q.flags = FD_CF_CONT, q.t = g_rl[i].t, q.c = -1, q.dv = -1, q.pad = -1;
             q.a = g_rl[i].param, q.b = -2, q.d = (int32_t)g_rl[i].inst, q.v = g_rl[i].base;
+            g_putback = 1;
             apply(&q, 0, 0, &rr);                       /* (a device that has gone since is refused, and that is all) */
+            g_putback = 0;
         }
 }
 void fd_rec_off(void) { rl_end(); }
@@ -3716,6 +3719,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             else if (!chain)                            /* (a rack onto a track made a synth's for it is LOAD RACK's one step, the track kept above: a PRESET step
                                                          *  too was a second undo that wrote a synth's chain over the kit, docs/M0-AUDIT.md 159) */
                 u_push_chain("PRESET", t);
+            if (!chain && ty->kind == EN_BRACKISH)
+                bk_keep(t);                             /* (a step of its own history too, 756) */
             if (ty->kind != P.t[t].engine)
                 d_all_off(t);                           /* another instrument: nothing of the old one is left ringing */
             else
@@ -5056,6 +5061,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                     dev_set(t, dv, SC_TIME, (float)b[SCB_TIME2] / 30000.0f);
                     b[SCB_TIME2] = (int16_t)(now * 30000.0f + 0.5f);
                 }
+                if (dv == DV_SOUND && !g_putback && !(k->b == -1 && c < 0 && lanes_rec(t)))   /* (turned, and not into a lane: a step of a BRACKISH's own history, 756) */
+                    bk_turn(t, k->a, v);
                 if (dv == DV_SOUND && tr->type == TY_AUDIO)     /* (the clip's own: 574; and a step of undo, as its notes' are: 589) */
                     edit(k, t, tr->clip_sel % FD_NCA);
                 dev_set(t, dv, k->a, v);
@@ -5073,7 +5080,18 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No such thing to do to it");
         if (k->b >= (k->a == BKA_DICE ? BK_SIDES : BK_SEEDS))
             return refuse(r, k->a == BKA_DICE ? "The dice have 1024 sides, 0 to 1023" : "A nudge is 0 to 999999");
-        r->result = 0;                                  /* (nothing to do as yet: it is silent) */
+        {                                               /* (756) */
+            static const char *const WHAT[] = { "NUDGE", "DICE", "UNDO SOUND", "KEEP" };
+            bk_sound to;
+            const int did = bk_change(t, k->a, k->b, &to);
+            r->result = did;
+            if (did <= 0 && k->a != BKA_DICE)           /* (the dice have a side 0) */
+                break;
+            u_push_chain(WHAT[k->a - BKA_NUDGE], t);
+            bk_change_to(t, k->a, &to);
+            m_mac_apply(&P, t, -1);                     /* what the track's macros hold stays where they hold it (review A4) */
+            touch_track(t);
+        }
         break;
     case FC_LANE_MODE: {
         fd_clip *cl = SXCL(t, c);                       /* (a strip's too, 266) */
@@ -5112,6 +5130,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse_code(r, FD_E_NO_ROOM, NO_ROOM);
         d_all_off(t);
         u_push_chain("INSTRUMENT", t);
+        if (k->a == EN_BRACKISH)
+            bk_keep(t);                                 /* (one of its own presets: a step of its own history too, 756) */
         {
             const int was = P.t[t].engine;
             m_engine_set(&P.t[t], k->a, k->b);

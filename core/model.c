@@ -2564,6 +2564,8 @@ static void chain_take(const fd_track *k, fd_chain *o)
     o->path[0] = o->dname[0] = 0;
     if (k->type == TY_SYNTH && (k->engine == EN_MULTI || k->engine == EN_ELASTI))
         memcpy(o->path, k->slot[0].path, sizeof o->path), memcpy(o->dname, k->dname, sizeof o->dname);
+    if (k->type == TY_SYNTH && k->engine == EN_BRACKISH)
+        memcpy(o->dname, k->dname, sizeof o->dname);    /* (the dice take a BRACKISH's own name off it, and the undo gives it back: 756) */
     o->nzone = 0;
     if (k->type == TY_SYNTH && k->engine == EN_ZONES) {
         int i;
@@ -2615,6 +2617,8 @@ static void chain_put(fd_track *k, const fd_chain *o)
     memcpy(k->mod, o->mod, sizeof o->mod), memcpy(k->modp, o->modp, sizeof o->modp), memcpy(k->id_mod, o->id_mod, sizeof o->id_mod), k->modoff = o->modoff;
     if (k->type == TY_SYNTH && (o->engine == EN_MULTI || o->engine == EN_ELASTI))
         memcpy(k->slot[0].path, o->path, sizeof o->path), memcpy(k->dname, o->dname, sizeof o->dname);
+    if (k->type == TY_SYNTH && o->engine == EN_BRACKISH)
+        memcpy(k->dname, o->dname, sizeof o->dname);
     if (k->type == TY_SYNTH && o->engine == EN_ELASTI) {
         int i;
         for (i = 1; i < FD_NZONE; i++)

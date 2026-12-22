@@ -286,7 +286,7 @@ typedef struct { float v[BK_NP]; int side, nudges; uint32_t bid; } thrown_t;
 typedef struct {
     int track;                                          /* t + 1 */
     int place;                                          /* where the next strike lands, 1..100 across the tank; 0 not said */
-    int ready, playing, was, loose, last;
+    int ready, playing, was, loose, last, dared;        /* (dared: the dice were thrown by hand, and are heard if nothing plays) */
     double sr, bpm, beats, anchor, now, acted, actAt, press, lv, cf, fl;       /* (cf, fl: what the crack and the wash are smoothed by) */
     int hasact, at, seed;
     int home[NT], hkey, scale;                          /* the eight tanks' own notes; the scale, a bit a note of the twelve, 0 none */
@@ -413,6 +413,16 @@ static double place_of(const brack_t *z)                /* where the song is, in
     const int t = z->track - 1;
     return t >= 0 && (P.afol >> t & 1) && q_arr_pos(&pos) ? (double)pos / 4 : z->beats;
 }
+static int in_hand(const brack_t *z)                    /* a tank is held, by more than a ripple or the dice's own strike, which let go by themselves */
+{
+    int i, k, n = 0;
+    for (i = 0; i < NT; i++) {
+        for (k = 0; k < z->noff && !(z->offs[k].i == i && z->offs[k].n == z->T[i].count); k++)
+            ;
+        n += z->T[i].held && k == z->noff;
+    }
+    return n;
+}
 void bk_own(int t) { if (BST[t & (FD_NT - 1)]) own(BST[t & (FD_NT - 1)], 0); }
 static void act(brack_t *z, int k)                      /* ON HIT: the sound nudged, the dice thrown, or one of those taken back. It lies over the player's own values and never changes them */
 {
@@ -507,13 +517,16 @@ static void begin(brack_t *z)
 }
 
 void bk_bind(void *state, int t) { brack_t *z = state; z->track = t + 1; BST[t & (FD_NT - 1)] = z; }
+static struct { uint32_t id; int n; uint64_t at[BK_NP]; bk_sound s[BK_NPAST]; } PAST[FD_NT];      /* (at: when a value was turned last, and one; 0 not since anything else was kept) */
+static void past_sweep(void);
 void bk_unbind(void *state)                             /* (another instrument now: the picture no longer reads this one) */
 {
     const brack_t *z = state;
     if (z->track && BST[(z->track - 1) & (FD_NT - 1)] == z)
         BST[(z->track - 1) & (FD_NT - 1)] = 0;
+    past_sweep();                                       /* (and its history goes with it) */
 }
-void bk_forget(void) { memset(BST, 0, sizeof BST); }    /* the engine begun again: every state is freed */
+void bk_forget(void) { memset(BST, 0, sizeof BST), memset(PAST, 0, sizeof PAST); }    /* the engine begun again: every state is freed */
 void bk_fresh(void)
 {
     int t;
@@ -522,6 +535,7 @@ void bk_fresh(void)
             const int track = BST[t]->track;
             memset(BST[t], 0, sizeof *BST[t]), BST[t]->track = track;
         }
+    memset(PAST, 0, sizeof PAST);
 }
 void bk_place_at(int t, int place) { brack_t *z = BST[t & (FD_NT - 1)]; if (z) z->place = place < 0 ? 0 : place > 100 ? 100 : place; }
 static int is_brackish(int t) { return t >= 0 && t < FD_NT && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_BRACKISH; }
@@ -2013,11 +2027,23 @@ static void bk_lockw(void *state, const uint32_t *bits, const float *lockv)     
     if (z->ready && locks_in(bits, lockv, w, z->plock))
         z->plockw[0] |= w[0], z->plockw[1] |= w[1];
 }
+static void show(brack_t *z)                            /* the dice thrown by hand, nothing playing and no tank held: the tank struck last is struck once, and let go after 260 ms. No note: nothing records it, no ON HIT */
+{
+    tank_t *T = &z->T[z->last];
+    z->dared = 0;
+    if (z->playing || in_hand(z) || z->noff >= NLATER)
+        return;
+    over(z, T, 0, T->lock, heard(z), heard_id(z));
+    T->held = 1, T->ghost = 0, tap(z, T, 100 / 127.0, 0.5);
+    z->offs[z->noff].t = z->now + 0.26 * z->sr, z->offs[z->noff].i = z->last, z->offs[z->noff++].n = T->count;
+}
 static int bk_run(void *state, const fd_inctx *x, float *l, float *r, int n)
 {
     brack_t *z = state;
     int i, live = 0;
     enter(z, x);
+    if (z->dared)
+        show(z);
     for (i = 0; i < n; i++) {
         if (z->at >= TICK)
             tick(z), z->at = 0;
@@ -2061,6 +2087,148 @@ void bk_title(int t, int heard, char *out, int cap)
     else n = snprintf(out, (size_t)cap, "%s", bk_preset_name(k->preset));
     if (more > 0 && n >= 0 && n < cap)
         snprintf(out + n, (size_t)(cap - n), " +%d", more);
+}
+
+/* ------------------------------------------------------------------ the hand's: NUDGE, DICE, UNDO, KEEP and its own history (docs/M0-AUDIT.md 756)
+ * The history is the project side's and only commands write it: by the instrument's id, so it goes where its track goes.
+ * In memory alone: no project has it. Another instrument, another project: forgotten */
+static void as_is(const fd_track *k, bk_sound *s)       /* what a track's is now */
+{
+    memset(s, 0, sizeof *s);
+    memcpy(s->v, k->synth, sizeof s->v), memcpy(s->blob, k->sblob, sizeof s->blob), s->preset = k->preset, memcpy(s->name, k->dname, sizeof s->name);
+}
+static int alike(const bk_sound *a, const bk_sound *b)  /* the same sound, whatever it is called. (ON HIT is the player's setting, and no part of it) */
+{
+    int i;
+    for (i = 0; i < BK_NP && (i == BK_ONHIT || a->v[i] == b->v[i]); i++)
+        ;
+    return i == BK_NP;
+}
+static void past_sweep(void)                            /* what is no track's any more is forgotten */
+{
+    int i, t;
+    for (i = 0; i < FD_NT; i++) {
+        for (t = 0; t < FD_NT && !(PAST[i].id && is_brackish(t) && P.t[t].id_src == PAST[i].id); t++)
+            ;
+        if (t == FD_NT)
+            PAST[i].id = 0, PAST[i].n = 0;
+    }
+}
+static int past_of(int t)                               /* the history of track t's, -1: it has none yet */
+{
+    int i;
+    for (i = 0; i < FD_NT && !(P.t[t].id_src && PAST[i].id == P.t[t].id_src); i++)
+        ;
+    return i < FD_NT ? i : -1;
+}
+static void past_add(int t)
+{
+    int h = past_of(t);
+    bk_sound now;
+    if (h < 0) {
+        past_sweep();
+        for (h = 0; h < FD_NT - 1 && PAST[h].id; h++)   /* (eight tracks, eight places, and this one has none: one is free) */
+            ;
+        memset(&PAST[h], 0, sizeof PAST[h]), PAST[h].id = P.t[t].id_src;
+    }
+    as_is(&P.t[t], &now);
+    if (PAST[h].n && !memcmp(&PAST[h].s[PAST[h].n - 1], &now, sizeof now))
+        return;
+    if (PAST[h].n == BK_NPAST)
+        memmove(PAST[h].s, PAST[h].s + 1, sizeof PAST[h].s[0] * (BK_NPAST - 1)), PAST[h].n--;
+    PAST[h].s[PAST[h].n++] = now;
+}
+void bk_keep(int t)
+{
+    int h;
+    if (!is_brackish(t))
+        return;
+    past_add(t), h = past_of(t);
+    if (h >= 0)
+        memset(PAST[h].at, 0, sizeof PAST[h].at);
+}
+void bk_turn(int t, int id, float v)
+{
+    const uint64_t now = d_clock() + 1;
+    int h;
+    if (!is_brackish(t) || id < 0 || id >= BK_NP || id == BK_ONHIT || P.t[t].synth[id] == v)
+        return;
+    h = past_of(t);
+    if (h < 0 || !PAST[h].at[id] || now - PAST[h].at[id] >= (uint64_t)(0.6 * FD_SR))      /* (the same value again within 600 ms is the same turn) */
+        past_add(t), h = past_of(t);
+    if (h >= 0)
+        PAST[h].at[id] = now;
+}
+static int past_back(int t, bk_sound *to)               /* how many steps back the last other sound is; 0 none */
+{
+    const int h = past_of(t);
+    bk_sound now;
+    int i;
+    if (h < 0)
+        return 0;
+    as_is(&P.t[t], &now);
+    for (i = PAST[h].n; i > 0 && alike(&PAST[h].s[i - 1], &now); i--)
+        ;
+    if (i > 0 && to)
+        *to = PAST[h].s[i - 1], to->v[BK_ONHIT] = now.v[BK_ONHIT];
+    return i > 0 ? PAST[h].n - i + 1 : 0;
+}
+static int past_steps(int t)                            /* how many UNDOs would do something */
+{
+    const int h = past_of(t);
+    bk_sound now;
+    int i, n = 0;
+    if (h < 0)
+        return 0;
+    as_is(&P.t[t], &now);
+    for (i = PAST[h].n - 1; i >= 0; i--)
+        if (!alike(&PAST[h].s[i], &now))
+            now = PAST[h].s[i], n++;
+    return n;
+}
+int bk_change(int t, int act, int b, bk_sound *to)
+{
+    const brack_t *z = is_brackish(t) ? BST[t] : 0;
+    const thrown_t *q = z && z->ready && z->nthrown ? &z->thrown[z->nthrown - 1] : 0;
+    const float hit = P.t[t].synth[BK_ONHIT];
+    int i, r = 1;
+    if (!is_brackish(t))
+        return -1;
+    if (act == BKA_UNDO)
+        return past_back(t, to) > 0;
+    as_is(&P.t[t], to);
+    if (act == BKA_KEEP && !q)
+        return 0;
+    if (q && act != BKA_DICE) {                         /* what is heard. (A value no step moved is the player's own to the bit, and not where a modulator has it now) */
+        for (i = 0; i < BK_NP; i++)
+            if (q->v[i] != z->v[i])
+                to->v[i] = q->v[i];
+        if (q->side)
+            to->name[0] = 0, to->blob[BKB_SIDE] = (int16_t)q->side, to->blob[BKB_NUDGES] = 0;
+        to->blob[BKB_NUDGES] = (int16_t)(to->blob[BKB_NUDGES] + q->nudges);
+    }
+    if (act == BKA_NUDGE)
+        r = bk_nudge(to->v, b >= 0 ? b : (int)(bk_hash((int64_t)d_clock(), t, 73, 1) * BK_SEEDS)), to->blob[BKB_NUDGES]++;
+    if (act == BKA_DICE) {
+        r = b >= 0 ? b : (int)(bk_hash((int64_t)d_clock(), t, 73, 0) * BK_SIDES);
+        bk_throw(r, to->v), memset(to->name, 0, sizeof to->name), to->blob[BKB_SIDE] = (int16_t)(r + 1), to->blob[BKB_NUDGES] = 0;
+    }
+    to->v[BK_ONHIT] = hit;
+    return r;
+}
+void bk_change_to(int t, int act, const bk_sound *to)
+{
+    fd_track *k = &P.t[t];
+    brack_t *z = BST[t];
+    int h;
+    if (act == BKA_UNDO) {
+        if ((h = past_of(t)) >= 0)
+            PAST[h].n -= past_back(t, 0), memset(PAST[h].at, 0, sizeof PAST[h].at);
+    } else
+        bk_keep(t);
+    memcpy(k->synth, to->v, sizeof to->v), memcpy(k->sblob, to->blob, sizeof to->blob), k->preset = to->preset, memcpy(k->dname, to->name, sizeof to->name);
+    if (z)
+        own(z, 1), z->dared = act == BKA_DICE;
 }
 
 /* ------------------------------------------------------------------ the picture (brackish.h, BKV_* and BKT_*) */
@@ -2142,6 +2310,7 @@ int bk_view(int t, int front, float *o)
     z = seen(t), v = z ? heard(z) : P.t[t].synth;
     memset(o, 0, sizeof(float) * BK_VIEW);
     o[BKV_LAYOUT] = 1, o[BKV_FRONT] = (float)(front >= 1 && front <= BK_NT ? front - 1 : z ? z->last : 0);
+    o[BKV_UNDO] = (float)past_steps(t);
     o[BKV_SIDE] = o[BKV_OWNSIDE] = P.t[t].sblob[BKB_SIDE], o[BKV_NUDGES] = o[BKV_OWNNUDGES] = P.t[t].sblob[BKB_NUDGES];
     if (z) {
         o[BKV_DID] = (float)z->did.n, o[BKV_WHAT] = (float)z->did.k, o[BKV_MOVED] = (float)z->did.moved;

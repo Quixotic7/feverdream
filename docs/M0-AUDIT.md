@@ -19949,3 +19949,17 @@ A step with ON HIT nudges the sound, throws the dice or takes the last of those 
 - A step's ON HIT is an ordinary lock: saved in the clip, copied with it, carried to another BRACKISH, left out and counted where there is none.
 - `scene_brackish` is the golden `brackish`: three of them, with dice, nudges, locks and the three rows. No other golden changed.
 Tests: `make brackish-test`: every row above, and an export made twice from a new engine, compared byte for byte.
+
+## 756. BRACKISH by hand: DICE, NUDGE, UNDO, KEEP, and 60 steps back
+
+`INST_ACT` does what 751 said it would. The command asks `bk_change` what the sound would become, keeps the project's step of undo, then `bk_change_to` makes it so.
+- **From what is heard:** NUDGE and KEEP start from what a step threw, if anything is thrown. A value no step moved is taken from the player's own, so a modulator's place at that moment is not written down.
+- ON HIT stays as the player set it in all four. The macros hold what they hold.
+- **No note is let go.** Tanks ringing without a step's locks are the new sound at once, one with locks keeps them.
+- **DICE with nothing playing and no tank held** strikes the tank struck last, velocity 100, for 260 ms, at the note it has. No note is sent: nothing records it and ON HIT does not act.
+- **The history** is `PAST` in `core/brackish.c`: 60 whole sounds for each track, by the instrument's id, written by commands only. In memory alone. Another instrument or another project: gone.
+- A step is kept before DICE, NUDGE, KEEP, one of its presets, a library preset, and each turn by hand. The same value again within 600 ms of itself is the same turn, also while another is turned. A step's lock, a macro, a move written into steps or lanes, and the value put back after such a move are none.
+- UNDO passes over sounds equal to the one there is, so after the project's undo it does nothing twice.
+- The project's undo gives a BRACKISH its own name back (`chain_take`, `chain_put`): the dice take it away.
+The state is as large as it was, 64,544 bytes.
+Tests: `make brackish-test`: 70 changes of six kinds, each undone and redone in one by the project's undo, then 60 steps back to the bit; the four hand rows of the table in 755; what is a turn; what is heard when stopped.
