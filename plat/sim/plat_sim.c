@@ -21,6 +21,8 @@
  *     said TEXT              something said since the last 'said' must contain TEXT, or the run fails
  *     nosaid [TEXT]          nothing said since the last 'said' or 'nosaid' (or nothing containing TEXT), or the run fails
  *     led note|cc N V        that control's light must be V, or the run fails
+ *     pitch PAD N            the note pad PAD plays on the chosen track must be N (-1: none), or the run fails
+ *     bent LO HI             the chosen track's bend now, in cents of a semitone, must be from LO to HI, or the run fails
  *     peak MIN               the loudest sample since the last 'peak' must be at least MIN (0: must be silent)
  *     wav PATH               the sound from here on into PATH */
 #include <stdio.h>
@@ -31,6 +33,7 @@
 #include "cmd.h"
 #include "core.h"
 #include "fd.h"
+int c_pad_pitch(int t, int pad);       /* (core/ctl_steps.c) */
 extern char g_drawn[2048];             /* (core/gfx.c: the small face's words, while g_drawn_on) */
 extern int g_drawn_on;
 extern char g_drawnbig[1024];          /* (core/gfx.c: the large face's words, while g_drawn_on: "drewbig", 273) */
@@ -139,6 +142,15 @@ int main(int argc, char **argv)
         else if (!strcmp(cmd, "hold")) { midi(0x90, 15 + atoi(a), 100); run((uint32_t)atoi(b)); }
         else if (!strcmp(cmd, "press")) { midi(0xA0, 67 + atoi(a), atoi(b)); run(2); }     /* a pad's pressure: press PAD VALUE */
         else if (!strcmp(cmd, "pad")) { midi(atoi(b) ? 0x90 : 0x80, 67 + atoi(a), atoi(b)); run(2); }
+        else if (!strcmp(cmd, "pitch")) {
+            const int p = c_pad_pitch(P.trk, atoi(a) - 1);
+            if (p != atoi(b)) { printf("FAIL line %d: pad %s plays %d, not %s\n", ln, a, p, b); fails++; }
+        }
+        else if (!strcmp(cmd, "bent")) {
+            float st;
+            md_bend_for(P.trk), st = md_st[1] * 100, md_bend_for(-1);
+            if (!(st >= atof(a) - 0.01 && st <= atof(b) + 0.01)) { printf("FAIL line %d: bent %.1f cents, not %s to %s\n", ln, (double)st, a, b); fails++; }
+        }
         else if (!strcmp(cmd, "speech")) fd_test_speech(atoi(a));
         else if (!strcmp(cmd, "loopfit")) { const int n = ui_test_loop_fit(); if (n) { printf("FAIL line %d: %d loop lengths meet the corner mark\n", ln, n); fails++; } }     /* (254) */
         else if (!strcmp(cmd, "listen")) {              /* listen N [click]: N pages hear the host and want it quiet; click: LISTEN was clicked in one just now */

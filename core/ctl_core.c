@@ -1193,6 +1193,8 @@ int c_target(int i, fd_target *o)
         o->track = t, o->dv = DV_PADS, o->d = dev_of(t, DV_PADS), o->trig = 0, o->p = dev_param(o->d, PD_OCT);
         return o->p != 0;
     }
+    if (C.ov == OV_LAYOUT)                              /* the pad layouts: PAD BEND and BEND RANGE (793) */
+        return c_bend_target(i, o);
     if (c_sview() && i >= 0 && i < 8 && (!C.ov || c_pl_pinned())) {     /* the returns and the master as a track (34 D): the marked box's values, MIX or an effect's page */
         const int s = C.strk, b = C.sxsel[s];
         if (C.sxin[s] == 2 && (b == SXB_MACS || sxb_mod(s, b) >= 0))     /* its MACROS' or a modulator's page (248) */

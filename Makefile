@@ -41,10 +41,11 @@ griii-maps-test:
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
-test: sim
+test: sim build/devices/ping.so
 	@mkdir -p build/shots
 	@fail=0; for t in tests/*.txt; do echo "== $$t"; case $$t in *keep2*|*projects2*) ;; *) rm -rf build/data;; esac; \
 	    case $$t in *tone102*) mkdir -p build/data/presets/FM_TONE && cp tests/fixtures/fizz/*.fizzsnd build/data/presets/FM_TONE/;; esac; \
+	    case $$t in *bend793c*) mkdir -p build/data/devices && cp build/devices/ping.so build/data/devices/;; esac; \
 	    FD_DATA=build/data FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits FD_MULTILIB=tests/lib/sfz build/sim/fd-sim $$t build/shots || fail=1; done; exit $$fail
 
 # the Move: the cross compiler from Schwung's own build image (debian bookworm, gcc-aarch64-linux-gnu), linked static

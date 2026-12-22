@@ -588,7 +588,7 @@ void ov_say(void)
     else if (C.ov == OV_PROJ && C.ov_sel < C.nbrowse && !strcmp(C.browse[C.ov_sel % NBROWSE], st_project_name()))
         say("%s, open", b);                             /* the open one: the cursor is a tick, and the voice says it */
     else if (C.ov == OV_LAYOUT)
-        say("%s. %s", b, lay_words(C.trk, c_lay_at(C.ov_sel)));
+        say("%s. %s%s", b, lay_words(C.trk, c_lay_at(C.ov_sel)), m_pad_bend(T()) ? ". The left column bends" : "");
     else if (C.ov == OV_PADFN)
         padfn_say(C.ov_sel);
     else if (C.ov == OV_SETUP)
@@ -944,7 +944,7 @@ void view_reset(void)
         C.sampling = 0, C.rec_pad = -1;
     }
     if (C.ov == OV_LAYOUT)
-        param(C.trk, DV_PADS, PD_LAYOUT, (float)C.lay_was, -1);
+        lay_back();
     C.ov = OV_NONE, C.trig_view = 0, C.pads_view = 0, C.tset = 0, C.loop_latch = 0, C.mapv = C.grab = 0;
     memset(C.step, 0, sizeof C.step);
     C.loop.down = 0;                                    /* (Loop held across the change is neither side's click) */
@@ -1008,6 +1008,7 @@ void ov_open(int ov)
         static const uint8_t KIT[4] = { LK_PITCH, LK_VEL, LK_LAYERS, LK_BOTH }, KEYS[4] = { LY_INKEY, LY_CHROM, LY_KEYS, LY_OCT4 };
         const int kit = T()->type == TY_KIT, own = T()->type != TY_SYNTH ? -1 : T()->engine == EN_STRUM ? LY_STRUM : T()->engine == EN_BRACKISH ? LY_TANKS : -1;
         int i;
+        lay_seen();
         C.ov_n = own >= 0 ? 5 : 4, C.lay_was = kit ? (T()->layout < LK_N ? T()->layout : LK_VEL) : T()->layout % LY_N;    /* (STRUM's own layout, for STRUM alone, and BRACKISH's for it) */
         for (i = 0; i < C.ov_n; i++) {
             C.lay_row[i] = kit ? KIT[i] : i < 4 ? KEYS[i] : (uint8_t)own;

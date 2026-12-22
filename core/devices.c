@@ -2104,6 +2104,8 @@ float par_norm(const fd_param *p, float v)
 {
     if (p->kind == K_CONT)
         return v;
+    if (p->unit == U_WAYS && p->max > 12)               /* (BEND RANGE: 1 to 12, then 24, thirteen places evenly: 793) */
+        return ((v > 12 ? 13 : v) - 1) / 12;
     return p->max > p->min ? (v - p->min) / (p->max - p->min) : 0;
 }
 

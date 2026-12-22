@@ -2751,6 +2751,16 @@ static int dv_focus(gfx *s)
     }
     if (idle)                                           /* .. and all it shows greyed */
         dv_grey(s, 0, 11, GW, 42);
+    if (idle && g.dv == DV_PADS && g_tinyw(idle, 1) > GW - i - 20) {      /* (a reason too long for the banner: whole, under them, on two lines: 793) */
+        const char *cut = idle + strlen(idle) / 2 - 1;
+        char one[24];
+        while (*cut && *cut != ' ')
+            cut++;
+        snprintf(one, sizeof one, "%.*s", (int)(cut - idle), idle);
+        g_fill(s, 0, 47, GW, 17, 0);
+        g_textc(s, 64, 47, one, 1, 1);
+        g_textc(s, 64, 56, *cut ? cut + 1 : "", 1, 1);
+    }
     if (held >= 0) {                                    /* a macro holds it: in place of its number and bar, MACRO and how far the macro stands, and the macro's name
                                                            (docs/mockups/move-screen 14). A picture wider than the arc keeps its width, and these stand beside it */
         const int x = b ? 80 : g.p->picto != PIC_BAR ? 68 : 50, w = 124 - x;
@@ -4938,7 +4948,8 @@ void ui_draw(gfx *s, uint32_t now)
         return;
     }
     if (C.ov) {                                         /* every list is drawn as the sound browser is (docs/M0-AUDIT.md 89) */
-        if (C.ov == OV_LAYOUT) draw_layout(s);
+        if (C.ov == OV_LAYOUT && C.pop == POP_ENC && draw_enc(s)) ;      /* PAD BEND or BEND RANGE in the hand: its card (793) */
+        else if (C.ov == OV_LAYOUT) draw_layout(s);
         else if (C.ov == OV_NAME) draw_name(s);
         else if (C.ov == OV_PAGES && c_pl_pinned() && C.pop == POP_ENC && draw_enc(s)) ;     /* pinned: a knob's card while the hand is on it, then the list */
         else if (C.ov == OV_PAGES) draw_pages(s);

@@ -792,7 +792,7 @@ void leds_update(uint32_t now)
             led_send(0, N_PAD0 + i, c_stut_held(i) ? C_WHITE : on ? m_track_col(C.trk) : m_track_dim(C.trk));
             continue;
         }
-        if (kit_pad_rgb(i, now, rgb) || tank_rgb(i, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);
+        if (kit_pad_rgb(i, now, rgb) || tank_rgb(i, rgb) || c_bend_rgb(i, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);
         else lo_send(N_PAD0 + i, pad_led(i, blink));
     }
     for (i = 0; i < 16; i++) {
@@ -812,6 +812,10 @@ void leds_update(uint32_t now)
         if (C.ov && !c_pl_pinned()) {                   /* a list: knob 1 is the chosen row's value, where it has one */
             if (C.ov == OV_NAME && (i == 0 || i == 7)) {     /* a name: knob 1 its letter, knob 8 names made up */
                 led_rgb(1, CC_KNOB1 + i, MB[2] / 6, MB[2] / 2, MB[2]);
+            } else if (C.ov == OV_LAYOUT && c_target(i, &g)) {      /* the pad layouts: PAD BEND and BEND RANGE (793) */
+                k = c_idle(&g, 0) ? 0 : (int)(par_norm(g.p, c_target_get(&g)) * 4);
+                k = MB[k < 0 ? 0 : k > 3 ? 3 : k];
+                led_rgb(1, CC_KNOB1 + i, k / 6, k / 2, k);
             } else if (i == 0 && c_ov_knob(&v)) {
                 k = (int)(v * 4);
                 k = MB[k < 0 ? 0 : k > 3 ? 3 : k];

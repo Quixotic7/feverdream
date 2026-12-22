@@ -521,10 +521,14 @@ static float step_value(const fd_param *p, float cur, int d, int i)
     int div, n;
     if (p->kind == K_CONT)
         return clampf(cur + (float)d * (fine ? 0.0005f : 0.005f), 0, 1);
-    div = p->kind == K_INT ? (p->max - p->min > 16 ? (fine ? 4 : 1) : 4) : 6;
+    div = p->kind == K_INT && p->unit != U_WAYS ? (p->max - p->min > 16 ? (fine ? 4 : 1) : 4) : 6;
     C.acc[i] += d;
     n = C.acc[i] / div;
     C.acc[i] -= n * div;
+    if (p->unit == U_WAYS && p->max > 12) {             /* (BEND RANGE: 1 to 12, then 24, and none between: 793) */
+        const int at = clampi((cur > 12 ? 13 : (int)cur) + n, 1, 13);
+        return at > 12 ? p->max : (float)at;
+    }
     return clampf(cur + (float)n, p->min, p->max);
 }
 
@@ -942,6 +946,10 @@ static void enc_turned(int i, int d)
         }
         c_tone_pair(&g, num, sp);
         say("%s", sp);
+        return;
+    }
+    if (g.dv == DV_PADS && c_idle(&g, 0)) {             /* PAD BEND where nothing bends: its card says why, and nothing moves (793) */
+        C.pop = POP_ENC, C.pop_enc = i, C.pop_until = C.now + 1000u, C.pop_turn_until = C.now + 900u;
         return;
     }
     cur = c_target_get(&g);

@@ -187,6 +187,8 @@ const char *c_idle(const fd_target *g, const char **why)
         }
     } else if (g->dv == DV_SOUND && c_brackish(g->track))
         w = c_bk_idle(g->track, g->p->id, &s);
+    else if (g->dv == DV_PADS)
+        w = c_bend_idle(g->track, g->p->id, &s);
     if (why)
         *why = s;
     return w;
@@ -310,8 +312,8 @@ int c_pad_pitch(int t, int pad)
 {
     static const int8_t WHITE[8] = { 0, 2, 4, 5, 7, 9, 11, 12 }, BLACK[8] = { -1, 1, 3, -1, 6, 8, 10, -1 };
     const fd_track *k = &P.t[t];
-    const int r = pad / 8, c = pad % 8;
-    int p;
+    const int r = pad / 8;
+    int c = pad % 8, p;
     if (k->type == TY_AUDIO)                            /* .. and no notes: its pads have no job until Sampling Mode gives them one */
         return -1;
     if (k->type == TY_KIT) {                            /* (docs/M0-AUDIT.md 50) */
@@ -325,6 +327,8 @@ int c_pad_pitch(int t, int pad)
         p = r ? (r - 1) * 8 + c : 60 + 12 * k->oct + m_t_scale_pitch(k, c);
         return p > 127 ? -1 : p;
     }
+    if (m_pad_bend(k) && --c < 0)                       /* PAD BEND: the left column bends, and the notes stand one pad to the right, the last column's gone (793) */
+        return -1;
     switch (k->layout) {
     case LY_CHROM: p = 36 + 12 * k->oct + m_t_root(k) + c + 5 * r; break;
     case LY_KEYS:

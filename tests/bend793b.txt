@@ -1,0 +1,155 @@
+# The pitch bend where the track is something else (docs/M0-AUDIT.md 793, 795): a sampler bends, a kit does not, and
+# STRUM's and BRACKISH's own layouts keep their left column; JUNE's range is its own BEND.
+speech 1
+# ---- a kit: neither knob does anything, and says why; its pads are pads
+cc 49 127
+step 8
+cc 49 0
+expect type=2
+note 0 100
+said Pad bend: off. Not on a kit
+wait 20
+drew PAD BEND
+drew NOT ON A KIT
+shot bend-kit
+rgb cc 71 061428
+cc 71 12
+nosaid
+note 0 0
+note 1 100
+said Bend range: 2 semitones. Not on a kit
+note 1 0
+tap 51
+pad 1 100
+press 1 127
+wait 60
+bent 0 0
+expect voices=1
+pad 1 0
+
+# ---- a sampler: its left column bends
+tap 40                  # track 4
+expect type=1
+cc 49 127
+step 8
+cc 49 0
+cc 71 6
+said Pad bend: on
+tap 3
+wait 1200
+pad 2 100
+pad 25 100
+press 25 127
+wait 60
+bent 200 200
+pad 25 0
+pad 2 0
+
+# ---- STRUM: its own layout keeps its left column; in the others it bends
+tap 42
+cc 49 127
+step 7
+cc 49 0
+cc 14 10
+said STRUM
+tap 3
+expect eng=10
+wait 1300
+cc 49 127
+step 8
+cc 49 0
+expect ovn=5
+note 0 100
+said Pad bend: off. Not on STRUM
+wait 20
+drew NOT ON STRUM
+shot bend-strum
+cc 71 6
+nosaid
+note 0 0
+note 1 100              # the range is the whole track's, for a keyboard's wheel too
+said Bend range: 2 semitones
+cc 72 6
+said Bend range: 3 semitones
+note 1 0
+cc 14 120               # to ISO KEY
+said ISO KEY
+cc 71 6
+said Pad bend: on
+cc 14 10                # and to STRUM again: it is on, and has nothing to do there
+said STRUM. Six strings along the bottom, Mute All and Strum All at its ends. Above, chords on the scale: triad, seventh, sus. Last column: open, capo down, up
+nosaid
+note 0 100
+said Pad bend: on. Not on STRUM
+note 0 0
+led note 68 127         # MUTE ALL, red
+pad 25 100              # a chord
+press 25 127
+wait 60
+bent 0 0
+pad 25 0
+tap 3
+
+# ---- BRACKISH: TANKS keeps it as well
+cc 49 127
+step 7
+cc 49 0
+cc 14 5
+said BRACKISH
+tap 3
+expect eng=12
+wait 1300
+cc 49 127
+step 8
+cc 49 0
+said TANKS
+wait 20
+shot bend-tanks
+note 0 100
+said Pad bend: on. Not on TANKS
+wait 20
+drew NOT ON TANKS
+note 0 0
+wait 1100
+cc 14 120
+said ISO KEY. Isomorphic, in key: only the notes of the scale. The left column bends
+pitch 1 -1
+pitch 2 36
+tap 51
+
+# ---- JUNE: its own BEND, 0 to 12, one value in two places
+tap 41                  # track 3
+cc 49 127
+step 7
+cc 49 0
+cc 14 7
+said JUNE
+tap 3
+expect eng=7
+wait 1300
+cc 49 127
+step 8
+cc 49 0
+note 1 100
+said Bend range: 2 semitones
+cc 72 63
+said Bend range: 12 semitones
+cc 72 12                # (no 24)
+nosaid
+cc 72 65
+cc 72 116
+said Bend range: 0 semitones
+cc 72 122
+nosaid
+cc 72 18
+said Bend range: 3 semitones
+note 1 0
+cc 71 6
+tap 3
+wait 1200
+pad 25 100
+press 25 127
+wait 60
+bent 300 300
+pad 25 0
+state june

@@ -272,6 +272,8 @@ extern fd_ctl C;
 typedef struct { int track, dv; const fd_dev *d; const fd_param *p; int trig; } fd_target;
 
 int c_shift(void);
+int c_bend_col(int t);                                  /* the pads are played and their left column bends (793) */
+int c_bend_rgb(int pad, int rgb[3]);                    /* its lights: 0, not its pad */
 int c_brackish(int t);                          /* track t's instrument is BRACKISH, and with its own pads; its numbers; something thrown by a step is heard; its name as it is said (ctl_brackish.c, 760) */
 const char *c_note_name(int t, int pitch, int said, char *out, int cap);      /* a note of that track by name: BRACKISH's lowest are what is done to a tank */
 int c_tanks(int t);

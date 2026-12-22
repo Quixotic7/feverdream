@@ -4704,7 +4704,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (!(k->v == k->v))
             return refuse(r, "That is not a number");
         if (k->a == XS_BEND && k->b)                    /* the pads' left column (794) */
-            md_bend_go(t, k->v, k->b < 0 ? 0 : (float)k->b, k->b < 0 ? BEND_FREE : BEND_PAD);
+            md_bend_go(t, k->v, k->b < 0 ? (k->b < -1 ? (float)-k->b : 0) : (float)k->b, k->b < 0 ? BEND_FREE : BEND_PAD);
         else
             md_expr_set(t, k->a, k->v);
         break;

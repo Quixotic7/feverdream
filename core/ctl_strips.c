@@ -309,8 +309,11 @@ void wheel_turn(int d)
                 C.lib_land = C.now + 350u;
             if (C.ov == OV_LIB)                         /* (a rack asked about and the wheel moved on: not converted) */
                 C.lib_conv = 0;
-            if (C.ov == OV_LAYOUT)                      /* the pads are laid out so at once: seen and played before it is kept */
+            if (C.ov == OV_LAYOUT) {                    /* the pads are laid out so at once: seen and played before it is kept */
                 param(C.trk, DV_PADS, PD_LAYOUT, (float)c_lay_at(C.ov_sel), -1);
+                if (C.pop == POP_ENC)                   /* (and seen: a knob's card is in its way no more) */
+                    C.pop = POP_NONE;
+            }
             ov_say();
         }
         return;
@@ -854,7 +857,7 @@ void back_click(void)
         return;
     }
     if (C.ov == OV_LAYOUT) {                            /* the pads as they were laid out before the list opened */
-        param(t, DV_PADS, PD_LAYOUT, (float)C.lay_was, -1);
+        lay_back();
         C.ov = OV_NONE;
         say_view();
         return;
@@ -882,7 +885,7 @@ void back_click(void)
 void home(void)
 {
     if (C.ov == OV_LAYOUT)
-        param(C.trk, DV_PADS, PD_LAYOUT, (float)C.lay_was, -1);
+        lay_back();
     C.ov = OV_NONE, C.mixer = 0, C.mix_from = 0, C.trig_view = 0, C.pads_view = 0, C.tset = 0, C.loop_latch = 0, C.mapv = C.grab = 0;
     C.indev[C.trk] = 0;
     if (C.sampling)

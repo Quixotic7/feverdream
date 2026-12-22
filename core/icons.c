@@ -680,6 +680,13 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
         const int cw = w / 8 < 2 ? 2 : w / 8, rh = h / 4 < 2 ? 2 : h / 4;
         int r, c;
         (void)ri;
+        if (m_pad_bend(&P.t[track & (FD_NT - 1)])) {    /* PAD BEND: the left column an arrow up, an arrow down, the middle marked (793) */
+            const int mx = x + (cw - 1) / 2, b = y + 4 * rh - 2, a = cw > 4 ? 4 : 2;
+            g_vl(s, mx, y, 4 * rh - 1, 1);
+            for (r = 0; r < a; r++)
+                g_set(s, mx - r, y + r, 1), g_set(s, mx + r, y + r, 1), g_set(s, mx - r, b - r, 1), g_set(s, mx + r, b - r, 1);
+            g_hl(s, mx - a / 2, y + 2 * rh - 1, a + 1, 1);
+        }
         for (r = 0; r < 4; r++)
             for (c = 0; c < 8; c++) {
                 const int xx = x + c * cw, yy = y + (3 - r) * rh, p = c_pad_pitch(track, r * 8 + c);

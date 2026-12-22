@@ -519,6 +519,7 @@ void ov_press(void)
     case OV_LAYOUT: {                                   /* it is the track's already, since the wheel came to it: kept */
         char b[24];
         c_ov_item(C.ov_sel, b, sizeof b);
+        lay_keep();
         C.ov = OV_NONE;
         msg("PADS", b);
         return;

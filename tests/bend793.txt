@@ -1,0 +1,417 @@
+# The pitch bend on the pads' left column (docs/M0-AUDIT.md 793, 795): the pad layouts' list with its two knobs, what
+# they show, say and light; each layout's notes with the column on; its four places and the three between, the times at
+# the lightest and the hardest, the spring, the slide, every way of leaving while it is held; its lights. And off, all
+# of it as it was.
+speech 1
+tap 42                  # track 2, a synth
+
+# ---- off, as a new track is: the pads as they always were
+pitch 1 36
+pitch 8 48
+pitch 9 41
+pitch 32 63
+pad 25 100              # a pad of the left column is a note, however hard it is pressed
+press 25 127
+wait 300
+bent 0 0
+expect voices=1
+pad 25 0
+led note 68 8           # the root in the track's colour
+
+# ---- the list: at rest as it was, and the two knobs' lights
+cc 49 127               # Shift + Step 8
+step 8
+cc 49 0
+said ISO KEY. Isomorphic, in key: only the notes of the scale
+expect ov=14
+rgb cc 71 061428        # knob 1, off: dimmest blue
+rgb cc 72 061428        # knob 2, 2 semitones
+led cc 73 0             # the rest have no job
+wait 20
+drewbig ISO KEY
+drewbig 1 OF 4
+note 0 100              # knob 1 touched: the card, with its name, its value and its picture
+said Pad bend: off
+wait 20
+drew PAD BEND
+drew K1
+nodrewbig ISO KEY
+cc 71 5                 # five clicks: not yet
+nosaid
+pitch 1 36
+cc 71 1                 # the sixth
+said Pad bend: on
+rgb cc 71 2A7FFF        # as bright as its value
+pitch 1 -1              # at once: the column holds no notes, and the root is one pad to the right
+pitch 2 36
+note 0 0
+note 1 100              # knob 2
+said Bend range: 2 semitones
+wait 20
+drew BEND RANGE
+drew K2
+cc 72 122               # six clicks back: 1
+said Bend range: 1 semitone
+cc 72 122               # no further
+nosaid
+cc 72 63                # up to the end: ten and a half steps
+cc 72 9                 # and to 12 and 24, with none between
+said Bend range: 24 semitones
+rgb cc 72 2A7FFF
+cc 72 122
+said Bend range: 12 semitones
+cc 72 6
+said Bend range: 24 semitones
+note 1 0
+wait 1100               # the cards gone: the list, its column drawn
+shot bend-list-key
+drewbig ISO KEY
+
+# ---- each layout's notes with the column on: the root on the second pad, the rows as far apart as before, no note between the lowest and the highest lost
+pitch 2 36
+pitch 3 38
+pitch 4 39
+pitch 5 41
+pitch 6 43
+pitch 7 44
+pitch 8 46
+pitch 9 -1
+pitch 10 41
+pitch 16 51
+pitch 17 -1
+pitch 18 46
+pitch 24 56
+pitch 25 -1
+pitch 26 51
+pitch 32 62
+note 1 100              # (a card open as the wheel turns: the list again)
+said Bend range
+cc 14 1
+said ISO CHROM. Isomorphic, every semitone: a pad a semitone, a row a fourth. The left column bends
+note 1 0
+wait 20
+drewbig ISO CHROM
+shot bend-list-chrom
+pitch 1 -1
+pitch 2 36
+pitch 8 42
+pitch 10 41
+pitch 16 47
+pitch 18 46
+pitch 24 52
+pitch 26 51
+pitch 32 57
+cc 14 1
+said 2 OCTAVES. Two keyboards, one over the other: white keys with the black keys above them. The left column bends
+wait 20
+shot bend-list-keys
+pitch 1 -1
+pitch 2 48              # every white key, C to B
+pitch 3 50
+pitch 4 52
+pitch 5 53
+pitch 6 55
+pitch 7 57
+pitch 8 59
+pitch 9 -1
+pitch 10 -1
+pitch 11 49
+pitch 12 51
+pitch 13 -1
+pitch 14 54
+pitch 15 56
+pitch 16 58
+pitch 18 60
+pitch 24 71
+pitch 27 61
+pitch 32 70
+cc 14 1
+said 4 OCTAVES. Four octaves in key: a row an octave of the scale. The left column bends
+wait 20
+shot bend-list-oct
+pitch 1 -1
+pitch 2 36
+pitch 8 46
+pitch 10 48
+pitch 18 60
+pitch 26 72
+pitch 32 82
+
+# ---- the pads are played while it is chosen, the column too; Back puts all three back
+pad 25 100
+press 25 127
+wait 100
+bent 2400 2400
+pad 25 0
+wait 100
+bent 0 0
+tap 51
+expect ov=0
+expect lay=0
+pitch 1 36
+pitch 32 63
+cc 49 127
+step 8
+cc 49 0
+said ISO KEY. Isomorphic, in key: only the notes of the scale
+note 1 100
+said Bend range: 2 semitones
+note 1 0
+cc 71 6
+cc 72 6
+said Bend range: 3 semitones
+tap 50                  # .. and so does leaving for the clips
+expect ov=0
+tap 50
+expect mode=note
+pitch 1 36
+
+# ---- kept with the wheel's press: one step of undo for all of it
+cc 49 127
+step 8
+cc 49 0
+cc 14 1
+cc 71 6
+cc 72 6
+tap 3
+expect ov=0
+expect lay=1
+pitch 1 -1
+pitch 2 36
+tap 56
+expect lay=0
+pitch 1 36
+cc 49 127               # Shift + Undo: again
+tap 56
+cc 49 0
+expect lay=1
+pitch 1 -1
+cc 49 127
+step 8
+cc 49 0
+said ISO CHROM. Isomorphic, every semitone: a pad a semitone, a row a fourth. The left column bends
+note 1 100
+said Bend range: 3 semitones
+note 1 0
+cc 72 122
+cc 14 127
+tap 3
+said PADS ISO KEY
+expect lay=0
+
+# ---- its lights at rest: the middle two lit, the ends dim; the notes keep their colours
+wait 1500
+rgb note 68 10204F
+rgb note 76 2B52D6
+rgb note 84 2B52D6
+rgb note 92 10204F
+led note 69 8
+# ---- its places, a range of 2: from the bottom -2, -1, +1, +2
+pad 25 100
+press 25 127
+wait 60
+bent 200 200
+rgb note 92 6F95FF      # up: the upper two, the lower two dim
+rgb note 84 6F95FF
+rgb note 76 10204F
+rgb note 68 10204F
+nosaid                  # no card and no words: it is playing
+pad 25 0
+wait 110
+bent 0 0
+rgb note 92 10204F
+rgb note 84 2B52D6
+pad 17 100
+press 17 127
+wait 60
+bent 100 100
+rgb note 92 10204F
+rgb note 84 6F95FF
+rgb note 76 10204F
+pad 17 0
+wait 110
+pad 9 100
+press 9 127
+wait 60
+bent -100 -100
+rgb note 76 6F95FF
+rgb note 68 10204F
+rgb note 84 10204F
+pad 9 0
+wait 110
+pad 1 100
+press 1 127
+wait 60
+bent -200 -200
+rgb note 68 6F95FF
+rgb note 76 6F95FF
+rgb note 84 10204F
+rgb note 92 10204F
+pad 1 0
+wait 110
+bent 0 0
+# .. and two beside each other, the place between them
+pad 25 100
+pad 17 100
+press 17 127
+wait 60
+bent 150 150
+rgb note 92 2B52D6
+rgb note 84 6F95FF
+pad 17 0                # one of the two let go: the other, after 30 ms
+press 25 127
+wait 20
+bent 150 150
+wait 50
+bent 200 200
+pad 25 0
+wait 110
+pad 17 100
+pad 9 100
+press 9 127
+wait 60
+bent 0 0
+pad 17 0
+pad 9 0
+wait 110
+pad 9 100
+pad 1 100
+press 1 127
+wait 60
+bent -150 -150
+pad 9 0
+pad 1 0
+wait 110
+bent 0 0
+pad 25 100              # two that are not beside each other: the later
+pad 9 100
+press 9 127
+wait 60
+bent -100 -100
+pad 9 0
+pad 25 0
+wait 110
+bent 0 0
+
+# ---- the times: from rest to the end 600 ms at the lightest, 40 ms at the hardest
+pad 25 1
+wait 150
+bent 46 54
+wait 150
+bent 96 104
+wait 280
+bent 188 198
+wait 20
+bent 199 200
+pad 25 0
+wait 20                 # let go: held for 30 ms, in case the finger only slid, then back; at rest 80 ms after it left
+bent 199 200
+wait 34
+bent 80 125
+wait 30
+bent 0 0
+pad 25 100
+press 25 127
+wait 18
+bent 85 125
+wait 20
+bent 185 200
+wait 6
+bent 200 200
+# ---- the slide: the finger leaves one pad and finds the next within that time: no way back between
+pad 25 0
+wait 16
+pad 17 100
+press 17 127
+wait 2
+bent 150 200
+wait 40
+bent 100 100
+pad 17 0
+wait 110
+bent 0 0
+
+# ---- a step held, Delete held, Shift held: it does nothing, and nothing is written, deleted or chosen
+hold 1 400
+pad 25 100
+press 25 127
+wait 60
+bent 0 0
+expect nn=0
+pad 25 0
+note 16 0
+cc 119 127
+pad 25 100
+press 25 127
+wait 60
+bent 0 0
+pad 25 0
+cc 119 0
+cc 49 127
+pad 25 100
+press 25 127
+wait 60
+bent 0 0
+pad 25 0
+cc 49 0
+
+# ---- every way of leaving while it is held: it springs back
+pad 25 100
+press 25 127
+wait 60
+bent 200 200
+tap 41                  # another track
+expect trk=3
+tap 42
+wait 40
+bent 0 0
+pad 25 0
+nosaid Pad
+pad 25 100
+press 25 127
+wait 60
+bent 200 200
+cc 49 127               # a list
+step 8
+cc 49 0
+wait 60
+bent 0 0
+press 25 127
+wait 60
+bent 0 0                # (the finger is still on it: no bend until it is pressed again)
+pad 25 0
+tap 51
+pad 25 100
+press 25 127
+wait 60
+bent 200 200
+tap 50                  # the clips
+wait 60
+bent 0 0
+pad 25 0
+tap 50
+expect mode=note
+pad 25 100
+press 25 127
+wait 60
+bent 200 200
+cc 58 127               # Loop held: the pads are the clip's length
+wait 400
+bent 0 0
+cc 58 0
+expect loop=0
+pad 25 0
+pad 25 100
+press 25 127
+wait 60
+bent 200 200
+cc 49 127               # PAD BEND itself taken away: undone
+wait 2
+cc 49 0
+tap 56
+tap 56
+tap 56
+wait 90
+bent 0 0
+pad 25 0
+state end

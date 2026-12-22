@@ -134,6 +134,17 @@ int bk_front(int pad);
 int bk_touch_say(void);
 void press(btn *b);
 
+/* ctl_bend.c */
+const char *c_bend_idle(int t, int id, const char **why);
+int c_bend_target(int i, fd_target *o);
+void lay_seen(void);
+void lay_back(void);
+void lay_keep(void);
+void bc_tick(void);
+int bc_down(int pad);
+int bc_up(int pad);
+int bc_press(int pad, int v);
+
 /* ctl_steps.c */
 int kit_pitch(void);
 void grow(int s);

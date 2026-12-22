@@ -746,7 +746,7 @@ static void on_note(int n, int vel)
             C.nm_strip = vel > 0 && !C.nm_ok;
         if (n < 8 && c_arr() && (!C.ov || !vel))        /* the arranger's knobs: its cards (M0-AUDIT 620) */
             arr_knob_touch(n, vel);
-        else if (n < 8 && vel && (C.mode == MODE_SESSION || C.mixer) && C.spg == SP_CLIP) {
+        else if (n < 8 && vel && (C.mode == MODE_SESSION || C.mixer) && C.spg == SP_CLIP && C.ov != OV_LAYOUT) {
             if (c_ssview()) {                           /* among the returns: knobs 1 to 3 choose return A, B, the master, as their buttons do; the rest nothing (289) */
                 if (n < 3 && n != C.strk) {
                     C.strk = n; if (!C.sxin[n]) C.sxin[n] = 1, C.sxsel[n] = (uint8_t)c_sx_box_at(n, c_sx_first(n));
@@ -873,7 +873,7 @@ static void c_midi_in(const uint8_t p[4])
     else if (st == 0xA0 && p[2] >= N_PAD0 && p[2] < N_PAD0 + 32) {
         const int pad = p[2] - N_PAD0;
         if (g_fad[pad % 8].down >> (pad / 8) & 1) g_fad[pad % 8].press[pad / 8] = p[3] & 127;
-        else pad_press(pad, p[3]);
+        else if (!bc_press(pad, p[3])) pad_press(pad, p[3]);
     }
     else if (st == 0xB0) on_cc(p[2], p[3]);
 }
@@ -971,6 +971,7 @@ void c_tick(uint32_t now)
     chain_fix();
     sel_sync();
     fad_tick();
+    bc_tick();
     rec_watch();
     rnew_watch();
     afol_watch();
