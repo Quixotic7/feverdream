@@ -319,6 +319,26 @@ static void lanes(void)
     }
 }
 
+/* A wheel's places, joined (794): told sixty times a second, as a page tells of a finger, the bend never stands still between two of them. Told seldom, it is
+ * at each within 10 ms, and waits there */
+static void joined(void)
+{
+    char d[100];
+    int k, j, still = 0, late = 0;
+    setup(SAMPLER), range(24);
+    for (k = 1; k <= 8; k++) {
+        bend(0.5f + 0.05f * (float)k, 0);
+        for (j = 0; j < 6; j++) {                       /* six blocks: 17 ms */
+            const float was = md_expr(0, XS_BEND);
+            blocks(1), still += k > 1 && md_expr(0, XS_BEND) <= was;
+        }
+    }
+    snprintf(d, sizeof d, "%d of 42 blocks still", still), ok("a wheel told of sixty times a second is a line, not steps", still == 0, d);
+    for (k = 1; k <= 4; k++)
+        blocks(40), bend(0.5f - 0.1f * (float)k, 0), blocks(4), late += fabsf(md_expr(0, XS_BEND) - (0.5f - 0.1f * (float)k)) > 1e-4f;
+    snprintf(d, sizeof d, "%d of 4 late", late), ok("and one told of seldom is there at once", late == 0, d);
+}
+
 /* The two values in a project's file (793): written only when they are not what a new track has, so that a file without them is as it was; read back as they
  * were; a file from before them, and one with a number that is none of theirs, opens with OFF and 2 */
 static int kept(const fd_project *p, int t, int on, int range) { return p->t[t].bend == on && p->t[t].brange == range; }
@@ -335,6 +355,8 @@ static void saved(void)
     ok("a project that uses neither has no word of them in its file", s && !strstr(s, "\"bend\"") && !strstr(s, "\"brange\""), "");
     free(s);
     K(FC_PARAM_SET, 1, -1, DV_PADS, PD_BEND, -1, 0, 1), K(FC_PARAM_SET, 1, -1, DV_PADS, PD_RANGE, -1, 0, 24), K(FC_PARAM_SET, 2, -1, DV_PADS, PD_RANGE, -1, 0, 7);
+    K(FC_TRACK_COPY, 4, -1, -1, 1, 0, 0, 0), t = kept(&P, 4, 1, 24), K(FC_UNDO, -1, -1, -1, 0, 0, 0, 0);
+    ok("a track copied takes both with it, and an undo gives back what was there", t && kept(&P, 4, 0, 2) && kept(&P, 1, 1, 24), "");
     s = st_to_text(&P, &n);
     memset(&q, 0, sizeof q);
     ok("both are read back as they were saved, on and off", s && st_from_text(&q, s, n) == 1 && kept(&q, 1, 1, 24) && kept(&q, 2, 0, 7) && kept(&q, 3, 0, 2), "");
@@ -365,7 +387,7 @@ int main(int argc, char **argv)
     DIR = argv[1];
     snprintf(p, sizeof p, "%s/sine.wav", DIR), wav(p);
     if (argc > 2)                                       /* the lane alone */
-        return saved(), lanes(), failed != 0;
+        return saved(), joined(), lanes(), failed != 0;
     for (e = SAMPLER; e < EN_N; e++) {
         static const struct { int st, range; float to; } B[] = { { 2, 2, 1 }, { -2, 2, 0 }, { 12, 12, 1 }, { 12, 24, 0.75f }, { -5, 10, 0.25f } };
         const char *const name = e == SAMPLER ? "SAMPLER" : FD_ENGINE_NAME[e];
@@ -404,7 +426,7 @@ int main(int argc, char **argv)
         snprintf(d, sizeof d, "the sharpest corner %.6f moving, %.6f standing", move, still);
         ok(n, still > 0 && move < 1.3 * still, d);
     }
-    saved(), lanes();
+    saved(), joined(), lanes();
     printf("%s\n", failed ? "bend: something is wrong" : "bend: all as it should be");
     return failed != 0;
 }
