@@ -30,6 +30,7 @@ led cc 73 0             # the rest have no job
 wait 20
 drewbig ISO KEY
 drewbig 1 OF 4
+dot 33 24 0             # .. and the picture of the pads: nothing between the rows
 note 0 100              # knob 1 touched: the card, with its name, its value and its picture
 said Pad bend: off
 wait 20
@@ -66,6 +67,16 @@ note 1 0
 wait 1100               # the cards gone: the list, its column drawn
 shot bend-list-key
 drewbig ISO KEY
+dot 33 24 1             # a line down the left column,
+dot 30 21 1             # an arrow up at its top,
+dot 36 21 1
+dot 30 18 0
+dot 31 31 1             # its middle marked,
+dot 35 31 1
+dot 30 41 1             # an arrow down at its foot,
+dot 36 41 1
+dot 30 44 0
+dot 38 18 1             # and the pads beside it
 
 # ---- each layout's notes with the column on: the root on the second pad, the rows as far apart as before, no note between the lowest and the highest lost
 pitch 2 36

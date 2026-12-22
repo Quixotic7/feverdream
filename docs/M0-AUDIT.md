@@ -20029,3 +20029,59 @@ Test: `tests/brackish762.txt`, in the simulator: 18 breakages, each caught. In t
 
 BRACKISH's tank was an empty box on an iPhone (the owner, 22 December). The page tells the engine each frame which pictures are in sight, and is sent only those. That was said in the desk's branch of the frame alone, so a phone's page asked for none: BRACKISH's tank, the effects' pictures (WIDTH, DUCK, the spectrum) and FEVER DREAM's clock all stood still there, and what was to be asked piled up unsent. It is said after either layout now.
 Test: `phone792`, in a window said to be 393 x 700: the tank's and an effect's picture arrive, what was asked is forgotten each frame, and with neither in sight nothing is asked. Without the change four of its checks fail.
+
+## 793. PAD BEND and BEND RANGE: two values of a track, in the pad layouts' list
+
+The left column of the pads bends the pitch, for a thumb while the other hand plays (the owner approved it on 22 December). This section is the setting; 794 is the sound, 795 the pads, 796 the recording, 797 the page.
+- **Two values beside the layout:** `PD_BEND` (off, on) and `PD_RANGE` (1 to 12 semitones, then 24) on `DV_PADS`, the track's: `fd_track.bend` and `.brange`. A new track has OFF and 2. In the file `"bend"` and `"brange"`, written only where they are not that, so a project that uses neither has the file it had. A file without them opens with OFF and 2; an older build opens one that has them, plays it without, and does not keep them.
+- **On JUNE BEND RANGE is JUNE's own BEND,** 0 to 12, one value in two places.
+- **In the list** (Shift + Step 8) knob 1 is PAD BEND and knob 2 BEND RANGE, six clicks a step, with the full-screen card and the blue lights that any knob has. The pads change at once. Back puts all three back; the wheel's press keeps them as one step of undo, "PADS". The layout alone was no step before; it is now, in the page too.
+- The picture of the pads has the column: an arrow up, an arrow down, a line at the middle.
+- Said: "Pad bend: on", "Bend range: 2 semitones", and after a layout's words "The left column bends".
+- **Where there is none** the knob does nothing and its card is greyed with the reason (`c_bend_idle`): "NOT ON A KIT", "NOT ON AUDIO", "EMPTY TRACK", "NOT ON STRUM", "NOT ON TANKS", "THIS DEVICE DOES NOT BEND". In STRUM's and BRACKISH's own layouts only PAD BEND is greyed: a keyboard's wheel still has its range there.
+Test: `tests/bend793.txt`, `bend793b.txt`, `bend793c.txt`; `make bend-test` for the file. By hand: a project with both values and a BEND lane opened in the build before this one, which plays it as it was, to the bit.
+
+## 794. The bend, and every instrument by the track's range
+
+JUNE, QUARTET, STRUM and WAVES heard the pitch wheel, the last three by 2 semitones always. The other nine and the sampler did not.
+- **`core/mod.c` keeps the bend** (`md_bend_go`, `md_bend_run`): where it goes, how fast, and who holds it. It is moved once a stretch of 32 frames, and an instrument is given it in semitones as the stretch begins and as it ends (`md_st`). SUB, FM, PLUCK, MULTI, ZONES, the sampler, QUARTET, STRUM, WAVES and EVIL GENIUS run in a line between the two; FM TONE, ELASTICAT, BRACKISH and JUNE take the end of each stretch.
+- **No bend is the same to the bit:** a factor of exactly 1, or no code run. `make golden` is unchanged. Eight scenes and three sounds of every instrument and of the sampler were compared with the build before, bit by bit: all the same (three of them had no sample to play there: their own tests cover those).
+- **`EXPR` with the pitch wheel** has a time in `b`: 0 a wheel, -1 let go, above 0 so many milliseconds from rest to an end.
+- **A wheel's places are joined:** each is reached as the next comes, 10 ms, or up to 30 when they come further apart. A page tells of a finger sixty times a second, which stood still for 7 ms of each 17 and stepped at 24 semitones.
+- In tune: 69 measurements, each instrument and the sampler at +2, -2, +12 and -5 semitones with ranges from 2 to 24. The furthest off is 2.7 cents (SUB, 5 down); 3 are allowed.
+- Smooth: 24 semitones in 40 ms and back, up and down, on each. No corner in the sound sharper than it has standing still at either end.
+- Edges: PLUCK and STRUM go no lower than their longest string, about 22 Hz. MULTI and ZONES play a sample at most 16 times as fast. A filter that follows the keys does not follow the bend.
+Test: `make bend-test`, in `make check`.
+
+## 795. The pads and their lights
+
+`core/ctl_bend.c`. With PAD BEND on, the notes stand one pad to the right (`c_pad_pitch`), so the rows are as far apart as they were and no note between the lowest and the highest is lost.
+- The four places and the three between are the mixer's PAN page's. The speed goes evenly with the pressure, as the mixer's does: 600 ms from rest to an end at the lightest, 40 at the hardest. These two are to be set by feel on the Move.
+- **Let go:** the hand waits 30 ms, for a finger that slides to the next pad or for the other of two, then 50 ms back: 80 in all.
+- With a step, Delete or Shift held when the pad is pressed, the column does nothing.
+- **Never left hanging:** another track, a list, another mode, PAD BEND turned off: `bc_tick` sees that the pads are no longer the bend's and lets it go, whatever the hand holds. The layouts' list itself lets the column play, as the other pads do there.
+- **The lights show the bend** (`c_bend_rgb`), so a keyboard's wheel and a clip's lane move them too. At rest the middle two are lit and the ends dim; the inner pad brightens first, then the outer.
+- No card and no words while bending.
+Test: `tests/bend793.txt` in the simulator, which has two words for it: `pitch PAD NOTE`, what a pad plays, and `bent LOW HIGH`, where the bend is.
+
+## 796. A bend is recorded: the clip's lane BEND
+
+A lane is a value of a device of the track. The bend is no device's, so its locks are kept with the mixer's, by a number of their own (`MX_BEND`), which no knob has: only a step's lock may.
+- **With Record on** a bend goes into the clip as notes do: into the playing clip of each armed track, and of an item in the arrangement once that is its own. One step of undo, joined to the pass.
+- **A lock a step,** with what was heard as the step began, and the lane plays as GLIDE, in a line. A short bend inside one step is kept by its furthest point. The way back to rest is kept too.
+- **The hand before the lane:** while a hand bends, the lane is not heard. Let go, the pitch goes back to where the lane has it. The second time round what is bent replaces what was there, and only where it was bent.
+- The locks hold the wheel's place, not semitones: another BEND RANGE makes a recorded bend larger or smaller.
+- On another track the lane goes with its clip or its step. To a return it does not.
+- It is a clip's only. There is no BEND lane on the timeline: with knob moves going there, a bend still goes into the clip.
+- On the Move it is cleared a step at a time, as every lock is. The page draws it (797).
+Test: `make bend-test`, the lane's 29 checks.
+
+## 797. The page: the two values, the strip, and the lane
+
+- **The two values** are in the list where the keys' LAYOUT is chosen, and on the phone's SOUND page in a row over the keys. Each choice is a step of undo. Where there is no bend the row is greyed, its hint the Move's reason; the phone's row is not there for a kit or an audio track.
+- **The strip** (`web/js/main/22-bend.js`) stands in the keys' left column on ISO KEY and ISO CHROM, the notes one to the right. PIANO has none, and its row's hint says so. Dragged from where the finger lands, half its height is all the way. It shows the bend itself, whoever bends it.
+- **On the phone** the keys are always the scale's, so PAD BEND puts the strip there whatever the layout: seven keys a row, and the notes run on without a gap.
+- **Two fingers:** while the strip is there, each finger on it or on a key is a press of its own. A second finger was Cmd or a gesture, and one could not bend what the other held. Without the strip it still is.
+- **Never left hanging:** a list, another track, the keys shut, PAD BEND off or the window left let it go. On a linked Move the engine does it for a page that is gone (`bends_settle`, `plat/net/serve.c`).
+- **The lane BEND** is drawn with the clip's others, in semitones up to the range, and is in ADD A LANE. It is painted, cleared and taken away as they are.
+Test: `bend797` in the page's ordered run, 44 checks by mouse and by finger, on the desk's page and in a window said to be 393 x 700. `make host-test`: a page that goes while it bends.

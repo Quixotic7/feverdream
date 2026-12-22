@@ -666,6 +666,18 @@ row 4    C   D   E   F   G   A   B   C      lower octave, white keys
 RemoteFM1's FM-1 layout also puts an octave on two rows, but it copies the FM-1's own keyboard and does not start on
 C. Its Octave layout is a row an octave in the scale, which is Move's In Key.
 
+**The bend column** (docs/M0-AUDIT.md 793 to 797). In the layouts' list encoder 1 is PAD BEND, off or on, and encoder 2
+BEND RANGE, 1 to 12 semitones and then 24. Both are the track's, for a synth and for a sampler, tried on the pads and
+kept or put back with the layout.
+
+- With PAD BEND on the left column bends the pitch. The notes stand one pad to the right, the last column's gone.
+- Its four pads are places, from the top: all the way up, half up, half down, all the way down. Two beside each other
+  are the place between them. The harder the press the faster it goes; let go, it springs back.
+- It bends every note of the track, the sequencer's too. BEND RANGE is a keyboard's pitch wheel's range as well.
+- Lights: blue, and they show the bend itself. At rest the middle two are lit and the ends dim.
+- With Record on it is written into the clip, as a lane called BEND.
+- A kit, an audio track and a device from outside the engine have none, nor has STRUM's own layout or BRACKISH's.
+
 ### 6.4 Chords
 
 The Chords layout is ChoralRoot's Move interface (`ChoralRootFM1`, `firmware/src/cr_move.c`, the owner's design of 20
