@@ -69,7 +69,7 @@ function bkName(t) {
 const bkWord = (t, id) => { const d = find(model.tracks[t].devices, "src"), y = CAT.byType.get(d.type), q = y.par.get(id); return wordsOf(CAT, q, d.p && d.p[id] !== undefined ? d.p[id] : q.def); };
 
 // ---- DICE, NUDGE, UNDO and KEEP
-const bkStepAct = () => { const p = par.get(BKP.ONHIT); return lockStep >= 0 && p && p.lock === 2 ? val(p) : 0; };      // what the chosen step does when it plays
+const bkStepAct = () => { const d = lockStep >= 0 && model && find(model.tracks[sel.t].devices, "src"), l = d && clipOf(model, sel.t, sel.c).locks.find((q) => q[0] === lockStep && q[1] === d.id && q[2] === BKP.ONHIT); return l ? l[3] | 0 : 0; };      // what the chosen step does when it plays: from the page's copy of the project, as its sign is. (The knobs' own are a message behind it: pressed in between, the same again would be put on, not taken off)
 const bkCan = (k) => { const V = bk.V; return k === "undo" ? lockStep >= 0 || !!(V && V.undo > 0) : k === "keep" ? lockStep < 0 && !!(V && V.thrown) : true; };
 function bkDo(k) {
   const [, w, , n] = BK_ACTS.find((q) => q[0] === k), t = sel.t;

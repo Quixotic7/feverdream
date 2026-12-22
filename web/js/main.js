@@ -13077,7 +13077,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     // ---- with step 5 chosen: what it does when it plays, on and off; its sign, dark on a step with a note; its words; and a tank dragged makes no sound
     lockStep = 4; lockSet.clear(); lockSet.add(4); frame1(); { const b1 = blob(), blank = dots(stepHit(5));
       for (const [k, , , n] of BK_ACTS.slice(0, 3)) { const W1 = k.toUpperCase(); press(hitOf(W1)); out[k + "Lock"] = await till(() => locks() === "4:" + n) && heard() === "Step 5 now does " + k; mouse = { x: 2, y: H - 2 }; frame1(); frame1();
-        out[k + "Sign"] = dots(stepHit(5)) !== blank && stepHit(5).tip.split("\n")[0] === "Step 5: empty, " + BK_DOES[n]; press(hitOf(W1)); out[k + "Off"] = await till(() => locks() === "") && heard() === W1[0] + k.slice(1) + " taken off step 5"; mouse = { x: 2, y: H - 2 }; frame1(); frame1(); out[k + "Gone"] = dots(stepHit(5)) === blank && stepHit(5).tip.startsWith("Step 5: empty\n"); }
+        out[k + "Sign"] = dots(stepHit(5)) !== blank && stepHit(5).tip.split("\n")[0] === "Step 5: empty, " + BK_DOES[n]; par.get(BKP.ONHIT).lock = 1; press(hitOf(W1)); out[k + "Off"] = await till(() => locks() === "") && heard() === W1[0] + k.slice(1) + " taken off step 5"; mouse = { x: 2, y: H - 2 }; frame1(); frame1(); out[k + "Gone"] = dots(stepHit(5)) === blank && stepHit(5).tip.startsWith("Step 5: empty\n"); }
       out.noKeep = !bkCan("keep"); press(hitOf("KEEP")); await wait(150); out.untouched = blob() === b1;
       const w = await drag1("surf", 0, -12, 1); out.lockQuiet = w.down === 0 && (clipOf(model, T, C).locks || []).some((l) => l[0] === 4 && l[2] === BKP.WATER) && stepHit(5).tip.includes(", locks Water"); }
     send("w_lockdel", T, C, 4, 0, -1); lockStep = -1; lockSet.clear(); await wait(200); frame1();
@@ -22635,7 +22635,7 @@ function bkName(t) {
 const bkWord = (t, id) => { const d = find(model.tracks[t].devices, "src"), y = CAT.byType.get(d.type), q = y.par.get(id); return wordsOf(CAT, q, d.p && d.p[id] !== undefined ? d.p[id] : q.def); };
 
 // ---- DICE, NUDGE, UNDO and KEEP
-const bkStepAct = () => { const p = par.get(BKP.ONHIT); return lockStep >= 0 && p && p.lock === 2 ? val(p) : 0; };      // what the chosen step does when it plays
+const bkStepAct = () => { const d = lockStep >= 0 && model && find(model.tracks[sel.t].devices, "src"), l = d && clipOf(model, sel.t, sel.c).locks.find((q) => q[0] === lockStep && q[1] === d.id && q[2] === BKP.ONHIT); return l ? l[3] | 0 : 0; };      // what the chosen step does when it plays: from the page's copy of the project, as its sign is. (The knobs' own are a message behind it: pressed in between, the same again would be put on, not taken off)
 const bkCan = (k) => { const V = bk.V; return k === "undo" ? lockStep >= 0 || !!(V && V.undo > 0) : k === "keep" ? lockStep < 0 && !!(V && V.thrown) : true; };
 function bkDo(k) {
   const [, w, , n] = BK_ACTS.find((q) => q[0] === k), t = sel.t;
