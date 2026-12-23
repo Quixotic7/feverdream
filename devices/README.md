@@ -11,7 +11,7 @@ for another draft is not loaded. What works today:
 
 | | |
 |---|---|
-| Kinds of device | Effects (up to 16 values), instruments (up to 128) and, from the beta after 28 on, MIDI effects (up to 16). An instrument goes on a synth track, beside SUB, FM and PLUCK, with one sound of its own; a person's saved presets work with it as with any synth. An instrument that says so (`FD_DEV_PAD`) may also be a kit pad's sound, one of it a pad, or a layer of a pad. A MIDI effect stands before a track's instrument, in its four MIDI effect places. |
+| Kinds of device | Effects (up to 16 values), instruments (up to 128) and, from beta 29 on, MIDI effects (up to 16). An instrument goes on a synth track, beside SUB, FM and PLUCK, with one sound of its own; a person's saved presets work with it as with any synth. An instrument that says so (`FD_DEV_PAD`) may also be a kit pad's sound, one of it a pad, or a layer of a pad. A MIDI effect stands before a track's instrument, in its four MIDI effect places. |
 | Languages | C, or C++17 with no exceptions, no RTTI and nothing of the C++ library (below). |
 | Where it runs | Everywhere, from the one source. On the Move and the desk host it is a native library. In the page's own engine (a browser with no Move behind it) it is a WebAssembly module. |
 | Its picture in the page | A plain panel: a knob for each value. A device cannot bring a picture of its own yet. |
@@ -146,7 +146,7 @@ libraries first, as the Move does. `fd-check --empty` writes the empty project a
 
 ## Added to draft 1
 
-- MIDI effects (`FD_DEV_MIDI`, `fd_miclass`), from the beta after 28 on. What was built before loads as it did, with no
+- MIDI effects (`FD_DEV_MIDI`, `fd_miclass`), from beta 29 on. What was built before loads as it did, with no
   new build. An earlier Feverdream does not load a MIDI effect, and its log says so. Built again against this header, a
   device whose description names every field may be told by the compiler that `mi` is missing at the end: a 0 there.
 

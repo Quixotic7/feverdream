@@ -2,6 +2,48 @@
  "repo": "Quixotic7/feverdream",
  "betas": [
   {
+   "n": 28,
+   "tag": "beta-28",
+   "day": "2026-12-22",
+   "title": "BRACKISH, a new instrument of water tanks; a new REVERB with six rooms; pitch bend on the pads; more in the page's arranger; and a new layout for phones.",
+   "summary": [
+    "BRACKISH",
+    "a new instrument of water tanks",
+    "a new REVERB with six rooms",
+    "pitch bend on the pads",
+    "more in the page's arranger",
+    "and a new layout for phones."
+   ],
+   "points": [
+    "Eight tanks of water, struck, rubbed or rained on, with stones and small creatures in them. The water moves, and the notes bend with it. 17 presets.",
+    "DICE throws a new sound and NUDGE changes the one you have a little. UNDO goes back, KEEP holds on to it. A step can do the first three by itself.",
+    "On the Move it has five pages with the tank drawn on the screen, and a pad layout, TANKS: a column a tank, to tap, shake, feed and drop.",
+    "REVERB has six rooms: HALL, ROOM, PLATE, CHAMBER, STUDIO and CLOUD, with DECAY in seconds and ten presets. It is in stereo from the way in, smoother, and starts out much quieter on a track.",
+    "CLASSIC is the reverb from before. Songs made with it open on CLASSIC and sound the same.",
+    "PAD BEND, in the pads' layouts (Shift + Step 8), makes the left column bend up and down, harder for faster. It springs back when you let go. BEND RANGE is 1 to 12 semitones, or 24.",
+    "The page has it as a strip beside its keys.",
+    "Every built-in synth and the sampler now follow the bend and a keyboard's pitch wheel. With Record on, a bend is kept in the clip.",
+    "Add empty bars anywhere, cut bars out, and paste with everything after it moving later.",
+    "Lay new empty clips, record notes straight onto the timeline, and bend an automation line with Alt (Option) and a drag.",
+    "Turn the loop's bars into an audio clip or a WAV file. The ruler can show minutes and seconds.",
+    "Zoom out until the whole song is in view.",
+    "A phone held upright has a new layout: parts that fold away, the whole song as a map to drag, a piano or isomorphic keys, in the key or every note, for as many fingers as you like.",
+    "On an iPhone in Silent Mode the page can be heard.",
+    "On a touch screen the clips and the notes have scroll bars a finger can take, and one finger scrolls the clips.",
+    "The arranger's tracks fold down to their numbers.",
+    "A sound of up to four minutes in stereo can be sent to the Move. Longer than about two and a half used to break the link.",
+    "A faulty message from another program on the network can no longer stop Fever Dream.",
+    "BRACKISH is a heavy instrument on the Move, about as heavy as QUARTET: one track takes 5% of the time there is for a block of sound, 7.5% at its worst. Six tracks of it at once, with a reverb, peaked at 41%; the limit is 70%.",
+    "REVERB takes about 4% on the Move. The old one, now CLASSIC, takes 3.5%.",
+    "How fast the pads bend is a first setting. Tell us how it feels.",
+    "Open songs made in this beta with this beta or a later one: an older one drops what it does not know, such as PAD BEND.",
+    "On a small phone the keys may have no room until you fold the devices or the steps.",
+    "STRUM's and BRACKISH's own pad layouts use every pad, so there is no bend column there. A pitch wheel still bends them. MODAL and PING do not bend.",
+    "Projects stay in format 6, as in beta 27."
+   ],
+   "download": true
+  },
+  {
    "n": 27,
    "tag": "beta-27",
    "day": "2026-12-21",
